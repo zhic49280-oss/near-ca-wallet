@@ -65,7 +65,14 @@
 - [ ] 梳理并标记“读源码找文字”的旧测试，逐步替换（不一次性删除；`08-build-parts` 与 `90-browser-e2e` 保留）
 
 ### 阶段 3：按层迁移（顺序固定，每步保持全绿）
-- [ ] 3a Infra：RPC 池（故障切换）、WebSocket 重连、加密存储
+- [~] 3a Infra（进行中）
+  - [x] 新模块 `src/infra/http.mjs`（带超时/取消的 JSON 请求）与 `src/infra/rpc-pool.mjs`（多节点故障切换 + 冷却），含 19 个真实行为测试（`test/unit/infra.spec.mjs`）
+  - [ ] **旧代码接入新模块**（尚未做）：目前新模块是独立的，运行中的钱包仍在用旧实现。旧实现的现状：
+    - `fetchJsonWithTimeout` 在 3 处各写一份，且行为不同（`chain-contracts/030-rpc-balances` 抛错并返回 data；`near-intents/000-core-utils` 返回 `{ok,status,data}`；`ui-controller/061-token-detail-ui` 失败返回 `null`）
+    - 故障切换循环在 Solana（`040-solana`）、EVM（`070-evm` 两处）、NEAR（`080-near` 的 `nearRpcPostAsync` 与 `near-intents` 的 `_execNearRpcQueryWithFallback`）各写一份，错误分类与冷却时长各不相同
+    - 接入前提：先为每处旧行为写“特征测试”钉住现状，再逐处替换；需要把 `src/infra/*.mjs` 打成 IIFE 供旧脚本加载（涉及 `index.html`、`sw.js`、`sync-assets.js`、测试加载顺序）
+  - [ ] WebSocket 重连（现仅 `ui-controller/163-perps-trade` 一处 `new WebSocket`）
+  - [ ] 本地加密存储（`localStorage` 分散在 20+ 个文件中，需先梳理）
 - [ ] 3b Chains：定义 `ChainAdapter` 接口，逐链迁移 EVM → Solana → BTC → NEAR
 - [ ] 3c Domain：交易生命周期状态机、资产聚合 Store
 - [ ] 3d UI：`src/app/` 只通过 Domain 暴露的接口取数据与触发操作
