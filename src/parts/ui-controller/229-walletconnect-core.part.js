@@ -115,7 +115,10 @@
       name: 'Nexus Wallet',
       description: 'Self-Custody Chain Abstraction Wallet',
       url: originUrl || 'https://near.org',
-      icons: ['https://near.org/favicon.ico']
+      icons: [
+        'https://raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-192.png',
+        'https://raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-512.png'
+      ]
     };
   }
 
