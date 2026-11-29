@@ -60,6 +60,9 @@
 
 ## 10. 分层架构与 AI 工作流红线（2026-11-29 新增，详见 docs/REFACTOR_PLAN.md）
 
+### 10.0 开工前必读（每次新对话）
+按顺序读：`AGENTS.md`（本文件）→ `docs/DEVELOPMENT_GUIDE.md`（任务手册与完成定义）→ `docs/ARCHITECTURE.md`（终局架构）→ `docs/REFACTOR_PLAN.md` §5.1「当前进度」→ `docs/DECISIONS.md`（最近几条决策）。然后 `git status` + `npm run check` 确认基线，再向用户复述“这次改哪一层、哪些文件、怎样算完成”。每完成一步，更新 REFACTOR_PLAN §5.1 与 DECISIONS。
+
 ### 10.1 四层依赖方向（只能向下依赖，禁止反向和跨层）
 `UI（src/app/）→ Domain（src/domain/）→ Chains（src/chains/）→ Infra（src/infra/）`
 - **UI**：只管长什么样，**严禁**接触私钥、助记词，**严禁**直接发链上或 RPC 请求，**严禁**直接 import 链适配器或 infra。

@@ -44,46 +44,77 @@
 
 - 2026-11-29 修复 WalletConnect 钱包图标：`icons` 原指向 `near.org/favicon.ico`，DApp 加载失败后显示文字图标；改为本仓库 `assets/nexus-logo-192.png` / `512.png` 的 GitHub raw 公网链接（须保证仓库公开、文件在 `main` 分支上）。缓存版本升至 6.99，并新增 `test/unit/walletconnect-metadata.spec.mjs`。
 
-## 5. 阶段计划
+## 5. 路线图：从现状到终局（完整）
 
-### 阶段 0：记录与规则（不改业务代码）
-- [x] 建分支 `refactor/layered-architecture`
-- [x] 写本计划文档
-- [x] 在 `AGENTS.md` 增加分层与工作流规则
+> 终局形态见 `docs/ARCHITECTURE.md` §1。每个阶段都有“出口标准”，没达到不进入下一阶段。顺序固定：先立边界与护栏，再自底向上搬代码，最后换构建、拆掉分片。
 
-### 阶段 1：工具与护栏
-- [x] 加依赖边界检查（`dependency-cruiser`，`.dependency-cruiser.cjs`），违反分层时报错（已用故意违规验证会拦截）
-- [x] 加 Vitest（`vitest.config.mjs`，新测试放 `test/unit/*.spec.mjs`，与旧 `node --test` 并存）
-- [x] 加 `npm run check`：一次执行边界检查 + Vitest + 旧测试
+### 阶段 0：记录与规则 ✅
+- 分支 `refactor/layered-architecture`；计划、AGENTS.md 规则、DEVELOPMENT_GUIDE、DECISIONS。
 
-### 阶段 2：真实行为测试（先护住最关键路径）
-- [x] 助记词 → 各链地址派生（EVM/Solana/BTC Taproot 对照公开向量，EVM 另与 ethers 逐项对照）
-- [ ] 地址校验、金额与手续费计算
-- [~] 签名：Ed25519 已对照 RFC 8032；EVM/BTC/Solana 交易签名待补
-- [ ] 发送前余额校验的真实行为
-- [ ] 测试网冒烟脚本（发版前手动执行，小额转账）
-- [ ] 梳理并标记“读源码找文字”的旧测试，逐步替换（不一次性删除；`08-build-parts` 与 `90-browser-e2e` 保留）
+### 阶段 1：工具与护栏 ✅
+- `dependency-cruiser` 边界检查、Vitest、`npm run check`。
 
-### 阶段 3：按层迁移（顺序固定，每步保持全绿）
-- [~] 3a Infra（进行中）
-  - [x] `src/infra/http.mjs`（带超时/取消的 JSON 请求）与 `src/infra/rpc-pool.mjs`（多节点故障切换、延迟对冲竞速、冷却、`fatal` 确定性错误直抛、本地代理优先、可共享冷却表），打包为 `src/infra.js`（全局 `NearCAInfra`，由 `scripts/build-infra.js` 生成，在 `index.html` 中先于其他脚本加载）
-  - [x] **5 处重复的 `fetchJsonWithTimeout` 全部收敛到 `NearCAInfra.requestJson`**：`chain-contracts`、`near-intents`、`ui-controller/061`、`limit-orders.js`、`hyperliquid-perps.js`
-  - [x] **5 处手写的故障切换循环收敛到 `RpcPool`**：Solana `callSolanaRpc`、EVM `callEvmRpc` 与 `withEvmProviderFailover`、NEAR `nearRpcPostAsync` 与 `_execNearRpcQueryWithFallback`。各链仍保留各自的“响应是否算失败”判定（这是链特有业务策略，不属于 infra）
-  - [x] 迁移前先写 20 个特征测试钉住旧行为（`test/unit/legacy-rpc-characterization.spec.mjs`），迁移后全部通过
-  - [x] 顺带修复的旧缺陷：Solana 发送交易遇到确定性错误（如参数无效）时，原代码的 `throw` 被同一 `try` 的 `catch` 吞掉，导致白白请求备用节点，并把健康的主节点冷却 90 秒；现在只请求一次且不冷却
-  - [ ] 仍未迁移的节点选择逻辑（行为各异，需逐处先写特征测试再迁）：`040-solana` 的 `raceSolanaTokenRpc`（`Promise.any` 竞速）、`_aggCooldownUntil`（聚合器冷却）、`ui-controller/061` 的 `EVM_LOGS_FALLBACK_RPCS`、`mining-pro.js` 的 RPC 网关
-  - [ ] 重复的工具函数：`safeRequire` / `getCryptoEngine` / `getTokenRegistry` / `t()` / `getLang()` 在多个模块各复制一份，待统一
-  - [ ] WebSocket 重连（现仅 `ui-controller/163-perps-trade` 一处 `new WebSocket`）
-  - [ ] 本地加密存储（`localStorage` 分散在 20+ 个文件中，需先梳理）
-- [ ] 3b Chains：定义 `ChainAdapter` 接口，逐链迁移 EVM → Solana → BTC → NEAR
-- [ ] 3c Domain：交易生命周期状态机、资产聚合 Store
-- [ ] 3d UI：`src/app/` 只通过 Domain 暴露的接口取数据与触发操作
+### 阶段 2：真实行为测试（持续进行）
+- ✅ 助记词校验、EVM/Solana/BTC Taproot 地址派生（公开向量 + ethers 对照）、Ed25519 签名（RFC 8032）、WalletConnect 元数据
+- ⬜ EVM / BTC / Solana **交易签名** 已知答案测试
+- ⬜ 测试网小额转账冒烟脚本（发版前手动执行）
+- ⬜ 旧“读源码找文字”测试逐个替换（保留 `90-browser-e2e` 与构建同步测试直到阶段 4）
+- 出口标准：钱包最关键路径（创建/导入、派生、发送、签名、兑换下单）都有真实行为测试。
 
-### 阶段 4：收尾
-- [ ] 逐步移除 `src/parts/` 拼接与全局变量
-- [ ] 更新 `docs/FEATURES_SPEC.md` 与本计划
-- [ ] 用户验收后，由用户决定是否合并 `main` 与推送
+### 阶段 3：按层迁移（顺序固定）
+**3a Infra（进行中）**
+- ✅ `requestJson`、`RpcPool`（对冲、冷却、`fatal`、本地代理优先、共享冷却表），经 `src/infra.js` 桥接
+- ✅ 5 处重复 `fetchJsonWithTimeout` → `requestJson`；Solana / EVM(2) / NEAR(2) 故障切换循环 → `RpcPool`；20 个特征测试
+- ⬜ 剩余节点选择逻辑：`raceSolanaTokenRpc`、`_aggCooldownUntil`、`EVM_LOGS_FALLBACK_RPCS`、`mining-pro` RPC 网关
+- ⬜ 统一重复工具：`safeRequire` / `getCryptoEngine` / `getTokenRegistry` / `t()` / `getLang()`
+- ⬜ WebSocket 断线重连（`ui-controller/163-perps-trade`）
+- ⬜ 本地加密存储（`localStorage` 分散在 20+ 个文件）
+- 出口标准：旧分片里不再出现 `for (const url of …RPC…)`、`_xxxCooldownUntil`、`new WebSocket`、直接 `localStorage`。
 
+**3b Chains**
+- ⬜ 定义 `ChainAdapter` 接口与注册表
+- ⬜ 按序迁移：EVM（`070-evm`、`071-evm-transfers`）→ Solana（`040-solana`）→ BTC（`060-bitcoin`）→ Pearl（`050-pearl`）→ NEAR（`080/090/120/130/135`）→ NEAR MPC 与 Gas Relayer
+- 每条链：特征测试 → 适配器 → 薄封装替换 → 删除旧实现
+- 出口标准：`chain-contracts` 分片清空；新增链只需新增一个适配器。
+
+**3c Domain**
+- ⬜ 交易生命周期状态机（待签名 → 签名中 → 已广播 → 成功/失败），非法转换抛错
+- ⬜ 多链资产聚合、钱包管理
+- ⬜ 业务服务：兑换（`near-intents`）、限价单（`limit-orders`）、永续（`hyperliquid-perps`）、质押、DApp（`dapp-browser`）、挖矿
+- 出口标准：`near-intents`、`limit-orders`、`hyperliquid-perps`、`dapp-browser` 的业务代码迁入 `src/domain/`。
+
+**3d UI**
+- ⬜ `src/app/hooks/` 成为唯一取数入口；组件不再调用旧全局 `NearCAUI`
+- ⬜ `src/parts/ui-controller/` 的 43 个分片逐个迁成组件 + Domain 调用，迁完一个删一个
+- 出口标准：`ui-controller` 分片清空；UI 层不 import chains / infra（依赖检查已强制）。
+
+### 阶段 4：换构建，拆掉分片与全局变量
+- ⬜ 全部源码改为 ES 模块，Vite 一次构建，入口 `src/main.ts`
+- ⬜ 按需拆分：永续 / 质押 / 挖矿 / DApp 浏览器 / WalletConnect / 二维码扫描懒加载
+- ⬜ 删除 `scripts/build-parts.js`、`src/parts/`、`src/infra.js` 桥接、全局 `NearCA*`
+- ⬜ 缓存版本改为构建自动生成（不再手工改 6 处）；`sync-assets` 只从 `dist/` 同步
+- ⬜ 删除 `08-build-parts` 等只服务于旧构建的测试
+- 出口标准：`src/` 内没有生成文件；任何源码文件 ≤ 600 行（脚本强制检查）；首屏 JS 体积低于迁移前并有记录。
+
+### 阶段 5：类型、质量门禁、发布
+- ⬜ 按层逐步迁移到 TypeScript（Infra → Chains → Domain → UI）
+- ⬜ 加 ESLint 与“文件行数上限”门禁，纳入 `npm run check`
+- ⬜ CI（`.github/workflows`）执行 `npm run check`，而不只是 `npm test`
+- ⬜ 用户验收后，由用户决定是否合并 `main` 与推送
+
+## 5.1 当前进度（每次完成一步都要更新这里）
+
+- **当前所处阶段**：阶段 3a（Infra）后段；阶段 2 并行进行。
+- **最近完成**：Solana / EVM / NEAR 故障切换迁入 `RpcPool`（提交 `4e39f75`）。
+- **下一步（建议）**：① 统一重复工具函数（`safeRequire` 等）；② 迁剩余节点选择逻辑；③ 补交易签名测试。
+- **基线**：`npm run check` 全绿（Vitest 65 个、旧测试 274 个、依赖边界无违规）。
+- **分支**：`refactor/layered-architecture`，均为本地提交，未推送，`main` 未改动。
+- **不要忘记的约束**：不 push / 不合并；一次只改一层；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
+
+## 5.2 新对话恢复流程（给 AI）
+1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 §5.1 → `docs/DECISIONS.md` 最近几条。
+2. `git log --oneline -10`、`git status`、`npm run check`，确认与 §5.1 描述一致；不一致先向用户说明。
+3. 从“下一步”里挑一项，按 `DEVELOPMENT_GUIDE` §2.4 五步法执行；完成后更新 §5.1 与 `DECISIONS.md`。
 ## 6. 每次改动的检查清单
 
 - [ ] 这次只改了一层吗？

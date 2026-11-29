@@ -1,25 +1,86 @@
-# Nexus Wallet 架构与源码地图
+# Nexus Wallet 架构说明
 
-> 本文件由 AGENTS.md 第 8.2 节迁出（2026-11-29）。AGENTS.md 只保留红线与工作流，目录索引放这里。分层目标与迁移计划见 `docs/REFACTOR_PLAN.md`。
-> 注意：下方“分片索引”描述的是迁移前的旧结构，会随迁移逐步删除；新增代码请按 `docs/REFACTOR_PLAN.md` 的四层目录放置。
+> 本文件描述 **终局架构（目标）**、**当前过渡状态** 与 **旧结构索引**。迁移路线与进度见 `docs/REFACTOR_PLAN.md`，操作手册见 `docs/DEVELOPMENT_GUIDE.md`，决策原因见 `docs/DECISIONS.md`。
 
-## 目标分层（新代码必须遵守）
+## 1. 终局目标（迁移完成后的样子）
 
-| 层 | 目录 | 说明 |
-| --- | --- | --- |
-| UI | `src/app/` | 只管长什么样 |
-| Domain | `src/domain/` | 交易生命周期、资产聚合 |
-| Chains | `src/chains/` | 每条链一个适配器，统一 `ChainAdapter` 接口 |
-| Infra | `src/infra/` | 加密存储、RPC 池、WebSocket 重连 |
+### 1.1 技术形态
+- **一次 Vite 构建**：全部源码是标准 ES 模块（`import/export`），没有全局变量、没有 `src/parts/` 拼接、没有“生成到 `src/` 里的巨型脚本”。
+- **按需拆分**：首屏只加载钱包核心；永续、质押、挖矿、DApp 浏览器、WalletConnect、二维码扫描等按需懒加载。
+- **源码文件小**：每个文件目标 ≤ 300 行（硬上限 600 行），一个文件一个职责。
+- **类型**：新代码逐步使用 TypeScript，顺序与分层一致（Infra → Chains → Domain → UI）。
+- **产物只在 `dist/`**：Android / iOS 从 `dist/` 同步；缓存版本由构建自动生成，不再手工改 6 处。
 
-依赖只能向下：UI → Domain → Chains → Infra。检查命令：`npm run check:deps`。
+### 1.2 目标目录
+```
+src/
+  app/                 # UI 层（Preact）：只管长什么样
+    views/             #   页面
+    sheets/            #   底部弹窗
+    components/        #   可复用组件
+    hooks/             #   订阅 Domain 的 hook（唯一取数入口）
+    i18n/              #   中英词典与 t()
+  domain/              # 状态与业务层：钱包大脑
+    wallet/            #   钱包创建/导入/多钱包管理
+    assets/            #   多链资产聚合视图
+    tx/                #   交易生命周期状态机：待签名 → 签名中 → 已广播 → 成功/失败
+    swap/ limit/ perps/ earn/ dapp/   # 各业务服务
+  chains/              # 链抽象适配层：核心护城河
+    adapter.ts         #   ChainAdapter 统一接口
+    registry.ts        #   链注册表：新增链只加一个“插头”
+    evm/ solana/ btc/ near/ pearl/    # 各链适配器（交易构造、签名、广播）
+    near-mpc/          #   NEAR MPC（v1.signer）签名与 Gas Relayer
+  infra/               # 基础设施层：最底层的脏活
+    http.ts rpc-pool.ts websocket.ts storage.ts  # 请求、节点池、断线重连、本地加密存储
+  main.ts              # 入口：装配四层并挂载 UI
+test/
+  unit/                # Vitest 真实行为测试（按层组织）
+  e2e/                 # 真实浏览器端到端
+```
 
-## 测试分布
+### 1.3 层间契约（接口先行）
+- `ChainAdapter`：`getBalance / validateAddress / estimateFee / buildTx / sign / broadcast`，每条链各自实现；Domain 只依赖这个接口。
+- `RpcPool`（Infra）：`run(attempt, {signal, hedgeDelayMs, preferFirstAlone})`，attempt 返回 `success / retry / fatal`。
+- `TxMachine`（Domain）：状态只能按合法路径转换，非法转换直接抛错并被测试覆盖。
+- UI 只能通过 `hooks/` 读取 Domain 的数据；**永远不会看到私钥**，也不会发链上请求。
 
+### 1.4 数据流
+```mermaid
+flowchart TD
+  UI["UI 层（src/app）"] -->|hooks / 命令| D["Domain 层"]
+  D -->|ChainAdapter 接口| C["Chains 层"]
+  C -->|RpcPool / requestJson| I["Infra 层"]
+  I -->|HTTP / WebSocket / 本地加密存储| EXT["节点 · 行情 · 存储"]
+  D -. 状态订阅 .-> UI
+```
+
+## 2. 当前过渡状态（2026-11-29）
+
+| 层 | 状态 |
+| --- | --- |
+| UI | `src/app/` 已是 Preact；但大量交互逻辑仍在 `src/parts/ui-controller/`（43 个分片拼成约 1.2MB 的全局脚本） |
+| Domain | 尚未建立；业务逻辑散落在 `ui-controller`、`near-intents`、`limit-orders`、`hyperliquid-perps` 里 |
+| Chains | 尚未建立；链代码在 `src/parts/chain-contracts/`（18 个分片，约 485KB） |
+| Infra | 已建立：`src/infra/{http,rpc-pool}.mjs`，通过 `src/infra.js`（全局 `NearCAInfra`）供旧脚本使用；WebSocket 与存储未迁 |
+
+### 为什么现在还有“分片文件”和 1.2MB 的大文件
+- `src/parts/` 是**真正的源码**（单片 ≤ 57KB），`scripts/build-parts.js` 把它们**按文件名顺序拼成一个全局脚本**，所以 `src/ui-controller.js` 约 1.2MB 是**生成物**，不是手写的单个文件。
+- 难点在于：这 43 个分片共享**同一个函数作用域**里的局部变量与函数，不能直接各自拆成模块，必须先理清依赖、再一块块搬走。这就是要逐步迁移、而不是“一刀切拆文件”的原因。
+- 终局里这些分片与拼接机制会全部消失（见 REFACTOR_PLAN 的阶段 4）。
+
+### 体积参考（2026-11-29 实测）
+- 生成脚本：`ui-controller` 1,227KB、`chain-contracts` 485KB、`framework-ui` 241KB、`near-intents` 228KB、`token-registry` 158KB、`state` 98KB 等。
+- 第三方库：`walletconnect` 1,004KB、`ethers` 514KB（均已按需加载）。
+- 目标：首屏 JS（不含懒加载库）拆分后显著小于现状；以 `npm run build` 的体积报告为准，并在迁移中持续记录。
+
+## 3. 依赖规则与检查
+- 规则写在 `.dependency-cruiser.cjs`，命令 `npm run check:deps`；违规构建失败。
+- 方向：UI → Domain → Chains → Infra；禁止反向、跨层、循环依赖。
+
+## 4. 测试分布
 - 新增真实行为测试：`test/unit/*.spec.mjs`（Vitest，`npm run test:unit`）。
-- 旧测试：`test/*.test.js`（`node --test`，逐步替换）。
+- 旧测试：`test/*.test.js`（`node --test`，逐步替换；`90-browser-e2e` 与构建同步测试迁移期保留）。
 - 一次性全量检查：`npm run check`。
-
 ## 旧结构分片索引（迁移前，逐步删除）
 
 - **权威功能规范文档**：`docs/FEATURES_SPEC.md`（全功能与交互逻辑唯一真相源，任何功能与交互修改必须同步更新此文档并清理废弃僵尸代码）。
