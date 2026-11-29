@@ -9,15 +9,20 @@
     "probe:mainnet": "node scripts/probe-mainnet.mjs",
     "start": "node server.js",
     "build": "node scripts/build-parts.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
-    "sync": "npm run build"
+    "sync": "npm run build",
+    "test:unit": "vitest run",
+    "check:deps": "depcruise src --config .dependency-cruiser.cjs",
+    "check": "npm run check:deps && npm run test:unit && npm test"
   },
   "type": "commonjs",
   "license": "ISC",
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
+    "dependency-cruiser": "^18.9.0",
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",
     "preact": "^11.2.0",
-    "vite": "^8.3.8"
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   }
 }
