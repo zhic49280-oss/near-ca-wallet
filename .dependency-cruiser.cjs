@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 分层依赖边界规则（详见 docs/REFACTOR_PLAN.md）
  * 依赖方向只能是：UI(src/app) -> Domain(src/domain) -> Chains(src/chains) -> Infra(src/infra)
  * 运行：npm run check:deps
@@ -43,7 +43,7 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '^src/(parts|framework-ui\\.js|jsqr-lazy\\.js)' },
+    exclude: { path: '^src/(parts|infra\\.js|framework-ui\\.js|jsqr-lazy\\.js)' },
     tsPreCompilationDeps: false,
     moduleSystems: ['es6', 'cjs']
   }

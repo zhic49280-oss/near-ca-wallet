@@ -8,7 +8,7 @@
     "test:e2e": "node --test test/90-browser-e2e.test.js",
     "probe:mainnet": "node scripts/probe-mainnet.mjs",
     "start": "node server.js",
-    "build": "node scripts/build-parts.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
+    "build": "node scripts/build-parts.js && node scripts/build-infra.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
     "sync": "npm run build",
     "test:unit": "vitest run",
     "check:deps": "depcruise src --config .dependency-cruiser.cjs",

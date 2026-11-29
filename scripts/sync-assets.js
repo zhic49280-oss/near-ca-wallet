@@ -16,6 +16,7 @@ const FILES_TO_SYNC = [
   'qrcode.min.js',
   'ethers.umd.min.js',
   'walletconnect.umd.min.js',
+  'src/infra.js',
   'src/crypto-engine.js',
   'src/token-registry.js',
   'src/near-intents.js',

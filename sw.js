@@ -8,6 +8,7 @@ const CORE_ASSETS = [
   './assets/nexus-logo-192.png?v=6.99',
   './assets/nexus-logo-512.png?v=6.99',
   './bip39-wordlist.js?v=6.99',
+  './src/infra.js?v=6.99',
   './src/crypto-engine.js?v=6.99',
   './src/token-registry.js?v=6.99',
   './src/near-intents.js?v=6.99',
