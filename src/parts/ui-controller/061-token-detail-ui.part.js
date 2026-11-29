@@ -333,20 +333,15 @@
   const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 
   async function fetchExplorerJsonWithStatus(url, options = {}, timeoutMs = 6000) {
-    if (typeof fetch !== 'function') return { ok: false, status: 0, data: null };
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    const infra = getInfra();
+    if (!infra) return { ok: false, status: 0, data: null };
     try {
-      const resp = await fetch(url, controller ? { ...options, signal: controller.signal } : options);
-      if (!resp) return { ok: false, status: 0, data: null };
-      if (!resp.ok) return { ok: false, status: resp.status || 0, data: null };
-      const data = await resp.json().catch(() => null);
-      if (!data) return { ok: false, status: 403, data: null };
-      return { ok: true, status: resp.status || 200, data };
+      const res = await infra.requestJson(url, options, timeoutMs);
+      if (!res || !res.ok) return { ok: false, status: (res && res.status) || 0, data: null };
+      if (!res.data) return { ok: false, status: 403, data: null };
+      return { ok: true, status: res.status || 200, data: res.data };
     } catch (_) {
       return { ok: false, status: 0, data: null };
-    } finally {
-      if (timer) clearTimeout(timer);
     }
   }
 

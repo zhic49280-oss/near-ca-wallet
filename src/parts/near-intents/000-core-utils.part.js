@@ -70,6 +70,27 @@
     }
   }
 
+  function getInfra() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
+  }
+
+  // 把 infra 层的请求错误码翻译成用户可读文案（infra 本身不做国际化）
+  function translateInfraRequestError(err, infra) {
+    if (err && infra) {
+      if (err.code === infra.ERR_TIMEOUT) {
+        const e = new Error(t('网络请求超时', 'Request timeout'));
+        e.name = 'AbortError';
+        return e;
+      }
+      if (err.code === infra.ERR_ABORTED) {
+        const e = new Error(t('请求已取消', 'Request aborted'));
+        e.name = 'AbortError';
+        return e;
+      }
+    }
+    return err;
+  }
+
   function getCryptoEngine() {
     return (
       (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
@@ -174,73 +195,12 @@
   }
 
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
-    if (!fetchFn) {
-      throw new Error('fetch API unavailable');
-    }
-    const extSignal = options && options.signal ? options.signal : null;
-    if (extSignal && extSignal.aborted) {
-      const abortErr = new Error(t('请求已取消', 'Request aborted'));
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    let timedOut = false;
-    const timer = controller
-      ? setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, timeoutMs)
-      : null;
-    let combinedSignal = controller ? controller.signal : extSignal || undefined;
-    let onExtAbort = null;
-    if (extSignal && controller) {
-      if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
-        try {
-          combinedSignal = AbortSignal.any([extSignal, controller.signal]);
-        } catch (_) {
-          onExtAbort = () => controller.abort();
-          extSignal.addEventListener('abort', onExtAbort, { once: true });
-        }
-      } else {
-        onExtAbort = () => controller.abort();
-        extSignal.addEventListener('abort', onExtAbort, { once: true });
-      }
-    }
+    const infra = getInfra();
+    if (!infra) throw new Error('fetch API unavailable');
     try {
-      const { signal: _ignoredSignal, ...restOptions } = options || {};
-      const res = await fetchFn(url, {
-        ...restOptions,
-        signal: combinedSignal,
-        headers: {
-          Accept: 'application/json',
-          ...((options && options.headers) || {})
-        }
-      });
-      const text = typeof res.text === 'function' ? await res.text() : '';
-      let parsed = null;
-      if (text) {
-        try {
-          parsed = JSON.parse(text);
-        } catch (_) {
-          parsed = null;
-        }
-      } else if (typeof res.json === 'function') {
-        parsed = await res.json().catch(() => null);
-      }
-      return { ok: !!res.ok, status: res.status || 0, statusText: res.statusText || '', data: parsed, rawText: text };
+      return await infra.requestJson(url, options, timeoutMs);
     } catch (err) {
-      if (err && (err.name === 'AbortError' || String(err.message || '').includes('abort'))) {
-        const timeoutErr = new Error(timedOut ? t('网络请求超时', 'Request timeout') : t('请求已取消', 'Request aborted'));
-        timeoutErr.name = 'AbortError';
-        throw timeoutErr;
-      }
-      throw err;
-    } finally {
-      if (timer) clearTimeout(timer);
-      if (extSignal && onExtAbort) {
-        try { extSignal.removeEventListener('abort', onExtAbort); } catch (_) {}
-      }
+      throw translateInfraRequestError(err, infra);
     }
   }
 

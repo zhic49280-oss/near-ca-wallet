@@ -1,67 +1,24 @@
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
-    if (!fetchFn) throw new Error(t('网络连接不可用，请检查网络环境', 'Network connection unavailable'));
-    const extSignal = options && options.signal ? options.signal : null;
-    if (extSignal && extSignal.aborted) {
-      const abortErr = new Error(t('请求已取消', 'Request aborted'));
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    let timedOut = false;
-    const timer = controller
-      ? setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, timeoutMs)
-      : null;
-    let onExtAbort = null;
-    if (extSignal && controller) {
-      onExtAbort = () => controller.abort();
-      extSignal.addEventListener('abort', onExtAbort, { once: true });
-    }
+    const infra = getInfra();
+    if (!infra) throw new Error(t('网络连接不可用，请检查网络环境', 'Network connection unavailable'));
+    let res;
     try {
-      const { signal: _ignoredSignal, ...restOptions } = options || {};
-      const res = await fetchFn(url, {
-        ...restOptions,
-        signal: controller ? controller.signal : undefined,
-        headers: {
-          Accept: 'application/json',
-          ...(options.headers || {})
-        }
-      });
-      const text = typeof res.text === 'function' ? await res.text() : '';
-      let data = null;
-      if (text) {
-        try {
-          data = JSON.parse(text);
-        } catch (_) {
-          data = null;
-        }
-      } else if (typeof res.json === 'function') {
-        data = await res.json().catch(() => null);
-      }
-      if (!res.ok) {
-        const msg = (data && (data.error || data.message)) || `HTTP ${res.status}: ${res.statusText || 'Request failed'}`;
-        const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
-        err.status = res.status;
-        err.data = data;
-        throw err;
-      }
-      return data;
+      res = await infra.requestJson(url, options, timeoutMs);
     } catch (err) {
-      if (err && (err.name === 'AbortError' || String(err.message || '').includes('abort'))) {
-        const timeoutErr = new Error(timedOut ? t('网络请求超时', 'Request timeout') : t('请求已取消', 'Request aborted'));
-        timeoutErr.name = 'AbortError';
-        throw timeoutErr;
+      if (err && err.code === infra.ERR_NO_FETCH) {
+        throw new Error(t('网络连接不可用，请检查网络环境', 'Network connection unavailable'));
       }
-      throw err;
-    } finally {
-      if (timer) clearTimeout(timer);
-      if (extSignal && onExtAbort) {
-        try { extSignal.removeEventListener('abort', onExtAbort); } catch (_) {}
-      }
+      throw translateInfraRequestError(err, infra);
     }
+    if (!res.ok) {
+      const data = res.data;
+      const msg = (data && (data.error || data.message)) || `HTTP ${res.status}: ${res.statusText || 'Request failed'}`;
+      const err = new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return res.data;
   }
 
   const _fastNearFtCache = new Map();

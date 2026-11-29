@@ -9,6 +9,27 @@
     }
   }
 
+  function getInfra() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
+  }
+
+  // 把 infra 层的请求错误码翻译成用户可读文案（infra 本身不做国际化）
+  function translateInfraRequestError(err, infra) {
+    if (err && infra) {
+      if (err.code === infra.ERR_TIMEOUT) {
+        const e = new Error(t('网络请求超时', 'Request timeout'));
+        e.name = 'AbortError';
+        return e;
+      }
+      if (err.code === infra.ERR_ABORTED) {
+        const e = new Error(t('请求已取消', 'Request aborted'));
+        e.name = 'AbortError';
+        return e;
+      }
+    }
+    return err;
+  }
+
   function getCryptoEngine() {
     return (
       (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||

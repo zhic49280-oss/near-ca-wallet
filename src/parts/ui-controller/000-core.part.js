@@ -15,6 +15,10 @@
     try { return require(relPath); } catch (_) { return null; }
   }
 
+  function getInfra() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
+  }
+
   const _lazyScriptCache = {};
   function loadScriptOnce(src, timeoutMs = 12000) {
     if (typeof document === 'undefined') return Promise.resolve(false);

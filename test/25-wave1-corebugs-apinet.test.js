@@ -122,11 +122,20 @@ test('Item 20-23: Arc RPC dedup, AbortSignal propagation, shared NEAR 429 cooldo
   const metricsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/100-staking-metrics.part.js'), 'utf8');
   assert.ok(!metricsSrc.includes('arc_steak_fallback'), 'Duplicate direct arc RPC call must be removed');
 
-  // Item 21: nearRpcQueryWithFallback respects pre-aborted external signal (via 000-core-utils)
+  // Item 21: nearRpcQueryWithFallback & hyperliquid-perps propagate external AbortSignal (real behavior check)
   const coreUtilsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/near-intents/000-core-utils.part.js'), 'utf8');
   assert.ok(coreUtilsSrc.includes('entry.waiters === 0 && entry.ctrl'), 'nearRpcQueryWithFallback must abort shared controller when all waiters abort');
-  const hlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
-  assert.ok(hlSrc.includes("extSignal.addEventListener('abort', onExtAbort"), 'hyperliquid-perps fetchJsonWithTimeout must merge external AbortSignal');
+  await withMockedFetch(async (_url, opts) => {
+    assert.ok(opts && opts.signal && opts.signal.aborted, 'hyperliquid-perps must propagate aborted AbortSignal');
+    const e = new Error('aborted');
+    e.name = 'AbortError';
+    throw e;
+  }, async (calls) => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(() => hlPerps.postHlInfo({ type: 'meta' }, 5000, preAborted.signal), /取消|cancelled/i);
+    assert.equal(calls.length, 0, 'pre-aborted signal must not fire network request');
+  });
 
   // Item 22: shared __nearRpc429Until object
   assert.ok(globalThis.__nearRpc429Until && typeof globalThis.__nearRpc429Until === 'object', 'Shared __nearRpc429Until must exist on globalThis');

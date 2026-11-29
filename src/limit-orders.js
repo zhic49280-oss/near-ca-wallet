@@ -243,45 +243,14 @@
     return lang.startsWith('en') ? en : zh;
   }
 
+  function getInfra() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
+  }
+
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = COW_DEFAULT_TIMEOUT_MS) {
-    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
-    if (!fetchFn) throw new Error('fetch API unavailable');
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    const extSignal = options && options.signal ? options.signal : null;
-    let onExtAbort = null;
-    if (extSignal && controller) {
-      if (extSignal.aborted) controller.abort();
-      else {
-        onExtAbort = () => controller.abort();
-        extSignal.addEventListener('abort', onExtAbort, { once: true });
-      }
-    }
-    try {
-      const res = await fetchFn(url, {
-        ...options,
-        signal: controller ? controller.signal : extSignal || undefined,
-        headers: {
-          Accept: 'application/json',
-          ...((options && options.headers) || {})
-        }
-      });
-      const text = typeof res.text === 'function' ? await res.text() : '';
-      let data = null;
-      if (text) {
-        try {
-          data = JSON.parse(text);
-        } catch (_) {
-          data = null;
-        }
-      } else if (typeof res.json === 'function') {
-        data = await res.json().catch(() => null);
-      }
-      return { ok: Boolean(res.ok), status: res.status || 0, data, rawText: text };
-    } finally {
-      if (timer) clearTimeout(timer);
-      if (extSignal && onExtAbort) extSignal.removeEventListener('abort', onExtAbort);
-    }
+    const infra = getInfra();
+    if (!infra) throw new Error('fetch API unavailable');
+    return infra.requestJson(url, options, timeoutMs);
   }
 
   function toBaseUnits(amountInput, decimals) {

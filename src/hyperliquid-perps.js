@@ -122,55 +122,23 @@
     return _lastNonce;
   }
 
+  function getInfra() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
+  }
+
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = HL_DEFAULT_TIMEOUT_MS) {
-    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
-    if (!fetchFn) throw new Error('fetch API unavailable');
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    let timedOut = false;
-    const timer = controller
-      ? setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, timeoutMs)
-      : null;
-    const extSignal = options && options.signal ? options.signal : null;
-    let onExtAbort = null;
-    if (extSignal && controller) {
-      if (extSignal.aborted) controller.abort();
-      else {
-        onExtAbort = () => controller.abort();
-        extSignal.addEventListener('abort', onExtAbort, { once: true });
-      }
-    }
+    const infra = getInfra();
+    if (!infra) throw new Error('fetch API unavailable');
     try {
-      const res = await fetchFn(url, {
-        ...options,
-        signal: controller ? controller.signal : extSignal || undefined,
-        headers: {
-          Accept: 'application/json',
-          ...(options.headers || {})
-        }
-      });
-      const text = typeof res.text === 'function' ? await res.text() : '';
-      let parsed = null;
-      if (text) {
-        try {
-          parsed = JSON.parse(text);
-        } catch (_) {
-          parsed = null;
-        }
-      } else if (typeof res.json === 'function') {
-        parsed = await res.json().catch(() => null);
-      }
-      return { ok: Boolean(res.ok), status: res.status || 0, statusText: res.statusText || '', data: parsed, rawText: text };
+      return await infra.requestJson(url, options, timeoutMs);
     } catch (err) {
-      if (err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')))) {
-        throw new Error(timedOut ? t('网络请求超时', 'Request timed out') : t('请求已取消', 'Request cancelled'));
+      if (err && err.code === infra.ERR_TIMEOUT) {
+        throw new Error(t('网络请求超时', 'Request timed out'));
+      }
+      if (err && err.code === infra.ERR_ABORTED) {
+        throw new Error(t('请求已取消', 'Request cancelled'));
       }
       throw err;
-    } finally {
-      if (timer) clearTimeout(timer);
-      if (extSignal && onExtAbort) extSignal.removeEventListener('abort', onExtAbort);
     }
   }
 
@@ -505,11 +473,12 @@
 
   // ==================== Info API Queries ====================
 
-  async function postHlInfo(body, timeoutMs = HL_DEFAULT_TIMEOUT_MS) {
+  async function postHlInfo(body, timeoutMs = HL_DEFAULT_TIMEOUT_MS, signal = null) {
     const res = await fetchJsonWithTimeout(`${HL_API_URL}/info`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: signal || undefined
     }, timeoutMs);
     if (!res.ok) {
       throw new Error(`Hyperliquid info HTTP ${res.status}`);
@@ -1548,6 +1517,7 @@
     computeHlActionHash,
     signHlL1Action,
     signHlUserSignedAction,
+    postHlInfo,
     fetchHlMarkets,
     attachTpslOrdersToPositions,
     parseHlClearinghouseState,
