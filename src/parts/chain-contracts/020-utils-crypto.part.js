@@ -13,6 +13,51 @@
     return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
   }
 
+  let _solanaRpcPool = null;
+  let _nearRpcPool = null;
+  const _evmRpcPools = Object.create(null);
+
+  function getSolanaRpcPool() {
+    if (!_solanaRpcPool) {
+      _solanaRpcPool = getInfra().createRpcPool({
+        endpoints: SOLANA_RPC_ENDPOINTS,
+        defaultCooldownMs: 90_000,
+        shouldCooldown: shouldCooldownRpcError,
+        cooldownStore: _solRpcCooldownUntil
+      });
+    }
+    return _solanaRpcPool;
+  }
+
+  function getNearRpcPool() {
+    if (!_nearRpcPool) {
+      _nearRpcPool = getInfra().createRpcPool({
+        endpoints: NEAR_RPC_ENDPOINTS,
+        defaultCooldownMs: 90_000,
+        shouldCooldown: shouldCooldownRpcError,
+        cooldownStore: _nearRpc429Until
+      });
+    }
+    return _nearRpcPool;
+  }
+
+  function getEvmRpcPool(chainKey) {
+    const key = String(chainKey || '').toLowerCase();
+    const cfg = EVM_CHAINS[key];
+    if (!cfg) return null;
+    const allRpcs = Array.isArray(cfg.rpcs) && cfg.rpcs.length > 0 ? cfg.rpcs : (cfg.rpc ? [cfg.rpc] : []);
+    if (allRpcs.length === 0) return null;
+    if (!_evmRpcPools[key]) {
+      _evmRpcPools[key] = getInfra().createRpcPool({
+        endpoints: () => (Array.isArray(cfg.rpcs) && cfg.rpcs.length > 0 ? cfg.rpcs : (cfg.rpc ? [cfg.rpc] : [])),
+        defaultCooldownMs: 90_000,
+        shouldCooldown: shouldCooldownRpcError,
+        cooldownStore: _evmRpcCooldownUntil
+      });
+    }
+    return _evmRpcPools[key];
+  }
+
   // 把 infra 层的请求错误码翻译成用户可读文案（infra 本身不做国际化）
   function translateInfraRequestError(err, infra) {
     if (err && infra) {

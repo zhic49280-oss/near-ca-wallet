@@ -1,6 +1,6 @@
 // 基础设施层真实行为测试：RPC 节点池与 HTTP 请求。全部调用真实代码，不读源码文本。
 import { describe, it, expect, vi } from 'vitest';
-import { createRpcPool, success, retry } from '../../src/infra/rpc-pool.mjs';
+import { createRpcPool, success, retry, fatal } from '../../src/infra/rpc-pool.mjs';
 import { requestJson, ERR_ABORTED, ERR_TIMEOUT } from '../../src/infra/http.mjs';
 
 const A = 'https://rpc-a.test';
@@ -107,8 +107,74 @@ describe('RpcPool 故障切换', () => {
 
   it('attempt 返回非法值是编程错误，必须抛出而不是被当成节点故障吞掉', async () => {
     const pool = createRpcPool({ endpoints: [A, B] });
-    await expect(pool.run(async () => 'oops')).rejects.toThrow(/must return success\(\) or retry\(\)/);
+    await expect(pool.run(async () => 'oops')).rejects.toThrow(/must return success\(\), retry\(\), or fatal\(\)/);
     expect(pool.isCooling(A)).toBe(false);
+  });
+
+  it('fatal 返回确定性业务错误：立即抛出，不冷却当前节点，也不请求备用节点', async () => {
+    const pool = createRpcPool({ endpoints: [A, B] });
+    const calls = [];
+    await expect(
+      pool.run(async (u) => {
+        calls.push(u);
+        return fatal(new Error('execution reverted'));
+      })
+    ).rejects.toThrow('execution reverted');
+    expect(calls).toEqual([A]);
+    expect(pool.isCooling(A)).toBe(false);
+  });
+
+  it('延迟对冲竞速（hedgeDelayMs）：主节点慢时自动并发备用，慢节点被取消后不被误冷却', async () => {
+    const pool = createRpcPool({ endpoints: [A, B, C] });
+    const calls = [];
+    const v = await pool.run(
+      async (u, sig) => {
+        calls.push(u);
+        if (u === A) {
+          await new Promise((_r, rej) => sig.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+        }
+        return success('fast-backup');
+      },
+      { hedgeDelayMs: 15 }
+    );
+    expect(v).toBe('fast-backup');
+    expect(calls).toEqual([A, B]);
+    expect(pool.isCooling(A)).toBe(false);
+  });
+
+  it('延迟对冲竞速：前两个节点都失败时，自动顺序回退到第 3 个节点', async () => {
+    const pool = createRpcPool({ endpoints: [A, B, C] });
+    const v = await pool.run(
+      async (u) => (u === C ? success('from-c') : retry(30_000, new Error(`fail:${u}`))),
+      { hedgeDelayMs: 10 }
+    );
+    expect(v).toBe('from-c');
+    expect(pool.isCooling(A)).toBe(true);
+    expect(pool.isCooling(B)).toBe(true);
+  });
+
+  it('preferFirstAlone：本地代理优先单独尝试，成功即返回，不触发公共节点', async () => {
+    const LOCAL = 'http://127.0.0.1:8080/solana-rpc';
+    const pool = createRpcPool({ endpoints: [LOCAL, A, B] });
+    const calls = [];
+    const v = await pool.run(
+      async (u) => (calls.push(u), success('local-ok')),
+      { hedgeDelayMs: 5, preferFirstAlone: (u) => u.endsWith('/solana-rpc') }
+    );
+    expect(v).toBe('local-ok');
+    expect(calls).toEqual([LOCAL]);
+  });
+
+  it('支持共享外部 cooldownStore 与 allCooling 检测', () => {
+    const shared = {};
+    const p1 = createRpcPool({ endpoints: [A, B], cooldownStore: shared });
+    const p2 = createRpcPool({ endpoints: [A, B], cooldownStore: shared });
+    expect(p1.allCooling()).toBe(false);
+    p1.cooldown(A, 60_000);
+    expect(p2.isCooling(A)).toBe(true);
+    expect(p2.allCooling()).toBe(false);
+    p2.cooldown(B, 60_000);
+    expect(p1.allCooling()).toBe(true);
   });
 
   it('节点列表为空时创建失败', () => {

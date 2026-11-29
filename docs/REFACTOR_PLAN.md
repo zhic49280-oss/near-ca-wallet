@@ -66,11 +66,13 @@
 
 ### 阶段 3：按层迁移（顺序固定，每步保持全绿）
 - [~] 3a Infra（进行中）
-  - [x] 新模块 `src/infra/http.mjs`（带超时/取消的 JSON 请求）与 `src/infra/rpc-pool.mjs`（多节点故障切换 + 冷却），含 19 个真实行为测试（`test/unit/infra.spec.mjs`）
-  - [ ] **旧代码接入新模块**（尚未做）：目前新模块是独立的，运行中的钱包仍在用旧实现。旧实现的现状：
-    - `fetchJsonWithTimeout` 在 3 处各写一份，且行为不同（`chain-contracts/030-rpc-balances` 抛错并返回 data；`near-intents/000-core-utils` 返回 `{ok,status,data}`；`ui-controller/061-token-detail-ui` 失败返回 `null`）
-    - 故障切换循环在 Solana（`040-solana`）、EVM（`070-evm` 两处）、NEAR（`080-near` 的 `nearRpcPostAsync` 与 `near-intents` 的 `_execNearRpcQueryWithFallback`）各写一份，错误分类与冷却时长各不相同
-    - 接入前提：先为每处旧行为写“特征测试”钉住现状，再逐处替换；需要把 `src/infra/*.mjs` 打成 IIFE 供旧脚本加载（涉及 `index.html`、`sw.js`、`sync-assets.js`、测试加载顺序）
+  - [x] `src/infra/http.mjs`（带超时/取消的 JSON 请求）与 `src/infra/rpc-pool.mjs`（多节点故障切换、延迟对冲竞速、冷却、`fatal` 确定性错误直抛、本地代理优先、可共享冷却表），打包为 `src/infra.js`（全局 `NearCAInfra`，由 `scripts/build-infra.js` 生成，在 `index.html` 中先于其他脚本加载）
+  - [x] **5 处重复的 `fetchJsonWithTimeout` 全部收敛到 `NearCAInfra.requestJson`**：`chain-contracts`、`near-intents`、`ui-controller/061`、`limit-orders.js`、`hyperliquid-perps.js`
+  - [x] **5 处手写的故障切换循环收敛到 `RpcPool`**：Solana `callSolanaRpc`、EVM `callEvmRpc` 与 `withEvmProviderFailover`、NEAR `nearRpcPostAsync` 与 `_execNearRpcQueryWithFallback`。各链仍保留各自的“响应是否算失败”判定（这是链特有业务策略，不属于 infra）
+  - [x] 迁移前先写 20 个特征测试钉住旧行为（`test/unit/legacy-rpc-characterization.spec.mjs`），迁移后全部通过
+  - [x] 顺带修复的旧缺陷：Solana 发送交易遇到确定性错误（如参数无效）时，原代码的 `throw` 被同一 `try` 的 `catch` 吞掉，导致白白请求备用节点，并把健康的主节点冷却 90 秒；现在只请求一次且不冷却
+  - [ ] 仍未迁移的节点选择逻辑（行为各异，需逐处先写特征测试再迁）：`040-solana` 的 `raceSolanaTokenRpc`（`Promise.any` 竞速）、`_aggCooldownUntil`（聚合器冷却）、`ui-controller/061` 的 `EVM_LOGS_FALLBACK_RPCS`、`mining-pro.js` 的 RPC 网关
+  - [ ] 重复的工具函数：`safeRequire` / `getCryptoEngine` / `getTokenRegistry` / `t()` / `getLang()` 在多个模块各复制一份，待统一
   - [ ] WebSocket 重连（现仅 `ui-controller/163-perps-trade` 一处 `new WebSocket`）
   - [ ] 本地加密存储（`localStorage` 分散在 20+ 个文件中，需先梳理）
 - [ ] 3b Chains：定义 `ChainAdapter` 接口，逐链迁移 EVM → Solana → BTC → NEAR

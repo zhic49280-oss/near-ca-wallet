@@ -136,12 +136,15 @@ describe('[旧行为] Solana callSolanaRpc', () => {
     expect(calls[0]).toBe(primary);
   });
 
-  // 已知缺陷（迁移前现状）：确定性错误的 throw 被同一个 try 的 catch 吞掉，
-  // 所以会白白再请求备用节点，并把健康的主节点冷却 90 秒。修复后应改为“只请求一次，且不冷却”。
-  it('[已知缺陷] 发送交易遇到确定性错误（参数无效）：现状会继续请求备用节点，最终抛出该错误', async () => {
+  it('发送交易遇到确定性错误（参数无效）：立即抛出，不浪费备用节点请求，也不误冷却健康主节点', async () => {
     mockFetch(() => res({ jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'invalid params' } }));
     await expect(chain.callSolanaRpc('sendTransaction', ['tx'])).rejects.toThrow('invalid params');
-    expect(calls).toEqual([primary, backup]);
+    expect(calls).toEqual([primary]);
+
+    // 紧接着下一次正常请求仍优先走主节点（证明主节点没被误冷却）
+    mockFetch(() => res({ jsonrpc: '2.0', id: 1, result: 99 }));
+    expect(await chain.callSolanaRpc('getSlot', [])).toBe(99);
+    expect(calls).toEqual([primary]);
   });
 
   it('发送交易遇到“余额不足/模拟失败”类错误：立即抛出，不再尝试备用节点', async () => {

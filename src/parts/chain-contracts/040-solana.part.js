@@ -1,134 +1,33 @@
   // ==================== Solana RPC & Contract Execution ====================
 
   async function callSolanaRpc(method, params, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    const now = Date.now();
-    let active = SOLANA_RPC_ENDPOINTS.filter((u) => !(_solRpcCooldownUntil[u] > now));
-    if (active.length === 0) active = SOLANA_RPC_ENDPOINTS.slice();
+    const infra = getInfra();
+    const pool = getSolanaRpcPool();
     const isReadOnly = method !== 'sendTransaction' && method !== 'simulateTransaction';
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
 
-    // 本地 /solana-rpc 代理优先：先单独尝试本地代理，成功即返回，避免 800ms 对冲触发公共节点 403 噪音
-    if (active[0] && active[0].endsWith('/solana-rpc')) {
-      const localProxyUrl = active[0];
-      try {
-        const res = await fetchJsonWithTimeout(
-          localProxyUrl,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
-          timeoutMs
-        );
-        if (res && !res.error && res.result !== undefined) {
-          return res.result;
-        }
-        if (res && res.error) {
-          if (isDeterministicJsonRpcError(res.error)) {
-            throw new Error(res.error.message || JSON.stringify(res.error));
-          }
-          _solRpcCooldownUntil[localProxyUrl] = Date.now() + 90_000;
-        }
-      } catch (err) {
-        if (err && !err.status && err.name !== 'AbortError' && /simulation|blockhash|insufficient/i.test(String(err.message || ''))) {
-          throw err;
-        }
-        if (shouldCooldownRpcError(err)) {
-          _solRpcCooldownUntil[localProxyUrl] = Date.now() + 90_000;
-        }
-      }
-      active = active.slice(1);
-    }
-
-    if (isReadOnly && active.length > 1) {
-      // 延迟 hedged 请求：主节点先发，约 800ms 未返回再并发备用节点，避免每次读操作双倍消耗配额
-      const raceCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const runOne = async (rpcUrl) => {
-        try {
-          const res = await fetchJsonWithTimeout(
-            rpcUrl,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body,
-              signal: raceCtrl ? raceCtrl.signal : undefined
-            },
-            timeoutMs
-          );
-          if (res && !res.error && res.result !== undefined) {
-            if (raceCtrl && !raceCtrl.signal.aborted) raceCtrl.abort();
-            return res.result;
-          }
-          const msg = (res && res.error && res.error.message) || JSON.stringify(res?.error || 'RPC error');
-          if (res && res.error && !isDeterministicJsonRpcError(res.error)) {
-            _solRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-          }
-          throw new Error(msg);
-        } catch (err) {
-          if (!(raceCtrl && raceCtrl.signal.aborted) && shouldCooldownRpcError(err)) {
-            _solRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-          }
-          throw err;
-        }
-      };
-      let hedgeTimer = null;
-      try {
-        const primaryUrl = active[0];
-        const backupUrl = active[1];
-        const primaryPromise = runOne(primaryUrl);
-        let backupTriggered = false;
-        const backupPromise = new Promise((resolve, reject) => {
-          const trigger = () => {
-            if (backupTriggered) return;
-            backupTriggered = true;
-            if (hedgeTimer) {
-              clearTimeout(hedgeTimer);
-              hedgeTimer = null;
-            }
-            if (raceCtrl && raceCtrl.signal.aborted) {
-              reject(new Error('Aborted'));
-              return;
-            }
-            runOne(backupUrl).then(resolve, reject);
-          };
-          hedgeTimer = setTimeout(trigger, 800);
-          primaryPromise.catch(() => trigger());
-        });
-        return await Promise.any([primaryPromise, backupPromise]);
-      } catch (aggErr) {
-        const errs = aggErr && Array.isArray(aggErr.errors) ? aggErr.errors : [aggErr];
-        throw errs[0] || new Error('Solana RPC call failed');
-      } finally {
-        if (hedgeTimer) clearTimeout(hedgeTimer);
-        if (raceCtrl && !raceCtrl.signal.aborted) raceCtrl.abort();
-      }
-    }
-
-    let lastErr = null;
-    for (const rpcUrl of active) {
-      try {
+    return pool.run(
+      async (rpcUrl, signal) => {
         const res = await fetchJsonWithTimeout(
           rpcUrl,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body },
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal },
           timeoutMs
         );
         if (res && !res.error && res.result !== undefined) {
-          return res.result;
+          return infra.success(res.result);
         }
-        if (res && res.error) {
-          if (!isDeterministicJsonRpcError(res.error)) {
-            _solRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-          }
-          lastErr = new Error(res.error.message || JSON.stringify(res.error));
-          if (isDeterministicJsonRpcError(res.error)) throw lastErr;
+        const msg = (res && res.error && res.error.message) || JSON.stringify((res && res.error) || 'RPC error');
+        const err = new Error(msg);
+        if (res && res.error && (isDeterministicJsonRpcError(res.error) || /simulation|blockhash|insufficient/i.test(msg))) {
+          return infra.fatal(err);
         }
-      } catch (err) {
-        if (shouldCooldownRpcError(err)) {
-          _solRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-        }
-        lastErr = err;
-        if (err && !err.status && err.name !== 'AbortError' && /simulation|blockhash|insufficient/i.test(String(err.message || ''))) {
-          throw err;
-        }
+        return infra.retry(90_000, err);
+      },
+      {
+        hedgeDelayMs: isReadOnly ? 800 : 0,
+        preferFirstAlone: (u) => Boolean(u && u.endsWith('/solana-rpc'))
       }
-    }
-    throw lastErr || new Error('Solana RPC call failed');
+    );
   }
 
   async function waitForSolanaTxConfirmation(txSig, timeoutMs = 45000) {

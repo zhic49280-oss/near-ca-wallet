@@ -264,55 +264,63 @@
     return /MethodNotFound|ExecutionError|ContractExecutionError|AccountDoesNotExist|HostError/i.test(serialized);
   }
 
+  let _nearRpcPool = null;
+  function getNearRpcPool() {
+    if (!_nearRpcPool) {
+      _nearRpcPool = getInfra().createRpcPool({
+        endpoints: NEAR_RPC_ENDPOINTS,
+        defaultCooldownMs: 90_000,
+        cooldownStore: _rpc429Until
+      });
+    }
+    return _nearRpcPool;
+  }
+
   async function _execNearRpcQueryWithFallback(body, timeoutMs, signal = null) {
-    const now = Date.now();
-    let ordered = NEAR_RPC_ENDPOINTS.filter((u) => !(_rpc429Until[u] > now));
-    if (ordered.length === 0) ordered = NEAR_RPC_ENDPOINTS.slice();
+    const infra = getInfra();
+    const pool = getNearRpcPool();
     let lastResp = null;
-    for (const rpcUrl of ordered) {
+    try {
+      return await pool.run(
+        async (rpcUrl, legSig) => {
+          const resp = await fetchJsonWithTimeout(
+            rpcUrl,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body,
+              signal: legSig
+            },
+            timeoutMs
+          );
+          if (resp && (resp.status === 401 || resp.status === 403 || resp.status === 408 || resp.status === 410 || resp.status === 429 || resp.status >= 500)) {
+            lastResp = resp;
+            return infra.retry(90_000);
+          }
+          if (!resp || !resp.ok || !resp.data) {
+            lastResp = resp;
+            return infra.retry(resp && !resp.ok ? 30_000 : 0);
+          }
+          if (resp.data.error) {
+            if (isDeterministicNearRpcError(resp.data.error)) return infra.success(resp);
+            lastResp = resp;
+            return infra.retry(30_000);
+          }
+          return infra.success(resp);
+        },
+        { signal }
+      );
+    } catch (err) {
+      if (err && err.code === infra.ERR_ABORTED) {
+        throw translateInfraRequestError(err, infra);
+      }
       if (signal && signal.aborted) {
         const abortErr = new Error(t('请求已取消', 'Request aborted'));
         abortErr.name = 'AbortError';
         throw abortErr;
       }
-      try {
-        const resp = await fetchJsonWithTimeout(
-          rpcUrl,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-            signal: signal || undefined
-          },
-          timeoutMs
-        );
-        if (resp && (resp.status === 401 || resp.status === 403 || resp.status === 408 || resp.status === 410 || resp.status === 429 || resp.status >= 500)) {
-          _rpc429Until[rpcUrl] = Date.now() + 90_000;
-          lastResp = resp;
-          continue;
-        }
-        if (!resp || !resp.ok || !resp.data) {
-          if (resp && !resp.ok) _rpc429Until[rpcUrl] = Date.now() + 30_000;
-          lastResp = resp;
-          continue;
-        }
-        if (resp.data.error) {
-          if (isDeterministicNearRpcError(resp.data.error)) return resp;
-          _rpc429Until[rpcUrl] = Date.now() + 30_000;
-          lastResp = resp;
-          continue;
-        }
-        return resp;
-      } catch (err) {
-        if (signal && signal.aborted) {
-          const abortErr = new Error(t('请求已取消', 'Request aborted'));
-          abortErr.name = 'AbortError';
-          throw abortErr;
-        }
-        _rpc429Until[rpcUrl] = Date.now() + 90_000;
-      }
+      return lastResp;
     }
-    return lastResp;
   }
 
   async function nearRpcQueryWithFallback(payloadObj, timeoutMs = 4500, signal = null) {

@@ -65,14 +65,9 @@
   }
 
   async function callEvmRpc(chainKey, payload, timeoutMs = 6000) {
-    const key = String(chainKey || '').toLowerCase();
-    const cfg = EVM_CHAINS[key];
-    if (!cfg) return null;
-    const allRpcs = Array.isArray(cfg.rpcs) && cfg.rpcs.length > 0 ? cfg.rpcs : (cfg.rpc ? [cfg.rpc] : []);
-    if (allRpcs.length === 0) return null;
-    const now = Date.now();
-    let active = allRpcs.filter((u) => !(_evmRpcCooldownUntil[u] > now));
-    if (active.length === 0) active = allRpcs;
+    const pool = getEvmRpcPool(chainKey);
+    if (!pool) return null;
+    const infra = getInfra();
 
     const effTimeout = Math.min(timeoutMs, 5000);
     const bodyStr = JSON.stringify(payload);
@@ -80,94 +75,37 @@
     const methodName = !isBatch && payload && payload.method ? String(payload.method) : '';
     const isReadOnly = isBatch || !/sendRawTransaction|sendTransaction/i.test(methodName);
 
-    const trySingleEndpoint = async (rpcUrl, signal = undefined) => {
-      try {
-        const res = await fetchJsonWithTimeout(
-          rpcUrl,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: bodyStr,
-            signal
-          },
-          effTimeout
-        );
-        if (Array.isArray(res)) {
-          const allErrors = res.length > 0 && res.every((item) => item && item.error && item.result === undefined);
-          if (allErrors) {
-            const firstErr = res[0].error;
-            if (isDeterministicJsonRpcError(firstErr)) return { deterministicError: true, data: null };
-            _evmRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-            return { deterministicError: false, data: null };
+    return pool
+      .run(
+        async (rpcUrl, signal) => {
+          const res = await fetchJsonWithTimeout(
+            rpcUrl,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: bodyStr,
+              signal
+            },
+            effTimeout
+          );
+          if (Array.isArray(res)) {
+            const allErrors = res.length > 0 && res.every((item) => item && item.error && item.result === undefined);
+            if (allErrors) {
+              return isDeterministicJsonRpcError(res[0].error) ? infra.success(null) : infra.retry(90_000);
+            }
+            return infra.success(res);
           }
-          return { deterministicError: false, data: res };
-        }
-        if (res && res.result !== undefined && !res.error) {
-          return { deterministicError: false, data: res };
-        }
-        if (res && res.error) {
-          if (isDeterministicJsonRpcError(res.error)) {
-            return { deterministicError: true, data: null };
+          if (res && res.result !== undefined && !res.error) {
+            return infra.success(res);
           }
-          _evmRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-        }
-      } catch (err) {
-        if (!(signal && signal.aborted) && shouldCooldownRpcError(err)) {
-          _evmRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
-        }
-      }
-      return { deterministicError: false, data: null };
-    };
-
-    // Hedged racing for read-only calls when >= 2 healthy RPCs exist: launch backup after 1500ms if primary is slow
-    if (isReadOnly && active.length >= 2) {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const sig = ctrl ? ctrl.signal : undefined;
-      let hedgeTimer = null;
-      try {
-        const primary = trySingleEndpoint(active[0], sig).then((r) => {
-          if (r && (r.data !== null || r.deterministicError)) return r;
-          throw new Error('primary_failed');
-        });
-        const backup = new Promise((resolve, reject) => {
-          let settled = false;
-          const runBackup = () => {
-            if (settled || (sig && sig.aborted)) { reject(new Error('aborted')); return; }
-            trySingleEndpoint(active[1], sig).then((r) => {
-              if (r && (r.data !== null || r.deterministicError)) resolve(r);
-              else reject(new Error('backup_failed'));
-            }).catch(reject);
-          };
-          hedgeTimer = setTimeout(runBackup, 1500);
-          primary.catch(() => {
-            if (hedgeTimer) { clearTimeout(hedgeTimer); hedgeTimer = null; }
-            runBackup();
-          });
-        });
-        const winner = await Promise.any([primary, backup]);
-        if (hedgeTimer) clearTimeout(hedgeTimer);
-        if (ctrl && !ctrl.signal.aborted) ctrl.abort();
-        if (winner && winner.deterministicError) return null;
-        if (winner && winner.data !== null) return winner.data;
-      } catch (_) {
-        if (hedgeTimer) clearTimeout(hedgeTimer);
-        if (ctrl && !ctrl.signal.aborted) ctrl.abort();
-      }
-      // Try any remaining endpoints beyond the first two
-      for (let i = 2; i < active.length; i++) {
-        const r = await trySingleEndpoint(active[i]);
-        if (r.deterministicError) return null;
-        if (r.data !== null) return r.data;
-      }
-      return null;
-    }
-
-    for (const rpcUrl of active) {
-      const r = await trySingleEndpoint(rpcUrl);
-      if (r.deterministicError) return null;
-      if (r.data !== null) return r.data;
-    }
-    return null;
+          if (res && res.error) {
+            return isDeterministicJsonRpcError(res.error) ? infra.success(null) : infra.retry(90_000);
+          }
+          return infra.retry(0);
+        },
+        { hedgeDelayMs: isReadOnly ? 1500 : 0 }
+      )
+      .catch(() => null);
   }
 
   function isEvmReceiptSuccess(receipt) {
@@ -305,8 +243,8 @@
 
     const paddedAddr = addr.toLowerCase().replace(/^0x/, '').padStart(64, '0');
     const tokens = Object.create(null);
-    const allRpcList = Array.isArray(cfg.rpcs) && cfg.rpcs.length > 0 ? cfg.rpcs : (cfg.rpc ? [cfg.rpc] : []);
-    const allInCooldown = () => allRpcList.length > 0 && allRpcList.every((u) => (_evmRpcCooldownUntil[u] || 0) > Date.now());
+    const evmPool = getEvmRpcPool(key);
+    const allInCooldown = () => Boolean(evmPool && evmPool.allCooling());
 
     try {
       if (validTokens.length === 0) {
@@ -449,13 +387,8 @@
    * Unifies Arc Mainnet (5042) native USDC (18 decimals) vs precompile ERC-20 USDC (6 decimals).
    */
   function getOrderedHealthyEvmRpcs(chainKey) {
-    const key = String(chainKey || '').toLowerCase();
-    const cfg = EVM_CHAINS[key];
-    if (!cfg) return [];
-    const all = Array.isArray(cfg.rpcs) && cfg.rpcs.length > 0 ? cfg.rpcs : (cfg.rpc ? [cfg.rpc] : []);
-    const now = Date.now();
-    const healthy = all.filter((u) => !(_evmRpcCooldownUntil[u] > now));
-    return healthy.length > 0 ? healthy : all;
+    const pool = getEvmRpcPool(chainKey);
+    return pool ? pool.order() : [];
   }
 
   function createEvmStaticProvider(cfg, rpcUrl, ethersLib) {
@@ -468,21 +401,25 @@
   async function withEvmProviderFailover(chainKey, ethersLib, taskFn) {
     const cfg = EVM_CHAINS[String(chainKey || '').toLowerCase()];
     if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
-    const rpcs = getOrderedHealthyEvmRpcs(chainKey);
-    let lastErr = null;
-    for (const rpcUrl of rpcs) {
+    const pool = getEvmRpcPool(chainKey);
+    if (!pool) throw new Error(t('EVM RPC 执行失败', 'EVM RPC execution failed'));
+    const infra = getInfra();
+    return pool.run(async (rpcUrl) => {
       const provider = createEvmStaticProvider(cfg, rpcUrl, ethersLib);
       try {
-        return await taskFn(provider, cfg, rpcUrl);
+        return infra.success(await taskFn(provider, cfg, rpcUrl));
       } catch (err) {
-        lastErr = err;
         const msg = String((err && (err.shortMessage || err.message)) || '').toLowerCase();
-        const isRevert = err && (err.code === 'CALL_EXCEPTION' || err.code === 'INSUFFICIENT_FUNDS' || err.code === 'NONCE_EXPIRED' || /reverted|insufficient funds|already known/i.test(msg));
-        if (isRevert) throw err;
-        _evmRpcCooldownUntil[rpcUrl] = Date.now() + 90_000;
+        const isRevert = Boolean(
+          err &&
+            (err.code === 'CALL_EXCEPTION' ||
+              err.code === 'INSUFFICIENT_FUNDS' ||
+              err.code === 'NONCE_EXPIRED' ||
+              /reverted|insufficient funds|already known/i.test(msg))
+        );
+        return isRevert ? infra.fatal(err) : infra.retry(90_000, err);
       }
-    }
-    throw lastErr || new Error(t('EVM RPC 执行失败', 'EVM RPC execution failed'));
+    });
   }
 
   function isEvmDeterministicEstimateError(err) {

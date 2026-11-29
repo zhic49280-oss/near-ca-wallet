@@ -26,48 +26,45 @@
   }
 
   async function nearRpcPostAsync(payload, timeoutMs = 8000, signal = null) {
-    const now = Date.now();
-    const activeUrls = NEAR_RPC_ENDPOINTS.filter((u) => !(_nearRpc429Until[u] > now));
-    const ordered = activeUrls.length > 0 ? activeUrls : NEAR_RPC_ENDPOINTS;
-    let lastErr = null;
-    for (const url of ordered) {
-      if (signal && signal.aborted) break;
-      try {
-        const res = await fetchJsonWithTimeout(
-          url,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            signal
-          },
-          timeoutMs
-        );
-        if (res && typeof res === 'object') {
-          if (res.result !== undefined) return res;
-          if (res.error !== undefined) {
-            const errStr = JSON.stringify(res.error);
-            if (/UNKNOWN_ACCOUNT|MethodNotFound|ExecutionError|ContractExecutionError|AccountDoesNotExist|HostError/i.test(errStr)) {
-              return res;
+    const infra = getInfra();
+    const pool = getNearRpcPool();
+    const body = JSON.stringify(payload);
+    try {
+      return await pool.run(
+        async (url, legSig) => {
+          const res = await fetchJsonWithTimeout(
+            url,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body,
+              signal: legSig
+            },
+            timeoutMs
+          );
+          if (res && typeof res === 'object') {
+            if (res.result !== undefined) return infra.success(res);
+            if (res.error !== undefined) {
+              const errStr = JSON.stringify(res.error);
+              if (/UNKNOWN_ACCOUNT|MethodNotFound|ExecutionError|ContractExecutionError|AccountDoesNotExist|HostError/i.test(errStr)) {
+                return infra.success(res);
+              }
+              if (/rate|limit|429|timeout|unavailable/i.test(errStr)) {
+                return infra.retry(90_000, new Error(res.error.message || errStr));
+              }
+              return infra.success(res);
             }
-            if (/rate|limit|429|timeout|unavailable/i.test(errStr)) {
-              _nearRpc429Until[url] = Date.now() + 90_000;
-              lastErr = new Error(res.error.message || errStr);
-              continue;
-            }
-            return res;
           }
-        }
-        _nearRpc429Until[url] = Date.now() + 30_000;
-      } catch (err) {
-        if (signal && signal.aborted) throw err;
-        if (shouldCooldownRpcError(err)) {
-          _nearRpc429Until[url] = Date.now() + 90_000;
-        }
-        lastErr = err;
+          return infra.retry(30_000);
+        },
+        { signal }
+      );
+    } catch (err) {
+      if (err && err.code === infra.ERR_ABORTED) {
+        throw translateInfraRequestError(err, infra);
       }
+      throw err || new Error(t('NEAR 网络节点请求失败，请稍后重试', 'NEAR network request failed. Please try again.'));
     }
-    throw lastErr || new Error(t('NEAR 网络节点请求失败，请稍后重试', 'NEAR network request failed. Please try again.'));
   }
 
   function encodeNearPublicKeyBorsh(publicKeyStr) {
