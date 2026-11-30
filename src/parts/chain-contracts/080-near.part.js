@@ -426,23 +426,14 @@
       throw new Error(t('转账数量过小', 'Transfer amount too small'));
     }
 
-    const actionBytes = concatUint8Arrays([
-      new Uint8Array([3]), // Action::Transfer
-      encodeU128LE(yoctoAmount)
-    ]);
-
-    const txHash = await buildSignAndBroadcastNearActions({
-      accountId: sender,
-      publicKeyStr: pub,
-      privateKeyStr: priv,
-      receiverId,
-      actionsBytes: actionBytes
-    });
-
-    return {
-      txHash,
-      explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`
-    };
+    const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
+    if (framework && typeof framework.sendNearNativeTransfer === 'function') {
+      const out = await framework.sendNearNativeTransfer({ rpcPost: nearRpcPostAsync, accountId: sender, publicKeyStr: pub, privateKeyStr: priv, receiverId, amountNear, explorerBase: NEAR_EXPLORER_TX });
+      return { txHash: out.txHash, explorerUrl: out.explorerUrl || `${NEAR_EXPLORER_TX}${out.txHash}` };
+    }
+    const actionBytes = concatUint8Arrays([new Uint8Array([3]), encodeU128LE(yoctoAmount)]);
+    const outcome = await buildSignAndBroadcastNearActionsWithOutcome({ accountId: sender, publicKeyStr: pub, privateKeyStr: priv, receiverId, actionsBytes: actionBytes });
+    return { txHash: outcome.txHash, explorerUrl: `${NEAR_EXPLORER_TX}${outcome.txHash}` };
   }
 
   async function executeNearNep141Transfer({
