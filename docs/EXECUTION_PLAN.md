@@ -69,11 +69,11 @@
 - A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。**已完成 native/dev 启动路径**。
 
 ### B）护栏（与 A 并行）
-- B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**待做**
+- B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**已落地**：`src/parts` 不再被 exclude，新增 `new-layers-no-legacy-parts`（新分层禁止 import 旧分片）与 `parts-inward-only`（旧分片只能向内引用 chains/domain/infra，按允许目标目录约束所有解析到本地文件的依赖——仓库根/其他目录的相对目标也拦，仅显式豁免 src 根 build 拼接产物；bare npm / Node core / 已登记不可解析引用另行放行或锁死）；`npm run check:deps` 改由 `scripts/check-dep-boundary.js` 执行，历史豁免写 `docs/dep-boundary-legacy-baseline.json`（当前 0 条），审批集合锁死在脚本常量 `APPROVED_LEGACY_EDGES`（空集）——JSON 只能是其子集，新增边/缺行号/规则不符/未登记相对引用一律失败，只减不增
 - B2 UI 全局耦合基线 + 只减不增（`scripts/check-ui-globals.js`，基线 `docs/ui-globals-baseline.json`）。**已落地**
 - B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**；基线已拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 不再自动改冻结基线；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline` 并在提交说明写明原因。
 - B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段（Domain 测试已有；vault 保存路径已通过 `splitWalletState` 深扫，浏览器 legacy 读取路径仍待补）。
-- B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**待做**
+- B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**已落地（除缓存版本自动生成）**：`scripts/check-file-size.js`（`check:file-size`）——`src/{app,domain,chains,infra}` 源码（`.js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts`）硬上限 600 行/超 300 行警告，扫描逻辑抽成 `scanLayers()`/`scanParts()` 纯函数供真实文件行为测试；`src/parts` 单分片硬上限 60KB；存量超 600 行的 2 个文件冻结在 `docs/file-size-baseline.json`，审批集合锁死在脚本常量 `APPROVED_GRANDFATHERED`（只有这两个文件，禁止新增路径或提高行数，降到上限内必须删条目）
 
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。

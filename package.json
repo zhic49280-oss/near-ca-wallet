@@ -12,10 +12,11 @@
     "build": "node scripts/build-parts.js && node scripts/build-infra.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
     "sync": "npm run build",
     "test:unit": "vitest run",
-    "check:deps": "depcruise src --config .dependency-cruiser.cjs",
+    "check:deps": "node scripts/check-dep-boundary.js",
+    "check:file-size": "node scripts/check-file-size.js",
     "check:legacy": "node scripts/check-legacy-freeze.js",
     "check:ui-globals": "node scripts/check-ui-globals.js",
-    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run test:unit && npm test"
+    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run test:unit && npm test"
   },
   "type": "commonjs",
   "license": "ISC",

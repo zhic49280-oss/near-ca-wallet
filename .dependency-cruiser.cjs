@@ -1,7 +1,10 @@
 /**
- * 分层依赖边界规则（详见 docs/REFACTOR_PLAN.md）
+ * 分层依赖边界规则（详见 docs/REFACTOR_PLAN.md / docs/EXECUTION_PLAN.md §B1）
  * 依赖方向只能是：UI(src/app) -> Domain(src/domain) -> Chains(src/chains) -> Infra(src/infra)
- * 运行：npm run check:deps
+ * src/parts 是显式 legacy 区：新分层不得回引旧分片；旧分片只允许向内引用 chains/domain/infra。
+ *
+ * 运行：npm run check:deps（= node scripts/check-dep-boundary.js，带只减不增的豁免基线）
+ * 本文件只声明规则；历史豁免写在 docs/dep-boundary-legacy-baseline.json，由脚本过滤。
  */
 module.exports = {
   forbidden: [
@@ -34,6 +37,32 @@ module.exports = {
       to: { path: '^src/(app|domain|chains)/' }
     },
     {
+      name: 'new-layers-no-legacy-parts',
+      comment:
+        '新分层（UI/Domain/Chains/Infra）不得 import 旧分片 src/parts/*；能力缺口补在新层接口上，旧分片只能变薄。',
+      severity: 'error',
+      from: { path: '^src/(app|domain|chains|infra)/' },
+      to: { path: '^src/parts/' }
+    },
+    {
+      name: 'parts-inward-only',
+      comment:
+        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）。按“允许目标目录”约束所有解析到本地文件的依赖：除这三层以外的任何本地目标（app、parts 之间、src 根旧模块、仓库根或其他目录的源码）一律禁止；src 根的 build 拼接产物是分片运行期 require 的生成文件，显式豁免（仅限这些确切路径）。bare npm / Node 核心模块不受此规则约束（dependencyTypes 不含 local）；不可解析的相对引用由 scripts/check-dep-boundary.js 的 [parts-unresolved] 单独锁死。',
+      severity: 'error',
+      from: { path: '^src/parts/' },
+      to: {
+        // 只看解析到本地文件的依赖：npm 包（含经 junction 解析到仓库外的 node_modules）与
+        // Node 核心模块的 dependencyTypes 不含 local，因此继续可用。
+        dependencyTypes: ['local'],
+        pathNot: [
+          '^src/(chains|domain|infra)/',
+          // build 拼接产物：src/parts 里的 require('./chain-contracts.js') 之类只在拼接后
+          // 才指向 src/<name>.js；这些生成文件不参与巡航，这里显式放行，别再放宽到其他路径。
+          '^src/(chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$'
+        ]
+      }
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       comment: '禁止循环依赖。',
@@ -43,7 +72,10 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '^src/(parts|infra\\.js|framework-ui\\.js|jsqr-lazy\\.js)' },
+    // 只排除 build 拼接产物；src/parts 现在必须参与巡航，否则 legacy 区的进出边不可见。
+    exclude: {
+      path: '^src/(chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$'
+    },
     tsPreCompilationDeps: false,
     moduleSystems: ['es6', 'cjs']
   }
