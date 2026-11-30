@@ -25,6 +25,8 @@ const uiController = require('../src/ui-controller.js');
 // window.NearCAFramework for domain helpers. Expose the real domain module
 // (pure functions, no DOM) instead of duplicating its logic in tests.
 const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
+const walletRecordDomain = require('../src/domain/wallet/wallet-record.mjs');
+const secretScanDomain = require('../src/domain/wallet/secret-scan.mjs');
 const contactDomain = require('../src/domain/contacts/contact-record.mjs');
 const sendDomain = require('../src/domain/send/send-asset.mjs');
 const sendDispatchDomain = require('../src/domain/send/dispatch.mjs');
@@ -41,7 +43,7 @@ const perpsDomain = require('../src/domain/perps/format.mjs');
 const limitDomain = require('../src/domain/limit/price.mjs');
 const amountsDomain = require('../src/domain/amounts/fee-plan.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, evmTransferDomain, pearlTransferDomain, bitcoinTransferDomain, baseUnitsDomain, solanaTransferDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, walletRecordDomain, secretScanDomain, contactDomain, sendDomain, sendDispatchDomain, evmTransferDomain, pearlTransferDomain, bitcoinTransferDomain, baseUnitsDomain, solanaTransferDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

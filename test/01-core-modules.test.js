@@ -1097,40 +1097,88 @@ test('Module 5: prepareSweepMinerToNearIntent blocks insufficient prl1p... balan
 
 // ==================== Modules 6 & 7: state.js, ui-controller.js, index.html, build ====================
 
-test('Module 6: pearl_user_wallets_v4 -> near_ca_wallets_v1 automatic wallet migration', async () => {
+test('Module 6: legacy plaintext wallet with secret fields is blocked before entering state (B4)', async () => {
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.mjs');
   const legacyPayload = {
     wallets: [
       {
         id: 'legacy_w1',
         name: 'Pearl Legacy',
         mnemonic: TEST_MNEMONIC,
+        evmPrivateKey: `0x${'ab'.repeat(32)}`,
+        address: 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74',
+        balance: 12.5,
+        nearBalance: 3.25
+      }
+    ],
+    activeWalletId: 'legacy_w1'
+  };
+  state.wallets = [];
+  state.walletLoadError = null;
+
+  await withMockedStorage(
+    { [state.LEGACY_WALLETS_STORAGE_KEY]: JSON.stringify(legacyPayload) },
+    async (storage) => {
+      let error = null;
+      try {
+        state.loadWallets();
+      } catch (err) {
+        error = err;
+      }
+      assert.ok(error, 'legacy state with mnemonic/privateKey must fail closed with a code');
+      assert.equal(error.code, 'WALLET_LEGACY_SECRETS_BLOCKED');
+      assert.equal(state.wallets.length, 0, 'legacy secrets must never be assembled into state');
+      assert.equal(storage.getItem(state.WALLETS_STORAGE_KEY), null, 'blocked state must not be rewritten');
+      assert.equal(
+        storage.getItem(state.LEGACY_WALLETS_STORAGE_KEY),
+        JSON.stringify(legacyPayload),
+        'legacy plaintext must stay untouched for the next vault migration retry'
+      );
+      assert.deepEqual(error.leakPaths, ['wallets[0].mnemonic', 'wallets[0].evmPrivateKey']);
+      assert.ok(!JSON.stringify(error.leakPaths).includes('abandon'), 'leak paths must not contain secret values');
+      assert.deepEqual(findSecretLeaks(state.wallets), []);
+    }
+  );
+});
+
+test('Module 6: public-only pearl_user_wallets_v4 record still migrates to near_ca_wallets_v1', async () => {
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.mjs');
+  const legacyPayload = {
+    wallets: [
+      {
+        id: 'legacy_pub',
+        name: 'Pearl Public',
+        accountType: 'standard',
         address: 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74',
         balance: 12.5,
         nearBalance: 3.25,
         multiBalances: { sol: 1.5, eth: 0.4, base: 0.1, bnb: 2.0 }
       }
     ],
-    activeWalletId: 'legacy_w1'
+    activeWalletId: 'legacy_pub'
   };
+  state.wallets = [];
 
   await withMockedStorage(
     { [state.LEGACY_WALLETS_STORAGE_KEY]: JSON.stringify(legacyPayload) },
     async (storage) => {
       const wallets = state.loadWallets();
       assert.equal(wallets.length, 1);
-      assert.equal(state.activeWalletId, 'legacy_w1');
+      assert.equal(state.activeWalletId, 'legacy_pub');
       assert.equal(wallets[0].nativeBalances.prl, 12.5);
       assert.equal(wallets[0].nativeBalances.near, 3.25);
       assert.equal(wallets[0].nativeBalances.sol, 1.5);
       assert.equal(wallets[0].nativeBalances.eth, 0.4);
       assert.equal(wallets[0].nativeBalances.base, 0.1);
       assert.equal(wallets[0].nativeBalances.bsc, 2.0);
+      assert.deepEqual(findSecretLeaks(wallets), [], 'state wallets must stay public-only');
 
       const migratedJson = storage.getItem(state.WALLETS_STORAGE_KEY);
       assert.ok(migratedJson, 'Migrated wallets must be saved under near_ca_wallets_v1');
       const parsed = JSON.parse(migratedJson);
       assert.equal(parsed.wallets.length, 1);
-      assert.equal(parsed.activeWalletId, 'legacy_w1');
+      assert.equal(parsed.activeWalletId, 'legacy_pub');
+      assert.equal(parsed.wallets[0].mnemonic, undefined, 'persisted public record must not carry secret keys');
     }
   );
 });

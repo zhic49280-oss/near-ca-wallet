@@ -19,3 +19,7 @@ npm-debug.log*
 /dist/
 /android/app/src/main/assets/public/
 /ios/App/App/public/
+
+# local agent scratch (not project source)
+.hermes/
+IDEA.md

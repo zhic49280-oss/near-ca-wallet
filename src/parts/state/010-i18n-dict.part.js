@@ -704,7 +704,7 @@
     pendingMnemonic: '',
     vault: null,
     vaultInitialized: false,
-    walletSecrets: null,
+    walletSecrets: null, walletSecretLeaks: null, walletLoadError: null,
 
     swap: {
       panelMode: 'market', // 'market' | 'limit'
