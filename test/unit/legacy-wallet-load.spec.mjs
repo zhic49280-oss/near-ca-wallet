@@ -285,3 +285,137 @@ describe('state.loadWallets：Domain 检查器桥接缺失时 fail-closed', () =
     expect(JSON.stringify(state.walletLoadError)).not.toContain('abandon');
   });
 });
+
+function withGlobalFramework(value, run) {
+  const savedGlobal = globalThis.NearCAFramework;
+  const hadWindow = typeof globalThis.window !== 'undefined' && globalThis.window;
+  const savedWindow = hadWindow ? hadWindow.NearCAFramework : undefined;
+  if (value === null) {
+    delete globalThis.NearCAFramework;
+    if (hadWindow) delete hadWindow.NearCAFramework;
+  } else {
+    globalThis.NearCAFramework = value;
+    if (hadWindow) hadWindow.NearCAFramework = value;
+  }
+  try {
+    return run();
+  } finally {
+    if (savedGlobal === undefined) delete globalThis.NearCAFramework;
+    else globalThis.NearCAFramework = savedGlobal;
+    if (hadWindow) {
+      if (savedWindow === undefined) delete hadWindow.NearCAFramework;
+      else hadWindow.NearCAFramework = savedWindow;
+    }
+  }
+}
+
+describe('state.saveWallets：vault 模式下 Domain bridge 缺失/不完整必须 fail-closed', () => {
+  const vaultStub = () => ({ isUnlocked: () => true, writeSecretPayload: () => Promise.resolve(true) });
+
+  it('完全无 NearCAFramework 时返回 false，任何明文键都不写入', () => {
+    state.vaultInitialized = true;
+    state.vault = vaultStub();
+    state.wallets = [{ id: 'vault_w1', nearAddress: 'vault.near', mnemonic: MNEMONIC_12 }];
+
+    const saved = withGlobalFramework(null, () => state.saveWallets());
+
+    expect(saved).toBe(false);
+    expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(PUBLIC_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  it('bridge 不完整（缺 splitWalletState / findSecretLeaks 等）同样拒绝写盘', () => {
+    state.vaultInitialized = true;
+    state.vault = vaultStub();
+    state.wallets = [{ id: 'vault_w2', nearAddress: 'vault2.near', mnemonic: MNEMONIC_12 }];
+
+    const partialBridge = { assertNoSecretFieldLeaks: secretScanDomain.assertNoSecretFieldLeaks };
+    const saved = withGlobalFramework(partialBridge, () => state.saveWallets());
+
+    expect(saved).toBe(false);
+    expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(PUBLIC_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+});
+
+describe('state.initState：读取被拒绝时清空内存里的旧 wallet secret', () => {
+  it('预置含 mnemonic 的内存 wallet + 字段型秘密 legacy storage：拒绝后旧 secret 不残留', () => {
+    state.wallets = [{ id: 'stale_w1', nearAddress: 'stale.near', mnemonic: MNEMONIC_12 }];
+    state.activeWalletId = 'stale_w1';
+    state.walletSecrets = { v: 1, wallets: [{ id: 'stale_w1', mnemonic: MNEMONIC_12 }] };
+    globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'legacy_w3', mnemonic: MNEMONIC_12 }], 'legacy_w3'));
+
+    expect(() => state.initState()).not.toThrow();
+
+    expect(state.walletLoadError.code).toBe('WALLET_LEGACY_SECRETS_BLOCKED');
+    expect(state.wallets).toEqual([]);
+    expect(state.walletSecrets).toBeNull();
+    expect(state.activeWalletId).toBeNull();
+    expect(JSON.stringify([state.wallets, state.walletSecrets, state.activeWalletId])).not.toContain('abandon');
+  });
+
+  it('预置含 mnemonic 的内存 wallet + 无桥接：UNAVAILABLE 路径同样清空旧 secret', () => {
+    state.wallets = [{ id: 'stale_w2', nearAddress: 'stale2.near', mnemonic: MNEMONIC_12 }];
+    state.activeWalletId = 'stale_w2';
+    globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'legacy_w4', nearAddress: 'clean.near' }], 'legacy_w4'));
+
+    withGlobalFramework(null, () => {
+      expect(() => state.initState()).not.toThrow();
+    });
+
+    expect(state.walletLoadError.code).toBe('WALLET_SECRET_SCAN_UNAVAILABLE');
+    expect(state.wallets).toEqual([]);
+    expect(JSON.stringify([state.wallets, state.walletSecrets])).not.toContain('abandon');
+  });
+
+  it('直接 loadWallets 抛错时也先复位预置的旧 secret', () => {
+    state.wallets = [{ id: 'stale_w5', nearAddress: 'stale5.near', mnemonic: MNEMONIC_12 }];
+    globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'legacy_w5', mnemonic: MNEMONIC_12 }], 'legacy_w5'));
+
+    expect(() => state.loadWallets()).toThrowError();
+
+    expect(state.wallets).toEqual([]);
+    expect(JSON.stringify(state.wallets)).not.toContain('abandon');
+  });
+});
+
+describe('state.loadWallets：JSON 编码后的字符串标量/多层编码清空后不泄漏', () => {
+  it('字段值是 JSON.stringify(纯助记词) 时清空该值后继续装配', () => {
+    globalThis.localStorage.setItem(
+      LEGACY_KEY,
+      jsonState(
+        [{ id: 'scalar_w1', name: 'Scalar', accountType: 'standard', nearAddress: 'scalar.near', backupMeta: JSON.stringify(MNEMONIC_12) }],
+        'scalar_w1'
+      )
+    );
+
+    const wallets = state.loadWallets();
+
+    expect(wallets).toHaveLength(1);
+    expect(state.walletSecretLeaks).toEqual(['wallets[0].backupMeta']);
+    expect(String(wallets[0].backupMeta === undefined ? '' : wallets[0].backupMeta)).not.toContain('abandon');
+    expect(JSON.stringify(state.wallets)).not.toContain('abandon');
+    expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
+  });
+
+  it('双重 JSON.stringify 的对象字符串同样清空后装配', () => {
+    const twice = JSON.stringify(JSON.stringify({ mnemonic: MNEMONIC_12 }));
+    globalThis.localStorage.setItem(
+      LEGACY_KEY,
+      jsonState(
+        [{ id: 'twice_w1', name: 'Twice', accountType: 'standard', nearAddress: 'twice.near', backupMeta: twice }],
+        'twice_w1'
+      )
+    );
+
+    const wallets = state.loadWallets();
+
+    expect(wallets).toHaveLength(1);
+    expect(state.walletSecretLeaks).toEqual(['wallets[0].backupMeta']);
+    expect(String(wallets[0].backupMeta === undefined ? '' : wallets[0].backupMeta)).not.toContain('abandon');
+    expect(JSON.stringify(state.wallets)).not.toContain('abandon');
+    expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
+  });
+});

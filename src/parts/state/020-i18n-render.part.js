@@ -83,22 +83,25 @@
 
     if (state.vaultInitialized && state.vault) {
       const fw = getWalletDomain();
-      if (fw && typeof fw.splitWalletState === 'function') {
-        try {
-          const split = fw.splitWalletState(payload);
-          const publicSaved = safeStorageSet(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(split.publicState));
-          if (state.vault.isUnlocked() && typeof state.vault.writeSecretPayload === 'function') {
-            Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
-          }
-          return publicSaved;
-        } catch (err) {
-          // 安全扫描/拆分失败绝不能回退明文存储：那会把 secret 写进 legacy key（fail-closed）。
-          if (err && typeof err.code === 'string' && (err.code === 'WALLET_PUBLIC_SECRET_LEAK' || err.code.indexOf('WALLET_SECRET_SCAN') === 0)) {
-            console.error('[security] wallet split rejected, plaintext fallback skipped:', err.code);
-            return false;
-          }
-          // Fall through to the legacy key so a vault bug never loses the public wallet list.
+      // vault 模式下 secret 拆分/深扫能力不可用 = 无法确认 payload 里没有 secret：
+      // 必须 fail-closed 返回失败，绝不能跳过拆分把明文写进 legacy key。
+      try {
+        requireWalletSecretGuard(fw);
+      } catch (guardErr) {
+        console.error('[security] wallet save blocked:', (guardErr && guardErr.code) || guardErr);
+        return false;
+      }
+      try {
+        const split = fw.splitWalletState(payload);
+        const publicSaved = safeStorageSet(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(split.publicState));
+        if (state.vault.isUnlocked() && typeof state.vault.writeSecretPayload === 'function') {
+          Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
         }
+        return publicSaved;
+      } catch (err) {
+        // vault 模式下任何拆分/序列化失败都不回退明文存储：payload 可能仍含 secret（fail-closed）。
+        console.error('[security] wallet split rejected, plaintext fallback skipped:', (err && err.code) || err);
+        return false;
       }
     }
 
@@ -119,6 +122,9 @@
 
   function loadWallets() {
     state.walletLoadError = null;
+    // 每次读取都以存储为准：先复位内存 wallet，任何拒绝/不完整/不可用路径都不能保留旧 secret。
+    state.wallets = [];
+    state.walletSecrets = null;
     if (state.vaultInitialized && safeStorageGet(VAULT_STORAGE_KEY)) {
       const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
       if (publicRaw) {
@@ -1000,6 +1006,10 @@
       loadWallets();
     } catch (err) {
       // loadWallets 对字段型秘密 fail-closed（WALLET_LEGACY_SECRETS_BLOCKED）；这里记录 code 与路径，不吞错。
+      // 拒绝/不完整/不可用路径一律清空内存 wallet：旧 secret 不能因为读取失败而留在 NearCAState。
+      state.wallets = [];
+      state.walletSecrets = null;
+      state.activeWalletId = null;
       state.walletSecretLeaks = Array.isArray(err && err.leakPaths) ? err.leakPaths.slice() : null;
       state.walletLoadError = { code: (err && err.code) || 'WALLET_LOAD_FAILED', leakPaths: state.walletSecretLeaks || [] };
       console.error('[security] wallet load blocked:', state.walletLoadError.code, (state.walletSecretLeaks || []).join(', '));

@@ -187,11 +187,9 @@ test('P1-1 followUpArcDexSwap uses only deltaWei bounded by expectedWei and maxS
 test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM and clears pollTimedOut on refresh', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
-    const w = state.normalizeWalletRecord({
-      id: 'w_poll_vdom',
-      mnemonic: TEST_MNEMONIC,
-      nearNamedAccount: 'alice.near'
-    });
+    // 本测试只关心轮询：落盘 public-only 记录即可（vault 关闭时旧读取路径对字段型秘密 fail-closed，
+    // 且不允许用预置的内存 wallet 兜底）。
+    const w = { id: 'w_poll_vdom', nearNamedAccount: 'alice.near' };
     state.wallets = [w];
     state.activeWalletId = w.id;
     state.saveWallets();
@@ -242,11 +240,12 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
     chainContracts.fetchPearlBalance = async () => null;
 
     const mountedPropsHistory = [];
-    globalThis.NearCAFramework = {
+    // 保留 helpers 安装的真实 Domain 桥接（读取/扫描需要），只覆盖 panel 挂载。
+    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
       mountSwapActiveOrderPanel: (_el, props) => {
         mountedPropsHistory.push(props);
       }
-    };
+    });
 
     let capturedIntervalCb = null;
     let clearedCount = 0;

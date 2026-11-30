@@ -136,6 +136,44 @@ describe('findSecretLeaks：字符串值里的残留 secret', () => {
   });
 });
 
+describe('findSecretLeaks：JSON 编码后的字符串标量与多层编码', () => {
+  it('JSON.stringify 后的纯助记词标量（带引号）命中，报外层路径', () => {
+    const state = { wallets: [{ id: 'w1', note: JSON.stringify(MNEMONIC_12) }] };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['wallets[0].note']);
+    expect(findSecretLeaks(state)).toEqual(['wallets[0].note']);
+  });
+
+  it('双重 JSON.stringify 的对象字符串仍按外层路径上报一次', () => {
+    const twice = JSON.stringify(JSON.stringify({ mnemonic: MNEMONIC_12 }));
+    expect(findSecretLeaks({ meta: twice }, { keys: false })).toEqual(['meta']);
+  });
+
+  it('双重 JSON.stringify 的纯助记词标量也命中', () => {
+    const twice = JSON.stringify(JSON.stringify(MNEMONIC_24));
+    expect(findSecretLeaks({ a: { b: twice } }, { keys: false })).toEqual(['a.b']);
+  });
+
+  it('多层编码超过扫描深度预算时 fail-closed，错误不含值', () => {
+    const encoded = JSON.stringify(JSON.stringify(JSON.stringify({ mnemonic: MNEMONIC_12 })));
+    let error = null;
+    try {
+      findSecretLeaks({ meta: encoded }, { maxDepth: 2 });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(error.message).toContain('depth');
+    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain('abandon');
+  });
+
+  it('普通带引号字符串不会误报，也不会自循环', () => {
+    expect(findSecretLeaks({ note: JSON.stringify('wallet ready for daily use') }, { keys: false })).toEqual([]);
+    expect(findSecretLeaks({ q: '""' }, { keys: false })).toEqual([]);
+    expect(findSecretLeaks({ q: '"x"' }, { keys: false })).toEqual([]);
+  });
+});
+
 describe('findSecretLeaks：返回值不含秘密内容', () => {
   it('路径数组里不出现任何 secret 值', () => {
     const state = {

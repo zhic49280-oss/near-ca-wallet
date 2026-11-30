@@ -54,15 +54,22 @@ function isHexPrivateKeyText(text) {
   return HEX64_RE.test(String(text || ''));
 }
 
-/** 字符串本身是序列化后的对象/数组时，递归进去看（覆盖 JSON.stringify 后的残留）。 */
+/**
+ * 字符串本身是序列化后的 JSON 时，递归进去看（覆盖 JSON.stringify 后的残留）。
+ * 除对象/数组外也接受“字符串标量”：JSON.stringify(mnemonic) 得到带引号的助记词，
+ * 多次 stringify 得到的是“带引号的 JSON 文本”，两者都必须继续按字符串/JSON 扫描。
+ */
 function tryParseJsonText(text) {
   const trimmed = String(text || '').trim();
   if (!trimmed) return null;
   const head = trimmed[0];
-  if (head !== '{' && head !== '[') return null;
+  if (head !== '{' && head !== '[' && head !== '"') return null;
   try {
     const parsed = JSON.parse(trimmed);
-    return parsed && typeof parsed === 'object' ? parsed : null;
+    if (parsed && typeof parsed === 'object') return parsed;
+    // 标量字符串：解析结果必须非空且已去掉外层引号（否则继续递归没有意义/可能自循环）。
+    if (typeof parsed === 'string' && parsed.trim() && parsed !== trimmed) return parsed;
+    return null;
   } catch (_) {
     return null;
   }
@@ -131,7 +138,13 @@ export function findSecretLeaks(value, opts = {}) {
           // 外层字符串就是泄漏载体：统一报外层路径，方便按路径整段清除。
           const prefix = path ? `${path}#json` : '#json';
           for (const leaked of Array.from(leaks)) {
-            if (leaked === prefix || leaked.startsWith(`${prefix}.`) || leaked.startsWith(`${prefix}[`)) {
+            // `#json` 多一层编码（JSON.stringify(JSON.stringify(...))）同样归并到外层路径。
+            if (
+              leaked === prefix ||
+              leaked.startsWith(`${prefix}.`) ||
+              leaked.startsWith(`${prefix}[`) ||
+              leaked.startsWith(`${prefix}#`)
+            ) {
               leaks.delete(leaked);
             }
           }
