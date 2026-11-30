@@ -32,8 +32,9 @@ const swapDomain = require('../src/domain/swap/price-impact.mjs');
 const earnDomain = require('../src/domain/earn/pools.mjs');
 const perpsDomain = require('../src/domain/perps/format.mjs');
 const limitDomain = require('../src/domain/limit/price.mjs');
+const amountsDomain = require('../src/domain/amounts/fee-plan.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, swapDomain, earnDomain, perpsDomain, limitDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, swapDomain, earnDomain, perpsDomain, limitDomain, amountsDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

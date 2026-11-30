@@ -113,6 +113,11 @@
 - 决定：`src/chains/base/chain-adapter.mjs` 只定义 `chain + sendTransfer`；`src/chains/legacy/contracts-adapter.mjs` 把 `NearCAContracts` 的 `signAndSendNearTransfer / executeNearNep141Transfer / executeSolana* / executeEvmTransfer / executePearlTransfer / executeBitcoinTransfer` 包成 5 个适配器；`src/domain/send/dispatch.mjs` 按资产链选适配器。Domain→Chains 是允许方向，UI 不直接 import Chains。
 - 后果：`082-send-execute` 的链分支从 49 行降到 17 行；新增 5 个真实行为测试；接口仍窄，等签名/广播原生实现落地再扩展，避免凭空设计。
 
+## 2026-11-30 · 金额/Gas 抵扣计划进 Domain，Send/Swap/Limit/Perps 共用一份
+- 背景：`formatMaxDecimalString`、`computeExactMaxSpendable`、`resolveNativeFeeDeductPlan` 原本只在 `101-swap-catalog` 定义，却被 Send/Swap/Limit/Perps 通过共享 IIFE 作用域调用；这是“看起来共用一个函数，实际没有模块边界”。
+- 决定：搬到 `src/domain/amounts/fee-plan.mjs`，contracts 与余额查询由调用方注入；旧分片只保留薄 delegate，`getContracts()` / `getWalletChainNativeBalance` 在旧层注入。
+- 后果：`101-swap-catalog` 减少 152 行，旧分片总量降到 50,002 行；新增 6 个真实行为测试；所有 gas precision 旧测试仍 275/275 绿。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

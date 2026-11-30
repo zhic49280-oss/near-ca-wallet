@@ -79,6 +79,12 @@ import {
   computePerpTpSlSideEstimate
 } from '../domain/perps/index.mjs';
 import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/limit/index.mjs';
+import {
+  floorToDecimals,
+  formatMaxDecimalString,
+  computeExactMaxSpendable,
+  resolveNativeFeeDeductPlan
+} from '../domain/amounts/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -314,7 +320,11 @@ export {
   formatCompactUsd,
   computePerpTpSlSideEstimate,
   resolveLimitPriceOrientation,
-  toLimitDisplayPrice
+  toLimitDisplayPrice,
+  floorToDecimals,
+  formatMaxDecimalString,
+  computeExactMaxSpendable,
+  resolveNativeFeeDeductPlan
 };
 
 export function mountAppRoot(rootEl) {
@@ -368,6 +378,10 @@ const NearCAFramework = {
   computePerpTpSlSideEstimate,
   resolveLimitPriceOrientation,
   toLimitDisplayPrice,
+  floorToDecimals,
+  formatMaxDecimalString,
+  computeExactMaxSpendable,
+  resolveNativeFeeDeductPlan,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

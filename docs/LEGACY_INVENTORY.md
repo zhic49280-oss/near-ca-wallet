@@ -1,6 +1,6 @@
 # Legacy Inventory（静态盘点）
 
-> 生成时间：2026-11-30T07:37:34.184Z
+> 生成时间：2026-11-30T07:41:03.375Z
 > 命令：`node scripts/legacy-inventory.js`
 > 说明：正则 + 标识符计数的静态近似，用于排期/风险评估；不是 AST 级证明。
 
@@ -9,8 +9,8 @@
 | 指标 | 数值 |
 | --- | ---: |
 | 分片文件 | 86 |
-| 总行数 | 50,154 |
-| 顶层定义 | 1542 |
+| 总行数 | 50,002 |
+| 顶层定义 | 1540 |
 | DOM id 引用 | 438 |
 | storage key 常量 | 23 |
 | innerHTML / insertAdjacentHTML | 59 |
@@ -21,7 +21,7 @@
 
 | 组 | 文件 | 行数 | 定义 | DOM id | storage key | innerHTML | fetch | WebSocket |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ui-controller | 43 | 26,990 | 803 | 436 | 6 | 59 | 1 | 1 |
+| ui-controller | 43 | 26,838 | 801 | 436 | 6 | 59 | 1 | 1 |
 | chain-contracts | 18 | 10,852 | 303 | 1 | 1 | 0 | 0 | 0 |
 | near-intents | 11 | 5,352 | 138 | 0 | 0 | 0 | 0 | 0 |
 | state | 3 | 2,398 | 87 | 0 | 15 | 0 | 0 | 0 |
@@ -33,7 +33,7 @@
 | 符号 | 定义文件数 | 引用文件数 | 引用次数 | 定义位置（前 4） |
 | --- | ---: | ---: | ---: | --- |
 | `getState` | 1 | 38 | 355 | `src/parts/ui-controller/000-core.part.js` |
-| `fromBaseUnits` | 2 | 37 | 160 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
+| `fromBaseUnits` | 2 | 37 | 155 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
 | `getActiveWallet` | 1 | 33 | 149 | `src/parts/state/020-i18n-render.part.js` |
 | `showToast` | 1 | 29 | 248 | `src/parts/ui-controller/000-core.part.js` |
 | `toUserFriendlyError` | 2 | 27 | 81 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
@@ -44,7 +44,7 @@
 | `shortenAddr` | 1 | 22 | 106 | `src/parts/ui-controller/000-core.part.js` |
 | `escapeHtml` | 2 | 21 | 208 | `src/parts/token-registry/000-core-icon-data.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `ensureWalletSigningKeysAsync` | 1 | 20 | 62 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
-| `toBaseUnits` | 2 | 19 | 56 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
+| `toBaseUnits` | 2 | 18 | 53 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
 | `openSheet` | 1 | 18 | 39 | `src/parts/ui-controller/020-navigation.part.js` |
 | `refreshAllBalancesAsync` | 1 | 16 | 47 | `src/parts/ui-controller/040-balance-sync.part.js` |
 | `validateSufficientChainBalance` | 1 | 16 | 42 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
@@ -69,7 +69,7 @@
 | `createTxStepperController` | 1 | 9 | 33 | `src/parts/ui-controller/115-tx-flow-ui.part.js` |
 | `resetFormFields` | 1 | 9 | 28 | `src/parts/ui-controller/000-core.part.js` |
 | `quoteIntentSwapOrWithdraw` | 1 | 9 | 27 | `src/parts/near-intents/040-oneclick.part.js` |
-| `DEFAULT_GAS_BUFFERS` | 1 | 9 | 22 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
+| `DEFAULT_GAS_BUFFERS` | 1 | 9 | 21 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
 | `showConfirmDialogAsync` | 1 | 9 | 15 | `src/parts/ui-controller/000-core.part.js` |
 | `quoteNearRefFinanceSwap` | 1 | 9 | 12 | `src/parts/chain-contracts/120-near-ref-dex.part.js` |
 
@@ -150,7 +150,7 @@
 
 | 名称 | 文件数 | 文件（前 4） |
 | --- | ---: | --- |
-| `NearCAFramework` | 34 | `src/parts/state/000-store.part.js`<br>`src/parts/state/020-i18n-render.part.js`<br>`src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/020-navigation.part.js` |
+| `NearCAFramework` | 35 | `src/parts/state/000-store.part.js`<br>`src/parts/state/020-i18n-render.part.js`<br>`src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/020-navigation.part.js` |
 | `fetch` | 9 | `src/parts/chain-contracts/000-config-evm-chains.part.js`<br>`src/parts/chain-contracts/030-rpc-balances.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/chain-contracts/071-evm-transfers.part.js` |
 | `Capacitor` | 8 | `src/parts/chain-contracts/000-config-evm-chains.part.js`<br>`src/parts/chain-contracts/050-pearl.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/near-intents/045-nearcom-confidential.part.js` |
 | `NearCA` | 7 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/140-exports.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/near-intents/090-intents-exports.part.js` |

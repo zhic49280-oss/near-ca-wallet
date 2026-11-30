@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-11-30T07:37:34.184Z",
+  "generatedAt": "2026-11-30T07:41:03.375Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 50154,
-  "totalBytes": 2340677,
-  "totalDefinitions": 1542,
+  "totalLines": 50002,
+  "totalBytes": 2335108,
+  "totalDefinitions": 1540,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
   "totalInnerHtmlWrites": 59,
@@ -14,8 +14,8 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 26990,
-      "definitions": 803,
+      "lines": 26838,
+      "definitions": 801,
       "domIds": 436,
       "storageKeys": 6,
       "innerHtmlWrites": 59,
@@ -133,7 +133,7 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/near-intents/000-core-utils.part.js"
       ],
-      "referenceCount": 160,
+      "referenceCount": 155,
       "referencingFileCount": 37,
       "referencingFiles": [
         "src/parts/chain-contracts/030-rpc-balances.part.js",
@@ -530,8 +530,8 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/near-intents/000-core-utils.part.js"
       ],
-      "referenceCount": 56,
-      "referencingFileCount": 19,
+      "referenceCount": 53,
+      "referencingFileCount": 18,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
         "src/parts/chain-contracts/050-pearl.part.js",
@@ -544,7 +544,6 @@
         "src/parts/near-intents/090-intents-exports.part.js",
         "src/parts/ui-controller/080-send.part.js",
         "src/parts/ui-controller/082-send-execute.part.js",
-        "src/parts/ui-controller/101-swap-catalog.part.js",
         "src/parts/ui-controller/110-swap-quote.part.js",
         "src/parts/ui-controller/120-swap-execute-core.part.js",
         "src/parts/ui-controller/122-swap-execute-relay.part.js",
@@ -1087,7 +1086,7 @@
       "definedIn": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js"
       ],
-      "referenceCount": 22,
+      "referenceCount": 21,
       "referencingFileCount": 9,
       "referencingFiles": [
         "src/parts/chain-contracts/110-staking-execute.part.js",
@@ -1641,7 +1640,7 @@
   "topGlobals": [
     {
       "name": "NearCAFramework",
-      "fileCount": 34,
+      "fileCount": 35,
       "files": [
         "src/parts/state/000-store.part.js",
         "src/parts/state/020-i18n-render.part.js",
@@ -8470,19 +8469,11 @@
     {
       "path": "src/parts/ui-controller/101-swap-catalog.part.js",
       "group": "ui-controller",
-      "bytes": 35578,
-      "lines": 826,
+      "bytes": 30009,
+      "lines": 674,
       "definitions": [
         {
           "name": "floorToDecimals",
-          "kind": "function"
-        },
-        {
-          "name": "plainDecimalFromNumber",
-          "kind": "function"
-        },
-        {
-          "name": "trimPlainDecimalZeros",
           "kind": "function"
         },
         {
@@ -8556,8 +8547,6 @@
       ],
       "defNames": [
         "floorToDecimals",
-        "plainDecimalFromNumber",
-        "trimPlainDecimalZeros",
         "formatMaxDecimalString",
         "getWalletTokenRawBaseUnits",
         "computeExactMaxSpendable",
@@ -8587,7 +8576,9 @@
       ],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAFramework"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
