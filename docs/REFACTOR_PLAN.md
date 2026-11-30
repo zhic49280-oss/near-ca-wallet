@@ -110,12 +110,14 @@
   - 新增 `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、旧数据迁移计划（纯函数）。
   - 新增 29 个真实行为测试（Vitest 94 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,106 行、1,535 个顶层定义）。
   - 新增护栏：`scripts/check-legacy-freeze.js`（`src/parts` 只减不增）、`scripts/check-ui-globals.js`（UI 对 `window.NearCA*` 的引用只减不增），已接入 `npm run check`。
+  - 新增 `NativeVaultPlugin.java` / `NativeVaultPlugin.swift`（Android Keystore + BiometricPrompt.CryptoObject / iOS Keychain + SecAccessControl），`MainActivity` / `MainViewController` 已注册；两个 workflow 已加入原生文件拷贝，并把 CI 测试改为 `npm run check`。
+  - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
 - **下一步（按 EXECUTION_PLAN）**：
-  1. 写 NativeVault 插件（Android Keystore / iOS Keychain + 生物识别），先在 Android 构建验证；
-  2. 迁移 dry-run：旧明文 → public/secret → 加密 → 回读校验（不删旧数据）；
-  3. 接 `010-security` 自动解锁与 `020-i18n-render` / `000-store` 明密分离；
-  4. 加 B 护栏（parts 纳入依赖规则、UI 禁止 `window.NearCA*`、legacy freeze）；
+  1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名）并接 JS/状态；
+  2. 接 `010-security` 自动解锁与 `020-i18n-render` / `000-store` 明密分离；
+  3. 完成旧明文迁移的 App 启动 confirm/回滚；
+  4. 加 B 护栏剩余项（parts 纳入依赖规则、运行时 secret 泄漏检查）；
   5. 按 C1 Contacts/Receive → C2 Send → C3 Swap 开始切片，每片删旧代码。
 - **重要状态**：Vault 目前是**未接入的基础模块**；现有 App 仍使用 `near_ca_wallets_v1` 明文存储，尚未变安全，不能误报为已完成。
 - **基线**：`npm run check` 全绿（Vitest 94 个、旧测试 274 个、依赖边界无违规）。

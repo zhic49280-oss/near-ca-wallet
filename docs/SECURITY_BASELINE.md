@@ -129,9 +129,9 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `scripts/check-legacy-freeze.js` + `scripts/check-ui-globals.js`：已接入 `npm run check`，`src/parts` 只减不增、UI 对 `window.NearCA*` 的引用只减不增。
 
 **尚未落地（重要）**：
-- NativeVault 插件（Keychain/Keystore + 生物识别）尚未写/编译/真机验证。
+- NativeVault 原生插件已写并通过 GitHub Actions 编译（Android run 46368046108 / iOS run 46368710173）；**尚未真机验证**生物识别/Keychain/覆盖安装/重签名/升级。
 - 现有 App 仍使用旧 `near_ca_wallets_v1` 明文存储；**尚未切换到 Vault**。
-- 自动锁定、原生插件（Swift/Kotlin）、XSS/CSP、启动页迁移尚未接入。
+- 自动锁定、JS/状态接入、XSS/CSP、启动页迁移尚未接入。
 - 在完成上述接入前，本轮改动不会改变 App 的运行行为，也不会让现有安装“变安全”。
 
 ## 10. 剩余风险（必须知道）

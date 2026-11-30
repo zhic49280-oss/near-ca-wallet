@@ -67,3 +67,9 @@
 - 背景：计划要求“旧分片不再堆新功能”，但靠人自觉不可靠；UI 继续新增 `window.NearCA*` 会让迁移永远无法收口。
 - 决定：`scripts/check-legacy-freeze.js` 以 `docs/legacy-inventory.json` 为基线，禁止新增/变大 `src/parts` 分片；`scripts/check-ui-globals.js` 以 `docs/ui-globals-baseline.json` 为基线，禁止新增 `window/globalThis.NearCA*` 引用；两者接入 `npm run check`。
 - 后果：迁移时只允许删旧代码；如确需改旧分片，先说明原因并更新基线，不能悄悄加回去。
+
+## 2026-11-30 · NativeVault 用 GitHub Actions 免费 runner 编译验证
+- 背景：本机没有 JDK/Android SDK/Xcode，但仓库已有 Android/iOS workflow；CI 可以编译但不能替代真机生物识别/Keychain 验证。
+- 决定：Android `NativeVaultPlugin.java` 用平台 Keystore + `BiometricPrompt.CryptoObject`；iOS `NativeVaultPlugin.swift` 用 Keychain + `SecAccessControl(.userPresence)`；两个 workflow 拷贝/注册插件，并把测试步骤改为 `npm run check`。
+- 后果：分支 `refactor/layered-architecture` 的 APK/IPA 已编译通过；**插件尚未接入 JS/状态**，现有 App 仍走明文。iOS 在 feature branch 上不再 rebase main 推送 SideStore source，只有 main 才提交该文件。
+

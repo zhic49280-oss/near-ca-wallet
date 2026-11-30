@@ -120,13 +120,13 @@
 - ✅ 29 个新真实行为测试；Vitest 94 全绿。
 - ✅ Legacy inventory：86 分片、50,106 行、1,535 个顶层定义。
 - ✅ 依赖边界 0 违规。
-- ⬜ NativeVault 插件 + 真机验证。
+- ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
 - ⬜ 现有 App 接入 vault（**当前仍走旧明文存储**）。
 - ⬜ B 护栏、C 切片、D 测试有效性、E 收尾。
 
 ## 7. 下一步（不需要用户逐卡确认）
 
-1. 写 NativeVault 插件（Android/iOS）+ 接口测试；先在 Android 构建验证，iOS 需要 macOS/Xcode 验证。
+1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），再接 JS/状态。
 2. 迁移编排已实现（plan/migrate/verify/confirm/rollback）；下一步接 App 启动确认与失败回滚。
 3. 接 `010-security` 的自动解锁：`engageAppLock(autoPrompt)` → NativeVault.unlock。
 4. 接 `020-i18n-render` / `000-store`：`NearCAState` 只保留 public。
