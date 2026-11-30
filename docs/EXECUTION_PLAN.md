@@ -8,7 +8,7 @@
 
 当前真实规模（`docs/LEGACY_INVENTORY.md`）：
 
-- 86 个旧分片、50,254 行；加上 4 个独立模块约 57k 行。
+- 86 个旧分片、50,248 行；加上 4 个独立模块约 57k 行。
 - 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
 - Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
 - 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
@@ -77,7 +77,7 @@
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。
 - C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0**（`src/domain/send/send-asset.mjs`）；签名/广播/交易构建仍在旧 `082-send-execute`。
-- C3 Swap（复杂：报价、路由、执行、跨链）
+- C3 Swap（复杂：报价、路由、执行、跨链）：**已完成 domain 抽取 v0**（`src/domain/swap/price-impact.mjs`）；报价/路由/执行仍在旧层。
 - C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）
 - C5 剩余工具页
 
@@ -118,10 +118,11 @@
 - ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
 - ✅ A4 native/dev 接入：启动迁移、public 读取、vault 锁定/解锁、E2E 19。
-- ✅ 46 个新真实行为测试；Vitest 111 全绿；旧 `node --test` 275 全绿。
-- ✅ Legacy inventory：86 分片、50,254 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
+- ✅ 49 个新真实行为测试；Vitest 114 全绿；旧 `node --test` 275 全绿。
+- ✅ Legacy inventory：86 分片、50,248 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
 - ✅ C1 Contacts/Receive domain 抽取 v0。
 - ✅ C2 Send domain 抽取 v0：资产分类/余额选择/Gas 计划；`080-send` 减少 38 行。
+- ✅ C3 Swap domain 抽取 v0：价格影响阈值；`100-swap-state` 减少 6 行。
 - ✅ 依赖边界 0 违规。
 - ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
 - ⬜ 新用户 onboarding 自动建 vault；浏览器/无插件仍走旧明文。

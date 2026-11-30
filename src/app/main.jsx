@@ -63,6 +63,7 @@ import {
   isSendMaxSweepActive,
   resolveSendGasPlan
 } from '../domain/send/index.mjs';
+import { computeSwapPriceImpact } from '../domain/swap/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -285,7 +286,8 @@ export {
   resolveSendDecimals,
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
-  resolveSendGasPlan
+  resolveSendGasPlan,
+  computeSwapPriceImpact
 };
 
 export function mountAppRoot(rootEl) {
@@ -326,6 +328,7 @@ const NearCAFramework = {
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
   resolveSendGasPlan,
+  computeSwapPriceImpact,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

@@ -584,15 +584,9 @@
   }
 
   function computeSwapPriceImpact(usdIn, usdOut) {
-    const inVal = Number(usdIn);
-    const outVal = Number(usdOut);
-    if (!Number.isFinite(inVal) || inVal <= 0 || !Number.isFinite(outVal) || outVal < 0) {
-      return { pct: null, level: 'none', usdIn: null, usdOut: null };
-    }
-    const rawPct = ((inVal - outVal) / inVal) * 100;
-    const pct = Number(Math.max(0, rawPct).toFixed(2));
-    const level = pct >= 15 ? 'critical' : (pct >= 5 ? 'high' : 'none');
-    return { pct, level, usdIn: inVal, usdOut: outVal };
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (fw && typeof fw.computeSwapPriceImpact === 'function') return fw.computeSwapPriceImpact(usdIn, usdOut);
+    return { pct: null, level: 'none', usdIn: null, usdOut: null };
   }
 
   function updateSwapPriceImpactUI() {

@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-30T07:13:32.017Z",
+  "generatedAt": "2026-11-30T07:15:01.481Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 50254,
-  "totalBytes": 2345217,
+  "totalLines": 50248,
+  "totalBytes": 2345060,
   "totalDefinitions": 1542,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
@@ -14,7 +14,7 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 27090,
+      "lines": 27084,
       "definitions": 803,
       "domIds": 436,
       "storageKeys": 6,
@@ -1641,7 +1641,7 @@
   "topGlobals": [
     {
       "name": "NearCAFramework",
-      "fileCount": 30,
+      "fileCount": 31,
       "files": [
         "src/parts/state/000-store.part.js",
         "src/parts/state/020-i18n-render.part.js",
@@ -8255,8 +8255,8 @@
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
       "group": "ui-controller",
-      "bytes": 30843,
-      "lines": 668,
+      "bytes": 30686,
+      "lines": 662,
       "definitions": [
         {
           "name": "getSwapTokenCatalog",
@@ -8456,7 +8456,9 @@
       ],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAFramework"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
