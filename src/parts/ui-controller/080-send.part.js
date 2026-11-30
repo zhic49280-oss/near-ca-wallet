@@ -55,35 +55,16 @@
   }
 
   function getWalletNativeBalanceForToken(wallet, blockchain, symbol, contractAddress = null) {
-    if (!wallet) return null;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (!wallet || !fw || typeof fw.resolveWalletNativeBalanceForToken !== 'function') return null;
     const st = getState();
-    const bc = String(blockchain || '').toLowerCase();
-    const sym = String(symbol || '').toUpperCase();
-    const isNativeContract = !contractAddress ||
-      contractAddress === 'So11111111111111111111111111111111111111112' ||
-      contractAddress.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' ||
-      contractAddress === 'wrap.near' ||
-      (bc === 'arc' && contractAddress.toLowerCase() === '0x3600000000000000000000000000000000000000');
-
-    if (bc === 'near' && sym === 'NEAR' && isNativeContract) return wallet.nativeBalances.near;
-    if (bc === 'near' && contractAddress && (!isNativeContract || contractAddress === 'wrap.near')) {
-      const nep = wallet.nearNep141Balances && wallet.nearNep141Balances[contractAddress];
-      return nep && typeof nep.formatted === 'number' && Number.isFinite(nep.formatted) ? nep.formatted : null;
-    }
-    if (bc === 'sol' && (sym === 'SOL' || isNativeContract)) return wallet.nativeBalances.sol;
-    if (bc === 'prl' && sym === 'PRL') return wallet.nativeBalances.prl;
-    if (bc === 'btc' && sym === 'BTC') return wallet.nativeBalances.btc;
-    if (isNativeContract && EVM_CHAIN_KEYS.includes(bc)) {
-      return wallet.nativeBalances[bc];
-    }
-    if (bc === 'sol' && contractAddress && wallet.splBalances) {
-      const v = wallet.splBalances[contractAddress];
-      return typeof v === 'number' && Number.isFinite(v) ? v : null;
-    }
-    if (contractAddress && EVM_CHAIN_KEYS.includes(bc)) {
-      return st.getWalletErc20Balance(wallet, bc, contractAddress);
-    }
-    return null;
+    return fw.resolveWalletNativeBalanceForToken(
+      wallet,
+      blockchain,
+      symbol,
+      contractAddress,
+      (w, bc, addr) => st.getWalletErc20Balance(w, bc, addr)
+    );
   }
 
   function populateSendSourceSelect(symbolKey, preferredChainKey = '', preferredAssetId = '') {
@@ -183,20 +164,14 @@
   }
 
   function isNativeSendAsset(asset) {
-    if (!asset) return false;
-    if (asset.kind === 'native' || asset.isNative === true) return true;
-    const contract = String(asset.contractAddress || '');
-    const bc = String(asset.blockchain || '').toLowerCase();
-    return !contract ||
-      bc === 'prl' ||
-      bc === 'btc' ||
-      contract === 'So11111111111111111111111111111111111111112' ||
-      contract.toLowerCase() === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' ||
-      contract === 'wrap.near' ||
-      (bc === 'arc' && contract.toLowerCase() === '0x3600000000000000000000000000000000000000');
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return Boolean(fw && typeof fw.isNativeSendAsset === 'function' && fw.isNativeSendAsset(asset));
   }
 
-  const sendDec = (a, fb = 8) => (a && isNativeSendAsset(a) && a.blockchain === 'arc') ? 18 : (a?.decimals ?? fb);
+  const sendDec = (a, fb = 8) => {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.resolveSendDecimals === 'function' ? fw.resolveSendDecimals(a, fb) : (a?.decimals ?? fb);
+  };
 
   const SEND_LIVE_GAS_TTL_MS = 15_000;
 
@@ -209,38 +184,25 @@
   }
 
   function isSendMaxSweepActive(st, asset, amtStr) {
-    if (!st || !st.send || !st.send._isMaxSweep || !asset) return false;
-    return String(st.send._maxSweepKey || '') === String(asset.key || '') &&
-      String(st.send._maxSweepAmount || '').trim() === String(amtStr || '').trim();
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return Boolean(fw && typeof fw.isSendMaxSweepActive === 'function' && fw.isSendMaxSweepActive(st && st.send, asset, amtStr));
   }
 
   function resolveEffectiveSendGasPlan(wallet, asset) {
     const st = getState();
     const contracts = getContracts();
-    const isNative = isNativeSendAsset(asset);
-    if (!isNative || !asset) {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (!fw || typeof fw.resolveSendGasPlan !== 'function') {
       return { isNative: false, gasBuffer: null, exactFeeBaseUnits: null, liveGas: null };
     }
-    const chain = String(asset.blockchain || '').toLowerCase();
-    const buffers = (contracts && contracts.DEFAULT_GAS_BUFFERS) || {};
     const walletKey = wallet ? (wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default') : 'none';
-    const cacheKey = `${walletKey}:${chain}:transfer`;
-    const cached = st.send && st.send._liveGas;
-    const isFresh = Boolean(cached && cached.key === cacheKey && (Date.now() - cached.ts) < SEND_LIVE_GAS_TTL_MS && cached.data);
-    const liveGas = isFresh ? cached.data : null;
-
-    let gasBuffer = null;
-    let exactFeeBaseUnits = null;
-    if (liveGas && Number.isFinite(Number(liveGas.gasReserve)) && Number(liveGas.gasReserve) >= 0) {
-      gasBuffer = Number(liveGas.gasReserve);
-      exactFeeBaseUnits = liveGas.exactFeeBaseUnits || null;
-    } else if (chain === 'sol') {
-      gasBuffer = 0.000005;
-      exactFeeBaseUnits = '5000';
-    } else {
-      gasBuffer = Number(buffers[chain] || 0);
-    }
-    return { isNative: true, gasBuffer, exactFeeBaseUnits, liveGas };
+    return fw.resolveSendGasPlan({
+      asset,
+      walletKey,
+      liveGasCache: st.send && st.send._liveGas,
+      buffers: (contracts && contracts.DEFAULT_GAS_BUFFERS) || {},
+      ttlMs: SEND_LIVE_GAS_TTL_MS
+    });
   }
 
   async function prefetchSendLiveGasAsync(force = false) {

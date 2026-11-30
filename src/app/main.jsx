@@ -55,6 +55,14 @@ import {
   removeContactById,
   isContactCompatibleWithNetwork
 } from '../domain/contacts/index.mjs';
+import {
+  SEND_LIVE_GAS_TTL_MS,
+  isNativeSendAsset,
+  resolveSendDecimals,
+  resolveWalletNativeBalanceForToken,
+  isSendMaxSweepActive,
+  resolveSendGasPlan
+} from '../domain/send/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -271,7 +279,13 @@ export {
   createContactRecord,
   isDuplicateContact,
   removeContactById,
-  isContactCompatibleWithNetwork
+  isContactCompatibleWithNetwork,
+  SEND_LIVE_GAS_TTL_MS,
+  isNativeSendAsset,
+  resolveSendDecimals,
+  resolveWalletNativeBalanceForToken,
+  isSendMaxSweepActive,
+  resolveSendGasPlan
 };
 
 export function mountAppRoot(rootEl) {
@@ -306,6 +320,12 @@ const NearCAFramework = {
   isDuplicateContact,
   removeContactById,
   isContactCompatibleWithNetwork,
+  SEND_LIVE_GAS_TTL_MS,
+  isNativeSendAsset,
+  resolveSendDecimals,
+  resolveWalletNativeBalanceForToken,
+  isSendMaxSweepActive,
+  resolveSendGasPlan,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

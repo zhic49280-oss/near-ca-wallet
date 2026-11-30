@@ -108,9 +108,7 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
   });
   assert.equal(norm.qtcDepositAddressAt, 1700000000000);
 
-  // Item 10: WNEAR (wrap.near) reads nearNep141Balances rather than nativeBalances.near
-  const sendSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/080-send.part.js'), 'utf8');
-  assert.ok(sendSrc.includes("(!isNativeContract || contractAddress === 'wrap.near')"), 'WNEAR wrap.near must read nearNep141Balances');
+  // Item 10: WNEAR (wrap.near) behavior is covered by test/unit/send-asset.spec.mjs
 
   // Item 10: 030-onboarding resetPerWalletTransientState syntax + stopPerpLiveFeed
   const onbSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');

@@ -83,6 +83,11 @@
 - 决定：新增 `src/domain/contacts/contact-record.mjs` 与 `src/domain/wallet/receive-addresses.mjs`；旧 `220-contacts` / `090-receive` 只调用 `window.NearCAFramework` 暴露的纯函数，地址格式校验仍暂留 `crypto-engine`（Chains 层未建）。
 - 后果：单元测试覆盖去重/删除/网络兼容/收款选项；E2E 20 个与旧 275 个测试全绿。旧分片行数不增长（`090` +10、`220` -5，冻结基线仍 50,292）。
 
+## 2026-11-30 · C2 Send 先抽资产/余额/Gas 纯函数，签名广播暂留旧层
+- 背景：`080-send` 1106 行，最容易出错的是“这个资产算不算原生、余额该读哪个字段、Gas 预留多少”；这些是纯计算，不依赖 DOM。
+- 决定：新增 `src/domain/send/send-asset.mjs`；旧 `080-send` 的 `isNativeSendAsset / sendDec / getWalletNativeBalanceForToken / isSendMaxSweepActive / resolveEffectiveSendGasPlan` 改为调用 Domain，签名/广播仍在 `082-send-execute`。
+- 后果：`080-send` 1106 → 1068 行；新增 5 个真实行为测试。WNEAR 规则明确为：符号 `WNEAR` 读 `nearNep141Balances['wrap.near']`，符号 `NEAR` + wrap.near 仍读原生余额（修复旧源码测试只查字符串、不查行为的盲区）；`test/25` 的对应源码断言删除，由 `test/unit/send-asset.spec.mjs` 接管。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

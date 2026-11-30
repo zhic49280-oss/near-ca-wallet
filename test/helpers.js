@@ -26,8 +26,9 @@ const uiController = require('../src/ui-controller.js');
 // (pure functions, no DOM) instead of duplicating its logic in tests.
 const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
 const contactDomain = require('../src/domain/contacts/contact-record.mjs');
+const sendDomain = require('../src/domain/send/send-asset.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

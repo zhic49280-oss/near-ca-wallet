@@ -126,8 +126,8 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口）。
 - `src/infra/vault/vault-runtime.mjs`：组合 native/web cipher、vault store 与迁移编排，给旧 App 一个 `migrateFromLegacy/unlock/lock/writeSecretPayload` 入口。
 - `src/parts/state/020-i18n-render.part.js`、`src/parts/ui-controller/010-security.part.js`、`src/parts/ui-controller/240-lifecycle.part.js`：A4 启动接入（有 NativeVault 或 `near_ca_vault_dev=1` 时迁移并读取 public，锁定/解锁走 vault）。
-- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`、`test/unit/vault-runtime.spec.mjs`：31 个 vault 安全测试（全量 Vitest 106 全绿）。
-- `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,292 行、1,542 个顶层定义的静态盘点。
+- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`、`test/unit/vault-runtime.spec.mjs`：31 个 vault 安全测试（全量 Vitest 111 全绿）。
+- `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,254 行、1,542 个顶层定义的静态盘点。
 - `scripts/check-legacy-freeze.js` + `scripts/check-ui-globals.js`：已接入 `npm run check`，`src/parts` 只减不增、UI 对 `window.NearCA*` 的引用只减不增。
 
 **A4 已接（2026-11-30，native/dev 路径）**：
