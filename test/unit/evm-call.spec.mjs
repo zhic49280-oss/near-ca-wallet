@@ -25,6 +25,11 @@ const USDC = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48';
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
 const GWEI = 1000000000n;
 const EXPLORER = 'https://etherscan.io/tx/';
+const BSC_EXPLORER = 'https://bscscan.com/tx/';
+const EVM_CHAIN_BY_ID = {
+  1: { chainKey: 'eth', chainId: 1, explorerBase: EXPLORER },
+  56: { chainKey: 'bsc', chainId: 56, explorerBase: BSC_EXPLORER }
+};
 
 function makeProvider(overrides = {}) {
   const allowances = overrides.allowances || [0n];
@@ -139,6 +144,8 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(out.explorerUrl).toBe(`${EXPLORER}${out.txHash}`);
     expect(out.mode).toBe('local');
     expect(out.receipt.status).toBe('0x1');
+    // 私钥只存在于 Chains 签名流程内：Domain 返回结果不得携带私钥。
+    expect(JSON.stringify(out)).not.toContain(TEST_PK.slice(2));
   });
 
   it('approve → 主调用严格按顺序执行，归零与额度都真实广播，nonce 递增', async () => {
@@ -189,9 +196,11 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(parsedBroadcast(provider).data).toBe('0xdeadbeef');
   });
 
-  it('MPC 路径：requestMpcSignature 收到 32 字节 unsignedHash / path / domainId，广播 from 为 MPC 地址', async () => {
+  it('MPC 路径：requestMpcSignature 只收到 32 字节 unsignedHash / path / domainId，不含钱包与 EVM 私钥', async () => {
     const signingKey = new ethers.SigningKey(TEST_PK);
-    const wallet = { mpcEvmAddress: TEST_ADDRESS };
+    const localKey = `0x${'11'.repeat(32)}`;
+    // WalletConnect 场景：钱包同时带本地私钥，但 mode='mpc' 必须走 MPC，且回调不得收到钱包或私钥。
+    const wallet = { mpcEvmAddress: TEST_ADDRESS, evmPrivateKey: localKey };
     const requestMpcSignature = vi.fn(async ({ payloadHash32Bytes, path }) => {
       const sig = signingKey.sign(payloadHash32Bytes);
       return {
@@ -216,7 +225,9 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
 
     expect(requestMpcSignature).toHaveBeenCalledTimes(1);
     const req = requestMpcSignature.mock.calls[0][0];
-    expect(req.wallet).toBe(wallet);
+    expect(Object.keys(req).sort()).toEqual(['domainId', 'path', 'payloadHash32Bytes']);
+    expect('wallet' in req).toBe(false);
+    expect(JSON.stringify(req)).not.toContain('11'.repeat(32));
     expect(req.path).toBe('ethereum-1');
     expect(req.domainId).toBe(0);
     expect(req.payloadHash32Bytes).toHaveLength(32);
@@ -229,6 +240,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(ethers.hexlify(req.payloadHash32Bytes)).toBe(parsed.unsignedHash);
     expect(out.mode).toBe('mpc');
     expect(out.txHash).toBe(parsed.hash);
+    expect(JSON.stringify(out)).not.toContain(localKey.slice(2));
   });
 
   it('MPC 路径显式 gasPrice 时沿用旧 override 语义（type 0 + 1.2 倍 gas + 调用方下限）', async () => {
@@ -351,6 +363,58 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
       })
     ).rejects.toMatchObject({ code: 'EVM_TX_REVERTED', stepIndex: 1 });
     expect(revertProvider.state.broadcasts).toHaveLength(2);
+  });
+
+  it('跨链 batch：每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，而不是初始链', async () => {
+    const ethProvider = makeProvider();
+    const bscProvider = makeProvider({ nonce: 3 });
+    const out = await executeEvmStepsOnChain({
+      ethers,
+      chainKey: 'eth',
+      chainId: 1,
+      explorerBase: EXPLORER,
+      wallet: { evmPrivateKey: TEST_PK },
+      mode: 'local',
+      steps: [
+        { chainId: 1, to: ROUTER, data: '0xaaaa' },
+        { chainId: 56, to: ROUTER, data: '0xbbbb' }
+      ],
+      resolveChain: (cid) => EVM_CHAIN_BY_ID[cid] || null,
+      createChainDeps: (chain) => (chain.chainKey === 'bsc'
+        ? { runWithProvider: async (task) => task(bscProvider), getReceipt: receiptFor(bscProvider) }
+        : { runWithProvider: async (task) => task(ethProvider), getReceipt: receiptFor(ethProvider) }),
+      runWithProvider: async (task) => task(ethProvider),
+      getReceipt: receiptFor(ethProvider)
+    });
+
+    // 关键回归：第二笔绝不能落到初始链（eth）的 RPC 上。
+    expect(ethProvider.state.broadcasts).toHaveLength(1);
+    expect(bscProvider.state.broadcasts).toHaveLength(1);
+    const ethTx = ethers.Transaction.from(ethProvider.state.broadcasts[0]);
+    const bscTx = ethers.Transaction.from(bscProvider.state.broadcasts[0]);
+    expect(ethTx.chainId).toBe(1n);
+    expect(ethTx.data).toBe('0xaaaa');
+    expect(bscTx.chainId).toBe(56n);
+    expect(bscTx.data).toBe('0xbbbb');
+    expect(out.steps[0].explorerUrl.startsWith(EXPLORER)).toBe(true);
+    expect(out.steps[1].explorerUrl.startsWith(BSC_EXPLORER)).toBe(true);
+    expect(out.txHash).toBe(bscTx.hash);
+  });
+
+  it('跨链 batch 缺少按链 RPC 工厂时显式拒绝（EVM_CROSS_CHAIN_BATCH_UNSUPPORTED），一笔都不广播', async () => {
+    const provider = makeProvider();
+    await expect(
+      executeEvmStepsOnChain({
+        ...baseDeps(provider),
+        wallet: { evmPrivateKey: TEST_PK },
+        mode: 'local',
+        steps: [
+          { chainId: 1, to: ROUTER, data: '0xaaaa' },
+          { chainId: 56, to: ROUTER, data: '0xbbbb' }
+        ]
+      })
+    ).rejects.toMatchObject({ code: 'EVM_CROSS_CHAIN_BATCH_UNSUPPORTED' });
+    expect(provider.state.broadcasts).toHaveLength(0);
   });
 });
 

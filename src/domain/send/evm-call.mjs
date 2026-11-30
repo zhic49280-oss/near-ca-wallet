@@ -16,7 +16,7 @@ import {
   EVM_MPC_ESTIMATE_BUFFER_BPS,
   EVM_MPC_SIGN_PATH,
   resolveEvmSignerForWallet
-} from './evm-signer.mjs';
+} from '../../chains/evm/signer.mjs';
 
 /**
  * 执行一次 EVM 合约调用（可带 ERC-20 前置授权）。
@@ -170,6 +170,8 @@ export async function executeEvmContractCallOnChain({
 /**
  * 批量步骤（Swap 聚合器 / 多步 DApp 交易）：按顺序执行，任一步失败立即中断。
  * resolveChain(chainId) 由旧层注入（EVM_CHAINS 配置属于调用方），返回 { chainKey, chainId, explorerBase }。
+ * createChainDeps(resolvedStep) 必须为每一步提供绑定到该链的 { runWithProvider, getReceipt }；
+ * 缺少该工厂时只允许单链 batch，跨链 batch 会显式拒绝（绝不把交易发到错误链）。
  */
 export async function executeEvmStepsOnChain({
   wallet,
@@ -180,6 +182,7 @@ export async function executeEvmStepsOnChain({
   explorerBase = '',
   mpcPath = EVM_MPC_SIGN_PATH,
   resolveChain = null,
+  createChainDeps = null,
   ethers,
   runWithProvider,
   requestMpcSignature,
@@ -206,6 +209,10 @@ export async function executeEvmStepsOnChain({
     mode,
     mpcPath
   });
+  const initialChainKey = String(chainKey || '').toLowerCase();
+  const initialChainId = chainId !== undefined && chainId !== null && !Number.isNaN(Number(chainId))
+    ? Number(chainId)
+    : null;
   const prepared = steps.map((step) => {
     const raw = step || {};
     const stepChainId = raw.chainId !== undefined && raw.chainId !== null ? Number(raw.chainId) : chainId;
@@ -215,14 +222,34 @@ export async function executeEvmStepsOnChain({
       data: raw.data,
       value: raw.value !== undefined && raw.value !== null ? raw.value : '0',
       gasLimit: raw.gasLimit || raw.gas || null,
-      chainKey: resolved ? resolved.chainKey : chainKey,
+      chainKey: resolved ? String(resolved.chainKey || '').toLowerCase() : initialChainKey,
       chainId: resolved ? resolved.chainId : stepChainId,
       explorerBase: resolved ? resolved.explorerBase : explorerBase
     };
   });
+  const hasCrossChainStep = prepared.some((step) => (
+    (step.chainKey && initialChainKey && step.chainKey !== initialChainKey) ||
+    (initialChainId !== null && step.chainId !== undefined && step.chainId !== null && Number(step.chainId) !== initialChainId)
+  ));
+  if (hasCrossChainStep && typeof createChainDeps !== 'function') {
+    throw new EvmTransferError('EVM_CROSS_CHAIN_BATCH_UNSUPPORTED', 'Cross-chain EVM batch requires per-chain RPC deps', {
+      initialChainKey,
+      initialChainId,
+      stepChains: prepared.map((step) => ({ chainKey: step.chainKey, chainId: step.chainId }))
+    });
+  }
+  // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链；缺省沿用调用方注入的初始链能力。
+  const withDeps = prepared.map((step) => {
+    const deps = typeof createChainDeps === 'function' ? (createChainDeps(step) || {}) : {};
+    return {
+      ...step,
+      runWithProvider: typeof deps.runWithProvider === 'function' ? deps.runWithProvider : undefined,
+      getReceipt: typeof deps.getReceipt === 'function' ? deps.getReceipt : undefined
+    };
+  });
   // 批量步骤由 Chains 顺序执行；任一步 revert/超时立即中断并带 stepIndex。
   const out = await sendEvmCallSteps({
-    steps: prepared,
+    steps: withDeps,
     ethers,
     signer,
     fromAddress,
@@ -265,6 +292,9 @@ export function mapEvmSendError(err, t) {
       message = stage === 'approval'
         ? tr('授权交易确认超时，请稍后重试', 'Approval confirmation timed out; please retry')
         : tr(`链上交易确认超时，请到区块浏览器核对结果${tag}`, `On-chain transaction confirmation timed out; please check explorer${tag}`);
+      break;
+    case 'EVM_CROSS_CHAIN_BATCH_UNSUPPORTED':
+      message = tr('跨链批量交易暂不支持，请按链分别提交', 'Cross-chain batch is not supported; submit per chain');
       break;
     case 'EVM_TX_HASH_MISSING':
       message = tr('EVM 交易广播未返回交易哈希', 'EVM transaction broadcast returned no txHash');

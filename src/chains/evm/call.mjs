@@ -198,6 +198,9 @@ export async function sendEvmCallSteps({
     if (!step || !isValidEvmAddress(step.to) || !step.data) {
       throw new EvmTransferError('EVM_STEP_INVALID', 'EVM call step requires a valid to and data', { stepIndex: index });
     }
+    // 每一步可用自己的 RPC 执行器 / 回执查询（跨链 batch）；缺省沿用调用方注入的初始链能力。
+    const stepRunWithProvider = typeof step.runWithProvider === 'function' ? step.runWithProvider : runWithProvider;
+    const stepGetReceipt = typeof step.getReceipt === 'function' ? step.getReceipt : getReceipt;
     const result = await sendEvmCalldata({
       ethers,
       signer,
@@ -211,8 +214,8 @@ export async function sendEvmCallSteps({
       gasPriceWei: step.gasPriceWei !== undefined ? step.gasPriceWei : gasPriceWei,
       gasLimit: step.gasLimit !== undefined && step.gasLimit !== null ? step.gasLimit : null,
       bufferBps: step.bufferBps !== undefined ? step.bufferBps : bufferBps,
-      runWithProvider,
-      getReceipt,
+      runWithProvider: stepRunWithProvider,
+      getReceipt: stepGetReceipt,
       timeoutMs,
       pollMs,
       sleep

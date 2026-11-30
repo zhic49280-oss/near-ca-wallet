@@ -1,11 +1,12 @@
-// Domain 层 · EVM 签名方式选择：本地私钥 vs NEAR MPC。
-// 依赖方向：Domain -> Chains；ethers / MPC 回调由调用方注入，Domain 不保存私钥状态。
+// Chains 层 · EVM 签名器解析：本地私钥 vs NEAR MPC。
+// 依赖规则：ethers / MPC 回调由调用方注入；私钥只在本模块内读取并交给 createLocalEvmSigner，
+// 任何返回值 / 回调参数都不携带私钥，MPC 请求只包含 32 字节摘要、path 与 domainId。
 import {
   EvmTransferError,
   createLocalEvmSigner,
   createMpcEvmSigner,
   isValidEvmAddress
-} from '../../chains/evm/transfer.mjs';
+} from './transfer.mjs';
 
 // 旧层历史差异：本地私钥路径 gas 估算放大 20%，MPC 路径放大 25%。迁移期保持数值不变，避免手续费行为回归。
 export const EVM_LOCAL_ESTIMATE_BUFFER_BPS = 12000;
@@ -31,7 +32,8 @@ export function normalizeMpcSignature(sigObj) {
  * - mode='local'：强制本地私钥（旧 sendEvmSignedTransaction 语义）；
  * - mode='mpc'：强制 NEAR MPC（旧 sendEvmMpcSignedTransaction 语义）；
  * - mode='auto'：有本地私钥用本地，否则走 MPC（旧调用点的三元分支语义）。
- * 私钥只在 Chains 签名器内部使用，返回值里不含私钥。
+ * 私钥只在本模块内读取并交给 Chains 签名器；返回值与 MPC 回调参数都不含私钥。
+ * MPC 回调由调用方（旧层）绑定钱包，Domain / Chains 只传 { payloadHash32Bytes, path, domainId }。
  */
 export function resolveEvmSignerForWallet({
   wallet,
@@ -67,8 +69,8 @@ export function resolveEvmSignerForWallet({
     ethers,
     address: fromAddress,
     signDigest: async (digestBytes) => {
+      // 只传 NEAR 签名所需的最小字段：钱包由旧层注入绑定，绝不经过本层。
       const res = await requestMpcSignature({
-        wallet,
         payloadHash32Bytes: digestBytes,
         path: mpcPath,
         domainId: 0

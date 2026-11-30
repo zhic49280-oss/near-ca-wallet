@@ -433,11 +433,12 @@
     return { framework, ethersLib };
   }
 
-  function createEvmSendDeps(bridge, chainKey) {
+  function createEvmSendDeps(bridge, chainKey, wallet) {
     const key = String(chainKey || '').toLowerCase();
     return {
       ethers: bridge.ethersLib,
-      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+      // 钱包只在旧层绑定进 MPC 回调：Domain / Chains 的 MPC 请求只含摘要、path、domainId，不含私钥。
+      requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet }),
       runWithProvider: (taskFn) => withEvmProviderFailover(key, bridge.ethersLib, (provider) => taskFn(provider)),
       getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
     };
@@ -484,7 +485,7 @@
           wallet, mode, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
           to, data, value, approvalToken, spender, approvalAmount: amountRaw,
           mpcPath: mpcPath || 'ethereum-1', gasPriceWei, gasLimit,
-          ...createEvmSendDeps(bridge, key)
+          ...createEvmSendDeps(bridge, key, wallet)
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -509,7 +510,9 @@
             const found = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === Number(cid));
             return found ? { chainKey: found, chainId: EVM_CHAINS[found].chainId, explorerBase: EVM_CHAINS[found].explorer } : null;
           },
-          ...createEvmSendDeps(bridge, chainKey)
+          // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，跨链 batch 不得复用初始链连接。
+          createChainDeps: (chain) => createEvmSendDeps(bridge, chain.chainKey, wallet),
+          ...createEvmSendDeps(bridge, chainKey, wallet)
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -634,7 +637,8 @@
         wallet, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
         toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
         // MPC 钱包（无本地私钥）必须把 NEAR MPC 签名能力注入 Domain，否则 Domain 会拒绝签名（EVM_SIGNER_REQUIRED）。
-        requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+        // 钱包只在旧层绑定进回调，Domain / Chains 的 MPC 请求不含钱包与私钥。
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet }),
         runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
         getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
       });

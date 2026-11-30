@@ -7,7 +7,7 @@ import {
   sendEvmTransfer,
   EvmTransferError
 } from '../../chains/evm/transfer.mjs';
-import { EVM_MPC_SIGN_PATH, resolveEvmSignerForWallet } from './evm-signer.mjs';
+import { EVM_MPC_SIGN_PATH, resolveEvmSignerForWallet } from '../../chains/evm/signer.mjs';
 
 /**
  * 执行 EVM 原生或 ERC-20 转账（真实构建/签名/广播）。
