@@ -54,6 +54,12 @@ function startDistServer() {
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
       const reqPath = (req.url || '/').split('?')[0];
+      // 测试专用同源空白页：不加载任何应用脚本，因此没有定时器/在途请求能把状态写回 storage。
+      if (reqPath === '/__e2e_blank.html') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end('<!DOCTYPE html><html><head><meta charset="utf-8" /><title>e2e clean device</title></head><body></body></html>');
+        return;
+      }
       const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
       const full = path.resolve(DIST_DIR, rel);
       if (!full.startsWith(DIST_DIR) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
@@ -243,6 +249,78 @@ function createCdpClient(wsUrl) {
   }
 
   return { send, on, evalJs, clickReal, typeReal, waitFor, close };
+}
+
+/** 导航期间的求值会因执行上下文销毁短暂抛错，这里重试而不是直接失败。 */
+async function waitForEval(cdp, predicateJs, timeoutMs, label) {
+  const start = Date.now();
+  let lastError = null;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      if (await cdp.evalJs(predicateJs)) return;
+      lastError = null;
+    } catch (err) {
+      lastError = err;
+    }
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  throw new Error(`Timed out waiting for ${label} (${timeoutMs}ms)${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+/**
+ * 把浏览器恢复成真正的“干净设备”，再启动应用。
+ *
+ * 为什么不能只 `localStorage.clear()` 后 reload：
+ * 清空那一刻旧的应用文档还活着，未完成的余额刷新结束后会调用 `saveWallets()`；
+ * 上一页已经初始化过 vault（E2E 19），于是 saveWallets 走 vault 分支，把
+ * `near_ca_vault_v1` / `near_ca_vault_meta_v1` / `near_ca_wallet_public_v1`
+ * 重新写回 localStorage。下一次 reload 看到“vault 已存在 + 有钱包”，直接进首页，
+ * onboarding 永远不会出现 —— 这正是 E2E 20 在 E2E 19 之后偶发超时的原因。
+ *
+ * 因此：先导航到同源空白页（旧文档销毁，定时器与在途请求一并结束），
+ * 再清 localStorage/sessionStorage 与 IndexedDB 密钥库（web vault 的 master key），
+ * 确认无残留后才带 dev 开关启动应用。
+ */
+async function resetToCleanDevice(cdp, baseUrl) {
+  await cdp.send('Page.navigate', { url: `${baseUrl}/__e2e_blank.html` });
+  await waitForEval(cdp, `document.readyState === 'complete' && !window.NearCAState && document.title === 'e2e clean device'`, 8000, 'same-origin blank device page');
+
+  const storageLeft = await cdp.evalJs(`(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    return localStorage.length + sessionStorage.length;
+  })()`);
+  assert.equal(storageLeft, 0, 'clean device: localStorage/sessionStorage must be empty');
+
+  const idb = await cdp.evalJs(`(async () => {
+    const listed = indexedDB.databases ? (await indexedDB.databases()).map((d) => d && d.name).filter(Boolean) : [];
+    const targets = Array.from(new Set(['near_ca_vault', ...listed]));
+    const results = [];
+    for (const name of targets) {
+      results.push(await new Promise((resolve) => {
+        let req;
+        try { req = indexedDB.deleteDatabase(name); } catch (err) { resolve({ name, ok: false, error: String(err) }); return; }
+        req.onsuccess = () => resolve({ name, ok: true });
+        req.onerror = () => resolve({ name, ok: false, error: String(req.error) });
+        req.onblocked = () => resolve({ name, ok: false, blocked: true });
+      }));
+    }
+    return { results };
+  })()`);
+  assert.ok(idb.results.every((r) => r.ok), `clean device: IndexedDB delete must succeed (${JSON.stringify(idb.results)})`);
+
+  // 删除是异步的，轮询确认 near_ca_vault 确实不在了，避免“清了但其实还在”。
+  await waitForEval(cdp, `(async () => {
+    const names = indexedDB.databases ? (await indexedDB.databases()).map((d) => d && d.name) : [];
+    return !names.includes('near_ca_vault');
+  })()`, 3000, 'near_ca_vault IndexedDB removed');
+
+  const keysLeft = await cdp.evalJs(`(() => { const keys = []; for (let i = 0; i < localStorage.length; i += 1) keys.push(localStorage.key(i)); return keys; })()`);
+  assert.deepEqual(keysLeft, [], 'clean device: no vault/migration/plaintext keys may remain');
+
+  await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
+  await cdp.send('Page.navigate', { url: baseUrl });
+  await waitForEval(cdp, `Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 10000, 'app boot on clean device');
 }
 
 const browserBin = findBrowserBin();
@@ -1413,9 +1491,9 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
   test('E2E 20: new-user onboarding creates a vault (no plaintext), reload keeps public-only + unlocks secrets', async () => {
     // 干净设备 + 显式 web vault 降级开关（模拟 native vault 可用时的同一路径）
-    await cdp.evalJs(`localStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1');`);
-    await cdp.send('Page.reload');
-    await cdp.waitFor(`!document.getElementById('view-onboarding')?.classList.contains('hidden') && Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 6000, 'fresh onboarding after clear');
+    // 仅清 localStorage 会与上一页在途的 saveWallets() 竞态，见 resetToCleanDevice() 注释。
+    await resetToCleanDevice(cdp, baseUrl);
+    await cdp.waitFor(`!document.getElementById('view-onboarding')?.classList.contains('hidden') && Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 6000, 'fresh onboarding on clean device');
 
     await cdp.clickReal('#onboard-choice-panel [data-i18n="onboard.importBtn"]');
     await cdp.waitFor(`!document.getElementById('onboard-import-panel')?.classList.contains('hidden')`, 2000, 'import panel visible');
