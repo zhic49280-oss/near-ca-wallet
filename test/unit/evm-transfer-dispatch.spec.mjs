@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { executeEvmTransferOnChain } from '../../src/domain/send/evm-transfer.mjs';
+import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
+import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,24 +30,33 @@ function makeProvider(overrides = {}) {
 
 const minedReceipt = { status: '0x1', blockNumber: '0x9' };
 
-function baseDeps(provider, extra = {}) {
-  return {
+// Chains 边界解析不透明签名能力并组装适配器：Domain 只接收 adapter（不含 wallet / 私钥 / ethers）。
+function capability(wallet, extra = {}) {
+  return createEvmSignerCapability({ wallet, ethers, ...extra });
+}
+
+function adapterFor(provider, cap, extra = {}) {
+  return createEvmCallAdapter({
     ethers,
+    capability: cap,
     chainKey: 'eth',
     chainId: 1,
     explorerBase: 'https://etherscan.io/tx/',
     runWithProvider: async (task) => task(provider),
     getReceipt: async () => minedReceipt,
     ...extra
-  };
+  });
+}
+
+function transferDeps(provider, wallet, capExtra = {}, adapterExtra = {}) {
+  return { adapter: adapterFor(provider, capability(wallet, capExtra), adapterExtra) };
 }
 
 describe('Domain · EVM 转账用例', () => {
   it('原生转账：本地私钥签名，金额按 wei 传入，to 为收款地址，data 0x', async () => {
     const provider = makeProvider();
     const out = await executeEvmTransferOnChain({
-      ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+      ...transferDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
       toAddress: RECIPIENT,
       amountRaw: '1500000000000000'
     });
@@ -64,8 +75,7 @@ describe('Domain · EVM 转账用例', () => {
   it('ERC-20 转账：to 为代币合约，data 为 transfer calldata，value 0', async () => {
     const provider = makeProvider();
     await executeEvmTransferOnChain({
-      ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+      ...transferDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
       toAddress: RECIPIENT,
       amountRaw: '2500000',
       tokenContract: USDC
@@ -95,11 +105,9 @@ describe('Domain · EVM 转账用例', () => {
     const provider = makeProvider();
 
     const out = await executeEvmTransferOnChain({
-      ...baseDeps(provider),
-      wallet: { mpcEvmAddress: TEST_ADDRESS },
+      ...transferDeps(provider, { mpcEvmAddress: TEST_ADDRESS }, { requestMpcSignature }),
       toAddress: RECIPIENT,
-      amountRaw: '1000',
-      requestMpcSignature
+      amountRaw: '1000'
     });
 
     expect(requestMpcSignature).toHaveBeenCalledTimes(1);
@@ -115,11 +123,9 @@ describe('Domain · EVM 转账用例', () => {
     const provider = makeProvider();
     await expect(
       executeEvmTransferOnChain({
-        ...baseDeps(provider),
-        wallet: { mpcEvmAddress: TEST_ADDRESS },
+        ...transferDeps(provider, { mpcEvmAddress: TEST_ADDRESS }, { requestMpcSignature: async () => ({ mpcSignature: {} }) }),
         toAddress: RECIPIENT,
-        amountRaw: '1000',
-        requestMpcSignature: async () => ({ mpcSignature: {} })
+        amountRaw: '1000'
       })
     ).rejects.toMatchObject({ code: 'EVM_MPC_SIGNATURE_INVALID' });
     expect(provider.state.broadcastCalls).toHaveLength(0);
@@ -127,10 +133,11 @@ describe('Domain · EVM 转账用例', () => {
 
   it('没有私钥也没有 MPC 回调时拒绝执行（不伪造签名）', async () => {
     const provider = makeProvider();
+    // Chains 边界解析签名能力时就必须拒绝：Domain 根本不会收到 wallet 或半成品适配器。
+    expect(() => capability({ evmAddress: TEST_ADDRESS }))
+      .toThrowError(expect.objectContaining({ code: 'EVM_SIGNER_REQUIRED' }));
     await expect(
       executeEvmTransferOnChain({
-        ...baseDeps(provider),
-        wallet: { evmAddress: TEST_ADDRESS },
         toAddress: RECIPIENT,
         amountRaw: '1000'
       })
@@ -138,15 +145,31 @@ describe('Domain · EVM 转账用例', () => {
     expect(provider.state.broadcastCalls).toHaveLength(0);
   });
 
+  it('Domain 入参只有适配器：不含 wallet / evmPrivateKey / ethers / signer', async () => {
+    const provider = makeProvider();
+    const deps = transferDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK });
+    const adapter = deps.adapter;
+    expect('wallet' in adapter).toBe(false);
+    expect('evmPrivateKey' in adapter).toBe(false);
+    expect('ethers' in adapter).toBe(false);
+    expect('signer' in adapter).toBe(false);
+    expect(JSON.stringify({ deps })).not.toContain(TEST_PK.slice(2));
+    const out = await executeEvmTransferOnChain({
+      adapter,
+      toAddress: RECIPIENT,
+      amountRaw: '1000'
+    });
+    expect(out.txHash).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+
   it('本地私钥路径以私钥派生地址为准（忽略钱包记录里的其他地址，保持旧行为）', async () => {
     const provider = makeProvider();
     await executeEvmTransferOnChain({
-      ...baseDeps(provider),
-      wallet: {
+      ...transferDeps(provider, {
         evmAddress: `0x${'11'.repeat(20)}`,
         mpcEvmAddress: `0x${'22'.repeat(20)}`,
         evmPrivateKey: TEST_PK
-      },
+      }),
       toAddress: RECIPIENT,
       amountRaw: '1000'
     });
@@ -159,11 +182,10 @@ describe('Domain · EVM 转账用例', () => {
 describe('Chains · legacy contracts-adapter EVM 派发一致性', () => {
   function makeContracts(provider) {
     return {
-      // 桩：模拟旧 executeEvmTransfer 的职责（金额人类可读 → 最小单位），执行体已换成 Chains。
+      // 桩：模拟旧 executeEvmTransfer 的职责（金额人类可读 → 最小单位），执行体已换成 Chains 适配器。
       executeEvmTransfer: vi.fn(async (params) =>
         executeEvmTransferOnChain({
-          ...baseDeps(provider),
-          wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+          ...transferDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
           toAddress: params.toAddress,
           amountRaw: ethers.parseUnits(String(params.amount), 18).toString(),
           tokenContract: params.tokenContract,

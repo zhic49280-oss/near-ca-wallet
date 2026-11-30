@@ -70,18 +70,9 @@ test('D1A-01/02/03: Stage-2 balance sync, fail-closed follow-up swap & EVM appro
     'EVM follow-up swap must fail closed when deltaWei <= 0n && expectedWei <= 0n'
   );
 
-  const evmSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/chain-contracts/070-evm.part.js'),
-    'utf8'
-  );
-  assert.ok(
-    evmSrc.includes('erc20.allowance('),
-    '070-evm must re-check ERC-20 allowance after approval receipt/timeout'
-  );
-  assert.ok(
-    evmSrc.includes('Approval allowance not yet confirmed; please retry'),
-    '070-evm must throw explicit error when approval allowance is not yet confirmed'
-  );
+  // 迁移后 ERC-20 授权复核（Chains 读 allowance + Domain 授权未生效显式报错）的运行时行为
+  // 由真实调用测试覆盖，见 test/unit/evm-call.spec.mjs
+  // 「授权后 allowance 仍不足 → EVM_APPROVAL_NOT_EFFECTIVE 且不发主调用」。
 });
 
 test('D2-01/02: Zero kebab-case SVG presentation attributes across src/app/**/*.jsx', () => {

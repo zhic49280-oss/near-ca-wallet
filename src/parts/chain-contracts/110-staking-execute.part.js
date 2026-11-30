@@ -398,12 +398,6 @@
     if (!ethersLib) throw new Error(t('签名组件未就绪，请稍后重试', 'Signing engine not ready. Please try again.'));
     const evmSender = resolveWalletEvmSender(wallet, ethersLib);
 
-    const sendEvmContractCall = async ({ chainKey, to, data, value = '0', approvalToken = null, spender = null, approvalAmount = null }) => {
-      return wallet.evmPrivateKey
-        ? sendEvmSignedTransaction({ chainKey, privateKey: wallet.evmPrivateKey, to, data, value, approvalToken, spender, amountRaw: approvalAmount })
-        : sendEvmMpcSignedTransaction({ wallet, chainKey, to, data, value, approvalToken, spender, amountRaw: approvalAmount, path: 'ethereum-1' });
-    };
-
     let res;
     if (pool.isKyberSwapStake) {
       const amountRaw = toBaseUnits(amount, pool.decimals || 18);
@@ -442,6 +436,7 @@
       const iface = new ethersLib.Interface(['function deposit(uint256 assets, address receiver) returns (uint256)']);
       const data = iface.encodeFunctionData('deposit', [rawAssets, evmSender]);
       res = await sendEvmContractCall({
+        wallet,
         chainKey: pool.chain,
         to: pool.contract,
         data,
@@ -475,6 +470,7 @@
           const shortfallWei = shortfallWeiBig.toString();
           if (shortfallWeiBig > 0n) {
             const wrapRes = await sendEvmContractCall({
+              wallet,
               chainKey: pool.chain,
               to: pool.tokenContract,
               data: '0xd0e30db0', // WETH9.deposit()
@@ -490,6 +486,7 @@
       const iface = new ethersLib.Interface(['function supply(address asset, uint256 amount, address onBehalfOf, uint16 referralCode)']);
       const data = iface.encodeFunctionData('supply', [pool.tokenContract, rawAssets, evmSender, 0]);
       res = await sendEvmContractCall({
+        wallet,
         chainKey: pool.chain,
         to: pool.contract,
         data,
@@ -504,6 +501,7 @@
       const data = iface.encodeFunctionData('submit', [referral || ZERO_ADDRESS]);
       const valueWei = toBaseUnits(amount, pool.decimals || 18);
       res = await sendEvmContractCall({
+        wallet,
         chainKey: pool.chain,
         to: pool.contract,
         data,

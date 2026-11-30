@@ -496,19 +496,8 @@
       }
     }
 
-    if (wallet.evmPrivateKey) {
-      return sendEvmSignedTransaction({
-        chainKey: key,
-        privateKey: wallet.evmPrivateKey,
-        to: toAddr,
-        data: txData,
-        value: txVal,
-        approvalToken: approvalAddr,
-        spender: spenderAddr || toAddr,
-        amountRaw: String(approvalAmt)
-      });
-    }
-    return sendEvmMpcSignedTransaction({
+    // C2-EVM-ADAPTER-01：签名方式选择、approve 顺序与广播全部交给 Domain + Chains。
+    return sendEvmContractCall({
       wallet,
       chainKey: key,
       to: toAddr,
@@ -516,8 +505,7 @@
       value: txVal,
       approvalToken: approvalAddr,
       spender: spenderAddr || toAddr,
-      amountRaw: String(approvalAmt),
-      path: 'ethereum-1'
+      approvalAmount: String(approvalAmt)
     });
   }
 
@@ -542,38 +530,7 @@
     }
     if (execQueue.length === 0) throw new Error(t('未执行任何链上交易步骤', 'No executable EVM step found'));
 
-    let lastRes = null;
-    for (let i = 0; i < execQueue.length; i++) {
-      const itemData = execQueue[i];
-      const stepChain = Number(itemData.chainId || cfg.chainId);
-      const targetKey = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === stepChain) || key;
-      const resolvedGasLimit = itemData.gasLimit || itemData.gas || null;
-      const stepParams = {
-        chainKey: targetKey,
-        to: itemData.to,
-        data: itemData.data,
-        value: itemData.value !== undefined ? String(itemData.value) : '0',
-        ...(resolvedGasLimit ? { gasLimit: resolvedGasLimit } : {})
-      };
-      if (wallet.evmPrivateKey) {
-        lastRes = await sendEvmSignedTransaction({ privateKey: wallet.evmPrivateKey, ...stepParams });
-      } else {
-        lastRes = await sendEvmMpcSignedTransaction({ wallet, path: 'ethereum-1', ...stepParams });
-      }
-      if (!lastRes || !lastRes.txHash) {
-        throw new Error(t('交易广播失败，未返回交易哈希', 'Transaction broadcast returned no txHash'));
-      }
-      const stepReceipt = (lastRes.receipt && isEvmReceiptSuccess(lastRes.receipt))
-        ? lastRes.receipt
-        : await waitForEvmTxConfirmation(targetKey, lastRes.txHash, 45000);
-      if (!stepReceipt) {
-        throw new Error(t(`链上交易确认超时，请到区块浏览器核对结果 (tx: ${lastRes.txHash})`, `On-chain transaction confirmation timed out (tx: ${lastRes.txHash})`));
-      }
-      if (!isEvmReceiptSuccess(stepReceipt)) {
-        throw new Error(t(`链上交易执行失败 (tx: ${lastRes.txHash})`, `On-chain transaction reverted (tx: ${lastRes.txHash})`));
-      }
-      lastRes = { ...lastRes, receipt: stepReceipt };
-    }
-    return lastRes;
+    // C2-EVM-ADAPTER-01：批量步骤交给 Domain 顺序执行（每步必须成功回执后才进入下一步）。
+    return sendEvmStepsOnChains({ wallet, chainKey: key, chainId: cfg.chainId, steps: execQueue });
   }
 

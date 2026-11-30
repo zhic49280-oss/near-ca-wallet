@@ -267,9 +267,7 @@
       : toBaseUnits(amount, pool.decimals || 6);
     const iface = new ethersLib.Interface(['function withdraw(address asset, uint256 amount, address to) returns (uint256)']);
     const data = iface.encodeFunctionData('withdraw', [pool.tokenContract, rawAmt, evmSender]);
-    const res = wallet.evmPrivateKey
-      ? await sendEvmSignedTransaction({ chainKey: pool.chain, privateKey: wallet.evmPrivateKey, to: pool.contract, data, value: '0' })
-      : await sendEvmMpcSignedTransaction({ wallet, chainKey: pool.chain, to: pool.contract, data, value: '0', path: 'ethereum-1' });
+    const res = await sendEvmContractCall({ wallet, chainKey: pool.chain, to: pool.contract, data, value: '0' });
     return { ...res, poolId: pool.id };
   }
 
@@ -726,9 +724,7 @@
     const ethersLib = getEthersLib();
     if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library unavailable'));
     const evmSender = resolveWalletEvmSender(wallet, ethersLib);
-    const sendCall = (data) => (wallet.evmPrivateKey
-      ? sendEvmSignedTransaction({ chainKey: pool.chain, privateKey: wallet.evmPrivateKey, to: pool.contract, data, value: '0' })
-      : sendEvmMpcSignedTransaction({ wallet, chainKey: pool.chain, to: pool.contract, data, value: '0', path: 'ethereum-1' }));
+    const sendCall = (data) => sendEvmContractCall({ wallet, chainKey: pool.chain, to: pool.contract, data, value: '0' });
 
     const paddedSender = evmSender.toLowerCase().replace(/^0x/, '').padStart(64, '0');
     const balHex = await ethReadCall(pool.chain, pool.contract, '0x70a08231' + paddedSender, 6000);

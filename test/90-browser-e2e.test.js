@@ -1560,30 +1560,50 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       const fw = window.NearCAFramework || {};
       return {
         transfer: typeof fw.executeEvmTransferOnChain,
+        contractCall: typeof fw.executeEvmContractCallOnChain,
+        steps: typeof fw.executeEvmStepsOnChain,
+        capability: typeof fw.createEvmSignerCapability,
+        callAdapter: typeof fw.createEvmCallAdapter,
+        mapError: typeof fw.mapEvmSendError,
+        legacySender: typeof fw.createLegacyEvmSender,
         nearNative: typeof fw.sendNearNativeTransfer,
         dispatch: typeof fw.dispatchSendOnChain
       };
     })()`);
     assert.equal(shape.transfer, 'function', 'legacy IIFE namespace must expose executeEvmTransferOnChain');
+    assert.equal(shape.contractCall, 'function', 'EVM 通用发送用例必须在真实 bundle namespace 上（Swap/Staking/WC/DApp/Earn 共用）');
+    assert.equal(shape.steps, 'function', 'EVM 批量步骤用例必须在真实 bundle namespace 上');
+    assert.equal(shape.capability, 'function', 'Chains 边界的不透明签名能力工厂必须暴露给旧层桥接');
+    assert.equal(shape.callAdapter, 'function', 'Chains 边界的发送适配器工厂必须暴露给旧层桥接');
+    assert.equal(shape.mapError, 'function', 'EVM 错误文案映射必须在真实 bundle namespace 上');
+    assert.equal(shape.legacySender, 'function', '桥接缺失时的显式旧实现必须可用');
     assert.equal(shape.nearNative, 'function', 'NEAR native delegate must also be on the namespace');
     assert.equal(shape.dispatch, 'function', 'send dispatch must stay on the namespace');
 
     const guards = await cdp.evalJs(`(async () => {
       const fw = window.NearCAFramework;
       const out = {};
-      try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.noWallet = e && e.code; }
+      // Domain 只接受注入的 ChainAdapter：缺适配器必须显式拒绝；适配器工厂缺 ethers/signer 同样拒绝。
+      try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.transferNoAdapter = e && e.code; }
       try {
         await fw.executeEvmTransferOnChain({
-          wallet: { evmAddress: '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F' },
-          chainId: 8453,
+          adapter: { sendTransfer() {}, fromAddress: '0x3535353535353535353535353535353535353535' },
           toAddress: '0x3535353535353535353535353535353535353535',
           amountRaw: '1'
         });
-      } catch (e) { out.noSigner = e && e.code; }
+      } catch (e) { out.transferBadAdapter = e && e.code; }
+      try { await fw.executeEvmContractCallOnChain({}); } catch (e) { out.callNoAdapter = e && e.code; }
+      try { await fw.executeEvmContractCallOnChain({ adapter: {} }); } catch (e) { out.callBadAdapter = e && e.code; }
+      try { fw.createEvmCallAdapter({}); } catch (e) { out.adapterNoEthers = e && e.code; }
+      try { fw.createEvmCallAdapter({ ethers: { Interface: function () {} }, capability: {} }); } catch (e) { out.adapterNoSigner = e && e.code; }
       return out;
     })()`);
-    assert.equal(guards.noWallet, 'EVM_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
-    assert.equal(guards.noSigner, 'EVM_ETHERS_REQUIRED', 'without injected signer deps it must refuse instead of inventing a tx');
+    assert.equal(guards.transferNoAdapter, 'EVM_SIGNER_REQUIRED', '转账用例缺注入适配器时必须拒绝，不能伪造交易');
+    assert.equal(guards.transferBadAdapter, 'EVM_SIGNER_REQUIRED', '适配器端口不完整时不得伪造签名');
+    assert.equal(guards.callNoAdapter, 'EVM_SIGNER_REQUIRED', '通用发送缺注入适配器时必须拒绝，不能伪造交易');
+    assert.equal(guards.callBadAdapter, 'EVM_SIGNER_REQUIRED', '通用发送缺适配器端口时不得伪造签名');
+    assert.equal(guards.adapterNoEthers, 'EVM_ETHERS_REQUIRED', '适配器工厂缺 ethers 时必须拒绝');
+    assert.equal(guards.adapterNoSigner, 'EVM_SIGNER_REQUIRED', '适配器工厂缺 signer capability 时不得伪造签名');
   });
 
   test('E2E 22: Pearl/Bitcoin transfer bridge + pure builders are on the real bundle namespace', async () => {

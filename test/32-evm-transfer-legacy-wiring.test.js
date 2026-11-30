@@ -139,13 +139,27 @@ test('C2-EVM-02: 旧 executeEvmTransfer 经 Framework 桥接到 Chains，广播�
 
       assert.equal(bridgeCalls.length, 1, '旧层必须走 Chains 桥接，而不是旧签名函数');
       const bridgeArgs = bridgeCalls[0];
-      assert.equal(bridgeArgs.chainKey, 'arb');
-      assert.equal(bridgeArgs.chainId, 42161, 'chainId 必须来自真实链配置');
+      const adapter = bridgeArgs.adapter;
+      assert.equal(typeof adapter, 'object', 'Domain 必须只接收注入的 EVM 发送适配器');
+      assert.equal(adapter.chain, 'arb');
+      assert.equal(adapter.chainId, 42161, 'chainId 必须来自真实链配置');
+      assert.equal(adapter.fromAddress, w.evmAddress);
+      assert.equal(adapter.mode, 'local', 'auto 已在 Chains 边界解析为实际签名模式');
       assert.equal(bridgeArgs.tokenContract, USDC_ARB);
       assert.equal(bridgeArgs.amountRaw, '10000000', '10 USDC(6位) 必须换算为最小单位');
       assert.equal(bridgeArgs.toAddress, RECIPIENT);
-      assert.equal(typeof bridgeArgs.runWithProvider, 'function');
-      assert.equal(typeof bridgeArgs.getReceipt, 'function');
+      // 私钥边界：Domain 入参只能是注入适配器，不含 wallet / 私钥 / MPC 回调 / ethers / signer。
+      assert.equal('wallet' in bridgeArgs, false, 'Domain 不得接收 wallet 对象');
+      assert.equal('evmPrivateKey' in bridgeArgs, false, 'Domain 不得接收 EVM 私钥字段');
+      assert.equal('requestMpcSignature' in bridgeArgs, false, 'MPC 回调绑定留在 Chains/旧层闭包');
+      assert.equal('ethers' in bridgeArgs, false, 'ethers 只在 Chains 适配器内部');
+      assert.equal(typeof adapter.sendTransfer, 'function');
+      assert.equal(typeof adapter.sendCall, 'function');
+      assert.ok(
+        !Object.keys(adapter).some((key) => /wallet|privatekey|signer|ethers/i.test(key)),
+        'Domain 可见适配器不得暴露 wallet / 私钥 / signer / ethers'
+      );
+      assert.ok(!JSON.stringify({ mode: adapter.mode, fromAddress: adapter.fromAddress }).includes(w.evmPrivateKey.slice(2)));
 
       const parsed = ethers.Transaction.from(sentRawTx);
       assert.equal(parsed.from, w.evmAddress);
@@ -253,8 +267,13 @@ test('C2-EVM-FIX-01: MPC 钱包（无本地私钥）经桥接注入 requestMpcSi
 
       assert.equal(bridgeCalls.length, 1, '旧层必须走 Chains 桥接');
       const bridgeArgs = bridgeCalls[0];
-      assert.equal(typeof bridgeArgs.requestMpcSignature, 'function', '桥接必须把 MPC 签名能力注入 Domain，否则 MPC 钱包无法签名');
-      assert.equal(bridgeArgs.chainId, 42161);
+      // 签名能力与发送适配器在 Chains 边界解析，Domain 只收 adapter；MPC 钱包绑定留在旧层闭包。
+      assert.equal('wallet' in bridgeArgs, false, 'Domain 不得接收 wallet 对象');
+      assert.equal('requestMpcSignature' in bridgeArgs, false, 'MPC 回调不进 Domain');
+      assert.equal(bridgeArgs.adapter.fromAddress, w.mpcEvmAddress);
+      assert.equal(bridgeArgs.adapter.mode, 'mpc');
+      assert.equal(typeof bridgeArgs.adapter.sendTransfer, 'function');
+      assert.equal(bridgeArgs.adapter.chainId, 42161);
       assert.equal(bridgeArgs.amountRaw, '1000000000000000', '0.001 ETH 必须换算为 18 位最小单位');
 
       assert.equal(mpcCalls.length, 1, 'MPC 签名必须真实发起且只发起一次');

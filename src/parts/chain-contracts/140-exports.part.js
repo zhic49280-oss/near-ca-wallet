@@ -61,7 +61,7 @@
     executeEvmDexSwap,
     executeEvmRawSteps,
     executeEvmTransfer,
-    sendEvmMpcSignedTransaction,
+    sendEvmMpcSignedTransaction, sendEvmContractCall,
     signEvmTypedDataUnified,
     viewNearContractCall,
     signAndSendNearFunctionCall,
