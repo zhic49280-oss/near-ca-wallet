@@ -1,7 +1,10 @@
 /**
- * 分层依赖边界规则（详见 docs/REFACTOR_PLAN.md）
+ * 分层依赖边界规则（详见 docs/REFACTOR_PLAN.md / docs/EXECUTION_PLAN.md §B1）
  * 依赖方向只能是：UI(src/app) -> Domain(src/domain) -> Chains(src/chains) -> Infra(src/infra)
- * 运行：npm run check:deps
+ * src/parts 是显式 legacy 区：新分层不得回引旧分片；旧分片只允许向内引用 chains/domain/infra。
+ *
+ * 运行：npm run check:deps（= node scripts/check-dep-boundary.js，带只减不增的豁免基线）
+ * 本文件只声明规则；历史豁免写在 docs/dep-boundary-legacy-baseline.json，由脚本过滤。
  */
 module.exports = {
   forbidden: [
@@ -34,6 +37,22 @@ module.exports = {
       to: { path: '^src/(app|domain|chains)/' }
     },
     {
+      name: 'new-layers-no-legacy-parts',
+      comment:
+        '新分层（UI/Domain/Chains/Infra）不得 import 旧分片 src/parts/*；能力缺口补在新层接口上，旧分片只能变薄。',
+      severity: 'error',
+      from: { path: '^src/(app|domain|chains|infra)/' },
+      to: { path: '^src/parts/' }
+    },
+    {
+      name: 'parts-inward-only',
+      comment:
+        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）；不得反向依赖 UI(src/app)，也不得回引 src 根目录旧模块。',
+      severity: 'error',
+      from: { path: '^src/parts/' },
+      to: { path: '^src/(app|[^/]+\\.js)' }
+    },
+    {
       name: 'no-circular',
       severity: 'error',
       comment: '禁止循环依赖。',
@@ -43,7 +62,10 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: '^src/(parts|infra\\.js|framework-ui\\.js|jsqr-lazy\\.js)' },
+    // 只排除 build 拼接产物；src/parts 现在必须参与巡航，否则 legacy 区的进出边不可见。
+    exclude: {
+      path: '^src/(chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$'
+    },
     tsPreCompilationDeps: false,
     moduleSystems: ['es6', 'cjs']
   }

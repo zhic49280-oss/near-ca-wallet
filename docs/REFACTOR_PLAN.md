@@ -130,10 +130,11 @@
   - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
   - **A4b 新用户 onboarding 建 vault（native/dev）**：`vault-runtime.initializeFromState()` + `vault-store.verifyRoundTrip()`；`030-onboarding` 创建/导入钱包后先 `ensureWalletVaultAsync(st)` 再 `saveWallets()`，public 落盘、secret 进 vault、旧明文删除；锁定时拒绝写入。新增 8 个 Vitest 行为测试 + E2E 20（onboarding→reload→public-only→解锁），E2E 20 已做移除 hook 的变异验证（会红）。旧分片净减 1 行（49,971）。浏览器无插件仍明文。
+- **B1/B5 护栏补齐（2026-11-30）**：`src/parts` 不再被 depcruise exclude，成为显式 legacy 区——新增规则 `new-layers-no-legacy-parts`（`src/{app,domain,chains,infra}` 禁止 import `src/parts/*`）与 `parts-inward-only`（旧分片只能向内引用 chains/domain/infra，禁止回引 `src/app` 与 src 根目录旧模块）；`npm run check:deps` 改由 `scripts/check-dep-boundary.js` 执行，历史豁免 `docs/dep-boundary-legacy-baseline.json`（当前 0 条，脚本不提供自动放宽入口，基线失效条目会报错要求删除）。新增 `scripts/check-file-size.js`（`check:file-size`，已进 `npm run check`）：新分层源码硬上限 600 行/超 300 行警告、`src/parts` 单分片硬上限 60KB，存量 2 个超限文件冻结在 `docs/file-size-baseline.json`（只能变小）。变异验证：`src/app/main.jsx` 加一行 import 旧分片 → `check:deps` 报 `src/app/main.jsx:1 -> src/parts/...` 退出 1；`src/domain/swap/execution.mjs` 撑到 700 行 → `check-file-size` 报超 600 行退出 1。
 - **下一步（按 EXECUTION_PLAN）**：
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名）；
   2. 补高价值签名二次生物识别、浏览器/无插件路径、B4 运行时 secret 深扫；
-  3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
+  3. B 护栏已齐（B1/B2/B3/B5 已落地，B4 浏览器路径待补）；
   4. C1–C4 v0 domain + ChainAdapter v0 已完成；NEAR 原生、EVM 原生/ERC-20 与 Solana 原生/SPL 转账的 build/sign/broadcast 已进 Chains；下一步把 Swap/Staking/WalletConnect/DApp 的 `sendEvm*SignedTransaction` 按切片迁到同一 EVM 适配器，再迁 BTC / Pearl 转账，最后扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动迁移与 onboarding；**浏览器/无插件仍是旧明文**；真机安全行为未验证，不能误报为“全平台已完成”。
 - **基线**：`npm run check` 全绿（Vitest 26 文件 / 239 个、旧 `node --test` 286 个、依赖边界 0 违规、legacy 86 分片 / 49,630 行，冻结基线 50,292）。
