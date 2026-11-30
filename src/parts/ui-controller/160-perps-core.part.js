@@ -8,19 +8,10 @@
   let _perpIntervalPrefsLoaded = false;
 
   function sanitizePinnedIntervals(list) {
-    const clean = [];
-    const seen = new Set();
-    if (Array.isArray(list)) {
-      for (let i = 0; i < list.length; i++) {
-        const iv = String(list[i] || '');
-        if (HL_VALID_INTERVALS.includes(iv) && !seen.has(iv)) {
-          seen.add(iv);
-          clean.push(iv);
-          if (clean.length >= 5) break;
-        }
-      }
-    }
-    return clean.length > 0 ? clean : [...DEFAULT_PINNED_INTERVALS];
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.sanitizePinnedIntervals === 'function'
+      ? fw.sanitizePinnedIntervals(list)
+      : [...DEFAULT_PINNED_INTERVALS];
   }
 
   function loadPerpIntervalPrefs() {
@@ -211,12 +202,8 @@
   }
 
   function formatPerpPx(val) {
-    const n = Number(val);
-    if (!Number.isFinite(n) || n <= 0) return '--';
-    if (n >= 10000) return n.toLocaleString('en-US', { maximumFractionDigits: 1 });
-    if (n >= 100) return n.toFixed(2);
-    if (n >= 1) return n.toFixed(4);
-    return n.toPrecision(4);
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.formatPerpPx === 'function' ? fw.formatPerpPx(val) : '--';
   }
 
   function getPerpBaseCoinSymbol(coin) {
@@ -344,18 +331,10 @@
   let _activeTpSlFocusKind = null;
 
   function computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin) {
-    if (!(triggerPx > 0) || !Number.isFinite(entryPx) || entryPx <= 0 || !Number.isFinite(size) || size <= 0) {
-      return null;
-    }
-    const isLong = side === 'long';
-    const isTp = kind === 'tp';
-    const valid = isTp
-      ? (isLong ? triggerPx > entryPx : triggerPx < entryPx)
-      : (isLong ? triggerPx < entryPx : triggerPx > entryPx);
-    if (!valid) return { valid: false, pnl: null, roe: null };
-    const pnl = isLong ? (triggerPx - entryPx) * size : (entryPx - triggerPx) * size;
-    const roe = (Number.isFinite(margin) && margin > 0) ? (pnl / margin) * 100 : null;
-    return { valid: true, pnl, roe };
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.computePerpTpSlSideEstimate === 'function'
+      ? fw.computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin)
+      : null;
   }
 
   function updatePerpTpSlEstimateTooltip(kind, visible) {
@@ -400,11 +379,7 @@
   }
 
   function formatCompactUsd(val) {
-    const n = Number(val);
-    if (!Number.isFinite(n) || n <= 0) return '--';
-    if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-    if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-    if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
-    return `$${n.toFixed(0)}`;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.formatCompactUsd === 'function' ? fw.formatCompactUsd(val) : '--';
   }
 

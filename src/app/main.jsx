@@ -71,6 +71,12 @@ import {
   formatLockTierLabel,
   formatPoolApyText
 } from '../domain/earn/index.mjs';
+import {
+  sanitizePinnedIntervals,
+  formatPerpPx,
+  formatCompactUsd,
+  computePerpTpSlSideEstimate
+} from '../domain/perps/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -299,7 +305,11 @@ export {
   getPoolCategoryMeta,
   getEffectivePoolRate,
   formatLockTierLabel,
-  formatPoolApyText
+  formatPoolApyText,
+  sanitizePinnedIntervals,
+  formatPerpPx,
+  formatCompactUsd,
+  computePerpTpSlSideEstimate
 };
 
 export function mountAppRoot(rootEl) {
@@ -346,6 +356,10 @@ const NearCAFramework = {
   getEffectivePoolRate,
   formatLockTierLabel,
   formatPoolApyText,
+  sanitizePinnedIntervals,
+  formatPerpPx,
+  formatCompactUsd,
+  computePerpTpSlSideEstimate,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

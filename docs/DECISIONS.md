@@ -98,6 +98,11 @@
 - 决定：新增 `src/domain/earn/pools.mjs`；旧 `169-earn-helpers` 只调用 Domain，`getPoolCategoryMeta/formatLockTierLabel/formatPoolApyText` 的 i18n 函数由旧层注入。
 - 后果：`169-earn-helpers` 减少 35 行；新增 5 个真实行为测试；Perps/Limit/DApp/WC 仍留在旧层。
 
+## 2026-11-30 · C4 Perps 先抽周期/格式化/TP-SL 估算，交易与行情留在旧层
+- 背景：周期清洗、价格/USD 格式化、TP-SL 盈亏估算是纯函数，且最容易被非法输入搞崩；下单/保证金/行情依赖 Hyperliquid 与状态，暂不搬。
+- 决定：新增 `src/domain/perps/format.mjs`；旧 `160-perps-core` 只调用 Domain，默认周期常量仍保留在旧层用于兼容。
+- 后果：`160-perps-core` 减少 25 行；新增 4 个真实行为测试；交易/下单/行情仍在旧层。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。
