@@ -431,6 +431,43 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     ).rejects.toMatchObject({ code: 'EVM_CROSS_CHAIN_BATCH_UNSUPPORTED' });
     expect(provider.state.broadcasts).toHaveLength(0);
   });
+
+  it('显式但不支持的 step chainId（resolver 返回 null）在任何 RPC/广播前 fail closed，一笔都不广播', async () => {
+    const provider = makeProvider();
+    const factoryCalls = [];
+    await expect(
+      executeEvmStepsOnChain({
+        ...baseDeps(provider),
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        steps: [
+          { chainId: 424242, to: ROUTER, data: '0xdead' },
+          { chainId: 1, to: ROUTER, data: '0xbeef' }
+        ],
+        resolveChain: (cid) => EVM_CHAIN_BY_ID[cid] || null,
+        createChainDeps: (chain) => {
+          factoryCalls.push(chain.chainKey);
+          return { runWithProvider: async (task) => task(provider), getReceipt: receiptFor(provider) };
+        }
+      })
+    ).rejects.toMatchObject({ code: 'EVM_UNSUPPORTED_CHAIN', stepIndex: 0, chainId: 424242 });
+    expect(provider.state.broadcasts).toHaveLength(0);
+    expect(provider.state.estimates).toHaveLength(0);
+    expect(factoryCalls).toHaveLength(0);
+  });
+
+  it('显式 chainId 等于初始链时仍正常发送（同链继承不受 fail-closed 影响）', async () => {
+    const provider = makeProvider();
+    const out = await executeEvmStepsOnChain({
+      ...baseDeps(provider),
+      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      steps: [{ chainId: 1, to: ROUTER, data: '0xcafe' }],
+      resolveChain: (cid) => EVM_CHAIN_BY_ID[cid] || null,
+      createChainDeps: () => ({ runWithProvider: async (task) => task(provider), getReceipt: receiptFor(provider) })
+    });
+    expect(provider.state.broadcasts).toHaveLength(1);
+    expect(ethers.Transaction.from(provider.state.broadcasts[0]).chainId).toBe(1n);
+    expect(out.txHash).toBe(ethers.keccak256(provider.state.broadcasts[0]));
+  });
 });
 
 describe('Domain · EVM 错误文案映射（t 由旧层注入）', () => {

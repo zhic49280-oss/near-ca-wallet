@@ -211,10 +211,27 @@ export async function executeEvmStepsOnChain({
   const initialChainId = chainId !== undefined && chainId !== null && !Number.isNaN(Number(chainId))
     ? Number(chainId)
     : null;
-  const prepared = steps.map((step) => {
+  const hasResolver = typeof resolveChain === 'function';
+  const unsupportedChainError = (index, chainId) => new EvmTransferError(
+    'EVM_UNSUPPORTED_CHAIN',
+    `Unsupported EVM chainId ${chainId} for batch step ${index}`,
+    { stepIndex: index, chainId, initialChainKey, initialChainId }
+  );
+  const prepared = steps.map((step, index) => {
     const raw = step || {};
-    const stepChainId = raw.chainId !== undefined && raw.chainId !== null ? Number(raw.chainId) : chainId;
-    const resolved = typeof resolveChain === 'function' ? resolveChain(stepChainId) : null;
+    const hasExplicitChainId = raw.chainId !== undefined && raw.chainId !== null;
+    const explicitChainId = hasExplicitChainId ? Number(raw.chainId) : null;
+    if (hasExplicitChainId && !Number.isFinite(explicitChainId)) {
+      throw unsupportedChainError(index, raw.chainId);
+    }
+    const stepChainId = hasExplicitChainId ? explicitChainId : chainId;
+    const resolved = hasResolver && stepChainId !== undefined && stepChainId !== null && !Number.isNaN(Number(stepChainId))
+      ? resolveChain(stepChainId)
+      : null;
+    // Fail closed：注入了解析器时，显式 chainId 必须解析到同一 id 的已知链，绝不回退初始链 RPC。
+    if (hasExplicitChainId && hasResolver && (!resolved || Number(resolved.chainId) !== explicitChainId)) {
+      throw unsupportedChainError(index, explicitChainId);
+    }
     return {
       to: raw.to,
       data: raw.data,
@@ -231,6 +248,14 @@ export async function executeEvmStepsOnChain({
   ));
   if (hasCrossChainStep && typeof createChainDeps !== 'function') {
     throw new EvmTransferError('EVM_CROSS_CHAIN_BATCH_UNSUPPORTED', 'Cross-chain EVM batch requires per-chain RPC deps', {
+      initialChainKey,
+      initialChainId,
+      stepChains: prepared.map((step) => ({ chainKey: step.chainKey, chainId: step.chainId }))
+    });
+  }
+  // 跨链步骤存在但没有链解析器时无法为每一步绑定正确 RPC：显式拒绝，绝不把交易发到初始链。
+  if (hasCrossChainStep && !hasResolver) {
+    throw new EvmTransferError('EVM_UNSUPPORTED_CHAIN', 'Cross-chain EVM batch requires resolveChain to bind per-chain RPC', {
       initialChainKey,
       initialChainId,
       stepChains: prepared.map((step) => ({ chainKey: step.chainKey, chainId: step.chainId }))
@@ -293,6 +318,9 @@ export function mapEvmSendError(err, t) {
       break;
     case 'EVM_CROSS_CHAIN_BATCH_UNSUPPORTED':
       message = tr('跨链批量交易暂不支持，请按链分别提交', 'Cross-chain batch is not supported; submit per chain');
+      break;
+    case 'EVM_UNSUPPORTED_CHAIN':
+      message = tr('暂不支持该 EVM 链，交易未提交', 'Unsupported EVM chain; transaction was not submitted');
       break;
     case 'EVM_TX_HASH_MISSING':
       message = tr('EVM 交易广播未返回交易哈希', 'EVM transaction broadcast returned no txHash');

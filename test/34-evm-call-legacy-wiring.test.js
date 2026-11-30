@@ -464,3 +464,38 @@ test('C2-EVM-ADAPTER-01: Domain 桥接缺失时显式回退旧实现并 console.
   }
   assert.ok(warnings.some((line) => line.includes('Chains bridge unavailable')), '回退旧路径必须留痕');
 });
+
+test('C2-EVM-ADAPTER-01: 未知 step chainId 真实路径 fail closed（EVM_UNSUPPORTED_CHAIN，零广播）', async () => {
+  await withMockedStorage({}, async () => {
+    state.initState();
+    const w = await makeLocalWallet('w_evm_call_unknown_chain');
+    const sent = [];
+    const handler = async (url, opts) => {
+      const raw = typeof opts?.body === 'string' ? opts.body : Buffer.from(opts?.body || '{}').toString('utf8');
+      const parsed = JSON.parse(raw);
+      const requests = Array.isArray(parsed) ? parsed : [parsed];
+      for (const req of requests) {
+        if (req && req.method === 'eth_sendRawTransaction') sent.push({ url: String((url && url.url) || url), rawTx: req.params[0] });
+      }
+      return makeRpcHandler()(url, opts);
+    };
+    await withMockedFetch(handler, async () => {
+      await assert.rejects(
+        chainContracts.executeEvmRawSteps({
+          wallet: w,
+          chainKey: 'eth',
+          steps: [
+            { chainId: 1, to: ROUTER, data: '0x1111', value: '0' },
+            { chainId: 424242, to: ROUTER, data: '0x2222', value: '0' }
+          ]
+        }),
+        (err) => {
+          assert.equal(err.code, 'EVM_UNSUPPORTED_CHAIN', `必须返回稳定错误码，实际: ${err.code}`);
+          assert.equal(err.stepIndex, 1, '必须指出出错的步骤索引');
+          return true;
+        }
+      );
+    });
+    assert.equal(sent.length, 0, `未知链步骤必须零广播（含前置步骤），实际广播 ${sent.length} 笔`);
+  });
+});
