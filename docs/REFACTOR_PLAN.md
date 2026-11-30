@@ -122,7 +122,7 @@
   - **C4 Perps domain 抽取 v0**：`src/domain/perps/format.mjs`；周期清洗、价格/USD 格式化、TP/SL 盈亏估算进 Domain，`160-perps-core` 减少 25 行；交易/下单/行情仍在旧层。
   - **C4 Limit domain 抽取 v0**：`src/domain/limit/price.mjs`；价格方向与显示价进 Domain，`150-limit-orders-core` 减少 2 行；DCL/Near 下单仍在旧层。
   - **C2-NEAR-01 NEAR 原生转账进 Chains**：新增 `src/chains/near/transfer.mjs`（Borsh 构建、Ed25519 签名、`broadcast_tx_commit`、超时后按 hash 轮询终态）+ `src/domain/send/near-native.mjs`；`080-near` 的 `signAndSendNearTransfer` 改为薄 delegate 并保留显式旧回退，分片减少 18 行；新增 162 行 Vitest。
-  - **C2-EVM-02 EVM 原生/ERC-20 转账进 Chains**：新增 `src/chains/evm/transfer.mjs`（EIP-1559/legacy 字段、gas 决策、ERC-20 `transfer` calldata、本地私钥与 MPC 签名器（含复原地址校验）、广播、回执 revert/超时）+ `src/domain/send/evm-transfer.mjs`（签名方式选择）；`070-evm.executeEvmTransfer` 只保留校验/换算并注入 ethers/RPC/回执依赖，桥接缺失时显式走旧路径；`070-evm` 905 → 889 行；新增 25 个 Vitest、3 个真实 JSON-RPC mock 接线测试、E2E 20。
+  - **C2-EVM-02 EVM 原生/ERC-20 转账进 Chains**：新增 `src/chains/evm/transfer.mjs`（EIP-1559/legacy 字段、gas 决策、ERC-20 `transfer` calldata、本地私钥与 MPC 签名器（含复原地址校验）、广播、回执 revert/超时）+ `src/domain/send/evm-transfer.mjs`（签名方式选择）；`070-evm.executeEvmTransfer` 只保留校验/换算并注入 ethers/RPC/回执依赖，桥接缺失时显式走旧路径；`070-evm` 905 → 889 行；新增 25 个 Vitest、3 个真实 JSON-RPC mock 接线测试、E2E 21。
   - **C2-EVM-FIX-01 补齐 MPC 接线**：REVIEW-02 发现 C2-EVM-02 的 `chainsBridge` 漏注入 `requestMpcSignature`，导致无本地私钥的 MPC 钱包转账抛 `EVM_SIGNER_REQUIRED`；本次补回 `(req) => api.requestNearMpcChainSignature(req)`（参数与旧 `sendEvmMpcSignedTransaction` 一致），`070-evm` 891 行（仍低于基线 905），并新增 1 个真实 MPC 接线测试（真实 ethers 签名 → `big_r/s/recovery_id`，断言 from / txHash / unsignedHash / gas buffer）。
   - 新增 `NativeVaultPlugin.java` / `NativeVaultPlugin.swift`（Android Keystore + BiometricPrompt.CryptoObject / iOS Keychain + SecAccessControl），`MainActivity` / `MainViewController` 已注册；两个 workflow 已加入原生文件拷贝，并把 CI 测试改为 `npm run check`。
   - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
@@ -134,7 +134,7 @@
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
   4. C1–C4 v0 domain + ChainAdapter v0 已完成；NEAR 原生与 EVM 原生/ERC-20 转账的 build/sign/broadcast 已进 Chains；下一步把 Swap/Staking/WalletConnect/DApp 的 `sendEvm*SignedTransaction` 按切片迁到同一 EVM 适配器，再扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动迁移与 onboarding；**浏览器/无插件仍是旧明文**；真机安全行为未验证，不能误报为“全平台已完成”。
-- **基线**：合并后以 `npm run check` 实测为准（预期 Vitest 22 文件、旧测试 280、legacy freeze 49,9xx ≤ 50,292）。
+- **基线**：`npm run check` 全绿（Vitest 24 文件 / 213 个、旧 `node --test` 281 个、依赖边界 0 违规、legacy 86 分片 / 49,788 行，冻结基线 50,292）。
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
