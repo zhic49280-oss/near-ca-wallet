@@ -1296,7 +1296,13 @@ test('v3.2: Pool icons on all 21 pools, Burrow TVL USD consistency, silent home 
   const iosYml = fs.readFileSync(path.join(ROOT_DIR, '.github', 'workflows', 'build-ios-ipa.yml'), 'utf8');
   assert.equal(iosYml.includes('git add sidestore-source.json build/NEAR-CA-Wallet-unsigned.ipa'), false, 'Workflow must not git add ignored build/ IPA');
   assert.ok(iosYml.includes('git add sidestore-source.json'), 'Workflow must git add sidestore-source.json');
-  assert.ok(iosYml.includes('git pull --rebase') && iosYml.includes('origin main && git push'), 'Workflow must rebase before pushing');
+  // 2026-11-30: workflow is now branch-safe; only main may commit/push the SideStore source.
+  // Feature-branch workflow_dispatch runs must skip the commit instead of rebasing onto main.
+  assert.ok(
+    iosYml.includes('if [ "${GITHUB_REF_NAME}" = "main" ]') &&
+    iosYml.includes('Skipping sidestore-source.json commit on non-main branch'),
+    'Workflow must only commit/push sidestore-source.json on main'
+  );
 });
 
 test('v3.3: Zero-GFW-block distinct pool icons, server Cache-Control no-store, staking cache v3, and tvlTokenAmount ($USD) on NEAR/JUP pools', async () => {
