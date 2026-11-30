@@ -3,3 +3,5 @@ export * from './send-asset.mjs';
 export * from './dispatch.mjs';
 export * from './near-native.mjs';
 export * from './evm-transfer.mjs';
+export * from './pearl-transfer.mjs';
+export * from './bitcoin-transfer.mjs';

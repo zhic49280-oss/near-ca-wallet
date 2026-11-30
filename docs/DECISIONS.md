@@ -158,3 +158,9 @@
 - 背景：C2-EVM-02 把签名搬进 Domain 后，`070-evm` 的 `chainsBridge` 只注入了 ethers / RPC / 回执依赖，漏了 `requestMpcSignature`；Domain 在 `wallet.evmPrivateKey` 为空时要求该回调，否则抛 `EVM_SIGNER_REQUIRED`，MPC 钱包（无本地私钥）转账实际被阻断。
 - 决定：桥接内补 `requestMpcSignature: (req) => api.requestNearMpcChainSignature(req)`，与旧 `sendEvmMpcSignedTransaction` 的调用参数（wallet / payloadHash32Bytes / path='ethereum-1' / domainId=0）保持一致；不改旧签名函数，Swap/Staking/WC/DApp 路径不受影响。
 - 后果：`070-evm` 889 → 891 行（仍低于基线 905）。新增 1 个真实 MPC 接线测试：钱包无 `evmPrivateKey`、有 `mpcEvmAddress` + NEAR 凭据，用真实 ethers 私钥对 unsignedHash 签名并还原成 `big_r/s/recovery_id` 形状，断言 requestNearMpcChainSignature 被调用一次、广播原始交易 `from === mpcEvmAddress`、`txHash === keccak256(raw)`、签名摘要 === `unsignedHash`、MPC gas buffer 81,250；删除桥接该行时测试即失败（已做变异验证）。
+
+## 2026-11-30 · C2-BTC-PRL-01 Pearl/Bitcoin 转账进 Chains，UTXO 规划与字节编码抽成共享模块
+- 背景：`050-pearl` / `060-bitcoin` 各自手写 VarInt/U32/U64 编码、地址脚本、Schnorr 签名循环、选币与手续费震荡收敛、广播；两份实现高度重复，且一旦改手续费策略就得同时改两个分片。旧测试直接调用 `buildSignedPearlTaprootTx` / `buildSignedBitcoinTaprootTx` / `pearlOutputScriptPubKey`，不能直接删名。
+- 决定：新增 `src/chains/utxo/{bytes,fee-plan}.mjs`（字节编码 + UTXO 选币/费率收敛纯函数，PRL 与 BTC 共用），`src/chains/{pearl,bitcoin}/transfer.mjs`（脚本构建、BIP-340 签名、本地验签、广播、可选轮询核验），`src/domain/send/{pearl,bitcoin}-transfer.mjs`（取 UTXO/费率 → 规划 → 构建 → 广播 → 核验；crypto/HTTP/广播全部注入）。旧分片保留同名函数作为薄 delegate；`NearCAFramework` 暴露 Domain 用例与纯函数，桥接缺失时抛“转账模块不可用”而不是在旧分片重建交易。
+- 后果：`050-pearl` 407→208 行、`060-bitcoin` 479→342 行，旧分片总量 50,292→49,452；Domain/Chains 依赖方向不变（Domain → Chains，Chains 不依赖旧全局）。新增 29 个 Vitest（真实 BIP-340 签名与 sighash 验证、输出/找零/手续费守恒、546 粉尘边界、广播失败、费率缺失、广播体解析、适配器 parity）与 3 个真实接线 `node --test`（真实签名 + 广播原始交易解析 + 桥接缺失显式报错）；变异验证：伪造 `sig64`、写死 `hasChange` 都会让测试变红。
+- 已知取舍：核验（轮询 `/api/v2/tx/{hash}`）默认关闭（`verifyTimeoutMs=0`），保持旧层“广播成功即返回”的交互时延；需要时可显式开启。BTC 广播仍走旧分片的主备节点轮换（`btcBroadcastRawTx`），因为节点冷却状态属于 Infra 迁移范围，本切片只注入传输函数。

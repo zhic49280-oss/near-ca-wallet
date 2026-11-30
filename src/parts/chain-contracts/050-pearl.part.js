@@ -1,4 +1,6 @@
   // ==================== Pearl Network (Taproot UTXO) Execution ====================
+  // C2-BTC-PRL-01：交易构建/签名/广播/核验已迁移到 Chains + Domain；
+  // 本分片只保留节点请求（Capacitor/代理差异）、余额查询、钱包校验与 i18n 错误映射。
 
   async function pearlBlockbookRequest(apiPath, options = {}) {
     const isNativeCap = Boolean(
@@ -42,198 +44,69 @@
     }
   }
 
-  function encodeVarInt(n) {
-    const v = Number(n);
-    if (v < 0xfd) return new Uint8Array([v]);
-    if (v <= 0xffff) return new Uint8Array([0xfd, v & 0xff, (v >> 8) & 0xff]);
-    return new Uint8Array([0xfe, v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
+  function getUtxoChainsBridge() {
+    const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+    return framework && typeof framework === 'object' ? framework : null;
   }
 
-  function reverseHexBytes(hexStr) {
-    const clean = String(hexStr || '').replace(/^0x/i, '');
-    const out = new Uint8Array(clean.length / 2);
-    for (let i = 0; i < out.length; i++) {
-      out[out.length - 1 - i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  const PEARL_BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-
-  function pearlBech32Polymod(values) {
-    const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-    let chk = 1;
-    for (const v of values) {
-      const b = chk >>> 25;
-      chk = ((chk & 0x1ffffff) << 5) ^ v;
-      for (let i = 0; i < 5; i++) {
-        if ((b >> i) & 1) chk ^= GEN[i];
+  function mapPearlChainsError(err) {
+    const code = err && err.code;
+    const rawMsg = err && err.message ? String(err.message) : '';
+    switch (code) {
+      case 'PEARL_SIGNER_UNAVAILABLE':
+        return new Error(t('缺少 Pearl 签名私钥', 'Pearl signing key unavailable'));
+      case 'PEARL_CRYPTO_REQUIRED':
+        return new Error(t('签名引擎不可用', 'Transaction signer unavailable'));
+      case 'PEARL_AMOUNT_INVALID':
+        return new Error(t('转账金额必须大于 0', 'Transfer amount must be positive'));
+      case 'PEARL_AMOUNT_TOO_SMALL':
+        return new Error(t('Pearl 转账金额过小，请调高转账数量', 'Pearl transfer amount is below minimum threshold'));
+      case 'PEARL_FEE_INVALID':
+        return new Error(t('Pearl 矿工费必须大于 0', 'Pearl miner fee must be positive'));
+      case 'PEARL_ADDRESS_INVALID':
+        return new Error(t('Pearl 地址无效', 'Invalid Pearl address'));
+      case 'PEARL_NO_UTXOS':
+        return new Error(t('Pearl 钱包暂无可用余额记录', 'No spendable PRL balance outputs found'));
+      case 'PEARL_UTXOS_IMMATURE':
+        return new Error(t('Pearl 钱包可用余额仍在成熟确认中，请稍后重试', 'Spendable PRL balance is still maturing; please retry shortly'));
+      case 'PEARL_AMOUNT_BELOW_FEE':
+        return new Error(t('转账金额不足以支付矿工费', 'Amount too small to cover miner fee'));
+      case 'PEARL_INSUFFICIENT_UTXO': {
+        const avail = Number(fromBaseUnits(err.availableRaw, 8));
+        const need = Number(fromBaseUnits(err.requiredRaw, 8));
+        return new Error(`${t('PRL UTXO 可用余额不足', 'Insufficient PRL UTXO balance')} (${avail.toFixed(6)} < ${need.toFixed(6)} PRL)`);
       }
+      case 'PEARL_BROADCAST_FAILED':
+        return new Error((err && err.serverError) || t('Pearl 交易广播失败', 'Pearl transaction broadcast failed'));
+      case 'PEARL_TX_VERIFY_TIMEOUT':
+        return new Error(t('Pearl 交易暂未在节点确认，请在区块浏览器查看', 'Pearl transaction not yet visible on node; please check the explorer'));
+      default:
+        return new Error(rawMsg || t('Pearl 交易失败', 'Pearl transaction failed'));
     }
-    return chk;
-  }
-
-  function pearlDecodeBech32V0(address) {
-    const lower = String(address || '').trim().toLowerCase();
-    const sep = lower.lastIndexOf('1');
-    if (sep <= 0 || sep + 7 > lower.length) return null;
-    const hrp = lower.slice(0, sep);
-    const data = [];
-    for (const ch of lower.slice(sep + 1)) {
-      const idx = PEARL_BECH32_CHARSET.indexOf(ch);
-      if (idx === -1) return null;
-      data.push(idx);
-    }
-    const exp = [];
-    for (let i = 0; i < hrp.length; i++) exp.push(hrp.charCodeAt(i) >> 5);
-    exp.push(0);
-    for (let i = 0; i < hrp.length; i++) exp.push(hrp.charCodeAt(i) & 31);
-    if (pearlBech32Polymod(exp.concat(data)) !== 1) return null;
-    const vals = data.slice(0, -6);
-    if (vals.length < 1 || vals[0] !== 0) return null;
-    let acc = 0;
-    let bits = 0;
-    const out = [];
-    for (const v of vals.slice(1)) {
-      acc = (acc << 5) | v;
-      bits += 5;
-      if (bits >= 8) {
-        bits -= 8;
-        out.push((acc >> bits) & 0xff);
-      }
-    }
-    if (bits >= 5 || ((acc << (8 - bits)) & 0xff)) return null;
-    return { valid: true, hrp, witnessVersion: 0, programBytes: out };
   }
 
   function pearlOutputScriptPubKey(cryptoEngine, prlAddress) {
-    const addr = String(prlAddress || '').trim();
-    const decoded = cryptoEngine.decodeBech32m(addr);
-    if (decoded && decoded.valid && decoded.hrp === 'prl' && decoded.witnessVersion === 1 && decoded.programBytes && decoded.programBytes.length === 32) {
-      const spk = new Uint8Array(34);
-      spk[0] = 0x51; // OP_1 (SegWit v1 P2TR)
-      spk[1] = 0x20;
-      spk.set(Uint8Array.from(decoded.programBytes), 2);
-      return spk;
+    const bridge = getUtxoChainsBridge();
+    if (!bridge || typeof bridge.pearlScriptPubKey !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
-    const v0 = pearlDecodeBech32V0(addr);
-    if (v0 && v0.valid && v0.hrp === 'prl' && v0.witnessVersion === 0 && (v0.programBytes.length === 20 || v0.programBytes.length === 32)) {
-      const spk = new Uint8Array(2 + v0.programBytes.length);
-      spk[0] = 0x00; // OP_0 (SegWit v0 P2WPKH / P2WSH)
-      spk[1] = v0.programBytes.length;
-      spk.set(Uint8Array.from(v0.programBytes), 2);
-      return spk;
+    try {
+      return bridge.pearlScriptPubKey({ crypto: cryptoEngine, address: prlAddress });
+    } catch (err) {
+      throw mapPearlChainsError(err);
     }
-    throw new Error(t('Pearl 地址无效', 'Invalid Pearl address'));
   }
 
-  function pearlTaprootScriptPubKey(cryptoEngine, prlAddress) {
-    const decoded = cryptoEngine.decodeBech32m(String(prlAddress || '').trim());
-    if (!decoded || !decoded.valid || decoded.hrp !== 'prl' || decoded.witnessVersion !== 1 || !decoded.programBytes || decoded.programBytes.length !== 32) {
-      throw new Error(t('Pearl 地址无效', 'Invalid Pearl address'));
+  function buildSignedPearlTaprootTx(args = {}) {
+    const bridge = getUtxoChainsBridge();
+    if (!bridge || typeof bridge.buildPearlTaprootTx !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
-    const spk = new Uint8Array(34);
-    spk[0] = 0x51; // OP_1 (SegWit v1)
-    spk[1] = 0x20; // push 32 bytes
-    spk.set(Uint8Array.from(decoded.programBytes), 2);
-    return spk;
-  }
-
-  function buildSignedPearlTaprootTx({
-    fromAddress,
-    toAddress,
-    amountGrains,
-    feeGrains,
-    utxos = [],
-    tweakedPrivateKeyHex
-  }) {
-    const cryptoEngine = getCryptoEngine();
-    if (!cryptoEngine || typeof cryptoEngine.signSchnorrBip340 !== 'function') {
-      throw new Error(t('签名引擎不可用', 'Transaction signer unavailable'));
+    try {
+      return bridge.buildPearlTaprootTx({ ...args, crypto: getCryptoEngine() });
+    } catch (err) {
+      throw mapPearlChainsError(err);
     }
-    const sendAmt = BigInt(String(amountGrains || '0'));
-    const feeAmt = BigInt(String(feeGrains || '0'));
-    if (sendAmt <= 0n) throw new Error(t('转账金额必须大于 0', 'Transfer amount must be positive'));
-    if (sendAmt < 546n) throw new Error(t('Pearl 转账金额过小，请调高转账数量', 'Pearl transfer amount is below minimum threshold'));
-    if (feeAmt <= 0n) throw new Error(t('Pearl 矿工费必须大于 0', 'Pearl miner fee must be positive'));
-
-    const sortedUtxos = [...utxos]
-      .filter((u) => u && u.txid && u.vout !== undefined && BigInt(String(u.value || '0')) > 0n)
-      .sort((a, b) => (BigInt(String(b.value)) > BigInt(String(a.value)) ? 1 : -1));
-
-    const selected = [];
-    let totalIn = 0n;
-    const needed = sendAmt + feeAmt;
-    for (const u of sortedUtxos) {
-      selected.push(u);
-      totalIn += BigInt(String(u.value));
-      if (totalIn >= needed) break;
-    }
-    if (totalIn < needed) {
-      const availPrl = Number(fromBaseUnits(totalIn.toString(), 8));
-      const needPrl = Number(fromBaseUnits(needed.toString(), 8));
-      throw new Error(`${t('PRL UTXO 可用余额不足', 'Insufficient PRL UTXO balance')} (${availPrl.toFixed(6)} < ${needPrl.toFixed(6)} PRL)`);
-    }
-
-    const fromSpk = pearlTaprootScriptPubKey(cryptoEngine, fromAddress);
-    const toSpk = pearlOutputScriptPubKey(cryptoEngine, toAddress);
-    const changeAmt = totalIn - sendAmt - feeAmt;
-    const outputs = [{ value: sendAmt, spk: toSpk }];
-    if (changeAmt >= 546n) {
-      outputs.push({ value: changeAmt, spk: fromSpk });
-    }
-
-    const versionBytes = encodeU32LE(2);
-    const locktimeBytes = encodeU32LE(0);
-    const seqBytes = new Uint8Array([0xfd, 0xff, 0xff, 0xff]); // RBF 0xfffffffd
-
-    const prevoutsBuf = concatUint8Arrays(selected.map((u) => concatUint8Arrays([reverseHexBytes(u.txid), encodeU32LE(u.vout)])));
-    const amountsBuf = concatUint8Arrays(selected.map((u) => encodeU64LE(String(u.value))));
-    const spksBuf = concatUint8Arrays(selected.map(() => concatUint8Arrays([encodeVarInt(fromSpk.length), fromSpk])));
-    const seqsBuf = concatUint8Arrays(selected.map(() => seqBytes));
-    const outsBuf = concatUint8Arrays(outputs.map((o) => concatUint8Arrays([encodeU64LE(o.value.toString()), encodeVarInt(o.spk.length), o.spk])));
-
-    const shaPrevouts = cryptoEngine.sha256Bytes(prevoutsBuf);
-    const shaAmounts = cryptoEngine.sha256Bytes(amountsBuf);
-    const shaSpks = cryptoEngine.sha256Bytes(spksBuf);
-    const shaSeqs = cryptoEngine.sha256Bytes(seqsBuf);
-    const shaOuts = cryptoEngine.sha256Bytes(outsBuf);
-
-    const witnesses = [];
-    for (let i = 0; i < selected.length; i++) {
-      const sigMsg = concatUint8Arrays([
-        new Uint8Array([0x00]), // epoch
-        new Uint8Array([0x00]), // SIGHASH_DEFAULT
-        versionBytes,
-        locktimeBytes,
-        shaPrevouts,
-        shaAmounts,
-        shaSpks,
-        shaSeqs,
-        shaOuts,
-        new Uint8Array([0x00]), // spend_type (key-path, no annex)
-        encodeU32LE(i)
-      ]);
-      const sighash = cryptoEngine.taggedHash('TapSighash', sigMsg);
-      const sig64 = cryptoEngine.signSchnorrBip340(sighash, tweakedPrivateKeyHex);
-      witnesses.push(concatUint8Arrays([new Uint8Array([0x01, 0x40]), sig64]));
-    }
-
-    const rawBytes = concatUint8Arrays([
-      versionBytes,
-      new Uint8Array([0x00, 0x01]), // SegWit marker & flag
-      encodeVarInt(selected.length),
-      ...selected.map((u) => concatUint8Arrays([reverseHexBytes(u.txid), encodeU32LE(u.vout), new Uint8Array([0x00]), seqBytes])),
-      encodeVarInt(outputs.length),
-      ...outputs.map((o) => concatUint8Arrays([encodeU64LE(o.value.toString()), encodeVarInt(o.spk.length), o.spk])),
-      ...witnesses,
-      locktimeBytes
-    ]);
-
-    const rawHex = Array.from(rawBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
-    const hasChange = changeAmt >= 546n;
-    const actualFee = hasChange ? feeAmt : (totalIn - sendAmt);
-    return { rawHex, feeGrains: actualFee.toString(), changeGrains: hasChange ? changeAmt.toString() : '0', inputCount: selected.length, outputCount: outputs.length };
   }
 
   async function executePearlTransfer({ wallet, toAddress, amountPrl, feeDeductMode = 'extra', feePerKbPrl = null, gasBuffer = null, tokenBalance = null } = {}) {
@@ -281,104 +154,33 @@
       throw new Error(t('缺少 Pearl 签名私钥', 'Pearl signing key unavailable'));
     }
 
-    const overrideFeePerKb = Number(feePerKbPrl);
-    const hasFeeOverride = Number.isFinite(overrideFeePerKb) && overrideFeePerKb > 0;
-    const [utxos, feeEst] = await Promise.all([
-      pearlBlockbookRequest(`/api/v2/utxo/${encodeURIComponent(wallet.address)}?confirmed=false`),
-      hasFeeOverride
-        ? Promise.resolve({ result: overrideFeePerKb })
-        : pearlBlockbookRequest('/api/v2/estimatefee/2').catch(() => null)
-    ]);
-
-    if (!Array.isArray(utxos) || utxos.length === 0) {
-      throw new Error(t('Pearl 钱包暂无可用余额记录', 'No spendable PRL balance outputs found'));
+    const bridge = getUtxoChainsBridge();
+    if (!bridge || typeof bridge.executePearlTransferOnChain !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
 
-    const spendableUtxos = utxos.filter((u) => {
-      if (!u || !u.txid || u.vout === undefined) return false;
-      try {
-        if (BigInt(String(u.value || '0')) <= 0n) return false;
-      } catch (_) {
-        return false;
-      }
-      const conf = Number(u.confirmations ?? 0);
-      if (u.coinbase && (!Number.isFinite(conf) || conf < 100)) return false;
-      return true;
-    });
-
-    if (spendableUtxos.length === 0) {
-      throw new Error(t('Pearl 钱包可用余额仍在成熟确认中，请稍后重试', 'Spendable PRL balance is still maturing; please retry shortly'));
-    }
-
-    const sortedUtxos = [...spendableUtxos]
-      .sort((a, b) => (BigInt(String(b.value)) > BigInt(String(a.value)) ? 1 : -1));
-
-    const resolvedFeePerKb = feeEst && feeEst.result && Number(feeEst.result) > 0 ? Number(feeEst.result) : 0.0066;
-    const reqGrainsBig = BigInt(toBaseUnits(amountPrl, 8));
-    let initInCount = 0;
-    let initAcc = 0n;
-    for (const u of sortedUtxos) {
-      initAcc += BigInt(String(u.value));
-      initInCount += 1;
-      if (initAcc >= reqGrainsBig) break;
-    }
-    let feeGrainsBig = BigInt(Math.max(10000, Math.ceil((resolvedFeePerKb * 1e8 * (12 + Math.max(1, initInCount) * 58 + 2 * 43)) / 1000)));
-    const seenFees = new Set([feeGrainsBig]);
-    for (let pass = 0; pass < 8; pass++) {
-      const targetSend = feeDeductMode === 'internal'
-        ? (reqGrainsBig > feeGrainsBig ? reqGrainsBig - feeGrainsBig : 0n)
-        : reqGrainsBig;
-      let acc = 0n;
-      let count = 0;
-      for (const u of sortedUtxos) {
-        acc += BigInt(String(u.value));
-        count += 1;
-        if (acc >= targetSend + feeGrainsBig) break;
-      }
-      const hasChange = acc > targetSend + feeGrainsBig && (acc - targetSend - feeGrainsBig) >= 546n;
-      const vbytes = 12 + Math.max(1, count) * 58 + (hasChange ? 2 : 1) * 43;
-      const nextFee = BigInt(Math.max(10000, Math.ceil((resolvedFeePerKb * 1e8 * vbytes) / 1000)));
-      if (nextFee === feeGrainsBig) break;
-      if (seenFees.has(nextFee)) {
-        if (nextFee > feeGrainsBig) feeGrainsBig = nextFee;
-        break;
-      }
-      seenFees.add(nextFee);
-      feeGrainsBig = nextFee;
-    }
-
-    const sendGrainsBig = feeDeductMode === 'internal'
-      ? (reqGrainsBig > feeGrainsBig ? reqGrainsBig - feeGrainsBig : 0n)
-      : reqGrainsBig;
-
-    if (sendGrainsBig <= 0n) {
-      throw new Error(t('转账金额不足以支付矿工费', 'Amount too small to cover miner fee'));
-    }
-
-    const built = buildSignedPearlTaprootTx({
-      fromAddress: wallet.address,
-      toAddress: String(toAddress || '').trim(),
-      amountGrains: sendGrainsBig.toString(),
-      feeGrains: feeGrainsBig.toString(),
-      utxos: spendableUtxos,
-      tweakedPrivateKeyHex: wallet.tweakedPrivateKeyHex
-    });
-
-    const broadcastRes = await pearlBlockbookRequest('/api/v2/sendtx/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: built.rawHex
-    });
-
-    if (!broadcastRes || !broadcastRes.result) {
-      throw new Error((broadcastRes && broadcastRes.error) || t('Pearl 交易广播失败', 'Pearl transaction broadcast failed'));
+    let res;
+    try {
+      res = await bridge.executePearlTransferOnChain({
+        fromAddress: wallet.address,
+        toAddress: destAddr,
+        amountPrl,
+        feeDeductMode,
+        feePerKbPrl,
+        crypto: cryptoEngine,
+        request: pearlBlockbookRequest,
+        tweakedPrivateKeyHex: wallet.tweakedPrivateKeyHex
+      });
+    } catch (err) {
+      throw mapPearlChainsError(err);
     }
 
     return {
       ok: true,
-      txHash: broadcastRes.result,
-      amountPrl: Number(fromBaseUnits(sendGrainsBig.toString(), 8)),
-      feePrl: Number(fromBaseUnits(built.feeGrains, 8))
+      txHash: res.txHash,
+      amountPrl: res.amountPrl,
+      feePrl: res.feePrl,
+      changePrl: res.changePrl
     };
   }
 
@@ -404,4 +206,3 @@
       return null;
     }
   }
-

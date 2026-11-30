@@ -1,4 +1,6 @@
   // ==================== Bitcoin Mainnet BIP-86 Self-Custody (bc1p) ====================
+  // C2-BTC-PRL-01：交易构建/签名/本地验签/广播已迁移到 Chains + Domain；
+  // 本分片只保留双节点请求（mempool/blockstream 主备 + 冷却）、余额查询、钱包校验与 i18n 错误映射。
 
   const BTC_API_BASES = [
     'https://mempool.space/api',
@@ -39,165 +41,88 @@
     return _btcFeeRateInFlight;
   }
 
-  function bitcoinTaprootScriptPubKey(cryptoEngine, btcAddress) {
-    const decoded = cryptoEngine.decodeBech32m(String(btcAddress || '').trim());
-    if (!decoded || !decoded.valid || decoded.hrp !== 'bc' || decoded.witnessVersion !== 1 || !decoded.programBytes || decoded.programBytes.length !== 32) {
-      throw new Error(t('Bitcoin 地址无效', 'Invalid Bitcoin address'));
+  function getBitcoinChainsBridge() {
+    const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+    return framework && typeof framework === 'object' ? framework : null;
+  }
+
+  function mapBitcoinChainsError(err) {
+    const code = err && err.code;
+    const rawMsg = err && err.message ? String(err.message) : '';
+    switch (code) {
+      case 'BTC_SIGNER_UNAVAILABLE':
+      case 'BTC_FROM_REQUIRED':
+        return new Error(t('Bitcoin 账户密钥不可用', 'Bitcoin account key unavailable'));
+      case 'BTC_CRYPTO_REQUIRED':
+        return new Error(t('签名引擎不可用', 'Transaction signer unavailable'));
+      case 'BTC_ADDRESS_REQUIRED':
+        return new Error(t('Bitcoin 收款地址不能为空', 'Bitcoin recipient address required'));
+      case 'BTC_ADDRESS_INVALID':
+        return new Error(t('Bitcoin 收款地址无效', 'Invalid Bitcoin recipient address'));
+      case 'BTC_AMOUNT_INVALID':
+        return new Error(t('请输入有效 BTC 数量', 'Enter a valid BTC amount'));
+      case 'BTC_AMOUNT_DUST':
+        return new Error(t('BTC 转账金额不能低于粉尘阈值 (0.00000546 BTC)', 'BTC transfer amount must be at least 0.00000546 BTC (dust limit)'));
+      case 'BTC_AMOUNT_BELOW_DUST':
+        return new Error(t('转账金额扣除矿工费后低于最小转账限制 (0.00000546 BTC)', 'Amount after miner fee is below minimum 0.00000546 BTC limit'));
+      case 'BTC_FEE_INVALID':
+        return new Error(t('BTC 矿工费必须大于 0', 'BTC miner fee must be positive'));
+      case 'BTC_NO_UTXOS':
+        return new Error(t('Bitcoin 钱包暂无可用余额记录', 'No spendable BTC balance outputs found'));
+      case 'BTC_INSUFFICIENT_UTXO': {
+        const avail = Number(fromBaseUnits(err.availableRaw, 8));
+        const need = Number(fromBaseUnits(err.requiredRaw, 8));
+        return new Error(`${t('BTC 可用余额不足', 'Insufficient BTC balance')} (${avail.toFixed(8)} < ${need.toFixed(8)} BTC)`);
+      }
+      case 'BTC_FEE_RATE_UNAVAILABLE':
+      case 'BTC_FEE_RATE_INVALID':
+        return new Error(t('无法获取实时 Bitcoin 网络费率，请稍后重试', 'Failed to fetch live Bitcoin fee rate'));
+      case 'BTC_SIGNATURE_INVALID':
+      case 'BTC_SIGNATURE_VERIFY_FAILED':
+        return new Error(t('Bitcoin 交易本地签名校验失败', 'Bitcoin transaction signature verification failed'));
+      case 'BTC_BROADCAST_FAILED':
+        return new Error(t('Bitcoin 交易广播失败', 'Bitcoin transaction broadcast failed'));
+      case 'BTC_TX_VERIFY_TIMEOUT':
+        return new Error(t('Bitcoin 交易暂未在节点确认，请在区块浏览器查看', 'Bitcoin transaction not yet visible on node; please check the explorer'));
+      default:
+        return new Error(rawMsg || t('Bitcoin 交易失败', 'Bitcoin transaction failed'));
     }
-    const spk = new Uint8Array(34);
-    spk[0] = 0x51;
-    spk[1] = 0x20;
-    spk.set(Uint8Array.from(decoded.programBytes), 2);
-    return spk;
+  }
+
+  function bitcoinTaprootScriptPubKey(cryptoEngine, btcAddress) {
+    const bridge = getBitcoinChainsBridge();
+    if (!bridge || typeof bridge.bitcoinTaprootScriptPubKey !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
+    }
+    try {
+      return bridge.bitcoinTaprootScriptPubKey({ crypto: cryptoEngine, address: btcAddress });
+    } catch (err) {
+      throw mapBitcoinChainsError(err);
+    }
   }
 
   function bitcoinOutputScriptPubKey(cryptoEngine, btcAddress) {
-    const addr = String(btcAddress || '').trim();
-    if (!addr) throw new Error(t('Bitcoin 收款地址不能为空', 'Bitcoin recipient address required'));
-    const bech32m = cryptoEngine.decodeBech32m(addr);
-    if (bech32m && bech32m.valid && bech32m.hrp === 'bc' && bech32m.witnessVersion === 1 && bech32m.programBytes && bech32m.programBytes.length === 32) {
-      const spk = new Uint8Array(34);
-      spk[0] = 0x51;
-      spk[1] = 0x20;
-      spk.set(Uint8Array.from(bech32m.programBytes), 2);
-      return spk;
+    const bridge = getBitcoinChainsBridge();
+    if (!bridge || typeof bridge.bitcoinScriptPubKey !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
-    const bech32v0 = cryptoEngine.decodeBech32(addr);
-    if (bech32v0 && bech32v0.valid && bech32v0.hrp === 'bc' && bech32v0.witnessVersion === 0 && (bech32v0.programBytes.length === 20 || bech32v0.programBytes.length === 32)) {
-      const spk = new Uint8Array(2 + bech32v0.programBytes.length);
-      spk[0] = 0x00;
-      spk[1] = bech32v0.programBytes.length;
-      spk.set(Uint8Array.from(bech32v0.programBytes), 2);
-      return spk;
+    try {
+      return bridge.bitcoinScriptPubKey({ crypto: cryptoEngine, address: btcAddress });
+    } catch (err) {
+      throw mapBitcoinChainsError(err);
     }
-    if (/^[13][a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(addr) && typeof cryptoEngine.base58CheckDecode === 'function') {
-      try {
-        const payload = cryptoEngine.base58CheckDecode(addr);
-        if (payload && payload.length === 21) {
-          if (payload[0] === 0x00) {
-            // P2PKH: OP_DUP OP_HASH160 PUSH20 <hash160> OP_EQUALVERIFY OP_CHECKSIG
-            return concatUint8Arrays([new Uint8Array([0x76, 0xa9, 0x14]), payload.slice(1), new Uint8Array([0x88, 0xac])]);
-          }
-          if (payload[0] === 0x05) {
-            // P2SH: OP_HASH160 PUSH20 <hash160> OP_EQUAL
-            return concatUint8Arrays([new Uint8Array([0xa9, 0x14]), payload.slice(1), new Uint8Array([0x87])]);
-          }
-        }
-      } catch (_) {}
-    }
-    throw new Error(t('不支持或无效的 Bitcoin 收款地址', 'Invalid or unsupported Bitcoin address'));
   }
 
-  function buildSignedBitcoinTaprootTx({
-    fromAddress,
-    toAddress,
-    amountSats,
-    feeSats,
-    utxos = [],
-    tweakedPrivateKeyHex
-  }) {
-    const cryptoEngine = getCryptoEngine();
-    if (!cryptoEngine || typeof cryptoEngine.signSchnorrBip340 !== 'function') {
-      throw new Error(t('签名引擎不可用', 'Transaction signer unavailable'));
+  function buildSignedBitcoinTaprootTx(args = {}) {
+    const bridge = getBitcoinChainsBridge();
+    if (!bridge || typeof bridge.buildBitcoinTaprootTx !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
-    const sendAmt = BigInt(String(amountSats || '0'));
-    const feeAmt = BigInt(String(feeSats || '0'));
-    if (sendAmt < 546n) {
-      throw new Error(t('BTC 转账金额不能低于粉尘阈值 (0.00000546 BTC)', 'BTC transfer amount must be at least 0.00000546 BTC (dust limit)'));
+    try {
+      return bridge.buildBitcoinTaprootTx({ ...args, crypto: getCryptoEngine() });
+    } catch (err) {
+      throw mapBitcoinChainsError(err);
     }
-    if (feeAmt <= 0n) {
-      throw new Error(t('BTC 矿工费必须大于 0', 'BTC miner fee must be positive'));
-    }
-
-    const sortedUtxos = [...utxos]
-      .filter((u) => u && u.txid && u.vout !== undefined && BigInt(String(u.value || '0')) > 0n)
-      .sort((a, b) => (BigInt(String(b.value)) > BigInt(String(a.value)) ? 1 : -1));
-
-    const selected = [];
-    let totalIn = 0n;
-    const needed = sendAmt + feeAmt;
-    for (const u of sortedUtxos) {
-      selected.push(u);
-      totalIn += BigInt(String(u.value));
-      if (totalIn >= needed) break;
-    }
-    if (totalIn < needed) {
-      const availBtc = Number(fromBaseUnits(totalIn.toString(), 8));
-      const needBtc = Number(fromBaseUnits(needed.toString(), 8));
-      throw new Error(`${t('BTC 可用余额不足', 'Insufficient BTC balance')} (${availBtc.toFixed(8)} < ${needBtc.toFixed(8)} BTC)`);
-    }
-
-    const fromSpk = bitcoinTaprootScriptPubKey(cryptoEngine, fromAddress);
-    const fromXOnly = fromSpk.slice(2, 34);
-    const toSpk = bitcoinOutputScriptPubKey(cryptoEngine, toAddress);
-    const changeAmt = totalIn - sendAmt - feeAmt;
-    const hasChange = changeAmt >= 546n;
-    const outputs = [{ value: sendAmt, spk: toSpk }];
-    if (hasChange) {
-      outputs.push({ value: changeAmt, spk: fromSpk });
-    }
-    const actualFee = totalIn - sendAmt - (hasChange ? changeAmt : 0n);
-
-    const versionBytes = encodeU32LE(2);
-    const locktimeBytes = encodeU32LE(0);
-    const seqBytes = new Uint8Array([0xfd, 0xff, 0xff, 0xff]); // RBF 0xfffffffd
-
-    const prevoutsBuf = concatUint8Arrays(selected.map((u) => concatUint8Arrays([reverseHexBytes(u.txid), encodeU32LE(u.vout)])));
-    const amountsBuf = concatUint8Arrays(selected.map((u) => encodeU64LE(String(u.value))));
-    const spksBuf = concatUint8Arrays(selected.map(() => concatUint8Arrays([encodeVarInt(fromSpk.length), fromSpk])));
-    const seqsBuf = concatUint8Arrays(selected.map(() => seqBytes));
-    const outsBuf = concatUint8Arrays(outputs.map((o) => concatUint8Arrays([encodeU64LE(o.value.toString()), encodeVarInt(o.spk.length), o.spk])));
-
-    const shaPrevouts = cryptoEngine.sha256Bytes(prevoutsBuf);
-    const shaAmounts = cryptoEngine.sha256Bytes(amountsBuf);
-    const shaSpks = cryptoEngine.sha256Bytes(spksBuf);
-    const shaSeqs = cryptoEngine.sha256Bytes(seqsBuf);
-    const shaOuts = cryptoEngine.sha256Bytes(outsBuf);
-
-    const witnesses = [];
-    for (let i = 0; i < selected.length; i++) {
-      const sigMsg = concatUint8Arrays([
-        new Uint8Array([0x00]), // epoch
-        new Uint8Array([0x00]), // SIGHASH_DEFAULT
-        versionBytes,
-        locktimeBytes,
-        shaPrevouts,
-        shaAmounts,
-        shaSpks,
-        shaSeqs,
-        shaOuts,
-        new Uint8Array([0x00]), // spend_type (key-path, no annex)
-        encodeU32LE(i)
-      ]);
-      const sighash = cryptoEngine.taggedHash('TapSighash', sigMsg);
-      const sig64 = cryptoEngine.signSchnorrBip340(sighash, tweakedPrivateKeyHex);
-      if (typeof cryptoEngine.verifySchnorrBip340 === 'function') {
-        if (!cryptoEngine.verifySchnorrBip340(sig64, sighash, fromXOnly)) {
-          throw new Error(t('Bitcoin 交易本地签名校验失败', 'Bitcoin transaction signature verification failed'));
-        }
-      }
-      witnesses.push(concatUint8Arrays([new Uint8Array([0x01, 0x40]), sig64]));
-    }
-
-    const rawBytes = concatUint8Arrays([
-      versionBytes,
-      new Uint8Array([0x00, 0x01]), // SegWit marker & flag
-      encodeVarInt(selected.length),
-      ...selected.map((u) => concatUint8Arrays([reverseHexBytes(u.txid), encodeU32LE(u.vout), new Uint8Array([0x00]), seqBytes])),
-      encodeVarInt(outputs.length),
-      ...outputs.map((o) => concatUint8Arrays([encodeU64LE(o.value.toString()), encodeVarInt(o.spk.length), o.spk])),
-      ...witnesses,
-      locktimeBytes
-    ]);
-
-    const rawHex = Array.from(rawBytes).map((b) => b.toString(16).padStart(2, '0')).join('');
-    return {
-      rawHex,
-      feeSats: actualFee.toString(),
-      changeSats: hasChange ? changeAmt.toString() : '0',
-      inputCount: selected.length,
-      outputCount: outputs.length
-    };
   }
 
   async function btcApiRequestJson(apiPath, options = {}, timeoutMs = 8000) {
@@ -382,98 +307,36 @@
       throw new Error(t('Bitcoin 账户密钥不可用', 'Bitcoin account key unavailable'));
     }
 
-    const [utxos, cachedFeeRate] = await Promise.all([
-      btcApiRequestJson(`/address/${encodeURIComponent(wallet.btcAddress)}/utxo`, {}, 8000),
-      feeRateSatVb ? Promise.resolve(0) : fetchBtcFeeRateSatVb(5000).catch(() => 0)
-    ]);
-
-    if (!Array.isArray(utxos) || utxos.length === 0) {
-      throw new Error(t('Bitcoin 钱包暂无可用余额记录', 'No spendable BTC balance outputs found'));
+    const bridge = getBitcoinChainsBridge();
+    if (!bridge || typeof bridge.executeBitcoinTransferOnChain !== 'function') {
+      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
 
-    const spendableUtxos = utxos.filter((u) => {
-      if (!u || !u.txid || u.vout === undefined) return false;
-      if (u.coinbase || (u.status && u.status.coinbase)) {
-        const confs = Number(u.confirmations);
-        if (!Number.isFinite(confs) || confs < 100) return false;
-      }
-      try {
-        return BigInt(String(u.value || '0')) > 0n;
-      } catch (_) {
-        return false;
-      }
-    });
-    if (spendableUtxos.length === 0) {
-      throw new Error(t('Bitcoin 钱包暂无可用余额记录', 'No spendable BTC balance outputs found'));
+    let res;
+    try {
+      res = await bridge.executeBitcoinTransferOnChain({
+        fromAddress: wallet.btcAddress,
+        toAddress: destAddr,
+        amountBtc,
+        feeDeductMode,
+        feeRateSatVb,
+        crypto: cryptoEngine,
+        request: (apiPath) => btcApiRequestJson(apiPath, {}, 8000),
+        fetchFeeRate: () => fetchBtcFeeRateSatVb(5000),
+        broadcast: (rawHex) => btcBroadcastRawTx(rawHex, 10000),
+        tweakedPrivateKeyHex: wallet.btcTweakedPrivateKeyHex
+      });
+    } catch (err) {
+      throw mapBitcoinChainsError(err);
     }
 
-    let satPerVbyte = Number(feeRateSatVb);
-    if (!Number.isFinite(satPerVbyte) || satPerVbyte <= 0) {
-      if (cachedFeeRate > 0) satPerVbyte = cachedFeeRate;
-    }
-    if (!Number.isFinite(satPerVbyte) || satPerVbyte <= 0) {
-      throw new Error(t('无法获取实时 Bitcoin 网络费率，请稍后重试', 'Failed to fetch live Bitcoin fee rate'));
-    }
-    satPerVbyte = Math.max(1, satPerVbyte);
-
-    const sortedUtxos = [...spendableUtxos].sort((a, b) => (BigInt(String(b.value)) > BigInt(String(a.value)) ? 1 : -1));
-    const reqSatsBig = BigInt(toBaseUnits(amountBtc, 8));
-    let initInCount = 0;
-    let initAcc = 0n;
-    for (const u of sortedUtxos) {
-      initAcc += BigInt(String(u.value));
-      initInCount += 1;
-      if (initAcc >= reqSatsBig) break;
-    }
-    let feeSatsBig = BigInt(Math.max(150, Math.ceil((12 + Math.max(1, initInCount) * 58 + 2 * 43) * satPerVbyte)));
-    const seenFees = new Set([feeSatsBig]);
-    for (let pass = 0; pass < 8; pass++) {
-      const targetSend = feeDeductMode === 'internal'
-        ? (reqSatsBig > feeSatsBig ? reqSatsBig - feeSatsBig : 0n)
-        : reqSatsBig;
-      let acc = 0n;
-      let count = 0;
-      for (const u of sortedUtxos) {
-        acc += BigInt(String(u.value));
-        count += 1;
-        if (acc >= targetSend + feeSatsBig) break;
-      }
-      const hasChange = acc > targetSend + feeSatsBig && (acc - targetSend - feeSatsBig) >= 546n;
-      const vbytes = 12 + Math.max(1, count) * 58 + (hasChange ? 2 : 1) * 43;
-      const nextFee = BigInt(Math.max(150, Math.ceil(vbytes * satPerVbyte)));
-      if (nextFee === feeSatsBig) break;
-      if (seenFees.has(nextFee)) {
-        if (nextFee > feeSatsBig) feeSatsBig = nextFee;
-        break;
-      }
-      seenFees.add(nextFee);
-      feeSatsBig = nextFee;
-    }
-
-    const sendSatsBig = feeDeductMode === 'internal'
-      ? (reqSatsBig > feeSatsBig ? reqSatsBig - feeSatsBig : 0n)
-      : reqSatsBig;
-    if (sendSatsBig < 546n) {
-      throw new Error(t('转账金额扣除矿工费后低于最小转账限制 (0.00000546 BTC)', 'Amount after miner fee is below minimum 0.00000546 BTC limit'));
-    }
-
-    const built = buildSignedBitcoinTaprootTx({
-      fromAddress: wallet.btcAddress,
-      toAddress: String(toAddress || '').trim(),
-      amountSats: sendSatsBig.toString(),
-      feeSats: feeSatsBig.toString(),
-      utxos: spendableUtxos,
-      tweakedPrivateKeyHex: wallet.btcTweakedPrivateKeyHex
-    });
-
-    const txHash = await btcBroadcastRawTx(built.rawHex, 10000);
     return {
       ok: true,
-      txHash,
-      explorerUrl: `https://mempool.space/tx/${txHash}`,
-      amountBtc: Number(fromBaseUnits(sendSatsBig.toString(), 8)),
-      feeBtc: Number(fromBaseUnits(built.feeSats, 8)),
-      feeRateSatVb: satPerVbyte
+      txHash: res.txHash,
+      explorerUrl: res.explorerUrl,
+      amountBtc: res.amountBtc,
+      feeBtc: res.feeBtc,
+      feeRateSatVb: res.feeRateSatVb,
+      changeBtc: res.changeBtc
     };
   }
-
