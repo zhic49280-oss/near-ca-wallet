@@ -124,10 +124,10 @@
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补新用户 onboarding 自动建 vault；
   2. 补高价值签名二次生物识别、浏览器/无插件路径、B4 运行时 secret 深扫；
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
-  4. C1/C2 domain v0 已完成；下一步 C3 Swap 或 C2 签名/广播层（需先建 Chains adapter），每片删旧代码。
+  4. C1/C2/C3/C4 v0 domain 已完成；下一步 C5 工具页或 C2 签名/广播层（需先建 Chains adapter），每片删旧代码。
 - **重要状态**：Vault 已接入 native/dev 启动路径；**浏览器/无插件仍是旧明文，新用户 onboarding 尚未自动建 vault**；真机安全行为未验证，不能误报为“全平台已完成”。
 - **基线**：`npm run check` 全绿（Vitest 127 个、旧测试 275 个、依赖边界无违规）。
-- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 C1 提交在本地，尚未推送。
+- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 C4 Limit 提交 `8dbf8e1` 已推送，CI 进行中。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
 ## 5.2 新对话恢复流程（给 AI）
