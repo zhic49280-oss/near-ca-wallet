@@ -698,24 +698,89 @@
     return signAndBroadcastSolanaBase64Tx(swapRes.swapTransaction, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
   }
 
+  // C2-SOL-FIX-01：Chains/Domain 抛出的英文 code 错误在此映射为双语用户文案，并保留 code/txHash 供 toUserFriendlyError 精确分支。
+  function mapSolanaChainsError(err) {
+    const code = err && err.code;
+    const rawMsg = err && err.message ? String(err.message) : '';
+    const txHash = err && err.txHash ? String(err.txHash) : '';
+    const txTag = txHash ? ` (tx: ${txHash})` : '';
+    let message;
+    switch (code) {
+      case 'SOLANA_GAS_INSUFFICIENT': {
+        const need = Number(err && err.requiredSol);
+        const avail = Number(err && err.availableSol);
+        const nums = Number.isFinite(need) && Number.isFinite(avail)
+          ? t(` (需 ${need.toFixed(5)}, 当前 ${avail.toFixed(5)} SOL)`, ` (Need ${need.toFixed(5)}, Available: ${avail.toFixed(5)} SOL)`)
+          : '';
+        message = t(`SOL 余额不足以支付交易费与 ATA 租金${nums}`, `Insufficient SOL for gas/ATA rent${nums}`);
+        break;
+      }
+      case 'SOLANA_AMOUNT_TOO_SMALL':
+        message = t('转账数量过小', 'Transfer amount too small');
+        break;
+      case 'SOLANA_TO_INVALID':
+        message = t('Solana 收款地址无效', 'Invalid Solana recipient address');
+        break;
+      case 'SOLANA_FROM_INVALID':
+        message = t('Solana 付款地址无效', 'Invalid Solana sender address');
+        break;
+      case 'SOLANA_ADDRESS_MISSING':
+        message = t('缺少 Solana 钱包地址', 'Missing Solana wallet address');
+        break;
+      case 'SOLANA_SIGNER_REQUIRED':
+        message = t('NEAR 主账户或 MPC Solana 地址不可用', 'NEAR Master Account or MPC Solana address unavailable');
+        break;
+      case 'SOLANA_CRYPTO_UNAVAILABLE':
+        message = t('Solana 签名引擎不可用', 'Solana signer unavailable');
+        break;
+      case 'SOLANA_BLOCKHASH_UNAVAILABLE':
+        message = t('无法获取 Solana 最新区块哈希，请稍后重试', 'Unable to get the latest Solana blockhash; please retry');
+        break;
+      case 'SOLANA_BROADCAST_FAILED':
+        message = t('Solana 交易广播失败', 'Solana transaction broadcast failed');
+        break;
+      case 'SOLANA_TX_FAILED':
+        message = t(`Solana 链上交易执行失败${txTag}`, `Solana transaction failed${txTag}`);
+        break;
+      case 'SOLANA_CONFIRM_TIMEOUT':
+        message = t(`Solana 交易确认超时，请到区块浏览器核对结果${txTag}`, `Solana transaction not confirmed yet; check the explorer${txTag}`);
+        break;
+      case 'SOLANA_MPC_SIGNATURE_INVALID':
+        message = t('NEAR MPC 返回的 Solana 签名无效', 'NEAR MPC returned an invalid Solana signature');
+        break;
+      default:
+        message = rawMsg || t('Solana 交易失败', 'Solana transaction failed');
+    }
+    const mapped = new Error(message);
+    if (err && err.code) mapped.code = err.code;
+    if (err && err.txHash) mapped.txHash = err.txHash;
+    if (err && Number.isFinite(Number(err.requiredSol))) mapped.requiredSol = Number(err.requiredSol);
+    if (err && Number.isFinite(Number(err.availableSol))) mapped.availableSol = Number(err.availableSol);
+    return mapped;
+  }
+
   // C2-SOL-01：真实构建/签名/广播已搬进 Chains（Domain 包装）；旧层只注入 RPC / 签名引擎 / MPC / 余额校验。
   async function executeSolanaNativeTransfer({ wallet, toAddress, amountSol, gasBuffer = null } = {}) {
     const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
     if (!framework || typeof framework.executeSolanaNativeTransferOnChain !== 'function') {
       throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
     }
-    return framework.executeSolanaNativeTransferOnChain({
-      wallet,
-      toAddress,
-      amountSol,
-      gasBuffer,
-      runRpc: callSolanaRpc,
-      cryptoEngine: getCryptoEngine(),
-      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
-      validateBalance: validateSufficientChainBalance,
-      ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
-      explorerBase: SOLSCAN_TX
-    });
+    try {
+      return await framework.executeSolanaNativeTransferOnChain({
+        wallet,
+        toAddress,
+        amountSol,
+        gasBuffer,
+        runRpc: callSolanaRpc,
+        cryptoEngine: getCryptoEngine(),
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+        validateBalance: validateSufficientChainBalance,
+        ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
+        explorerBase: SOLSCAN_TX
+      });
+    } catch (err) {
+      throw mapSolanaChainsError(err);
+    }
   }
 
   /**
@@ -735,23 +800,27 @@
     if (!framework || typeof framework.executeSolanaSplTransferOnChain !== 'function') {
       throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
     }
-    return framework.executeSolanaSplTransferOnChain({
-      wallet,
-      mintAddress,
-      toAddress,
-      amount,
-      decimals,
-      programId,
-      tokenBalance,
-      runRpc: callSolanaRpc,
-      cryptoEngine: getCryptoEngine(),
-      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
-      validateBalance: validateSufficientChainBalance,
-      ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
-      resolveSolBalance: (w) => resolveWalletChainBalance(w, 'sol'),
-      fallbackDecimals: (mint) => resolveSolanaTokenDecimals(mint, 6),
-      explorerBase: SOLSCAN_TX
-    });
+    try {
+      return await framework.executeSolanaSplTransferOnChain({
+        wallet,
+        mintAddress,
+        toAddress,
+        amount,
+        decimals,
+        programId,
+        tokenBalance,
+        runRpc: callSolanaRpc,
+        cryptoEngine: getCryptoEngine(),
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+        validateBalance: validateSufficientChainBalance,
+        ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
+        resolveSolBalance: (w) => resolveWalletChainBalance(w, 'sol'),
+        fallbackDecimals: (mint) => resolveSolanaTokenDecimals(mint, 6),
+        explorerBase: SOLSCAN_TX
+      });
+    } catch (err) {
+      throw mapSolanaChainsError(err);
+    }
   }
 
   /**

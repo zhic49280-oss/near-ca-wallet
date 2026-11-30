@@ -289,6 +289,109 @@ test('C2-SOL-01: 桥接不可用时旧层直接报错，不发 RPC（不静默�
   }
 });
 
+test('C2-SOL-FIX-01: SOLANA_CONFIRM_TIMEOUT 映射双语并保留 txHash，toUserFriendlyError 不得改写成“网络不稳定，请重试”', async () => {
+  const frameworkHost = globalThis.NearCAFramework;
+  const originalBridge = frameworkHost.executeSolanaNativeTransferOnChain;
+  const TX = '5ConfirmTimeoutSig111111111111111111111111111111111111111111111111';
+  frameworkHost.executeSolanaNativeTransferOnChain = async () => {
+    const err = new Error(`Solana transaction confirmation timed out; please check explorer (tx: ${TX})`);
+    err.name = 'SolanaTransferError';
+    err.code = 'SOLANA_CONFIRM_TIMEOUT';
+    err.txHash = TX;
+    throw err;
+  };
+  const prevLang = state.lang;
+
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      const w = { id: 'w_sol_timeout', solAddress: '3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3' };
+      const sendCatch = async () => {
+        try {
+          await chainContracts.executeSolanaNativeTransfer({ wallet: w, toAddress: '11111111111111111111111111111111', amountSol: 0.01 });
+        } catch (err) {
+          return err;
+        }
+        return null;
+      };
+
+      state.setLanguage('zh');
+      const zhErr = await sendCatch();
+      assert.ok(zhErr, 'Domain 超时必须向调用方抛错');
+      assert.equal(zhErr.code, 'SOLANA_CONFIRM_TIMEOUT', '映射后必须保留原始 code');
+      assert.equal(zhErr.txHash, TX, '映射后必须保留交易哈希');
+      assert.ok(zhErr.message.includes('区块浏览器') && zhErr.message.includes(TX), `delegate 映射后应为中文且带 txHash: ${zhErr.message}`);
+      assert.equal(/timed out|Network connection/i.test(zhErr.message), false);
+      const zh = chainContracts.toUserFriendlyError(zhErr);
+      assert.ok(zh.includes('区块浏览器') && zh.includes(TX), `zh 文案必须含区块浏览器与 txHash: ${zh}`);
+      assert.equal(zh.includes('网络连接超时'), false, `zh 文案不得退化成网络重试: ${zh}`);
+
+      state.setLanguage('en');
+      const enErr = await sendCatch();
+      assert.ok(enErr, 'Domain 超时必须向调用方抛错');
+      assert.equal(enErr.code, 'SOLANA_CONFIRM_TIMEOUT');
+      assert.ok(/tx/i.test(enErr.message) && enErr.message.includes(TX), `en 映射文案必须带 tx 与 txHash: ${enErr.message}`);
+      const en = chainContracts.toUserFriendlyError(enErr);
+      assert.ok(/tx/i.test(en) && en.includes(TX), `en 文案必须带 tx 与 txHash: ${en}`);
+      assert.equal(/Network connection timed out/i.test(en), false, `en 文案不得退化成网络重试: ${en}`);
+    });
+  } finally {
+    frameworkHost.executeSolanaNativeTransferOnChain = originalBridge;
+    if (prevLang) state.setLanguage(prevLang);
+  }
+});
+
+test('C2-SOL-FIX-01: SOLANA_GAS_INSUFFICIENT 走真实 Domain 校验，zh 文案含余额不足与所需/可用数字且零网络请求', async () => {
+  const prevLang = state.lang;
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      state.setLanguage('zh');
+      const sol = await cryptoEngine.deriveSolanaFromSeedAsync(TEST_MNEMONIC, 0);
+      const w = {
+        id: 'w_sol_gas',
+        solAddress: sol.solAddress,
+        solPublicKey: sol.solPublicKey,
+        solPrivateSeedHex: sol.solPrivateSeedHex,
+        nativeBalances: { sol: 0.00001 },
+        splBalances: { [USDC_MINT]: 100 }
+      };
+      let fetchCount = 0;
+      await withMockedFetch(async () => {
+        fetchCount += 1;
+        return jsonResponse({}, 500);
+      }, async () => {
+        let caught = null;
+        try {
+          await chainContracts.executeSolanaSplTransfer({
+            wallet: w,
+            mintAddress: USDC_MINT,
+            toAddress: '3JF3sEqM796hk5WFqA6EtmEwJQ9quALszsfJyvXNQKy3',
+            amount: 1.5,
+            decimals: 6,
+            tokenBalance: 100
+          });
+        } catch (err) {
+          caught = err;
+        }
+        assert.ok(caught, 'SOL 不足以支付手续费时必须抛错');
+        assert.equal(caught.code, 'SOLANA_GAS_INSUFFICIENT');
+        const zh = chainContracts.toUserFriendlyError(caught);
+        assert.ok(zh.includes('余额不足以支付交易费'), `zh 文案必须说明手续费/租金不足: ${zh}`);
+        assert.ok(zh.includes('0.00002') && zh.includes('0.00001'), `zh 文案必须含所需/可用数字: ${zh}`);
+        assert.equal(zh.includes('网络连接超时'), false);
+
+        state.setLanguage('en');
+        const en = chainContracts.toUserFriendlyError(caught);
+        assert.ok(/Insufficient SOL/i.test(en) && en.includes('0.00002') && en.includes('0.00001'), `en 文案必须含数字: ${en}`);
+      });
+      assert.equal(fetchCount, 0, '余额/手续费不足必须在本地拦截，不得发起任何网络请求');
+    });
+  } finally {
+    if (prevLang) state.setLanguage(prevLang);
+  }
+});
+
 test('C2-SOL-01: dispatchSendOnChain 走 Domain+Chains（旧 executeSolana* 不再被调用），txHash 来自真实 RPC', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
