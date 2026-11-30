@@ -9,7 +9,8 @@ class MainViewController: CAPBridgeViewController {
 
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(NativeSecurityPlugin())
-    bridge?.registerPluginInstance(NativeDAppBrowserPlugin())
+        bridge?.registerPluginInstance(NativeDAppBrowserPlugin())
+        bridge?.registerPluginInstance(NativeVaultPlugin())
     }
 
     override func viewDidLoad() {
