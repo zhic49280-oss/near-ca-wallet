@@ -129,7 +129,7 @@
   4. C1–C4 v0 domain + ChainAdapter v0 已完成；下一步把 `sendTransfer` 的真实 build/sign/broadcast 从 `NearCAContracts` 搬进 Chains 适配器，再扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动路径；**浏览器/无插件仍是旧明文，新用户 onboarding 尚未自动建 vault**；真机安全行为未验证，不能误报为“全平台已完成”。
 - **基线**：`npm run check` 全绿（Vitest 138 个、旧测试 275 个、依赖边界无违规）。
-- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 C4 Limit 提交 `8dbf8e1` 已推送，CI 进行中。
+- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
 ## 5.2 新对话恢复流程（给 AI）
