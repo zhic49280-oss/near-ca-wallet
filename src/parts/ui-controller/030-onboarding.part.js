@@ -179,6 +179,7 @@
       resetPerWalletTransientState(wallet);
       _isAddingAdditionalWallet = false;
       st.activeTab = 'wallet';
+      await ensureWalletVaultAsync(st);
       st.saveWallets();
       showToast(t('钱包已创建', 'Wallet created'));
       renderAll();
@@ -246,8 +247,7 @@
     if (preExisting) {
       if (String(name || '').trim()) preExisting.name = String(name).trim();
       st.activeWalletId = preExisting.id;
-      if ($('onboard-import-phrase')) $('onboard-import-phrase').value = '';
-      if ($('onboard-import-name')) $('onboard-import-name').value = '';
+      ['onboard-import-phrase', 'onboard-import-name'].forEach((elId) => { const el = $(elId); if (el) el.value = ''; });
       resetPerWalletTransientState(preExisting);
       st.saveWallets();
       _isAddingAdditionalWallet = false;
@@ -291,9 +291,9 @@
         st.activeWalletId = wallet.id;
         showToast(t('全链钱包导入成功', 'Multi-chain wallet imported'));
       }
-      if ($('onboard-import-phrase')) $('onboard-import-phrase').value = '';
-      if ($('onboard-import-name')) $('onboard-import-name').value = '';
+      ['onboard-import-phrase', 'onboard-import-name'].forEach((elId) => { const el = $(elId); if (el) el.value = ''; });
       resetPerWalletTransientState(activeTarget);
+      await ensureWalletVaultAsync(st);
       st.saveWallets();
       _isAddingAdditionalWallet = false;
       st.activeTab = 'wallet';

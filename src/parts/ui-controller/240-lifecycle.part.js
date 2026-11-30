@@ -324,11 +324,7 @@
       nativePlugin = typeof infra.getNativeVaultPlugin === 'function' ? infra.getNativeVaultPlugin() : null;
     } catch (_) {}
     const devEnabled = (() => {
-      try {
-        return typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1';
-      } catch (_) {
-        return false;
-      }
+      try { return typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1'; } catch (_) { return false; }
     })();
     if (!nativePlugin && !devEnabled) return;
 
@@ -342,13 +338,16 @@
       st.vault = runtime;
       st.vaultInitialized = runtime.isInitialized();
       if (st.vaultInitialized) return;
-
       const legacyRaw = storage.getItem('near_ca_wallets_v1') || storage.getItem('pearl_user_wallets_v4');
-      if (!legacyRaw) return;
-
-      const result = await runtime.migrateFromLegacy();
-      if (result && result.migrated) {
-        runtime.confirm();
+      if (legacyRaw) {
+        const result = await runtime.migrateFromLegacy();
+        if (result && result.migrated) {
+          runtime.confirm();
+          st.vaultInitialized = true;
+        }
+      } else if (Array.isArray(st.wallets) && st.wallets.length > 0 && typeof runtime.initializeFromState === 'function') {
+        // 新用户 onboarding：没有旧明文，直接以当前状态建 vault（public 落盘，secret 加密）。
+        await runtime.initializeFromState({ wallets: st.wallets, activeWalletId: st.activeWalletId });
         st.vaultInitialized = true;
       }
     } catch (err) {

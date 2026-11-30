@@ -136,9 +136,15 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `010-security` 锁定/解锁已接 `vault.lock()/unlock()`；`020` 的 `saveWallets` 在 vault 解锁时写 public + secret 两份。
 - E2E 19 覆盖 web 降级迁移、重载自动解锁、public 无 mnemonic、旧明文删除。
 
+**A4b 新用户 onboarding 建 vault（2026-11-30，native/dev 路径）**：
+- `vault-runtime.initializeFromState()`：以当前内存状态为源 → `splitWalletState` → 加密 secret 进 vault → `verifyRoundTrip()` 真解密校验 → 只写 public → 删 `near_ca_wallets_v1` / `pearl_user_wallets_v4`。
+- `030-onboarding` 在「创建钱包」「导入助记词」后、`saveWallets()` 前调用 `ensureWalletVaultAsync(st)`；native 走 `setup() + encrypt`，dev 走 IndexedDB web cipher；浏览器无插件时该函数直接返回，仍写旧明文（**明确不加密**）。
+- 重复调用会更新已解锁 vault；vault 锁定时拒绝写入（抛 `VAULT_LOCKED`），不会静默丢 secret。
+- E2E 20 覆盖：干净设备 + dev 开关导入助记词 → 生成 vault、localStorage 任何键都不含助记词、无 `near_ca_wallets_v1`、重载只读 public 后解锁合并 secret。
+
 **尚未落地（重要）**：
 - NativeVault 原生插件已写并通过 GitHub Actions 编译（Android run 46368046108 / iOS run 46368710173）；**尚未真机验证**生物识别/Keychain/覆盖安装/重签名/升级。
-- 新用户 onboarding 尚未自动创建 vault；浏览器/无插件仍使用旧 `near_ca_wallets_v1` 明文存储。
+- 浏览器/无插件（生产 PWA）仍使用旧 `near_ca_wallets_v1` 明文存储；只有 native 与 `near_ca_vault_dev=1` 两个入口走 vault。
 - 高价值签名二次生物识别、CSP/XSS 加固、发布版调试关闭、原生签名（私钥不进 JS）尚未接入。
 - 启动页目前只根据 vault 键存在与否隐藏内容，尚未完整实现 public/meta 启动页。
 

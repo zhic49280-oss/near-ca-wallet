@@ -64,6 +64,7 @@
 - A2 `src/domain/wallet`：public/secret 拆分 + 迁移计划。**已完成 v0**。
 - A3 NativeVault 插件：Android Keystore + iOS Keychain，生物识别解锁；真机覆盖安装/重签名/升级测试。
 - A4 状态接入：`000-store` / `020-i18n-render` / `010-security` 切到 vault；启动页只读 public/meta。**已完成 native/dev 路径**（2026-11-30）。
+- A4b 新用户 onboarding 建 vault：创建/导入钱包时 `initializeFromState()` 加密 secret、只写 public、删旧明文；浏览器无插件仍走明文（明确降级）。**已完成 native/dev 路径**（2026-11-30）。
 - A5 自动锁定：退后台清 secret、回前台自动生物识别、高价值签名二次验证。
 - A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。**已完成 native/dev 启动路径**。
 

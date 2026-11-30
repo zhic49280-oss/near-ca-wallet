@@ -7,7 +7,12 @@
 import { createNativeCipher } from './native-cipher.mjs';
 import { createIndexedDbKeyProvider, createWebCipher } from './key-provider.mjs';
 import { createLegacyWalletMigration } from './legacy-migration.mjs';
-import { createVaultStore } from './vault-store.mjs';
+import {
+  LEGACY_WALLETS_STORAGE_KEY,
+  LEGACY_WALLETS_STORAGE_KEY_V4,
+  PUBLIC_WALLETS_STORAGE_KEY,
+  createVaultStore
+} from './vault-store.mjs';
 
 export class VaultRuntimeError extends Error {
   constructor(code, message) {
@@ -61,30 +66,60 @@ export function createVaultRuntime({
 
   const store = createVaultStore({ storage, cipher: activeCipher, now });
   const migration = createLegacyWalletMigration({ storage, vaultStore: store, splitWalletState, now });
-  let secretPayload = null;
+  let secretPayloadCache = null;
 
   async function migrateFromLegacy() {
     const result = await migration.migrate();
     if (result && result.migrated) {
-      secretPayload = store.read();
+      secretPayloadCache = store.read();
     }
     return result;
   }
 
+  /**
+   * 新用户 onboarding（创建/导入钱包）用：把当前状态里的 secret 加密进 Vault，
+   * 只把 public 写进 PUBLIC_WALLETS_STORAGE_KEY，然后删掉旧明文 key。
+   * 与 migrateFromLegacy 的区别：不读旧明文，直接以当前内存状态为源。
+   */
+  async function initializeFromState(state) {
+    const { publicState, secretPayload } = splitWalletState(state);
+    if (store.isInitialized()) {
+      if (!store.isUnlocked()) {
+        throw new VaultRuntimeError('VAULT_LOCKED', 'vault must be unlocked before writing secrets');
+      }
+      await store.write(secretPayload);
+    } else {
+      await store.initialize(secretPayload);
+    }
+    // 真解密一次落盘信封，确认 secret 没有在写入过程中丢字段。
+    await store.verifyRoundTrip();
+    storage.setItem(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(publicState));
+    secretPayloadCache = secretPayload;
+    // Vault 已是唯一真源：旧明文不能留着（否则“加密了但明文还在”等于没加密）。
+    storage.removeItem(LEGACY_WALLETS_STORAGE_KEY);
+    storage.removeItem(LEGACY_WALLETS_STORAGE_KEY_V4);
+    return {
+      initialized: true,
+      mode,
+      walletCount: Array.isArray(publicState.wallets) ? publicState.wallets.length : 0,
+      activeWalletId: publicState.activeWalletId || null
+    };
+  }
+
   async function unlock() {
     const payload = await store.unlock();
-    secretPayload = payload;
+    secretPayloadCache = payload;
     return payload;
   }
 
   function lock() {
     store.lock();
-    secretPayload = null;
+    secretPayloadCache = null;
   }
 
   async function writeSecretPayload(payload) {
     const envelope = await store.write(payload);
-    secretPayload = payload;
+    secretPayloadCache = payload;
     return envelope;
   }
 
@@ -94,14 +129,15 @@ export function createVaultRuntime({
     isUnlocked: () => store.isUnlocked(),
     getStatus: () => migration.getStatus(),
     migrateFromLegacy,
+    initializeFromState,
     confirm: () => migration.confirm(),
     unlock,
     lock,
-    getSecretPayload: () => secretPayload,
+    getSecretPayload: () => secretPayloadCache,
     writeSecretPayload,
     destroy: async () => {
       await store.destroy();
-      secretPayload = null;
+      secretPayloadCache = null;
     }
   };
 }

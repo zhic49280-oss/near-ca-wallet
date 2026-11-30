@@ -1410,4 +1410,70 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     await cdp.evalJs(`localStorage.removeItem('near_ca_vault_dev')`);
   });
+
+  test('E2E 20: new-user onboarding creates a vault (no plaintext), reload keeps public-only + unlocks secrets', async () => {
+    // 干净设备 + 显式 web vault 降级开关（模拟 native vault 可用时的同一路径）
+    await cdp.evalJs(`localStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1');`);
+    await cdp.send('Page.reload');
+    await cdp.waitFor(`!document.getElementById('view-onboarding')?.classList.contains('hidden') && Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 6000, 'fresh onboarding after clear');
+
+    await cdp.clickReal('#onboard-choice-panel [data-i18n="onboard.importBtn"]');
+    await cdp.waitFor(`!document.getElementById('onboard-import-panel')?.classList.contains('hidden')`, 2000, 'import panel visible');
+    await cdp.typeReal('#onboard-import-phrase', TEST_MNEMONIC);
+    await cdp.typeReal('#onboard-import-name', 'Vault Onboard Wallet');
+    await cdp.clickReal('#btn-confirm-import-wallet');
+    await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home visible after vault onboarding');
+    await cdp.waitFor(`Boolean(localStorage.getItem('near_ca_vault_v1'))`, 8000, 'vault created by onboarding');
+    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 8000, 'vault initialized after onboarding');
+
+    const created = await cdp.evalJs(`(() => {
+      const vault = localStorage.getItem('near_ca_vault_v1');
+      const publicRaw = localStorage.getItem('near_ca_wallet_public_v1');
+      const publicState = publicRaw ? JSON.parse(publicRaw) : null;
+      const w = publicState && publicState.wallets && publicState.wallets[0];
+      let mnemonicAnywhere = false;
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const val = localStorage.getItem(localStorage.key(i));
+        if (val && val.indexOf('abandon abandon') !== -1) mnemonicAnywhere = true;
+      }
+      return {
+        hasVault: !!vault,
+        hasPublic: !!publicRaw,
+        hasLegacy: !!localStorage.getItem('near_ca_wallets_v1'),
+        walletCount: publicState && Array.isArray(publicState.wallets) ? publicState.wallets.length : 0,
+        name: w ? (w.name || '') : '',
+        address: w ? (w.nearAddress || w.address || '') : '',
+        hasMnemonicInPublic: !!(w && w.mnemonic),
+        mnemonicAnywhere,
+        hasSecretInLiveState: !!(window.NearCAState.getActiveWallet() && window.NearCAState.getActiveWallet().mnemonic)
+      };
+    })()`);
+    assert.equal(created.hasVault, true, 'onboarding must create the vault');
+    assert.equal(created.hasPublic, true, 'public wallet state must be written');
+    assert.equal(created.hasLegacy, false, 'onboarding must not leave plaintext near_ca_wallets_v1');
+    assert.equal(created.walletCount, 1, 'public state must contain the imported wallet');
+    assert.equal(created.name, 'Vault Onboard Wallet', 'imported wallet name must persist in public state');
+    assert.match(created.address, /^[0-9a-f]{64}$/i, 'public state must keep the derived NEAR address');
+    assert.equal(created.hasMnemonicInPublic, false, 'public state must not contain the mnemonic');
+    assert.equal(created.mnemonicAnywhere, false, 'no localStorage value may contain the mnemonic');
+    assert.equal(created.hasSecretInLiveState, true, 'unlocked session merges secrets for signing');
+
+    // 重载：只读 public，锁定后解锁再合并 secret
+    await cdp.send('Page.reload');
+    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault initialized after reload');
+    await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 10000, 'vault auto unlock after reload');
+    const afterReload = await cdp.evalJs(`(() => {
+      const w = window.NearCAState.getActiveWallet();
+      return {
+        address: w ? (w.nearAddress || w.address || '') : '',
+        hasMnemonic: !!(w && w.mnemonic),
+        hasLegacy: !!localStorage.getItem('near_ca_wallets_v1')
+      };
+    })()`);
+    assert.equal(afterReload.address, created.address, 'address must survive vault reload');
+    assert.equal(afterReload.hasMnemonic, true, 'vault unlock must restore the mnemonic for signing');
+    assert.equal(afterReload.hasLegacy, false, 'plaintext must stay absent after reload');
+
+    await cdp.evalJs(`localStorage.removeItem('near_ca_vault_dev')`);
+  });
 });

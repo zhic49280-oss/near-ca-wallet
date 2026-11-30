@@ -133,3 +133,8 @@
 - 决定：`unlock()`/`initialize()` 成功后把 key 缓存在 store 的 `sessionKey`；`write()` 优先复用，`lock()`/`destroy()` 清空。原生 cipher 的 session 只活到锁定。
 - 后果：解锁一次后保存不再重复弹窗；锁定后第一次写入仍会重新认证（符合预期）。
 
+## 2026-11-30 · 新用户 onboarding 直接建 vault（不再先写明文）
+- 背景：A4 只覆盖“启动时把旧明文迁移进 vault”；新装设备上 `ensureWalletVaultAsync` 没有旧明文就直接返回，创建/导入钱包后 `saveWallets()` 仍写 `near_ca_wallets_v1` 明文，助记词落盘。
+- 决定：`vault-runtime.initializeFromState(state)` 以当前内存状态为源（不读旧明文），`splitWalletState` 拆完加密 secret、只写 public，再用 `vault-store.verifyRoundTrip()` 真解密一回校验，最后删旧明文 key；`030-onboarding` 在创建/导入后、`saveWallets()` 前 `await ensureWalletVaultAsync(st)`；`240-lifecycle.ensureWalletVaultAsync` 增加“无旧明文 + 已有钱包 → initializeFromState”分支。
+- 取舍：verify 用 store 的 `sessionKey` 直接 `cipher.decrypt`，不调 `cipher.getKey()`，所以 native 上不会为了校验再弹一次生物识别；已初始化但锁定时 `initializeFromState` 抛 `VAULT_LOCKED`，宁可失败也不静默丢 secret。浏览器无插件仍然明文（降级路径，不假装加密）。
+- 后果：`src/parts` 净减 1 行（49,971）；新增 8 个 Vitest 行为测试 + E2E 20（onboarding → reload → public-only → 解锁合并），E2E 20 已做“移除 hook 必红”的变异验证；`npm run check` 全绿（Vitest 159、旧测试 276）。

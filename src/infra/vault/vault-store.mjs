@@ -189,6 +189,28 @@ export function createVaultStore({
     return envelope;
   }
 
+  /**
+   * 用当前会话密钥真正解密一次已落盘的信封，确认“写进去的能解回”。
+   * 与 unlock() 不同：不调用 cipher.getKey()，所以不会再次触发生物识别。
+   */
+  async function verifyRoundTrip() {
+    if (!cache || !sessionKey) {
+      throw new VaultStoreError('VAULT_LOCKED', 'vault is locked');
+    }
+    const envelope = readEnvelope();
+    let decrypted;
+    try {
+      decrypted = await cipher.decrypt(sessionKey, envelope);
+    } catch (err) {
+      if (err && err.code) throw err;
+      throw new VaultStoreError('VAULT_VERIFY_FAILED', err && err.message ? err.message : 'vault round-trip decrypt failed');
+    }
+    if (JSON.stringify(decrypted) !== JSON.stringify(cache)) {
+      throw new VaultStoreError('VAULT_VERIFY_FAILED', 'vault round-trip payload mismatch');
+    }
+    return true;
+  }
+
   function getMeta() {
     const raw = storage.getItem(metaKey);
     if (!raw) return null;
@@ -221,6 +243,7 @@ export function createVaultStore({
     isUnlocked,
     read,
     write,
+    verifyRoundTrip,
     getMeta,
     destroy,
     get unlockedAt() {
