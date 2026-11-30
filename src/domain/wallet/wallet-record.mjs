@@ -5,6 +5,8 @@
 // 未知字段默认放在 public；但名字像秘密的字段（Mnemonic/PrivateKey/SeedHex/Secret）一律进 secret，
 // 避免以后新增字段时忘记登记而泄漏。
 
+import { findSecretLeaks } from './secret-scan.mjs';
+
 export const SECRET_FIELDS = Object.freeze([
   'mnemonic',
   'prlMnemonic',
@@ -125,6 +127,14 @@ export function splitWalletState(legacyState) {
 
   const publicState = { ...source, wallets: publicWallets };
   assertNoSecretFieldsDeep(publicState, 'public wallet state');
+  // 键名深扫挡不住“藏在字符串里的 secret”（二次 stringify 的缓存/日志字段），再扫一遍值。
+  const embeddedLeaks = findSecretLeaks(publicState, { keys: false });
+  if (embeddedLeaks.length > 0) {
+    throw new WalletRecordError(
+      'WALLET_PUBLIC_SECRET_LEAK',
+      `public wallet state embeds secret values at: ${embeddedLeaks.join(', ')}`
+    );
+  }
   return {
     publicState,
     secretPayload: { v: 1, wallets: secretWallets }

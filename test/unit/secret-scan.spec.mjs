@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest';
+import {
+  findSecretLeaks,
+  isSecretKey,
+  scrubSecretLeaks
+} from '../../src/domain/wallet/secret-scan.mjs';
+import {
+  WalletRecordError,
+  splitWalletState
+} from '../../src/domain/wallet/wallet-record.mjs';
+
+const MNEMONIC_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const MNEMONIC_24 = `${MNEMONIC_12} agent agent agent agent agent agent agent agent agent agent agent art`;
+const EVM_KEY_HEX = `0x${'ab'.repeat(32)}`;
+const EVM_KEY_HEX_2 = `0x${'7f'.repeat(32)}`;
+
+const CLEAN_STATE = {
+  activeWalletId: 'w1',
+  wallets: [
+    {
+      id: 'w1',
+      name: 'Main wallet',
+      accountType: 'mpc',
+      nearAddress: 'alice.near',
+      nearPublicKey: 'ed25519:Anmv9kQeLwzJRxYt2yqXmQ2f9Q7CJ5o4J8uPq7sYc2Cw',
+      evmAddress: '0x0000000000000000000000000000000000000001',
+      solAddress: 'So11111111111111111111111111111111111111112',
+      nativeBalances: { near: 1.25, sol: 0.5, eth: 0.01 },
+      erc20Balances: { eth: { '0x0000000000000000000000000000000000000002': 12.5 } },
+      biometricEnabled: true,
+      note: 'Near wallet ready for daily use'
+    }
+  ]
+};
+
+describe('findSecretLeaks：敏感键深扫', () => {
+  it('嵌套对象命中并返回带下标的路径', () => {
+    const state = {
+      activeWalletId: 'w1',
+      wallets: [{ id: 'w1', evmPrivateKey: EVM_KEY_HEX }]
+    };
+    expect(findSecretLeaks(state)).toEqual(['wallets[0].evmPrivateKey']);
+  });
+
+  it('数组内多个钱包按出现顺序返回', () => {
+    const state = [
+      { id: 'w1', mnemonic: MNEMONIC_12 },
+      { id: 'w2', nested: { deeper: { solSecretKey: 'sol-secret' } } }
+    ];
+    expect(findSecretLeaks(state)).toEqual([
+      '[0].mnemonic',
+      '[1].nested.deeper.solSecretKey'
+    ]);
+  });
+
+  it('驼峰 / 下划线 / 全大写变体都命中', () => {
+    const variants = {
+      evm_private_key: 'x1',
+      PRIVATE_KEY: 'x2',
+      sol_private_key: 'x3',
+      solSecretKey: 'x4',
+      btcPrivateKey: 'x5',
+      pearlPrivateKey: 'x6',
+      nearPrivateSeedHex: 'x7',
+      seed: 'x8',
+      secretKey: 'x9',
+      walletMnemonic: 'x10',
+      seedPhrase: 'x11'
+    };
+    const paths = findSecretLeaks(variants).sort();
+    expect(paths).toEqual(Object.keys(variants).sort());
+    for (const key of Object.keys(variants)) {
+      expect(isSecretKey(key)).toBe(true);
+    }
+  });
+
+  it('普通公开字段不误报', () => {
+    expect(findSecretLeaks(CLEAN_STATE)).toEqual([]);
+    for (const key of ['publicKey', 'nearPublicKey', 'seedlingCount', 'privateNote', 'secretary', 'mnemonicHintText']) {
+      expect(isSecretKey(key)).toBe(false);
+    }
+  });
+
+  it('处理环引用而不死循环', () => {
+    const node = { id: 'w1' };
+    node.self = node;
+    node.wallets = [{ id: 'w2', btcPrivateKey: 'btc-secret' }];
+    expect(findSecretLeaks(node)).toEqual(['wallets[0].btcPrivateKey']);
+  });
+
+  it('keys:false 时忽略键名，只看字符串值', () => {
+    const state = { wallets: [{ id: 'w1', mnemonic: MNEMONIC_12, meta: 'clean text' }] };
+    expect(findSecretLeaks(state, { keys: false })).toEqual([]);
+    expect(findSecretLeaks(state)).toEqual(['wallets[0].mnemonic']);
+  });
+});
+
+describe('findSecretLeaks：字符串值里的残留 secret', () => {
+  it('识别 JSON.stringify 后的对象字符串（报外层路径，不报内部字段）', () => {
+    const state = {
+      wallets: [{ id: 'w1', backupMeta: JSON.stringify({ mnemonic: MNEMONIC_12 }) }]
+    };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['wallets[0].backupMeta']);
+  });
+
+  it('识别 JSON.stringify 后的 0x 私钥字符串', () => {
+    const state = { cache: { lastSigned: JSON.stringify({ evmPrivateKey: EVM_KEY_HEX_2 }) } };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['cache.lastSigned']);
+  });
+
+  it('识别直接躺在字符串值里的明文助记词（12 / 24 词）', () => {
+    const state = { a: { phrase: MNEMONIC_12 }, b: { phrase: MNEMONIC_24 } };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['a.phrase', 'b.phrase']);
+  });
+
+  it('识别字符串里的 0x + 64 hex 私钥', () => {
+    const state = { debug: { dump: `key=${EVM_KEY_HEX};nonce=1` } };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['debug.dump']);
+  });
+
+  it('裸 64 hex（可能是交易哈希）与普通文案不误报', () => {
+    const state = {
+      txHash: 'abcdef0123456789'.repeat(4),
+      note: 'The wallet is ready; near balance looks fine.',
+      lowerNote: 'wallet ready for daily use with near and sol'
+    };
+    expect(findSecretLeaks(state, { keys: false })).toEqual([]);
+  });
+
+  it('已知保守边界：整串恰好 12 个全小写短词会按助记词上报（宁可误报不漏报）', () => {
+    const state = { note: 'one two three four five six seven eight nine ten eleven twelve' };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['note']);
+  });
+});
+
+describe('findSecretLeaks：返回值不含秘密内容', () => {
+  it('路径数组里不出现任何 secret 值', () => {
+    const state = {
+      wallets: [
+        { id: 'w1', mnemonic: MNEMONIC_12, evmPrivateKey: EVM_KEY_HEX },
+        { id: 'w2', meta: JSON.stringify({ solSecretKey: 'sol-secret-marker-value' }) }
+      ]
+    };
+    const paths = findSecretLeaks(state);
+    const serialized = JSON.stringify(paths);
+    expect(paths.length).toBeGreaterThan(0);
+    expect(serialized).not.toContain('abandon');
+    expect(serialized).not.toContain(EVM_KEY_HEX);
+    expect(serialized).not.toContain('sol-secret-marker-value');
+    for (const path of paths) {
+      expect(typeof path).toBe('string');
+      expect(path).not.toMatch(/abandon|0xabab|sol-secret-marker/);
+    }
+  });
+});
+
+describe('scrubSecretLeaks：按路径清除字符串残留', () => {
+  it('清空命中的字符串叶子，且不修改入参', () => {
+    const state = {
+      wallets: [{ id: 'w1', backupMeta: JSON.stringify({ mnemonic: MNEMONIC_12 }), note: 'keep me' }]
+    };
+    const frozen = JSON.stringify(state);
+    const paths = findSecretLeaks(state, { keys: false });
+    const cleaned = scrubSecretLeaks(state, paths);
+    expect(paths).toEqual(['wallets[0].backupMeta']);
+    expect(cleaned.wallets[0].backupMeta).toBe('');
+    expect(cleaned.wallets[0].note).toBe('keep me');
+    expect(cleaned.wallets[0].id).toBe('w1');
+    expect(JSON.stringify(state)).toBe(frozen);
+    expect(findSecretLeaks(cleaned, { keys: false })).toEqual([]);
+  });
+
+  it('数组下标路径同样可清除', () => {
+    const state = [{ id: 'w1', dump: EVM_KEY_HEX }, { id: 'w2', dump: 'clean' }];
+    const cleaned = scrubSecretLeaks(state, findSecretLeaks(state, { keys: false }));
+    expect(cleaned[0].dump).toBe('');
+    expect(cleaned[1].dump).toBe('clean');
+  });
+});
+
+describe('splitWalletState：public 装配路径拦截字符串残留 secret', () => {
+  it('嵌套字符串里带助记词时抛 WALLET_PUBLIC_SECRET_LEAK，错误信息只含路径不含值', () => {
+    const legacyState = {
+      activeWalletId: 'w1',
+      wallets: [{ id: 'w1', nearAddress: 'alice.near', backupMeta: JSON.stringify({ mnemonic: MNEMONIC_12 }) }]
+    };
+    let error = null;
+    try {
+      splitWalletState(legacyState);
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(WalletRecordError);
+    expect(error.code).toBe('WALLET_PUBLIC_SECRET_LEAK');
+    expect(error.message).toContain('wallets[0].backupMeta');
+    expect(error.message).not.toContain('abandon');
+  });
+
+  it('干净 state 正常返回 public / secret 拆分', () => {
+    const split = splitWalletState({ wallets: [{ id: 'w1', mnemonic: MNEMONIC_12, nearAddress: 'alice.near' }] });
+    expect(split.publicState.wallets[0]).toEqual({ id: 'w1', nearAddress: 'alice.near' });
+    expect(split.secretPayload.wallets[0].mnemonic).toBe(MNEMONIC_12);
+    expect(findSecretLeaks(split.publicState)).toEqual([]);
+  });
+});

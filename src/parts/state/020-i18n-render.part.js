@@ -108,7 +108,8 @@
           state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
           state.walletSecrets = null;
           return state.wallets;
-        } catch (_) {
+        } catch (err) {
+          console.error('[security] rejected public wallet state:', (err && err.code) || err);
           // Fall through to legacy read; the caller will report migration/state inconsistency.
         }
       }
@@ -132,17 +133,16 @@
       }
     }
 
-    if (primaryRaw === null && (!parsed || !Array.isArray(parsed.wallets) || parsed.wallets.length === 0) && !migratedFromLegacy) {
-      const legacyRaw = safeStorageGet(LEGACY_WALLETS_STORAGE_KEY);
-      if (legacyRaw) {
-        try {
-          const legacyParsed = JSON.parse(legacyRaw);
-          if (legacyParsed && Array.isArray(legacyParsed.wallets) && legacyParsed.wallets.length > 0) {
-            parsed = legacyParsed;
-            migratedFromLegacy = true;
-          }
-        } catch (_) {}
-      }
+    const fw = getWalletDomain();
+    const leakPaths = parsed && fw && typeof fw.findSecretLeaks === 'function'
+      ? fw.findSecretLeaks(parsed, { keys: false })
+      : [];
+    if (leakPaths.length > 0) {
+      state.walletSecretLeaks = leakPaths;
+      console.error('[security] wallet state embeds secret values at:', leakPaths.join(', '));
+      if (typeof fw.scrubSecretLeaks === 'function') parsed = fw.scrubSecretLeaks(parsed, leakPaths);
+    } else {
+      state.walletSecretLeaks = null;
     }
 
     const rawList = (parsed && Array.isArray(parsed.wallets)) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);

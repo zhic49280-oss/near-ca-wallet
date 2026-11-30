@@ -1,0 +1,208 @@
+// Domain 层 · 钱包状态 secret 深度扫描（纯逻辑）
+// 依赖规则：本目录不得依赖 UI / Infra / Chains（见 .dependency-cruiser.cjs）。
+//
+// 用途：state 在进入 UI / 存储前做最后一道泄漏检查。
+// 与 wallet-record.mjs 的 isSecretField 相比，这里多做两件事：
+//   1) 键名归一化后匹配（EVM_PRIVATE_KEY / evmPrivateKey / evm-private-key 都算）；
+//   2) 扫描字符串值里被 JSON.stringify 后残留的明文 secret（二次编码、日志/缓存字符串）。
+// 返回值只给路径（如 wallets[0].evmPrivateKey），绝不返回值内容，避免日志二次泄漏。
+
+const IDENT_RE = /^[A-Za-z_$][\w$]*$/;
+const HEX64_RE = /(?:^|[^0-9A-Za-z])0x[0-9A-Fa-f]{64}(?![0-9A-Za-z])/;
+const WORD_RE = /^[a-z]{3,8}$/;
+
+/** 键名归一化：去掉分隔符后小写，兼容 snake_case / kebab-case / camelCase / UPPER。 */
+function normalizeKey(name) {
+  return String(name || '').replace(/[_\-\s]/g, '').toLowerCase();
+}
+
+const SECRET_KEY_PATTERNS = [
+  /mnemonic$/,
+  /privatekey$/,
+  /privatekeyhex$/,
+  /secretkey$/,
+  /secret$/,
+  /seedhex$/,
+  /seedphrase$/,
+  /^seed$/
+];
+
+export function isSecretKey(name) {
+  const key = normalizeKey(name);
+  if (!key) return false;
+  return SECRET_KEY_PATTERNS.some((pattern) => pattern.test(key));
+}
+
+/** 12 / 24 个 BIP-39 形态单词（整串就是助记词，避免普通句子误报）。 */
+function isMnemonicText(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) return false;
+  const words = trimmed.split(/\s+/);
+  if (words.length !== 12 && words.length !== 24) return false;
+  return words.every((word) => WORD_RE.test(word));
+}
+
+/** 0x + 64 hex（EVM 私钥形态）；不加 0x 的裸 hex 可能是交易哈希，不在此列。 */
+function isHexPrivateKeyText(text) {
+  return HEX64_RE.test(String(text || ''));
+}
+
+/** 字符串本身是序列化后的对象/数组时，递归进去看（覆盖 JSON.stringify 后的残留）。 */
+function tryParseJsonText(text) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.length > 20000) return null;
+  const head = trimmed[0];
+  if (head !== '{' && head !== '[') return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function joinPath(parent, key) {
+  if (IDENT_RE.test(key)) return parent ? `${parent}.${key}` : key;
+  const quoted = `[${JSON.stringify(String(key))}]`;
+  return parent ? `${parent}${quoted}` : quoted;
+}
+
+/**
+ * 深度扫描 value 里的 secret。
+ * @param {any} value 待扫描值（对象 / 数组 / 原始值）
+ * @param {{ keys?: boolean, values?: boolean, maxDepth?: number, maxNodes?: number }} [opts]
+ *   keys=false 不报告键名命中、也不再看 secret 字段自己的值（旧明文 state 里这些是设计内字段）；
+ *   但序列化字符串里出现的 secret 键仍然算泄漏，因为字符串本身不该承载任何 secret。
+ * @returns {string[]} 泄漏路径数组；按首次出现顺序去重
+ */
+export function findSecretLeaks(value, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const scanKeys = options.keys !== false;
+  const scanValues = options.values !== false;
+  const maxDepth = Number.isFinite(options.maxDepth) ? Math.max(1, Number(options.maxDepth)) : 10;
+  const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(1, Number(options.maxNodes)) : 5000;
+
+  const leaks = new Set();
+  const seen = new WeakSet();
+  let visited = 0;
+
+  const walk = (node, path, depth, forceKeys) => {
+    if (node === null || node === undefined) return;
+    const kind = typeof node;
+
+    if (kind === 'string') {
+      if (!scanValues) return;
+      if (isMnemonicText(node) || isHexPrivateKeyText(node)) {
+        leaks.add(path || '$');
+        return;
+      }
+      const jsonText = tryParseJsonText(node);
+      if (jsonText && depth < maxDepth) {
+        const before = leaks.size;
+        walk(jsonText, path ? `${path}#json` : '#json', depth + 1, true);
+        if (leaks.size > before) {
+          // 外层字符串就是泄漏载体：统一报外层路径，方便按路径整段清除。
+          const prefix = path ? `${path}#json` : '#json';
+          for (const leaked of Array.from(leaks)) {
+            if (leaked === prefix || leaked.startsWith(`${prefix}.`) || leaked.startsWith(`${prefix}[`)) {
+              leaks.delete(leaked);
+            }
+          }
+          leaks.add(path || '$');
+        }
+      }
+      return;
+    }
+
+    if (kind !== 'object') return;
+    if (depth > maxDepth) return;
+    if (seen.has(node)) return;
+    seen.add(node);
+    visited += 1;
+    if (visited > maxNodes) return;
+
+    if (Array.isArray(node)) {
+      for (let index = 0; index < node.length; index += 1) {
+        walk(node[index], `${path}[${index}]`, depth + 1, forceKeys);
+      }
+      return;
+    }
+
+    for (const [key, child] of Object.entries(node)) {
+      const childPath = joinPath(path, key);
+      if (isSecretKey(key)) {
+        // 命中后不再深入：既不重复上报，也避免把 secret 的值带进任何后续处理。
+        if (scanKeys || forceKeys) leaks.add(childPath);
+        continue;
+      }
+      walk(child, childPath, depth + 1, forceKeys);
+    }
+  };
+
+  walk(value, '', 0, false);
+  return Array.from(leaks);
+}
+
+function parseLeakPath(path) {
+  if (!path || path === '$') return [];
+  const tokens = [];
+  const tokenRe = /(?:^|\.)([A-Za-z_$][\w$]*)|\[(\d+)\]|\[("(?:\\.|[^"\\])*")\]/g;
+  let lastIndex = 0;
+  let match = tokenRe.exec(path);
+  while (match) {
+    if (match.index !== lastIndex) return null;
+    if (match[1] !== undefined) tokens.push(match[1]);
+    else if (match[2] !== undefined) tokens.push(Number(match[2]));
+    else {
+      try {
+        tokens.push(JSON.parse(match[3]));
+      } catch (_) {
+        return null;
+      }
+    }
+    lastIndex = tokenRe.lastIndex;
+    match = tokenRe.exec(path);
+  }
+  return lastIndex === path.length ? tokens : null;
+}
+
+function clonePlain(value, seen) {
+  if (!value || typeof value !== 'object') return value;
+  if (seen.has(value)) return seen.get(value);
+  if (Array.isArray(value)) {
+    const out = [];
+    seen.set(value, out);
+    for (const item of value) out.push(clonePlain(item, seen));
+    return out;
+  }
+  const out = {};
+  seen.set(value, out);
+  for (const [key, child] of Object.entries(value)) out[key] = clonePlain(child, seen);
+  return out;
+}
+
+/**
+ * 按 findSecretLeaks 给出的路径清空命中的字符串叶子（返回新对象，不改入参）。
+ * 只处理字符串值命中（keys=false 的场景）；键名命中交给 splitWalletRecord 处理。
+ */
+export function scrubSecretLeaks(value, paths = []) {
+  if (!Array.isArray(paths) || paths.length === 0) return value;
+  const cloned = clonePlain(value, new WeakMap());
+  for (const path of paths) {
+    const tokens = parseLeakPath(path);
+    if (!tokens || tokens.length === 0) continue;
+    let cursor = cloned;
+    let reachable = true;
+    for (let index = 0; index < tokens.length - 1; index += 1) {
+      cursor = cursor ? cursor[tokens[index]] : null;
+      if (!cursor || typeof cursor !== 'object') {
+        reachable = false;
+        break;
+      }
+    }
+    if (!reachable || !cursor || typeof cursor !== 'object') continue;
+    const leaf = tokens[tokens.length - 1];
+    if (typeof cursor[leaf] === 'string') cursor[leaf] = '';
+  }
+  return cloned;
+}
