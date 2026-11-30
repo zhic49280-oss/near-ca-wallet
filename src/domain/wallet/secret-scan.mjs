@@ -11,6 +11,13 @@ const IDENT_RE = /^[A-Za-z_$][\w$]*$/;
 const HEX64_RE = /(?:^|[^0-9A-Za-z])0x[0-9A-Fa-f]{64}(?![0-9A-Za-z])/;
 const WORD_RE = /^[a-z]{3,8}$/;
 
+// 扫描预算：真实钱包 state 远小于这些上限；一旦超出说明数据异常/攻击性构造。
+// 关键红线：预算耗尽必须 fail-closed 抛错，绝不能当作“没有泄漏”返回空数组。
+// 可以通过 opts.maxDepth / maxNodes / maxStringLength 收紧（测试用）。
+const DEFAULT_MAX_DEPTH = 64;
+const DEFAULT_MAX_NODES = 200000;
+const DEFAULT_MAX_STRING_LENGTH = 1000000;
+
 /** 键名归一化：去掉分隔符后小写，兼容 snake_case / kebab-case / camelCase / UPPER。 */
 function normalizeKey(name) {
   return String(name || '').replace(/[_\-\s]/g, '').toLowerCase();
@@ -50,7 +57,7 @@ function isHexPrivateKeyText(text) {
 /** 字符串本身是序列化后的对象/数组时，递归进去看（覆盖 JSON.stringify 后的残留）。 */
 function tryParseJsonText(text) {
   const trimmed = String(text || '').trim();
-  if (!trimmed || trimmed.length > 20000) return null;
+  if (!trimmed) return null;
   const head = trimmed[0];
   if (head !== '{' && head !== '[') return null;
   try {
@@ -70,34 +77,54 @@ function joinPath(parent, key) {
 /**
  * 深度扫描 value 里的 secret。
  * @param {any} value 待扫描值（对象 / 数组 / 原始值）
- * @param {{ keys?: boolean, values?: boolean, maxDepth?: number, maxNodes?: number }} [opts]
+ * @param {{ keys?: boolean, values?: boolean, maxDepth?: number, maxNodes?: number, maxStringLength?: number, incompleteCode?: string, label?: string }} [opts]
  *   keys=false 不报告键名命中、也不再看 secret 字段自己的值（旧明文 state 里这些是设计内字段）；
  *   但序列化字符串里出现的 secret 键仍然算泄漏，因为字符串本身不该承载任何 secret。
+ *   超出扫描预算（深度/节点数/字符串长度）时抛 SecretLeakError（默认 code WALLET_SECRET_SCAN_INCOMPLETE），
+ *   绝不把“没扫完”表示为“没有泄漏”。
  * @returns {string[]} 泄漏路径数组；按首次出现顺序去重
  */
 export function findSecretLeaks(value, opts = {}) {
   const options = opts && typeof opts === 'object' ? opts : {};
   const scanKeys = options.keys !== false;
   const scanValues = options.values !== false;
-  const maxDepth = Number.isFinite(options.maxDepth) ? Math.max(1, Number(options.maxDepth)) : 10;
-  const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(1, Number(options.maxNodes)) : 5000;
+  const maxDepth = Number.isFinite(options.maxDepth) ? Math.max(1, Number(options.maxDepth)) : DEFAULT_MAX_DEPTH;
+  const maxNodes = Number.isFinite(options.maxNodes) ? Math.max(1, Number(options.maxNodes)) : DEFAULT_MAX_NODES;
+  const maxStringLength = Number.isFinite(options.maxStringLength)
+    ? Math.max(1, Number(options.maxStringLength))
+    : DEFAULT_MAX_STRING_LENGTH;
 
   const leaks = new Set();
   const seen = new WeakSet();
   let visited = 0;
+  // 预算耗尽 = 扫描不完整。记录首个未扫描位置（只记路径，绝不记值）。
+  let incomplete = null;
+  const markIncomplete = (reason, path) => {
+    if (!incomplete) incomplete = { reason, path: path || '$' };
+  };
 
   const walk = (node, path, depth, forceKeys) => {
+    if (incomplete) return;
     if (node === null || node === undefined) return;
     const kind = typeof node;
 
     if (kind === 'string') {
       if (!scanValues) return;
+      if (node.length > maxStringLength) {
+        // 超长字符串无法保证扫完全部明文残留 → fail-closed。
+        markIncomplete('string-length', path);
+        return;
+      }
       if (isMnemonicText(node) || isHexPrivateKeyText(node)) {
         leaks.add(path || '$');
         return;
       }
       const jsonText = tryParseJsonText(node);
-      if (jsonText && depth < maxDepth) {
+      if (jsonText) {
+        if (depth >= maxDepth) {
+          markIncomplete('depth', path);
+          return;
+        }
         const before = leaks.size;
         walk(jsonText, path ? `${path}#json` : '#json', depth + 1, true);
         if (leaks.size > before) {
@@ -115,11 +142,17 @@ export function findSecretLeaks(value, opts = {}) {
     }
 
     if (kind !== 'object') return;
-    if (depth > maxDepth) return;
+    if (depth > maxDepth) {
+      markIncomplete('depth', path);
+      return;
+    }
     if (seen.has(node)) return;
     seen.add(node);
     visited += 1;
-    if (visited > maxNodes) return;
+    if (visited > maxNodes) {
+      markIncomplete('node-count', path);
+      return;
+    }
 
     if (Array.isArray(node)) {
       for (let index = 0; index < node.length; index += 1) {
@@ -140,6 +173,16 @@ export function findSecretLeaks(value, opts = {}) {
   };
 
   walk(value, '', 0, false);
+  if (incomplete) {
+    const code = options.incompleteCode || 'WALLET_SECRET_SCAN_INCOMPLETE';
+    const label = options.label ? `${options.label}: ` : '';
+    // 只暴露 code / 原因 / 安全路径；leakPaths 里也只有路径。
+    throw new SecretLeakError(
+      code,
+      Array.from(leaks),
+      `${label}secret scan incomplete (${incomplete.reason}); unscanned at ${incomplete.path}`
+    );
+  }
   return Array.from(leaks);
 }
 

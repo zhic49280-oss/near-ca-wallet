@@ -154,3 +154,134 @@ describe('state.loadWallets：legacy 明文记录里的字段型秘密 fail-clos
     expect(JSON.stringify([state.wallets, state.walletSecretLeaks])).not.toContain('marker-evm');
   });
 });
+
+function nestedPrivateKey(levels) {
+  let node = { privateKey: EVM_KEY_HEX };
+  for (let index = 0; index < levels; index += 1) node = { level: node };
+  return node;
+}
+
+describe('state.loadWallets：扫描预算耗尽时 fail-closed', () => {
+  it('嵌套超过扫描深度的 privateKey 不会被静默漏过后装配进 state', () => {
+    const raw = jsonState([{ id: 'deep_w1', nearAddress: 'deep.near', payload: nestedPrivateKey(80) }], 'deep_w1');
+    globalThis.localStorage.setItem(LEGACY_KEY, raw);
+
+    let error = null;
+    try {
+      state.loadWallets();
+    } catch (err) {
+      error = err;
+    }
+
+    expect(error).toBeTruthy();
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(error.message).toContain('depth');
+    expect(state.wallets).toEqual([]);
+    expect(JSON.stringify([state.wallets, state.walletSecretLeaks, error.message, error.leakPaths])).not.toContain(EVM_KEY_HEX);
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBe(raw);
+  });
+
+  it('超过 5,000 节点后隐藏的 privateKey 仍被拦截，只暴露路径', () => {
+    const nodes = [];
+    for (let index = 0; index < 6000; index += 1) nodes.push({ index });
+    nodes.push({ privateKey: EVM_KEY_HEX });
+    const raw = jsonState([{ id: 'nodes_w1', nearAddress: 'nodes.near', cache: nodes }], 'nodes_w1');
+    globalThis.localStorage.setItem(LEGACY_KEY, raw);
+
+    let error = null;
+    try {
+      state.loadWallets();
+    } catch (err) {
+      error = err;
+    }
+
+    expect(error).toBeTruthy();
+    expect(error.code).toBe('WALLET_LEGACY_SECRETS_BLOCKED');
+    expect(error.leakPaths).toEqual(['wallets[0].cache[6000].privateKey']);
+    expect(state.wallets).toEqual([]);
+    expect(JSON.stringify([state.wallets, error.message, error.leakPaths])).not.toContain(EVM_KEY_HEX);
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBe(raw);
+  });
+
+  it('2 万+ 长度的 JSON 字符串里残留 mnemonic 时清空该值后才装配', () => {
+    const embedded = JSON.stringify({ note: 'n'.repeat(25000), mnemonic: MNEMONIC_12 });
+    globalThis.localStorage.setItem(
+      LEGACY_KEY,
+      jsonState([{ id: 'long_w1', name: 'Long', accountType: 'standard', nearAddress: 'long.near', backupMeta: embedded }], 'long_w1')
+    );
+
+    const wallets = state.loadWallets();
+
+    expect(wallets).toHaveLength(1);
+    expect(wallets[0].id).toBe('long_w1');
+    expect(state.walletSecretLeaks).toEqual(['wallets[0].backupMeta']);
+    expect(String(wallets[0].backupMeta === undefined ? '' : wallets[0].backupMeta)).not.toContain('abandon');
+    expect(JSON.stringify(wallets)).not.toContain('abandon');
+    expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
+    expect(state.walletLoadError).toBeNull();
+  });
+});
+
+describe('state.saveWallets：vault 模式下安全扫描失败不得回退明文存储', () => {
+  it('splitWalletState 因预算耗尽拒绝时返回 false，且不写 public / legacy 任何键', () => {
+    state.vaultInitialized = true;
+    state.vault = { isUnlocked: () => true, writeSecretPayload: () => Promise.resolve(true) };
+    state.wallets = [{ id: 'big_w1', nearAddress: 'big.near', payload: nestedPrivateKey(80) }];
+
+    const saved = state.saveWallets();
+
+    expect(saved).toBe(false);
+    expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(PUBLIC_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+});
+
+describe('state.loadWallets：Domain 检查器桥接缺失时 fail-closed', () => {
+  function withoutFramework(run) {
+    const savedGlobal = globalThis.NearCAFramework;
+    const hadWindow = typeof globalThis.window !== 'undefined' && globalThis.window;
+    const savedWindow = hadWindow ? hadWindow.NearCAFramework : undefined;
+    delete globalThis.NearCAFramework;
+    if (hadWindow) delete hadWindow.NearCAFramework;
+    try {
+      return run();
+    } finally {
+      globalThis.NearCAFramework = savedGlobal;
+      if (hadWindow) hadWindow.NearCAFramework = savedWindow;
+    }
+  }
+
+  it('无桥接时读取含 mnemonic 的 legacy wallet 显式拒绝，不装配也不带出 secret', () => {
+    const raw = jsonState([{ id: 'bridge_w1', nearAddress: 'bridge.near', mnemonic: MNEMONIC_12 }], 'bridge_w1');
+    globalThis.localStorage.setItem(LEGACY_KEY, raw);
+
+    const error = withoutFramework(() => {
+      try {
+        state.loadWallets();
+        return null;
+      } catch (err) {
+        return err;
+      }
+    });
+
+    expect(error).toBeTruthy();
+    expect(error.code).toBe('WALLET_SECRET_SCAN_UNAVAILABLE');
+    expect(state.wallets).toEqual([]);
+    expect(JSON.stringify([state.wallets, state.walletSecretLeaks, error.message, error.leakPaths])).not.toContain('abandon');
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBe(raw);
+    expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
+  });
+
+  it('无桥接时 initState 记录稳定 code，不静默吞错', () => {
+    globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'bridge_w2', mnemonic: MNEMONIC_12 }], 'bridge_w2'));
+
+    withoutFramework(() => {
+      expect(() => state.initState()).not.toThrow();
+    });
+
+    expect(state.wallets).toEqual([]);
+    expect(state.walletLoadError).toEqual({ code: 'WALLET_SECRET_SCAN_UNAVAILABLE', leakPaths: [] });
+    expect(JSON.stringify(state.walletLoadError)).not.toContain('abandon');
+  });
+});

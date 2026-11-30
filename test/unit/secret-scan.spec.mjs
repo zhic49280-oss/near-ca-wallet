@@ -277,3 +277,82 @@ describe('assertNoSecretFieldLeaks：state 装配前 fail-closed', () => {
     expect(() => assertNoSecretFieldLeaks({ wallets: [{ id: 'w', mnemonic: MNEMONIC_12 }] })).toThrowError(SecretLeakError);
   });
 });
+
+describe('findSecretLeaks：扫描预算耗尽必须 fail-closed（不得当作无泄漏）', () => {
+  function nested(privateKeyAtBottom, levels) {
+    let node = { privateKey: privateKeyAtBottom };
+    for (let index = 0; index < levels; index += 1) node = { level: node };
+    return node;
+  }
+
+  it('深度超过 maxDepth 时抛 WALLET_SECRET_SCAN_INCOMPLETE，错误只暴露原因/路径不含值', () => {
+    let error = null;
+    try {
+      findSecretLeaks({ wallets: [{ id: 'w1', payload: nested(EVM_KEY_HEX, 6) }] }, { maxDepth: 3 });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(error.message).toContain('depth');
+    expect(error.message).toContain('wallets[0].payload');
+    expect(error.message).not.toContain(EVM_KEY_HEX);
+    expect(JSON.stringify(error.leakPaths)).not.toContain(EVM_KEY_HEX);
+  });
+
+  it('节点数超过 maxNodes 时抛 INCOMPLETE（秘密位于预算之后也一样）', () => {
+    const wallets = [];
+    for (let index = 0; index < 50; index += 1) wallets.push({ id: `w${index}`, meta: { index } });
+    wallets.push({ id: 'secret_at_end', privateKey: EVM_KEY_HEX });
+    let error = null;
+    try {
+      findSecretLeaks({ wallets }, { maxNodes: 20 });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(error.message).toContain('node-count');
+    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain(EVM_KEY_HEX);
+  });
+
+  it('字符串长度超过 maxStringLength 时抛 INCOMPLETE，而不是静默跳过', () => {
+    const payload = JSON.stringify({ note: 'x'.repeat(200), mnemonic: MNEMONIC_12 });
+    let error = null;
+    try {
+      findSecretLeaks({ meta: payload }, { maxStringLength: 50 });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(error.message).toContain('string-length');
+    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain('abandon');
+  });
+
+  it('默认预算可完整扫描审阅用三类 payload（>10 层 / >5,000 节点 / >20,000 字符串）', () => {
+    expect(findSecretLeaks({ wallets: [{ id: 'w1', payload: nested(EVM_KEY_HEX, 20) }] })).toHaveLength(1);
+
+    const nodes = [];
+    for (let index = 0; index < 6000; index += 1) nodes.push({ index });
+    nodes.push({ privateKey: EVM_KEY_HEX });
+    expect(findSecretLeaks({ wallets: [{ id: 'w2', nodes }] })).toEqual(['wallets[0].nodes[6000].privateKey']);
+
+    const longJson = JSON.stringify({ note: 'n'.repeat(25000), mnemonic: MNEMONIC_12 });
+    expect(findSecretLeaks({ wallets: [{ id: 'w3', backupMeta: longJson }] }, { keys: false })).toEqual([
+      'wallets[0].backupMeta'
+    ]);
+  });
+
+  it('assertNoSecretFieldLeaks 在预算耗尽时不静默放行', () => {
+    let error = null;
+    try {
+      assertNoSecretFieldLeaks({ wallets: [nested(MNEMONIC_12, 8)] }, { maxDepth: 3 });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
+    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain('abandon');
+  });
+});

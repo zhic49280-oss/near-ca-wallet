@@ -364,6 +364,12 @@
     st.initState();
     if (st.walletLoadError && st.walletLoadError.code === 'WALLET_LEGACY_SECRETS_BLOCKED' && typeof showToast === 'function') {
       showToast(t('旧版钱包数据含私钥，已阻止加载；请启用系统安全存储后重试', 'Legacy wallet data contains secrets and was blocked. Enable secure storage and retry.'));
+    } else if (
+      st.walletLoadError &&
+      (st.walletLoadError.code === 'WALLET_SECRET_SCAN_INCOMPLETE' || st.walletLoadError.code === 'WALLET_SECRET_SCAN_UNAVAILABLE') &&
+      typeof showToast === 'function'
+    ) {
+      showToast(t('钱包数据安全检查未完成，已阻止加载；请重试', 'Wallet data failed the secret scan and was not loaded. Please retry.'));
     }
     if (typeof loadPerpIntervalPrefs === 'function') loadPerpIntervalPrefs();
     initDelegatedEventListeners();

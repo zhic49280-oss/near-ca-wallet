@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T13:08:44.688Z",
-  "totalLines": 49406,
+  "generatedAt": "2026-11-30T13:22:40.720Z",
+  "totalLines": 49439,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "src/parts/state/020-i18n-render.part.js",
-      "lines": 1063
+      "lines": 1090
     },
     {
       "path": "src/parts/token-registry/000-core-icon-data.part.js",
@@ -344,7 +344,7 @@
     },
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
-      "lines": 1037
+      "lines": 1043
     }
   ]
 }

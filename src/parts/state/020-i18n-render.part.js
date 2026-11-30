@@ -7,6 +7,24 @@
       null;
   }
 
+  // secret 检查器由 Domain 层（NearCAFramework 桥接）提供。桥接缺失时没有任何安全兜底，
+  // legacy 读取必须显式拒绝装配（fail-open 会把 mnemonic/私钥直接装进 NearCAState）。
+  const WALLET_SECRET_GUARD_FUNCTIONS = ['assertNoSecretFieldLeaks', 'findSecretLeaks', 'scrubSecretLeaks', 'splitWalletRecord'];
+
+  function walletGuardUnavailableError(missing) {
+    const err = new Error(`wallet secret scan unavailable: ${missing}`);
+    err.code = 'WALLET_SECRET_SCAN_UNAVAILABLE';
+    // 只带稳定 code，不携带任何记录内容。
+    err.leakPaths = [];
+    return err;
+  }
+
+  function requireWalletSecretGuard(fw) {
+    const missing = WALLET_SECRET_GUARD_FUNCTIONS.filter((name) => !fw || typeof fw[name] !== 'function');
+    if (missing.length > 0) throw walletGuardUnavailableError(missing.join(','));
+    return fw;
+  }
+
   function t(zh, en) {
     return state.lang === 'en' ? en : zh;
   }
@@ -73,7 +91,12 @@
             Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
           }
           return publicSaved;
-        } catch (_) {
+        } catch (err) {
+          // 安全扫描/拆分失败绝不能回退明文存储：那会把 secret 写进 legacy key（fail-closed）。
+          if (err && typeof err.code === 'string' && (err.code === 'WALLET_PUBLIC_SECRET_LEAK' || err.code.indexOf('WALLET_SECRET_SCAN') === 0)) {
+            console.error('[security] wallet split rejected, plaintext fallback skipped:', err.code);
+            return false;
+          }
           // Fall through to the legacy key so a vault bug never loses the public wallet list.
         }
       }
@@ -102,8 +125,10 @@
         try {
           const parsed = JSON.parse(publicRaw);
           const fw = getWalletDomain();
-          const split = fw && typeof fw.splitWalletState === 'function' ? fw.splitWalletState(parsed) : null;
-          const publicState = split ? split.publicState : parsed;
+          // 拆分/深扫能力缺失时不允许把原始 public JSON 直接当作 state（fail-closed）。
+          if (!fw || typeof fw.splitWalletState !== 'function') throw walletGuardUnavailableError('splitWalletState');
+          const split = fw.splitWalletState(parsed);
+          const publicState = split.publicState;
           const list = (publicState && Array.isArray(publicState.wallets)) ? publicState.wallets : [];
           state.wallets = list;
           state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
@@ -137,17 +162,18 @@
     const fw = getWalletDomain();
     // 字段型秘密 fail-closed：旧明文里的 mnemonic / 各链私钥无法在同步读取里安全拆进 vault，
     // 绝不允许经 normalizeWalletRecord 装配进 NearCAState；旧明文保持原样，供下次 vault 迁移重试。
-    if (parsed && fw && typeof fw.assertNoSecretFieldLeaks === 'function') {
+    // 检查器桥接缺失同样拒绝装配（WALLET_SECRET_SCAN_UNAVAILABLE），不允许跳过扫描继续。
+    if (parsed) {
+      requireWalletSecretGuard(fw);
       fw.assertNoSecretFieldLeaks(parsed, { code: 'WALLET_LEGACY_SECRETS_BLOCKED', label: 'legacy wallet state' });
     }
 
-    const leakPaths = parsed && fw && typeof fw.findSecretLeaks === 'function'
-      ? fw.findSecretLeaks(parsed, { keys: false })
-      : [];
+    // 值级残留扫描同样 fail-closed：预算耗尽时 Domain 抛 WALLET_SECRET_SCAN_INCOMPLETE，读取整体失败。
+    const leakPaths = parsed ? fw.findSecretLeaks(parsed, { keys: false }) : [];
     if (leakPaths.length > 0) {
       state.walletSecretLeaks = leakPaths;
       console.error('[security] wallet state embeds secret values at:', leakPaths.join(', '));
-      if (typeof fw.scrubSecretLeaks === 'function') parsed = fw.scrubSecretLeaks(parsed, leakPaths);
+      parsed = fw.scrubSecretLeaks(parsed, leakPaths);
     } else {
       state.walletSecretLeaks = null;
     }
@@ -165,7 +191,8 @@
         delete norm._needsSelfHealSave;
       }
       // normalize 会给每条记录补上空的 mnemonic / 各链私钥键；一律剔除，NearCAState 只留 public 字段。
-      const publicNorm = fw && typeof fw.splitWalletRecord === 'function' ? fw.splitWalletRecord(norm).publicRecord : norm;
+      // parsed 非空时 requireWalletSecretGuard 已保证 splitWalletRecord 可用，这里不再回退到原始记录。
+      const publicNorm = fw.splitWalletRecord(norm).publicRecord;
       const dedupeKey = (publicNorm.nearAddress || publicNorm.address || publicNorm.evmAddress || publicNorm.id).toLowerCase();
       if (!dedupeKey || seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
