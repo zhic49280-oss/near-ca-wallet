@@ -112,7 +112,7 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - **迁移**：明文 JSON → public/secret、secret 不漏、回读校验、失败回滚、幂等、多钱包、WC 会话密钥。
 - **明密分离**：public 深度扫描无 secret 字段；助记词模式/私钥字段测试。
 - **原生**：真实设备覆盖安装/重签名/升级/卸载重装；生物识别取消/失败/系统密码兜底/无锁屏/新增指纹。
-- **端到端**：现有 18 个 375px E2E + 新增“锁定后不能签名/不能读 secret”“解锁后才能签名”。
+- **端到端**：现有 20 个 375px E2E（新增“web 降级 vault 迁移 → 旧明文删除 → 重载自动解锁 → public 无 mnemonic”场景），以及“锁定后不能签名/不能读 secret”“解锁后才能签名”。
 - **测试有效性**：关键模块 mutation 抽检（故意改坏金额/余额/签名逻辑，测试必须红）；夜间只读真实 RPC 冒烟。
 
 ## 9. 当前状态（2026-11-30）
@@ -123,16 +123,24 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `src/infra/vault/vault-store.mjs`：初始化/解锁/锁定/读/写/销毁、元数据、损坏检测。
 - `src/infra/vault/legacy-migration.mjs`：旧明文 → public/secret 的迁移编排（plan/migrate/verify/confirm/rollback）。
 - `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、迁移计划（纯函数）。
-- `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口；原生实现待补）。
-- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`：29 个真实行为测试（Vitest 94 全绿）。
-- `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,106 行、1,535 个顶层定义的静态盘点。
+- `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口）。
+- `src/infra/vault/vault-runtime.mjs`：组合 native/web cipher、vault store 与迁移编排，给旧 App 一个 `migrateFromLegacy/unlock/lock/writeSecretPayload` 入口。
+- `src/parts/state/020-i18n-render.part.js`、`src/parts/ui-controller/010-security.part.js`、`src/parts/ui-controller/240-lifecycle.part.js`：A4 启动接入（有 NativeVault 或 `near_ca_vault_dev=1` 时迁移并读取 public，锁定/解锁走 vault）。
+- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`、`test/unit/vault-runtime.spec.mjs`：31 个真实行为测试（Vitest 96 全绿）。
+- `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,282 行、1,541 个顶层定义的静态盘点。
 - `scripts/check-legacy-freeze.js` + `scripts/check-ui-globals.js`：已接入 `npm run check`，`src/parts` 只减不增、UI 对 `window.NearCA*` 的引用只减不增。
+
+**A4 已接（2026-11-30，native/dev 路径）**：
+- 检测到 `NativeVault` 插件或显式 `localStorage['near_ca_vault_dev']='1'` 时，启动先迁移旧明文到 vault，再 `initState()`；`NearCAState` 只保留 public，secret 仅解锁后合并。
+- 迁移确认成功才删旧明文；失败回滚并保留旧数据；浏览器无插件仍走 legacy，现有安装行为不变。
+- `010-security` 锁定/解锁已接 `vault.lock()/unlock()`；`020` 的 `saveWallets` 在 vault 解锁时写 public + secret 两份。
+- E2E 19 覆盖 web 降级迁移、重载自动解锁、public 无 mnemonic、旧明文删除。
 
 **尚未落地（重要）**：
 - NativeVault 原生插件已写并通过 GitHub Actions 编译（Android run 46368046108 / iOS run 46368710173）；**尚未真机验证**生物识别/Keychain/覆盖安装/重签名/升级。
-- 现有 App 仍使用旧 `near_ca_wallets_v1` 明文存储；**尚未切换到 Vault**。
-- 自动锁定、JS/状态接入、XSS/CSP、启动页迁移尚未接入。
-- 在完成上述接入前，本轮改动不会改变 App 的运行行为，也不会让现有安装“变安全”。
+- 新用户 onboarding 尚未自动创建 vault；浏览器/无插件仍使用旧 `near_ca_wallets_v1` 明文存储。
+- 高价值签名二次生物识别、CSP/XSS 加固、发布版调试关闭、原生签名（私钥不进 JS）尚未接入。
+- 启动页目前只根据 vault 键存在与否隐藏内容，尚未完整实现 public/meta 启动页。
 
 ## 10. 剩余风险（必须知道）
 

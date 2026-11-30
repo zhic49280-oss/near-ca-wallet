@@ -82,6 +82,7 @@ export function createVaultStore({
   }
 
   let cache = null;
+  let sessionKey = null;
   let unlockedAt = 0;
 
   function timestamp() {
@@ -119,6 +120,7 @@ export function createVaultStore({
     storage.setItem(storageKey, JSON.stringify(envelope));
     storage.setItem(metaKey, JSON.stringify({ v: 1, createdAt: ts, updatedAt: ts }));
     cache = payload;
+    sessionKey = key;
     unlockedAt = ts;
     return envelope;
   }
@@ -132,17 +134,20 @@ export function createVaultStore({
       payload = await cipher.decrypt(key, envelope);
     } catch (err) {
       cache = null;
+      sessionKey = null;
       unlockedAt = 0;
       if (err && err.code) throw err;
       throw new VaultStoreError('VAULT_DECRYPT_FAILED', err && err.message ? err.message : 'vault decryption failed');
     }
     cache = payload;
+    sessionKey = key;
     unlockedAt = timestamp();
     return payload;
   }
 
   function lock() {
     cache = null;
+    sessionKey = null;
     unlockedAt = 0;
     if (typeof cipher.lock === 'function') {
       try {
@@ -169,7 +174,7 @@ export function createVaultStore({
     if (!cache) {
       throw new VaultStoreError('VAULT_LOCKED', 'vault is locked');
     }
-    const key = await cipher.getKey();
+    const key = sessionKey || await cipher.getKey();
     const envelope = await cipher.encrypt(key, payload);
     const ts = timestamp();
     storage.setItem(storageKey, JSON.stringify(envelope));
@@ -180,6 +185,7 @@ export function createVaultStore({
       updatedAt: ts
     }));
     cache = payload;
+    sessionKey = key;
     return envelope;
   }
 
@@ -198,6 +204,7 @@ export function createVaultStore({
     storage.removeItem(storageKey);
     storage.removeItem(metaKey);
     cache = null;
+    sessionKey = null;
     unlockedAt = 0;
     if (typeof cipher.deleteKey === 'function') {
       await cipher.deleteKey();

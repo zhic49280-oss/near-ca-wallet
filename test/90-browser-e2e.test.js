@@ -1351,4 +1351,63 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#sheet-backdrop');
     await cdp.waitFor(`!document.getElementById('sheet-wallets')?.classList.contains('open')`, 2000, 'wallet sheet closed');
   });
+
+  test('E2E 19: vault dev migration encrypts legacy wallets, survives reload, and leaves no plaintext', async () => {
+    const before = await cdp.evalJs(`(() => {
+      const raw = localStorage.getItem('near_ca_wallets_v1');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+      const w = list[0] || null;
+      return w ? { address: w.nearAddress || w.address || '', name: w.name || '' } : null;
+    })()`);
+    assert.ok(before && before.address, 'E2E 19 requires an existing legacy wallet');
+
+    await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
+    await cdp.send('Page.reload');
+    await cdp.waitFor(`Boolean(localStorage.getItem('near_ca_vault_v1'))`, 10000, 'vault created after legacy migration');
+    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault runtime initialized');
+    await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 8000, 'vault dev unlock');
+
+    const migrated = await cdp.evalJs(`(() => {
+      const vault = localStorage.getItem('near_ca_vault_v1');
+      const publicRaw = localStorage.getItem('near_ca_wallet_public_v1');
+      const legacy = localStorage.getItem('near_ca_wallets_v1');
+      const publicState = publicRaw ? JSON.parse(publicRaw) : null;
+      const w = publicState && publicState.wallets && publicState.wallets[0];
+      return {
+        hasVault: !!vault,
+        hasPublic: !!publicRaw,
+        hasLegacy: !!legacy,
+        address: w ? (w.nearAddress || w.address || '') : '',
+        hasMnemonicInPublic: !!(w && w.mnemonic)
+      };
+    })()`);
+    assert.equal(migrated.hasVault, true, 'vault must be created');
+    assert.equal(migrated.hasPublic, true, 'public wallet state must be written');
+    assert.equal(migrated.hasLegacy, false, 'legacy plaintext must be removed after confirm');
+    assert.equal(migrated.hasMnemonicInPublic, false, 'public state must not contain mnemonic');
+    assert.equal(migrated.address, before.address, 'public address must survive migration');
+
+    const unlockedSecret = await cdp.evalJs(`Boolean(window.NearCAState.getActiveWallet() && window.NearCAState.getActiveWallet().mnemonic)`);
+    assert.equal(unlockedSecret, true, 'unlocked state should merge secrets for signing');
+
+    await cdp.send('Page.reload');
+    await cdp.waitFor(`Boolean(document.querySelector('#app-root')?.children.length)`, 8000, 'app remounted after vault reload');
+    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault runtime initialized after reload');
+    await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 8000, 'vault auto unlock after reload');
+    const afterReload = await cdp.evalJs(`(() => {
+      const w = window.NearCAState.getActiveWallet();
+      return {
+        address: w ? (w.nearAddress || w.address || '') : '',
+        hasMnemonic: !!(w && w.mnemonic),
+        hasLegacy: !!localStorage.getItem('near_ca_wallets_v1')
+      };
+    })()`);
+    assert.equal(afterReload.address, before.address, 'address must survive vault reload');
+    assert.equal(afterReload.hasMnemonic, true, 'vault must unlock after reload');
+    assert.equal(afterReload.hasLegacy, false, 'plaintext must stay deleted after reload');
+
+    await cdp.evalJs(`localStorage.removeItem('near_ca_vault_dev')`);
+  });
 });

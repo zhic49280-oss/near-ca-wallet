@@ -375,6 +375,8 @@
 
   function shouldEnableAppLockForWallet(wallet, overrides = {}) {
     if (!wallet) return false;
+    const st = getState();
+    if (st && st.vaultInitialized && st.vault) return true;
     const bioAllowed = isWalletBiometricAllowed(wallet);
     const nativePlugin = bioAllowed ? getNativeSecurityPlugin(overrides.nativePlugin) : null;
     const hasWebAuthn = bioAllowed ? Boolean(wallet.webauthnCredentialId) : false;
@@ -426,6 +428,12 @@
       clearAppLock();
       return false;
     }
+    if (st.vaultInitialized && st.vault) {
+      try { st.vault.lock(); } catch (_) {}
+      if (typeof st.stripVaultSecrets === 'function') {
+        try { st.stripVaultSecrets(); } catch (_) {}
+      }
+    }
     const crypto = getCrypto();
     if (crypto && typeof crypto.clearPbkdf2Cache === 'function') crypto.clearPbkdf2Cache();
     else if (typeof globalThis !== 'undefined' && typeof globalThis.__clearPbkdf2Cache === 'function') globalThis.__clearPbkdf2Cache();
@@ -455,6 +463,36 @@
     const unlockBtn = $('btn-app-lock-unlock');
     if (unlockBtn) unlockBtn.disabled = true;
     if (statusEl) statusEl.textContent = t('正在验证身份...', 'Verifying identity...');
+
+    if (st.vaultInitialized && st.vault) {
+      if (_appLockState.authenticating) return false;
+      _appLockState.authenticating = true;
+      try {
+        const secretPayload = await st.vault.unlock();
+        if (typeof st.applyVaultSecrets === 'function') st.applyVaultSecrets(secretPayload);
+        clearAppLock();
+        if (typeof renderAll === 'function') renderAll();
+        return true;
+      } catch (err) {
+        const code = err && err.code ? String(err.code) : '';
+        const rawMessage = err && err.message ? String(err.message) : '';
+        const unavailable = code === 'AUTH_UNAVAILABLE'
+          || code === 'VAULT_NOT_INITIALIZED'
+          || code === 'VAULT_KEY_NOT_FOUND'
+          || /AUTH_UNAVAILABLE|unavailable|not enrolled|passcode not set|not configured/i.test(rawMessage);
+        if (unavailable) hintEnableDeviceLock();
+        if (statusEl) {
+          statusEl.textContent = code === 'AUTH_CANCELLED'
+            ? t('已取消验证，请点击下方按钮重试', 'Verification cancelled. Tap below to retry.')
+            : toUserFriendlyError(rawMessage, '验证未通过，请重试', 'Verification failed. Please retry.');
+        }
+        return false;
+      } finally {
+        _appLockState.authenticating = false;
+        _appLockState.backgroundedAt = 0;
+        if (unlockBtn) unlockBtn.disabled = false;
+      }
+    }
 
     const bioAllowed = isWalletBiometricAllowed(wallet);
     const nativePlugin = bioAllowed ? getNativeSecurityPlugin(overrides.nativePlugin) : null;

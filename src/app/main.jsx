@@ -39,6 +39,11 @@ import {
   clearPanelProps,
   usePanelProps
 } from './store/useWalletStore.js';
+import {
+  splitWalletState,
+  mergeWalletState,
+  planLegacyWalletMigration
+} from '../domain/wallet/wallet-record.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -243,7 +248,10 @@ export {
   isPanelSlotRegistered,
   setPanelProps,
   clearPanelProps,
-  usePanelProps
+  usePanelProps,
+  splitWalletState,
+  mergeWalletState,
+  planLegacyWalletMigration
 };
 
 export function mountAppRoot(rootEl) {
@@ -266,6 +274,9 @@ const NearCAFramework = {
   setPanelProps,
   clearPanelProps,
   usePanelProps,
+  splitWalletState,
+  mergeWalletState,
+  planLegacyWalletMigration,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

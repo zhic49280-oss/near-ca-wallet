@@ -312,8 +312,56 @@
     }
   }
 
-  function bootstrapApp() {
+  async function ensureWalletVaultAsync(st) {
+    const infra = getInfra();
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) ||
+      (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) ||
+      null;
+    if (!infra || !fw || typeof infra.createVaultRuntime !== 'function' || typeof fw.splitWalletState !== 'function') return;
+
+    let nativePlugin = null;
+    try {
+      nativePlugin = typeof infra.getNativeVaultPlugin === 'function' ? infra.getNativeVaultPlugin() : null;
+    } catch (_) {}
+    const devEnabled = (() => {
+      try {
+        return typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1';
+      } catch (_) {
+        return false;
+      }
+    })();
+    if (!nativePlugin && !devEnabled) return;
+
+    try {
+      const storage = infra.createLocalStorageAdapter();
+      const runtime = infra.createVaultRuntime({
+        nativePlugin,
+        storage,
+        splitWalletState: fw.splitWalletState
+      });
+      st.vault = runtime;
+      st.vaultInitialized = runtime.isInitialized();
+      if (st.vaultInitialized) return;
+
+      const legacyRaw = storage.getItem('near_ca_wallets_v1') || storage.getItem('pearl_user_wallets_v4');
+      if (!legacyRaw) return;
+
+      const result = await runtime.migrateFromLegacy();
+      if (result && result.migrated) {
+        runtime.confirm();
+        st.vaultInitialized = true;
+      }
+    } catch (err) {
+      st.vaultInitialized = false;
+      if (typeof showToast === 'function') {
+        showToast(t('安全保险柜暂不可用，本次仍使用旧存储；请重试', 'Secure vault unavailable; using legacy storage this session.'));
+      }
+    }
+  }
+
+  async function bootstrapApp() {
     const st = getState();
+    await ensureWalletVaultAsync(st);
     st.initState();
     if (typeof loadPerpIntervalPrefs === 'function') loadPerpIntervalPrefs();
     initDelegatedEventListeners();
@@ -325,9 +373,16 @@
       st.onLanguageChange(() => renderAll());
     }
     renderAll();
+    const vaultUnlocked = Boolean(st.vaultInitialized && st.vault && st.vault.isUnlocked());
+    if (vaultUnlocked && typeof st.applyVaultSecrets === 'function') {
+      const secretPayload = typeof st.vault.getSecretPayload === 'function' ? st.vault.getSecretPayload() : null;
+      if (secretPayload && st.applyVaultSecrets(secretPayload)) {
+        renderAll();
+      }
+    }
     const activeW = st.getActiveWallet();
     if (activeW) {
-      if (shouldEnableAppLockForWallet(activeW)) {
+      if (!vaultUnlocked && shouldEnableAppLockForWallet(activeW)) {
         st._deferredBootSync = true;
         engageAppLock(true);
       } else {

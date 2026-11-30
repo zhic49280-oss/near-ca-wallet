@@ -702,6 +702,9 @@
     favoriteTokenIds: [...DEFAULT_FAVORITE_TOKEN_IDS],
     contacts: [],
     pendingMnemonic: '',
+    vault: null,
+    vaultInitialized: false,
+    walletSecrets: null,
 
     swap: {
       panelMode: 'market', // 'market' | 'limit'

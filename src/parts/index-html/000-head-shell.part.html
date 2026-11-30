@@ -12,6 +12,10 @@
   <script>
     (function () {
       try {
+        if (localStorage.getItem('near_ca_vault_v1')) {
+          document.documentElement.classList.add('nexus-locked');
+          return;
+        }
         var raw = localStorage.getItem('near_ca_wallets_v1') || localStorage.getItem('pearl_user_wallets_v4');
         if (!raw) return;
         var parsed = JSON.parse(raw);

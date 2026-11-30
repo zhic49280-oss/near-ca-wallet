@@ -8,7 +8,7 @@
 
 当前真实规模（`docs/LEGACY_INVENTORY.md`）：
 
-- 86 个旧分片、50,106 行；加上 4 个独立模块约 57k 行。
+- 86 个旧分片、50,282 行；加上 4 个独立模块约 57k 行。
 - 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
 - Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
 - 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
@@ -63,15 +63,15 @@
 - A1 `src/infra/vault`：信封加密 + key provider + vault store。**已完成 v0**。
 - A2 `src/domain/wallet`：public/secret 拆分 + 迁移计划。**已完成 v0**。
 - A3 NativeVault 插件：Android Keystore + iOS Keychain，生物识别解锁；真机覆盖安装/重签名/升级测试。
-- A4 状态接入：`000-store` / `020-i18n-render` / `010-security` 切到 vault；启动页只读 public/meta。
+- A4 状态接入：`000-store` / `020-i18n-render` / `010-security` 切到 vault；启动页只读 public/meta。**已完成 native/dev 路径**（2026-11-30）。
 - A5 自动锁定：退后台清 secret、回前台自动生物识别、高价值签名二次验证。
-- A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。
+- A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。**已完成 native/dev 启动路径**。
 
 ### B）护栏（与 A 并行）
 - B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**待做**
 - B2 UI 全局耦合基线 + 只减不增（`scripts/check-ui-globals.js`，基线 `docs/ui-globals-baseline.json`）。**已落地**
-- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**
-- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段（Domain 测试已有；运行时接入待做）。
+- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**；A4 vault wiring 是一次性例外，已把基线更新到 50,282 行，之后继续只减不增。
+- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段（Domain 测试已有；vault 保存路径已通过 `splitWalletState` 深扫，浏览器 legacy 读取路径仍待补）。
 - B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**待做**
 
 ### C）切片（按风险 × 改动频率）
@@ -88,7 +88,7 @@
 - D2 金额/手续费/余额校验属性测试。
 - D3 mutation 抽检：故意改坏关键逻辑，测试必须红。
 - D4 夜间真实只读 RPC 冒烟（余额/报价），避免全 mock。
-- D5 旧“读源码”测试随功能切片删除，不单独重写 274 个。
+- D5 旧“读源码”测试随功能切片删除，不单独重写 275 个。
 
 ### E）收尾
 - E1 单次 Vite 构建，入口 `src/main.ts`（或 `main.jsx`）。
@@ -114,23 +114,23 @@
 
 ## 6. 当前进度（2026-11-30）
 
-- ✅ Vault 信封加密 + key provider + store（`src/infra/vault/*`）+ NativeVault JS 适配器（原生实现待补）。
+- ✅ Vault 信封加密 + key provider + store（`src/infra/vault/*`）+ NativeVault JS 适配器 + runtime 组合。
 - ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
-- ✅ 29 个新真实行为测试；Vitest 94 全绿。
-- ✅ Legacy inventory：86 分片、50,106 行、1,535 个顶层定义。
+- ✅ A4 native/dev 接入：启动迁移、public 读取、vault 锁定/解锁、E2E 19。
+- ✅ 31 个新真实行为测试；Vitest 96 全绿；旧 `node --test` 275 全绿。
+- ✅ Legacy inventory：86 分片、50,282 行、1,541 个顶层定义（A4 wiring 后一次性更新基线；之后 freeze 继续）。
 - ✅ 依赖边界 0 违规。
 - ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
-- ⬜ 现有 App 接入 vault（**当前仍走旧明文存储**）。
-- ⬜ B 护栏、C 切片、D 测试有效性、E 收尾。
+- ⬜ 新用户 onboarding 自动建 vault；浏览器/无插件仍走旧明文。
+- ⬜ 高价值签名二次验证、B 护栏剩余项、C 切片、D 测试有效性、E 收尾。
 
 ## 7. 下一步（不需要用户逐卡确认）
 
-1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），再接 JS/状态。
-2. 迁移编排已实现（plan/migrate/verify/confirm/rollback）；下一步接 App 启动确认与失败回滚。
-3. 接 `010-security` 的自动解锁：`engageAppLock(autoPrompt)` → NativeVault.unlock。
-4. 接 `020-i18n-render` / `000-store`：`NearCAState` 只保留 public。
-5. 按 C1 → C2 → C3 开始切片，每个切片删旧代码。
-6. 完成 A/B 后再决定是否一次性切构建（E）；不要提前删 `src/parts`。
+1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补 onboarding 自动建 vault。
+2. A4 已完成启动迁移/confirm/回滚；补浏览器/无插件的新用户路径与高价值签名二次验证。
+3. 接 `010-security` 的高价值操作二次验证；补 B4 运行时 secret 深扫（已有 split 校验）。
+4. 按 C1 Contacts/Receive → C2 Send → C3 Swap 开始切片，每个切片删旧代码。
+5. 完成 A/B 后再决定是否一次性切构建（E）；不要提前删 `src/parts`。
 
 > 一句话：**一次性是“一条连续的执行线”，不是“一次提交”。** 这样既能不停下来反复问，也不会把钱包一次性赌进去。

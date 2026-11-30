@@ -57,6 +57,7 @@
 
   const STORAGE_TOPIC_MAP = {
     [WALLETS_STORAGE_KEY]: 'wallet',
+    'near_ca_wallet_public_v1': 'wallet',
     [CONTACTS_STORAGE_KEY]: 'contacts',
     [FAV_TOKENS_STORAGE_KEY]: 'balances',
     [LIVE_TOKENS_STORAGE_KEY]: 'balances',

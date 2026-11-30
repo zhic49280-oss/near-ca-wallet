@@ -1,3 +1,12 @@
+  const PUBLIC_WALLETS_STORAGE_KEY = 'near_ca_wallet_public_v1';
+  const VAULT_STORAGE_KEY = 'near_ca_vault_v1';
+
+  function getWalletDomain() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) ||
+      (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) ||
+      null;
+  }
+
   function t(zh, en) {
     return state.lang === 'en' ? en : zh;
   }
@@ -49,13 +58,28 @@
       copy.erc20Balances = serializeCompactErc20Map(w.erc20Balances);
       return copy;
     });
-    return safeStorageSet(
-      WALLETS_STORAGE_KEY,
-      JSON.stringify({
-        wallets: compactWallets,
-        activeWalletId: state.activeWalletId
-      })
-    );
+    const payload = {
+      wallets: compactWallets,
+      activeWalletId: state.activeWalletId
+    };
+
+    if (state.vaultInitialized && state.vault) {
+      const fw = getWalletDomain();
+      if (fw && typeof fw.splitWalletState === 'function') {
+        try {
+          const split = fw.splitWalletState(payload);
+          const publicSaved = safeStorageSet(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(split.publicState));
+          if (state.vault.isUnlocked() && typeof state.vault.writeSecretPayload === 'function') {
+            Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
+          }
+          return publicSaved;
+        } catch (_) {
+          // Fall through to the legacy key so a vault bug never loses the public wallet list.
+        }
+      }
+    }
+
+    return safeStorageSet(WALLETS_STORAGE_KEY, JSON.stringify(payload));
   }
 
   function saveWalletsDebounced(delayMs = 250) {
@@ -71,6 +95,25 @@
   }
 
   function loadWallets() {
+    if (state.vaultInitialized && safeStorageGet(VAULT_STORAGE_KEY)) {
+      const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
+      if (publicRaw) {
+        try {
+          const parsed = JSON.parse(publicRaw);
+          const fw = getWalletDomain();
+          const split = fw && typeof fw.splitWalletState === 'function' ? fw.splitWalletState(parsed) : null;
+          const publicState = split ? split.publicState : parsed;
+          const list = (publicState && Array.isArray(publicState.wallets)) ? publicState.wallets : [];
+          state.wallets = list;
+          state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
+          state.walletSecrets = null;
+          return state.wallets;
+        } catch (_) {
+          // Fall through to legacy read; the caller will report migration/state inconsistency.
+        }
+      }
+    }
+
     const primaryRaw = safeStorageGet(WALLETS_STORAGE_KEY);
     let rawJson = primaryRaw;
     let migratedFromLegacy = false;
@@ -133,6 +176,40 @@
       safeStorageRemove(LEGACY_WALLETS_STORAGE_KEY);
     }
     return state.wallets;
+  }
+
+  function applyVaultSecrets(secretPayload) {
+    const fw = getWalletDomain();
+    if (!fw || typeof fw.mergeWalletState !== 'function' || !secretPayload) return false;
+    try {
+      const merged = fw.mergeWalletState(
+        { wallets: state.wallets, activeWalletId: state.activeWalletId },
+        secretPayload
+      );
+      state.wallets = merged.wallets;
+      state.activeWalletId = merged.activeWalletId || state.activeWalletId;
+      state.walletSecrets = secretPayload;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function stripVaultSecrets() {
+    const fw = getWalletDomain();
+    if (!fw || typeof fw.splitWalletState !== 'function') return false;
+    try {
+      const split = fw.splitWalletState({
+        wallets: state.wallets,
+        activeWalletId: state.activeWalletId
+      });
+      state.wallets = split.publicState.wallets;
+      state.activeWalletId = split.publicState.activeWalletId || null;
+      state.walletSecrets = null;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function loadContacts() {
@@ -914,6 +991,8 @@
   state.saveWallets = saveWallets;
   state.saveWalletsDebounced = saveWalletsDebounced;
   state.loadWallets = loadWallets;
+  state.applyVaultSecrets = applyVaultSecrets;
+  state.stripVaultSecrets = stripVaultSecrets;
   state.saveSwapPair = saveSwapPair;
   state.loadSwapPair = loadSwapPair;
   state.saveActiveSwapOrder = saveActiveSwapOrder;

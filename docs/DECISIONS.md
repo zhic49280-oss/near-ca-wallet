@@ -73,3 +73,18 @@
 - 决定：Android `NativeVaultPlugin.java` 用平台 Keystore + `BiometricPrompt.CryptoObject`；iOS `NativeVaultPlugin.swift` 用 Keychain + `SecAccessControl(.userPresence)`；两个 workflow 拷贝/注册插件，并把测试步骤改为 `npm run check`。
 - 后果：分支 `refactor/layered-architecture` 的 APK/IPA 已编译通过；**插件尚未接入 JS/状态**，现有 App 仍走明文。iOS 在 feature branch 上不再 rebase main 推送 SideStore source，只有 main 才提交该文件。
 
+## 2026-11-30 · A4 vault 接入是一次性 legacy wiring 例外，基线更新后继续 freeze
+- 背景：`020-i18n-render` / `010-security` / `240-lifecycle` 必须改启动、保存、锁定/解锁路径才能把 vault 接上；这与“`src/parts` 只减不增”的护栏冲突。
+- 决定：只允许这一轮 A4 wiring；把 `docs/legacy-inventory.json` 基线一次性更新到 50,282 行，并在 `EXECUTION_PLAN` / `REFACTOR_PLAN` 写明原因；之后任何新增仍被 freeze 拒绝。业务新功能不得再进旧分片。
+- 后果：A4 能落地且护栏仍有效；后续切片以“删旧代码”为主，不能再靠更新基线绕过。
+
+## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
+- 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
+- 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。
+- 后果：E2E 19 已验证 `window.NearCAFramework.splitWalletState` 可用；以后新增跨 bundle 接口先检查 namespace 形状。
+
+## 2026-11-30 · Vault 解锁后在 store 内缓存 session key，避免每次写入重复生物识别
+- 背景：`vaultStore.write()` 原先每次都 `cipher.getKey()`；NativeVault 的 `getKey()` 会触发一次生物识别，导致每次保存钱包都弹窗。
+- 决定：`unlock()`/`initialize()` 成功后把 key 缓存在 store 的 `sessionKey`；`write()` 优先复用，`lock()`/`destroy()` 清空。原生 cipher 的 session 只活到锁定。
+- 后果：解锁一次后保存不再重复弹窗；锁定后第一次写入仍会重新认证（符合预期）。
+

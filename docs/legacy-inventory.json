@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-11-30T06:07:07.729Z",
+  "generatedAt": "2026-11-30T07:02:52.745Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 50106,
-  "totalBytes": 2338901,
-  "totalDefinitions": 1535,
+  "totalLines": 50282,
+  "totalBytes": 2346070,
+  "totalDefinitions": 1541,
   "totalDomIds": 438,
-  "totalStorageKeys": 21,
+  "totalStorageKeys": 23,
   "totalInnerHtmlWrites": 59,
   "totalFetchCalls": 1,
   "totalWebsockets": 1,
@@ -14,8 +14,8 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 27025,
-      "definitions": 801,
+      "lines": 27118,
+      "definitions": 802,
       "domIds": 436,
       "storageKeys": 6,
       "innerHtmlWrites": 59,
@@ -45,23 +45,23 @@
       "websockets": 0
     },
     {
+      "group": "state",
+      "files": 3,
+      "lines": 2398,
+      "definitions": 87,
+      "domIds": 0,
+      "storageKeys": 15,
+      "innerHtmlWrites": 0,
+      "fetchCalls": 0,
+      "websockets": 0
+    },
+    {
       "group": "crypto-engine",
       "files": 5,
       "lines": 2345,
       "definitions": 148,
       "domIds": 0,
       "storageKeys": 0,
-      "innerHtmlWrites": 0,
-      "fetchCalls": 0,
-      "websockets": 0
-    },
-    {
-      "group": "state",
-      "files": 3,
-      "lines": 2315,
-      "definitions": 82,
-      "domIds": 0,
-      "storageKeys": 13,
       "innerHtmlWrites": 0,
       "fetchCalls": 0,
       "websockets": 0
@@ -84,7 +84,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 353,
+      "referenceCount": 354,
       "referencingFileCount": 38,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -223,7 +223,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 246,
+      "referenceCount": 248,
       "referencingFileCount": 29,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -263,7 +263,7 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 80,
+      "referenceCount": 81,
       "referencingFileCount": 27,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -785,7 +785,7 @@
       "definedIn": [
         "src/parts/state/010-i18n-dict.part.js"
       ],
-      "referenceCount": 181,
+      "referenceCount": 205,
       "referencingFileCount": 12,
       "referencingFiles": [
         "src/parts/chain-contracts/020-utils-crypto.part.js",
@@ -1589,6 +1589,20 @@
       ]
     },
     {
+      "key": "near_ca_vault_v1",
+      "fileCount": 1,
+      "files": [
+        "src/parts/state/020-i18n-render.part.js"
+      ]
+    },
+    {
+      "key": "near_ca_wallet_public_v1",
+      "fileCount": 1,
+      "files": [
+        "src/parts/state/020-i18n-render.part.js"
+      ]
+    },
+    {
       "key": "near_ca_wallets_v1",
       "fileCount": 1,
       "files": [
@@ -1627,12 +1641,12 @@
   "topGlobals": [
     {
       "name": "NearCAFramework",
-      "fileCount": 28,
+      "fileCount": 30,
       "files": [
         "src/parts/state/000-store.part.js",
+        "src/parts/state/020-i18n-render.part.js",
         "src/parts/ui-controller/000-core.part.js",
-        "src/parts/ui-controller/020-navigation.part.js",
-        "src/parts/ui-controller/030-onboarding.part.js"
+        "src/parts/ui-controller/020-navigation.part.js"
       ]
     },
     {
@@ -5553,8 +5567,8 @@
     {
       "path": "src/parts/state/000-store.part.js",
       "group": "state",
-      "bytes": 22898,
-      "lines": 495,
+      "bytes": 22941,
+      "lines": 496,
       "definitions": [
         {
           "name": "getCryptoEngine",
@@ -5755,8 +5769,8 @@
     {
       "path": "src/parts/state/010-i18n-dict.part.js",
       "group": "state",
-      "bytes": 37388,
-      "lines": 852,
+      "bytes": 37462,
+      "lines": 855,
       "definitions": [
         {
           "name": "i18nDict",
@@ -5794,9 +5808,13 @@
     {
       "path": "src/parts/state/020-i18n-render.part.js",
       "group": "state",
-      "bytes": 39858,
-      "lines": 968,
+      "bytes": 43002,
+      "lines": 1047,
       "definitions": [
+        {
+          "name": "getWalletDomain",
+          "kind": "function"
+        },
         {
           "name": "t",
           "kind": "function"
@@ -5819,6 +5837,14 @@
         },
         {
           "name": "loadWallets",
+          "kind": "function"
+        },
+        {
+          "name": "applyVaultSecrets",
+          "kind": "function"
+        },
+        {
+          "name": "stripVaultSecrets",
           "kind": "function"
         },
         {
@@ -5942,6 +5968,14 @@
           "kind": "function"
         },
         {
+          "name": "PUBLIC_WALLETS_STORAGE_KEY",
+          "kind": "var"
+        },
+        {
+          "name": "VAULT_STORAGE_KEY",
+          "kind": "var"
+        },
+        {
           "name": "_saveWalletsTimer",
           "kind": "var"
         },
@@ -5991,12 +6025,15 @@
         }
       ],
       "defNames": [
+        "getWalletDomain",
         "t",
         "getActiveWallet",
         "serializeCompactErc20Map",
         "saveWallets",
         "saveWalletsDebounced",
         "loadWallets",
+        "applyVaultSecrets",
+        "stripVaultSecrets",
         "loadContacts",
         "saveContacts",
         "loadFavoriteTokens",
@@ -6027,6 +6064,8 @@
         "loadCachedPerpSnapshot",
         "getCachedPerpCandles",
         "initState",
+        "PUBLIC_WALLETS_STORAGE_KEY",
+        "VAULT_STORAGE_KEY",
         "_saveWalletsTimer",
         "PERP_CANDLE_MEM_MAX_KEYS",
         "PERP_CANDLE_MEM_MAX_BARS",
@@ -6041,9 +6080,16 @@
         "_perpSnapshotObSavedAt"
       ],
       "domIds": [],
-      "storageKeys": [],
-      "declaredStorageConstants": [],
+      "storageKeys": [
+        "PUBLIC_WALLETS_STORAGE_KEY",
+        "VAULT_STORAGE_KEY"
+      ],
+      "declaredStorageConstants": [
+        "near_ca_wallet_public_v1",
+        "near_ca_vault_v1"
+      ],
       "globals": [
+        "NearCAFramework",
         "NearCATokens",
         "NearCAIntents",
         "NearCAContracts",
@@ -6751,8 +6797,8 @@
     {
       "path": "src/parts/ui-controller/010-security.part.js",
       "group": "ui-controller",
-      "bytes": 29580,
-      "lines": 672,
+      "bytes": 31294,
+      "lines": 710,
       "definitions": [
         {
           "name": "getNativeSecurityPlugin",
@@ -11810,8 +11856,8 @@
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
       "group": "ui-controller",
-      "bytes": 35994,
-      "lines": 980,
+      "bytes": 38188,
+      "lines": 1035,
       "definitions": [
         {
           "name": "flushPendingWcDeepLink",
@@ -11847,6 +11893,10 @@
         },
         {
           "name": "renderAll",
+          "kind": "function"
+        },
+        {
+          "name": "ensureWalletVaultAsync",
           "kind": "function"
         },
         {
@@ -11896,6 +11946,7 @@
         "initForegroundResumeSync",
         "initDelegatedEventListeners",
         "renderAll",
+        "ensureWalletVaultAsync",
         "bootstrapApp",
         "_delegatedListenersBound",
         "_foregroundResumeBound",
@@ -11912,11 +11963,14 @@
         "send-recipient-input",
         "view-onboarding"
       ],
-      "storageKeys": [],
+      "storageKeys": [
+        "near_ca_vault_dev"
+      ],
       "declaredStorageConstants": [],
       "globals": [
         "Capacitor",
         "addEventListener",
+        "NearCAFramework",
         "location",
         "NearCAUI",
         "NearCA"
