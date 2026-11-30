@@ -1,11 +1,8 @@
-  // ==================== Contacts Sheet ====================
-
   function openContactsSheet() {
     _contactsPickerTarget = null;
     renderContactsList();
     openSheet('sheet-contacts');
   }
-
   function openContactsPicker(target) {
     if (target === 'swap') {
       const st = getState();
@@ -20,7 +17,6 @@
     renderContactsList();
     openSheet('sheet-contacts');
   }
-
   function renderContactsList() {
     const st = getState();
     const listEl = $('contacts-list');
@@ -39,6 +35,7 @@
   function addContactFromSheet() {
     const st = getState();
     const crypto = getCrypto();
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     const name = ($('contact-name-input')?.value || '').trim();
     const address = ($('contact-addr-input')?.value || '').trim();
     if (!name || !address) {
@@ -54,24 +51,23 @@
       showToast(t('地址格式或校验和无效', 'Invalid wallet address or checksum'));
       return;
     }
-    if (st.contacts.some((c) => String(c.address || '').toLowerCase() === address.toLowerCase())) {
+    if (!fw || fw.isDuplicateContact(st.contacts, address)) {
       showToast(t('该地址已在联系人列表中', 'Address already in contacts'));
       return;
     }
-    st.contacts.unshift({
+    st.contacts.unshift(fw.createContactRecord({
       id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
       address,
       network: net,
       createdAt: new Date().toISOString()
-    });
+    }));
     st.saveContacts();
     if ($('contact-name-input')) $('contact-name-input').value = '';
     if ($('contact-addr-input')) $('contact-addr-input').value = '';
     renderContactsList();
     showToast(t('联系人已保存', 'Contact saved'));
   }
-
   async function deleteContactById(id) {
     const confirmed = await showConfirmDialogAsync(
       t('确认删除该联系人？', 'Delete this contact?'),
@@ -79,7 +75,8 @@
     );
     if (!confirmed) return;
     const st = getState();
-    st.contacts = st.contacts.filter((c) => c.id !== id);
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    st.contacts = fw ? fw.removeContactById(st.contacts, id) : st.contacts.filter((c) => c.id !== id);
     st.saveContacts();
     renderContactsList();
   }
@@ -99,11 +96,14 @@
       handleSendRecipientInput();
     } else if (target === 'swap') {
       const crypto = getCrypto();
+      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
       const ft = resolveSwapToken(st.swap.fromAssetId, 0);
       const tt = resolveSwapToken(st.swap.toAssetId, 1);
       const addrNet = crypto.detectAddressNetwork(address);
       const destBc = String(tt?.blockchain || '').toLowerCase();
-      const isCompatible = addrNet === destBc || (addrNet === 'evm' && EVM_CHAIN_KEYS.includes(destBc));
+      const isCompatible = fw
+        ? fw.isContactCompatibleWithNetwork(addrNet, destBc, EVM_CHAIN_KEYS)
+        : (addrNet === destBc || (addrNet === 'evm' && EVM_CHAIN_KEYS.includes(destBc)));
       if (!isCompatible) {
         showToast(t(`该联系人地址不属于目标网络 (${destBc.toUpperCase()})`, `Contact address does not match destination network (${destBc.toUpperCase()})`));
         return;

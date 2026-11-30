@@ -21,6 +21,17 @@ const state = require('../src/state.js');
 const dappBrowser = require('../src/dapp-browser.js');
 const uiController = require('../src/ui-controller.js');
 
+// Legacy Node tests do not load the Preact bundle, but ui-controller reads
+// window.NearCAFramework for domain helpers. Expose the real domain module
+// (pure functions, no DOM) instead of duplicating its logic in tests.
+const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
+const contactDomain = require('../src/domain/contacts/contact-record.mjs');
+const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain);
+if (typeof globalThis.window === 'undefined') {
+  globalThis.NearCAFramework = frameworkHost.NearCAFramework;
+}
+
 const TEST_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 

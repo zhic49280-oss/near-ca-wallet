@@ -2,7 +2,7 @@
 
 /**
  * Legacy freeze：禁止在 src/parts 里继续新增代码。
- * 基线来自 docs/legacy-inventory.json（由 scripts/legacy-inventory.js 生成）。
+ * 基线来自 docs/legacy-freeze-baseline.json（与 inventory 报告分离，避免 npm run inventory 自动放宽）。
  * 规则：
  * - 已存在的分片可以变小（迁移/删除），不能变大；
  * - 不允许新增 .part.js 分片；
@@ -16,7 +16,7 @@ const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PARTS_DIR = path.join(ROOT_DIR, 'src', 'parts');
-const BASELINE_PATH = path.join(ROOT_DIR, 'docs', 'legacy-inventory.json');
+const BASELINE_PATH = path.join(ROOT_DIR, 'docs', 'legacy-freeze-baseline.json');
 
 function walk(dir) {
   const out = [];
@@ -38,8 +38,24 @@ function lineCount(content) {
 }
 
 function main() {
+  const current = walk(PARTS_DIR).map((absPath) => {
+    const relPath = toRel(absPath);
+    return { path: relPath, lines: lineCount(fs.readFileSync(absPath, 'utf8')) };
+  });
+
+  if (process.argv.includes('--update-baseline')) {
+    const payload = {
+      generatedAt: new Date().toISOString(),
+      totalLines: current.reduce((sum, f) => sum + f.lines, 0),
+      files: current
+    };
+    fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2) + '\n');
+    console.log(`Legacy freeze baseline updated: ${current.length} fragments, ${payload.totalLines} lines.`);
+    return;
+  }
+
   if (!fs.existsSync(BASELINE_PATH)) {
-    console.error('Missing docs/legacy-inventory.json. Run `npm run inventory` first.');
+    console.error('Missing docs/legacy-freeze-baseline.json. Run `node scripts/check-legacy-freeze.js --update-baseline` first.');
     process.exit(1);
   }
 
@@ -52,11 +68,6 @@ function main() {
     console.error('Baseline contains no files; refusing to pass.');
     process.exit(1);
   }
-
-  const current = walk(PARTS_DIR).map((absPath) => {
-    const relPath = toRel(absPath);
-    return { path: relPath, lines: lineCount(fs.readFileSync(absPath, 'utf8')) };
-  });
 
   const errors = [];
   for (const file of current) {

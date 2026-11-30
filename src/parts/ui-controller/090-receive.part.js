@@ -1,19 +1,30 @@
   // ==================== Unified Receive Sheet ====================
 
-  const QTC_DEPOSIT_TTL_MS = 20 * 60 * 1000;
+  function normalizeReceiveNetworkKey(rawKey = 'near') {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.normalizeReceiveNetwork === 'function'
+      ? fw.normalizeReceiveNetwork(rawKey)
+      : String(rawKey || 'near').trim().toLowerCase();
+  }
 
   function isQtcDepositExpired(wallet) {
-    if (!wallet || !wallet.qtcDepositAddress) return true;
-    const ts = Number(wallet.qtcDepositAddressAt || 0);
-    return !ts || (Date.now() - ts) > QTC_DEPOSIT_TTL_MS;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (fw && typeof fw.isQtcDepositExpired === 'function') return fw.isQtcDepositExpired(wallet);
+    return !(wallet && wallet.qtcDepositAddress);
+  }
+
+  function activeReceiveOption(options) {
+    const st = getState();
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (fw && typeof fw.getActiveReceiveOption === 'function') {
+      return fw.getActiveReceiveOption(options, st.receive.selectedNetwork);
+    }
+    return options.find((o) => o.key === st.receive.selectedNetwork) || options[0] || null;
   }
 
   function openReceiveSheet(networkKey = 'near') {
     const st = getState();
-    const rawKey = String(networkKey || 'near').toLowerCase();
-    st.receive.selectedNetwork = ['arc', 'eth', 'base', 'arb', 'op', 'pol', 'bsc', 'hype', 'hood', 'avax'].includes(rawKey)
-      ? 'evm'
-      : rawKey;
+    st.receive.selectedNetwork = normalizeReceiveNetworkKey(networkKey);
     const wallet = st.getActiveWallet();
     if (st.receive.selectedNetwork === 'qtc' && wallet && isQtcDepositExpired(wallet)) {
       ensureQtcReceiveDepositAddressAsync(wallet);
@@ -30,17 +41,14 @@
     if (typeof st.recomputeWalletMpcAddresses === 'function') {
       st.recomputeWalletMpcAddresses(wallet);
     }
-    const evmAddr = wallet.evmPrivateKey
-      ? (wallet.evmAddress || wallet.mpcEvmAddress)
-      : (wallet.mpcEvmAddress || wallet.evmAddress);
-    return [
-      { key: 'near', label: 'NEAR (.near)', addr: wallet.nearNamedAccount || wallet.nearAddress || '' },
-      { key: 'evm', label: 'EVM (ETH / Base / ARB / OP / POL / BSC / Arc)', addr: evmAddr || '' },
-      { key: 'sol', label: 'Solana (SOL)', addr: wallet.solAddress || '' },
-      { key: 'btc', label: t('Bitcoin (BTC 主网)', 'Bitcoin (BTC Mainnet)'), addr: wallet.btcAddress || '' },
-      { key: 'prl', label: t('Pearl (PRL 主网)', 'Pearl (PRL Mainnet)'), addr: wallet.address || '' },
-      { key: 'qtc', label: t('QTC (Quantus 跨链收款)', 'QTC (Quantus Deposit)'), addr: isQtcDepositExpired(wallet) ? '' : (wallet.qtcDepositAddress || '') }
-    ];
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (!fw || typeof fw.resolveReceiveNetworkOptions !== 'function') return [];
+    return fw.resolveReceiveNetworkOptions(wallet, {
+      labels: {
+        btc: t('Bitcoin (BTC 主网)', 'Bitcoin (BTC Mainnet)'),
+        qtc: t('QTC (Quantus 跨链收款)', 'QTC (Quantus Deposit)')
+      }
+    });
   }
 
   async function ensureQtcReceiveDepositAddressAsync(wallet) {
@@ -107,7 +115,7 @@
       }
     }
 
-    const active = options.find((o) => o.key === st.receive.selectedNetwork) || options[0];
+    const active = activeReceiveOption(options);
     const lblEl = $('receive-addr-label');
     const valEl = $('receive-addr-value');
     if (lblEl) lblEl.textContent = active.label;
@@ -170,11 +178,13 @@
     const wallet = st && typeof st.getActiveWallet === 'function' ? st.getActiveWallet() : null;
     if (!wallet) return;
     const options = resolveReceiveNetworkOptions(wallet);
-    const active = options.find((o) => o.key === st.receive.selectedNetwork) || options[0];
+    const active = activeReceiveOption(options);
     if (!active) return;
-    const addr = String(active.addr || '').trim();
-    if (!addr || addr === '--') return;
-    if (active.key === 'qtc' && isQtcDepositExpired(wallet)) return;
-    copyText(addr, active.label || $('receive-addr-label')?.textContent || '');
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const copyable = fw && typeof fw.canCopyReceiveAddress === 'function'
+      ? fw.canCopyReceiveAddress(active, wallet)
+      : Boolean(String(active.addr || '').trim() && active.addr !== '--');
+    if (!copyable) return;
+    copyText(String(active.addr).trim(), active.label || $('receive-addr-label')?.textContent || '');
   }
 

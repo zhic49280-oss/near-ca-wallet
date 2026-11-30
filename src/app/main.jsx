@@ -42,8 +42,19 @@ import {
 import {
   splitWalletState,
   mergeWalletState,
-  planLegacyWalletMigration
-} from '../domain/wallet/wallet-record.mjs';
+  planLegacyWalletMigration,
+  normalizeReceiveNetwork,
+  isQtcDepositExpired,
+  resolveReceiveNetworkOptions,
+  getActiveReceiveOption,
+  canCopyReceiveAddress
+} from '../domain/wallet/index.mjs';
+import {
+  createContactRecord,
+  isDuplicateContact,
+  removeContactById,
+  isContactCompatibleWithNetwork
+} from '../domain/contacts/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -251,7 +262,16 @@ export {
   usePanelProps,
   splitWalletState,
   mergeWalletState,
-  planLegacyWalletMigration
+  planLegacyWalletMigration,
+  normalizeReceiveNetwork,
+  isQtcDepositExpired,
+  resolveReceiveNetworkOptions,
+  getActiveReceiveOption,
+  canCopyReceiveAddress,
+  createContactRecord,
+  isDuplicateContact,
+  removeContactById,
+  isContactCompatibleWithNetwork
 };
 
 export function mountAppRoot(rootEl) {
@@ -277,6 +297,15 @@ const NearCAFramework = {
   splitWalletState,
   mergeWalletState,
   planLegacyWalletMigration,
+  normalizeReceiveNetwork,
+  isQtcDepositExpired,
+  resolveReceiveNetworkOptions,
+  getActiveReceiveOption,
+  canCopyReceiveAddress,
+  createContactRecord,
+  isDuplicateContact,
+  removeContactById,
+  isContactCompatibleWithNetwork,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

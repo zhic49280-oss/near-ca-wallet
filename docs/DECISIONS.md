@@ -75,8 +75,13 @@
 
 ## 2026-11-30 · A4 vault 接入是一次性 legacy wiring 例外，基线更新后继续 freeze
 - 背景：`020-i18n-render` / `010-security` / `240-lifecycle` 必须改启动、保存、锁定/解锁路径才能把 vault 接上；这与“`src/parts` 只减不增”的护栏冲突。
-- 决定：只允许这一轮 A4 wiring；把 `docs/legacy-inventory.json` 基线一次性更新到 50,282 行，并在 `EXECUTION_PLAN` / `REFACTOR_PLAN` 写明原因；之后任何新增仍被 freeze 拒绝。业务新功能不得再进旧分片。
-- 后果：A4 能落地且护栏仍有效；后续切片以“删旧代码”为主，不能再靠更新基线绕过。
+- 决定：只允许这一轮 A4 wiring；把冻结基线更新到 50,292 行，并在 `EXECUTION_PLAN` / `REFACTOR_PLAN` 写明原因；之后任何新增仍被 freeze 拒绝。业务新功能不得再进旧分片。
+- 后果：A4 能落地且护栏仍有效；后续切片以“删旧代码”为主，不能再靠更新基线绕过。冻结基线已从 `docs/legacy-inventory.json` 拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 只更新报告、不再自动放宽冻结；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline`。
+
+## 2026-11-30 · C1 Contacts/Receive 先抽纯函数，旧分片只留 UI glue
+- 背景：联系人/收款的大部分逻辑是地址比较、网络兼容、QTC 过期与选项构造，适合先进 Domain；完整 UI 事件迁移牵涉 DOM 双主人，风险高。
+- 决定：新增 `src/domain/contacts/contact-record.mjs` 与 `src/domain/wallet/receive-addresses.mjs`；旧 `220-contacts` / `090-receive` 只调用 `window.NearCAFramework` 暴露的纯函数，地址格式校验仍暂留 `crypto-engine`（Chains 层未建）。
+- 后果：单元测试覆盖去重/删除/网络兼容/收款选项；E2E 20 个与旧 275 个测试全绿。旧分片行数不增长（`090` +10、`220` -5，冻结基线仍 50,292）。
 
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。

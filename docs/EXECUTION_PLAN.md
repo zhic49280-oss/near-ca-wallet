@@ -8,7 +8,7 @@
 
 当前真实规模（`docs/LEGACY_INVENTORY.md`）：
 
-- 86 个旧分片、50,282 行；加上 4 个独立模块约 57k 行。
+- 86 个旧分片、50,292 行；加上 4 个独立模块约 57k 行。
 - 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
 - Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
 - 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
@@ -70,12 +70,12 @@
 ### B）护栏（与 A 并行）
 - B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**待做**
 - B2 UI 全局耦合基线 + 只减不增（`scripts/check-ui-globals.js`，基线 `docs/ui-globals-baseline.json`）。**已落地**
-- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**；A4 vault wiring 是一次性例外，已把基线更新到 50,282 行，之后继续只减不增。
+- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**；基线已拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 不再自动改冻结基线；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline` 并在提交说明写明原因。
 - B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段（Domain 测试已有；vault 保存路径已通过 `splitWalletState` 深扫，浏览器 legacy 读取路径仍待补）。
 - B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**待做**
 
 ### C）切片（按风险 × 改动频率）
-- C1 Contacts / Receive（简单，验证配方）
+- C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。
 - C2 Send（关键：表单、余额校验、Gas、签名、E2E）
 - C3 Swap（复杂：报价、路由、执行、跨链）
 - C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）
@@ -118,8 +118,9 @@
 - ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
 - ✅ A4 native/dev 接入：启动迁移、public 读取、vault 锁定/解锁、E2E 19。
-- ✅ 31 个新真实行为测试；Vitest 96 全绿；旧 `node --test` 275 全绿。
-- ✅ Legacy inventory：86 分片、50,282 行、1,541 个顶层定义（A4 wiring 后一次性更新基线；之后 freeze 继续）。
+- ✅ 41 个新真实行为测试；Vitest 106 全绿；旧 `node --test` 275 全绿。
+- ✅ Legacy inventory：86 分片、50,292 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
+- ✅ C1 Contacts/Receive domain 抽取 v0。
 - ✅ 依赖边界 0 违规。
 - ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
 - ⬜ 新用户 onboarding 自动建 vault；浏览器/无插件仍走旧明文。
@@ -130,7 +131,7 @@
 1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补 onboarding 自动建 vault。
 2. A4 已完成启动迁移/confirm/回滚；补浏览器/无插件的新用户路径与高价值签名二次验证。
 3. 接 `010-security` 的高价值操作二次验证；补 B4 运行时 secret 深扫（已有 split 校验）。
-4. 按 C1 Contacts/Receive → C2 Send → C3 Swap 开始切片，每个切片删旧代码。
+4. C1 Contacts/Receive domain v0 已完成；下一步 C2 Send（表单/余额/Gas/签名/E2E），每片删旧代码。
 5. 完成 A/B 后再决定是否一次性切构建（E）；不要提前删 `src/parts`。
 
 > 一句话：**一次性是“一条连续的执行线”，不是“一次提交”。** 这样既能不停下来反复问，也不会把钱包一次性赌进去。

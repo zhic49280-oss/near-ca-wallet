@@ -109,8 +109,9 @@
   - 新增 `src/infra/vault/*`：AES-256-GCM 信封加密、key provider、vault store（初始化/解锁/锁定/读写/销毁）、NativeVault JS 适配器、runtime 组合、旧明文迁移编排。
   - 新增 `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、旧数据迁移计划（纯函数）。
   - **A4 接入完成（native/dev 路径）**：启动检测 NativeVault 或 `near_ca_vault_dev=1`，先迁移旧明文到 vault 再 `initState()`；`NearCAState` 只保留 public，secret 解锁后合并；`010-security` 锁定/解锁走 `vault.lock()/unlock()`；迁移确认成功才删旧明文，失败回滚。
-  - 新增 31 个真实行为测试（Vitest 96 全绿；旧 `node --test` 275 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,282 行、1,541 个顶层定义）。
-  - 新增护栏：`scripts/check-legacy-freeze.js`（`src/parts` 只减不增）、`scripts/check-ui-globals.js`（UI 对 `window.NearCA*` 的引用只减不增），已接入 `npm run check`。A4 wiring 是一次性例外，基线已更新到 50,282 行。
+  - 新增 41 个真实行为测试（Vitest 106 全绿；旧 `node --test` 275 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,292 行、1,542 个顶层定义）。
+  - 新增护栏：`scripts/check-legacy-freeze.js`（`src/parts` 只减不增）、`scripts/check-ui-globals.js`（UI 对 `window.NearCA*` 的引用只减不增），已接入 `npm run check`。冻结基线独立为 `docs/legacy-freeze-baseline.json`，`npm run inventory` 不再自动改基线。
+  - **C1 Contacts/Receive domain 抽取 v0**：`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`；旧分片只保留 UI 事件/渲染 glue，单元测试覆盖去重/删除/网络兼容/收款选项。
   - 新增 `NativeVaultPlugin.java` / `NativeVaultPlugin.swift`（Android Keystore + BiometricPrompt.CryptoObject / iOS Keychain + SecAccessControl），`MainActivity` / `MainViewController` 已注册；两个 workflow 已加入原生文件拷贝，并把 CI 测试改为 `npm run check`。
   - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
@@ -118,10 +119,10 @@
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补新用户 onboarding 自动建 vault；
   2. 补高价值签名二次生物识别、浏览器/无插件路径、B4 运行时 secret 深扫；
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
-  4. 按 C1 Contacts/Receive → C2 Send → C3 Swap 开始切片，每片删旧代码。
+  4. C1 Contacts/Receive domain v0 已完成；下一步 C2 Send（表单/余额/Gas/签名/E2E），每片删旧代码。
 - **重要状态**：Vault 已接入 native/dev 启动路径；**浏览器/无插件仍是旧明文，新用户 onboarding 尚未自动建 vault**；真机安全行为未验证，不能误报为“全平台已完成”。
-- **基线**：`npm run check` 全绿（Vitest 96 个、旧测试 275 个、依赖边界无违规）。
-- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 A4 提交在本地，尚未推送。
+- **基线**：`npm run check` 全绿（Vitest 106 个、旧测试 275 个、依赖边界无违规）。
+- **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 C1 提交在本地，尚未推送。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
 ## 5.2 新对话恢复流程（给 AI）

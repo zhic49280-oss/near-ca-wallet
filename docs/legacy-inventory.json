@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-11-30T07:02:52.745Z",
+  "generatedAt": "2026-11-30T07:08:52.795Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 50282,
-  "totalBytes": 2346070,
-  "totalDefinitions": 1541,
+  "totalLines": 50292,
+  "totalBytes": 2347087,
+  "totalDefinitions": 1542,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
   "totalInnerHtmlWrites": 59,
@@ -14,8 +14,8 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 27118,
-      "definitions": 802,
+      "lines": 27128,
+      "definitions": 803,
       "domIds": 436,
       "storageKeys": 6,
       "innerHtmlWrites": 59,
@@ -84,7 +84,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 354,
+      "referenceCount": 355,
       "referencingFileCount": 38,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -8180,11 +8180,19 @@
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
       "group": "ui-controller",
-      "bytes": 7524,
-      "lines": 181,
+      "bytes": 8053,
+      "lines": 191,
       "definitions": [
         {
+          "name": "normalizeReceiveNetworkKey",
+          "kind": "function"
+        },
+        {
           "name": "isQtcDepositExpired",
+          "kind": "function"
+        },
+        {
+          "name": "activeReceiveOption",
           "kind": "function"
         },
         {
@@ -8212,23 +8220,20 @@
           "kind": "function"
         },
         {
-          "name": "QTC_DEPOSIT_TTL_MS",
-          "kind": "var"
-        },
-        {
           "name": "_qtcDepositPromiseKey",
           "kind": "var"
         }
       ],
       "defNames": [
+        "normalizeReceiveNetworkKey",
         "isQtcDepositExpired",
+        "activeReceiveOption",
         "openReceiveSheet",
         "resolveReceiveNetworkOptions",
         "ensureQtcReceiveDepositAddressAsync",
         "renderReceiveSheet",
         "selectReceiveNetwork",
         "copyReceiveAddress",
-        "QTC_DEPOSIT_TTL_MS",
         "_qtcDepositPromiseKey"
       ],
       "domIds": [
@@ -11131,7 +11136,7 @@
     {
       "path": "src/parts/ui-controller/220-contacts.part.js",
       "group": "ui-controller",
-      "bytes": 4789,
+      "bytes": 5277,
       "lines": 122,
       "definitions": [
         {

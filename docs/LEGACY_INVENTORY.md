@@ -1,6 +1,6 @@
 # Legacy Inventory（静态盘点）
 
-> 生成时间：2026-11-30T07:02:52.745Z
+> 生成时间：2026-11-30T07:08:52.795Z
 > 命令：`node scripts/legacy-inventory.js`
 > 说明：正则 + 标识符计数的静态近似，用于排期/风险评估；不是 AST 级证明。
 
@@ -9,8 +9,8 @@
 | 指标 | 数值 |
 | --- | ---: |
 | 分片文件 | 86 |
-| 总行数 | 50,282 |
-| 顶层定义 | 1541 |
+| 总行数 | 50,292 |
+| 顶层定义 | 1542 |
 | DOM id 引用 | 438 |
 | storage key 常量 | 23 |
 | innerHTML / insertAdjacentHTML | 59 |
@@ -21,7 +21,7 @@
 
 | 组 | 文件 | 行数 | 定义 | DOM id | storage key | innerHTML | fetch | WebSocket |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ui-controller | 43 | 27,118 | 802 | 436 | 6 | 59 | 1 | 1 |
+| ui-controller | 43 | 27,128 | 803 | 436 | 6 | 59 | 1 | 1 |
 | chain-contracts | 18 | 10,852 | 303 | 1 | 1 | 0 | 0 | 0 |
 | near-intents | 11 | 5,352 | 138 | 0 | 0 | 0 | 0 | 0 |
 | state | 3 | 2,398 | 87 | 0 | 15 | 0 | 0 | 0 |
@@ -32,7 +32,7 @@
 
 | 符号 | 定义文件数 | 引用文件数 | 引用次数 | 定义位置（前 4） |
 | --- | ---: | ---: | ---: | --- |
-| `getState` | 1 | 38 | 354 | `src/parts/ui-controller/000-core.part.js` |
+| `getState` | 1 | 38 | 355 | `src/parts/ui-controller/000-core.part.js` |
 | `fromBaseUnits` | 2 | 37 | 160 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
 | `getActiveWallet` | 1 | 33 | 149 | `src/parts/state/020-i18n-render.part.js` |
 | `showToast` | 1 | 29 | 248 | `src/parts/ui-controller/000-core.part.js` |
