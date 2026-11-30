@@ -1,3 +1,24 @@
+  // ==================== C3-SWAP-EXEC：Domain 桥 ====================
+  // 报价/路由纯逻辑在 src/domain/swap/*；这里只注入能力并显式回退留痕。
+  // 浏览器走 window.NearCAFramework（调度方接线后生效），Node 单测直接 require 真实 Domain 模块。
+  let _swapPlanDomainCache;
+  const _swapDomainWarned = {};
+  function getSwapPlanDomain() {
+    if (_swapPlanDomainCache !== undefined) return _swapPlanDomainCache;
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && typeof fw.buildSwapQuoteView === 'function') return (_swapPlanDomainCache = fw);
+    const merged = {};
+    ['./domain/swap/quote-select.mjs', './domain/swap/quote-view.mjs', './domain/swap/preflight.mjs',
+      './domain/swap/stage-amount.mjs', './domain/swap/route-plan.mjs', './domain/swap/recovery.mjs',
+      './domain/swap/origin-deposit.mjs'].forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
+    return (_swapPlanDomainCache = typeof merged.buildSwapQuoteView === 'function' ? merged : null);
+  }
+  function warnSwapDomainFallback(feature) {
+    if (_swapDomainWarned[feature]) return;
+    _swapDomainWarned[feature] = true;
+    console.warn(`[swap] Domain ${feature} unavailable; using legacy fallback`);
+  }
+
   function renderSwapView() {
     const st = getState();
     const tokens = getTokens();
@@ -47,44 +68,21 @@
     renderSwapRateDisplay(fromToken, toToken);
 
     const sameChainDex = isSameChainContractSwap(fromToken, toToken);
-    const triggerPostQuoteGasSync = (activeQuoteData) => {
-      const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
-      if (isSwapTokenNative(fromToken) && (fromBc === 'near' || fromBc === 'sol') && typeof prefetchSwapLiveGasAsync === 'function') {
-        const kind = sameChainDex ? 'dex_swap' : 'transfer';
-        const qKey = buildSwapLiveGasCacheKey(wallet, fromBc, kind, fromToken, toToken, activeQuoteData);
-        if (!getFreshSwapLiveGas(qKey)) {
-          prefetchSwapLiveGasAsync(false).catch(() => {});
-        }
-      }
-      if (typeof prefetchDestDexLiveGasAsync === 'function') {
-        const destInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuoteData);
-        if (destInfo && destInfo.showSelector) {
-          prefetchDestDexLiveGasAsync(false).catch(() => {});
-        }
-      }
-    };
     const routeBadge = $('swap-auto-route-badge');
     if (routeBadge && fromToken && toToken) {
-      const fromMeta = tokens.getChainMeta(fromToken.blockchain);
-      const toMeta = tokens.getChainMeta(toToken.blockchain);
-      if (sameChainDex) {
-        if (fromToken.blockchain === 'near') {
-          routeBadge.textContent = t('NEAR 最优路由', 'NEAR Best Route');
-        } else if (fromToken.blockchain === 'sol') {
-          routeBadge.textContent = t('Solana 最优路由', 'Solana Best Route');
-        } else if (fromToken.blockchain === 'arc') {
-          routeBadge.textContent = t('Arc 最优路由', 'Arc Best Route');
-        } else {
-          routeBadge.textContent = `${fromMeta.shortName} ${t('多池聚合', 'Multi-Pool DEX')}`;
-        }
-      } else if (toToken.category === 'xstock' || fromToken.category === 'xstock') {
-        routeBadge.textContent = `${fromMeta.shortName} ➔ ${toMeta.shortName} · ${t('xStocks 跨链聚合', 'xStocks Cross-Chain')}`;
-      } else if (isPrlSwapToken(fromToken) !== isPrlSwapToken(toToken)) {
-        routeBadge.textContent = t('多池跨链聚合', 'Multi-Pool Cross-Chain');
+      const domain = getSwapPlanDomain();
+      let badgeText;
+      if (domain && typeof domain.resolveSwapRouteBadgeText === 'function') {
+        badgeText = domain.resolveSwapRouteBadgeText({ fromToken, toToken, sameChainDex }, { t, shortNameOf: (bc) => (tokens.getChainMeta(bc) || {}).shortName });
       } else {
-        routeBadge.textContent = `${fromMeta.shortName} ➔ ${toMeta.shortName} · ${t('跨链最优聚合', 'Best Cross-Chain')}`;
+        warnSwapDomainFallback('resolveSwapRouteBadgeText');
+        const fromName = tokens.getChainMeta(fromToken.blockchain).shortName, toName = tokens.getChainMeta(toToken.blockchain).shortName;
+        badgeText = sameChainDex
+          ? (fromToken.blockchain === 'near' ? t('NEAR 最优路由', 'NEAR Best Route') : fromToken.blockchain === 'sol' ? t('Solana 最优路由', 'Solana Best Route') : fromToken.blockchain === 'arc' ? t('Arc 最优路由', 'Arc Best Route') : `${fromName} ${t('多池聚合', 'Multi-Pool DEX')}`)
+          : (toToken.category === 'xstock' || fromToken.category === 'xstock' ? `${fromName} ➔ ${toName} · ${t('xStocks 跨链聚合', 'xStocks Cross-Chain')}` : isPrlSwapToken(fromToken) !== isPrlSwapToken(toToken) ? t('多池跨链聚合', 'Multi-Pool Cross-Chain') : `${fromName} ➔ ${toName} · ${t('跨链最优聚合', 'Best Cross-Chain')}`);
       }
-      routeBadge.title = routeBadge.textContent || '';
+      routeBadge.textContent = badgeText;
+      routeBadge.title = badgeText || '';
     }
 
     const pairKey = `${fromToken?.assetId || ''}|${toToken?.assetId || ''}`;
@@ -342,6 +340,7 @@
     const wallet = st.getActiveWallet();
     if (!wallet) return;
     st.swap._quotePending = false;
+    const domain = getSwapPlanDomain();
 
     const amtRaw = Number(st.swap.amountIn);
     if (!Number.isFinite(amtRaw) || amtRaw <= 0) {
@@ -368,21 +367,30 @@
     const amtInputStr = String(st.swap.amountIn);
 
     const sameChainDex = isSameChainContractSwap(fromToken, toToken);
+    // Domain 判定源链/目标链实时 Gas 预取；桥接缺失时用旧表达式回退并留痕。
     const triggerPostQuoteGasSync = (activeQuoteData) => {
       const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
-      if (isSwapTokenNative(fromToken) && (fromBc === 'near' || fromBc === 'sol') && typeof prefetchSwapLiveGasAsync === 'function') {
-        const kind = sameChainDex ? 'dex_swap' : 'transfer';
-        const qKey = buildSwapLiveGasCacheKey(wallet, fromBc, kind, fromToken, toToken, activeQuoteData);
-        if (!getFreshSwapLiveGas(qKey)) {
-          prefetchSwapLiveGasAsync(false).catch(() => {});
-        }
+      const kind = sameChainDex ? 'dex_swap' : 'transfer';
+      const qKey = buildSwapLiveGasCacheKey(wallet, fromBc, kind, fromToken, toToken, activeQuoteData);
+      const destInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuoteData);
+      const domain = getSwapPlanDomain();
+      let plan;
+      if (domain && typeof domain.planSwapLiveGasPrefetch === 'function') {
+        plan = domain.planSwapLiveGasPrefetch({
+          fromToken,
+          isNative: isSwapTokenNative(fromToken),
+          hasFreshFromGas: Boolean(getFreshSwapLiveGas(qKey)),
+          destShowSelector: Boolean(destInfo && destInfo.showSelector)
+        });
+      } else {
+        warnSwapDomainFallback('planSwapLiveGasPrefetch');
+        plan = {
+          fromGas: isSwapTokenNative(fromToken) && (fromBc === 'near' || fromBc === 'sol') && !getFreshSwapLiveGas(qKey),
+          destGas: Boolean(destInfo && destInfo.showSelector)
+        };
       }
-      if (typeof prefetchDestDexLiveGasAsync === 'function') {
-        const destInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuoteData);
-        if (destInfo && destInfo.showSelector) {
-          prefetchDestDexLiveGasAsync(false).catch(() => {});
-        }
-      }
+      if (plan.fromGas && typeof prefetchSwapLiveGasAsync === 'function') prefetchSwapLiveGasAsync(false).catch(() => {});
+      if (plan.destGas && typeof prefetchDestDexLiveGasAsync === 'function') prefetchDestDexLiveGasAsync(false).catch(() => {});
     };
     const amountRaw = intents.toBaseUnits(amtInputStr, fromToken.decimals);
     if (amountRaw === '0') {
@@ -412,6 +420,44 @@
       (st.swap.gasReserveMode || 'auto') !== reqSnapshot.gasReserveMode
     );
 
+    // 报价展示数值（净值/汇率/USD/服务费）统一走 Domain buildSwapQuoteView；缺失时显式回退并留痕。
+    const renderQuoteView = (quoteData, quoteSource, outHumanNum, usdInRaw, usdOutRaw, preferredRate = null, feeBpsFallback = null) => {
+      const gInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', quoteData);
+      const unitIn = getTokenUnitPrice(fromToken), outPrice = getTokenUnitPrice(toToken);
+      const args = { quote: quoteData, toToken, gasReserveInfo: gInfo, amountIn: amt, grossOutNum: outHumanNum, usdInRaw, usdOutRaw, fromPrice: unitIn, toPrice: outPrice, preferredRate, feeBpsFallback, fromSymbol: fromToken.symbol };
+      const domain = getSwapPlanDomain();
+      let view = domain && typeof domain.buildSwapQuoteView === 'function'
+        ? domain.buildSwapQuoteView(args, { fromBaseUnits: intents.fromBaseUnits, formatBal, formatUsd })
+        : null;
+      if (!view) {
+        warnSwapDomainFallback('buildSwapQuoteView');
+        const { netOutNum, ratio } = computeNetSwapOutput(quoteData, toToken, gInfo, outHumanNum);
+        const rate = Number(preferredRate) > 0 ? Number(preferredRate) : (amt > 0 && outHumanNum > 0 ? outHumanNum / amt : null);
+        const usdIn = Number(usdInRaw) > 0 ? Number(usdInRaw) : (unitIn !== null ? amt * unitIn : null);
+        const usdOut = Number(usdOutRaw) > 0 ? Number(usdOutRaw) * ratio : (outPrice !== null ? netOutNum * outPrice : null);
+        const feeBps = Number(quoteData?.serviceFeeBps ?? feeBpsFallback ?? 0);
+        view = { netOutNum, ratio, amountOutText: formatBal(netOutNum, 6), rateOutPerIn: rate,
+          rateText: rate ? `1 ${fromToken.symbol} ≈ ${formatBal(rate, 5)} ${toToken.symbol}` : '',
+          usdIn, usdOut, usdInText: usdIn !== null ? formatUsd(usdIn) : '--', usdOutText: usdOut !== null ? formatUsd(usdOut) : '--',
+          feeBps, feeText: feeBps > 0 ? `${(feeBps / 100).toString()}%` : '0%' };
+      }
+      st.swap._usdInVal = view.usdIn;
+      st.swap._usdOutVal = view.usdOut;
+      st.swap.amountOut = view.amountOutText;
+      st.swap._quoteRateOutPerIn = view.rateOutPerIn;
+      if ($('swap-amount-out')) $('swap-amount-out').value = view.amountOutText;
+      renderSwapRouteDisplay(quoteSource, false, '');
+      if ($('swap-auto-route-badge')) $('swap-auto-route-badge').textContent = $('swap-auto-route-badge').title = quoteSource;
+      if ($('swap-quote-fee')) $('swap-quote-fee').textContent = view.feeText;
+      renderSwapRateDisplay(fromToken, toToken, view.rateOutPerIn);
+      if ($('swap-usd-in')) $('swap-usd-in').textContent = view.usdInText;
+      if ($('swap-usd-out')) $('swap-usd-out').textContent = view.usdOutText;
+      syncSwapRecipientInputState(wallet, fromToken, toToken, quoteData);
+      renderSwapGasReserveRow(wallet, fromToken, toToken);
+      updateSwapPrimaryButtonState();
+      return view;
+    };
+
     const cacheKey = `${wallet.id || ''}|${fromToken.assetId}|${toToken.assetId}|${amountRaw}|${st.swap.slippageBps || 100}|${st.swap.recipientAddress || ''}|${st.swap.gasReserveMode || 'auto'}`;
     const cached = _swapQuoteCache.get(cacheKey);
     if (cached && (Date.now() - cached.ts < 15000)) {
@@ -420,41 +466,8 @@
       setSwapError('');
       st.swap.quoteData = cached.quoteData ? { ...cached.quoteData, quotedAt: cached.ts } : null;
       st.swap.quoteSource = cached.quoteSource;
-      const gInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', cached.quoteData);
-      const { netOutNum, ratio } = computeNetSwapOutput(cached.quoteData, toToken, gInfo, cached.grossOutNum);
-      const netOutText = formatBal(netOutNum, 6);
-      const unitIn = getTokenUnitPrice(fromToken);
-      const outPrice = getTokenUnitPrice(toToken);
-      const numUsdIn = cached.usdInRaw && Number(cached.usdInRaw) > 0
-        ? Number(cached.usdInRaw)
-        : (unitIn !== null ? amt * unitIn : null);
-      const numUsdOut = cached.usdOutRaw && Number(cached.usdOutRaw) > 0
-        ? Number(cached.usdOutRaw) * ratio
-        : (outPrice !== null && Number.isFinite(netOutNum) ? netOutNum * outPrice : null);
-      st.swap._usdInVal = numUsdIn;
-      st.swap._usdOutVal = numUsdOut;
-      const usdInText = numUsdIn !== null ? formatUsd(numUsdIn) : '--';
-      const netUsdOut = numUsdOut !== null ? formatUsd(numUsdOut) : (cached.usdOut || '--');
-      st.swap.amountOut = netOutText;
-      st.swap._quoteRateOutPerIn = Number.isFinite(cached.rateOutPerIn) && cached.rateOutPerIn > 0
-        ? cached.rateOutPerIn
-        : (amt > 0 && cached.grossOutNum > 0 ? cached.grossOutNum / amt : null);
-      if ($('swap-amount-out')) $('swap-amount-out').value = netOutText;
-      renderSwapRouteDisplay(cached.quoteSource, false, '');
-      if ($('swap-auto-route-badge')) {
-        $('swap-auto-route-badge').textContent = cached.quoteSource;
-        $('swap-auto-route-badge').title = cached.quoteSource;
-      }
-      if ($('swap-quote-fee')) {
-        const feeBps = Number(cached.quoteData?.serviceFeeBps ?? cached.feeBps ?? 0);
-        $('swap-quote-fee').textContent = feeBps > 0 ? `${(feeBps / 100).toString()}%` : '0%';
-      }
-      renderSwapRateDisplay(fromToken, toToken, st.swap._quoteRateOutPerIn);
-      if ($('swap-usd-in')) $('swap-usd-in').textContent = usdInText;
-      if ($('swap-usd-out')) $('swap-usd-out').textContent = netUsdOut;
-      syncSwapRecipientInputState(wallet, fromToken, toToken, cached.quoteData);
-      renderSwapGasReserveRow(wallet, fromToken, toToken);
-      updateSwapPrimaryButtonState();
+      const view = renderQuoteView(cached.quoteData, cached.quoteSource, cached.grossOutNum, cached.usdInRaw, cached.usdOutRaw, cached.rateOutPerIn, cached.feeBps);
+      if (view.usdOut === null && cached.usdOut && cached.usdOut !== '--' && $('swap-usd-out')) $('swap-usd-out').textContent = cached.usdOut;
       triggerPostQuoteGasSync(cached.quoteData);
       return;
     }
@@ -471,44 +484,12 @@
       st.swap._quoting = false;
       st.swap._lastError = '';
       setSwapError('');
-      const gInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', quoteData);
-      const { netOutNum, ratio } = computeNetSwapOutput(quoteData, toToken, gInfo, outHumanNum);
-      const amtOutText = formatBal(netOutNum, 6);
-      const rateOutPerIn = (amt > 0 && outHumanNum > 0) ? (outHumanNum / amt) : null;
-      const rateText = rateOutPerIn ? `1 ${fromToken.symbol} ≈ ${formatBal(rateOutPerIn, 5)} ${toToken.symbol}` : '';
-      const inPrice = getTokenUnitPrice(fromToken);
-      const outPrice = getTokenUnitPrice(toToken);
-      const numUsdIn = usdInRaw && Number(usdInRaw) > 0
-        ? Number(usdInRaw)
-        : (inPrice !== null ? amt * inPrice : null);
-      const numUsdOut = usdOutRaw && Number(usdOutRaw) > 0
-        ? Number(usdOutRaw) * ratio
-        : (outPrice !== null && Number.isFinite(netOutNum) ? netOutNum * outPrice : null);
-      st.swap._usdInVal = numUsdIn;
-      st.swap._usdOutVal = numUsdOut;
-      const usdIn = numUsdIn !== null ? formatUsd(numUsdIn) : '--';
-      const usdOut = numUsdOut !== null ? formatUsd(numUsdOut) : '--';
-      const feeBps = Number(quoteData?.serviceFeeBps ?? 0);
       st.swap.quoteData = quoteData ? { ...quoteData, quotedAt: Date.now() } : quoteData;
       st.swap.quoteSource = quoteSource;
-      st.swap.amountOut = amtOutText;
-      st.swap._quoteRateOutPerIn = rateOutPerIn;
-      if ($('swap-amount-out')) $('swap-amount-out').value = amtOutText;
-      renderSwapRouteDisplay(quoteSource, false, '');
-      if ($('swap-auto-route-badge')) {
-        $('swap-auto-route-badge').textContent = quoteSource;
-        $('swap-auto-route-badge').title = quoteSource;
-      }
-      if ($('swap-quote-fee')) $('swap-quote-fee').textContent = feeBps > 0 ? `${(feeBps / 100).toString()}%` : '0%';
-      renderSwapRateDisplay(fromToken, toToken, rateOutPerIn);
-      if ($('swap-usd-in')) $('swap-usd-in').textContent = usdIn;
-      if ($('swap-usd-out')) $('swap-usd-out').textContent = usdOut;
-      syncSwapRecipientInputState(wallet, fromToken, toToken, quoteData);
-      renderSwapGasReserveRow(wallet, fromToken, toToken);
-      updateSwapPrimaryButtonState();
+      const view = renderQuoteView(quoteData, quoteSource, outHumanNum, usdInRaw, usdOutRaw);
       triggerPostQuoteGasSync(quoteData);
       if (_swapQuoteCache.size > 40) _swapQuoteCache.clear();
-      _swapQuoteCache.set(cacheKey, { ts: Date.now(), quoteData, quoteSource, feeBps, grossOutNum: outHumanNum, rateOutPerIn, amountOut: amtOutText, rateText, usdInRaw: usdInRaw || null, usdOutRaw, usdOut });
+      _swapQuoteCache.set(cacheKey, { ts: Date.now(), quoteData, quoteSource, feeBps: view.feeBps, grossOutNum: outHumanNum, rateOutPerIn: view.rateOutPerIn, amountOut: view.amountOutText, rateText: view.rateText, usdInRaw: usdInRaw || null, usdOutRaw, usdOut: view.usdOutText });
     };
 
     st.swap._quoting = true;
@@ -595,13 +576,11 @@
         return;
       }
       const outHuman = q.amountOutFormatted || intents.fromBaseUnits(q.amountOut || '0', toToken.decimals);
-      const routeText = q.routeLabel || (q.compositeType === 'PRL_TO_NEAR_DCL'
-        ? (q.bridgeQuote ? t('跨链聚合 + 链上流动性池', 'Cross-Chain + Liquidity Pool') : t('链上流动性池', 'On-Chain Liquidity Pool'))
-        : (q.compositeType === 'PRL_TO_EXTERNAL' || q.compositeType === 'EXTERNAL_TO_PRL'
-            ? t('链上流动性 + 跨链聚合路由', 'Liquidity + Cross-Chain Route')
-            : (q.compositeType === 'PRL_TO_NEAR_REF' || q.compositeType === 'NEAR_TO_PRL_REF'
-                ? (q.bridgeQuote ? t('跨链聚合 + 链上流动性池', 'Cross-Chain + Liquidity Pool') : t('链上流动性池', 'On-Chain Liquidity Pool'))
-                : t('跨链聚合路由', 'Cross-Chain Route'))));
+      const routeText = domain && typeof domain.resolveCompositeRouteLabel === 'function'
+        ? domain.resolveCompositeRouteLabel(q, t)
+        : (q.routeLabel || (q.compositeType === 'PRL_TO_NEAR_DCL' || q.compositeType === 'PRL_TO_NEAR_REF' || q.compositeType === 'NEAR_TO_PRL_REF'
+            ? (q.bridgeQuote ? t('跨链聚合 + 链上流动性池', 'Cross-Chain + Liquidity Pool') : t('链上流动性池', 'On-Chain Liquidity Pool'))
+            : (q.compositeType === 'PRL_TO_EXTERNAL' || q.compositeType === 'EXTERNAL_TO_PRL' ? t('链上流动性 + 跨链聚合路由', 'Liquidity + Cross-Chain Route') : t('跨链聚合路由', 'Cross-Chain Route'))));
       applyAndCacheQuote(q, routeText, Number(outHuman), q.amountInUsd, q.amountOutUsd);
     } catch (e) {
       if (isCancelledOrStale()) return;

@@ -1,3 +1,40 @@
+  // PRL 跨链后续载荷（Domain buildPearlBridgeFollowUp）；桥接缺失时旧对象回退。
+  function pearlBridgeFollowUpOf({ intents, toToken, recipient, expectedInRaw, slippageBps }) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.buildPearlBridgeFollowUp === 'function') {
+      return domain.buildPearlBridgeFollowUp({
+        originAsset: intents.PRL_NEAR_ASSET_ID, hubContract: intents.PRL_NEAR_CONTRACT,
+        destinationAsset: intents.PRL_PEARL_ASSET_ID, recipient, expectedInRaw, slippageBps, toSymbol: toToken.symbol
+      });
+    }
+    warnSwapDomainFallback('buildPearlBridgeFollowUp');
+    return {
+      followUpBridgeOut: {
+        originAsset: intents.PRL_NEAR_ASSET_ID, hubContract: intents.PRL_NEAR_CONTRACT, hubDecimals: 8,
+        destinationAsset: intents.PRL_PEARL_ASSET_ID, recipient, expectedInRaw, slippageBps, toSymbol: toToken.symbol
+      }
+    };
+  }
+
+  // 目标链 DEX 后续交付（Domain buildDestDexFollowUp）——SOL / EVM 二选一。
+  function destDexFollowUpOf({ chain, toToken, expectedInRaw, reserve, preSolLamports, preNativeRaw, gasReserveMode = null, slippageBps }) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.buildDestDexFollowUp === 'function') {
+      return domain.buildDestDexFollowUp({ chain, toToken, expectedInRaw, reserve, preSolLamports, preNativeRaw, gasReserveMode, slippageBps });
+    }
+    warnSwapDomainFallback('buildDestDexFollowUp');
+    const key = String(chain || '').toLowerCase();
+    const decimals = toToken && typeof toToken.decimals === 'number' ? toToken.decimals : (key === 'sol' ? 6 : 18);
+    const base = { toSymbol: (toToken && toToken.symbol) || '', slippageBps };
+    if (key === 'sol') {
+      return { followUpSolDexSwap: { ...base, outputMint: (toToken && toToken.contractAddress) || '', outputDecimals: decimals, expectedSolRaw: String(expectedInRaw || '0'), reserveSol: reserve,
+        ...(preSolLamports !== undefined && preSolLamports !== null ? { preSolLamports: String(preSolLamports) } : {}),
+        ...(gasReserveMode ? { gasReserveMode } : {}) } };
+    }
+    return { followUpEvmDexSwap: { ...base, chainKey: key, destToken: (toToken && toToken.contractAddress) || '', destDecimals: decimals, expectedInRaw: String(expectedInRaw || '0'), reserveNative: reserve,
+      ...(preNativeRaw !== undefined && preNativeRaw !== null ? { preNativeWei: String(preNativeRaw) } : {}) } };
+  }
+
       const isDirect1ClickPrl = Boolean((originIsPrl !== destIsPrl) && activeQuote && isDirectOneClickQuote(activeQuote));
 
       // Sub-route A: NEAR Token -> PRL (Pearl L1) via Ref Finance -> 1Click bridge
@@ -29,30 +66,11 @@
           dry: false
         }).catch((err) => ({ ok: false, error: err && err.message ? err.message : 'Bridge quote failed' }));
         if (!bridgeQuote.ok || !bridgeQuote.depositAddress) {
-          st.swap.activeOrder = {
-            walletId: wallet.id,
-            depositAddress: refRes.txHash || `near_prl_${Date.now()}`,
-            status: 'SUCCESS',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash: refRes.txHash || '',
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            followUpFailed: true,
-            followUpError: toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击继续重试', 'Failed to get PRL bridge route; tap Resume to retry'),
-            followUpBridgeOut: {
-              originAsset: intents.PRL_NEAR_ASSET_ID,
-              hubContract: intents.PRL_NEAR_CONTRACT,
-              hubDecimals: 8,
-              destinationAsset: intents.PRL_PEARL_ASSET_ID,
-              recipient,
-              expectedInRaw: prlOutRaw,
-              slippageBps: st.swap.slippageBps,
-              toSymbol: toToken.symbol
-            }
-          };
-          if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-          renderSwapOrderCard();
+          recordSwapFollowUpFailure({
+            st, wallet, fromToken, toToken, originTxHash: refRes.txHash, fallbackDepositAddress: `near_prl_${Date.now()}`,
+            errorText: toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击继续重试', 'Failed to get PRL bridge route; tap Resume to retry'),
+            followUp: pearlBridgeFollowUpOf({ intents, toToken, recipient, expectedInRaw: prlOutRaw, slippageBps: st.swap.slippageBps })
+          });
           throw new Error(toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击订单卡片中的“继续执行下一步”重试', 'Failed to get PRL bridge route; tap Resume in the order card'));
         }
         const prlHuman = intents.fromBaseUnits(prlOutRaw, 8);
@@ -74,30 +92,11 @@
             tokenBalance: realPrlBal
           });
         } catch (bridgeErr) {
-          st.swap.activeOrder = {
-            walletId: wallet.id,
-            depositAddress: refRes.txHash || `near_prl_${Date.now()}`,
-            status: 'SUCCESS',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash: refRes.txHash || '',
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            followUpFailed: true,
-            followUpError: toUserFriendlyError(bridgeErr, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2'),
-            followUpBridgeOut: {
-              originAsset: intents.PRL_NEAR_ASSET_ID,
-              hubContract: intents.PRL_NEAR_CONTRACT,
-              hubDecimals: 8,
-              destinationAsset: intents.PRL_PEARL_ASSET_ID,
-              recipient,
-              expectedInRaw: prlOutRaw,
-              slippageBps: st.swap.slippageBps,
-              toSymbol: toToken.symbol
-            }
-          };
-          if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-          renderSwapOrderCard();
+          recordSwapFollowUpFailure({
+            st, wallet, fromToken, toToken, originTxHash: refRes.txHash, fallbackDepositAddress: `near_prl_${Date.now()}`,
+            errorText: toUserFriendlyError(bridgeErr, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2'),
+            followUp: pearlBridgeFollowUpOf({ intents, toToken, recipient, expectedInRaw: prlOutRaw, slippageBps: st.swap.slippageBps })
+          });
           throw bridgeErr;
         }
         await intents.submitExternalDepositTxHash({
@@ -272,20 +271,9 @@
 
         // Verify actual post-swap USDC increase on NEAR before step 2
         const postUsdc = await intents.fetchNearNep141Balances(nearId, { usdc: intents.NEAR_USDC_CONTRACT }).catch(() => null);
-        const expectedUsdc = BigInt(step1Q.amountOut || step1Q.minAmountOut || '0');
-        const fallbackUsdc = BigInt(step1Q.minAmountOut || step1Q.amountOut || '0');
-        const hasPreUsdc = preUsdcRaw !== null;
-        let deltaRaw = (hasPreUsdc && postUsdc?.usdc?.raw != null)
-          ? (BigInt(postUsdc.usdc.raw) > preUsdcRaw ? (BigInt(postUsdc.usdc.raw) - preUsdcRaw) : 0n)
-          : (hasPreUsdc ? 0n : fallbackUsdc);
-        if (hasPreUsdc && deltaRaw <= 0n) {
-          throw new Error(t(
-            `第一阶段兑换后 USDC 余额未增加，已暂停第二阶段以保护既有余额${refPrlRes?.txHash ? ` (Tx: ${refPrlRes.txHash})` : ''}`,
-            `USDC balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${refPrlRes?.txHash ? ` (Tx: ${refPrlRes.txHash})` : ''}`
-          ));
-        }
-        if (expectedUsdc > 0n && deltaRaw > expectedUsdc) deltaRaw = expectedUsdc;
-        const sendUsdcRaw = (hasPreUsdc ? deltaRaw : (deltaRaw > 0n ? deltaRaw : BigInt(step1Q.amountOut || '0'))).toString();
+        const stageUsdc = stageDeltaOf(preUsdcRaw, postUsdc?.usdc?.raw, step1Q.amountOut || step1Q.minAmountOut || '0');
+        if (!stageUsdc.ok) throw new Error(describeStageBalanceFailure('USDC', refPrlRes?.txHash));
+        const sendUsdcRaw = stageUsdc.sendRaw;
 
         // If destination is QTC on NEAR, execute atomic Step 2 directly on Rhea CLMM (dclv2.ref-labs.near) when quoted
         if (
@@ -333,27 +321,11 @@
               refreshAllBalancesAsync(false);
               return;
             } catch (dclErr) {
-              st.swap.activeOrder = {
-                walletId: wallet.id,
-                depositAddress: refPrlRes.txHash || `near_dcl_${Date.now()}`,
-                status: 'SUCCESS',
-                fromSymbol: fromToken.symbol,
-                toSymbol: toToken.symbol,
-                originTxHash: refPrlRes.txHash || '',
-                autoBroadcasted: true,
-                createdAt: Date.now(),
-                followUpFailed: true,
-                followUpError: toUserFriendlyError(dclErr, '后续兑换暂未完成，请点击继续重试', 'Follow-up swap incomplete; tap Resume to retry'),
-                followUpDclSwap: {
-                  tokenIn: intents.NEAR_USDC_CONTRACT,
-                  tokenOut: intents.QTC_NEAR_CONTRACT,
-                  amountRaw: sendUsdcRaw,
-                  slippageBps: st.swap.slippageBps,
-                  toSymbol: toToken.symbol
-                }
-              };
-              if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-              renderSwapOrderCard();
+              recordSwapFollowUpFailure({
+                st, wallet, fromToken, toToken, originTxHash: refPrlRes.txHash, fallbackDepositAddress: `near_dcl_${Date.now()}`,
+                errorText: toUserFriendlyError(dclErr, '后续兑换暂未完成，请点击继续重试', 'Follow-up swap incomplete; tap Resume to retry'),
+                followUp: { followUpDclSwap: { tokenIn: intents.NEAR_USDC_CONTRACT, tokenOut: intents.QTC_NEAR_CONTRACT, amountRaw: sendUsdcRaw, slippageBps: st.swap.slippageBps, toSymbol: toToken.symbol } }
+              });
               throw dclErr;
             }
           }
@@ -432,27 +404,14 @@
           };
           {
             const s2Reserve = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve;
-            if (isRelaySolDex) {
-              st.swap.activeOrder.followUpBridgeOut.followUpSolDexSwap = {
-                outputMint: toToken.contractAddress,
-                outputDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-                toSymbol: toToken.symbol,
-                preSolLamports: preSolSnapshot?.nativeLamports != null ? String(preSolSnapshot.nativeLamports) : undefined,
-                expectedSolRaw: String(step2Live?.amountOut || activeQuote?.intermediaryRaw || '0'),
-                reserveSol: s2Reserve,
+            if (isRelaySolDex || isRelayEvmDex) {
+              Object.assign(st.swap.activeOrder.followUpBridgeOut, destDexFollowUpOf({
+                chain: isRelaySolDex ? 'sol' : String(toToken.blockchain || '').toLowerCase(),
+                toToken, expectedInRaw: String(step2Live?.amountOut || activeQuote?.intermediaryRaw || '0'), reserve: s2Reserve,
+                preSolLamports: isRelaySolDex ? preSolSnapshot?.nativeLamports : null,
+                preNativeRaw: isRelayEvmDex ? preEvmSnapshot?.nativeRaw : null,
                 slippageBps: st.swap.slippageBps
-              };
-            } else if (isRelayEvmDex) {
-              st.swap.activeOrder.followUpBridgeOut.followUpEvmDexSwap = {
-                chainKey: String(toToken.blockchain || '').toLowerCase(),
-                destToken: toToken.contractAddress,
-                destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-                toSymbol: toToken.symbol,
-                preNativeWei: preEvmSnapshot?.nativeRaw != null ? String(preEvmSnapshot.nativeRaw) : undefined,
-                expectedInRaw: String(step2Live?.amountOut || activeQuote?.intermediaryRaw || '0'),
-                reserveNative: s2Reserve,
-                slippageBps: st.swap.slippageBps
-              };
+              }));
             }
           }
           if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
@@ -476,27 +435,14 @@
           createdAt: Date.now()
         };
         const subBReserve = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve;
-        if (isRelaySolDex) {
-          nextOrder.followUpSolDexSwap = {
-            outputMint: toToken.contractAddress,
-            outputDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-            toSymbol: toToken.symbol,
-            expectedSolRaw: String(step2Live.amountOut || '0'),
-            preSolLamports: String(preSolSnapshot?.nativeLamports || '0'),
-            reserveSol: subBReserve,
+        if (isRelaySolDex || isRelayEvmDex) {
+          Object.assign(nextOrder, destDexFollowUpOf({
+            chain: isRelaySolDex ? 'sol' : String(toToken.blockchain || '').toLowerCase(),
+            toToken, expectedInRaw: String(step2Live.amountOut || '0'), reserve: subBReserve,
+            preSolLamports: isRelaySolDex ? String(preSolSnapshot?.nativeLamports || '0') : null,
+            preNativeRaw: isRelayEvmDex ? String(preEvmSnapshot?.nativeRaw || '0') : null,
             slippageBps: st.swap.slippageBps
-          };
-        } else if (isRelayEvmDex) {
-          nextOrder.followUpEvmDexSwap = {
-            chainKey: String(toToken.blockchain || '').toLowerCase(),
-            destToken: toToken.contractAddress,
-            destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-            toSymbol: toToken.symbol,
-            expectedInRaw: String(step2Live.amountOut || '0'),
-            preNativeWei: String(preEvmSnapshot?.nativeRaw || '0'),
-            reserveNative: subBReserve,
-            slippageBps: st.swap.slippageBps
-          };
+          }));
         }
         st.swap.activeOrder = nextOrder;
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);

@@ -59,7 +59,7 @@ flowchart TD
 | 层 | 状态 |
 | --- | --- |
 | UI | `src/app/` 已是 Preact；但大量交互逻辑仍在 `src/parts/ui-controller/`（43 个分片拼成约 1.2MB 的全局脚本） |
-| Domain | v0 已建立：wallet public/secret、contacts、receive、send（资产/余额/Gas/链上路由）、swap 价格影响与执行计划（目标链 Gas 预留/净值/NEAR Gas 校验/订单状态）、earn 池/可用余额、perps/limit 格式化、amounts fee-plan；交易生命周期/资产聚合仍部分在旧层 |
+| Domain | v0 已建立：wallet public/secret、contacts、receive、send（资产/余额/Gas/链上路由）、swap（价格影响、目标链 Gas/ATA 预留与净值、NEAR Gas 校验、订单状态、报价选择/缓存/过期、路由比较与同链分支、阶段金额增量、失败恢复载荷、源链转出路径）、earn 池/可用余额、perps/limit 格式化、amounts fee-plan；交易生命周期/资产聚合仍部分在旧层 |
 | Chains | v0 已建立：`src/chains/base/chain-adapter.mjs`（最小 `sendTransfer` 契约）+ `src/chains/legacy/contracts-adapter.mjs`；NEAR / EVM / Pearl / Bitcoin 原生转账的 build/sign/broadcast 已进 `src/chains/{near,evm,pearl,bitcoin}/transfer.mjs`（UTXO 链共享 `src/chains/utxo/*`）；Swap/Staking/WalletConnect/DApp/Earn 的 EVM 发送已进 `src/chains/evm/call.mjs`（任意 calldata/approve/批量）+ `src/chains/evm/signer.mjs`（本地私钥/MPC，在 Chains 边界解析为 opaque signer capability）+ `src/chains/evm/adapter.mjs`（`createEvmCallAdapter`：把真实发送/allowance/approve 计划封装成可注入 ChainAdapter 端口），Domain 编排在 `src/domain/send/evm-call.mjs`（不 import `src/chains`，只接收旧层在 Chains 边界创建的适配器，不含 wallet/私钥/ethers/signer）；剩余旧路径：EIP-712 `signEvmTypedDataUnified`、WalletConnect `eth_sign/eth_signTypedData`、Swap 报价/路由构建、`src/chains/legacy/evm-send.mjs` 兜底（待删） |
 | Infra | 已建立：`src/infra/{http,rpc-pool}.mjs` 与 `src/infra/vault/*`（信封加密/密钥提供者/锁定生命周期）；通过 `src/infra.js`（全局 `NearCAInfra`）供旧脚本使用；WebSocket 与存储未迁 |
 

@@ -1,78 +1,96 @@
+  // 后续阶段失败订单（Domain buildSwapFollowUpFailure）+ 落盘/重绘，保持旧载荷形状。
+  function recordSwapFollowUpFailure({ st, wallet, fromToken, toToken, originTxHash, fallbackDepositAddress, errorText, followUp }) {
+    const domain = getSwapPlanDomain();
+    st.swap.activeOrder = domain && typeof domain.buildSwapFollowUpFailure === 'function'
+      ? domain.buildSwapFollowUpFailure({
+          walletId: wallet.id, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
+          originTxHash, fallbackDepositAddress, followUpError: errorText, followUp
+        })
+      : {
+          walletId: wallet.id, depositAddress: originTxHash || fallbackDepositAddress, status: 'SUCCESS',
+          fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, originTxHash: originTxHash || '',
+          autoBroadcasted: true, createdAt: Date.now(), followUpFailed: true, followUpError: errorText,
+          ...(followUp || {})
+        };
+    if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
+    renderSwapOrderCard();
+    return st.swap.activeOrder;
+  }
+
+  // 同链兑换成功后的统一收口（stepper / 活跃记录 / toast / 刷新）。
+  function finishSwapSuccess({ advanceStep, stepper, wallet, fromToken, toToken, amt, txHash, chain, stepIdx = 0 }) {
+    advanceStep(stepIdx, 'done', { txHash, chain: chain || fromToken.blockchain });
+    stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
+    recordWalletActivity(wallet, {
+      type: 'swap', symbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain,
+      amount: amt, txHash, title: `${fromToken.symbol} ➔ ${toToken.symbol}`
+    });
+    showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(txHash)}`);
+    refreshAllBalancesAsync(false);
+  }
+
+  // 阶段余额增量（Domain computeStageDelta）；桥接缺失时用等价 BigInt 表达式回退并留痕。
+  function stageDeltaOf(preRaw, postRaw, expectedRaw) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.computeStageDelta === 'function') return domain.computeStageDelta({ preRaw, postRaw, expectedRaw });
+    warnSwapDomainFallback('computeStageDelta');
+    const expected = BigInt(expectedRaw || '0');
+    const pre = preRaw === null || preRaw === undefined ? null : BigInt(preRaw);
+    const post = postRaw === null || postRaw === undefined ? null : BigInt(postRaw);
+    let delta = pre === null ? expected : (post !== null && post > pre ? post - pre : 0n);
+    if (pre !== null && delta <= 0n) return { ok: false, sendRaw: '0' };
+    if (expected > 0n && delta > expected) delta = expected;
+    return { ok: true, sendRaw: (pre === null ? (delta > 0n ? delta : expected) : delta).toString() };
+  }
+
+  function describeStageBalanceFailure(subject, txHash) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.describeStageBalanceError === 'function') return domain.describeStageBalanceError({ subject, txHash }, t);
+    warnSwapDomainFallback('describeStageBalanceError');
+    const hs = txHash ? ` (Tx: ${txHash})` : '';
+    return subject
+      ? t(`第一阶段兑换后 ${subject} 余额未增加，已暂停第二阶段以保护既有余额${hs}`, `${subject} balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${hs}`)
+      : t(`第一阶段兑换后余额未增加，已暂停第二阶段以保护既有余额${hs}`, `Balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${hs}`);
+  }
+
   async function broadcastOriginDepositTx({ wallet, fromToken, amt, avail, depositAddress, gasOverride = null }) {
     const contracts = getContracts();
     const bc = String(fromToken.blockchain || '').toLowerCase();
     const gasBuffer = gasOverride && gasOverride.gasBuffer !== undefined ? gasOverride.gasBuffer : null;
     const gasMeta = (gasOverride && gasOverride.meta) || {};
-    if (bc === 'near' && fromToken.symbol === 'NEAR') {
-      return contracts.signAndSendNearTransfer({ wallet, receiverId: depositAddress, amountNear: amt, gasBuffer });
-    }
-    if (bc === 'near' && fromToken.contractAddress && typeof contracts.executeNearNep141Transfer === 'function') {
-      return contracts.executeNearNep141Transfer({
-        wallet,
-        tokenContract: fromToken.contractAddress,
-        receiverId: depositAddress,
-        amount: amt,
-        decimals: fromToken.decimals,
-        tokenSymbol: fromToken.symbol,
-        tokenBalance: avail
-      });
-    }
-    if (bc === 'sol') {
-      const isNativeSol = !fromToken.contractAddress ||
-        fromToken.contractAddress === 'So11111111111111111111111111111111111111112' ||
-        fromToken.symbol === 'SOL';
-      if (isNativeSol) {
-        return contracts.executeSolanaNativeTransfer({ wallet, toAddress: depositAddress, amountSol: amt, gasBuffer });
-      }
-      return contracts.executeSolanaSplTransfer({
-        wallet,
-        mintAddress: fromToken.contractAddress,
-        toAddress: depositAddress,
-        amount: amt,
-        decimals: fromToken.decimals || 6,
-        tokenBalance: avail
-      });
-    }
-    if (bc === 'prl') {
-      const res = await contracts.executePearlTransfer({
-        wallet,
-        toAddress: depositAddress,
-        amountPrl: amt,
-        feeDeductMode: 'extra',
-        feePerKbPrl: gasMeta.feePerKbPrl ?? null,
-        gasBuffer
-      });
-      applyOptimisticChainSpend(wallet, 'prl', amt, Number(res && res.feePrl) || 0, res && res.txHash);
+    // 路径判定在 Domain（planOriginDeposit）；真实构建/签名/发送由 Chains 端口执行。
+    const domain = getSwapPlanDomain();
+    if (!(domain && typeof domain.planOriginDeposit === 'function')) warnSwapDomainFallback('planOriginDeposit');
+    const plan = domain && typeof domain.planOriginDeposit === 'function'
+      ? domain.planOriginDeposit({ fromToken, evmChainKeys: contracts && contracts.EVM_CHAINS ? Object.keys(contracts.EVM_CHAINS) : undefined })
+      : { kind: bc === 'near'
+            ? (fromToken.symbol === 'NEAR' ? 'near_native' : 'near_nep141')
+            : bc === 'sol'
+              ? ((!fromToken.contractAddress || fromToken.contractAddress === 'So11111111111111111111111111111111111111112' || fromToken.symbol === 'SOL') ? 'sol_native' : 'sol_spl')
+              : (bc === 'prl' || bc === 'btc') ? bc : 'evm' };
+    if (plan.kind === 'prl' || plan.kind === 'btc') {
+      const res = plan.kind === 'prl'
+        ? await contracts.executePearlTransfer({ wallet, toAddress: depositAddress, amountPrl: amt, feeDeductMode: 'extra', feePerKbPrl: gasMeta.feePerKbPrl ?? null, gasBuffer })
+        : await contracts.executeBitcoinTransfer({ wallet, toAddress: depositAddress, amountBtc: amt, feeDeductMode: 'extra', feeRateSatVb: gasMeta.feeRateSatVb ?? null, gasBuffer });
+      applyOptimisticChainSpend(wallet, plan.kind, amt, Number(res && (res.feePrl || res.feeBtc)) || 0, res && res.txHash);
       return res;
     }
-    if (bc === 'btc') {
-      const res = await contracts.executeBitcoinTransfer({
-        wallet,
-        toAddress: depositAddress,
-        amountBtc: amt,
-        feeDeductMode: 'extra',
-        feeRateSatVb: gasMeta.feeRateSatVb ?? null,
-        gasBuffer
-      });
-      applyOptimisticChainSpend(wallet, 'btc', amt, Number(res && res.feeBtc) || 0, res && res.txHash);
-      return res;
+    const callers = {
+      near_native: () => contracts.signAndSendNearTransfer({ wallet, receiverId: depositAddress, amountNear: amt, gasBuffer }),
+      near_nep141: () => contracts.executeNearNep141Transfer({ wallet, tokenContract: fromToken.contractAddress, receiverId: depositAddress, amount: amt, decimals: fromToken.decimals, tokenSymbol: fromToken.symbol, tokenBalance: avail }),
+      sol_native: () => contracts.executeSolanaNativeTransfer({ wallet, toAddress: depositAddress, amountSol: amt, gasBuffer }),
+      sol_spl: () => contracts.executeSolanaSplTransfer({ wallet, mintAddress: fromToken.contractAddress, toAddress: depositAddress, amount: amt, decimals: fromToken.decimals || 6, tokenBalance: avail }),
+      evm: () => contracts.executeEvmTransfer({ wallet, chainKey: bc, toAddress: depositAddress, amount: amt, tokenContract: fromToken.contractAddress, decimals: fromToken.decimals, tokenBalance: avail, gasBuffer, gasPriceWei: gasMeta.gasPriceWei ?? null, gasLimit: gasMeta.gasLimit ?? null })
+    };
+    const runner = callers[plan.kind];
+    const available = runner && (plan.kind !== 'near_nep141' || typeof contracts.executeNearNep141Transfer === 'function') && (plan.kind !== 'evm' || Boolean(contracts.EVM_CHAINS && contracts.EVM_CHAINS[bc]));
+    if (!available) {
+      throw new Error(domain && typeof domain.describeUnsupportedOriginDeposit === 'function'
+        ? domain.describeUnsupportedOriginDeposit({ chain: bc }, t)
+        : t(`暂不支持从 ${bc.toUpperCase()} 自动发送源链交易`, `Auto origin deposit from ${bc.toUpperCase()} is unavailable`));
     }
-    if (contracts && contracts.EVM_CHAINS && contracts.EVM_CHAINS[bc]) {
-      await ensureEthersLoaded();
-      return contracts.executeEvmTransfer({
-        wallet,
-        chainKey: bc,
-        toAddress: depositAddress,
-        amount: amt,
-        tokenContract: fromToken.contractAddress,
-        decimals: fromToken.decimals,
-        tokenBalance: avail,
-        gasBuffer,
-        gasPriceWei: gasMeta.gasPriceWei ?? null,
-        gasLimit: gasMeta.gasLimit ?? null
-      });
-    }
-    throw new Error(t(`暂不支持从 ${bc.toUpperCase()} 自动发送源链交易`, `Auto origin deposit from ${bc.toUpperCase()} is unavailable`));
+    if (plan.kind === 'evm') await ensureEthersLoaded();
+    return runner();
   }
 
   function setSwapControlsDisabled(disabled) {
@@ -91,12 +109,15 @@
     const wallet = st.getActiveWallet();
     if (!wallet) return;
 
+    const domain = getSwapPlanDomain();
     const existingOrder = st.swap.activeOrder;
-    const hasPendingMultiStage = existingOrder && existingOrder.walletId === wallet.id &&
-      hasPendingSwapFollowUp(existingOrder) && !existingOrder.followUpExecuted && (
-      existingOrder.followUpFailed ||
-      !['SUCCESS', 'COMPLETED', 'FAILED', 'REFUNDED'].includes(String(existingOrder.status || '').toUpperCase())
-    );
+    const hasPendingMultiStage = domain && typeof domain.shouldBlockNewSwap === 'function'
+      ? domain.shouldBlockNewSwap({ activeOrder: existingOrder, walletId: wallet.id })
+      : Boolean(existingOrder && existingOrder.walletId === wallet.id &&
+        hasPendingSwapFollowUp(existingOrder) && !existingOrder.followUpExecuted && (
+        existingOrder.followUpFailed ||
+        !['SUCCESS', 'COMPLETED', 'FAILED', 'REFUNDED'].includes(String(existingOrder.status || '').toUpperCase())
+      ));
     if (hasPendingMultiStage) {
       showToast(t('当前有一笔多段闪兑正在执行，请等待完成后再发起新兑换', 'A multi-step swap is in progress. Please wait for it to finish.'));
       return;
@@ -147,51 +168,53 @@
           st.swap._liveGas.key === buildSwapLiveGasCacheKey(wallet, fromToken.blockchain, isSameChainContractSwap(fromToken, toToken) ? 'dex_swap' : 'transfer', fromToken, toToken, st.swap.quoteData || null))
       )
     );
+    // 前置校验判定在 Domain（planSwapPreflight）：余额、主链 Gas 预留、Base 中继 Gas。
+    const chainKey = String(fromToken.blockchain || '').toLowerCase();
+    const nativeGasBal = Number((wallet.nativeBalances && wallet.nativeBalances[chainKey]) ?? 0);
+    const minNativeGas = !isNative && contracts
+      ? (typeof contracts.getNativeGasReserve === 'function'
+          ? contracts.getNativeGasReserve(chainKey)
+          : Number((contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[chainKey]) || 0))
+      : 0;
+    let preflight;
+    if (domain && typeof domain.planSwapPreflight === 'function') {
+      preflight = domain.planSwapPreflight({
+        amountIn: amt, effectiveAvail, isNative, deferExpiredLiveGasCheck, gasBuffer: gasBuf,
+        minNativeGas, nativeGasBal, chain: chainKey, quoteData: st.swap.quoteData || null,
+        baseEthBal: Number((wallet.nativeBalances && wallet.nativeBalances.base) ?? 0)
+      });
+    } else {
+      warnSwapDomainFallback('planSwapPreflight');
+      const compType = st.swap.quoteData && st.swap.quoteData.compositeType;
+      const needsRelay = compType === 'CROSS_CHAIN_TO_ARC_MAINNET' || (compType === 'ARC_MAINNET_TO_CROSS_CHAIN' && Boolean(st.swap.quoteData && st.swap.quoteData.stage3Quote));
+      const baseEthBal = Number((wallet.nativeBalances && wallet.nativeBalances.base) ?? 0);
+      preflight = {
+        balanceCheck: deferExpiredLiveGasCheck
+          ? { required: amt > effectiveAvail + 1e-12, isNative: false, gasBuffer: 0 }
+          : { required: true, isNative, gasBuffer: isNative ? gasBuf : null },
+        nativeGasError: (!isNative && minNativeGas > 0 && nativeGasBal + 1e-12 < minNativeGas)
+          ? { code: 'SWAP_NATIVE_GAS_INSUFFICIENT', params: { chain: String(fromToken.blockchain || '').toUpperCase(), balance: nativeGasBal, required: minNativeGas } } : null,
+        relayError: (needsRelay && baseEthBal < 0.00005)
+          ? { code: 'SWAP_BASE_RELAY_GAS_INSUFFICIENT', params: { balance: baseEthBal, required: 0.00005 } } : null
+      };
+    }
+    const describePreflight = (e) => {
+      if (domain && typeof domain.describeSwapPreflightError === 'function') return domain.describeSwapPreflightError(e, t);
+      warnSwapDomainFallback('describeSwapPreflightError');
+      return e.code === 'SWAP_NATIVE_GAS_INSUFFICIENT'
+        ? `${e.params.chain} ${t('主链 Gas 余额不足', 'native gas insufficient')} (${e.params.balance.toFixed(5)} < ${e.params.required})`
+        : t(`Base 链 ETH Gas 余额不足 (当前: ${e.params.balance.toFixed(6)} ETH，中继需要 >= 0.00005 ETH)`, `Insufficient Base ETH for relay gas (${e.params.balance.toFixed(6)} < 0.00005 ETH)`);
+    };
     try {
-      if (deferExpiredLiveGasCheck) {
-        if (amt > effectiveAvail + 1e-12) {
-          contracts.validateSufficientChainBalance({
-            wallet,
-            chain: fromToken.blockchain,
-            tokenSymbol: fromToken.symbol,
-            amount: amt,
-            isNative: false,
-            tokenBalance: effectiveAvail,
-            gasBuffer: 0
-          });
-        }
-      } else {
+      if (preflight.balanceCheck.required) {
         contracts.validateSufficientChainBalance({
-          wallet,
-          chain: fromToken.blockchain,
-          tokenSymbol: fromToken.symbol,
-          amount: amt,
-          isNative,
-          tokenBalance: effectiveAvail,
-          gasBuffer: gasBuf
+          wallet, chain: fromToken.blockchain, tokenSymbol: fromToken.symbol, amount: amt,
+          isNative: preflight.balanceCheck.isNative, tokenBalance: effectiveAvail, gasBuffer: preflight.balanceCheck.gasBuffer
         });
-        validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData: st.swap.quoteData, amountIn: amt });
       }
-      if (!isNative && (typeof contracts.getNativeGasReserve === 'function' || contracts.DEFAULT_GAS_BUFFERS)) {
-        const ck = String(fromToken.blockchain || '').toLowerCase();
-        const minNative = typeof contracts.getNativeGasReserve === 'function'
-          ? contracts.getNativeGasReserve(ck)
-          : Number((contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[ck]) || 0);
-        const nativeBal = Number((wallet.nativeBalances && wallet.nativeBalances[ck]) ?? 0);
-        if (minNative > 0 && nativeBal + 1e-12 < minNative) {
-          throw new Error(`${String(fromToken.blockchain || '').toUpperCase()} ${t('主链 Gas 余额不足', 'native gas insufficient')} (${nativeBal.toFixed(5)} < ${minNative})`);
-        }
-      }
-      const activeCompType = st.swap.quoteData && st.swap.quoteData.compositeType;
-      const needsBaseRelayGas =
-        activeCompType === 'CROSS_CHAIN_TO_ARC_MAINNET' ||
-        (activeCompType === 'ARC_MAINNET_TO_CROSS_CHAIN' && Boolean(st.swap.quoteData && st.swap.quoteData.stage3Quote));
-      if (needsBaseRelayGas) {
-        const baseEthBal = Number((wallet.nativeBalances && wallet.nativeBalances.base) ?? 0);
-        if (baseEthBal < 0.00005) {
-          throw new Error(t(`Base 链 ETH Gas 余额不足 (当前: ${baseEthBal.toFixed(6)} ETH，中继需要 >= 0.00005 ETH)`, `Insufficient Base ETH for relay gas (${baseEthBal.toFixed(6)} < 0.00005 ETH)`));
-        }
-      }
+      if (!deferExpiredLiveGasCheck) validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData: st.swap.quoteData, amountIn: amt });
+      if (preflight.nativeGasError) throw new Error(describePreflight(preflight.nativeGasError));
+      if (preflight.relayError) throw new Error(describePreflight(preflight.relayError));
     } catch (err) {
       const friendly = toUserFriendlyError(err, '兑换校验失败，请检查后重试', 'Swap validation failed. Please check and retry.');
       setSwapError(friendly);
@@ -234,10 +257,11 @@
         st.swap.quoteData?.routeSource === 'NEAR_INTENTS_1CLICK'
         || (st.swap.quoteData?.bestSource === '1Click Solver' && !st.swap.quoteData?.compositeType)
       );
-      if (isThirdParty && (
-        (sameChainDexPre && (fromToken.blockchain !== 'near' || (!st.swap.quoteData?.compositeType && !is1ClickBestPre)))
-        || doesSwapRouteRequireSelfRecipient(fromToken, toToken, st.swap.quoteData || null)
-      )) {
+      const selfRequiredPre = doesSwapRouteRequireSelfRecipient(fromToken, toToken, st.swap.quoteData || null);
+      const blockedThirdParty = domain && typeof domain.shouldBlockThirdPartySwap === 'function'
+        ? domain.shouldBlockThirdPartySwap({ sameChainDex: sameChainDexPre, fromChain: String(fromToken.blockchain || '').toLowerCase(), quote: st.swap.quoteData || null, selfRequired: selfRequiredPre, isThirdParty })
+        : Boolean(isThirdParty && ((sameChainDexPre && (fromToken.blockchain !== 'near' || (!st.swap.quoteData?.compositeType && !is1ClickBestPre))) || selfRequiredPre));
+      if (blockedThirdParty) {
         const msg = t('当前路由不支持发往第三方地址，请改回本人地址后重试', 'Current route cannot send to a third-party address; switch recipient to your own address');
         setSwapError(msg);
         showToast(msg);
@@ -285,25 +309,25 @@
         _swapAbortedOrFailed = true;
         return;
       }
-      const isCriticalImpact = Boolean(authImpact && authImpact.level === 'critical');
       const slippageBpsNum = Number(st.swap.slippageBps || 100);
-      const isHighSlippage = Number.isFinite(slippageBpsNum) && slippageBpsNum >= 300;
-      if (isCriticalImpact || isHighSlippage || isThirdParty) {
-        const riskLines = [];
-        if (isCriticalImpact) {
-          riskLines.push(t(`• 价格影响过高：-${authImpact.pct.toFixed(1)}%（>= 15%）`, `• Critical price impact: -${authImpact.pct.toFixed(1)}% (>= 15%)`));
-        }
-        if (isHighSlippage) {
-          riskLines.push(t(`• 滑点设置过高：${(slippageBpsNum / 100).toFixed(2)}%（>= 3%）`, `• High slippage tolerance: ${(slippageBpsNum / 100).toFixed(2)}% (>= 3%)`));
-        }
-        if (isThirdParty) {
-          const fullRecipient = st.swap.recipientAddress || getWalletDefaultRecipientForChain(wallet, toToken.blockchain);
-          riskLines.push(t(`• 第三方收款地址（非当前钱包）：\n${fullRecipient}`, `• Third-party recipient address:\n${fullRecipient}`));
-        }
+      const risk = domain && typeof domain.assessSwapRisk === 'function'
+        ? domain.assessSwapRisk({ impact: authImpact, slippageBps: slippageBpsNum, isThirdParty })
+        : { needsConfirm: Boolean(authImpact && authImpact.level === 'critical') || slippageBpsNum >= 300 || isThirdParty,
+            criticalImpact: Boolean(authImpact && authImpact.level === 'critical'), highSlippage: slippageBpsNum >= 300,
+            thirdParty: isThirdParty, danger: Boolean(authImpact && authImpact.level === 'critical') || slippageBpsNum >= 300 };
+      if (risk.needsConfirm) {
+        const fullRecipient = st.swap.recipientAddress || getWalletDefaultRecipientForChain(wallet, toToken.blockchain);
+        const riskLines = domain && typeof domain.describeSwapRiskLines === 'function'
+          ? domain.describeSwapRiskLines(risk, { t, recipient: fullRecipient, impact: authImpact, slippageBps: slippageBpsNum })
+          : [
+              risk.criticalImpact ? t(`• 价格影响过高：-${authImpact.pct.toFixed(1)}%（>= 15%）`, `• Critical price impact: -${authImpact.pct.toFixed(1)}% (>= 15%)`) : null,
+              risk.highSlippage ? t(`• 滑点设置过高：${(slippageBpsNum / 100).toFixed(2)}%（>= 3%）`, `• High slippage tolerance: ${(slippageBpsNum / 100).toFixed(2)}% (>= 3%)`) : null,
+              risk.thirdParty ? t(`• 第三方收款地址（非当前钱包）：\n${fullRecipient}`, `• Third-party recipient address:\n${fullRecipient}`) : null
+            ].filter(Boolean);
         const riskConfirmed = await showConfirmDialogAsync(
           `${t('检测到以下高风险兑换参数，请核对后确认：', 'High-risk swap parameters detected. Please review carefully:')}\n\n${riskLines.join('\n')}`,
           {
-            danger: isCriticalImpact || isHighSlippage,
+            danger: risk.danger,
             title: t('⚠️ 高风险兑换二次确认', '⚠️ High-Risk Swap Confirmation'),
             confirmText: t('我已知晓风险，继续', 'I Understand, Continue'),
             cancelText: t('取消', 'Cancel')
@@ -383,19 +407,7 @@
                 tokenSymbol: fromToken.symbol,
                 gasBuffer: isNative ? gasBuf : null
               });
-              advanceStep(0, 'done', { txHash: res.txHash, chain: 'near' });
-              stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
-              recordWalletActivity(wallet, {
-                type: 'swap',
-                symbol: fromToken.symbol,
-                toSymbol: toToken.symbol,
-                chain: fromToken.blockchain,
-                amount: amt,
-                txHash: res.txHash,
-                title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-              });
-              showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(res.txHash)}`);
-              refreshAllBalancesAsync(false);
+              finishSwapSuccess({ advanceStep, stepper, wallet, fromToken, toToken, amt, txHash: res.txHash, chain: 'near' });
               return;
             }
           }
@@ -420,19 +432,7 @@
             inputDecimals: fromToken.decimals,
             gasBuffer: isNative ? gasBuf : null
           });
-          advanceStep(0, 'done', { txHash: res.txHash, chain: 'sol' });
-          stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
-          recordWalletActivity(wallet, {
-            type: 'swap',
-            symbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            chain: fromToken.blockchain,
-            amount: amt,
-            txHash: res.txHash,
-            title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-          });
-          showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(res.txHash)}`);
-          refreshAllBalancesAsync(false);
+          finishSwapSuccess({ advanceStep, stepper, wallet, fromToken, toToken, amt, txHash: res.txHash, chain: 'sol' });
           return;
         } else {
           if (isThirdParty) {
@@ -468,19 +468,7 @@
             tokenBalance: avail,
             gasBuffer: isNative ? gasBuf : null
           });
-          advanceStep(0, 'done', { txHash: res.txHash, chain: fromToken.blockchain });
-          stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
-          recordWalletActivity(wallet, {
-            type: 'swap',
-            symbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            chain: fromToken.blockchain,
-            amount: amt,
-            txHash: res.txHash,
-            title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-          });
-          showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(res.txHash)}`);
-          refreshAllBalancesAsync(false);
+          finishSwapSuccess({ advanceStep, stepper, wallet, fromToken, toToken, amt, txHash: res.txHash });
           return;
         }
       }
@@ -637,19 +625,9 @@
               wallet.nativeBalances.sol = postSolRes.nativeSol;
               if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
             }
-            const expectedL = BigInt(s0Quote.outAmount || '0');
-            const hasPreL = preLamports !== null;
-            let deltaL = (hasPreL && postSolRes?.nativeLamports != null)
-              ? (BigInt(postSolRes.nativeLamports) > preLamports ? (BigInt(postSolRes.nativeLamports) - preLamports) : 0n)
-              : (hasPreL ? 0n : expectedL);
-            if (hasPreL && deltaL <= 0n) {
-              throw new Error(t(
-                `第一阶段兑换后 SOL 余额未增加，已暂停第二阶段以保护既有余额${origTx?.txHash ? ` (Tx: ${origTx.txHash})` : ''}`,
-                `SOL balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${origTx?.txHash ? ` (Tx: ${origTx.txHash})` : ''}`
-              ));
-            }
-            if (expectedL > 0n && deltaL > expectedL) deltaL = expectedL;
-            stageAmtRaw = (hasPreL ? deltaL : (deltaL > 0n ? deltaL : expectedL)).toString();
+            const stageL = stageDeltaOf(preLamports, postSolRes?.nativeLamports, s0Quote.outAmount || '0');
+            if (!stageL.ok) throw new Error(describeStageBalanceFailure('SOL', origTx?.txHash));
+            stageAmtRaw = stageL.sendRaw;
             advanceStep(smartStep, 'done', { txHash: origTx?.txHash, chain: 'sol' });
             smartStep += 1;
           } else {
@@ -703,19 +681,9 @@
               wallet.nativeBalances[origStage.chain] = postEvm.nativeFormatted;
               if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
             }
-            const expectedW = BigInt(s0Q.amountOut || '0');
-            const hasPreW = preWei !== null;
-            let deltaW = (hasPreW && postEvm?.nativeRaw != null)
-              ? (BigInt(postEvm.nativeRaw) > preWei ? (BigInt(postEvm.nativeRaw) - preWei) : 0n)
-              : (hasPreW ? 0n : expectedW);
-            if (hasPreW && deltaW <= 0n) {
-              throw new Error(t(
-                `第一阶段兑换后 ${origStage.chain.toUpperCase()} 余额未增加，已暂停第二阶段以保护既有余额${origTx?.txHash ? ` (Tx: ${origTx.txHash})` : ''}`,
-                `${origStage.chain.toUpperCase()} balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${origTx?.txHash ? ` (Tx: ${origTx.txHash})` : ''}`
-              ));
-            }
-            if (expectedW > 0n && deltaW > expectedW) deltaW = expectedW;
-            stageAmtRaw = (hasPreW ? deltaW : (deltaW > 0n ? deltaW : expectedW)).toString();
+            const stageW = stageDeltaOf(preWei, postEvm?.nativeRaw, s0Q.amountOut || '0');
+            if (!stageW.ok) throw new Error(describeStageBalanceFailure(String(origStage.chain || '').toUpperCase(), origTx?.txHash));
+            stageAmtRaw = stageW.sendRaw;
             advanceStep(smartStep, 'done', { txHash: origTx?.txHash, chain: origStage.chain });
             smartStep += 1;
           }
@@ -834,8 +802,9 @@
             : fromToken;
           const reserveNum = typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(bridgeToken.blockchain) : 0.002;
           const reserveRaw = BigInt(intents.toBaseUnits(String(reserveNum), bridgeToken.decimals));
-          const stageBig = BigInt(stageAmtRaw || '0');
-          const bridgeAmtRaw = stageBig > reserveRaw ? (stageBig - reserveRaw).toString() : '0';
+          const bridgeAmtRaw = (domain && typeof domain.computeBridgeAmountAfterReserve === 'function')
+            ? domain.computeBridgeAmountAfterReserve({ stageAmtRaw, reserveRaw: reserveRaw.toString() }).bridgeAmtRaw
+            : (BigInt(stageAmtRaw || '0') > reserveRaw ? (BigInt(stageAmtRaw || '0') - reserveRaw).toString() : '0');
           const bridgeAmtStr = isPostOriginDex ? intents.fromBaseUnits(bridgeAmtRaw, bridgeToken.decimals) : amtStr;
           const bridgeAvail = isPostOriginDex
             ? Number(intents.fromBaseUnits(stageAmtRaw, bridgeToken.decimals))
@@ -1011,19 +980,9 @@
             title: `${fromToken.symbol} ➔ ${first.outSymbol || toToken.symbol} (Stage 1)`
           });
           const postOutBal = await intents.fetchNearNep141Balances(nearId, { [first.tokenOut]: first.outDecimals || 8 }).catch(() => null);
-          const expectedOut = BigInt(swapRes.amountOut || first.expectedOut || '0');
-          const hasPreOut = preOutRaw !== null;
-          let deltaOut = (hasPreOut && postOutBal?.[first.tokenOut]?.raw != null)
-            ? (BigInt(postOutBal[first.tokenOut].raw) > preOutRaw ? (BigInt(postOutBal[first.tokenOut].raw) - preOutRaw) : 0n)
-            : (hasPreOut ? 0n : expectedOut);
-          if (hasPreOut && deltaOut <= 0n) {
-            throw new Error(t(
-              `第一阶段兑换后余额未增加，已暂停第二阶段以保护既有余额${swapRes?.txHash ? ` (Tx: ${swapRes.txHash})` : ''}`,
-              `Balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${swapRes?.txHash ? ` (Tx: ${swapRes.txHash})` : ''}`
-            ));
-          }
-          if (expectedOut > 0n && deltaOut > expectedOut) deltaOut = expectedOut;
-          const bridgeInRaw = (hasPreOut ? deltaOut : (deltaOut > 0n ? deltaOut : BigInt(first.expectedOut || '0'))).toString();
+          const stageOut = stageDeltaOf(preOutRaw, postOutBal?.[first.tokenOut]?.raw, swapRes.amountOut || first.expectedOut || '0');
+          if (!stageOut.ok) throw new Error(describeStageBalanceFailure('', swapRes?.txHash));
+          const bridgeInRaw = stageOut.sendRaw;
           const destFollow = await buildDestDexFollowUp(outLeg.expectedOut);
           let liveOut;
           let sendBridge = null;

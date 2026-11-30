@@ -1,0 +1,59 @@
+// Domain 层 · Swap 源链充值转出计划：判定该用哪条链的哪种转出（纯函数）。
+// 真实构建/签名/广播由上层注入的 Chains 端口执行（NEAR/EVM/Solana/Pearl/Bitcoin transfer.mjs），
+// 这里只决定“哪条路径 + 需要哪些参数”，并在不支持时给出稳定错误码。
+
+export const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
+
+const EVM_LIKE_CHAINS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
+
+/** 是否原生 SOL（无合约地址 / wrapped SOL mint / 符号 SOL）。 */
+export function isNativeSolToken(token) {
+  if (!token) return false;
+  const contract = String(token.contractAddress || '');
+  if (!contract) return true;
+  if (contract === SOL_NATIVE_MINT) return true;
+  return String(token.symbol || '').toUpperCase() === 'SOL';
+}
+
+/**
+ * 源链转出计划。
+ * 返回 { kind, chain, tokenContract, tokenSymbol, nativeAmountField, ... }：
+ * - near_native: NEAR 原生（amountNear）
+ * - near_nep141: NEAR NEP-141（tokenContract/decimals/amount）
+ * - sol_native / sol_spl
+ * - prl / btc（UTXO，feeDeductMode=extra）
+ * - evm（原生或 ERC-20）
+ * - unsupported（带 code，上层抛错，绝不伪造成功）
+ */
+export function planOriginDeposit({ fromToken = null, evmChainKeys = EVM_LIKE_CHAINS } = {}) {
+  if (!fromToken) return { kind: 'unsupported', code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', chain: '' };
+  const bc = String(fromToken.blockchain || '').toLowerCase();
+  const tokenContract = fromToken.contractAddress || '';
+  const tokenSymbol = fromToken.symbol || '';
+  if (bc === 'near' && tokenSymbol === 'NEAR') {
+    return { kind: 'near_native', chain: bc, tokenContract: '', tokenSymbol, decimals: 24 };
+  }
+  if (bc === 'near' && tokenContract) {
+    return { kind: 'near_nep141', chain: bc, tokenContract, tokenSymbol, decimals: fromToken.decimals };
+  }
+  if (bc === 'sol') {
+    return isNativeSolToken(fromToken)
+      ? { kind: 'sol_native', chain: bc, tokenContract: '', tokenSymbol, decimals: 9 }
+      : { kind: 'sol_spl', chain: bc, tokenContract, tokenSymbol, decimals: fromToken.decimals || 6 };
+  }
+  if (bc === 'prl') return { kind: 'prl', chain: bc, tokenContract: '', tokenSymbol, decimals: fromToken.decimals || 8 };
+  if (bc === 'btc') return { kind: 'btc', chain: bc, tokenContract: '', tokenSymbol, decimals: fromToken.decimals || 8 };
+  const keys = Array.isArray(evmChainKeys) ? evmChainKeys : EVM_LIKE_CHAINS;
+  if (keys.includes(bc)) return { kind: 'evm', chain: bc, tokenContract, tokenSymbol, decimals: fromToken.decimals };
+  return { kind: 'unsupported', code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', chain: bc, tokenContract, tokenSymbol };
+}
+
+/** 不支持的源链转出文案（与旧层一致）。 */
+export function describeUnsupportedOriginDeposit({ chain } = {}, t) {
+  const tr = typeof t === 'function' ? t : (zh) => zh;
+  const bc = String(chain || '').toUpperCase();
+  return tr(
+    `暂不支持从 ${bc} 自动发送源链交易`,
+    `Auto origin deposit from ${bc} is unavailable`
+  );
+}
