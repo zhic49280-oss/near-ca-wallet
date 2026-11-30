@@ -1,0 +1,135 @@
+# 执行方式：安全优先的纵向切片（2026-11-30）
+
+> 这份文件回答两个问题：**“怎么一次性把项目迁完”** 和 **“为什么不是一次大爆炸”**。
+> 结论：一次性排完计划、连续执行、多次小提交直到完成；**不做一次性重写/一次性大提交**。
+> 关联：`docs/SECURITY_BASELINE.md`、`docs/REFACTOR_PLAN.md`、`docs/LEGACY_INVENTORY.md`。
+
+## 1. 为什么不做“一次性大爆炸”
+
+当前真实规模（`docs/LEGACY_INVENTORY.md`）：
+
+- 86 个旧分片、50,106 行；加上 4 个独立模块约 57k 行。
+- 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
+- Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
+- 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
+- Domain / Chains 目录刚建立，真正迁走的业务逻辑很少。
+
+在这个基础上“一次性全部重写”= 写一个新钱包，不是重构：
+
+- 无法用现有测试证明行为等价；
+- 出问题无法定位是哪个切片、哪条链、哪次改动；
+- 长期分支会与现有功能改动冲突；
+- 手机钱包最关键路径（签名/广播/余额）没有已知答案测试前，大改风险不可接受。
+
+**所以选择：strangler（绞杀者）+ 安全优先的纵向切片。** 每次只切一个功能，穿透四层，做完删旧代码；整个项目是一条连续的执行线，不是一次提交。
+
+## 2. 执行方式
+
+- 分支：继续在 `refactor/layered-architecture`；不 push、不合并 `main`，除非用户明确指令。
+- 每个切片 = 一张卡：`Backlog → Ready → In Progress → Review → Done`。
+- 每个切片完成标准（DoD）：
+  1. 目标功能只走新层（UI → Domain → Chains → Infra）；
+  2. 旧代码引用为 0（grep 证明），同一切片删除旧实现；
+  3. 真实行为测试 + 现有 E2E 全绿；
+  4. `npm run check` 全绿；
+  5. 本地 commit + 更新 `REFACTOR_PLAN` §5.1 / `DECISIONS`；
+  6. 不新增跨层 import，不新增全局变量，不让 secret 进入 UI。
+- 看板不是装饰：每张卡写清范围、涉及文件、依赖、验收、停止条件；用户只需在 Review 批量看，不需要每步确认。
+
+### 2.1 自主权与停止清单
+
+**可自主执行：**
+- 在新层建目录/模块/接口；
+- 写测试、迁移代码、删除已迁走的旧代码；
+- 本地 commit、更新文档、更新看板/进度。
+
+**必须停下来问：**
+- 改产品行为/交互/文案；
+- 改 AGENTS 红线（PIN、安全策略、无锁屏回退）；
+- 新增运行时/开发依赖；
+- 删除用户数据/不可逆迁移；
+- `git push`、合并 `main`、删分支；
+- 密钥策略变更（生物识别失效、换机恢复、Web 安全预期）。
+
+## 3. 主线与卡片
+
+### 0）决策（必须先定）
+- 无锁屏设备：**默认设备绑定密钥 + 提示**（不强制挡人，符合 §9）。
+- iOS 生物识别变更：**默认 `.biometryAny` + 系统密码兜底**。
+- Web：**先按开发/演示处理**，不作为安全基准。
+- 是否需要新增 ESLint：先用无依赖 Node 检查脚本，等边界稳定后再评估。
+
+### A）安全底座（最高优先）
+- A1 `src/infra/vault`：信封加密 + key provider + vault store。**已完成 v0**。
+- A2 `src/domain/wallet`：public/secret 拆分 + 迁移计划。**已完成 v0**。
+- A3 NativeVault 插件：Android Keystore + iOS Keychain，生物识别解锁；真机覆盖安装/重签名/升级测试。
+- A4 状态接入：`000-store` / `020-i18n-render` / `010-security` 切到 vault；启动页只读 public/meta。
+- A5 自动锁定：退后台清 secret、回前台自动生物识别、高价值签名二次验证。
+- A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。
+
+### B）护栏（与 A 并行）
+- B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。
+- B2 UI 禁止直接访问 `window.NearCA*`：只允许一个受控 bridge。
+- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数（除非白名单）。
+- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段。
+- B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。
+
+### C）切片（按风险 × 改动频率）
+- C1 Contacts / Receive（简单，验证配方）
+- C2 Send（关键：表单、余额校验、Gas、签名、E2E）
+- C3 Swap（复杂：报价、路由、执行、跨链）
+- C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）
+- C5 剩余工具页
+
+每个 C 切片都必须：新层实现 + 真测试 + 删除对应旧分片代码 + 更新文档。**不允许“先留着旧代码以后再说”。**
+
+### D）测试有效性（贯穿）
+- D1 签名已知答案：EVM / Solana / BTC / NEAR。
+- D2 金额/手续费/余额校验属性测试。
+- D3 mutation 抽检：故意改坏关键逻辑，测试必须红。
+- D4 夜间真实只读 RPC 冒烟（余额/报价），避免全 mock。
+- D5 旧“读源码”测试随功能切片删除，不单独重写 274 个。
+
+### E）收尾
+- E1 单次 Vite 构建，入口 `src/main.ts`（或 `main.jsx`）。
+- E2 删除 `src/parts/`、`build-parts.js`、`src/infra.js` 桥接、全局 `NearCA*`。
+- E3 TS 迁移（Infra → Chains → Domain → UI，可选但建议）。
+- E4 CI 加 `npm run check` + 边界/泄漏/mutation 门禁。
+
+## 4. 并行规则
+
+- A（安全底座）、B（护栏）、D（测试）可以并行。
+- C 系列因为共享 IIFE 作用域，**必须串行**；不要让多个 agent 同时改 `ui-controller`。
+- 每个切片独立提交；冲突时以“旧代码只减不增”为原则。
+
+## 5. 进度指标（写进 REFACTOR_PLAN §5.1）
+
+- `src/parts` 行数/分片数（只减不增）。
+- UI 直接调用 `window.NearCA*` 的数量（目标 0）。
+- public 状态中 secret 字段数量（目标 0）。
+- 迁移切片的旧代码引用数（目标 0）。
+- Vitest 真实行为测试数量；旧 `readFileSync` 测试数量（只减不增）。
+- 关键模块 mutation 杀死率；真实 RPC 冒烟通过率。
+- 首屏 JS 体积。
+
+## 6. 当前进度（2026-11-30）
+
+- ✅ Vault 信封加密 + key provider + store（`src/infra/vault/*`）+ NativeVault JS 适配器（原生实现待补）。
+- ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
+- ✅ 22 个新真实行为测试；Vitest 87 全绿。
+- ✅ Legacy inventory：86 分片、50,106 行、1,535 个顶层定义。
+- ✅ 依赖边界 0 违规。
+- ⬜ NativeVault 插件 + 真机验证。
+- ⬜ 现有 App 接入 vault（**当前仍走旧明文存储**）。
+- ⬜ B 护栏、C 切片、D 测试有效性、E 收尾。
+
+## 7. 下一步（不需要用户逐卡确认）
+
+1. 写 NativeVault 插件（Android/iOS）+ 接口测试；先在 Android 构建验证，iOS 需要 macOS/Xcode 验证。
+2. 做一次“迁移 dry-run”：在测试数据上跑 public/secret 拆分 + 加密 + 回读，不删旧数据。
+3. 接 `010-security` 的自动解锁：`engageAppLock(autoPrompt)` → NativeVault.unlock。
+4. 接 `020-i18n-render` / `000-store`：`NearCAState` 只保留 public。
+5. 按 C1 → C2 → C3 开始切片，每个切片删旧代码。
+6. 完成 A/B 后再决定是否一次性切构建（E）；不要提前删 `src/parts`。
+
+> 一句话：**一次性是“一条连续的执行线”，不是“一次提交”。** 这样既能不停下来反复问，也不会把钱包一次性赌进去。

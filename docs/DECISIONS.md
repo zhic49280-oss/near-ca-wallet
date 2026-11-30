@@ -42,3 +42,23 @@
 - 构建：最终统一用 Vite 单次构建（ES 模块 + 按需拆分），拆除 `src/parts/` 拼接与全局变量。
 - 语言：新代码目前用 JS + JSDoc（`.mjs`）；计划逐步迁移到 TypeScript，且迁移顺序与分层顺序一致（Infra → Chains → Domain → UI）。
 - 理由：先把“边界”立住，再加类型，避免同时做两件大事导致无法定位问题。
+
+## 2026-11-30 · 钱包 secret 与 public 分离，Vault 只存 secret
+- 背景：`near_ca_wallets_v1` 把 mnemonic/各链私钥与余额混在一个 wallet 对象里，`window.NearCAState.getActiveWallet()` 原样返回，UI 可读明文。
+- 决定：新增 `WalletPublic`（地址/余额/设置）与 `WalletSecret`（助记词/私钥）；`NearCAState` 只持有 public；secret 只进 `src/infra/vault` 的加密信封；新增字段若名字像 secret 默认归 secret。
+- 后果：UI 取数接口、签名路径、启动页锁屏检测都要改为 public/vault 两套；迁移必须先加密回读校验，再删旧明文。
+
+## 2026-11-30 · Vault 密钥交给系统安全区 + 生物识别，不加 App PIN
+- 背景：用户要求“只要生物识别就能解锁”，与 AGENTS §9 一致；生物识别本身不能当 KDF。
+- 决定：随机主密钥加密 secret；主密钥由 iOS Keychain / Android Keystore 托管，读取时用 Face ID/指纹（系统密码兜底）授权；无锁屏设备降级为设备绑定密钥并提示；不引入应用内 PIN，不使用 iCloud Keychain 同步。
+- 后果：NativeVault 插件需要真机验证覆盖安装/重签名/升级/卸载重装；换机/卸载丢 key 时靠助记词恢复。
+
+## 2026-11-30 · 执行方式：安全优先的纵向切片，不做一次性大爆炸
+- 背景：86 个旧分片、50,106 行，43 个 `ui-controller` 分片共享一个 IIFE 作用域；旧测试大量是“读源码找文字”。
+- 决定：一条连续执行线 + 看板卡片；每个切片穿透 UI/Domain/Chains/Infra，做完删旧代码；层只作为依赖方向，不作为施工顺序。安全/护栏/测试可并行，UI 切片串行。
+- 后果：不追求一次性提交；`src/parts` 只减不增；每片必须真测试 + E2E + 本地 commit。
+
+## 2026-11-30 · Vault v0 只是基础，尚未接入 App
+- 背景：本轮实现了加密信封、key provider、vault store、public/secret 拆分与测试，但没有 NativeVault 插件，也没有切换现有状态存储。
+- 决定：明确标注“未接入”；现有 App 仍走明文 `near_ca_wallets_v1`，不得对外宣称已安全。
+- 后果：下一步必须先做 NativeVault + 迁移 dry-run + 状态接入，再谈切片。

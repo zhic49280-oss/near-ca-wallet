@@ -104,12 +104,22 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
-- **当前所处阶段**：阶段 3a（Infra）后段；阶段 2 并行进行。
-- **最近完成**：Solana / EVM / NEAR 故障切换迁入 `RpcPool`（提交 `4e39f75`）。
-- **下一步（建议）**：① 统一重复工具函数（`safeRequire` 等）；② 迁剩余节点选择逻辑；③ 补交易签名测试。
-- **基线**：`npm run check` 全绿（Vitest 65 个、旧测试 274 个、依赖边界无违规）。
+- **当前所处阶段**：阶段 3a（Infra）后段 + 安全底座 v0；阶段 2 并行进行。
+- **最近完成（2026-11-30）**：
+  - 新增 `src/infra/vault/*`：AES-256-GCM 信封加密、key provider、vault store（初始化/解锁/锁定/读写/销毁）、NativeVault JS 适配器。
+  - 新增 `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、旧数据迁移计划（纯函数）。
+  - 新增 22 个真实行为测试（Vitest 87 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,106 行、1,535 个顶层定义）。
+  - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
+- **下一步（按 EXECUTION_PLAN）**：
+  1. 写 NativeVault 插件（Android Keystore / iOS Keychain + 生物识别），先在 Android 构建验证；
+  2. 迁移 dry-run：旧明文 → public/secret → 加密 → 回读校验（不删旧数据）；
+  3. 接 `010-security` 自动解锁与 `020-i18n-render` / `000-store` 明密分离；
+  4. 加 B 护栏（parts 纳入依赖规则、UI 禁止 `window.NearCA*`、legacy freeze）；
+  5. 按 C1 Contacts/Receive → C2 Send → C3 Swap 开始切片，每片删旧代码。
+- **重要状态**：Vault 目前是**未接入的基础模块**；现有 App 仍使用 `near_ca_wallets_v1` 明文存储，尚未变安全，不能误报为已完成。
+- **基线**：`npm run check` 全绿（Vitest 87 个、旧测试 274 个、依赖边界无违规）。
 - **分支**：`refactor/layered-architecture`，均为本地提交，未推送，`main` 未改动。
-- **不要忘记的约束**：不 push / 不合并；一次只改一层；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
+- **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
 ## 5.2 新对话恢复流程（给 AI）
 1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 §5.1 → `docs/DECISIONS.md` 最近几条。

@@ -5,7 +5,7 @@
 
 ## 0. 开工前必做（每次对话都要）
 
-1. 读 `AGENTS.md`（红线）→ 本文件 → `docs/ARCHITECTURE.md` → `docs/REFACTOR_PLAN.md` 的「当前进度」→ `docs/DECISIONS.md` 最近几条。
+1. 读 `AGENTS.md`（红线）→ 本文件 → `docs/ARCHITECTURE.md` → `docs/REFACTOR_PLAN.md` 的「当前进度」→ `docs/DECISIONS.md` 最近几条。安全相关改动加读 `docs/SECURITY_BASELINE.md`；执行方式与切片顺序见 `docs/EXECUTION_PLAN.md`；分片耦合见 `docs/LEGACY_INVENTORY.md`。
 2. `git status` 确认工作区干净、当前在 `refactor/layered-architecture`（或用户指定分支）。
 3. `npm run check` 跑一遍，记录基线（全部应为绿）。基线不绿先报告，不要在红的基础上继续改。
 4. 复述需求：这次要改 **哪一层、哪几个文件、做到什么算完成**，让用户确认后再动手。
