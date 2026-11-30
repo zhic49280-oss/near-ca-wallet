@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-30T07:15:01.481Z",
+  "generatedAt": "2026-11-30T07:16:35.001Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 50248,
-  "totalBytes": 2345060,
+  "totalLines": 50213,
+  "totalBytes": 2343454,
   "totalDefinitions": 1542,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
@@ -14,7 +14,7 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 27084,
+      "lines": 27049,
       "definitions": 803,
       "domIds": 436,
       "storageKeys": 6,
@@ -10497,8 +10497,8 @@
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
       "group": "ui-controller",
-      "bytes": 16910,
-      "lines": 356,
+      "bytes": 15304,
+      "lines": 321,
       "definitions": [
         {
           "name": "refreshStakingMetrics",

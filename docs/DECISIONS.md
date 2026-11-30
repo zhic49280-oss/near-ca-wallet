@@ -93,6 +93,11 @@
 - 决定：新增 `src/domain/swap/price-impact.mjs`（5% high、15% critical、无效输入 none、负影响夹到 0）；旧 `100-swap-state` 只调用 Domain。
 - 后果：`100-swap-state` 减少 6 行；新增 3 个真实行为测试；报价/路由/执行留在旧层，后续切片继续拆。
 
+## 2026-11-30 · C4 Earn 先抽池筛选/分类/APY，链上余额查询留在旧层
+- 背景：Earn 的筛选、分类、锁仓费率、APY 文案是纯展示逻辑；`getEarnPoolAvailableBalance` 依赖链适配器/合约，暂不搬。
+- 决定：新增 `src/domain/earn/pools.mjs`；旧 `169-earn-helpers` 只调用 Domain，`getPoolCategoryMeta/formatLockTierLabel/formatPoolApyText` 的 i18n 函数由旧层注入。
+- 后果：`169-earn-helpers` 减少 35 行；新增 5 个真实行为测试；Perps/Limit/DApp/WC 仍留在旧层。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

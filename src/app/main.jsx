@@ -64,6 +64,13 @@ import {
   resolveSendGasPlan
 } from '../domain/send/index.mjs';
 import { computeSwapPriceImpact } from '../domain/swap/index.mjs';
+import {
+  getFilteredStakingPools,
+  getPoolCategoryMeta,
+  getEffectivePoolRate,
+  formatLockTierLabel,
+  formatPoolApyText
+} from '../domain/earn/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -287,7 +294,12 @@ export {
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
   resolveSendGasPlan,
-  computeSwapPriceImpact
+  computeSwapPriceImpact,
+  getFilteredStakingPools,
+  getPoolCategoryMeta,
+  getEffectivePoolRate,
+  formatLockTierLabel,
+  formatPoolApyText
 };
 
 export function mountAppRoot(rootEl) {
@@ -329,6 +341,11 @@ const NearCAFramework = {
   isSendMaxSweepActive,
   resolveSendGasPlan,
   computeSwapPriceImpact,
+  getFilteredStakingPools,
+  getPoolCategoryMeta,
+  getEffectivePoolRate,
+  formatLockTierLabel,
+  formatPoolApyText,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,

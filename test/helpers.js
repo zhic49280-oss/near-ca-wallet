@@ -28,8 +28,9 @@ const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
 const contactDomain = require('../src/domain/contacts/contact-record.mjs');
 const sendDomain = require('../src/domain/send/send-asset.mjs');
 const swapDomain = require('../src/domain/swap/price-impact.mjs');
+const earnDomain = require('../src/domain/earn/pools.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, swapDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, swapDomain, earnDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

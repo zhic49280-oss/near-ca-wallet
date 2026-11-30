@@ -3,3 +3,4 @@ export * from './wallet/index.mjs';
 export * from './contacts/index.mjs';
 export * from './send/index.mjs';
 export * from './swap/index.mjs';
+export * from './earn/index.mjs';

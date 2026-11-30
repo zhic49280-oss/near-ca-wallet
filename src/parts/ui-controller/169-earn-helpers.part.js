@@ -96,74 +96,39 @@
   }
 
   function getFilteredStakingPools(pools, filterKey, searchQuery) {
-    const list = Array.isArray(pools) ? pools : [];
-    const q = String(searchQuery || '').trim().toLowerCase();
-    if (q) {
-      return list.filter((p) => {
-        const haystack = [
-          p.id, p.name, p.protocol, p.inSymbol, p.outSymbol,
-          p.chainLabel, p.chain, p.contract, p.tokenContract, p.inputMint
-        ].filter(Boolean).join(' ').toLowerCase();
-        return haystack.includes(q);
-      });
-    }
-    const f = String(filterKey || 'featured').toLowerCase();
-    if (f === 'all') return list;
-    if (f === 'lending') return list.filter((p) => p.category === 'lending' || p.isAaveV3 || p.isBurrowSupply || p.isErc4626 || p.isLockConvert);
-    if (f === 'staking') return list.filter((p) => p.category === 'staking' || (!p.isAaveV3 && !p.isBurrowSupply && !p.isErc4626 && !p.isLockConvert));
-    if (f === 'near') return list.filter((p) => p.chain === 'near');
-    if (f === 'sol') return list.filter((p) => p.chain === 'sol');
-    if (f === 'evm') return list.filter((p) => p.chain !== 'near' && p.chain !== 'sol');
-    return list.filter((p) => Boolean(p.featured));
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.getFilteredStakingPools === 'function'
+      ? fw.getFilteredStakingPools(pools, filterKey, searchQuery)
+      : [];
   }
 
   function getPoolCategoryMeta(pool) {
-    if (!pool) return { label: '', cls: 'cat-staking' };
-    if (pool.isAaveV3 || pool.isBurrowSupply) {
-      return { label: t('借贷 Lending', 'Lending'), cls: 'cat-lending' };
-    }
-    if (pool.isErc4626 || pool.isLockConvert || pool.category === 'lending') {
-      return { label: t('金库 Vault', 'Vault'), cls: 'cat-vault' };
-    }
-    return { label: t('质押 Staking', 'Staking'), cls: 'cat-staking' };
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.getPoolCategoryMeta === 'function'
+      ? fw.getPoolCategoryMeta(pool, t)
+      : { label: '', cls: 'cat-staking' };
   }
 
   function getEffectivePoolRate(pool) {
-    if (!pool) return null;
-    if (pool.isLockConvert && Array.isArray(pool.lockTiers) && pool.lockTiers.length > 0) {
-      const lockDays = Number(getState().staking.lockDays || 181);
-      const hit = pool.lockTiers.find((tier) => Number(tier.days) === lockDays) || pool.lockTiers[pool.lockTiers.length - 1];
-      return hit ? Number(hit.rate) : pool.rate;
-    }
-    return pool.rate;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const lockDays = getState().staking.lockDays || 181;
+    return fw && typeof fw.getEffectivePoolRate === 'function'
+      ? fw.getEffectivePoolRate(pool, lockDays)
+      : (pool ? pool.rate : null);
   }
 
   function formatLockTierLabel(tier) {
-    const days = Number(tier.days);
-    const pct = `${Math.round(Number(tier.rate) * 100)}%`;
-    if (days === 15) return t(`2周 (15天 · ${pct})`, `2W (15d · ${pct})`);
-    if (days === 45) return t(`1.5个月 (45天 · ${pct})`, `1.5M (45d · ${pct})`);
-    if (days === 91) return t(`3个月 (91天 · ${pct})`, `3M (91d · ${pct})`);
-    if (days === 181) return t(`6个月 (181天 · ${pct})`, `6M (181d · ${pct})`);
-    return t(`${days}天 · ${pct}`, `${days}d · ${pct}`);
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.formatLockTierLabel === 'function'
+      ? fw.formatLockTierLabel(tier, t)
+      : '--';
   }
 
   function formatPoolApyText(p) {
-    if (p.isLockConvert) {
-      if (Array.isArray(p.lockTiers) && p.lockTiers.length > 0) {
-        const minPct = Math.round(p.lockTiers[0].rate * 100);
-        const maxPct = Math.round(p.lockTiers[p.lockTiers.length - 1].rate * 100);
-        return t(`${minPct}%~${maxPct}% 兑换`, `${minPct}%~${maxPct}%`);
-      }
-      return '--';
-    }
-    if (typeof p.apy === 'number' && Number.isFinite(p.apy)) {
-      if (p.isJupiterDao || p.isAsrEstimated) {
-        return t(`ASR 估算 ~${p.apy.toFixed(2)}%`, `ASR Est. ~${p.apy.toFixed(2)}%`);
-      }
-      return `${p.apy.toFixed(2)}%`;
-    }
-    return '--';
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.formatPoolApyText === 'function'
+      ? fw.formatPoolApyText(p, t)
+      : '--';
   }
 
 
