@@ -13,7 +13,9 @@
     "sync": "npm run build",
     "test:unit": "vitest run",
     "check:deps": "depcruise src --config .dependency-cruiser.cjs",
-    "check": "npm run check:deps && npm run test:unit && npm test"
+    "check:legacy": "node scripts/check-legacy-freeze.js",
+    "check:ui-globals": "node scripts/check-ui-globals.js",
+    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run test:unit && npm test"
   },
   "type": "commonjs",
   "license": "ISC",

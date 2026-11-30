@@ -68,11 +68,11 @@
 - A6 旧数据迁移：先加密回读校验，再删明文；失败保留旧数据。
 
 ### B）护栏（与 A 并行）
-- B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。
-- B2 UI 禁止直接访问 `window.NearCA*`：只允许一个受控 bridge。
-- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数（除非白名单）。
-- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段。
-- B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。
+- B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**待做**
+- B2 UI 全局耦合基线 + 只减不增（`scripts/check-ui-globals.js`，基线 `docs/ui-globals-baseline.json`）。**已落地**
+- B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**
+- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段（Domain 测试已有；运行时接入待做）。
+- B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**待做**
 
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）

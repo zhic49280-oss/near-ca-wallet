@@ -109,6 +109,7 @@
   - 新增 `src/infra/vault/*`：AES-256-GCM 信封加密、key provider、vault store（初始化/解锁/锁定/读写/销毁）、NativeVault JS 适配器、旧明文迁移编排。
   - 新增 `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、旧数据迁移计划（纯函数）。
   - 新增 29 个真实行为测试（Vitest 94 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,106 行、1,535 个顶层定义）。
+  - 新增护栏：`scripts/check-legacy-freeze.js`（`src/parts` 只减不增）、`scripts/check-ui-globals.js`（UI 对 `window.NearCA*` 的引用只减不增），已接入 `npm run check`。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
 - **下一步（按 EXECUTION_PLAN）**：
   1. 写 NativeVault 插件（Android Keystore / iOS Keychain + 生物识别），先在 Android 构建验证；

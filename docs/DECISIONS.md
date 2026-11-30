@@ -62,3 +62,8 @@
 - 背景：本轮实现了加密信封、key provider、vault store、public/secret 拆分与测试，但没有 NativeVault 插件，也没有切换现有状态存储。
 - 决定：明确标注“未接入”；现有 App 仍走明文 `near_ca_wallets_v1`，不得对外宣称已安全。
 - 后果：下一步必须先做 NativeVault + 迁移 dry-run + 状态接入，再谈切片。
+
+## 2026-11-30 · 护栏：legacy 只减不增 + UI 全局耦合只减不增
+- 背景：计划要求“旧分片不再堆新功能”，但靠人自觉不可靠；UI 继续新增 `window.NearCA*` 会让迁移永远无法收口。
+- 决定：`scripts/check-legacy-freeze.js` 以 `docs/legacy-inventory.json` 为基线，禁止新增/变大 `src/parts` 分片；`scripts/check-ui-globals.js` 以 `docs/ui-globals-baseline.json` 为基线，禁止新增 `window/globalThis.NearCA*` 引用；两者接入 `npm run check`。
+- 后果：迁移时只允许删旧代码；如确需改旧分片，先说明原因并更新基线，不能悄悄加回去。

@@ -126,6 +126,7 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口；原生实现待补）。
 - `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`：29 个真实行为测试（Vitest 94 全绿）。
 - `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,106 行、1,535 个顶层定义的静态盘点。
+- `scripts/check-legacy-freeze.js` + `scripts/check-ui-globals.js`：已接入 `npm run check`，`src/parts` 只减不增、UI 对 `window.NearCA*` 的引用只减不增。
 
 **尚未落地（重要）**：
 - NativeVault 插件（Keychain/Keystore + 生物识别）尚未写/编译/真机验证。
