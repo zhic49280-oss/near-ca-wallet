@@ -121,9 +121,10 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `src/infra/vault/envelope.mjs`：AES-256-GCM 信封、AAD、密钥导入/生成、错误码。
 - `src/infra/vault/key-provider.mjs`：内存/IndexedDB 密钥提供者、Web cipher 接口。
 - `src/infra/vault/vault-store.mjs`：初始化/解锁/锁定/读/写/销毁、元数据、损坏检测。
+- `src/infra/vault/legacy-migration.mjs`：旧明文 → public/secret 的迁移编排（plan/migrate/verify/confirm/rollback）。
 - `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、迁移计划（纯函数）。
 - `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口；原生实现待补）。
-- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`：22 个真实行为测试（Vitest 87 全绿）。
+- `test/unit/vault.spec.mjs`、`test/unit/wallet-record.spec.mjs`、`test/unit/native-cipher.spec.mjs`、`test/unit/legacy-migration.spec.mjs`：29 个真实行为测试（Vitest 94 全绿）。
 - `scripts/legacy-inventory.js` + `docs/LEGACY_INVENTORY.md`：86 个分片、50,106 行、1,535 个顶层定义的静态盘点。
 
 **尚未落地（重要）**：

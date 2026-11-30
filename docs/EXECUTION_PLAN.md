@@ -115,8 +115,9 @@
 ## 6. 当前进度（2026-11-30）
 
 - ✅ Vault 信封加密 + key provider + store（`src/infra/vault/*`）+ NativeVault JS 适配器（原生实现待补）。
+- ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
-- ✅ 22 个新真实行为测试；Vitest 87 全绿。
+- ✅ 29 个新真实行为测试；Vitest 94 全绿。
 - ✅ Legacy inventory：86 分片、50,106 行、1,535 个顶层定义。
 - ✅ 依赖边界 0 违规。
 - ⬜ NativeVault 插件 + 真机验证。
@@ -126,7 +127,7 @@
 ## 7. 下一步（不需要用户逐卡确认）
 
 1. 写 NativeVault 插件（Android/iOS）+ 接口测试；先在 Android 构建验证，iOS 需要 macOS/Xcode 验证。
-2. 做一次“迁移 dry-run”：在测试数据上跑 public/secret 拆分 + 加密 + 回读，不删旧数据。
+2. 迁移编排已实现（plan/migrate/verify/confirm/rollback）；下一步接 App 启动确认与失败回滚。
 3. 接 `010-security` 的自动解锁：`engageAppLock(autoPrompt)` → NativeVault.unlock。
 4. 接 `020-i18n-render` / `000-store`：`NearCAState` 只保留 public。
 5. 按 C1 → C2 → C3 开始切片，每个切片删旧代码。
