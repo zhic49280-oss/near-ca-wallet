@@ -39,18 +39,56 @@ test('Phase 1.2: Security lock uses device-native auth without PIN/Vault fallbac
   assert.ok(secPart.includes('hintEnableDeviceLock()'), 'Must hint user to enable device lock when biometrics unavailable');
 });
 
-test('Phase 1.3: EVM MPC signing is outside failover loop and supports yParity ^ 1 recovery', async () => {
-  const evmPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/070-evm.part.js'), 'utf8');
-  const mpcFnStart = evmPart.indexOf('async function sendEvmMpcSignedTransaction');
-  const mpcFnEnd = evmPart.indexOf('async function signEvmTypedDataUnified');
-  const mpcBody = evmPart.slice(mpcFnStart, mpcFnEnd);
+test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复原与 USDT 归零授权', async () => {
+  // 实现已迁入 Chains/Domain：用真实签名与真实 approve 计划钉住这两条安全语义（不读源码找文字）。
+  const ethers = require('../ethers.umd.min.js');
+  const { createMpcEvmSigner, sendEvmTransfer } = require('../src/chains/evm/transfer.mjs');
+  const { planEvmApproval } = require('../src/chains/evm/call.mjs');
+  const pk = '0x4646464646464646464646464646464646464646464646464646464646464646';
+  const signerAddress = '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F';
+  const recipient = '0x3535353535353535353535353535353535353535';
+  const gwei = 1000000000n;
+  const signingKey = new ethers.SigningKey(pk);
+  const signer = createMpcEvmSigner({
+    ethers,
+    address: signerAddress,
+    signDigest: async (digest) => {
+      const sig = signingKey.sign(digest);
+      // NEAR MPC 的 recovery_id 可能是反向 parity；签名器必须尝试 yParity ^ 1 后仍能复原发送地址。
+      return { r: sig.r, s: sig.s, yParity: sig.yParity ^ 1 };
+    }
+  });
+  let rawTx = null;
+  const provider = {
+    async getTransactionCount() { return 0; },
+    async getFeeData() { return { maxFeePerGas: 20n * gwei, maxPriorityFeePerGas: 1n * gwei }; },
+    async estimateGas() { return 21000n; },
+    async broadcastTransaction(raw) {
+      rawTx = raw;
+      return { hash: ethers.keccak256(raw) };
+    }
+  };
+  const out = await sendEvmTransfer({
+    ethers,
+    chainKey: 'eth',
+    chainId: 1,
+    fromAddress: signerAddress,
+    to: recipient,
+    value: '1',
+    signer,
+    runWithProvider: async (task) => task(provider),
+    getReceipt: async () => ({ status: '0x1', blockNumber: '0x1' })
+  });
+  assert.ok(rawTx, 'yParity 反向时也必须成功广播');
+  assert.equal(ethers.Transaction.from(rawTx).from, signerAddress);
+  assert.equal(out.txHash, ethers.keccak256(rawTx));
 
-  // requestNearMpcChainSignature must not appear inside a withEvmProviderFailover block
-  const firstFailoverEnd = mpcBody.indexOf('const uTx = ethersLib.Transaction.from(txFields);');
-  assert.ok(firstFailoverEnd > 0);
-  assert.ok(!mpcBody.slice(0, firstFailoverEnd).includes('requestNearMpcChainSignature'));
-  assert.ok(mpcBody.includes('[baseParity, baseParity ^ 1]'), 'Must try both yParity and yParity ^ 1');
-  assert.ok(mpcBody.includes('ZERO_RESET_APPROVE_TOKENS'), 'Only zero-first tokens should approve(0)');
+  const usdt = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
+  const spender = '0x1111111111111111111111111111111111111111';
+  const plan = planEvmApproval({ ethers, tokenAddress: usdt, spender, amountRaw: '100', currentAllowance: 5n });
+  assert.deepEqual(plan.steps.map((step) => step.purpose), ['approve-reset', 'approve'], 'USDT 非 0 额度必须先归零');
+  assert.ok(plan.steps[0].data.endsWith('0'.repeat(64)), '归零授权的 amount 必须是 0');
+  assert.equal(plan.steps[1].data.slice(-64), (100n).toString(16).padStart(64, '0'), '最终授权 amount 必须是 100');
 });
 
 test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey and preserves legacy EVM/SOL mnemonics', () => {

@@ -1560,11 +1560,19 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       const fw = window.NearCAFramework || {};
       return {
         transfer: typeof fw.executeEvmTransferOnChain,
+        contractCall: typeof fw.executeEvmContractCallOnChain,
+        steps: typeof fw.executeEvmStepsOnChain,
+        mapError: typeof fw.mapEvmSendError,
+        legacySender: typeof fw.createLegacyEvmSender,
         nearNative: typeof fw.sendNearNativeTransfer,
         dispatch: typeof fw.dispatchSendOnChain
       };
     })()`);
     assert.equal(shape.transfer, 'function', 'legacy IIFE namespace must expose executeEvmTransferOnChain');
+    assert.equal(shape.contractCall, 'function', 'EVM 通用发送用例必须在真实 bundle namespace 上（Swap/Staking/WC/DApp/Earn 共用）');
+    assert.equal(shape.steps, 'function', 'EVM 批量步骤用例必须在真实 bundle namespace 上');
+    assert.equal(shape.mapError, 'function', 'EVM 错误文案映射必须在真实 bundle namespace 上');
+    assert.equal(shape.legacySender, 'function', '桥接缺失时的显式旧实现必须可用');
     assert.equal(shape.nearNative, 'function', 'NEAR native delegate must also be on the namespace');
     assert.equal(shape.dispatch, 'function', 'send dispatch must stay on the namespace');
 
@@ -1580,9 +1588,11 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
           amountRaw: '1'
         });
       } catch (e) { out.noSigner = e && e.code; }
+      try { await fw.executeEvmContractCallOnChain({ wallet: {} }); } catch (e) { out.callNoEthers = e && e.code; }
       return out;
     })()`);
     assert.equal(guards.noWallet, 'EVM_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
+    assert.equal(guards.callNoEthers, 'EVM_ETHERS_REQUIRED', '通用发送缺 ethers 注入时必须拒绝，不能伪造交易');
     assert.equal(guards.noSigner, 'EVM_ETHERS_REQUIRED', 'without injected signer deps it must refuse instead of inventing a tx');
   });
 

@@ -176,3 +176,11 @@
 - 决定：`040-solana` 新增 `mapSolanaChainsError(err)`，按 code 映射为 `t(zh, en)` 双语（Gas/ATA 租金带所需与可用 SOL），并把 `code` / `txHash` / `requiredSol` / `availableSol` 挂回新 Error；两个 delegate 的 rejection 统一穿过该映射。`020-utils-crypto.toUserFriendlyError` 在网络启发式之前增加 `SOLANA_CONFIRM_TIMEOUT` / `SOLANA_TX_FAILED` / `SOLANA_GAS_INSUFFICIENT` 的 code 显式分支，文案不含 ASCII timeout/timed out/failed to fetch。
 - 基线：legacy freeze 是逐文件冻结，`020-utils-crypto` 因此 +24 行。本次用 `node scripts/check-legacy-freeze.js --update-baseline` 重新锚定基线（显式命令 + 本段理由）：020 725 → 749，但同次迁移里 `040-solana` 由 1184（基线上限）实际降到 1095，全仓 legacy 总行数 50,292 → 49,723（-569），整体仍只减不增。
 - 后果：新增 2 个真实行为测试（Domain 以 SOLANA_CONFIRM_TIMEOUT 带 txHash reject → delegate 映射后 zh 含“区块浏览器”+txHash、en 含 tx、均不再落到“网络连接超时”；真实 Domain 的 SPL 手续费不足 → zh 含“余额不足以支付交易费”与所需/可用数字且零网络请求）；删除 delegate 的 catch 或删除 020 的 timeout 分支，测试均变红（已做变异验证）。
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 通用 EVM 合约调用走 Chains + Domain，旧实现降级为显式兜底
+- 背景：`sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 被 Swap、Staking、WalletConnect、DApp、Earn 共用，内含 approve 顺序、gas 覆盖、MPC 签名与回执确认；C2-EVM-02 只迁了原生/ERC-20 转账，这些路径仍直连旧实现。
+- 决定：新增 `src/chains/evm/call.mjs`（任意 calldata、approve 计划含 USDT 归零、批量步骤、回执 revert/超时复用 `transfer.mjs`）；新增 `src/domain/send/evm-signer.mjs`（签名方式选择：`mode=auto/local/mpc`）与 `src/domain/send/evm-call.mjs`（approve → 复核 allowance → 主调用、失败 stage、批量步骤、`mapEvmSendError` 文案映射，`t` 由旧层注入）；`070-evm` 的两个旧函数变薄 delegate（保留原名与 `{ txHash, explorerUrl, receipt }`），`071/110/135/230` 统一调用 `sendEvmContractCall`，批量步骤整批交给 `executeEvmStepsOnChain`。
+- 旧路径：迁移前的两套实现逐行搬入 `src/chains/legacy/evm-send.mjs`（依赖全注入），仅当 `executeEvmContractCallOnChain` 缺失时调用并 `console.warn` 留痕；桥接存在但业务失败时直接抛错，绝不回退（避免重复广播）。
+- 取舍：WalletConnect 保持既有实际语义（旧 `sendEvmSignedTransaction` 从未导出，实际一直走 MPC），用 `mode='mpc'` 显式固定；approve gas 沿用旧 buffer（本地 1.0、MPC 1.25），主调用 1.2/1.25；带 `approvalToken` 的主调用不套用调用方 gasPrice/gasLimit（旧行为）。
+- 后果：`070-evm` 892→717、`071-evm-transfers` 580→537、`110-staking-execute` 526→524、`135-near-storage-misc` 997→993、`230-walletconnect` 796→795、`140-exports` 124→124；legacy 总行 49,387→49,162。新增 12 个 Vitest + 6 个真实 JSON-RPC mock 接线测试（含 MPC 注入、批处理、桥接缺失回退留痕）+ E2E 21 形状/守卫断言；变异验证：反转 approve 顺序、把 MPC 分支写死为本地私钥，测试均变红。
+

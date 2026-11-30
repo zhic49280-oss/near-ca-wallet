@@ -614,9 +614,8 @@
             allowZeroAmount: true
           });
         }
-        const txRes = (wallet.evmPrivateKey && typeof contracts.sendEvmSignedTransaction === 'function')
-          ? await contracts.sendEvmSignedTransaction({ chainKey: cfg[0], privateKey: wallet.evmPrivateKey, to: txReq.to || null, data: txReq.data || '0x', value: valWei.toString(), gasLimit: reqGasLimit })
-          : await contracts.sendEvmMpcSignedTransaction({ wallet, chainKey: cfg[0], to: txReq.to || null, data: txReq.data || '0x', value: valWei.toString(), gasLimit: reqGasLimit, path: 'ethereum-1' });
+        // WalletConnect 沿用既有 MPC 路径语义（旧 sendEvmSignedTransaction 从未导出，实际始终走 MPC）。
+        const txRes = await contracts.sendEvmContractCall({ wallet, mode: 'mpc', chainKey: cfg[0], to: txReq.to || null, data: txReq.data || '0x', value: valWei.toString(), gasLimit: reqGasLimit });
         result = txRes.txHash;
         if (result && typeof recordWalletActivity === 'function') {
           const sym = (cfg[1] && cfg[1].symbol) || 'ETH';

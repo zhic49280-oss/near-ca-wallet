@@ -422,185 +422,116 @@
     });
   }
 
-  function isEvmDeterministicEstimateError(err) {
-    if (!err) return false;
-    const msg = String(err.shortMessage || err.message || '').toLowerCase();
-    return Boolean(
-      err.code === 'CALL_EXCEPTION' ||
-      err.code === 'INSUFFICIENT_FUNDS' ||
-      err.code === 'NONCE_EXPIRED' ||
-      /revert|execution reverted|insufficient funds|invalid opcode|out of gas/i.test(msg)
-    );
-  }
-
-  function getEvmFallbackGasLimit(chainKey, hasData) {
-    if (!hasData) return 21000n;
-    return String(chainKey || '').toLowerCase() === 'arb' ? 600000n : 350000n;
-  }
-
-  async function sendEvmMpcSignedTransaction({
-    wallet,
-    chainKey,
-    to,
-    data = '0x',
-    value = '0',
-    approvalToken = null,
-    spender = null,
-    amountRaw = null,
-    path = 'ethereum-1',
-    gasPriceWei = null,
-    gasLimit = null
-  }) {
+  // ==================== C2-EVM-ADAPTER-01：Chains + Domain EVM 发送桥接 ====================
+  // Swap / Staking / WalletConnect / DApp / Earn 统一走 Domain 用例 executeEvmContractCallOnChain；
+  // 这里只做依赖注入与错误文案映射。旧实现在 src/chains/legacy/evm-send.mjs，
+  // 仅当 Domain 桥接缺失（旧 bundle / 测试桩）时显式回退并 console.warn 留痕，绝不静默。
+  function getEvmSendBridge() {
+    const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
     const ethersLib = getEthersLib();
-    if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library ethers unavailable'));
-    const cfg = EVM_CHAINS[String(chainKey || '').toLowerCase()];
-    if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
-    const fromAddr = wallet && (wallet.mpcEvmAddress || wallet.evmAddress);
-    if (!fromAddr) throw new Error(t('MPC EVM 地址不可用', 'MPC EVM address unavailable'));
+    if (!framework || !ethersLib) return null;
+    return { framework, ethersLib };
+  }
 
-    const signAndBroadcastOne = async (txTo, txData, txVal, useOverrideFee = false) => {
-      const valBig = BigInt(txVal || '0');
-      const normalizedTxTo = txTo ? String(txTo).trim() : null;
-      const txFields = await withEvmProviderFailover(chainKey, ethersLib, async (provider) => {
-        const nonce = await provider.getTransactionCount(fromAddr, 'pending');
-        if (useOverrideFee && gasPriceWei !== null && gasPriceWei !== undefined) {
-          const explicitTransferGas = Boolean(gasLimit && (!txData || txData === '0x'));
-          let resolvedOverrideGas = BigInt(gasLimit || 21000);
-          if (!explicitTransferGas) {
-            const estOverride = await provider.estimateGas({ from: fromAddr, to: normalizedTxTo, data: txData || '0x', value: valBig }).catch((err) => {
-              if (isEvmDeterministicEstimateError(err)) throw err;
-              return null;
-            });
-            const safeGasLimit = estOverride !== null ? ((estOverride * 120n) / 100n) : resolvedOverrideGas;
-            if (safeGasLimit > resolvedOverrideGas) resolvedOverrideGas = safeGasLimit;
-          }
-          return {
-            type: 0,
-            chainId: cfg.chainId,
-            nonce,
-            to: normalizedTxTo,
-            data: txData || '0x',
-            value: valBig,
-            gasLimit: resolvedOverrideGas,
-            gasPrice: BigInt(gasPriceWei)
-          };
-        }
-        const [feeData, est] = await Promise.all([
-          provider.getFeeData(),
-          provider.estimateGas({ from: fromAddr, to: normalizedTxTo, data: txData, value: valBig }).catch((err) => {
-            if (isEvmDeterministicEstimateError(err)) throw err;
-            return null;
-          })
-        ]);
-        const resolvedGasLimit = est !== null ? ((est * 125n) / 100n) : getEvmFallbackGasLimit(chainKey, Boolean(txData && txData !== '0x'));
-        const useEip1559 = Boolean(feeData.maxFeePerGas);
-        const maxFee = feeData.maxFeePerGas || 1000000000n;
-        const prioFeeRaw = (feeData.maxPriorityFeePerGas !== null && feeData.maxPriorityFeePerGas !== undefined)
-          ? BigInt(feeData.maxPriorityFeePerGas)
-          : ((maxFee / 4n) || 1000000n);
-        const prioFee = prioFeeRaw > maxFee ? maxFee : prioFeeRaw;
-        return useEip1559
-          ? {
-              type: 2,
-              chainId: cfg.chainId,
-              nonce,
-              to: normalizedTxTo,
-              data: txData || '0x',
-              value: valBig,
-              gasLimit: resolvedGasLimit,
-              maxFeePerGas: maxFee,
-              maxPriorityFeePerGas: prioFee
-            }
-          : {
-              type: 0,
-              chainId: cfg.chainId,
-              nonce,
-              to: normalizedTxTo,
-              data: txData || '0x',
-              value: valBig,
-              gasLimit: resolvedGasLimit,
-              gasPrice: feeData.gasPrice || 1000000000n
-            };
-      });
-
-      const uTx = ethersLib.Transaction.from(txFields);
-      const digestBytes = hexToBytes(uTx.unsignedHash.replace(/^0x/i, ''));
-      const mpcRes = await api.requestNearMpcChainSignature({
-        wallet,
-        payloadHash32Bytes: digestBytes,
-        path,
-        domainId: 0
-      });
-      const sigObj = mpcRes && mpcRes.mpcSignature;
-      if (!sigObj || !sigObj.big_r || !sigObj.big_r.affine_point || !sigObj.s || !sigObj.s.scalar) {
-        throw new Error(t('NEAR MPC 未返回有效的 Secp256k1 签名', 'NEAR MPC did not return a valid Secp256k1 signature'));
-      }
-      const rHex = sigObj.big_r.affine_point.slice(2, 66);
-      const sHex = sigObj.s.scalar.padStart(64, '0');
-      const baseParity = Number(sigObj.recovery_id || 0) & 1;
-      let matched = false;
-      for (const yParity of [baseParity, baseParity ^ 1]) {
-        uTx.signature = ethersLib.Signature.from({ r: `0x${rHex}`, s: `0x${sHex}`, yParity });
-        if (!uTx.from || uTx.from.toLowerCase() === fromAddr.toLowerCase()) {
-          matched = true;
-          break;
-        }
-      }
-      if (!matched) {
-        throw new Error(t('MPC 签名恢复地址与发送地址不匹配', 'MPC signature recovered address mismatch'));
-      }
-      const serialized = uTx.serialized;
-      return withEvmProviderFailover(chainKey, ethersLib, (provider) => provider.broadcastTransaction(serialized));
-    };
-
-    const ZERO_RESET_APPROVE_TOKENS = new Set(['0xdac17f958d2ee523a2206206994597c13d831ec7']);
-
-    async function waitAndVerifyApproval(txResp, ownerAddr, checkAllowance) {
-      await waitForApprovalReceipt(chainKey, txResp);
-      if (checkAllowance) {
-        const postAllow = await withEvmProviderFailover(chainKey, ethersLib, (provider) => {
-          const erc20 = new ethersLib.Contract(
-            approvalToken,
-            ['function allowance(address owner, address spender) view returns (uint256)'],
-            provider
-          );
-          return erc20.allowance(ownerAddr, spender);
-        });
-        if (BigInt(postAllow || 0) < BigInt(amountRaw)) {
-          throw new Error(t('授权额度尚未生效，请稍后重试', 'Approval allowance not yet confirmed; please retry'));
-        }
-      }
-    }
-
-    if (approvalToken && approvalToken.toLowerCase() !== NATIVE_EVM_SENTINEL && spender && amountRaw) {
-      const curAllow = await withEvmProviderFailover(chainKey, ethersLib, (provider) => {
-        const erc20 = new ethersLib.Contract(
-          approvalToken,
-          ['function allowance(address owner, address spender) view returns (uint256)'],
-          provider
-        );
-        return erc20.allowance(fromAddr, spender);
-      });
-      if (curAllow < BigInt(amountRaw)) {
-        const approveIface = new ethersLib.Interface(['function approve(address spender, uint256 amount) returns (bool)']);
-        if (curAllow > 0n && ZERO_RESET_APPROVE_TOKENS.has(approvalToken.toLowerCase())) {
-          const resetData = approveIface.encodeFunctionData('approve', [spender, '0']);
-          const resetResp = await signAndBroadcastOne(approvalToken, resetData, '0');
-          await waitAndVerifyApproval(resetResp, fromAddr, false);
-        }
-        const approveData = approveIface.encodeFunctionData('approve', [spender, amountRaw]);
-        const appResp = await signAndBroadcastOne(approvalToken, approveData, '0');
-        await waitAndVerifyApproval(appResp, fromAddr, true);
-      }
-    }
-
-    const txResp = await signAndBroadcastOne(to, data, value, !approvalToken);
-    const receipt = await confirmEvmTxOrThrow(chainKey, txResp && txResp.hash, 45000);
+  function createEvmSendDeps(bridge, chainKey) {
+    const key = String(chainKey || '').toLowerCase();
     return {
-      txHash: txResp.hash,
-      explorerUrl: `${cfg.explorer}${txResp.hash}`,
-      receipt
+      ethers: bridge.ethersLib,
+      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+      runWithProvider: (taskFn) => withEvmProviderFailover(key, bridge.ethersLib, (provider) => taskFn(provider)),
+      getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
     };
+  }
+
+  function mapEvmSendError(err) {
+    const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
+    if (err && framework && typeof framework.mapEvmSendError === 'function') return framework.mapEvmSendError(err, t);
+    return err;
+  }
+
+  function sendEvmViaLegacySender({ mode, wallet, chainKey, to, data, value, approvalToken, spender, amountRaw, mpcPath, gasPriceWei, gasLimit }) {
+    const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
+    const ethersLib = getEthersLib();
+    if (!framework || typeof framework.createLegacyEvmSender !== 'function' || !ethersLib) {
+      throw new Error(t('EVM 发送桥接不可用', 'EVM send bridge unavailable'));
+    }
+    const key = String(chainKey || '').toLowerCase();
+    console.warn('[evm] Chains bridge unavailable; falling back to legacy EVM sender', { chainKey: key, mode });
+    const legacy = framework.createLegacyEvmSender({
+      ethers: ethersLib,
+      t,
+      chains: EVM_CHAINS,
+      requestMpcChainSignature: (req) => api.requestNearMpcChainSignature(req),
+      withProvider: (targetKey, taskFn) => withEvmProviderFailover(targetKey, ethersLib, taskFn),
+      confirmTx: confirmEvmTxOrThrow,
+      waitApprovalReceipt: waitForApprovalReceipt
+    });
+    const useMpc = mode === 'mpc' || (mode !== 'local' && !(wallet && wallet.evmPrivateKey));
+    return useMpc
+      ? legacy.sendMpc({ wallet, chainKey: key, to, data, value, approvalToken, spender, amountRaw, path: mpcPath || 'ethereum-1', gasPriceWei, gasLimit })
+      : legacy.sendLocal({ privateKey: wallet && wallet.evmPrivateKey, chainKey: key, to, data, value, approvalToken, spender, amountRaw, gasPriceWei, gasLimit });
+  }
+
+  async function executeEvmSend({ mode = 'auto', wallet, chainKey, to, data = '0x', value = '0', approvalToken = null, spender = null, amountRaw = null, mpcPath, gasPriceWei = null, gasLimit = null }) {
+    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
+    const key = String(chainKey || '').toLowerCase();
+    const cfg = EVM_CHAINS[key];
+    if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
+    const bridge = getEvmSendBridge();
+    if (bridge && typeof bridge.framework.executeEvmContractCallOnChain === 'function') {
+      try {
+        return await bridge.framework.executeEvmContractCallOnChain({
+          wallet, mode, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
+          to, data, value, approvalToken, spender, approvalAmount: amountRaw,
+          mpcPath: mpcPath || 'ethereum-1', gasPriceWei, gasLimit,
+          ...createEvmSendDeps(bridge, key)
+        });
+      } catch (err) {
+        throw mapEvmSendError(err);
+      }
+    }
+    return sendEvmViaLegacySender({ mode, wallet, chainKey: key, to, data, value, approvalToken, spender, amountRaw, mpcPath, gasPriceWei, gasLimit });
+  }
+
+  /** Swap / Staking / DApp / Earn 的通用合约调用入口（mode=auto：本地私钥优先）。 */
+  async function sendEvmContractCall({ wallet, chainKey, to, data = '0x', value = '0', approvalToken = null, spender = null, approvalAmount = null, mode = 'auto', gasPriceWei = null, gasLimit = null }) {
+    return executeEvmSend({ mode, wallet, chainKey, to, data, value, approvalToken, spender, amountRaw: approvalAmount, gasPriceWei, gasLimit });
+  }
+
+  /** 批量步骤（Swap 聚合器等）：整批交给 Domain 顺序执行，任一步失败即中断。 */
+  async function sendEvmStepsOnChains({ wallet, chainKey, chainId, steps }) {
+    const bridge = getEvmSendBridge();
+    if (bridge && typeof bridge.framework.executeEvmStepsOnChain === 'function') {
+      try {
+        return await bridge.framework.executeEvmStepsOnChain({
+          wallet, chainKey, chainId, steps,
+          resolveChain: (cid) => {
+            const found = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === Number(cid));
+            return found ? { chainKey: found, chainId: EVM_CHAINS[found].chainId, explorerBase: EVM_CHAINS[found].explorer } : null;
+          },
+          ...createEvmSendDeps(bridge, chainKey)
+        });
+      } catch (err) {
+        throw mapEvmSendError(err);
+      }
+    }
+    console.warn('[evm] Chains batch bridge unavailable; executing steps sequentially via legacy EVM sender', { chainKey });
+    let lastRes = null;
+    for (const step of steps) {
+      const stepChainId = Number(step.chainId || chainId);
+      const targetKey = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === stepChainId) || chainKey;
+      lastRes = await executeEvmSend({ mode: 'auto', wallet, chainKey: targetKey, to: step.to, data: step.data, value: step.value !== undefined ? String(step.value) : '0', gasLimit: step.gasLimit || step.gas || null });
+    }
+    return lastRes;
+  }
+
+  // 保留原函数名与返回形状：{ txHash, explorerUrl, receipt }。
+  async function sendEvmSignedTransaction({ chainKey, privateKey, to, data = '0x', value = '0', approvalToken = null, spender = null, amountRaw = null, gasPriceWei = null, gasLimit = null }) {
+    return executeEvmSend({ mode: 'local', wallet: { evmPrivateKey: privateKey }, chainKey, to, data, value, approvalToken, spender, amountRaw, gasPriceWei, gasLimit });
+  }
+
+  async function sendEvmMpcSignedTransaction({ wallet, chainKey, to, data = '0x', value = '0', approvalToken = null, spender = null, amountRaw = null, path = 'ethereum-1', gasPriceWei = null, gasLimit = null }) {
+    return executeEvmSend({ mode: 'mpc', wallet, chainKey, to, data, value, approvalToken, spender, amountRaw, mpcPath: path, gasPriceWei, gasLimit });
   }
 
   async function signEvmTypedDataUnified({ wallet, domain, types, value, path = 'ethereum-1' } = {}) {
@@ -663,112 +594,6 @@
       yParity: sig.yParity,
       signerAddress: recovered,
       mode: 'mpc'
-    };
-  }
-
-  async function sendEvmSignedTransaction({ chainKey, privateKey, to, data = '0x', value = '0', approvalToken = null, spender = null, amountRaw = null, gasPriceWei = null, gasLimit = null }) {
-    const ethersLib = getEthersLib();
-    if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library ethers unavailable'));
-    const cfg = EVM_CHAINS[String(chainKey || '').toLowerCase()];
-    if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
-
-    const ZERO_RESET_APPROVE_TOKENS = new Set(['0xdac17f958d2ee523a2206206994597c13d831ec7']);
-
-    if (approvalToken && approvalToken.toLowerCase() !== NATIVE_EVM_SENTINEL && spender && amountRaw) {
-      const signerAddr = new ethersLib.Wallet(privateKey).address;
-      const curAllow = await withEvmProviderFailover(chainKey, ethersLib, async (provider) => {
-        const erc20 = new ethersLib.Contract(
-          approvalToken,
-          ['function allowance(address owner, address spender) view returns (uint256)'],
-          provider
-        );
-        return erc20.allowance(signerAddr, spender);
-      });
-      if (curAllow < BigInt(amountRaw)) {
-        if (curAllow > 0n && ZERO_RESET_APPROVE_TOKENS.has(approvalToken.toLowerCase())) {
-          const resetTx = await withEvmProviderFailover(chainKey, ethersLib, async (provider) => {
-            const signer = new ethersLib.Wallet(privateKey, provider);
-            const erc20 = new ethersLib.Contract(approvalToken, ['function approve(address spender, uint256 amount) returns (bool)'], signer);
-            return erc20.approve(spender, '0');
-          });
-          await waitForApprovalReceipt(chainKey, resetTx);
-        }
-        const approveTx = await withEvmProviderFailover(chainKey, ethersLib, async (provider) => {
-          const signer = new ethersLib.Wallet(privateKey, provider);
-          const erc20 = new ethersLib.Contract(approvalToken, ['function approve(address spender, uint256 amount) returns (bool)'], signer);
-          return erc20.approve(spender, amountRaw);
-        });
-        await waitForApprovalReceipt(chainKey, approveTx);
-        const postAllow = await withEvmProviderFailover(chainKey, ethersLib, (provider) => {
-          const erc20 = new ethersLib.Contract(
-            approvalToken,
-            ['function allowance(address owner, address spender) view returns (uint256)'],
-            provider
-          );
-          return erc20.allowance(signerAddr, spender);
-        });
-        if (BigInt(postAllow || 0) < BigInt(amountRaw)) {
-          throw new Error(t('授权额度尚未生效，请稍后重试', 'Approval allowance not yet confirmed; please retry'));
-        }
-      }
-    }
-
-    const signedRaw = await withEvmProviderFailover(chainKey, ethersLib, async (provider) => {
-      const signer = new ethersLib.Wallet(privateKey, provider);
-      const valBig = BigInt(value || '0');
-      const normTo = to ? String(to).trim() : null;
-      const explicitTransferGas = Boolean(!approvalToken && gasLimit && (!data || data === '0x'));
-      const [nonce, feeData, est] = await Promise.all([
-        provider.getTransactionCount(signer.address, 'pending'),
-        provider.getFeeData(),
-        explicitTransferGas
-          ? Promise.resolve(null)
-          : provider.estimateGas({ from: signer.address, to: normTo, data, value: valBig }).catch((err) => {
-              if (isEvmDeterministicEstimateError(err)) throw err;
-              return null;
-            })
-      ]);
-      const baseGasLimit = (!approvalToken && gasLimit) ? BigInt(gasLimit) : getEvmFallbackGasLimit(chainKey, Boolean(data && data !== '0x'));
-      // Use the node estimate (+20%) whenever available; the high fallback is only for failed estimates.
-      // Never inflate a successful estimate up to the swap fallback (e.g. Arbitrum 600k), which inflates the native-fee pre-check.
-      const estLimit = est !== null ? ((est * 120n) / 100n) : baseGasLimit;
-      const callerFloor = (!approvalToken && gasLimit) ? BigInt(gasLimit) : 0n;
-      const resolvedGasLimit = explicitTransferGas
-        ? baseGasLimit
-        : (est !== null ? (estLimit > callerFloor ? estLimit : callerFloor) : baseGasLimit);
-
-      const txReq = {
-        chainId: cfg.chainId,
-        nonce,
-        to: normTo,
-        data,
-        value: valBig,
-        gasLimit: resolvedGasLimit
-      };
-      if (!approvalToken && gasPriceWei !== null && gasPriceWei !== undefined) {
-        txReq.type = 0;
-        txReq.gasPrice = BigInt(gasPriceWei);
-      } else if (feeData.maxFeePerGas) {
-        const maxFee = feeData.maxFeePerGas;
-        const prioRaw = (feeData.maxPriorityFeePerGas !== null && feeData.maxPriorityFeePerGas !== undefined)
-          ? BigInt(feeData.maxPriorityFeePerGas)
-          : ((maxFee / 4n) || 1000000n);
-        txReq.type = 2;
-        txReq.maxFeePerGas = maxFee;
-        txReq.maxPriorityFeePerGas = prioRaw > maxFee ? maxFee : prioRaw;
-      } else {
-        txReq.type = 0;
-        txReq.gasPrice = feeData.gasPrice || 1000000000n;
-      }
-      return signer.signTransaction(txReq);
-    });
-
-    const txResp = await withEvmProviderFailover(chainKey, ethersLib, (provider) => provider.broadcastTransaction(signedRaw));
-    const receipt = await confirmEvmTxOrThrow(chainKey, txResp && txResp.hash, 45000);
-    return {
-      txHash: txResp.hash,
-      explorerUrl: `${cfg.explorer}${txResp.hash}`,
-      receipt
     };
   }
 

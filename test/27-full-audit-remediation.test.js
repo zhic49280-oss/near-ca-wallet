@@ -70,17 +70,22 @@ test('D1A-01/02/03: Stage-2 balance sync, fail-closed follow-up swap & EVM appro
     'EVM follow-up swap must fail closed when deltaWei <= 0n && expectedWei <= 0n'
   );
 
-  const evmSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/chain-contracts/070-evm.part.js'),
+  // 迁移后 ERC-20 授权复核在 Chains（allowance 读取）+ Domain（授权未生效显式报错）。
+  const evmCallSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/chains/evm/call.mjs'),
+    'utf8'
+  );
+  const evmCallDomainSrc = fs.readFileSync(
+    path.join(ROOT_DIR, 'src/domain/send/evm-call.mjs'),
     'utf8'
   );
   assert.ok(
-    evmSrc.includes('erc20.allowance('),
-    '070-evm must re-check ERC-20 allowance after approval receipt/timeout'
+    evmCallSrc.includes('erc20.allowance('),
+    'Chains EVM call must re-check ERC-20 allowance after approval receipt/timeout'
   );
   assert.ok(
-    evmSrc.includes('Approval allowance not yet confirmed; please retry'),
-    '070-evm must throw explicit error when approval allowance is not yet confirmed'
+    evmCallDomainSrc.includes('Approval allowance not yet confirmed; please retry'),
+    'Domain EVM call must throw explicit error when approval allowance is not yet confirmed'
   );
 });
 

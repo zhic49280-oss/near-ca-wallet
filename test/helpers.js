@@ -29,6 +29,8 @@ const contactDomain = require('../src/domain/contacts/contact-record.mjs');
 const sendDomain = require('../src/domain/send/send-asset.mjs');
 const sendDispatchDomain = require('../src/domain/send/dispatch.mjs');
 const evmTransferDomain = require('../src/domain/send/evm-transfer.mjs');
+const evmCallDomain = require('../src/domain/send/evm-call.mjs');
+const evmLegacySend = require('../src/chains/legacy/evm-send.mjs');
 const pearlTransferDomain = require('../src/domain/send/pearl-transfer.mjs');
 const bitcoinTransferDomain = require('../src/domain/send/bitcoin-transfer.mjs');
 const baseUnitsDomain = require('../src/domain/amounts/base-units.mjs');
@@ -41,7 +43,7 @@ const perpsDomain = require('../src/domain/perps/format.mjs');
 const limitDomain = require('../src/domain/limit/price.mjs');
 const amountsDomain = require('../src/domain/amounts/fee-plan.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, evmTransferDomain, pearlTransferDomain, bitcoinTransferDomain, baseUnitsDomain, solanaTransferDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, evmTransferDomain, evmCallDomain, evmLegacySend, pearlTransferDomain, bitcoinTransferDomain, baseUnitsDomain, solanaTransferDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

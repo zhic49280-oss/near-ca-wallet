@@ -130,11 +130,12 @@
   - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
   - **A4b 新用户 onboarding 建 vault（native/dev）**：`vault-runtime.initializeFromState()` + `vault-store.verifyRoundTrip()`；`030-onboarding` 创建/导入钱包后先 `ensureWalletVaultAsync(st)` 再 `saveWallets()`，public 落盘、secret 进 vault、旧明文删除；锁定时拒绝写入。新增 8 个 Vitest 行为测试 + E2E 20（onboarding→reload→public-only→解锁），E2E 20 已做移除 hook 的变异验证（会红）。旧分片净减 1 行（49,971）。浏览器无插件仍明文。
+  - **C2-EVM-ADAPTER-01 EVM 通用合约调用进 Chains + Domain**：新增 `src/chains/evm/call.mjs`（任意 calldata、approve 计划含 USDT 归零、批量步骤）+ `src/domain/send/evm-signer.mjs`（本地私钥 vs MPC）+ `src/domain/send/evm-call.mjs`（approve 顺序、allowance 复核、失败 stage、批量、错误文案映射）；`070-evm` 的 `sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 变薄 delegate，`071/110/135/230` 统一走 `sendEvmContractCall`；旧实现搬入 `src/chains/legacy/evm-send.mjs`，桥接缺失时显式回退并 `console.warn` 留痕。`070` 892→717、`071` 580→537、`110` 526→524、`135` 997→993、`230` 796→795，legacy 49,162 行；新增 12 Vitest + 6 个真实 JSON-RPC mock 接线测试 + E2E 21 断言，2 组变异（approve 顺序、MPC 写死本地）均变红。
 - **下一步（按 EXECUTION_PLAN）**：
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名）；
   2. 补高价值签名二次生物识别、浏览器/无插件路径、B4 运行时 secret 深扫；
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
-  4. C1–C4 v0 domain + ChainAdapter v0 已完成；NEAR 原生、EVM 原生/ERC-20 与 Solana 原生/SPL 转账的 build/sign/broadcast 已进 Chains；下一步把 Swap/Staking/WalletConnect/DApp 的 `sendEvm*SignedTransaction` 按切片迁到同一 EVM 适配器，再迁 BTC / Pearl 转账，最后扩展 C5 工具页。
+  4. C1–C4 v0 domain + ChainAdapter v0 已完成；NEAR 原生、EVM 原生/ERC-20 与 Solana 原生/SPL 转账的 build/sign/broadcast 已进 Chains；下一步把 Swap/Staking/WalletConnect/DApp/Earn 的 EVM 发送已收口到同一 Chains+Domain 适配器（C2-EVM-ADAPTER-01）；下一步清理 `src/chains/legacy` 兜底并继续 NEAR 层迁移与 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动迁移与 onboarding；**浏览器/无插件仍是旧明文**；真机安全行为未验证，不能误报为“全平台已完成”。
 - **基线**：`npm run check` 全绿（Vitest 26 文件 / 239 个、旧 `node --test` 286 个、依赖边界 0 违规、legacy 86 分片 / 49,630 行，冻结基线 50,292）。
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
