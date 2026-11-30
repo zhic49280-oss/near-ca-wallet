@@ -5,6 +5,17 @@
   "layerHardLimitLines": 600,
   "layerWarnLines": 300,
   "partsHardLimitBytes": 61440,
+  "lock": "entries 只能来自 scripts/check-file-size.js 中 APPROVED_GRANDFATHERED（门禁落地时的两个存量文件）。禁止新增豁免路径、禁止提高行数上限；条目行数只能持平或变小，文件降到 600 行内必须删除条目。",
+  "approvedGrandfathered": [
+    {
+      "file": "src/app/sheets/ToolsAndChainSheets.jsx",
+      "maxLines": 665
+    },
+    {
+      "file": "src/app/views/PerpsView.jsx",
+      "maxLines": 604
+    }
+  ],
   "entries": [
     {
       "file": "src/app/sheets/ToolsAndChainSheets.jsx",

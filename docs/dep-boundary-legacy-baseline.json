@@ -3,6 +3,8 @@
   "rule": "新分层 src/{app,domain,chains,infra} 禁止 import src/parts/*；src/parts 只允许向内引用 chains/domain/infra。豁免只减不增。",
   "rulesFile": ".dependency-cruiser.cjs",
   "checkedBy": "scripts/check-dep-boundary.js",
+  "lock": "entries 必须是 scripts/check-dep-boundary.js 中 APPROVED_LEGACY_EDGES 的子集（每条含 file / 正整数 line / target / rule / reason）。审批集合当前为空：往本文件新增任何边都会被判为‘擅自扩充审批集合’而失败；只允许删除（迁移完成后剪枝）。",
+  "approvedEdges": [],
   "totalEntries": 0,
   "entries": []
 }

@@ -7,11 +7,12 @@
  * - 新分层 src/{app,domain,chains,infra} 源码：硬上限 600 行（超过直接失败），目标 300 行（超过只警告）。
  * - src/parts legacy 分片：单文件硬上限 60KB（61440 bytes），超过直接失败。
  * - 生成文件不参与检查（index.html、拼接产物 src/*.js、src/framework-ui.js、src/jsqr-lazy.js）。
- * - docs/file-size-baseline.json 只记录门禁落地时已超 600 行的存量文件（grandfather），
- *   存量文件行数只能持平或变小；一旦降到 600 行以内，基线条目必须删除（只减不增）。
+ * - 存量豁免（grandfather）锁死在 APPROVED_GRANDFATHERED 常量里：只有门禁落地时已存在的两条，
+ *   允许减少行数或删除条目，禁止新增路径、禁止提高行数。docs/file-size-baseline.json 只是可读记录，
+ *   必须是审批集合的子集；往 JSON 里加一条新文件直接失败。
  *
  * 运行：node scripts/check-file-size.js（已接入 npm run check 的 check:file-size）
- * 不提供自动写基线的开关：放宽上限必须人工改 docs/file-size-baseline.json 并走审查。
+ * 不提供自动写基线的开关；放宽上限必须改常量并走审查。
  */
 
 const fs = require('fs');
@@ -26,6 +27,18 @@ const PARTS_DIR = 'src/parts';
 const LAYER_HARD_LIMIT_LINES = 600;
 const LAYER_WARN_LINES = 300;
 const PARTS_HARD_LIMIT_BYTES = 60 * 1024;
+
+/**
+ * 已审批的存量超大文件（frozen 常量）：门禁落地时只有这两个文件超 600 行。
+ * - 允许减少行数上限、允许删除条目（拆分完成后）；
+ * - 禁止新增路径（新文件必须 <= 600 行）、禁止提高行数（不能靠改基线放松门禁）。
+ */
+const APPROVED_GRANDFATHERED = Object.freeze(
+  new Map([
+    ['src/app/sheets/ToolsAndChainSheets.jsx', 665],
+    ['src/app/views/PerpsView.jsx', 604]
+  ])
+);
 
 /** build 产物：即使落在被扫描目录内也不检查。 */
 const GENERATED_FILES = new Set(
@@ -63,6 +76,71 @@ function countLines(content) {
   return content.split(/\r?\n/).length;
 }
 
+/**
+ * 校验 docs/file-size-baseline.json 的内容。
+ * 纯函数（便于单元测试）：返回 { errors, map }，不打印、不退出。
+ *
+ * 硬约束：
+ * - 每条必须有 file / lines（正整数）/ reason；
+ * - file 必须在 APPROVED_GRANDFATHERED 里（禁止新增豁免路径）；
+ * - lines 必须 <= 已审批上限（禁止抬高上限）；
+ * - 不允许重复条目。
+ */
+function validateBaselineEntries(parsed, approved = APPROVED_GRANDFATHERED) {
+  const rawEntries = parsed && Array.isArray(parsed.entries) ? parsed.entries : null;
+  if (!rawEntries) {
+    return { errors: ['baseline must be a JSON object with an "entries" array'], map: new Map() };
+  }
+
+  const errors = [];
+  const map = new Map();
+
+  rawEntries.forEach((entry, index) => {
+    const where = `entries[${index}]`;
+    const problems = [];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      errors.push(`${where}: must be an object with file/lines/reason`);
+      return;
+    }
+    if (typeof entry.file !== 'string' || entry.file.trim() === '') {
+      problems.push('file must be a non-empty repo-relative path');
+    }
+    if (!Number.isInteger(entry.lines) || entry.lines < 1) {
+      problems.push(`lines must be a positive integer (got ${JSON.stringify(entry.lines)})`);
+    }
+    if (typeof entry.reason !== 'string' || entry.reason.trim() === '') {
+      problems.push('reason is required');
+    }
+    if (problems.length > 0) {
+      errors.push(`${where}: ${problems.join('; ')}`);
+      return;
+    }
+
+    const cap = approved.get(entry.file);
+    if (cap === undefined) {
+      errors.push(
+        `${where}: ${entry.file} is NOT an approved grandfathered file — new files must stay under ` +
+          `${LAYER_HARD_LIMIT_LINES} lines, baseline cannot be expanded`
+      );
+      return;
+    }
+    if (entry.lines > cap) {
+      errors.push(
+        `${where}: ${entry.file} lines ${entry.lines} exceeds the approved cap ${cap} — ` +
+          'baseline cannot raise limits'
+      );
+      return;
+    }
+    if (map.has(entry.file)) {
+      errors.push(`${where}: duplicate baseline entry ${entry.file}`);
+      return;
+    }
+    map.set(entry.file, entry);
+  });
+
+  return { errors, map };
+}
+
 function loadBaseline() {
   if (!fs.existsSync(BASELINE_PATH)) {
     console.error(
@@ -70,17 +148,20 @@ function loadBaseline() {
     );
     process.exit(1);
   }
-  const parsed = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-  const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
-  for (const entry of entries) {
-    if (!entry || !entry.file || !Number.isFinite(Number(entry.lines)) || !entry.reason) {
-      console.error(
-        'docs/file-size-baseline.json: every entry needs file / lines / reason (grandfathered files only).'
-      );
-      process.exit(1);
-    }
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+  } catch (err) {
+    console.error(`Cannot parse docs/file-size-baseline.json: ${err.message}`);
+    process.exit(1);
   }
-  return new Map(entries.map((entry) => [entry.file, entry]));
+  const result = validateBaselineEntries(parsed);
+  if (result.errors.length > 0) {
+    console.error('docs/file-size-baseline.json is invalid:');
+    for (const err of result.errors) console.error(`  - ${err}`);
+    process.exit(1);
+  }
+  return result.map;
 }
 
 function main() {
@@ -98,31 +179,51 @@ function main() {
       const relPath = toRel(absPath);
       if (GENERATED_FILES.has(relPath.toLowerCase())) continue;
       const lines = countLines(fs.readFileSync(absPath, 'utf8'));
-      const grandfathered = baseline.get(relPath);
+      const cap = APPROVED_GRANDFATHERED.get(relPath);
+      const entry = baseline.get(relPath);
 
-      if (grandfathered) {
-        seenBaseline.add(relPath);
-        const allowed = Number(grandfathered.lines);
-        if (lines > allowed) {
+      if (lines > LAYER_HARD_LIMIT_LINES) {
+        if (cap === undefined) {
           errors.push(
-            `${relPath}: ${lines} lines > baseline ${allowed} (grandfathered file must not grow)`
+            `${relPath}: ${lines} lines exceeds the ${LAYER_HARD_LIMIT_LINES}-line hard limit; ` +
+              'split into focused modules (no new baseline entries allowed)'
           );
-        } else if (lines <= LAYER_HARD_LIMIT_LINES) {
-          errors.push(
-            `${relPath}: now ${lines} lines (<= ${LAYER_HARD_LIMIT_LINES}); prune its baseline entry`
-          );
-        } else if (lines > LAYER_WARN_LINES) {
-          warnings.push(`${relPath}: ${lines} lines (baselined debt, split it)`);
+          continue;
         }
+        if (lines > cap) {
+          errors.push(
+            `${relPath}: ${lines} lines exceeds the approved grandfather cap ${cap} (file must not grow)`
+          );
+          continue;
+        }
+        if (!entry) {
+          errors.push(
+            `${relPath}: ${lines} lines is over the hard limit but its baseline entry is missing ` +
+              `(keep it frozen at <= ${cap} lines until split)`
+          );
+          continue;
+        }
+        if (lines > Number(entry.lines)) {
+          errors.push(
+            `${relPath}: ${lines} lines > baseline ${entry.lines} (grandfathered file must not grow)`
+          );
+          continue;
+        }
+        seenBaseline.add(relPath);
+        warnings.push(`${relPath}: ${lines} lines (grandfathered debt, cap ${cap}; split it)`);
         continue;
       }
 
-      if (lines > LAYER_HARD_LIMIT_LINES) {
+      if (entry) {
+        // 已降到硬上限内的文件必须删除基线条目，否则基线变成永久放行。
+        seenBaseline.add(relPath);
         errors.push(
-          `${relPath}: ${lines} lines exceeds the ${LAYER_HARD_LIMIT_LINES}-line hard limit; ` +
-            'split into focused modules (no new baseline entries allowed)'
+          `${relPath}: now ${lines} lines (<= ${LAYER_HARD_LIMIT_LINES}); prune its baseline entry`
         );
-      } else if (lines > LAYER_WARN_LINES) {
+        continue;
+      }
+
+      if (lines > LAYER_WARN_LINES) {
         warnings.push(
           `${relPath}: ${lines} lines (target ${LAYER_WARN_LINES} lines, hard ${LAYER_HARD_LIMIT_LINES})`
         );
@@ -145,9 +246,9 @@ function main() {
     }
   }
 
-  for (const entry of baseline.values()) {
-    if (!seenBaseline.has(entry.file)) {
-      errors.push(`stale baseline entry (prune it): ${entry.file}`);
+  for (const file of baseline.keys()) {
+    if (!seenBaseline.has(file)) {
+      errors.push(`stale baseline entry (prune it): ${file}`);
     }
   }
 
@@ -162,9 +263,21 @@ function main() {
   console.log(
     `File size gate OK: ${LAYER_DIRS.length} layer dirs (hard ${LAYER_HARD_LIMIT_LINES} / warn ` +
       `${LAYER_WARN_LINES} lines), ${partFiles.length} legacy shard(s) (hard ` +
-      `${PARTS_HARD_LIMIT_BYTES / 1024}KB), ${baseline.size} grandfathered file(s), ` +
-      `${warnings.length} warning(s).`
+      `${PARTS_HARD_LIMIT_BYTES / 1024}KB), ${baseline.size}/${APPROVED_GRANDFATHERED.size} approved ` +
+      `grandfathered file(s) baselined, ${warnings.length} warning(s).`
   );
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = {
+  APPROVED_GRANDFATHERED,
+  LAYER_HARD_LIMIT_LINES,
+  LAYER_WARN_LINES,
+  PARTS_HARD_LIMIT_BYTES,
+  countLines,
+  validateBaselineEntries,
+  main
+};

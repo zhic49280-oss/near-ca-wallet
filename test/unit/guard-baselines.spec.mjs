@@ -1,0 +1,104 @@
+import { createRequire } from 'node:module';
+import { describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const depBoundary = require('../../scripts/check-dep-boundary.js');
+const fileSize = require('../../scripts/check-file-size.js');
+
+const APPROVED_EDGE = {
+  rule: 'parts-inward-only',
+  file: 'src/parts/legacy/x.part.js',
+  line: 12,
+  target: 'src/app/main.jsx',
+  reason: 'historical edge used by the lock tests'
+};
+
+describe('dep boundary baseline lock', () => {
+  it('rejects any baseline edge while the approved set is empty', () => {
+    const { errors, map } = depBoundary.validateBaseline({ entries: [APPROVED_EDGE] });
+    expect(depBoundary.APPROVED_LEGACY_EDGES).toHaveLength(0);
+    expect(map.size).toBe(0);
+    expect(errors.join('\n')).toMatch(/NOT in the approved legacy edge set/);
+  });
+
+  it('rejects a baseline entry with a missing line', () => {
+    const entry = { ...APPROVED_EDGE };
+    delete entry.line;
+    const { errors } = depBoundary.validateBaseline({ entries: [entry] }, [APPROVED_EDGE]);
+    expect(errors.join('\n')).toMatch(/line must be a positive integer/);
+  });
+
+  it.each([0, -3, 1.5, '12'])('rejects invalid line value %p', (line) => {
+    const { errors } = depBoundary.validateBaseline(
+      { entries: [{ ...APPROVED_EDGE, line }] },
+      [APPROVED_EDGE]
+    );
+    expect(errors.join('\n')).toMatch(/line must be a positive integer/);
+  });
+
+  it('rejects a rule outside the legacy baseline whitelist', () => {
+    const entry = { ...APPROVED_EDGE, rule: 'ui-no-chains-or-infra' };
+    const { errors } = depBoundary.validateBaseline({ entries: [entry] }, [entry]);
+    expect(errors.join('\n')).toMatch(/rule must be one of/);
+  });
+
+  it('accepts an edge that is explicitly present in the approved set', () => {
+    const { errors, map } = depBoundary.validateBaseline({ entries: [APPROVED_EDGE] }, [APPROVED_EDGE]);
+    expect(errors).toEqual([]);
+    expect([...map.keys()]).toEqual([depBoundary.entryKey(APPROVED_EDGE)]);
+  });
+
+  it('rejects duplicate approved entries', () => {
+    const { errors } = depBoundary.validateBaseline(
+      { entries: [APPROVED_EDGE, { ...APPROVED_EDGE }] },
+      [APPROVED_EDGE]
+    );
+    expect(errors.join('\n')).toMatch(/duplicate baseline entry/);
+  });
+
+  it('requires an entries array', () => {
+    const { errors } = depBoundary.validateBaseline({});
+    expect(errors.join('\n')).toMatch(/entries/);
+  });
+});
+
+describe('file size baseline lock', () => {
+  const approved = fileSize.APPROVED_GRANDFATHERED;
+
+  it('ships exactly the two grandfathered files from the gate landing', () => {
+    expect([...approved.keys()].sort()).toEqual([
+      'src/app/sheets/ToolsAndChainSheets.jsx',
+      'src/app/views/PerpsView.jsx'
+    ]);
+  });
+
+  it('rejects a brand new oversized file added to the baseline', () => {
+    const { errors, map } = fileSize.validateBaselineEntries({
+      entries: [{ file: 'src/domain/swap/brand-new.mjs', lines: 700, reason: 'nope' }]
+    });
+    expect(map.size).toBe(0);
+    expect(errors.join('\n')).toMatch(/NOT an approved grandfathered file/);
+  });
+
+  it('rejects raising an approved cap above the frozen value', () => {
+    const { errors } = fileSize.validateBaselineEntries({
+      entries: [{ file: 'src/app/sheets/ToolsAndChainSheets.jsx', lines: 666, reason: 'grow' }]
+    });
+    expect(errors.join('\n')).toMatch(/exceeds the approved cap 665/);
+  });
+
+  it('allows shrinking an approved entry', () => {
+    const { errors, map } = fileSize.validateBaselineEntries({
+      entries: [{ file: 'src/app/views/PerpsView.jsx', lines: 602, reason: 'shrunk while splitting' }]
+    });
+    expect(errors).toEqual([]);
+    expect(map.get('src/app/views/PerpsView.jsx').lines).toBe(602);
+  });
+
+  it.each([undefined, 0, 12.5, '604'])('rejects invalid lines value %p', (lines) => {
+    const { errors } = fileSize.validateBaselineEntries({
+      entries: [{ file: 'src/app/views/PerpsView.jsx', lines, reason: 'bad' }]
+    });
+    expect(errors.join('\n')).toMatch(/lines must be a positive integer/);
+  });
+});

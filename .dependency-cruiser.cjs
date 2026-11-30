@@ -47,10 +47,18 @@ module.exports = {
     {
       name: 'parts-inward-only',
       comment:
-        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）；不得反向依赖 UI(src/app)，也不得回引 src 根目录旧模块。',
+        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）。按“允许目标目录”约束：src 下除这三层以外的任何目标（app、parts 之间、src 根目录的 .js/.jsx/.mjs/.cjs 旧模块）一律禁止；src 根的 build 拼接产物是分片运行期 require 的生成文件，显式豁免（仅限这些确切路径）。',
       severity: 'error',
       from: { path: '^src/parts/' },
-      to: { path: '^src/(app|[^/]+\\.js)' }
+      to: {
+        path: '^src/',
+        pathNot: [
+          '^src/(chains|domain|infra)/',
+          // build 拼接产物：src/parts 里的 require('./chain-contracts.js') 之类只在拼接后
+          // 才指向 src/<name>.js；这些生成文件不参与巡航，这里显式放行，别再放宽到其他路径。
+          '^src/(chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$'
+        ]
+      }
     },
     {
       name: 'no-circular',
