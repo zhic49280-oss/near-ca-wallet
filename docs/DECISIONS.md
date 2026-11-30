@@ -118,6 +118,11 @@
 - 决定：搬到 `src/domain/amounts/fee-plan.mjs`，contracts 与余额查询由调用方注入；旧分片只保留薄 delegate，`getContracts()` / `getWalletChainNativeBalance` 在旧层注入。
 - 后果：`101-swap-catalog` 减少 152 行，旧分片总量降到 50,002 行；新增 6 个真实行为测试；所有 gas precision 旧测试仍 275/275 绿。
 
+## 2026-11-30 · C4 Earn 可用余额也进 Domain，合约查询由调用方注入
+- 背景：`getEarnPoolAvailableBalance` 的 Burrow/Aave 原生+包装、Token Stake、Native Stake 分支是纯选择逻辑，只是偶尔调用 `contracts.resolveWalletPoolTokenBalance`；留在旧分片会被其他分片继续耦合。
+- 决定：新增 `src/domain/earn/available.mjs`，contracts 由旧层注入；旧 `169-earn-helpers` 只保留 delegate。
+- 后果：`169-earn-helpers` 再减少 21 行，旧分片总量 49,981；新增 4 个真实行为测试；Earn Max 旧测试仍绿。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

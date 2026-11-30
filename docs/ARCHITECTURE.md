@@ -59,7 +59,7 @@ flowchart TD
 | 层 | 状态 |
 | --- | --- |
 | UI | `src/app/` 已是 Preact；但大量交互逻辑仍在 `src/parts/ui-controller/`（43 个分片拼成约 1.2MB 的全局脚本） |
-| Domain | v0 已建立：wallet public/secret、contacts、receive、send（资产/余额/Gas/链上路由）、swap 价格影响、earn 池、perps/limit 格式化、amounts fee-plan；交易生命周期/资产聚合仍部分在旧层 |
+| Domain | v0 已建立：wallet public/secret、contacts、receive、send（资产/余额/Gas/链上路由）、swap 价格影响、earn 池/可用余额、perps/limit 格式化、amounts fee-plan；交易生命周期/资产聚合仍部分在旧层 |
 | Chains | v0 已建立：`src/chains/base/chain-adapter.mjs`（最小 `sendTransfer` 契约）+ `src/chains/legacy/contracts-adapter.mjs`（把旧 `NearCAContracts` 包成适配器）；实际签名/广播代码仍在 `src/parts/chain-contracts/`（18 个分片，约 485KB） |
 | Infra | 已建立：`src/infra/{http,rpc-pool}.mjs` 与 `src/infra/vault/*`（信封加密/密钥提供者/锁定生命周期）；通过 `src/infra.js`（全局 `NearCAInfra`）供旧脚本使用；WebSocket 与存储未迁 |
 

@@ -68,31 +68,10 @@
   const refreshEarnMetricsAsync = refreshStakingMetrics;
 
   function getEarnPoolAvailableBalance(wallet, pool) {
-    if (!wallet || !pool) return null;
-    const contracts = getContracts();
-    if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
-      const nativeNear = wallet.nativeBalances ? wallet.nativeBalances.near : null;
-      const wnear = wallet.nearNep141Balances?.[pool.tokenContract]?.formatted;
-      if (typeof nativeNear !== 'number' && typeof wnear !== 'number') return null;
-      return (typeof nativeNear === 'number' && Number.isFinite(nativeNear) ? nativeNear : 0) +
-        (typeof wnear === 'number' && Number.isFinite(wnear) ? wnear : 0);
-    }
-    if (pool.isAaveV3 && pool.isNativeWrapSupply) {
-      const nativeEth = wallet.nativeBalances ? wallet.nativeBalances[pool.chain] : null;
-      const weth = contracts && typeof contracts.resolveWalletPoolTokenBalance === 'function'
-        ? contracts.resolveWalletPoolTokenBalance(wallet, { ...pool, useNativeOrPrecompile: false })
-        : 0;
-      if (typeof nativeEth !== 'number' && !(weth > 0)) return null;
-      return (typeof nativeEth === 'number' && Number.isFinite(nativeEth) ? nativeEth : 0) +
-        (typeof weth === 'number' && Number.isFinite(weth) ? weth : 0);
-    }
-    if (contracts && typeof contracts.resolveWalletPoolTokenBalance === 'function' && (pool.isTokenStake && !pool.useNativeOrPrecompile)) {
-      return contracts.resolveWalletPoolTokenBalance(wallet, pool);
-    }
-    if (!pool.isTokenStake || pool.useNativeOrPrecompile) {
-      return wallet.nativeBalances ? wallet.nativeBalances[pool.chain] : null;
-    }
-    return 0;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.resolveEarnPoolAvailableBalance === 'function'
+      ? fw.resolveEarnPoolAvailableBalance({ wallet, pool, contracts: getContracts() })
+      : null;
   }
 
   function getFilteredStakingPools(pools, filterKey, searchQuery) {

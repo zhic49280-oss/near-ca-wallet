@@ -70,7 +70,8 @@ import {
   getPoolCategoryMeta,
   getEffectivePoolRate,
   formatLockTierLabel,
-  formatPoolApyText
+  formatPoolApyText,
+  resolveEarnPoolAvailableBalance
 } from '../domain/earn/index.mjs';
 import {
   sanitizePinnedIntervals,
@@ -315,6 +316,7 @@ export {
   getEffectivePoolRate,
   formatLockTierLabel,
   formatPoolApyText,
+  resolveEarnPoolAvailableBalance,
   sanitizePinnedIntervals,
   formatPerpPx,
   formatCompactUsd,
@@ -372,6 +374,7 @@ const NearCAFramework = {
   getEffectivePoolRate,
   formatLockTierLabel,
   formatPoolApyText,
+  resolveEarnPoolAvailableBalance,
   sanitizePinnedIntervals,
   formatPerpPx,
   formatCompactUsd,

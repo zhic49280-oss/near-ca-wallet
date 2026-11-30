@@ -8,7 +8,7 @@
 
 当前真实规模（`docs/LEGACY_INVENTORY.md`）：
 
-- 86 个旧分片、50,002 行；加上 4 个独立模块约 57k 行。
+- 86 个旧分片、49,981 行；加上 4 个独立模块约 57k 行。
 - 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
 - Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
 - 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
@@ -119,14 +119,15 @@
 - ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
 - ✅ A4 native/dev 接入：启动迁移、public 读取、vault 锁定/解锁、E2E 19。
-- ✅ 73 个新真实行为测试；Vitest 138 全绿；旧 `node --test` 275 全绿。
-- ✅ Legacy inventory：86 分片、50,002 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
+- ✅ 77 个新真实行为测试；Vitest 142 全绿；旧 `node --test` 275 全绿。
+- ✅ Legacy inventory：86 分片、49,981 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
 - ✅ C1 Contacts/Receive domain 抽取 v0。
 - ✅ C2 Send domain 抽取 v0：资产分类/余额选择/Gas 计划；`080-send` 减少 38 行。
 - ✅ C2 ChainAdapter v0：`src/chains/base/chain-adapter.mjs` + `src/chains/legacy/contracts-adapter.mjs`；`dispatchOnChainSend` 路由进 Domain，`082-send-execute` 减少 32 行。
 - ✅ C2/C3 共享金额/Gas 抵扣计划 v0：`src/domain/amounts/fee-plan.mjs`；`101-swap-catalog` 减少 152 行，Send/Swap/Limit/Perps 共用。
 - ✅ C3 Swap domain 抽取 v0：价格影响阈值；`100-swap-state` 减少 6 行。
 - ✅ C4 Earn domain 抽取 v0：池筛选/分类/APY；`169-earn-helpers` 减少 35 行。
+- ✅ C4 Earn 可用余额 v0：`src/domain/earn/available.mjs`；Burrow/Aave/Token/Native 分支进 Domain，`169-earn-helpers` 再减少 21 行。
 - ✅ C4 Perps domain 抽取 v0：周期/价格/USD/TP-SL 估算；`160-perps-core` 减少 25 行。
 - ✅ C4 Limit domain 抽取 v0：价格方向/显示价；`150-limit-orders-core` 减少 2 行。
 - ✅ 依赖边界 0 违规。
