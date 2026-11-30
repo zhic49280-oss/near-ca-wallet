@@ -77,7 +77,7 @@
 
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。
-- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0 + ChainAdapter v0**（`src/domain/send/send-asset.mjs`、`src/chains/base/chain-adapter.mjs`、`src/chains/legacy/contracts-adapter.mjs`）；真实签名/广播实现仍在 `082-send-execute` 依赖的 `NearCAContracts`。
+- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0 + ChainAdapter v0**（`src/domain/send/send-asset.mjs`、`src/chains/base/chain-adapter.mjs`、`src/chains/legacy/contracts-adapter.mjs`）；NEAR 原生、EVM 原生/ERC-20、Solana 原生/SPL 的 build/sign/broadcast 已进 Chains（`src/chains/{near,evm,solana}/transfer.mjs` + `src/domain/send/{near-native,evm-transfer,solana-transfer}.mjs`）；`082-send-execute` 仍保留表单/校验 glue，BTC/Pearl 真实签名仍在旧 `NearCAContracts`。
 - C2/C3 共享金额：**已完成 fee-plan v0**（`src/domain/amounts/fee-plan.mjs`）；Send/Swap/Limit/Perps 的 Max/Gas 抵扣统一走 Domain。
 - C3 Swap（复杂：报价、路由、执行、跨链）：**已完成 domain 抽取 v0**（`src/domain/swap/price-impact.mjs`）；报价/路由/执行仍在旧层。
 - C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）：**Earn/Perps/Limit domain 抽取 v0 已完成**（`src/domain/earn/pools.mjs`、`src/domain/perps/format.mjs`、`src/domain/limit/price.mjs`）；DApp/WC 仍在旧层。

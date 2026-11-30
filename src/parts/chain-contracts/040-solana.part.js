@@ -698,88 +698,29 @@
     return signAndBroadcastSolanaBase64Tx(swapRes.swapTransaction, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
   }
 
+  // C2-SOL-01：真实构建/签名/广播已搬进 Chains（Domain 包装）；旧层只注入 RPC / 签名引擎 / MPC / 余额校验。
   async function executeSolanaNativeTransfer({ wallet, toAddress, amountSol, gasBuffer = null } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const dest = String(toAddress || '').trim();
-    const toPubkey = base58Decode(dest);
-    if (toPubkey.length !== 32) {
-      throw new Error(t('Solana 收款地址无效', 'Invalid Solana recipient address'));
+    const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+    if (!framework || typeof framework.executeSolanaNativeTransferOnChain !== 'function') {
+      throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
     }
-
-    validateSufficientChainBalance({
+    return framework.executeSolanaNativeTransferOnChain({
       wallet,
-      chain: 'sol',
-      tokenSymbol: 'SOL',
-      amount: amountSol,
-      isNative: true,
-      gasBuffer
+      toAddress,
+      amountSol,
+      gasBuffer,
+      runRpc: callSolanaRpc,
+      cryptoEngine: getCryptoEngine(),
+      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+      validateBalance: validateSufficientChainBalance,
+      ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
+      explorerBase: SOLSCAN_TX
     });
-
-    await ensureWalletSigningKeysAsync(wallet);
-    const hasNearMpc = Boolean((wallet.nearNamedAccount || wallet.nearAddress) && wallet.nearPublicKey && wallet.nearPrivateKey);
-    if (!wallet.solAddress || (!wallet.solPrivateSeedHex && !hasNearMpc)) {
-      throw new Error(t('NEAR 主账户或 MPC Solana 地址不可用', 'NEAR Master Account or MPC Solana address unavailable'));
-    }
-
-    const lamportsStr = toBaseUnits(amountSol, 9);
-    if (BigInt(lamportsStr) <= 0n) {
-      throw new Error(t('转账数量过小', 'Transfer amount too small'));
-    }
-
-    const bhRes = await callSolanaRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
-    const blockhashStr = bhRes && bhRes.value && bhRes.value.blockhash;
-    if (!blockhashStr) {
-      throw new Error(t('获取 Solana 最新区块哈希失败', 'Failed to fetch Solana latest blockhash'));
-    }
-    const recentBlockhash = base58Decode(blockhashStr);
-    const fromPubkey = base58Decode(wallet.solAddress);
-    const systemProgramId = new Uint8Array(32); // 11111111111111111111111111111111
-
-    const isSelf = bytesToHex(fromPubkey) === bytesToHex(toPubkey);
-    const accountKeys = isSelf
-      ? concatUint8Arrays([fromPubkey, systemProgramId])
-      : concatUint8Arrays([fromPubkey, toPubkey, systemProgramId]);
-    const accountCount = isSelf ? 2 : 3;
-    const programIdIndex = isSelf ? 1 : 2;
-    const ixAccountIndices = isSelf ? new Uint8Array([0, 0]) : new Uint8Array([0, 1]);
-    const ixData = concatUint8Arrays([encodeU32LE(2), encodeU64LE(lamportsStr)]); // SystemInstruction::Transfer = 2
-
-    const messageBytes = concatUint8Arrays([
-      new Uint8Array([1, 0, 1]), // Header: 1 req sig, 0 ro signed, 1 ro unsigned
-      encodeCompactU16(accountCount),
-      accountKeys,
-      recentBlockhash,
-      encodeCompactU16(1), // 1 instruction
-      new Uint8Array([programIdIndex]),
-      encodeCompactU16(2),
-      ixAccountIndices,
-      encodeCompactU16(ixData.length),
-      ixData
-    ]);
-
-    let sig;
-    if (wallet.solPrivateSeedHex) {
-      const cryptoEngine = getCryptoEngine();
-      if (!cryptoEngine || typeof cryptoEngine.ed25519SignAsync !== 'function') {
-        throw new Error(t('Ed25519 签名引擎不可用', 'NearCACrypto.ed25519SignAsync unavailable'));
-      }
-      sig = await cryptoEngine.ed25519SignAsync(messageBytes, wallet.solPrivateSeedHex);
-    } else {
-      const mpcRes = await api.requestNearMpcChainSignature({
-        wallet,
-        payloadBytes: messageBytes,
-        path: 'solana-1',
-        domainId: 1
-      });
-      sig = extractSolanaMpcSignatureBytes(mpcRes);
-    }
-    const signedTxBytes = concatUint8Arrays([encodeCompactU16(1), sig, messageBytes]);
-    return broadcastAndConfirmSolanaTx(bytesToBase64(signedTxBytes));
   }
 
   /**
-   * Solana SPL / Token-2022 代币同链/存款转账：
-   * 自动识别 Mint 所属 Token Program，幂等创建接收方 ATA，构建 TransferChecked 指令并签名广播。
+   * Solana SPL / Token-2022 代币同链/存款转账。
+   * C2-SOL-01：精度解析 / ATA 派生 / TransferChecked 构建与广播已搬进 Chains，这里只做依赖注入。
    */
   async function executeSolanaSplTransfer({
     wallet,
@@ -790,126 +731,27 @@
     programId = null,
     tokenBalance = null
   } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const mintStr = String(mintAddress || '').trim();
-    const destStr = String(toAddress || '').trim();
-    if (!mintStr) throw new Error(t('缺少 Solana 代币 Mint 地址', 'Missing Solana token mint address'));
-    const mintPubkey = base58Decode(mintStr);
-    const toPubkey = base58Decode(destStr);
-    if (mintPubkey.length !== 32) throw new Error(t('Solana Mint 地址无效', 'Invalid Solana mint address'));
-    if (toPubkey.length !== 32) throw new Error(t('Solana 收款地址无效', 'Invalid Solana recipient address'));
-
-    let cachedSplBal =
-      tokenBalance !== null && tokenBalance !== undefined
-        ? Number(tokenBalance)
-        : (wallet.splBalances && wallet.splBalances[mintStr] !== undefined && wallet.splBalances[mintStr] !== null
-            ? Number(wallet.splBalances[mintStr])
-            : null);
-    if ((cachedSplBal === null || !Number.isFinite(cachedSplBal)) && wallet.solAddress) {
-      const splAccRes = await callSolanaRpc('getTokenAccountsByOwner', [wallet.solAddress, { mint: mintStr }, { encoding: 'jsonParsed' }], 5000).catch(() => null);
-      const splAccList = splAccRes && Array.isArray(splAccRes.value) ? splAccRes.value : null;
-      if (splAccList) {
-        let sumUi = 0;
-        for (const item of splAccList) {
-          const uiAmt = Number(item?.account?.data?.parsed?.info?.tokenAmount?.uiAmount || 0);
-          if (Number.isFinite(uiAmt) && uiAmt > 0) sumUi += uiAmt;
-        }
-        cachedSplBal = sumUi;
-      }
+    const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+    if (!framework || typeof framework.executeSolanaSplTransferOnChain !== 'function') {
+      throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
     }
-    validateSufficientChainBalance({
+    return framework.executeSolanaSplTransferOnChain({
       wallet,
-      chain: 'sol',
-      tokenSymbol: 'SPL',
+      mintAddress,
+      toAddress,
       amount,
-      isNative: false,
-      tokenBalance: Number.isFinite(cachedSplBal) ? cachedSplBal : 0
+      decimals,
+      programId,
+      tokenBalance,
+      runRpc: callSolanaRpc,
+      cryptoEngine: getCryptoEngine(),
+      requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+      validateBalance: validateSufficientChainBalance,
+      ensureWalletSigningKeys: ensureWalletSigningKeysAsync,
+      resolveSolBalance: (w) => resolveWalletChainBalance(w, 'sol'),
+      fallbackDecimals: (mint) => resolveSolanaTokenDecimals(mint, 6),
+      explorerBase: SOLSCAN_TX
     });
-    const solGasAvailPre = resolveWalletChainBalance(wallet, 'sol');
-    if (solGasAvailPre < 0.00002) {
-      throw new Error(t(`SOL 余额不足以支付交易费与 ATA 租金 (需至少 0.00002, 当前 ${solGasAvailPre.toFixed(5)} SOL)`, `Insufficient SOL for gas/ATA rent (Available: ${solGasAvailPre.toFixed(5)} SOL)`));
-    }
-
-    await ensureWalletSigningKeysAsync(wallet);
-    const hasNearMpc = Boolean((wallet.nearNamedAccount || wallet.nearAddress) && wallet.nearPublicKey && wallet.nearPrivateKey);
-    if (!wallet.solAddress || (!wallet.solPrivateSeedHex && !hasNearMpc)) {
-      throw new Error(t('NEAR 主账户或 MPC Solana 地址不可用', 'NEAR Master Account or MPC Solana address unavailable'));
-    }
-
-    let dec = (decimals !== null && decimals !== undefined && Number.isFinite(Number(decimals))) ? Number(decimals) : null;
-    let tokProg = programId ? String(programId).trim() : '';
-    let mintAccInfo = null;
-    if (!tokProg || dec === null) {
-      mintAccInfo = await callSolanaRpc('getAccountInfo', [mintStr, { encoding: 'jsonParsed' }], 5000).catch(() => null);
-      if (!tokProg) {
-        const ownerProg = mintAccInfo && mintAccInfo.value && mintAccInfo.value.owner ? String(mintAccInfo.value.owner) : '';
-        tokProg = ownerProg === SPL_TOKEN_2022_PROGRAM_ID ? SPL_TOKEN_2022_PROGRAM_ID : SPL_TOKEN_PROGRAM_ID;
-      }
-      if (dec === null) {
-        const parsedDec = mintAccInfo?.value?.data?.parsed?.info?.decimals;
-        dec = Number.isFinite(Number(parsedDec)) ? Number(parsedDec) : resolveSolanaTokenDecimals(mintStr, 6);
-      }
-    }
-
-    const rawAmtStr = toBaseUnits(amount, dec);
-    if (!/^\d+$/.test(rawAmtStr) || BigInt(rawAmtStr) <= 0n) {
-      throw new Error(t('转账数量过小', 'Transfer amount too small'));
-    }
-
-    const ownerStr = wallet.solAddress;
-    const ataProg = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-    const sysProg = '11111111111111111111111111111111';
-
-    const sourceAta = await findSolanaPdaAsync(
-      [base58Decode(ownerStr), base58Decode(tokProg), mintPubkey],
-      base58Decode(ataProg)
-    );
-    const destAta = await findSolanaPdaAsync(
-      [toPubkey, base58Decode(tokProg), mintPubkey],
-      base58Decode(ataProg)
-    );
-
-    const destAtaInfo = await callSolanaRpc('getAccountInfo', [destAta.address, { encoding: 'base64' }], 4000).catch(() => null);
-    const needAtaRent = !destAtaInfo || !destAtaInfo.value;
-    const requiredSolGas = needAtaRent ? 0.00205 : 0.00002;
-    const solGasAvail = resolveWalletChainBalance(wallet, 'sol');
-    if (solGasAvail < requiredSolGas) {
-      throw new Error(t(`SOL 余额不足以支付交易费与 ATA 租金 (需 ${requiredSolGas.toFixed(5)}, 当前 ${solGasAvail.toFixed(5)} SOL)`, `Insufficient SOL for gas/ATA rent (Need ${requiredSolGas.toFixed(5)}, Available: ${solGasAvail.toFixed(5)} SOL)`));
-    }
-
-    const instructions = [];
-    // 幂等创建接收方 ATA（若已存在则合约无操作且不报错）
-    instructions.push({
-      programId: ataProg,
-      keys: [
-        { pubkey: ownerStr, isSigner: true, isWritable: true },
-        { pubkey: destAta.address, isSigner: false, isWritable: true },
-        { pubkey: destStr, isSigner: false, isWritable: false },
-        { pubkey: mintStr, isSigner: false, isWritable: false },
-        { pubkey: sysProg, isSigner: false, isWritable: false },
-        { pubkey: tokProg, isSigner: false, isWritable: false }
-      ],
-      data: new Uint8Array([1]) // AssociatedTokenAccount::CreateIdempotent
-    });
-
-    // SPL Token Instruction::TransferChecked (opcode 12, u64 amount, u8 decimals)
-    const ixData = concatUint8Arrays([
-      new Uint8Array([12]),
-      encodeU64LE(rawAmtStr),
-      new Uint8Array([dec & 0xff])
-    ]);
-    instructions.push({
-      programId: tokProg,
-      keys: [
-        { pubkey: sourceAta.address, isSigner: false, isWritable: true },
-        { pubkey: mintStr, isSigner: false, isWritable: false },
-        { pubkey: destAta.address, isSigner: false, isWritable: true },
-        { pubkey: ownerStr, isSigner: true, isWritable: false }
-      ],
-      data: ixData
-    });
-
-    return buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions });
   }
 
   /**

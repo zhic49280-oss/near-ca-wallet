@@ -22,7 +22,8 @@ function isWrappedSol(contractAddress) {
   return String(contractAddress || '') === WRAPPED_SOL;
 }
 
-export function createLegacyContractsAdapters(contracts) {
+export function createLegacyContractsAdapters(contracts, options = {}) {
+  const solana = options && options.solana ? options.solana : null;
   const near = {
     chain: 'near',
     async sendTransfer({ asset, wallet, toAddress, exactAmt, avail, gasBuf }) {
@@ -53,7 +54,27 @@ export function createLegacyContractsAdapters(contracts) {
   const sol = {
     chain: 'sol',
     async sendTransfer({ asset, wallet, toAddress, exactAmt, avail }) {
-      if (!asset.contractAddress || isWrappedSol(asset.contractAddress)) {
+      const isNative = !asset.contractAddress || isWrappedSol(asset.contractAddress);
+      // 真实构建/签名/广播在 Chains + Domain；这里只负责选择原生/SPL 分支与结果归一化。
+      const handler = solana && (isNative ? solana.executeNativeTransfer : solana.executeSplTransfer);
+      if (typeof handler === 'function') {
+        const res = isNative
+          ? await handler({ wallet, toAddress, amountSol: exactAmt })
+          : await handler({
+              wallet,
+              mintAddress: asset.contractAddress,
+              toAddress,
+              amount: exactAmt,
+              decimals: asset.decimals ?? 6,
+              tokenBalance: avail
+            });
+        if (!res || !res.txHash) {
+          throw new ChainAdapterError('CHAIN_ADAPTER_TX_HASH_MISSING', 'Solana transfer returned no txHash');
+        }
+        return { txHash: res.txHash, tag: isNative ? 'SOL' : `${asset.symbol} (Solana)`, fee: null, netSent: null };
+      }
+      // 显式旧路径兜底：仅在 Domain 处理器不可用（缺 RPC 能力）时使用，行为由测试覆盖。
+      if (isNative) {
         const res = await requireFn(contracts, 'executeSolanaNativeTransfer')({
           wallet, toAddress, amountSol: exactAmt
         });
