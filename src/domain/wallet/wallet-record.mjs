@@ -5,7 +5,7 @@
 // 未知字段默认放在 public；但名字像秘密的字段（Mnemonic/PrivateKey/SeedHex/Secret）一律进 secret，
 // 避免以后新增字段时忘记登记而泄漏。
 
-import { findSecretLeaks } from './secret-scan.mjs';
+import { findSecretLeaks, isSecretKey } from './secret-scan.mjs';
 
 export const SECRET_FIELDS = Object.freeze([
   'mnemonic',
@@ -24,18 +24,16 @@ export const SECRET_FIELDS = Object.freeze([
 ]);
 
 const SECRET_FIELD_SET = new Set(SECRET_FIELDS);
-const SECRET_NAME_PATTERNS = [
-  /mnemonic$/i,
-  /privatekey(hex)?$/i,
-  /seedhex$/i,
-  /secret(key)?$/i,
-  /tweakedprivatekeyhex$/i
-];
 
+/**
+ * 字段是否秘密：先用登记表精确匹配，再用 secret-scan 的键名归一化匹配，
+ * 这样 EVM_PRIVATE_KEY / sol_private_key / near-private-seed-hex 等变体也会 fail-closed。
+ */
 export function isSecretField(name) {
   const key = String(name || '');
+  if (!key) return false;
   if (SECRET_FIELD_SET.has(key)) return true;
-  return SECRET_NAME_PATTERNS.some((pattern) => pattern.test(key));
+  return isSecretKey(key);
 }
 
 export class WalletRecordError extends Error {
@@ -57,21 +55,24 @@ export function assertNoSecretFields(record, label = 'wallet') {
   return true;
 }
 
-/** 深度版本：public state 里任何层级的 secret 字段都算泄漏。 */
-export function assertNoSecretFieldsDeep(value, label = 'wallet state', seen = new WeakSet()) {
+/** 深度版本：public state 里任何层级的 secret 字段都算泄漏。错误只带路径，不带值。 */
+export function assertNoSecretFieldsDeep(value, label = 'wallet state', seen = new WeakSet(), path = '') {
   if (!value || typeof value !== 'object') return true;
   if (seen.has(value)) return true;
   seen.add(value);
   if (Array.isArray(value)) {
-    for (const item of value) assertNoSecretFieldsDeep(item, label, seen);
+    for (let index = 0; index < value.length; index += 1) {
+      assertNoSecretFieldsDeep(value[index], label, seen, `${path}[${index}]`);
+    }
     return true;
   }
   for (const [key, child] of Object.entries(value)) {
+    const childPath = path ? `${path}.${key}` : key;
     if (isSecretField(key)) {
-      throw new WalletRecordError('WALLET_PUBLIC_SECRET_LEAK', `${label} contains secret field: ${key}`);
+      throw new WalletRecordError('WALLET_PUBLIC_SECRET_LEAK', `${label} contains secret field: ${childPath}`);
     }
     if (child && typeof child === 'object') {
-      assertNoSecretFieldsDeep(child, label, seen);
+      assertNoSecretFieldsDeep(child, label, seen, childPath);
     }
   }
   return true;
@@ -127,8 +128,9 @@ export function splitWalletState(legacyState) {
 
   const publicState = { ...source, wallets: publicWallets };
   assertNoSecretFieldsDeep(publicState, 'public wallet state');
-  // 键名深扫挡不住“藏在字符串里的 secret”（二次 stringify 的缓存/日志字段），再扫一遍值。
-  const embeddedLeaks = findSecretLeaks(publicState, { keys: false });
+  // 键名深扫挡不住“藏在字符串里的 secret”（二次 stringify 的缓存/日志字段），再扫一遍值；
+  // 同时开启键名扫描：公开状态里任何 secret 变体键都不允许（fail-closed，不依赖大小写敏感匹配）。
+  const embeddedLeaks = findSecretLeaks(publicState);
   if (embeddedLeaks.length > 0) {
     throw new WalletRecordError(
       'WALLET_PUBLIC_SECRET_LEAK',

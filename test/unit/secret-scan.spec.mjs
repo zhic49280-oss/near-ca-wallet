@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   findSecretLeaks,
   isSecretKey,
-  scrubSecretLeaks
+  scrubSecretLeaks,
+  assertNoSecretFieldLeaks,
+  SecretLeakError
 } from '../../src/domain/wallet/secret-scan.mjs';
 import {
   WalletRecordError,
+  isSecretField,
   splitWalletState
 } from '../../src/domain/wallet/wallet-record.mjs';
 
@@ -201,5 +204,76 @@ describe('splitWalletState：public 装配路径拦截字符串残留 secret', (
     expect(split.publicState.wallets[0]).toEqual({ id: 'w1', nearAddress: 'alice.near' });
     expect(split.secretPayload.wallets[0].mnemonic).toBe(MNEMONIC_12);
     expect(findSecretLeaks(split.publicState)).toEqual([]);
+  });
+});
+
+describe('splitWalletState：normalized secret key 变体 fail-closed', () => {
+  it('EVM_PRIVATE_KEY / sol_private_key / near_private_seed_hex 归入 secret，不进 public', () => {
+    const split = splitWalletState({
+      wallets: [
+        {
+          id: 'w',
+          nearAddress: 'alice.near',
+          EVM_PRIVATE_KEY: 'marker-evm',
+          sol_private_key: 'marker-sol',
+          near_private_seed_hex: 'marker-near'
+        }
+      ]
+    });
+    expect(split.publicState.wallets[0]).toEqual({ id: 'w', nearAddress: 'alice.near' });
+    expect(findSecretLeaks(split.publicState)).toEqual([]);
+    expect(split.secretPayload.wallets[0]).toEqual({
+      id: 'w',
+      EVM_PRIVATE_KEY: 'marker-evm',
+      sol_private_key: 'marker-sol',
+      near_private_seed_hex: 'marker-near'
+    });
+  });
+
+  it('深层嵌套的变体键仍被拒绝，错误信息只含路径不含值', () => {
+    let error = null;
+    try {
+      splitWalletState({ wallets: [{ id: 'w', meta: { EVM_PRIVATE_KEY: 'marker-value' } }] });
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(WalletRecordError);
+    expect(error.code).toBe('WALLET_PUBLIC_SECRET_LEAK');
+    expect(error.message).toContain('wallets[0].meta.EVM_PRIVATE_KEY');
+    expect(error.message).not.toContain('marker-value');
+  });
+
+  it('isSecretField 归一化匹配大小写 / 下划线 / kebab 变体', () => {
+    for (const key of ['EVM_PRIVATE_KEY', 'PRIVATE_KEY', 'sol_private_key', 'near-private-seed-hex', 'walletMnemonic', 'SecretKey']) {
+      expect(isSecretField(key)).toBe(true);
+    }
+    for (const key of ['publicKey', 'nearPublicKey', 'privateNote', 'secretary', 'seedlingCount', 'mnemonicHintText']) {
+      expect(isSecretField(key)).toBe(false);
+    }
+  });
+});
+
+describe('assertNoSecretFieldLeaks：state 装配前 fail-closed', () => {
+  it('字段型秘密抛带 code 的错误，错误里只有路径', () => {
+    let error = null;
+    try {
+      assertNoSecretFieldLeaks(
+        { wallets: [{ id: 'w', EVM_PRIVATE_KEY: 'marker-value' }] },
+        { code: 'WALLET_LEGACY_SECRETS_BLOCKED', label: 'legacy wallet state' }
+      );
+    } catch (err) {
+      error = err;
+    }
+    expect(error).toBeInstanceOf(SecretLeakError);
+    expect(error.code).toBe('WALLET_LEGACY_SECRETS_BLOCKED');
+    expect(error.leakPaths).toEqual(['wallets[0].EVM_PRIVATE_KEY']);
+    expect(error.message).not.toContain('marker-value');
+  });
+
+  it('只有字符串值残留时不阻塞（交给 scrubSecretLeaks），字段命中才阻塞', () => {
+    expect(
+      assertNoSecretFieldLeaks({ wallets: [{ id: 'w', backupMeta: JSON.stringify({ mnemonic: MNEMONIC_12 }) }] })
+    ).toEqual([]);
+    expect(() => assertNoSecretFieldLeaks({ wallets: [{ id: 'w', mnemonic: MNEMONIC_12 }] })).toThrowError(SecretLeakError);
   });
 });

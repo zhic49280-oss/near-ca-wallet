@@ -143,6 +143,32 @@ export function findSecretLeaks(value, opts = {}) {
   return Array.from(leaks);
 }
 
+export class SecretLeakError extends Error {
+  constructor(code, paths, message) {
+    const list = Array.isArray(paths) ? paths.slice() : [];
+    super(message || `${code}: ${list.join(', ')}`);
+    this.name = 'SecretLeakError';
+    this.code = code;
+    // 只保留路径：错误对象可能被日志/上报序列化，绝不允许携带 secret 值。
+    this.leakPaths = list;
+  }
+}
+
+/**
+ * fail-closed 检查：state 装配前，只要记录里还有“字段型”秘密（键名命中）就抛带 code 的错误。
+ * 只认对象上的敏感键（含 JSON 字符串里的键，报外层路径）；纯字符串值里的残留属于值泄漏，
+ * 由调用方用 scrubSecretLeaks 清空即可，不会阻塞装配。
+ * 错误只带路径，不带值。
+ */
+export function assertNoSecretFieldLeaks(value, opts = {}) {
+  const options = opts && typeof opts === 'object' ? opts : {};
+  const paths = findSecretLeaks(value, { ...options, values: false });
+  if (paths.length === 0) return [];
+  const code = options.code || 'WALLET_SECRET_FIELD_LEAK';
+  const label = options.label || 'wallet state';
+  throw new SecretLeakError(code, paths, `${label} contains secret fields at: ${paths.join(', ')}`);
+}
+
 function parseLeakPath(path) {
   if (!path || path === '$') return [];
   const tokens = [];

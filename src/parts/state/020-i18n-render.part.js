@@ -95,6 +95,7 @@
   }
 
   function loadWallets() {
+    state.walletLoadError = null;
     if (state.vaultInitialized && safeStorageGet(VAULT_STORAGE_KEY)) {
       const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
       if (publicRaw) {
@@ -134,6 +135,12 @@
     }
 
     const fw = getWalletDomain();
+    // 字段型秘密 fail-closed：旧明文里的 mnemonic / 各链私钥无法在同步读取里安全拆进 vault，
+    // 绝不允许经 normalizeWalletRecord 装配进 NearCAState；旧明文保持原样，供下次 vault 迁移重试。
+    if (parsed && fw && typeof fw.assertNoSecretFieldLeaks === 'function') {
+      fw.assertNoSecretFieldLeaks(parsed, { code: 'WALLET_LEGACY_SECRETS_BLOCKED', label: 'legacy wallet state' });
+    }
+
     const leakPaths = parsed && fw && typeof fw.findSecretLeaks === 'function'
       ? fw.findSecretLeaks(parsed, { keys: false })
       : [];
@@ -157,10 +164,12 @@
         anySelfHealed = true;
         delete norm._needsSelfHealSave;
       }
-      const dedupeKey = (norm.nearAddress || norm.address || norm.evmAddress || norm.id).toLowerCase();
+      // normalize 会给每条记录补上空的 mnemonic / 各链私钥键；一律剔除，NearCAState 只留 public 字段。
+      const publicNorm = fw && typeof fw.splitWalletRecord === 'function' ? fw.splitWalletRecord(norm).publicRecord : norm;
+      const dedupeKey = (publicNorm.nearAddress || publicNorm.address || publicNorm.evmAddress || publicNorm.id).toLowerCase();
       if (!dedupeKey || seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
-      unique.push(norm);
+      unique.push(publicNorm);
     }
 
     state.wallets = unique;
@@ -960,7 +969,14 @@
   }
 
   function initState() {
-    loadWallets();
+    try {
+      loadWallets();
+    } catch (err) {
+      // loadWallets 对字段型秘密 fail-closed（WALLET_LEGACY_SECRETS_BLOCKED）；这里记录 code 与路径，不吞错。
+      state.walletSecretLeaks = Array.isArray(err && err.leakPaths) ? err.leakPaths.slice() : null;
+      state.walletLoadError = { code: (err && err.code) || 'WALLET_LOAD_FAILED', leakPaths: state.walletSecretLeaks || [] };
+      console.error('[security] wallet load blocked:', state.walletLoadError.code, (state.walletSecretLeaks || []).join(', '));
+    }
     loadContacts();
     loadFavoriteTokens();
     loadCachedLiveTokens();

@@ -130,14 +130,14 @@
   - **GitHub Actions 编译验证通过**：Android run `46368046108`、iOS run `46368710173`（iOS 首次失败是 feature branch 上 release 脚本 rebase main 的冲突，已修复为先判断 `GITHUB_REF_NAME=main` 再 commit/push）。
   - 安全设计与执行方式：`docs/SECURITY_BASELINE.md`、`docs/EXECUTION_PLAN.md`。
   - **A4b 新用户 onboarding 建 vault（native/dev）**：`vault-runtime.initializeFromState()` + `vault-store.verifyRoundTrip()`；`030-onboarding` 创建/导入钱包后先 `ensureWalletVaultAsync(st)` 再 `saveWallets()`，public 落盘、secret 进 vault、旧明文删除；锁定时拒绝写入。新增 8 个 Vitest 行为测试 + E2E 20（onboarding→reload→public-only→解锁），E2E 20 已做移除 hook 的变异验证（会红）。旧分片净减 1 行（49,971）。浏览器无插件仍明文。
-  - **B4-SECRET-SCAN-01 运行时 secret 深扫**：新增 `src/domain/wallet/secret-scan.mjs`（`findSecretLeaks` 键名归一化深扫 + 字符串值里残留的助记词 / `0x`+64 hex / 二次 `JSON.stringify` 内容，只返回路径不返回值；`scrubSecretLeaks` 按路径清空字符串叶子）；`splitWalletState` 的 public 状态在键名深扫后再扫值，命中抛 `WALLET_PUBLIC_SECRET_LEAK`；浏览器 legacy 读取（`020-i18n-render.loadWallets`）对旧状态扫值并清空泄漏字符串，把路径写入 `state.walletSecretLeaks` 且 `console.error` 只打印路径。新增 17 个 Vitest；两组变异（只认 `mnemonic`、去掉 split 的值扫描）均变红；旧分片净减 3 行（49,452 → 49,385）。
+  - **B4-SECRET-SCAN-01 运行时 secret 深扫（含复审修复）**：新增 `src/domain/wallet/secret-scan.mjs`（`findSecretLeaks` 键名归一化深扫 + 字符串值里残留的助记词 / `0x`+64 hex / 二次 `JSON.stringify` 内容，只返回路径不返回值；`scrubSecretLeaks` 按路径清空字符串叶子；`assertNoSecretFieldLeaks` 对字段型秘密 fail-closed 并抛带 `code`/`leakPaths` 的错误）；`splitWalletState` 把 `EVM_PRIVATE_KEY` / `sol_private_key` 等变体归入 secret，public 状态键名或值任一命中即抛 `WALLET_PUBLIC_SECRET_LEAK`；浏览器 legacy 读取（`020-i18n-render.loadWallets`）对字段型秘密直接抛 `WALLET_LEGACY_SECRETS_BLOCKED`（不装配、不改写旧明文，留给 vault 迁移重试），`initState` 记录 `state.walletLoadError` 且 `240-lifecycle` 用 `t(zh,en)` toast 告知；normalize 后统一剔除空 secret 键，`NearCAState` 只留 public 字段。新增 `legacy-wallet-load.spec.mjs`（真实生成 `src/state.js`）+ split 变体 / `assertNoSecretFieldLeaks` 断言；三组变异（只认 `mnemonic`、`isSecretField` 退回大小写敏感、删掉 loadWallets 接线）分别 7 / 3 / 3 红。为承载这段 fail-closed 接线显式重锚 legacy 冻结基线：`020-i18n-render` 1047→1063、`240-lifecycle` 1034→1037、全仓 49,387→49,406。
 - **下一步（按 EXECUTION_PLAN）**：
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名）；
   2. 补高价值签名二次生物识别、浏览器/无插件路径（B4 运行时 secret 深扫已完成，见上）；
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
   4. C1–C4 v0 domain + ChainAdapter v0 已完成；NEAR 原生、EVM 原生/ERC-20 与 Solana 原生/SPL 转账的 build/sign/broadcast 已进 Chains；下一步把 Swap/Staking/WalletConnect/DApp 的 `sendEvm*SignedTransaction` 按切片迁到同一 EVM 适配器，再迁 BTC / Pearl 转账，最后扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动迁移与 onboarding；**浏览器/无插件仍是旧明文**；真机安全行为未验证，不能误报为“全平台已完成”。
-- **基线**：`npm run check` 全绿（Vitest 30 文件 / 285 个、旧 `node --test` 292 个、依赖边界 0 违规、legacy 86 分片 / 49,385 行，冻结基线 49,387）。
+- **基线**：`npm run check` 全绿（Vitest 31 文件 / 295 个、旧 `node --test` 293 个、依赖边界 0 违规、legacy 86 分片 / 49,406 行，冻结基线 49,406）。
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 

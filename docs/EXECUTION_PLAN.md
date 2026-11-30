@@ -72,7 +72,7 @@
 - B1 dependency-cruiser 把 `src/parts` 作为 legacy 区纳入规则（不能只扫新目录）。**待做**
 - B2 UI 全局耦合基线 + 只减不增（`scripts/check-ui-globals.js`，基线 `docs/ui-globals-baseline.json`）。**已落地**
 - B3 legacy freeze：任何 diff 不得增加 `src/parts` 行数/新增分片（`scripts/check-legacy-freeze.js`）。**已落地**；基线已拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 不再自动改冻结基线；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline` 并在提交说明写明原因。
-- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段。**已完成**（2026-11-30）：`src/domain/wallet/secret-scan.mjs` 的 `findSecretLeaks` / `scrubSecretLeaks` 覆盖键名（驼峰/下划线/大写）与字符串值里的助记词、`0x`+64 hex、二次 `JSON.stringify` 残留；`splitWalletState` 装配 public 状态时命中抛 `WALLET_PUBLIC_SECRET_LEAK`；浏览器 legacy 读取路径（`020-i18n-render.loadWallets`）扫值并清空泄漏字符串，只记录路径。
+- B4 密钥泄漏检查：UI/state 序列化后深度扫描 secret 字段。**已完成（含复审修复）**：`src/domain/wallet/secret-scan.mjs` 的 `findSecretLeaks` / `scrubSecretLeaks` / `assertNoSecretFieldLeaks` 覆盖键名（驼峰/下划线/大写/kebab）与字符串值里的助记词、`0x`+64 hex、二次 `JSON.stringify` 残留；`splitWalletState` 把 `EVM_PRIVATE_KEY` 等变体归入 secret，public 状态键名/值任一命中即抛 `WALLET_PUBLIC_SECRET_LEAK`；浏览器 legacy 读取路径（`020-i18n-render.loadWallets`）对字段型秘密 fail-closed（`WALLET_LEGACY_SECRETS_BLOCKED`，不装配、不改写旧明文），字符串残留清空后继续，`state.walletLoadError` + 双语 toast 显式告知。
 - B5 文件大小/单文件职责检查；缓存版本自动生成留到收尾。**待做**
 
 ### C）切片（按风险 × 改动频率）

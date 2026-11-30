@@ -123,7 +123,7 @@ iOS 要点：Keychain `kSecClassGenericPassword` + `kSecAttrAccessibleWhenUnlock
 - `src/infra/vault/vault-store.mjs`：初始化/解锁/锁定/读/写/销毁、元数据、损坏检测。
 - `src/infra/vault/legacy-migration.mjs`：旧明文 → public/secret 的迁移编排（plan/migrate/verify/confirm/rollback）。
 - `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、迁移计划（纯函数）。
-- `src/domain/wallet/secret-scan.mjs`：`findSecretLeaks`（键名归一化深扫 + 字符串值残留助记词 / `0x`+64 hex / 二次 stringify 内容，仅返回路径）/ `scrubSecretLeaks`（按路径清空字符串叶子）；`splitWalletState` 用它拦截 public 状态里的字符串残留，浏览器 legacy 读取路径扫值并清空后才进入 `NearCAState`。
+- `src/domain/wallet/secret-scan.mjs`：`findSecretLeaks`（键名归一化深扫 + 字符串值残留助记词 / `0x`+64 hex / 二次 stringify 内容，仅返回路径）/ `scrubSecretLeaks`（按路径清空字符串叶子）/ `assertNoSecretFieldLeaks`（字段型秘密 fail-closed，抛带 `code`+`leakPaths` 的错误）；`splitWalletState` 用它把 `EVM_PRIVATE_KEY` 等变体归入 secret 并拦截 public 状态里的键名/字符串残留；浏览器 legacy 读取路径对字段型秘密直接拒绝装配（旧明文保留给 vault 迁移重试），只有字符串残留会清空后继续。
 - `src/infra/vault/native-cipher.mjs`：NativeVault 的 JS 适配器（setup/unlock/encrypt/decrypt/lock/destroy 接口）。
 - `src/infra/vault/vault-runtime.mjs`：组合 native/web cipher、vault store 与迁移编排，给旧 App 一个 `migrateFromLegacy/unlock/lock/writeSecretPayload` 入口。
 - `src/parts/state/020-i18n-render.part.js`、`src/parts/ui-controller/010-security.part.js`、`src/parts/ui-controller/240-lifecycle.part.js`：A4 启动接入（有 NativeVault 或 `near_ca_vault_dev=1` 时迁移并读取 public，锁定/解锁走 vault）。
