@@ -459,6 +459,19 @@
     };
   }
 
+  // Chains 边界：解析 opaque 签名能力并组装可注入适配器（含本链 RPC/回执）；Domain 只依赖适配器端口。
+  function createEvmSendAdapter(bridge, wallet, mode, mpcPath, chainKey, chainId, explorerBase) {
+    const key = String(chainKey || '').toLowerCase(), cfg = EVM_CHAINS[key] || {};
+    return bridge.framework.createEvmCallAdapter({
+      ethers: bridge.ethersLib,
+      capability: createEvmSignerCapability(bridge, wallet, mode, mpcPath),
+      chainKey: key,
+      chainId: chainId !== undefined && chainId !== null ? chainId : cfg.chainId,
+      explorerBase: explorerBase || cfg.explorer || '',
+      ...createEvmSendDeps(bridge, key)
+    });
+  }
+
   function mapEvmSendError(err) {
     const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
     if (err && framework && typeof framework.mapEvmSendError === 'function') return framework.mapEvmSendError(err, t);
@@ -494,17 +507,13 @@
     const cfg = EVM_CHAINS[key];
     if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
     const bridge = getEvmSendBridge();
-    if (bridge && typeof bridge.framework.executeEvmContractCallOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function') {
+    if (bridge && typeof bridge.framework.executeEvmContractCallOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function' && typeof bridge.framework.createEvmCallAdapter === 'function') {
       try {
-        // 先在本层（Chains 边界）解析不透明签名能力，Domain 入参不含 wallet / 私钥 / MPC 回调。
-        const capability = createEvmSignerCapability(bridge, wallet, mode, mpcPath || 'ethereum-1');
+        // 先在 Chains 边界解析 opaque 签名能力并组装适配器；Domain 入参不含 wallet / 私钥 / MPC 回调。
+        const adapter = createEvmSendAdapter(bridge, wallet, mode, mpcPath || 'ethereum-1', key, cfg.chainId, cfg.explorer);
         return await bridge.framework.executeEvmContractCallOnChain({
-          signer: capability.signer, fromAddress: capability.fromAddress,
-          mode: capability.mode, bufferBps: capability.bufferBps,
-          chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
-          to, data, value, approvalToken, spender, approvalAmount: amountRaw,
-          gasPriceWei, gasLimit,
-          ...createEvmSendDeps(bridge, key)
+          adapter, to, data, value, approvalToken, spender, approvalAmount: amountRaw,
+          gasPriceWei, gasLimit
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -521,20 +530,17 @@
   /** 批量步骤（Swap 聚合器等）：整批交给 Domain 顺序执行，任一步失败即中断。 */
   async function sendEvmStepsOnChains({ wallet, chainKey, chainId, steps, mode = 'auto' }) {
     const bridge = getEvmSendBridge();
-    if (bridge && typeof bridge.framework.executeEvmStepsOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function') {
+    if (bridge && typeof bridge.framework.executeEvmStepsOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function' && typeof bridge.framework.createEvmCallAdapter === 'function') {
       try {
-        const capability = createEvmSignerCapability(bridge, wallet, mode, 'ethereum-1');
+        const adapter = createEvmSendAdapter(bridge, wallet, mode, 'ethereum-1', chainKey, chainId);
         return await bridge.framework.executeEvmStepsOnChain({
-          signer: capability.signer, fromAddress: capability.fromAddress,
-          mode: capability.mode, bufferBps: capability.bufferBps,
-          chainKey, chainId, steps,
+          adapter, steps,
           resolveChain: (cid) => {
             const found = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === Number(cid));
             return found ? { chainKey: found, chainId: EVM_CHAINS[found].chainId, explorerBase: EVM_CHAINS[found].explorer } : null;
           },
           // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，跨链 batch 不得复用初始链连接。
-          createChainDeps: (chain) => createEvmSendDeps(bridge, chain.chainKey),
-          ...createEvmSendDeps(bridge, chainKey)
+          createChainDeps: (chain) => createEvmSendDeps(bridge, chain.chainKey)
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -655,19 +661,13 @@
       const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
       const ethersLib = getEthersLib();
       if (!framework || typeof framework.executeEvmTransferOnChain !== 'function' ||
-          typeof framework.createEvmSignerCapability !== 'function' || !ethersLib) return null;
+          typeof framework.createEvmSignerCapability !== 'function' ||
+          typeof framework.createEvmCallAdapter !== 'function' || !ethersLib) return null;
       return (tokenContractArg, amountRawTx) => {
-        // 签名能力在 Chains 边界解析：Domain 只收 { signer, fromAddress, bufferBps }，钱包与私钥不下传。
-        const capability = framework.createEvmSignerCapability({
-          wallet, ethers: ethersLib, mode: 'auto', mpcPath: 'ethereum-1',
-          requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet })
-        });
+        // 签名能力与发送适配器都在 Chains 边界解析：Domain 只收 adapter，钱包与私钥不下传。
+        const adapter = createEvmSendAdapter({ framework, ethersLib }, wallet, 'auto', 'ethereum-1', key, cfg.chainId, cfg.explorer);
         return framework.executeEvmTransferOnChain({
-          signer: capability.signer, fromAddress: capability.fromAddress, bufferBps: capability.bufferBps,
-          chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
-          toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
-          runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
-          getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
+          adapter, toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit
         });
       };
     })();

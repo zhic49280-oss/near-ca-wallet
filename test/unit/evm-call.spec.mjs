@@ -14,6 +14,7 @@ import {
   mapEvmSendError
 } from '../../src/domain/send/evm-call.mjs';
 import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
+import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');
@@ -81,25 +82,70 @@ function receiptFor(provider, { revertPrefix = null, timeout = false } = {}) {
   };
 }
 
-function baseDeps(provider, extra = {}) {
-  return {
+// Chains 边界解析不透明签名能力：Domain 只接收注入的适配器（不含 wallet / 私钥 / ethers）。
+function capability(wallet, extra = {}) {
+  return createEvmSignerCapability({ wallet, ethers, ...extra });
+}
+
+function adapterFor(provider, cap, extra = {}) {
+  return createEvmCallAdapter({
     ethers,
+    capability: cap,
     chainKey: 'eth',
     chainId: 1,
     explorerBase: EXPLORER,
     runWithProvider: async (task) => task(provider),
     getReceipt: receiptFor(provider),
     ...extra
-  };
+  });
 }
 
-// Chains 边界解析不透明签名能力：Domain 只接收 signer/fromAddress/mode/bufferBps。
-function capability(wallet, extra = {}) {
-  return createEvmSignerCapability({ wallet, ethers, ...extra });
+function callDeps(provider, wallet, capExtra = {}, adapterExtra = {}) {
+  return { adapter: adapterFor(provider, capability(wallet, capExtra), adapterExtra) };
 }
 
 function parsedBroadcast(provider, index = 0) {
   return ethers.Transaction.from(provider.state.broadcasts[index]);
+}
+
+// Domain 只依赖端口：用一个不含 ethers / RPC / signer 的 stub adapter 证明编排可注入。
+function stubAdapter({ mode = 'local', allowances = [5n, 100n], plan } = {}) {
+  const calls = [];
+  let allowanceCursor = 0;
+  const approvalPlan = plan || {
+    steps: [
+      { to: USDT, data: '0xapprove0', purpose: 'approve-reset' },
+      { to: USDT, data: '0xapprove1', purpose: 'approve' }
+    ],
+    required: 100n
+  };
+  const adapter = {
+    chain: 'eth',
+    chainId: 1,
+    explorerBase: EXPLORER,
+    mode,
+    fromAddress: TEST_ADDRESS,
+    bufferBps: mode === 'mpc' ? 12500 : 12000,
+    buffers: { localEstimateBps: 12000, mpcEstimateBps: 12500, approvalLocalBps: 10000, approvalMpcBps: 12500 },
+    error: (code, message, extra) => Object.assign(new Error(message || code), { code }, extra),
+    validateAddress: (address) => /^0x[0-9a-fA-F]{40}$/.test(String(address)),
+    isNativeToken: () => false,
+    encodeTransferData: () => '0x',
+    needsApproval: ({ approvalToken, spender, approvalAmount }) => Boolean(approvalToken && spender && approvalAmount),
+    readAllowance: async () => allowances[Math.min(allowanceCursor++, allowances.length - 1)],
+    planApproval: () => approvalPlan,
+    sendCall: async (params) => {
+      calls.push(params);
+      const txHash = `0x${String(calls.length).padStart(64, '0')}`;
+      return { txHash, explorerUrl: `${EXPLORER}${txHash}`, receipt: { status: '0x1' } };
+    },
+    sendTransfer: async () => ({ txHash: '0xtransfer', explorerUrl: '', receipt: { status: '0x1' } }),
+    sendSteps: async ({ steps }) => {
+      steps.forEach((step) => calls.push({ ...step, batch: true }));
+      return { results: steps.map((step) => ({ txHash: '0xbatch', purpose: step.purpose || null })), last: { txHash: '0xbatch' } };
+    }
+  };
+  return { adapter, calls };
 }
 
 describe('Chains · EVM approve 计划', () => {
@@ -126,12 +172,74 @@ describe('Chains · EVM approve 计划', () => {
   });
 });
 
+describe('Chains · EVM 发送适配器（注入端口）', () => {
+  it('适配器只暴露非敏感端口，不含 wallet / ethers / privateKey / signer', () => {
+    const provider = makeProvider();
+    const adapter = adapterFor(provider, capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }));
+    expect(adapter.mode).toBe('local');
+    expect(adapter.fromAddress).toBe(TEST_ADDRESS);
+    expect(adapter.chain).toBe('eth');
+    expect(adapter.chainId).toBe(1);
+    expect(Object.keys(adapter).sort()).toEqual([
+      'bufferBps', 'buffers', 'chain', 'chainId', 'encodeTransferData', 'error', 'explorerBase',
+      'fromAddress', 'isNativeToken', 'mode', 'needsApproval', 'planApproval', 'readAllowance',
+      'sendCall', 'sendSteps', 'sendTransfer', 'validateAddress'
+    ]);
+    expect('wallet' in adapter).toBe(false);
+    expect('ethers' in adapter).toBe(false);
+    expect('signer' in adapter).toBe(false);
+    expect(Object.keys(adapter).some((key) => /privatekey/i.test(key))).toBe(false);
+    expect(JSON.stringify(adapter)).not.toContain(TEST_PK.slice(2));
+    expect(adapter.buffers).toEqual({
+      localEstimateBps: 12000,
+      mpcEstimateBps: 12500,
+      approvalLocalBps: 10000,
+      approvalMpcBps: 12500
+    });
+  });
+
+  it('Domain 只通过注入端口编排：stub adapter 无 ethers/RPC 也能完成 approve → 主调用', async () => {
+    const { adapter, calls } = stubAdapter();
+    const out = await executeEvmContractCallOnChain({
+      adapter,
+      to: ROUTER,
+      data: '0xdeadbeef',
+      approvalToken: USDT,
+      spender: ROUTER,
+      approvalAmount: '100'
+    });
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toMatchObject({ to: USDT, data: '0xapprove0', bufferBps: 10000 });
+    expect(calls[1]).toMatchObject({ to: USDT, data: '0xapprove1', bufferBps: 10000 });
+    expect(calls[2]).toMatchObject({ to: ROUTER, data: '0xdeadbeef', bufferBps: 12000 });
+    expect(out.txHash).toBe('0x0000000000000000000000000000000000000000000000000000000000000003');
+    expect(out.approvalTxHashes).toEqual([
+      '0x0000000000000000000000000000000000000000000000000000000000000001',
+      '0x0000000000000000000000000000000000000000000000000000000000000002'
+    ]);
+    expect(out.mode).toBe('local');
+  });
+
+  it('MPC 适配器：授权步骤使用 MPC 缓冲，主调用沿用适配器 bufferBps', async () => {
+    const { adapter, calls } = stubAdapter({ mode: 'mpc' });
+    await executeEvmContractCallOnChain({
+      adapter,
+      to: ROUTER,
+      data: '0xfeed',
+      approvalToken: USDC,
+      spender: ROUTER,
+      approvalAmount: '100'
+    });
+    expect(calls[0].bufferBps).toBe(12500);
+    expect(calls[1].bufferBps).toBe(12500);
+  });
+});
+
 describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
   it('任意 calldata：本地私钥签名，from/to/data/gas/txHash 全部来自真实交易', async () => {
     const provider = makeProvider();
     const out = await executeEvmContractCallOnChain({
-      ...baseDeps(provider),
-      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      ...callDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0x12345678',
       value: '0'
@@ -149,7 +257,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(out.explorerUrl).toBe(`${EXPLORER}${out.txHash}`);
     expect(out.mode).toBe('local');
     expect(out.receipt.status).toBe('0x1');
-    // 私钥只存在于 Chains 签名流程内：Domain 返回结果不得携带私钥。
+    // 私钥只存在于 Chains 签名流程内：Domain 入参/返回结果不得携带私钥。
     expect(JSON.stringify(out)).not.toContain(TEST_PK.slice(2));
   });
 
@@ -164,11 +272,10 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(JSON.stringify(cap)).not.toContain(TEST_PK.slice(2));
   });
 
-  it('Domain 缺少不透明签名能力时拒绝（EVM_SIGNER_REQUIRED），不广播也不伪造', async () => {
+  it('Domain 缺少注入适配器时拒绝（EVM_SIGNER_REQUIRED），不广播也不伪造', async () => {
     const provider = makeProvider();
     await expect(
       executeEvmContractCallOnChain({
-        ...baseDeps(provider),
         to: ROUTER,
         data: '0x1234'
       })
@@ -176,12 +283,19 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(provider.state.broadcasts).toHaveLength(0);
   });
 
+  it('适配器端口不完整时拒绝（EVM_ADAPTER_INVALID），不发交易', async () => {
+    const { adapter } = stubAdapter();
+    const broken = { ...adapter, readAllowance: undefined };
+    await expect(
+      executeEvmContractCallOnChain({ adapter: broken, to: ROUTER, data: '0x1234' })
+    ).rejects.toMatchObject({ code: 'EVM_ADAPTER_INVALID' });
+  });
+
   it('approve → 主调用严格按顺序执行，归零与额度都真实广播，nonce 递增', async () => {
     // 第一次读 allowance = 5（需要授权），approve 回执后再读 = 100（已生效）。
     const provider = makeProvider({ allowances: [5n, 100n] });
     const out = await executeEvmContractCallOnChain({
-      ...baseDeps(provider),
-      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      ...callDeps(provider, { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0xabcdef01',
       approvalToken: USDT,
@@ -209,8 +323,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
   it('allowance 已足够时跳过授权，只广播主调用', async () => {
     const provider = makeProvider({ allowances: [1000n] });
     const out = await executeEvmContractCallOnChain({
-      ...baseDeps(provider),
-      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0xdeadbeef',
       approvalToken: USDC,
@@ -240,8 +353,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     });
     const provider = makeProvider();
     const out = await executeEvmContractCallOnChain({
-      ...baseDeps(provider),
-      ...capability(wallet, { mode: 'mpc', requestMpcSignature }),
+      ...callDeps(provider, wallet, { mode: 'mpc', requestMpcSignature }),
       to: ROUTER,
       data: '0x55667788',
       value: '1'
@@ -281,8 +393,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     });
     const provider = makeProvider();
     await executeEvmContractCallOnChain({
-      ...baseDeps(provider),
-      ...capability({ mpcEvmAddress: TEST_ADDRESS }, { mode: 'mpc', requestMpcSignature }),
+      ...callDeps(provider, { mpcEvmAddress: TEST_ADDRESS }, { mode: 'mpc', requestMpcSignature }),
       to: ROUTER,
       data: '0x99',
       gasPriceWei: String(1500000000n),
@@ -300,9 +411,9 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     let caught = null;
     try {
       await executeEvmContractCallOnChain({
-        ...baseDeps(provider),
-        getReceipt: async () => ({ status: '0x0', blockNumber: '0x10' }),
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }, {
+          getReceipt: async () => ({ status: '0x0', blockNumber: '0x10' })
+        }),
         to: ROUTER,
         data: '0x1234'
       });
@@ -318,10 +429,10 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     await expect(
       executeEvmContractCallOnChain({
-        ...baseDeps(provider),
-        getReceipt: async () => null,
-        timeoutMs: 0,
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }, {
+          getReceipt: async () => null,
+          timeoutMs: 0
+        }),
         to: ROUTER,
         data: '0x1234'
       })
@@ -333,8 +444,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider({ allowances: [5n, 5n] });
     await expect(
       executeEvmContractCallOnChain({
-        ...baseDeps(provider),
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
         to: ROUTER,
         data: '0x1234',
         approvalToken: USDC,
@@ -353,8 +463,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
   it('批量步骤按顺序执行，返回最后一步结果与全部步骤；中途 revert 立即中断并标记 stepIndex', async () => {
     const provider = makeProvider();
     const out = await executeEvmStepsOnChain({
-      ...baseDeps(provider),
-      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
       steps: [
         { chainId: 1, to: ROUTER, data: '0xaaaa' },
         { chainId: 1, to: ROUTER, data: '0xbbbb', gasLimit: '70000' }
@@ -369,9 +478,9 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const revertProvider = makeProvider();
     await expect(
       executeEvmStepsOnChain({
-        ...baseDeps(revertProvider),
-        getReceipt: receiptFor(revertProvider, { revertPrefix: '0xbbbb' }),
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(revertProvider, { evmPrivateKey: TEST_PK }, { mode: 'local' }, {
+          getReceipt: receiptFor(revertProvider, { revertPrefix: '0xbbbb' })
+        }),
         steps: [
           { chainId: 1, to: ROUTER, data: '0xaaaa' },
           { chainId: 1, to: ROUTER, data: '0xbbbb' },
@@ -385,12 +494,17 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
   it('跨链 batch：每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，而不是初始链', async () => {
     const ethProvider = makeProvider();
     const bscProvider = makeProvider({ nonce: 3 });
-    const out = await executeEvmStepsOnChain({
+    const adapter = createEvmCallAdapter({
       ethers,
+      capability: capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
       chainKey: 'eth',
       chainId: 1,
       explorerBase: EXPLORER,
-      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      runWithProvider: async (task) => task(ethProvider),
+      getReceipt: receiptFor(ethProvider)
+    });
+    const out = await executeEvmStepsOnChain({
+      adapter,
       steps: [
         { chainId: 1, to: ROUTER, data: '0xaaaa' },
         { chainId: 56, to: ROUTER, data: '0xbbbb' }
@@ -398,9 +512,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
       resolveChain: (cid) => EVM_CHAIN_BY_ID[cid] || null,
       createChainDeps: (chain) => (chain.chainKey === 'bsc'
         ? { runWithProvider: async (task) => task(bscProvider), getReceipt: receiptFor(bscProvider) }
-        : { runWithProvider: async (task) => task(ethProvider), getReceipt: receiptFor(ethProvider) }),
-      runWithProvider: async (task) => task(ethProvider),
-      getReceipt: receiptFor(ethProvider)
+        : { runWithProvider: async (task) => task(ethProvider), getReceipt: receiptFor(ethProvider) })
     });
 
     // 关键回归：第二笔绝不能落到初始链（eth）的 RPC 上。
@@ -421,8 +533,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     await expect(
       executeEvmStepsOnChain({
-        ...baseDeps(provider),
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
         steps: [
           { chainId: 1, to: ROUTER, data: '0xaaaa' },
           { chainId: 56, to: ROUTER, data: '0xbbbb' }
@@ -437,8 +548,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const factoryCalls = [];
     await expect(
       executeEvmStepsOnChain({
-        ...baseDeps(provider),
-        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+        ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
         steps: [
           { chainId: 424242, to: ROUTER, data: '0xdead' },
           { chainId: 1, to: ROUTER, data: '0xbeef' }
@@ -458,8 +568,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
   it('显式 chainId 等于初始链时仍正常发送（同链继承不受 fail-closed 影响）', async () => {
     const provider = makeProvider();
     const out = await executeEvmStepsOnChain({
-      ...baseDeps(provider),
-      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
+      ...callDeps(provider, { evmPrivateKey: TEST_PK }, { mode: 'local' }),
       steps: [{ chainId: 1, to: ROUTER, data: '0xcafe' }],
       resolveChain: (cid) => EVM_CHAIN_BY_ID[cid] || null,
       createChainDeps: () => ({ runWithProvider: async (task) => task(provider), getReceipt: receiptFor(provider) })

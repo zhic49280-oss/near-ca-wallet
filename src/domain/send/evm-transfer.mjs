@@ -1,75 +1,51 @@
-// Domain 层 · EVM 转账用例：金额/地址校验已在上游完成，这里只把不透明签名能力交给 Chains 适配器。
-// 依赖方向：Domain -> Chains，符合分层规则；ethers / RPC 执行器 / 签名能力均由调用方（旧层）注入。
-// signer / fromAddress / bufferBps 是 Chains 边界解析好的 opaque capability，Domain 不持有 wallet 或私钥。
-import {
-  encodeErc20TransferData,
-  isNativeEvmToken,
-  isValidEvmAddress,
-  sendEvmTransfer,
-  EvmTransferError
-} from '../../chains/evm/transfer.mjs';
-import { EVM_LOCAL_ESTIMATE_BUFFER_BPS } from '../../chains/evm/signer.mjs';
+// Domain 层 · EVM 转账用例：金额/地址校验已在上游完成，这里只通过注入的 ChainAdapter 发送。
+// 依赖规则：本模块不 import src/chains；ethers / RPC / signer / wallet 都由旧层在 Chains 边界
+// 组装进 createEvmCallAdapter，Domain 只拿到非敏感的适配器端口与 fromAddress。
+import { createEvmSendError } from './evm-send-error.mjs';
 
 /**
  * 执行 EVM 原生或 ERC-20 转账（真实构建/签名/广播）。
  * 返回 { txHash, explorerUrl, receipt }，与旧 executeEvmTransfer 形状一致。
  */
 export async function executeEvmTransferOnChain({
-  signer,
-  fromAddress = '',
-  bufferBps = EVM_LOCAL_ESTIMATE_BUFFER_BPS,
-  chainKey,
-  chainId,
-  explorerBase = '',
+  adapter,
   toAddress,
   amountRaw,
   tokenContract = null,
   gasPriceWei = null,
   gasLimit = null,
-  ethers,
-  runWithProvider,
-  getReceipt,
-  timeoutMs = 45000,
-  pollMs = 1800,
+  timeoutMs,
+  pollMs,
   sleep
 } = {}) {
-  if (!ethers) throw new EvmTransferError('EVM_ETHERS_REQUIRED', 'ethers library is required');
-  if (!signer || typeof signer.signTransaction !== 'function') {
-    throw new EvmTransferError('EVM_SIGNER_REQUIRED', 'A real EVM signer capability is required');
+  if (!adapter || typeof adapter.sendTransfer !== 'function' || typeof adapter.validateAddress !== 'function') {
+    throw createEvmSendError('EVM_SIGNER_REQUIRED', 'A real EVM signer capability is required');
   }
-  const senderAddress = String(fromAddress || signer.address || '').trim();
-  if (!isValidEvmAddress(senderAddress)) {
-    throw new EvmTransferError('EVM_FROM_INVALID', 'Invalid EVM sender address');
+  const senderAddress = String(adapter.fromAddress || '').trim();
+  if (!adapter.validateAddress(senderAddress)) {
+    throw adapter.error('EVM_FROM_INVALID', 'Invalid EVM sender address');
   }
   const recipient = String(toAddress || '').trim();
-  if (!isValidEvmAddress(recipient)) {
-    throw new EvmTransferError('EVM_TO_INVALID', 'Invalid EVM recipient address');
+  if (!adapter.validateAddress(recipient)) {
+    throw adapter.error('EVM_TO_INVALID', 'Invalid EVM recipient address');
   }
 
-  const isNative = isNativeEvmToken(tokenContract);
+  const isNative = adapter.isNativeToken(tokenContract);
   const value = isNative ? String(amountRaw) : '0';
-  const data = isNative
-    ? '0x'
-    : encodeErc20TransferData({ ethers, to: recipient, amountRaw });
+  const data = isNative ? '0x' : adapter.encodeTransferData({ to: recipient, amountRaw });
   const txTo = isNative ? recipient : String(tokenContract).trim();
+  const overrides = {};
+  if (timeoutMs !== undefined) overrides.timeoutMs = timeoutMs;
+  if (pollMs !== undefined) overrides.pollMs = pollMs;
+  if (sleep !== undefined) overrides.sleep = sleep;
 
-  return sendEvmTransfer({
-    ethers,
-    chainKey,
-    chainId,
-    explorerBase,
-    fromAddress: senderAddress,
+  return adapter.sendTransfer({
     to: txTo,
     data,
     value,
     gasPriceWei,
     gasLimit,
-    bufferBps,
-    signer,
-    runWithProvider,
-    getReceipt,
-    timeoutMs,
-    pollMs,
-    sleep
+    bufferBps: adapter.bufferBps,
+    ...overrides
   });
 }
