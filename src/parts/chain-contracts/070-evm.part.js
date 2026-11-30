@@ -433,12 +433,27 @@
     return { framework, ethersLib };
   }
 
-  function createEvmSendDeps(bridge, chainKey, wallet) {
+  // 旧层只在 Chains 边界解析不透明签名能力：wallet 与私钥留在 Chains 签名流程内，
+  // 交给 Domain 的只有 { signer, fromAddress, mode, bufferBps }（signer 仅暴露 address + signTransaction）。
+  function createEvmSignerCapability(bridge, wallet, mode = 'auto', mpcPath = 'ethereum-1') {
+    const factory = bridge.framework.createEvmSignerCapability;
+    if (typeof factory !== 'function') {
+      throw new Error(t('EVM 签名能力桥接不可用', 'EVM signer capability bridge unavailable'));
+    }
+    return factory({
+      wallet,
+      ethers: bridge.ethersLib,
+      mode,
+      mpcPath,
+      // 钱包只在旧层绑定进 MPC 回调：Domain / Chains 的 MPC 请求只含摘要、path、domainId，不含私钥。
+      requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet })
+    });
+  }
+
+  function createEvmSendDeps(bridge, chainKey) {
     const key = String(chainKey || '').toLowerCase();
     return {
       ethers: bridge.ethersLib,
-      // 钱包只在旧层绑定进 MPC 回调：Domain / Chains 的 MPC 请求只含摘要、path、domainId，不含私钥。
-      requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet }),
       runWithProvider: (taskFn) => withEvmProviderFailover(key, bridge.ethersLib, (provider) => taskFn(provider)),
       getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
     };
@@ -479,13 +494,17 @@
     const cfg = EVM_CHAINS[key];
     if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
     const bridge = getEvmSendBridge();
-    if (bridge && typeof bridge.framework.executeEvmContractCallOnChain === 'function') {
+    if (bridge && typeof bridge.framework.executeEvmContractCallOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function') {
       try {
+        // 先在本层（Chains 边界）解析不透明签名能力，Domain 入参不含 wallet / 私钥 / MPC 回调。
+        const capability = createEvmSignerCapability(bridge, wallet, mode, mpcPath || 'ethereum-1');
         return await bridge.framework.executeEvmContractCallOnChain({
-          wallet, mode, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
+          signer: capability.signer, fromAddress: capability.fromAddress,
+          mode: capability.mode, bufferBps: capability.bufferBps,
+          chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
           to, data, value, approvalToken, spender, approvalAmount: amountRaw,
-          mpcPath: mpcPath || 'ethereum-1', gasPriceWei, gasLimit,
-          ...createEvmSendDeps(bridge, key, wallet)
+          gasPriceWei, gasLimit,
+          ...createEvmSendDeps(bridge, key)
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -500,19 +519,22 @@
   }
 
   /** 批量步骤（Swap 聚合器等）：整批交给 Domain 顺序执行，任一步失败即中断。 */
-  async function sendEvmStepsOnChains({ wallet, chainKey, chainId, steps }) {
+  async function sendEvmStepsOnChains({ wallet, chainKey, chainId, steps, mode = 'auto' }) {
     const bridge = getEvmSendBridge();
-    if (bridge && typeof bridge.framework.executeEvmStepsOnChain === 'function') {
+    if (bridge && typeof bridge.framework.executeEvmStepsOnChain === 'function' && typeof bridge.framework.createEvmSignerCapability === 'function') {
       try {
+        const capability = createEvmSignerCapability(bridge, wallet, mode, 'ethereum-1');
         return await bridge.framework.executeEvmStepsOnChain({
-          wallet, chainKey, chainId, steps,
+          signer: capability.signer, fromAddress: capability.fromAddress,
+          mode: capability.mode, bufferBps: capability.bufferBps,
+          chainKey, chainId, steps,
           resolveChain: (cid) => {
             const found = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === Number(cid));
             return found ? { chainKey: found, chainId: EVM_CHAINS[found].chainId, explorerBase: EVM_CHAINS[found].explorer } : null;
           },
           // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，跨链 batch 不得复用初始链连接。
-          createChainDeps: (chain) => createEvmSendDeps(bridge, chain.chainKey, wallet),
-          ...createEvmSendDeps(bridge, chainKey, wallet)
+          createChainDeps: (chain) => createEvmSendDeps(bridge, chain.chainKey),
+          ...createEvmSendDeps(bridge, chainKey)
         });
       } catch (err) {
         throw mapEvmSendError(err);
@@ -632,16 +654,22 @@
     const chainsBridge = (() => {
       const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
       const ethersLib = getEthersLib();
-      if (!framework || typeof framework.executeEvmTransferOnChain !== 'function' || !ethersLib) return null;
-      return (tokenContractArg, amountRawTx) => framework.executeEvmTransferOnChain({
-        wallet, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
-        toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
-        // MPC 钱包（无本地私钥）必须把 NEAR MPC 签名能力注入 Domain，否则 Domain 会拒绝签名（EVM_SIGNER_REQUIRED）。
-        // 钱包只在旧层绑定进回调，Domain / Chains 的 MPC 请求不含钱包与私钥。
-        requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet }),
-        runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
-        getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
-      });
+      if (!framework || typeof framework.executeEvmTransferOnChain !== 'function' ||
+          typeof framework.createEvmSignerCapability !== 'function' || !ethersLib) return null;
+      return (tokenContractArg, amountRawTx) => {
+        // 签名能力在 Chains 边界解析：Domain 只收 { signer, fromAddress, bufferBps }，钱包与私钥不下传。
+        const capability = framework.createEvmSignerCapability({
+          wallet, ethers: ethersLib, mode: 'auto', mpcPath: 'ethereum-1',
+          requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet })
+        });
+        return framework.executeEvmTransferOnChain({
+          signer: capability.signer, fromAddress: capability.fromAddress, bufferBps: capability.bufferBps,
+          chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
+          toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
+          runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
+          getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
+        });
+      };
     })();
 
     if (isNative) {

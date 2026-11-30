@@ -28,14 +28,17 @@ export function normalizeMpcSignature(sigObj) {
 }
 
 /**
- * 解析本次交易使用的签名器。
+ * 在 Chains 边界把钱包解析为「不透明签名能力」（opaque signer capability）：
+ * 返回 { mode, signer, fromAddress, bufferBps }，其中 signer 只有 address 与
+ * signTransaction(txRequest)，私钥被闭包在 Chains 内部，不随返回值外泄。
+ * 旧层（070-evm / DApp / WalletConnect 桥接）在一次发送开始时调用本函数，
+ * 然后只把 signer / fromAddress / mode / bufferBps 交给 Domain；Domain 永远看不到 wallet。
  * - mode='local'：强制本地私钥（旧 sendEvmSignedTransaction 语义）；
  * - mode='mpc'：强制 NEAR MPC（旧 sendEvmMpcSignedTransaction 语义）；
  * - mode='auto'：有本地私钥用本地，否则走 MPC（旧调用点的三元分支语义）。
- * 私钥只在本模块内读取并交给 Chains 签名器；返回值与 MPC 回调参数都不含私钥。
  * MPC 回调由调用方（旧层）绑定钱包，Domain / Chains 只传 { payloadHash32Bytes, path, domainId }。
  */
-export function resolveEvmSignerForWallet({
+export function createEvmSignerCapability({
   wallet,
   ethers,
   requestMpcSignature,

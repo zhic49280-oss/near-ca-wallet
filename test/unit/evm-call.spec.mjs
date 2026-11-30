@@ -13,6 +13,7 @@ import {
   executeEvmStepsOnChain,
   mapEvmSendError
 } from '../../src/domain/send/evm-call.mjs';
+import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');
@@ -92,6 +93,11 @@ function baseDeps(provider, extra = {}) {
   };
 }
 
+// Chains 边界解析不透明签名能力：Domain 只接收 signer/fromAddress/mode/bufferBps。
+function capability(wallet, extra = {}) {
+  return createEvmSignerCapability({ wallet, ethers, ...extra });
+}
+
 function parsedBroadcast(provider, index = 0) {
   return ethers.Transaction.from(provider.state.broadcasts[index]);
 }
@@ -125,8 +131,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     const out = await executeEvmContractCallOnChain({
       ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
-      mode: 'local',
+      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0x12345678',
       value: '0'
@@ -148,13 +153,35 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     expect(JSON.stringify(out)).not.toContain(TEST_PK.slice(2));
   });
 
+  it('Chains 边界返回的 opaque capability 不含钱包/私钥，只暴露 address 与 signTransaction', () => {
+    const cap = capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' });
+    expect(cap.mode).toBe('local');
+    expect(cap.fromAddress).toBe(TEST_ADDRESS);
+    expect(Object.keys(cap).sort()).toEqual(['bufferBps', 'fromAddress', 'mode', 'signer']);
+    expect('wallet' in cap).toBe(false);
+    expect('evmPrivateKey' in cap).toBe(false);
+    expect(Object.keys(cap.signer).sort()).toEqual(['address', 'signTransaction']);
+    expect(JSON.stringify(cap)).not.toContain(TEST_PK.slice(2));
+  });
+
+  it('Domain 缺少不透明签名能力时拒绝（EVM_SIGNER_REQUIRED），不广播也不伪造', async () => {
+    const provider = makeProvider();
+    await expect(
+      executeEvmContractCallOnChain({
+        ...baseDeps(provider),
+        to: ROUTER,
+        data: '0x1234'
+      })
+    ).rejects.toMatchObject({ code: 'EVM_SIGNER_REQUIRED' });
+    expect(provider.state.broadcasts).toHaveLength(0);
+  });
+
   it('approve → 主调用严格按顺序执行，归零与额度都真实广播，nonce 递增', async () => {
     // 第一次读 allowance = 5（需要授权），approve 回执后再读 = 100（已生效）。
     const provider = makeProvider({ allowances: [5n, 100n] });
     const out = await executeEvmContractCallOnChain({
       ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
-      mode: 'local',
+      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0xabcdef01',
       approvalToken: USDT,
@@ -183,8 +210,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider({ allowances: [1000n] });
     const out = await executeEvmContractCallOnChain({
       ...baseDeps(provider),
-      wallet: { evmPrivateKey: TEST_PK },
-      mode: 'local',
+      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
       to: ROUTER,
       data: '0xdeadbeef',
       approvalToken: USDC,
@@ -215,12 +241,10 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     const out = await executeEvmContractCallOnChain({
       ...baseDeps(provider),
-      wallet,
-      mode: 'mpc',
+      ...capability(wallet, { mode: 'mpc', requestMpcSignature }),
       to: ROUTER,
       data: '0x55667788',
-      value: '1',
-      requestMpcSignature
+      value: '1'
     });
 
     expect(requestMpcSignature).toHaveBeenCalledTimes(1);
@@ -258,13 +282,11 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     await executeEvmContractCallOnChain({
       ...baseDeps(provider),
-      wallet: { mpcEvmAddress: TEST_ADDRESS },
-      mode: 'mpc',
+      ...capability({ mpcEvmAddress: TEST_ADDRESS }, { mode: 'mpc', requestMpcSignature }),
       to: ROUTER,
       data: '0x99',
       gasPriceWei: String(1500000000n),
-      gasLimit: '90000',
-      requestMpcSignature
+      gasLimit: '90000'
     });
 
     const parsed = parsedBroadcast(provider);
@@ -280,8 +302,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
       await executeEvmContractCallOnChain({
         ...baseDeps(provider),
         getReceipt: async () => ({ status: '0x0', blockNumber: '0x10' }),
-        wallet: { evmPrivateKey: TEST_PK },
-        mode: 'local',
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
         to: ROUTER,
         data: '0x1234'
       });
@@ -300,8 +321,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
         ...baseDeps(provider),
         getReceipt: async () => null,
         timeoutMs: 0,
-        wallet: { evmPrivateKey: TEST_PK },
-        mode: 'local',
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
         to: ROUTER,
         data: '0x1234'
       })
@@ -314,8 +334,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     await expect(
       executeEvmContractCallOnChain({
         ...baseDeps(provider),
-        wallet: { evmPrivateKey: TEST_PK },
-        mode: 'local',
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
         to: ROUTER,
         data: '0x1234',
         approvalToken: USDC,
@@ -335,8 +354,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     const provider = makeProvider();
     const out = await executeEvmStepsOnChain({
       ...baseDeps(provider),
-      wallet: { evmPrivateKey: TEST_PK },
-      mode: 'local',
+      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
       steps: [
         { chainId: 1, to: ROUTER, data: '0xaaaa' },
         { chainId: 1, to: ROUTER, data: '0xbbbb', gasLimit: '70000' }
@@ -353,8 +371,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
       executeEvmStepsOnChain({
         ...baseDeps(revertProvider),
         getReceipt: receiptFor(revertProvider, { revertPrefix: '0xbbbb' }),
-        wallet: { evmPrivateKey: TEST_PK },
-        mode: 'local',
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
         steps: [
           { chainId: 1, to: ROUTER, data: '0xaaaa' },
           { chainId: 1, to: ROUTER, data: '0xbbbb' },
@@ -373,8 +390,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
       chainKey: 'eth',
       chainId: 1,
       explorerBase: EXPLORER,
-      wallet: { evmPrivateKey: TEST_PK },
-      mode: 'local',
+      ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
       steps: [
         { chainId: 1, to: ROUTER, data: '0xaaaa' },
         { chainId: 56, to: ROUTER, data: '0xbbbb' }
@@ -406,8 +422,7 @@ describe('Domain · EVM 通用发送（真实签名 + mock RPC）', () => {
     await expect(
       executeEvmStepsOnChain({
         ...baseDeps(provider),
-        wallet: { evmPrivateKey: TEST_PK },
-        mode: 'local',
+        ...capability({ evmPrivateKey: TEST_PK }, { mode: 'local' }),
         steps: [
           { chainId: 1, to: ROUTER, data: '0xaaaa' },
           { chainId: 56, to: ROUTER, data: '0xbbbb' }

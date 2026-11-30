@@ -1562,6 +1562,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         transfer: typeof fw.executeEvmTransferOnChain,
         contractCall: typeof fw.executeEvmContractCallOnChain,
         steps: typeof fw.executeEvmStepsOnChain,
+        capability: typeof fw.createEvmSignerCapability,
         mapError: typeof fw.mapEvmSendError,
         legacySender: typeof fw.createLegacyEvmSender,
         nearNative: typeof fw.sendNearNativeTransfer,
@@ -1571,6 +1572,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(shape.transfer, 'function', 'legacy IIFE namespace must expose executeEvmTransferOnChain');
     assert.equal(shape.contractCall, 'function', 'EVM 通用发送用例必须在真实 bundle namespace 上（Swap/Staking/WC/DApp/Earn 共用）');
     assert.equal(shape.steps, 'function', 'EVM 批量步骤用例必须在真实 bundle namespace 上');
+    assert.equal(shape.capability, 'function', 'Chains 边界的不透明签名能力工厂必须暴露给旧层桥接');
     assert.equal(shape.mapError, 'function', 'EVM 错误文案映射必须在真实 bundle namespace 上');
     assert.equal(shape.legacySender, 'function', '桥接缺失时的显式旧实现必须可用');
     assert.equal(shape.nearNative, 'function', 'NEAR native delegate must also be on the namespace');
@@ -1579,21 +1581,24 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const guards = await cdp.evalJs(`(async () => {
       const fw = window.NearCAFramework;
       const out = {};
-      try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.noWallet = e && e.code; }
+      // Domain 只接受 Chains 边界解析好的 signer capability：缺 ethers / 缺 signer 都必须显式拒绝。
+      try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.transferNoEthers = e && e.code; }
       try {
         await fw.executeEvmTransferOnChain({
-          wallet: { evmAddress: '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F' },
+          ethers: {},
           chainId: 8453,
           toAddress: '0x3535353535353535353535353535353535353535',
           amountRaw: '1'
         });
-      } catch (e) { out.noSigner = e && e.code; }
+      } catch (e) { out.transferNoSigner = e && e.code; }
       try { await fw.executeEvmContractCallOnChain({ wallet: {} }); } catch (e) { out.callNoEthers = e && e.code; }
+      try { await fw.executeEvmContractCallOnChain({ ethers: {} }); } catch (e) { out.callNoSigner = e && e.code; }
       return out;
     })()`);
-    assert.equal(guards.noWallet, 'EVM_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
+    assert.equal(guards.transferNoEthers, 'EVM_ETHERS_REQUIRED', '转账用例缺 ethers 时必须拒绝，不能伪造交易');
+    assert.equal(guards.transferNoSigner, 'EVM_SIGNER_REQUIRED', '没有 signer capability 时不得伪造签名');
     assert.equal(guards.callNoEthers, 'EVM_ETHERS_REQUIRED', '通用发送缺 ethers 注入时必须拒绝，不能伪造交易');
-    assert.equal(guards.noSigner, 'EVM_ETHERS_REQUIRED', 'without injected signer deps it must refuse instead of inventing a tx');
+    assert.equal(guards.callNoSigner, 'EVM_SIGNER_REQUIRED', '通用发送缺 signer capability 时不得伪造签名');
   });
 
   test('E2E 22: Pearl/Bitcoin transfer bridge + pure builders are on the real bundle namespace', async () => {

@@ -150,12 +150,25 @@ test('C2-EVM-ADAPTER-01: sendEvmContractCall 经 Framework 桥接到 Domain（�
         });
         assert.equal(calls.length, 1, '旧层必须走 Domain 桥接，而不是旧签名实现');
         const args = calls[0];
-        assert.equal(args.mode, 'auto');
+        assert.equal(args.mode, 'local', 'auto 已在 Chains 边界解析为 local');
         assert.equal(args.chainKey, 'eth');
         assert.equal(args.chainId, 1);
         assert.equal(args.to, ROUTER);
         assert.equal(args.data, '0xdeadbeef');
-        assert.equal(typeof args.requestMpcSignature, 'function', 'MPC 能力必须注入（无本地私钥钱包要用）');
+        // 私钥边界：Domain 入参必须是不透明签名能力，不含 wallet / 私钥 / MPC 回调 / mpcPath。
+        assert.equal('wallet' in args, false, 'Domain 不得接收 wallet 对象');
+        assert.equal('evmPrivateKey' in args, false, 'Domain 不得接收 EVM 私钥字段');
+        assert.equal('requestMpcSignature' in args, false, 'MPC 回调绑定留在旧层闭包，不进 Domain');
+        assert.equal('mpcPath' in args, false, 'MPC path 属于 Chains 签名解析，不进 Domain');
+        assert.equal(args.mode, 'local', 'Chains 已把 auto 解析为实际签名模式');
+        assert.equal(args.fromAddress, w.evmAddress);
+        assert.equal(args.signer.address, w.evmAddress);
+        assert.equal(typeof args.signer.signTransaction, 'function');
+        assert.equal(typeof args.bufferBps, 'number');
+        assert.ok(
+          !JSON.stringify({ signer: args.signer, fromAddress: args.fromAddress, mode: args.mode }).includes(w.evmPrivateKey.slice(2)),
+          'Domain 可见参数不得包含本地私钥'
+        );
         assert.equal(typeof args.runWithProvider, 'function');
         assert.equal(typeof args.getReceipt, 'function');
         assert.equal(typeof args.ethers, 'object');
@@ -230,6 +243,9 @@ test('C2-EVM-ADAPTER-01: executeEvmRawSteps 整批交给 Domain 批处理，步�
     );
     assert.equal(batchCalls.length, 1, 'executeEvmRawSteps 必须整批走 Domain，而不是逐笔旧签名函数');
     assert.equal(batchCalls[0].steps.length, 2);
+    assert.equal('wallet' in batchCalls[0], false, '批量步骤同样不得把 wallet 交给 Domain');
+    assert.equal(typeof batchCalls[0].signer.signTransaction, 'function');
+    assert.equal(batchCalls[0].fromAddress, w.evmAddress);
     assert.deepEqual(datas, ['0x1111', '0x2222']);
   });
 });
@@ -366,37 +382,47 @@ test('C2-EVM-ADAPTER-01: sendEvmContractCall 的 mode=mpc 不被本地私钥抢�
         'executeEvmContractCallOnChain',
         (original) => async (args) => {
           calls.push(args);
-          const injected = args.requestMpcSignature;
-          return original({
-            ...args,
-            requestMpcSignature: async (req) => {
-              bridgeMpcReqs.push(req);
-              return injected(req);
-            }
-          });
+          return original(args);
         },
-        async () => {
-          let rawTx = null;
-          await withMockedFetch(makeRpcHandler({ onRawTx: (raw) => { rawTx = raw; } }), async () => {
-            const res = await chainContracts.sendEvmContractCall({
-              wallet: w,
-              mode: 'mpc',
-              chainKey: 'eth',
-              to: ROUTER,
-              data: '0x01020304'
+        async () => withPatchedBridge(
+          'createEvmSignerCapability',
+          (original) => (factoryArgs) => {
+            const injected = factoryArgs.requestMpcSignature;
+            return original({
+              ...factoryArgs,
+              requestMpcSignature: async (req) => {
+                bridgeMpcReqs.push(req);
+                return injected(req);
+              }
             });
-            assert.ok(res && res.txHash);
-            assert.equal(res.txHash, ethers.keccak256(rawTx));
-          });
-          assert.equal(calls[0].mode, 'mpc');
-          assert.equal(ethers.Transaction.from(rawTx).from, mpcSigner.address, '显式 mode=mpc 时必须用 MPC 地址签名');
-          // Domain / Chains 注入的 MPC 请求只含签名所需最小字段：钱包与 EVM 私钥由旧层绑定，绝不下传。
-          assert.equal(bridgeMpcReqs.length, 1, 'MPC 签名请求必须只发起一次');
-          assert.equal('wallet' in bridgeMpcReqs[0], false, 'MPC 回调不得收到钱包对象');
-          assert.ok(!JSON.stringify(bridgeMpcReqs[0]).includes(w.evmPrivateKey.slice(2)), 'MPC 回调上下文不得包含 EVM 私钥');
-          // 旧层（090 requestNearMpcChainSignature）仍拿到钱包，保持原有 NEAR 自愈/签名行为。
-          assert.equal(shellReqs[0].wallet, w);
-        }
+          },
+          async () => {
+            let rawTx = null;
+            await withMockedFetch(makeRpcHandler({ onRawTx: (raw) => { rawTx = raw; } }), async () => {
+              const res = await chainContracts.sendEvmContractCall({
+                wallet: w,
+                mode: 'mpc',
+                chainKey: 'eth',
+                to: ROUTER,
+                data: '0x01020304'
+              });
+              assert.ok(res && res.txHash);
+              assert.equal(res.txHash, ethers.keccak256(rawTx));
+            });
+            assert.equal(calls[0].mode, 'mpc');
+            assert.equal('wallet' in calls[0], false, 'Domain 入参不得包含 wallet');
+            assert.equal('requestMpcSignature' in calls[0], false, 'Domain 入参不得包含 MPC 回调');
+            assert.ok(!JSON.stringify({ signer: calls[0].signer, fromAddress: calls[0].fromAddress }).includes(w.evmPrivateKey.slice(2)));
+            assert.equal(ethers.Transaction.from(rawTx).from, mpcSigner.address, '显式 mode=mpc 时必须用 MPC 地址签名');
+            // Chains 注入的 MPC 请求只含签名所需最小字段：钱包与 EVM 私钥由旧层绑定，绝不下传。
+            assert.equal(bridgeMpcReqs.length, 1, 'MPC 签名请求必须只发起一次');
+            assert.deepEqual(Object.keys(bridgeMpcReqs[0]).sort(), ['domainId', 'path', 'payloadHash32Bytes']);
+            assert.equal('wallet' in bridgeMpcReqs[0], false, 'MPC 回调不得收到钱包对象');
+            assert.ok(!JSON.stringify(bridgeMpcReqs[0]).includes(w.evmPrivateKey.slice(2)), 'MPC 回调上下文不得包含 EVM 私钥');
+            // 旧层（090 requestNearMpcChainSignature）仍拿到钱包，保持原有 NEAR 自愈/签名行为。
+            assert.equal(shellReqs[0].wallet, w);
+          }
+        )
       );
     });
   } finally {

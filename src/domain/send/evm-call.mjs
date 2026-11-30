@@ -13,21 +13,33 @@ import {
 } from '../../chains/evm/call.mjs';
 import {
   EVM_LOCAL_ESTIMATE_BUFFER_BPS,
-  EVM_MPC_ESTIMATE_BUFFER_BPS,
-  EVM_MPC_SIGN_PATH,
-  resolveEvmSignerForWallet
+  EVM_MPC_ESTIMATE_BUFFER_BPS
 } from '../../chains/evm/signer.mjs';
+
+// Domain 只接受 Chains 边界解析好的不透明签名能力（signer/fromAddress/mode/bufferBps）；
+// wallet、私钥、MPC 回调绑定都留在旧层/Chains，本模块不读取也不透传。
+function requireEvmSignerCapability({ signer, fromAddress, mode = 'local' } = {}) {
+  if (!signer || typeof signer.signTransaction !== 'function') {
+    throw new EvmTransferError('EVM_SIGNER_REQUIRED', 'A real EVM signer capability is required');
+  }
+  if (mode !== 'local' && mode !== 'mpc') {
+    throw new EvmTransferError('EVM_SIGN_MODE_INVALID', `Unsupported EVM sign mode: ${mode}`);
+  }
+  return mode;
+}
 
 /**
  * 执行一次 EVM 合约调用（可带 ERC-20 前置授权）。
- * - 签名方式：mode='auto' 时有本地私钥走本地，否则走 NEAR MPC（旧三元分支语义）；
+ * - 签名能力：signer / fromAddress / mode / bufferBps 由旧层在 Chains 边界解析后注入（本层看不到 wallet 与私钥）；
  * - 授权顺序：allowance 不足 →（USDT 先归零）approve(amount) → 复核 allowance → 主调用；
  * - 失败恢复：任一步失败立即中断，错误带 stage（approval/main）与真实 txHash，绝不带着未完成的授权继续。
  * 返回 { txHash, explorerUrl, receipt }，与旧 sendEvm*SignedTransaction 形状一致。
  */
 export async function executeEvmContractCallOnChain({
-  wallet,
-  mode = 'auto',
+  signer,
+  fromAddress = '',
+  mode = 'local',
+  bufferBps = EVM_LOCAL_ESTIMATE_BUFFER_BPS,
   chainKey = '',
   chainId,
   explorerBase = '',
@@ -39,17 +51,17 @@ export async function executeEvmContractCallOnChain({
   approvalAmount = null,
   gasPriceWei = null,
   gasLimit = null,
-  mpcPath = EVM_MPC_SIGN_PATH,
   ethers,
   runWithProvider,
-  requestMpcSignature,
   getReceipt,
   timeoutMs = 45000,
   pollMs = 1800,
   sleep
 } = {}) {
-  if (!wallet) throw new EvmTransferError('EVM_WALLET_REQUIRED', 'Wallet is required');
   if (!ethers) throw new EvmTransferError('EVM_ETHERS_REQUIRED', 'ethers library is required');
+  // 先验证 Chains 边界给的签名能力，再检查 RPC 依赖：缺能力必须显式 EVM_SIGNER_REQUIRED。
+  const signerMode = requireEvmSignerCapability({ signer, fromAddress, mode });
+  const senderAddress = String(fromAddress || signer.address || '').trim();
   if (typeof runWithProvider !== 'function') {
     throw new EvmTransferError('EVM_PROVIDER_REQUIRED', 'runWithProvider is required');
   }
@@ -57,21 +69,13 @@ export async function executeEvmContractCallOnChain({
     throw new EvmTransferError('EVM_RECEIPT_POLLER_REQUIRED', 'getReceipt is required');
   }
 
-  const { mode: signerMode, signer, fromAddress, bufferBps } = resolveEvmSignerForWallet({
-    wallet,
-    ethers,
-    requestMpcSignature,
-    mode,
-    mpcPath
-  });
-
   const approvalTxHashes = [];
   if (needsErc20Approval({ approvalToken, spender, approvalAmount })) {
     const currentAllowance = await readErc20Allowance({
       ethers,
       runWithProvider,
       tokenAddress: approvalToken,
-      owner: fromAddress,
+      owner: senderAddress,
       spender
     });
     const plan = planEvmApproval({
@@ -89,7 +93,7 @@ export async function executeEvmContractCallOnChain({
           chainKey,
           chainId,
           explorerBase,
-          fromAddress,
+          fromAddress: senderAddress,
           to: step.to,
           data: step.data,
           value: '0',
@@ -114,7 +118,7 @@ export async function executeEvmContractCallOnChain({
         ethers,
         runWithProvider,
         tokenAddress: approvalToken,
-        owner: fromAddress,
+        owner: senderAddress,
         spender
       });
       if (confirmed < plan.required) {
@@ -146,7 +150,7 @@ export async function executeEvmContractCallOnChain({
       chainKey,
       chainId,
       explorerBase,
-      fromAddress,
+      fromAddress: senderAddress,
       to,
       data,
       value,
@@ -174,18 +178,18 @@ export async function executeEvmContractCallOnChain({
  * 缺少该工厂时只允许单链 batch，跨链 batch 会显式拒绝（绝不把交易发到错误链）。
  */
 export async function executeEvmStepsOnChain({
-  wallet,
+  signer,
+  fromAddress = '',
+  mode = 'local',
+  bufferBps = EVM_LOCAL_ESTIMATE_BUFFER_BPS,
   steps = [],
-  mode = 'auto',
   chainKey = '',
   chainId,
   explorerBase = '',
-  mpcPath = EVM_MPC_SIGN_PATH,
   resolveChain = null,
   createChainDeps = null,
   ethers,
   runWithProvider,
-  requestMpcSignature,
   getReceipt,
   timeoutMs = 45000,
   pollMs = 1800,
@@ -194,7 +198,6 @@ export async function executeEvmStepsOnChain({
   if (!Array.isArray(steps) || steps.length === 0) {
     throw new EvmTransferError('EVM_STEPS_REQUIRED', 'At least one EVM call step is required');
   }
-  if (!wallet) throw new EvmTransferError('EVM_WALLET_REQUIRED', 'Wallet is required');
   if (!ethers) throw new EvmTransferError('EVM_ETHERS_REQUIRED', 'ethers library is required');
   if (typeof runWithProvider !== 'function') {
     throw new EvmTransferError('EVM_PROVIDER_REQUIRED', 'runWithProvider is required');
@@ -202,13 +205,8 @@ export async function executeEvmStepsOnChain({
   if (typeof getReceipt !== 'function') {
     throw new EvmTransferError('EVM_RECEIPT_POLLER_REQUIRED', 'getReceipt is required');
   }
-  const { mode: signerMode, signer, fromAddress, bufferBps } = resolveEvmSignerForWallet({
-    wallet,
-    ethers,
-    requestMpcSignature,
-    mode,
-    mpcPath
-  });
+  const signerMode = requireEvmSignerCapability({ signer, fromAddress, mode });
+  const senderAddress = String(fromAddress || signer.address || '').trim();
   const initialChainKey = String(chainKey || '').toLowerCase();
   const initialChainId = chainId !== undefined && chainId !== null && !Number.isNaN(Number(chainId))
     ? Number(chainId)
@@ -252,7 +250,7 @@ export async function executeEvmStepsOnChain({
     steps: withDeps,
     ethers,
     signer,
-    fromAddress,
+    fromAddress: senderAddress,
     bufferBps,
     runWithProvider,
     getReceipt,

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { executeEvmTransferOnChain } from '../../src/domain/send/evm-transfer.mjs';
+import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,6 +29,12 @@ function makeProvider(overrides = {}) {
 
 const minedReceipt = { status: '0x1', blockNumber: '0x9' };
 
+// Chains 边界解析不透明签名能力：Domain 只接收 signer/fromAddress/bufferBps（不含 wallet/私钥）。
+function capability(wallet, extra = {}) {
+  return createEvmSignerCapability({ wallet, ethers, ...extra });
+}
+
+
 function baseDeps(provider, extra = {}) {
   return {
     ethers,
@@ -45,7 +52,7 @@ describe('Domain · EVM 转账用例', () => {
     const provider = makeProvider();
     const out = await executeEvmTransferOnChain({
       ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
       toAddress: RECIPIENT,
       amountRaw: '1500000000000000'
     });
@@ -65,7 +72,7 @@ describe('Domain · EVM 转账用例', () => {
     const provider = makeProvider();
     await executeEvmTransferOnChain({
       ...baseDeps(provider),
-      wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+      ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
       toAddress: RECIPIENT,
       amountRaw: '2500000',
       tokenContract: USDC
@@ -96,10 +103,9 @@ describe('Domain · EVM 转账用例', () => {
 
     const out = await executeEvmTransferOnChain({
       ...baseDeps(provider),
-      wallet: { mpcEvmAddress: TEST_ADDRESS },
+      ...capability({ mpcEvmAddress: TEST_ADDRESS }, { requestMpcSignature }),
       toAddress: RECIPIENT,
-      amountRaw: '1000',
-      requestMpcSignature
+      amountRaw: '1000'
     });
 
     expect(requestMpcSignature).toHaveBeenCalledTimes(1);
@@ -116,10 +122,9 @@ describe('Domain · EVM 转账用例', () => {
     await expect(
       executeEvmTransferOnChain({
         ...baseDeps(provider),
-        wallet: { mpcEvmAddress: TEST_ADDRESS },
+        ...capability({ mpcEvmAddress: TEST_ADDRESS }, { requestMpcSignature: async () => ({ mpcSignature: {} }) }),
         toAddress: RECIPIENT,
-        amountRaw: '1000',
-        requestMpcSignature: async () => ({ mpcSignature: {} })
+        amountRaw: '1000'
       })
     ).rejects.toMatchObject({ code: 'EVM_MPC_SIGNATURE_INVALID' });
     expect(provider.state.broadcastCalls).toHaveLength(0);
@@ -127,10 +132,12 @@ describe('Domain · EVM 转账用例', () => {
 
   it('没有私钥也没有 MPC 回调时拒绝执行（不伪造签名）', async () => {
     const provider = makeProvider();
+    // Chains 边界解析签名能力时就必须拒绝：Domain 根本不会收到 wallet 或半成品能力。
+    expect(() => capability({ evmAddress: TEST_ADDRESS }))
+      .toThrowError(expect.objectContaining({ code: 'EVM_SIGNER_REQUIRED' }));
     await expect(
       executeEvmTransferOnChain({
         ...baseDeps(provider),
-        wallet: { evmAddress: TEST_ADDRESS },
         toAddress: RECIPIENT,
         amountRaw: '1000'
       })
@@ -142,11 +149,11 @@ describe('Domain · EVM 转账用例', () => {
     const provider = makeProvider();
     await executeEvmTransferOnChain({
       ...baseDeps(provider),
-      wallet: {
+      ...capability({
         evmAddress: `0x${'11'.repeat(20)}`,
         mpcEvmAddress: `0x${'22'.repeat(20)}`,
         evmPrivateKey: TEST_PK
-      },
+      }),
       toAddress: RECIPIENT,
       amountRaw: '1000'
     });
@@ -163,7 +170,7 @@ describe('Chains · legacy contracts-adapter EVM 派发一致性', () => {
       executeEvmTransfer: vi.fn(async (params) =>
         executeEvmTransferOnChain({
           ...baseDeps(provider),
-          wallet: { evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK },
+          ...capability({ evmAddress: TEST_ADDRESS, evmPrivateKey: TEST_PK }),
           toAddress: params.toAddress,
           amountRaw: ethers.parseUnits(String(params.amount), 18).toString(),
           tokenContract: params.tokenContract,
