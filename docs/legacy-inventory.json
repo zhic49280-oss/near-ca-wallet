@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-11-30T10:16:37.420Z",
+  "generatedAt": "2026-11-30T10:30:29.689Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 49957,
-  "totalBytes": 2335203,
+  "totalLines": 49959,
+  "totalBytes": 2335429,
   "totalDefinitions": 1540,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
@@ -25,7 +25,7 @@
     {
       "group": "chain-contracts",
       "files": 18,
-      "lines": 10828,
+      "lines": 10830,
       "definitions": 303,
       "domIds": 1,
       "storageKeys": 1,
@@ -336,7 +336,7 @@
       "definedIn": [
         "src/parts/chain-contracts/140-exports.part.js"
       ],
-      "referenceCount": 122,
+      "referenceCount": 123,
       "referencingFileCount": 24,
       "referencingFiles": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -2926,8 +2926,8 @@
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
       "group": "chain-contracts",
-      "bytes": 40027,
-      "lines": 890,
+      "bytes": 40253,
+      "lines": 892,
       "definitions": [
         {
           "name": "sliceEvmUint256WordHex",

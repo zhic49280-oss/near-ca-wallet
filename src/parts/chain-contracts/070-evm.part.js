@@ -808,6 +808,8 @@
       return (tokenContractArg, amountRawTx) => framework.executeEvmTransferOnChain({
         wallet, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
         toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
+        // MPC 钱包（无本地私钥）必须把 NEAR MPC 签名能力注入 Domain，否则 Domain 会拒绝签名（EVM_SIGNER_REQUIRED）。
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
         runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
         getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
       });

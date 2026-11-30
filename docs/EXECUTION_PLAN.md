@@ -133,7 +133,8 @@
 - ✅ C4 Limit domain 抽取 v0：价格方向/显示价；`150-limit-orders-core` 减少 2 行。
 - ✅ C2-NEAR-01：NEAR 原生转账 build/sign/broadcast 进 `src/chains/near/transfer.mjs`，`080-near` 只留薄 delegate + 显式旧回退。
 - ✅ C2-EVM-02：EVM 原生/ERC-20 转账进 `src/chains/evm/transfer.mjs` + `src/domain/send/evm-transfer.mjs`；`070-evm` 905 → 889 行；25 个 Vitest、3 个真实 RPC mock 接线测试、E2E 20（bundle namespace 形状 + 守卫）。
-- ✅ 依赖边界 0 违规；Vitest 176、旧 `node --test` 279 全绿；legacy 86 分片 / 49,957 行（基线 50,292）。
+- ✅ C2-EVM-FIX-01：补回桥接缺失的 `requestMpcSignature`（REVIEW-02 P1 回归），MPC 钱包（无本地私钥）恢复真实签名广播；新增 1 个真实 MPC 接线测试（真实 ethers 签名复原 `big_r/s/recovery_id`，断言 from/txHash/unsignedHash）。
+- ✅ 依赖边界 0 违规；Vitest 176、旧 `node --test` 280 全绿；legacy 86 分片 / 49,959 行（基线 50,292）。
 - ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
 - ⬜ 新用户 onboarding 自动建 vault；浏览器/无插件仍走旧明文。
 - ⬜ 高价值签名二次验证、B 护栏剩余项、C 切片、D 测试有效性、E 收尾。

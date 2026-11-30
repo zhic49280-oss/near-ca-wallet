@@ -20,6 +20,32 @@ const ethers = require('../ethers.umd.min.js');
 
 const USDC_ARB = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
 const RECIPIENT = `0x${'22'.repeat(20)}`;
+// 仅用于在测试中模拟 NEAR MPC 的 secp256k1 签名（MPC 密钥在 v1.signer 合约内，本测试用等价私钥产出真实签名）。
+const MPC_SIGNER_KEY = `0x${'7a'.repeat(32)}`;
+
+const SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
+
+function secpModPow(base, exp, mod) {
+  let result = 1n;
+  let b = base % mod;
+  let e = exp;
+  while (e > 0n) {
+    if (e & 1n) result = (result * b) % mod;
+    b = (b * b) % mod;
+    e >>= 1n;
+  }
+  return result;
+}
+
+// NEAR v1.signer 返回 big_r.affine_point = 04||X_R||Y_R；用真实 R 点（由 r 与 yParity 复原）构造该形状。
+function secp256k1AffinePointHex(rHex, yParity) {
+  const x = BigInt(rHex);
+  const alpha = (secpModPow(x, 3n, SECP256K1_P) + 7n) % SECP256K1_P;
+  let y = secpModPow(alpha, (SECP256K1_P + 1n) / 4n, SECP256K1_P);
+  if (secpModPow(y, 2n, SECP256K1_P) !== alpha) throw new Error('invalid R x-coordinate');
+  if (Number(y & 1n) !== (Number(yParity) & 1)) y = SECP256K1_P - y;
+  return `0x04${x.toString(16).padStart(64, '0')}${y.toString(16).padStart(64, '0')}`;
+}
 
 function makeRpcHandler(onRawTx) {
   const receipt = (hash) => ({ transactionHash: hash, blockNumber: '0x10', status: '0x1' });
@@ -156,6 +182,104 @@ test('C2-EVM-02: 桥接不可用时显式回退旧签名路径，行为与 Chain
       assert.equal(parsed.maxPriorityFeePerGas, 0n);
     });
   } finally {
+    frameworkHost.executeEvmTransferOnChain = originalBridge;
+  }
+});
+
+test('C2-EVM-FIX-01: MPC 钱包（无本地私钥）经桥接注入 requestMpcSignature，用真实签名广播', async () => {
+  const mpcSigner = new ethers.Wallet(MPC_SIGNER_KEY);
+
+  const frameworkHost = globalThis.NearCAFramework;
+  const originalBridge = frameworkHost.executeEvmTransferOnChain;
+  const bridgeCalls = [];
+  frameworkHost.executeEvmTransferOnChain = async (args) => {
+    bridgeCalls.push(args);
+    return originalBridge(args);
+  };
+
+  // 模拟 NEAR v1.signer 的返回形状：big_r.affine_point = 04||X||Y，s.scalar 为裸 hex，recovery_id 为 yParity。
+  const originalMpcRequest = chainContracts.requestNearMpcChainSignature;
+  const mpcCalls = [];
+  chainContracts.requestNearMpcChainSignature = async (req) => {
+    mpcCalls.push(req);
+    const sig = mpcSigner.signingKey.sign(req.payloadHash32Bytes);
+    return {
+      mpcSignature: {
+        big_r: { affine_point: secp256k1AffinePointHex(sig.r, sig.yParity) },
+        s: { scalar: sig.s.replace(/^0x/i, '') },
+        recovery_id: sig.yParity
+      }
+    };
+  };
+
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      const nearId = 'nexus-mpc-wiring.near';
+      const w = state.normalizeWalletRecord({
+        id: 'w_evm_mpc_transfer',
+        name: 'EvmMpcTransfer',
+        nearNamedAccount: nearId,
+        nearAddress: nearId,
+        nearPublicKey: 'ed25519:11111111111111111111111111111111',
+        nearPrivateKey: 'ed25519:22222222222222222222222222222222'
+      });
+      assert.ok(w, 'MPC 钱包记录必须可归一化');
+      // 真实缓存钱包形态：MPC 地址与派生来源缓存一致，ensureWalletSigningKeysAsync 不再重写地址。
+      w.nativeBalances.arb = 0.05;
+      w.mpcEvmAddress = mpcSigner.address;
+      w.evmAddress = mpcSigner.address;
+      w.solAddress = 'MpcSolCachedAddress1111111111111111111111111';
+      w.solPublicKey = w.solAddress;
+      w._mpcDerivedForNearId = w.nearNamedAccount || w.nearAddress;
+      delete w.evmPrivateKey;
+      delete w.legacyEvmMnemonic;
+
+      let sentRawTx = null;
+      await withMockedFetch(makeRpcHandler((raw) => { sentRawTx = raw; }), async () => {
+        const res = await chainContracts.executeEvmTransfer({
+          wallet: w,
+          chainKey: 'arb',
+          toAddress: RECIPIENT,
+          amount: 0.001
+        });
+
+        assert.equal(w.evmPrivateKey, undefined, '本用例必须走 MPC 路径（无本地私钥）');
+        assert.ok(res && res.txHash, 'MPC 路径必须返回真实 txHash');
+        assert.ok(sentRawTx, 'MPC 路径必须真实广播签名后的原始交易');
+        assert.equal(res.txHash, ethers.keccak256(sentRawTx), 'txHash 必须来自真实广播的原始交易');
+        assert.ok(res.receipt && String(res.receipt.status).toLowerCase() === '0x1', '必须带回成功回执');
+      });
+
+      assert.equal(bridgeCalls.length, 1, '旧层必须走 Chains 桥接');
+      const bridgeArgs = bridgeCalls[0];
+      assert.equal(typeof bridgeArgs.requestMpcSignature, 'function', '桥接必须把 MPC 签名能力注入 Domain，否则 MPC 钱包无法签名');
+      assert.equal(bridgeArgs.chainId, 42161);
+      assert.equal(bridgeArgs.amountRaw, '1000000000000000', '0.001 ETH 必须换算为 18 位最小单位');
+
+      assert.equal(mpcCalls.length, 1, 'MPC 签名必须真实发起且只发起一次');
+      assert.equal(mpcCalls[0].wallet, w);
+      assert.equal(mpcCalls[0].path, 'ethereum-1');
+      assert.equal(mpcCalls[0].domainId, 0);
+      assert.ok(mpcCalls[0].payloadHash32Bytes instanceof Uint8Array, '待签摘要必须是 32 字节原始哈希');
+      assert.equal(mpcCalls[0].payloadHash32Bytes.length, 32);
+
+      const parsed = ethers.Transaction.from(sentRawTx);
+      assert.equal(parsed.from, mpcSigner.address, '广播交易 from 必须是 MPC EVM 地址');
+      assert.equal(parsed.from.toLowerCase(), w.mpcEvmAddress.toLowerCase());
+      assert.equal(parsed.to, RECIPIENT, '原生转账目标必须是收款地址');
+      assert.equal(parsed.value, ethers.parseEther('0.001'));
+      assert.equal(parsed.chainId, 42161n);
+      assert.equal(parsed.gasLimit, 81250n, 'MPC 路径 gas 估算 65,000 × 1.25 必须保持 81,250');
+      assert.equal(parsed.maxPriorityFeePerGas, 0n, '真实的 0 priority fee 不能被替换');
+      assert.equal(
+        ethers.hexlify(mpcCalls[0].payloadHash32Bytes),
+        parsed.unsignedHash,
+        'MPC 签名的摘要必须正是被广播交易的 unsignedHash'
+      );
+    });
+  } finally {
+    chainContracts.requestNearMpcChainSignature = originalMpcRequest;
     frameworkHost.executeEvmTransferOnChain = originalBridge;
   }
 });

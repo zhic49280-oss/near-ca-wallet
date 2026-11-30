@@ -152,3 +152,9 @@
 - 后果：`070-evm` 905 → 889 行；新增 25 个 Vitest（字段形状、真实 ethers 签名已知答案、广播失败、回执 revert/超时、MPC 复原校验、适配器派发）与 3 个真实 JSON-RPC mock 接线测试（桥接被调用、显式回退、revert 冒泡）+ E2E 20（真实 bundle namespace 形状）；Swap/Staking/WC/DApp 仍走旧 `sendEvm*SignedTransaction`，等各自切片迁移。
 - 已知取舍：本地私钥路径发送地址以私钥派生地址为准（旧行为），忽略钱包记录里的 `mpcEvmAddress`；MPC 路径对签名复原地址的校验比旧代码更严（旧代码 `tx.from` 为空时放行，现在直接拒绝）。
 - 顺带修复：`sendNearNativeTransfer`（C2-NEAR-01 新增）只挂在 `NearCAFramework` 对象上、没进 `src/app/main.jsx` 的 `export {}` 名单，导致真实 bundle 的 IIFE namespace 上取不到；本次与 `executeEvmTransferOnChain` 一起补齐，并由 E2E 20 断言运行时形状。
+
+
+## 2026-11-30 · C2-EVM-FIX-01 补齐 MPC 签名接线（REVIEW-02 P1 回归修复）
+- 背景：C2-EVM-02 把签名搬进 Domain 后，`070-evm` 的 `chainsBridge` 只注入了 ethers / RPC / 回执依赖，漏了 `requestMpcSignature`；Domain 在 `wallet.evmPrivateKey` 为空时要求该回调，否则抛 `EVM_SIGNER_REQUIRED`，MPC 钱包（无本地私钥）转账实际被阻断。
+- 决定：桥接内补 `requestMpcSignature: (req) => api.requestNearMpcChainSignature(req)`，与旧 `sendEvmMpcSignedTransaction` 的调用参数（wallet / payloadHash32Bytes / path='ethereum-1' / domainId=0）保持一致；不改旧签名函数，Swap/Staking/WC/DApp 路径不受影响。
+- 后果：`070-evm` 889 → 891 行（仍低于基线 905）。新增 1 个真实 MPC 接线测试：钱包无 `evmPrivateKey`、有 `mpcEvmAddress` + NEAR 凭据，用真实 ethers 私钥对 unsignedHash 签名并还原成 `big_r/s/recovery_id` 形状，断言 requestNearMpcChainSignature 被调用一次、广播原始交易 `from === mpcEvmAddress`、`txHash === keccak256(raw)`、签名摘要 === `unsignedHash`、MPC gas buffer 81,250；删除桥接该行时测试即失败（已做变异验证）。

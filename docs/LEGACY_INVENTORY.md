@@ -1,6 +1,6 @@
 # Legacy Inventory（静态盘点）
 
-> 生成时间：2026-11-30T10:16:37.420Z
+> 生成时间：2026-11-30T10:30:29.689Z
 > 命令：`node scripts/legacy-inventory.js`
 > 说明：正则 + 标识符计数的静态近似，用于排期/风险评估；不是 AST 级证明。
 
@@ -9,7 +9,7 @@
 | 指标 | 数值 |
 | --- | ---: |
 | 分片文件 | 86 |
-| 总行数 | 49,957 |
+| 总行数 | 49,959 |
 | 顶层定义 | 1540 |
 | DOM id 引用 | 438 |
 | storage key 常量 | 23 |
@@ -22,7 +22,7 @@
 | 组 | 文件 | 行数 | 定义 | DOM id | storage key | innerHTML | fetch | WebSocket |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | ui-controller | 43 | 26,817 | 801 | 436 | 6 | 59 | 1 | 1 |
-| chain-contracts | 18 | 10,828 | 303 | 1 | 1 | 0 | 0 | 0 |
+| chain-contracts | 18 | 10,830 | 303 | 1 | 1 | 0 | 0 | 0 |
 | near-intents | 11 | 5,352 | 138 | 0 | 0 | 0 | 0 | 0 |
 | state | 3 | 2,398 | 87 | 0 | 15 | 0 | 0 | 0 |
 | crypto-engine | 5 | 2,345 | 148 | 0 | 0 | 0 | 0 | 0 |
@@ -38,7 +38,7 @@
 | `showToast` | 1 | 29 | 248 | `src/parts/ui-controller/000-core.part.js` |
 | `toUserFriendlyError` | 2 | 27 | 81 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `msg` | 1 | 26 | 202 | `src/parts/crypto-engine/000-core-hash-bip39.part.js` |
-| `api` | 1 | 24 | 122 | `src/parts/chain-contracts/140-exports.part.js` |
+| `api` | 1 | 24 | 123 | `src/parts/chain-contracts/140-exports.part.js` |
 | `getContracts` | 1 | 23 | 78 | `src/parts/ui-controller/000-core.part.js` |
 | `formatBal` | 1 | 22 | 114 | `src/parts/ui-controller/000-core.part.js` |
 | `shortenAddr` | 1 | 22 | 106 | `src/parts/ui-controller/000-core.part.js` |
