@@ -1,2 +1,11 @@
 // Domain 层 · Limit 模块出口。
+// 过渡期：把 NEAR DCL/Ref 执行用例发布到 globalThis.NearCAExecution.limit，供旧分片薄 delegate 调用
+// （src/parts 是经典脚本，无法 import ESM；删除旧分片后移除这里的 publish）。
+import * as limitExecution from './execute.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+
 export * from './price.mjs';
+export * from './dcl.mjs';
+export * from './execute.mjs';
+
+publishExecutionBridge('limit', limitExecution);

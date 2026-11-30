@@ -1,0 +1,308 @@
+// Domain 层 · Earn 质押执行编排（NEAR 池）。
+// 依赖规则：不得依赖 UI / Chains / Infra，也不接收私钥；RPC、签名、广播、存储押金与余额读取
+// 全部由调用方注入的端口完成。本模块只负责：池子校验、最低质押量/Gas/存储押金前置校验、
+// 步骤计划（顺序）与执行（校验真实 txHash，绝不伪造成功）。
+import { decimalToBaseUnits } from '../amounts/base-units.mjs';
+
+export const WRAP_NEAR_CONTRACT = 'wrap.near';
+
+/** NEAR 合约调用 Gas（yoctoGas，与协议既有常量一致）。 */
+export const NEAR_GAS = Object.freeze({
+  STORAGE_DEPOSIT: '30000000000000',
+  DEPOSIT_AND_STAKE: '80000000000000',
+  FT_TRANSFER_CALL: '100000000000000',
+  FT_TRANSFER_CALL_BASIC: '80000000000000'
+});
+
+/** NEP-141 合约账户 storage_deposit 押金（yoctoNEAR）。 */
+export const NEAR_STORAGE_DEPOSIT_YOCTO = Object.freeze({
+  LOCK_CONVERT: '3000000000000000000000',
+  LOCK_STAKE: '1250000000000000000000',
+  SUPPLY: '100000000000000000000000'
+});
+
+/** 各分支必须保留的 NEAR Gas 下限（NEAR，非 yocto）。 */
+export const NEAR_GAS_RESERVE = Object.freeze({
+  TOKEN_STAKE: 0.05,
+  SUPPLY: 0.12
+});
+
+export const EARN_DEFAULT_LOCK_TIERS = Object.freeze([15, 45, 91, 181]);
+
+export class EarnExecuteError extends Error {
+  constructor(code, message, details = {}) {
+    super(message);
+    this.name = 'EarnExecuteError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function requirePorts(ports) {
+  if (!ports || typeof ports !== 'object') {
+    throw new EarnExecuteError('EARN_PORTS_REQUIRED', 'Earn execution ports are required');
+  }
+  return ports;
+}
+
+/** 用户可见文案由最靠近 UI 的一层注入（本层不做国际化，只使用注入的 t）。 */
+export function translate(ports, zh, en) {
+  if (ports && typeof ports.t === 'function') return ports.t(zh, en);
+  return en;
+}
+
+function asFinite(value, fallback = 0) {
+  const num = Number(value);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+/** 十进制金额 -> 最小单位字符串；无效/非正数返回 '0'（与旧层 toBaseUnits 行为一致）。 */
+export function toRawUnits(amount, decimals = 24) {
+  const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : 0;
+  return decimalToBaseUnits(amount, dec) || '0';
+}
+
+/** 最低质押量校验：pool.minStake 由池子配置提供，缺省 0 表示无下限。 */
+export function assertMinimumStake({ amount, minStake = 0 } = {}) {
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Stake amount must be a positive number', { amount });
+  }
+  const min = asFinite(minStake, 0);
+  if (min > 0 && amt + 1e-12 < min) {
+    throw new EarnExecuteError('EARN_BELOW_MIN_STAKE', `Stake amount below pool minimum (${min})`, { amount: amt, minStake: min });
+  }
+  return amt;
+}
+
+/** 锁仓周期校验（仅 isLockConvert 池子）：必须是整数且命中池子的档位。 */
+export function resolveLockTierDays({ pool, lockDays } = {}) {
+  const configured = Array.isArray(pool && pool.lockTiers)
+    ? pool.lockTiers.map((tier) => Number(tier && tier.days)).filter((d) => Number.isInteger(d) && d > 0)
+    : [];
+  const allowed = configured.length > 0 ? configured : [...EARN_DEFAULT_LOCK_TIERS];
+  const parsed = Number(lockDays);
+  if (!Number.isInteger(parsed) || !allowed.includes(parsed)) {
+    throw new EarnExecuteError('EARN_LOCK_TIER_UNSUPPORTED', `Unsupported lock period: ${lockDays} days`, {
+      lockDays,
+      allowed
+    });
+  }
+  return { days: parsed, allowed };
+}
+
+export function assertNativeGas({ chainLabel, available, required, symbol = 'NEAR' } = {}) {
+  const avail = asFinite(available, 0);
+  const need = asFinite(required, 0);
+  if (avail + 1e-9 < need) {
+    throw new EarnExecuteError(
+      'EARN_GAS_INSUFFICIENT',
+      `Insufficient ${symbol} for contract gas + storage${chainLabel ? ` on ${chainLabel}` : ''}`,
+      { required: need, available: avail, symbol, chainLabel: chainLabel || '' }
+    );
+  }
+  return avail;
+}
+
+/** 原生资产 vs 包装代币供给：决定校验口径与可动用余额（与旧层分支一致）。 */
+export function resolveEffectiveStakeSource({ pool, amount, tokenBalance = 0, nativeBalance = 0, wrappedBalance = 0 } = {}) {
+  let isNative = !pool || !pool.isTokenStake || Boolean(pool.useNativeOrPrecompile);
+  let effectiveTokenBalance = asFinite(tokenBalance, 0);
+  if (pool && (pool.isBurrowSupply || pool.isAaveV3) && pool.isNativeWrapSupply) {
+    const wrapped = asFinite(wrappedBalance, 0);
+    const amt = asFinite(amount, 0);
+    if (wrapped >= amt) {
+      isNative = false;
+      effectiveTokenBalance = wrapped;
+    } else if (wrapped > 0) {
+      const native = asFinite(nativeBalance, 0);
+      if (wrapped + native >= amt) {
+        isNative = false;
+        effectiveTokenBalance = wrapped + native;
+      } else {
+        isNative = true;
+      }
+    } else {
+      isNative = true;
+    }
+  }
+  return { isNative, tokenBalance: effectiveTokenBalance };
+}
+
+function ftTransferCallStep({ tokenContract, receiverId, amountRaw, msg = '', gas }) {
+  return {
+    kind: 'nearCall',
+    op: 'ft_transfer_call',
+    receiverId: tokenContract,
+    methodName: 'ft_transfer_call',
+    argsJson: JSON.stringify({ receiver_id: receiverId, amount: amountRaw, msg }),
+    gas: gas || NEAR_GAS.FT_TRANSFER_CALL_BASIC,
+    depositYocto: '1'
+  };
+}
+
+/** NEAR 质押步骤计划：纯计算 + 端口读余额，不发起任何写链请求。 */
+export async function planNearStake({ pool, amount, lockDays = 181, tokenBalance = null, ports } = {}) {
+  const p = requirePorts(ports);
+  if (!pool || pool.chain !== 'near') {
+    throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Earn stake planning requires a NEAR pool', {
+      poolId: pool && pool.id,
+      chain: pool && pool.chain
+    });
+  }
+  const amt = assertMinimumStake({ amount, minStake: pool.minStake });
+  const nearBalance = asFinite(p.readChainBalance('near'), 0);
+  const wrappedBalance = pool.tokenContract ? asFinite(p.readWrappedBalance(pool.tokenContract), 0) : 0;
+  const source = resolveEffectiveStakeSource({
+    pool,
+    amount: amt,
+    tokenBalance: tokenBalance !== null && tokenBalance !== undefined ? tokenBalance : p.readTokenBalance(pool),
+    nativeBalance: nearBalance,
+    wrappedBalance
+  });
+  p.validateBalance({
+    chain: 'near',
+    tokenSymbol: pool.inSymbol,
+    amount: amt,
+    isNative: source.isNative,
+    tokenBalance: source.isNative ? null : source.tokenBalance
+  });
+  await p.ensureSigningKeys();
+
+  const steps = [];
+  let kind;
+
+  if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
+    kind = 'wrap-supply';
+    assertNativeGas({ chainLabel: pool.chainLabel, available: nearBalance, required: NEAR_GAS_RESERVE.SUPPLY });
+    const rawAmt = toRawUnits(amt, pool.decimals || 24);
+    const wrappedRaw = await p.readWrappedRaw(pool.tokenContract);
+    const wnearRaw = wrappedRaw === null || wrappedRaw === undefined ? 0n : BigInt(String(wrappedRaw));
+    const needed = BigInt(rawAmt);
+    if (wnearRaw < needed) {
+      const shortfall = (needed - wnearRaw).toString();
+      const shortfallNear = asFinite(p.fromBaseUnits(shortfall, 24), 0);
+      assertNativeGas({
+        chainLabel: pool.chainLabel,
+        available: nearBalance,
+        required: shortfallNear + NEAR_GAS_RESERVE.SUPPLY
+      });
+      steps.push({ kind: 'ensureStorage', tokenContract: pool.tokenContract, depositYocto: NEAR_STORAGE_DEPOSIT_YOCTO.LOCK_STAKE });
+      steps.push({
+        kind: 'nearCall',
+        op: 'near_deposit',
+        receiverId: pool.tokenContract,
+        methodName: 'near_deposit',
+        argsJson: '{}',
+        gas: NEAR_GAS.STORAGE_DEPOSIT,
+        depositYocto: shortfall
+      });
+    }
+    steps.push({ kind: 'ensureStorage', tokenContract: pool.contract, depositYocto: NEAR_STORAGE_DEPOSIT_YOCTO.SUPPLY });
+    steps.push(ftTransferCallStep({
+      tokenContract: pool.tokenContract,
+      receiverId: pool.contract,
+      amountRaw: rawAmt,
+      msg: '',
+      gas: NEAR_GAS.FT_TRANSFER_CALL
+    }));
+  } else if (pool.isTokenStake && pool.tokenContract) {
+    kind = pool.isLockConvert ? 'lock-convert' : (pool.isBurrowSupply ? 'supply' : 'token-stake');
+    const minGas = (pool.isBurrowSupply || pool.id === 'rhea_xrhea')
+      ? NEAR_GAS_RESERVE.SUPPLY
+      : NEAR_GAS_RESERVE.TOKEN_STAKE;
+    assertNativeGas({ chainLabel: pool.chainLabel, available: nearBalance, required: minGas });
+    const storageDeposit = pool.id === 'rhea_xrhea'
+      ? NEAR_STORAGE_DEPOSIT_YOCTO.LOCK_STAKE
+      : (pool.isBurrowSupply
+        ? NEAR_STORAGE_DEPOSIT_YOCTO.SUPPLY
+        : (pool.isLockConvert ? NEAR_STORAGE_DEPOSIT_YOCTO.LOCK_CONVERT : null));
+    if (storageDeposit) steps.push({ kind: 'ensureStorage', tokenContract: pool.contract, depositYocto: storageDeposit });
+    let msg = '';
+    if (pool.isLockConvert) {
+      const tier = resolveLockTierDays({ pool, lockDays });
+      msg = JSON.stringify({
+        Oneshot: {
+          lock_period_days: tier.days,
+          source_token_id: pool.tokenContract,
+          target_token_id: 'token.rhealab.near'
+        }
+      });
+    }
+    const rawAmt = toRawUnits(amt, pool.decimals || 18);
+    steps.push(ftTransferCallStep({
+      tokenContract: pool.tokenContract,
+      receiverId: pool.contract,
+      amountRaw: rawAmt,
+      msg,
+      gas: (pool.isLockConvert || pool.isBurrowSupply) ? NEAR_GAS.FT_TRANSFER_CALL : NEAR_GAS.FT_TRANSFER_CALL_BASIC
+    }));
+  } else {
+    kind = 'native-stake';
+    steps.push({
+      kind: 'nearCall',
+      op: 'deposit_and_stake',
+      receiverId: pool.contract,
+      methodName: pool.method || 'deposit_and_stake',
+      argsJson: '{}',
+      gas: NEAR_GAS.DEPOSIT_AND_STAKE,
+      depositYocto: toRawUnits(amt, pool.decimals || 24)
+    });
+  }
+
+  return { poolId: pool.id, chain: pool.chain, kind, amount: amt, nearBalance, steps };
+}
+
+/** 顺序执行计划：storage 步骤走端口，nearCall 必须返回真实 txHash。 */
+export async function runEarnSteps({ steps, ports } = {}) {
+  const p = requirePorts(ports);
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new EarnExecuteError('EARN_PLAN_EMPTY', 'Earn step plan is empty');
+  }
+  const sent = [];
+  for (const step of steps) {
+    if (step.kind === 'ensureStorage') {
+      await p.ensureStorage({ tokenContract: step.tokenContract, depositYocto: step.depositYocto });
+      continue;
+    }
+    if (step.kind !== 'nearCall') {
+      throw new EarnExecuteError('EARN_STEP_UNSUPPORTED', `Unsupported earn step: ${step.kind}`, { kind: step.kind });
+    }
+    const txHash = await p.nearCall(step);
+    if (typeof txHash !== 'string' || !txHash.trim()) {
+      throw new EarnExecuteError('EARN_STEP_NO_TX_HASH', `NEAR call did not return a tx hash: ${step.methodName}`, {
+        methodName: step.methodName,
+        receiverId: step.receiverId
+      });
+    }
+    sent.push({ methodName: step.methodName, txHash });
+  }
+  if (sent.length === 0) {
+    throw new EarnExecuteError('EARN_STEP_NO_TX_HASH', 'Earn plan produced no on-chain call');
+  }
+  return { txHash: sent[sent.length - 1].txHash, sent };
+}
+
+/** 质押执行（NEAR 池）：池子校验 -> 前置校验/计划 -> 真实调用，返回旧层既有形状。 */
+export async function executeEarnStake({ request = {}, ports } = {}) {
+  const p = requirePorts(ports);
+  const { poolId, amount, lockDays = 181, tokenBalance = null } = request || {};
+  if (typeof p.findPool !== 'function') {
+    throw new EarnExecuteError('EARN_POOL_LOOKUP_REQUIRED', 'Earn pool lookup port is required');
+  }
+  const pool = p.findPool(poolId);
+  if (!pool) {
+    throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', translate(p, `不支持的质押池: ${poolId}`, `Unsupported staking pool: ${poolId}`), { poolId });
+  }
+  const plan = await planNearStake({ pool, amount, lockDays, tokenBalance, ports: p });
+  const executed = await runEarnSteps({ steps: plan.steps, ports: p });
+  const explorerBase = String(p.explorerBase || '');
+  return {
+    txHash: executed.txHash,
+    explorerUrl: explorerBase ? `${explorerBase}${executed.txHash}` : '',
+    poolId: pool.id,
+    inSymbol: pool.inSymbol,
+    outSymbol: pool.outSymbol,
+    amount: Number(amount)
+  };
+}
