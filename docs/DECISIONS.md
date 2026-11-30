@@ -269,3 +269,9 @@
 - 基线：legacy 86 分片 / **49,259** 行（冻结基线 49,455 不变，只减不增）；新增 `test/unit/{earn-execute,limit-execute,earn-limit-wiring}.spec.mjs` 共 51 个真实行为测试（Vitest 36 文件 / 421）；旧 `node --test` 301 全绿。
 - 变异验证（均已还原）：① 禁用 `assertNativeGas` 前置校验 → earn 4 红；② `computeDclRawPoint` 去掉 sell-Y 方向反转 → limit 2 红（方向 + 双档）；③ `isDuplicateDclCancel` 恒返回 true → 幂等 1 红；④ `110` delegate 绕过 Domain 桥接 → 接线测试 1 红。
 - 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡**未执行**——`sw.js`、`000-core`、`230-walletconnect`（ui-controller）与 `src/app/main.jsx` 等文件在本卡禁止触碰清单内，强行改会与并行卡冲突；合并时由主分支统一递增一次。
+## 2026-11-30 · C5-TOOLS-01 NEAR 存储押金扫描/回收纯逻辑进 Domain
+
+- 背景：`135-near-storage-misc` 的 `scanNearReclaimableStorageAsync` 把候选集合并、代币元数据解析、空账本判定、排序与汇总、回收前置校验全部内联，无法单测；金额/押金口径只能靠旧 Node 测试间接覆盖。
+- 决定：新增 `src/domain/tools/near-storage.mjs`（`formatBaseUnits`、候选构建、元数据解析、单账户分类、汇总排序、Gas 规则、合约归一化、扫描/回收编排、错误码 `NEAR_STORAGE_*` 与 `describeNearStorageError`）与 `src/domain/tools/near-storage-contracts.mjs`（默认合约与已知 symbol/decimals 表，纯数据）。链上读写、Registry 查询、余额与签名字段全部由旧层注入；Domain 不接触钱包、私钥、`window`/`globalThis`。旧分片只保留 `fetchFastNearAccountFt`/`viewNearContractCall`/`NearCATokens`/`api.signAndSendNearFunctionCall` 的注入与 `t()` 文案。
+- 旧层桥接：`getNearStorageTools()` 先取 `NearCAFramework.nearStorageTools`（浏览器组合根的唯一注入点），Node 旧测试/脚本再用 `__dirname` 定位生成物同级的 `src/domain/tools/near-storage.mjs`；两者都拿不到时抛 `NEAR_TOOLS_BRIDGE_UNAVAILABLE` 并映射为中英双语「工具模块暂不可用」（fail-closed，不回退旧实现、不伪造数据）。本卡未改 `src/app/main.jsx`（并行卡保留文件），浏览器侧需要该文件补一行 import + `nearStorageTools` 键才能启用（Node 路径已全绿）。
+- 后果：`135-near-storage-misc` 992→927 行；legacy 总行 49,455→49,197；新增 26 个 Vitest（押金边界 1 yocto / 1.25e21、类别与排序、回收 Gas 0.002/0.0005×N、`storage_unregister` 载荷、错误码映射）。旧特征测试 `test/05` 的存储扫描/回收断言现在实际走新 Domain 路径（变异：`depositYocto` 改 `'0'` 使其变红）。
