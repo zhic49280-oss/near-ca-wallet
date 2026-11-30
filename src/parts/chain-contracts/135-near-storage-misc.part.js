@@ -1,38 +1,51 @@
-  const DEFAULT_NEAR_STORAGE_SCAN_CONTRACTS = [
-    'wrap.near',
-    'token.rhealab.near',
-    'xtoken.rhealab.near',
-    'otoken.rhealab.near',
-    'lst.rhealab.near',
-    'prl.omft.near',
-    'qtc.omft.near',
-    'usdt.tether-token.near',
-    '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
-    'eth.omft.near',
-    'sol.omft.near',
-    'btc.omft.near',
-    'meta-pool.near',
-    'linear-protocol.near',
-    'v2-nearx.stader-labs.near'
-  ];
+  // NEAR NEP-145 存储押金扫描/回收：纯逻辑已迁到 src/domain/tools/near-storage.mjs。
+  // 旧层只负责 Registry/RPC/签名注入与中英文案；桥接缺失时抛稳定 code（fail-closed，不伪造数据）。
+  let _nearStorageTools = null;
+  function getNearStorageTools() {
+    if (_nearStorageTools) return _nearStorageTools;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && fw.nearStorageTools && typeof fw.nearStorageTools.scanNearStorageDeposits === 'function') {
+      return (_nearStorageTools = fw.nearStorageTools);
+    }
+    // Node 旧测试/脚本：生成物 src/chain-contracts.js 与 src/domain 同级；浏览器无 require，走框架桥。
+    if (typeof require === 'function' && typeof __dirname === 'string') {
+      try {
+        return (_nearStorageTools = require(require('path').join(__dirname, 'domain', 'tools', 'near-storage.mjs')));
+      } catch (_) {}
+    }
+    return null;
+  }
 
-  const KNOWN_NEAR_STORAGE_META = {
-    'wrap.near': { symbol: 'wNEAR', decimals: 24 },
-    'token.rhealab.near': { symbol: 'RHEA', decimals: 18 },
-    'xtoken.rhealab.near': { symbol: 'xRHEA', decimals: 18 },
-    'otoken.rhealab.near': { symbol: 'oRHEA', decimals: 18 },
-    'lst.rhealab.near': { symbol: 'rNEAR', decimals: 24 },
-    'prl.omft.near': { symbol: 'PRL', decimals: 8 },
-    'qtc.omft.near': { symbol: 'QTC', decimals: 12 },
-    'usdt.tether-token.near': { symbol: 'USDT', decimals: 6 },
-    '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1': { symbol: 'USDC', decimals: 6 },
-    'eth.omft.near': { symbol: 'ETH', decimals: 18 },
-    'sol.omft.near': { symbol: 'SOL', decimals: 9 },
-    'btc.omft.near': { symbol: 'BTC', decimals: 8 },
-    'meta-pool.near': { symbol: 'stNEAR', decimals: 24 },
-    'linear-protocol.near': { symbol: 'LiNEAR', decimals: 24 },
-    'v2-nearx.stader-labs.near': { symbol: 'NearX', decimals: 24 }
-  };
+  function requireNearStorageTools() {
+    const tools = getNearStorageTools();
+    if (tools) return tools;
+    const err = new Error('NEAR tools domain unavailable');
+    err.code = 'NEAR_TOOLS_BRIDGE_UNAVAILABLE';
+    throw err;
+  }
+
+  function toNearStorageToolsError(err) {
+    if (err && err.code === 'NEAR_TOOLS_BRIDGE_UNAVAILABLE') {
+      return new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
+    }
+    const tools = getNearStorageTools();
+    const mapped = tools && typeof tools.describeNearStorageError === 'function' ? tools.describeNearStorageError(err, t) : null;
+    return mapped ? new Error(mapped) : err;
+  }
+
+  function resolveNearStorageTokenMetaFor(contractId) {
+    const registry = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || null;
+    const dexTokens = (registry && registry.DEX_CHAIN_TOKENS && Array.isArray(registry.DEX_CHAIN_TOKENS.near))
+      ? registry.DEX_CHAIN_TOKENS.near
+      : [];
+    return requireNearStorageTools().resolveStorageTokenMeta({
+      contractId,
+      dexTokens,
+      findTokenByAssetId: registry && typeof registry.findTokenByAssetId === 'function'
+        ? (assetId, chain) => registry.findTokenByAssetId(assetId, chain)
+        : null
+    });
+  }
 
   /**
    * Scans NEP-141 token contracts on NEAR Mainnet for locked NEP-145 storage deposits (`storage_balance_of`)
@@ -41,91 +54,18 @@
   async function scanNearReclaimableStorageAsync(nearAccountId) {
     const acct = String(nearAccountId || '').trim().toLowerCase();
     if (!acct) throw new Error(t('NEAR 账户地址不可用', 'NEAR account address unavailable'));
-
-    const candidateSet = new Set(DEFAULT_NEAR_STORAGE_SCAN_CONTRACTS);
-    const fnResp = await fetchFastNearAccountFt(acct, 4000).catch(() => null);
-    const fnList = (fnResp && Array.isArray(fnResp.tokens))
-      ? fnResp.tokens
-      : (fnResp && fnResp.data && Array.isArray(fnResp.data.tokens) ? fnResp.data.tokens : null);
-    if (fnList) {
-      for (const tok of fnList) {
-        if (tok && tok.contract_id) {
-          const cid = String(tok.contract_id).trim().toLowerCase();
-          if (cid && cid !== 'near') candidateSet.add(cid);
-        }
-      }
+    const tools = requireNearStorageTools();
+    try {
+      return await tools.scanNearStorageDeposits({
+        accountId: acct,
+        fetchAccountTokens: (accountId) => fetchFastNearAccountFt(accountId, 4000),
+        viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+        resolveTokenMeta: (contractId) => resolveNearStorageTokenMetaFor(contractId),
+        fromBaseUnits
+      });
+    } catch (err) {
+      throw toNearStorageToolsError(err);
     }
-
-    const candidates = Array.from(candidateSet).slice(0, 60);
-    const registry = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || null;
-    const nearDexTokens = (registry && registry.DEX_CHAIN_TOKENS && Array.isArray(registry.DEX_CHAIN_TOKENS.near))
-      ? registry.DEX_CHAIN_TOKENS.near
-      : [];
-
-    const resolveMeta = (cid) => {
-      if (KNOWN_NEAR_STORAGE_META[cid]) return KNOWN_NEAR_STORAGE_META[cid];
-      const dexMatch = nearDexTokens.find((tk) => tk && String(tk.contractAddress || '').toLowerCase() === cid);
-      if (dexMatch) return { symbol: dexMatch.symbol, decimals: typeof dexMatch.decimals === 'number' ? dexMatch.decimals : 18 };
-      if (registry && typeof registry.findTokenByAssetId === 'function') {
-        const regMatch = registry.findTokenByAssetId(`nep141:${cid}`, 'near');
-        if (regMatch) return { symbol: regMatch.symbol, decimals: typeof regMatch.decimals === 'number' ? regMatch.decimals : 18 };
-      }
-      return { symbol: (cid.split('.')[0] || cid).toUpperCase(), decimals: 18 };
-    };
-
-    const accounts = [];
-    const concurrency = 6;
-    let cursor = 0;
-    const workers = Array.from({ length: Math.min(concurrency, candidates.length) }, async () => {
-      while (cursor < candidates.length) {
-        const idx = cursor++;
-        const cid = candidates[idx];
-        const [storageBal, ftBal] = await Promise.all([
-          viewNearContractCall(cid, 'storage_balance_of', { account_id: acct }).catch(() => null),
-          viewNearContractCall(cid, 'ft_balance_of', { account_id: acct }).catch(() => null)
-        ]);
-        if (!storageBal || typeof storageBal !== 'object') continue;
-        const totalYoctoStr = String(storageBal.total || '0').trim();
-        if (!/^\d+$/.test(totalYoctoStr) || BigInt(totalYoctoStr) <= 0n) continue;
-
-        const depositNear = Number(fromBaseUnits(totalYoctoStr, 24));
-        const hasValidBal = ftBal !== null && ftBal !== undefined && /^\d+$/.test(String(ftBal).trim());
-        const rawBalStr = hasValidBal ? String(ftBal).trim() : '0';
-        const isEmpty = hasValidBal && BigInt(rawBalStr) === 0n;
-        const meta = resolveMeta(cid);
-        const uiAmount = Number(fromBaseUnits(rawBalStr, meta.decimals));
-
-        accounts.push({
-          contractId: cid,
-          symbol: meta.symbol,
-          decimals: meta.decimals,
-          totalYocto: totalYoctoStr,
-          depositNear: Number.isFinite(depositNear) ? depositNear : 0,
-          rawAmount: rawBalStr,
-          uiAmount: Number.isFinite(uiAmount) ? uiAmount : 0,
-          isEmpty,
-          canReclaim: isEmpty
-        });
-      }
-    });
-    await Promise.all(workers);
-
-    accounts.sort((a, b) => {
-      if (a.isEmpty !== b.isEmpty) return a.isEmpty ? -1 : 1;
-      return b.depositNear - a.depositNear;
-    });
-
-    const emptyAccounts = accounts.filter((a) => a.isEmpty);
-    const lockedCount = accounts.length - emptyAccounts.length;
-    const totalReclaimableNear = emptyAccounts.reduce((sum, a) => sum + Number(a.depositNear || 0), 0);
-
-    return {
-      ok: true,
-      accounts,
-      emptyCount: emptyAccounts.length,
-      lockedCount,
-      totalReclaimableNear
-    };
   }
 
   /**
@@ -133,11 +73,12 @@
    */
   async function executeNearStorageReclaim({ wallet, contracts = [] } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const list = (Array.isArray(contracts) ? contracts : [])
-      .map((item) => (typeof item === 'string' ? { contractId: item } : item))
-      .filter((item) => item && item.contractId);
-    if (list.length === 0) {
-      throw new Error(t('请选择至少一个可回收合约', 'Select at least one contract to reclaim'));
+    const tools = requireNearStorageTools();
+    let list;
+    try {
+      list = tools.normalizeReclaimContracts(contracts);
+    } catch (err) {
+      throw toNearStorageToolsError(err);
     }
 
     await ensureWalletSigningKeysAsync(wallet);
@@ -146,40 +87,34 @@
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
 
-    validateSufficientChainBalance({
-      wallet,
-      chain: 'near',
-      tokenSymbol: 'NEAR',
-      amount: Math.max(0.002, 0.0005 * list.length),
-      isNative: false,
-      tokenBalance: resolveWalletChainBalance(wallet, 'near')
-    });
-
-    const txHashes = [];
-    for (const item of list) {
-      const cid = String(item.contractId).trim();
-      const liveBal = await viewNearContractCall(cid, 'ft_balance_of', { account_id: accountId }).catch(() => null);
-      if (liveBal !== null && liveBal !== undefined && /^\d+$/.test(String(liveBal).trim()) && BigInt(String(liveBal).trim()) > 0n) {
-        throw new Error(t(`${cid} 仍有代币余额，禁止强制注销`, `${cid} still has token balance; cannot unregister safely`));
-      }
-      const txHash = await api.signAndSendNearFunctionCall({
+    try {
+      return await tools.reclaimNearStorageDeposits({
         accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        receiverId: cid,
-        methodName: 'storage_unregister',
-        argsJson: JSON.stringify({ force: false }),
-        gas: '30000000000000',
-        depositYocto: '1'
+        contracts: list,
+        nearBalance: resolveWalletChainBalance(wallet, 'near'),
+        viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+        ensureGas: (count, requiredNear) => validateSufficientChainBalance({
+          wallet,
+          chain: 'near',
+          tokenSymbol: 'NEAR',
+          amount: requiredNear,
+          isNative: false,
+          tokenBalance: resolveWalletChainBalance(wallet, 'near')
+        }),
+        sendFunctionCall: (params) => api.signAndSendNearFunctionCall({
+          accountId: params.accountId,
+          publicKeyStr: wallet.nearPublicKey,
+          privateKeyStr: wallet.nearPrivateKey,
+          receiverId: params.receiverId,
+          methodName: params.methodName,
+          argsJson: params.argsJson,
+          gas: params.gas,
+          depositYocto: params.depositYocto
+        })
       });
-      if (txHash) txHashes.push(txHash);
+    } catch (err) {
+      throw toNearStorageToolsError(err);
     }
-
-    return {
-      ok: true,
-      txHashes,
-      reclaimedCount: txHashes.length
-    };
   }
 
   /**
