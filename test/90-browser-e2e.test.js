@@ -1585,4 +1585,36 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(guards.noWallet, 'EVM_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
     assert.equal(guards.noSigner, 'EVM_ETHERS_REQUIRED', 'without injected signer deps it must refuse instead of inventing a tx');
   });
+
+  test('E2E 22: Pearl/Bitcoin transfer bridge + pure builders are on the real bundle namespace', async () => {
+    const shape = await cdp.evalJs(`(() => {
+      const fw = window.NearCAFramework || {};
+      return {
+        pearlExecute: typeof fw.executePearlTransferOnChain,
+        btcExecute: typeof fw.executeBitcoinTransferOnChain,
+        pearlSpk: typeof fw.pearlScriptPubKey,
+        pearlBuild: typeof fw.buildPearlTaprootTx,
+        btcSpk: typeof fw.bitcoinScriptPubKey,
+        btcBuild: typeof fw.buildBitcoinTaprootTx
+      };
+    })()`);
+    assert.equal(shape.pearlExecute, 'function', 'Pearl transfer use-case must be exposed');
+    assert.equal(shape.btcExecute, 'function', 'Bitcoin transfer use-case must be exposed');
+    assert.equal(shape.pearlSpk, 'function', 'legacy delegate needs pearlScriptPubKey on the namespace');
+    assert.equal(shape.pearlBuild, 'function', 'legacy delegate needs buildPearlTaprootTx on the namespace');
+    assert.equal(shape.btcSpk, 'function', 'legacy delegate needs bitcoinScriptPubKey on the namespace');
+    assert.equal(shape.btcBuild, 'function', 'legacy delegate needs buildBitcoinTaprootTx on the namespace');
+
+    const guards = await cdp.evalJs(`(async () => {
+      const fw = window.NearCAFramework;
+      const out = {};
+      try { await fw.executePearlTransferOnChain({}); } catch (e) { out.pearlNoFrom = e && e.code; }
+      try { await fw.executeBitcoinTransferOnChain({}); } catch (e) { out.btcNoFrom = e && e.code; }
+      try { fw.buildPearlTaprootTx({}); } catch (e) { out.pearlNoCrypto = e && e.code; }
+      return out;
+    })()`);
+    assert.equal(guards.pearlNoFrom, 'PEARL_FROM_REQUIRED', 'Pearl must reject before any network call');
+    assert.equal(guards.btcNoFrom, 'BTC_FROM_REQUIRED', 'Bitcoin must reject before any network call');
+    assert.equal(guards.pearlNoCrypto, 'PEARL_CRYPTO_REQUIRED', 'builders must refuse without real crypto deps');
+  });
 });

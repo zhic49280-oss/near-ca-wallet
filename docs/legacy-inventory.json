@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-11-30T10:30:29.689Z",
+  "generatedAt": "2026-11-30T10:47:09.586Z",
   "root": "src/parts",
   "totalFiles": 86,
-  "totalLines": 49959,
-  "totalBytes": 2335429,
-  "totalDefinitions": 1540,
+  "totalLines": 49452,
+  "totalBytes": 2313857,
+  "totalDefinitions": 1541,
   "totalDomIds": 438,
   "totalStorageKeys": 23,
   "totalInnerHtmlWrites": 59,
@@ -14,8 +14,8 @@
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 26817,
-      "definitions": 801,
+      "lines": 26646,
+      "definitions": 804,
       "domIds": 436,
       "storageKeys": 6,
       "innerHtmlWrites": 59,
@@ -25,8 +25,8 @@
     {
       "group": "chain-contracts",
       "files": 18,
-      "lines": 10830,
-      "definitions": 303,
+      "lines": 10494,
+      "definitions": 301,
       "domIds": 1,
       "storageKeys": 1,
       "innerHtmlWrites": 0,
@@ -133,7 +133,7 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/near-intents/000-core-utils.part.js"
       ],
-      "referenceCount": 155,
+      "referenceCount": 152,
       "referencingFileCount": 37,
       "referencingFiles": [
         "src/parts/chain-contracts/030-rpc-balances.part.js",
@@ -336,7 +336,7 @@
       "definedIn": [
         "src/parts/chain-contracts/140-exports.part.js"
       ],
-      "referenceCount": 123,
+      "referenceCount": 120,
       "referencingFileCount": 24,
       "referencingFiles": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -525,35 +525,6 @@
       ]
     },
     {
-      "name": "toBaseUnits",
-      "definedIn": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/near-intents/000-core-utils.part.js"
-      ],
-      "referenceCount": 53,
-      "referencingFileCount": 18,
-      "referencingFiles": [
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/chain-contracts/050-pearl.part.js",
-        "src/parts/chain-contracts/060-bitcoin.part.js",
-        "src/parts/chain-contracts/070-evm.part.js",
-        "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/chain-contracts/135-near-storage-misc.part.js",
-        "src/parts/chain-contracts/140-exports.part.js",
-        "src/parts/near-intents/090-intents-exports.part.js",
-        "src/parts/ui-controller/080-send.part.js",
-        "src/parts/ui-controller/082-send-execute.part.js",
-        "src/parts/ui-controller/110-swap-quote.part.js",
-        "src/parts/ui-controller/120-swap-execute-core.part.js",
-        "src/parts/ui-controller/122-swap-execute-relay.part.js",
-        "src/parts/ui-controller/130-swap-orders.part.js",
-        "src/parts/ui-controller/131-swap-orders-followup.part.js",
-        "src/parts/ui-controller/150-limit-orders-core.part.js",
-        "src/parts/ui-controller/151-limit-orders-ui.part.js"
-      ]
-    },
-    {
       "name": "openSheet",
       "definedIn": [
         "src/parts/ui-controller/020-navigation.part.js"
@@ -579,6 +550,33 @@
         "src/parts/ui-controller/231-qr-scanner.part.js",
         "src/parts/ui-controller/235-dapp-browser.part.js",
         "src/parts/ui-controller/240-lifecycle.part.js"
+      ]
+    },
+    {
+      "name": "toBaseUnits",
+      "definedIn": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/near-intents/000-core-utils.part.js"
+      ],
+      "referenceCount": 51,
+      "referencingFileCount": 16,
+      "referencingFiles": [
+        "src/parts/chain-contracts/040-solana.part.js",
+        "src/parts/chain-contracts/070-evm.part.js",
+        "src/parts/chain-contracts/080-near.part.js",
+        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/135-near-storage-misc.part.js",
+        "src/parts/chain-contracts/140-exports.part.js",
+        "src/parts/near-intents/090-intents-exports.part.js",
+        "src/parts/ui-controller/080-send.part.js",
+        "src/parts/ui-controller/082-send-execute.part.js",
+        "src/parts/ui-controller/110-swap-quote.part.js",
+        "src/parts/ui-controller/120-swap-execute-core.part.js",
+        "src/parts/ui-controller/122-swap-execute-relay.part.js",
+        "src/parts/ui-controller/130-swap-orders.part.js",
+        "src/parts/ui-controller/131-swap-orders-followup.part.js",
+        "src/parts/ui-controller/150-limit-orders-core.part.js",
+        "src/parts/ui-controller/151-limit-orders-ui.part.js"
       ]
     },
     {
@@ -887,6 +885,26 @@
       ]
     },
     {
+      "name": "DEFAULT_GAS_BUFFERS",
+      "definedIn": [
+        "src/parts/chain-contracts/000-config-evm-chains.part.js"
+      ],
+      "referenceCount": 21,
+      "referencingFileCount": 10,
+      "referencingFiles": [
+        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/135-live-gas-estimator.part.js",
+        "src/parts/chain-contracts/135-near-storage-misc.part.js",
+        "src/parts/chain-contracts/140-exports.part.js",
+        "src/parts/ui-controller/080-send.part.js",
+        "src/parts/ui-controller/100-swap-state.part.js",
+        "src/parts/ui-controller/101-swap-catalog.part.js",
+        "src/parts/ui-controller/120-swap-execute-core.part.js",
+        "src/parts/ui-controller/164-perps-funding.part.js",
+        "src/parts/ui-controller/169-earn-helpers.part.js"
+      ]
+    },
+    {
       "name": "quoteEvmDexSwap",
       "definedIn": [
         "src/parts/chain-contracts/071-evm-transfers.part.js"
@@ -944,26 +962,6 @@
         "src/parts/ui-controller/122-swap-execute-relay.part.js",
         "src/parts/ui-controller/131-swap-orders-followup.part.js",
         "src/parts/ui-controller/151-limit-orders-ui.part.js"
-      ]
-    },
-    {
-      "name": "concatUint8Arrays",
-      "definedIn": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js"
-      ],
-      "referenceCount": 67,
-      "referencingFileCount": 9,
-      "referencingFiles": [
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/chain-contracts/050-pearl.part.js",
-        "src/parts/chain-contracts/060-bitcoin.part.js",
-        "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/chain-contracts/090-near-keys.part.js",
-        "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/crypto-engine/020-secp256k1-bip32.part.js",
-        "src/parts/crypto-engine/030-ed25519-derivation.part.js",
-        "src/parts/crypto-engine/040-intents-mpc-vault.part.js"
       ]
     },
     {
@@ -1082,25 +1080,6 @@
       ]
     },
     {
-      "name": "DEFAULT_GAS_BUFFERS",
-      "definedIn": [
-        "src/parts/chain-contracts/000-config-evm-chains.part.js"
-      ],
-      "referenceCount": 21,
-      "referencingFileCount": 9,
-      "referencingFiles": [
-        "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/chain-contracts/135-live-gas-estimator.part.js",
-        "src/parts/chain-contracts/135-near-storage-misc.part.js",
-        "src/parts/chain-contracts/140-exports.part.js",
-        "src/parts/ui-controller/080-send.part.js",
-        "src/parts/ui-controller/101-swap-catalog.part.js",
-        "src/parts/ui-controller/120-swap-execute-core.part.js",
-        "src/parts/ui-controller/164-perps-funding.part.js",
-        "src/parts/ui-controller/169-earn-helpers.part.js"
-      ]
-    },
-    {
       "name": "showConfirmDialogAsync",
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
@@ -1136,6 +1115,24 @@
         "src/parts/ui-controller/120-swap-execute-core.part.js",
         "src/parts/ui-controller/121-swap-execute-prl.part.js",
         "src/parts/ui-controller/151-limit-orders-ui.part.js"
+      ]
+    },
+    {
+      "name": "viewNearContractCall",
+      "definedIn": [
+        "src/parts/chain-contracts/120-near-ref-dex.part.js"
+      ],
+      "referenceCount": 42,
+      "referencingFileCount": 8,
+      "referencingFiles": [
+        "src/parts/chain-contracts/030-rpc-balances.part.js",
+        "src/parts/chain-contracts/080-near.part.js",
+        "src/parts/chain-contracts/100-staking-metrics.part.js",
+        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
+        "src/parts/chain-contracts/135-live-gas-estimator.part.js",
+        "src/parts/chain-contracts/135-near-storage-misc.part.js",
+        "src/parts/chain-contracts/140-exports.part.js"
       ]
     }
   ],
@@ -1640,12 +1637,12 @@
   "topGlobals": [
     {
       "name": "NearCAFramework",
-      "fileCount": 37,
+      "fileCount": 39,
       "files": [
+        "src/parts/chain-contracts/050-pearl.part.js",
+        "src/parts/chain-contracts/060-bitcoin.part.js",
         "src/parts/chain-contracts/070-evm.part.js",
-        "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/state/000-store.part.js",
-        "src/parts/state/020-i18n-render.part.js"
+        "src/parts/chain-contracts/080-near.part.js"
       ]
     },
     {
@@ -2762,35 +2759,23 @@
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
       "group": "chain-contracts",
-      "bytes": 17618,
-      "lines": 408,
+      "bytes": 9627,
+      "lines": 209,
       "definitions": [
         {
           "name": "pearlBlockbookRequest",
           "kind": "function"
         },
         {
-          "name": "encodeVarInt",
+          "name": "getUtxoChainsBridge",
           "kind": "function"
         },
         {
-          "name": "reverseHexBytes",
-          "kind": "function"
-        },
-        {
-          "name": "pearlBech32Polymod",
-          "kind": "function"
-        },
-        {
-          "name": "pearlDecodeBech32V0",
+          "name": "mapPearlChainsError",
           "kind": "function"
         },
         {
           "name": "pearlOutputScriptPubKey",
-          "kind": "function"
-        },
-        {
-          "name": "pearlTaprootScriptPubKey",
           "kind": "function"
         },
         {
@@ -2804,31 +2789,24 @@
         {
           "name": "fetchPearlNativeBalance",
           "kind": "function"
-        },
-        {
-          "name": "PEARL_BECH32_CHARSET",
-          "kind": "var"
         }
       ],
       "defNames": [
         "pearlBlockbookRequest",
-        "encodeVarInt",
-        "reverseHexBytes",
-        "pearlBech32Polymod",
-        "pearlDecodeBech32V0",
+        "getUtxoChainsBridge",
+        "mapPearlChainsError",
         "pearlOutputScriptPubKey",
-        "pearlTaprootScriptPubKey",
         "buildSignedPearlTaprootTx",
         "executePearlTransfer",
-        "fetchPearlNativeBalance",
-        "PEARL_BECH32_CHARSET"
+        "fetchPearlNativeBalance"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
         "Capacitor",
-        "location"
+        "location",
+        "NearCAFramework"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -2839,11 +2817,19 @@
     {
       "path": "src/parts/chain-contracts/060-bitcoin.part.js",
       "group": "chain-contracts",
-      "bytes": 21427,
-      "lines": 480,
+      "bytes": 15528,
+      "lines": 343,
       "definitions": [
         {
           "name": "fetchBtcFeeRateSatVb",
+          "kind": "function"
+        },
+        {
+          "name": "getUtxoChainsBridge",
+          "kind": "function"
+        },
+        {
+          "name": "mapBitcoinChainsError",
           "kind": "function"
         },
         {
@@ -2897,6 +2883,8 @@
       ],
       "defNames": [
         "fetchBtcFeeRateSatVb",
+        "getUtxoChainsBridge",
+        "mapBitcoinChainsError",
         "bitcoinTaprootScriptPubKey",
         "bitcoinOutputScriptPubKey",
         "buildSignedBitcoinTaprootTx",
@@ -2915,6 +2903,7 @@
       "declaredStorageConstants": [],
       "globals": [
         "Capacitor",
+        "NearCAFramework",
         "fetch"
       ],
       "urls": [],
@@ -7082,7 +7071,7 @@
     {
       "path": "src/parts/ui-controller/030-onboarding.part.js",
       "group": "ui-controller",
-      "bytes": 27277,
+      "bytes": 27301,
       "lines": 639,
       "definitions": [
         {
@@ -8260,8 +8249,8 @@
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
       "group": "ui-controller",
-      "bytes": 30686,
-      "lines": 662,
+      "bytes": 25706,
+      "lines": 564,
       "definitions": [
         {
           "name": "getSwapTokenCatalog",
@@ -8285,6 +8274,18 @@
         },
         {
           "name": "isSwapOriginSupported",
+          "kind": "function"
+        },
+        {
+          "name": "getSwapExecutionModule",
+          "kind": "function"
+        },
+        {
+          "name": "getSwapExecutionBridge",
+          "kind": "function"
+        },
+        {
+          "name": "getSwapExecutionDeps",
           "kind": "function"
         },
         {
@@ -8415,6 +8416,9 @@
         "isSameChainContractSwap",
         "isPrlSwapToken",
         "isSwapOriginSupported",
+        "getSwapExecutionModule",
+        "getSwapExecutionBridge",
+        "getSwapExecutionDeps",
         "resolveSwapNearRouteNeeds",
         "buildSwapLiveGasCacheKey",
         "getFreshSwapLiveGas",
@@ -8473,8 +8477,8 @@
     {
       "path": "src/parts/ui-controller/101-swap-catalog.part.js",
       "group": "ui-controller",
-      "bytes": 30009,
-      "lines": 674,
+      "bytes": 27808,
+      "lines": 625,
       "definitions": [
         {
           "name": "floorToDecimals",
@@ -8866,8 +8870,8 @@
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
       "group": "ui-controller",
-      "bytes": 25564,
-      "lines": 520,
+      "bytes": 24675,
+      "lines": 497,
       "definitions": [
         {
           "name": "getSwapOrderStatusLabel",
@@ -11864,8 +11868,8 @@
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
       "group": "ui-controller",
-      "bytes": 38188,
-      "lines": 1035,
+      "bytes": 38552,
+      "lines": 1034,
       "definitions": [
         {
           "name": "flushPendingWcDeepLink",

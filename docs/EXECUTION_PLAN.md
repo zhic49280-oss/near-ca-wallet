@@ -77,7 +77,7 @@
 
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。
-- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0 + ChainAdapter v0**（`src/domain/send/send-asset.mjs`、`src/chains/base/chain-adapter.mjs`、`src/chains/legacy/contracts-adapter.mjs`）；真实签名/广播实现仍在 `082-send-execute` 依赖的 `NearCAContracts`。
+- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0 + ChainAdapter v0**（`src/domain/send/send-asset.mjs`、`src/chains/base/chain-adapter.mjs`、`src/chains/legacy/contracts-adapter.mjs`）；NEAR / EVM / Pearl / Bitcoin 原生转账的真实 build/sign/broadcast 已进 `src/chains/*` + `src/domain/send/*`，旧 `chain-contracts` 分片只保留节点请求/余额/钱包校验与 i18n 错误映射。
 - C2/C3 共享金额：**已完成 fee-plan v0**（`src/domain/amounts/fee-plan.mjs`）；Send/Swap/Limit/Perps 的 Max/Gas 抵扣统一走 Domain。
 - C3 Swap（复杂：报价、路由、执行、跨链）：**已完成 domain 抽取 v0**（`src/domain/swap/price-impact.mjs`）；报价/路由/执行仍在旧层。
 - C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）：**Earn/Perps/Limit domain 抽取 v0 已完成**（`src/domain/earn/pools.mjs`、`src/domain/perps/format.mjs`、`src/domain/limit/price.mjs`）；DApp/WC 仍在旧层。
@@ -134,6 +134,7 @@
 - ✅ C2-NEAR-01：NEAR 原生转账 build/sign/broadcast 进 `src/chains/near/transfer.mjs`，`080-near` 只留薄 delegate + 显式旧回退。
 - ✅ C2-EVM-02：EVM 原生/ERC-20 转账进 `src/chains/evm/transfer.mjs` + `src/domain/send/evm-transfer.mjs`；`070-evm` 905 → 889 行；25 个 Vitest、3 个真实 RPC mock 接线测试、E2E 21（bundle namespace 形状 + 守卫）。
 - ✅ C2-EVM-FIX-01：补回桥接缺失的 `requestMpcSignature`（REVIEW-02 P1 回归），MPC 钱包（无本地私钥）恢复真实签名广播；新增 1 个真实 MPC 接线测试（真实 ethers 签名复原 `big_r/s/recovery_id`，断言 from/txHash/unsignedHash）。
+- ✅ C2-BTC-PRL-01：Pearl / Bitcoin Taproot 转账 build/sign/broadcast 进 `src/chains/{pearl,bitcoin}/transfer.mjs` + `src/domain/send/{pearl,bitcoin}-transfer.mjs`（共享 `src/chains/utxo/{bytes,fee-plan}.mjs`）；`050-pearl` 407→208 行、`060-bitcoin` 479→342 行，旧分片总量 50,292→49,452；新增 3 个真实接线的 `node --test` + 29 个 Vitest（真实 BIP-340 签名、输出/找零守恒、广播失败、费率缺失、适配器 parity），E2E 22 断言真实 bundle namespace；并做 2 组变异验证（伪造签名、写死 hasChange 均变红）。
 - ✅ 依赖边界 0 违规；Vitest 24 文件 / 213 全绿、旧 `node --test` 281 全绿；legacy 86 分片 / 49,788 行（基线 50,292）。
 - ⬜ NativeVault 插件：**已写并通过 GitHub Actions 编译**（Android run 46368046108 / iOS run 46368710173）；尚未真机验证覆盖安装/重签名/升级/生物识别变更。
 - ⬜ 新用户 onboarding 自动建 vault；浏览器/无插件仍走旧明文。
