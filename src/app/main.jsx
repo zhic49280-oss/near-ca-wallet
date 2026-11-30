@@ -110,6 +110,9 @@ import {
   computePerpTpSlSideEstimate
 } from '../domain/perps/index.mjs';
 import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/limit/index.mjs';
+// 旧分片（135-near-storage-misc）通过 NearCAFramework.nearStorageTools 访问 Domain 工具模块；
+// 浏览器 bundle 没有 require，只能在这里把命名空间挂上去。
+import * as nearStorageTools from '../domain/tools/index.mjs';
 import {
   floorToDecimals,
   formatMaxDecimalString,
@@ -394,6 +397,7 @@ export function mountAppRoot(rootEl) {
 }
 
 const NearCAFramework = {
+  nearStorageTools,
   h,
   render: frameworkRender,
   App,
