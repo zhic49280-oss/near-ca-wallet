@@ -81,8 +81,14 @@
       activeWalletId: state.activeWalletId
     };
 
-    if (state.vaultInitialized && state.vault) {
+    if (state.vaultInitialized) {
       const fw = getWalletDomain();
+      // vault 已初始化但运行时对象缺失（WebCrypto/IndexedDB 不可用等）同样无法安全分离 secret：
+      // 必须 fail-closed 返回失败，绝不能跳过拆分把明文写进 legacy key。
+      if (!state.vault) {
+        console.error('[security] wallet save blocked: vault runtime unavailable');
+        return false;
+      }
       // vault 模式下 secret 拆分/深扫能力不可用 = 无法确认 payload 里没有 secret：
       // 必须 fail-closed 返回失败，绝不能跳过拆分把明文写进 legacy key。
       try {

@@ -987,8 +987,8 @@ test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapsh
   assert.ok(serverJs.includes("'.webp': 'image/webp'"), 'server.js must serve image/webp');
   assert.ok(serverJs.includes("'.jpg': 'image/jpeg'"), 'server.js must serve image/jpeg');
   assert.ok(swJs.includes('webp|jpe?g'), 'sw.js must cache bundled webp/jpg icons');
-  const swVerMatch = swJs.match(/nexus-wallet-v6\.(\d+)/);
-  assert.ok(swVerMatch && Number(swVerMatch[1]) >= 27, 'sw.js cache version must be >= v6.27');
+  const swVerMatch = swJs.match(/nexus-wallet-v(\d+)\.(\d+)/);
+  assert.ok(swVerMatch && (Number(swVerMatch[1]) > 6 || Number(swVerMatch[2]) >= 27), 'sw.js cache version must be >= v6.27');
 });
 
 test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping Arbitrum ETH gas check', () => {
@@ -1012,8 +1012,8 @@ test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping 
   assert.ok(!styleCss.includes('.perp-meta-cell-full'), 'style.css must remove unused .perp-meta-cell-full rule');
 
   const swJs = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  const swVer28 = swJs.match(/nexus-wallet-v6\.(\d+)/);
-  assert.ok(swVer28 && Number(swVer28[1]) >= 28, 'sw.js cache version must be >= v6.28');
+  const swVer28 = swJs.match(/nexus-wallet-v(\d+)\.(\d+)/);
+  assert.ok(swVer28 && (Number(swVer28[1]) > 6 || Number(swVer28[2]) >= 28), 'sw.js cache version must be >= v6.28');
 });
 
 test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust Folding', async () => {
@@ -1225,6 +1225,6 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
   }
 
   const swLatest = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.ok(/nexus-wallet-v6\.(?:29|[3-9]\d)/.test(swLatest), 'sw.js must bump cache version to v6.29+');
+  assert.ok(/nexus-wallet-v(?:6\.(?:29|[3-9]\d)|[7-9]\.\d+)/.test(swLatest), 'sw.js must bump cache version to v6.29+');
 });
 

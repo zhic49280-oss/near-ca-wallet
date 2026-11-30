@@ -9,7 +9,9 @@
 
 const IDENT_RE = /^[A-Za-z_$][\w$]*$/;
 const HEX64_RE = /(?:^|[^0-9A-Za-z])0x[0-9A-Fa-f]{64}(?![0-9A-Za-z])/;
-const WORD_RE = /^[a-z]{3,8}$/;
+const WORD_RE = /^[A-Za-z]{3,8}$/;
+// 12 个连续短单词即可视为 BIP-39 形态序列（24 词同样覆盖）。
+const MNEMONIC_MIN_WORDS = 12;
 
 // 扫描预算：真实钱包 state 远小于这些上限；一旦超出说明数据异常/攻击性构造。
 // 关键红线：预算耗尽必须 fail-closed 抛错，绝不能当作“没有泄漏”返回空数组。
@@ -40,13 +42,24 @@ export function isSecretKey(name) {
   return SECRET_KEY_PATTERNS.some((pattern) => pattern.test(key));
 }
 
-/** 12 / 24 个 BIP-39 形态单词（整串就是助记词，避免普通句子误报）。 */
+/**
+ * 字符串里任意位置出现 12 / 24 个连续 BIP-39 形态单词即命中（大小写不敏感）。
+ * 覆盖 "Recovery phrase: word word ..." 这类带前缀文案，以及 JSON 引号包裹的标量；
+ * 数字/标点/引号/下划线会断开序列，避免把长标识符或哈希当成助记词。
+ */
 function isMnemonicText(text) {
   const trimmed = String(text || '').trim();
   if (!trimmed) return false;
-  const words = trimmed.split(/\s+/);
-  if (words.length !== 12 && words.length !== 24) return false;
-  return words.every((word) => WORD_RE.test(word));
+  let run = 0;
+  for (const token of trimmed.split(/[^A-Za-z]+/)) {
+    if (token && WORD_RE.test(token)) {
+      run += 1;
+      if (run >= MNEMONIC_MIN_WORDS) return true;
+    } else {
+      run = 0;
+    }
+  }
+  return false;
 }
 
 /** 0x + 64 hex（EVM 私钥形态）；不加 0x 的裸 hex 可能是交易哈希，不在此列。 */

@@ -154,7 +154,9 @@ describe('findSecretLeaks：JSON 编码后的字符串标量与多层编码', ()
   });
 
   it('多层编码超过扫描深度预算时 fail-closed，错误不含值', () => {
-    const encoded = JSON.stringify(JSON.stringify(JSON.stringify({ mnemonic: MNEMONIC_12 })));
+    // 用只能在解析后识别（键名型）的秘密，确保预算机制本身被覆盖：
+    // 助记词/0x 私钥现在在任意位置都会被直接识别，不再需要靠深度预算触发。
+    const encoded = JSON.stringify(JSON.stringify(JSON.stringify({ privateKey: 'marker-nested-value' })));
     let error = null;
     try {
       findSecretLeaks({ meta: encoded }, { maxDepth: 2 });
@@ -164,13 +166,41 @@ describe('findSecretLeaks：JSON 编码后的字符串标量与多层编码', ()
     expect(error).toBeInstanceOf(SecretLeakError);
     expect(error.code).toBe('WALLET_SECRET_SCAN_INCOMPLETE');
     expect(error.message).toContain('depth');
-    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain('abandon');
+    expect(JSON.stringify([error.message, error.leakPaths])).not.toContain('marker-nested-value');
   });
 
   it('普通带引号字符串不会误报，也不会自循环', () => {
     expect(findSecretLeaks({ note: JSON.stringify('wallet ready for daily use') }, { keys: false })).toEqual([]);
     expect(findSecretLeaks({ q: '""' }, { keys: false })).toEqual([]);
     expect(findSecretLeaks({ q: '"x"' }, { keys: false })).toEqual([]);
+  });
+});
+
+describe('findSecretLeaks：助记词任意位置 / 大小写变体', () => {
+  it('带前置文案的助记词命中（非整串恰好 12 词）', () => {
+    const state = { wallets: [{ id: 'w1', note: `Recovery phrase: ${MNEMONIC_12} (keep offline)` }] };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['wallets[0].note']);
+  });
+
+  it('全大写 / 混合大小写助记词命中', () => {
+    const upper = MNEMONIC_12.toUpperCase();
+    const mixed = MNEMONIC_12.replace('abandon', 'Abandon').replace('about', 'About');
+    expect(findSecretLeaks({ a: upper, b: mixed }, { keys: false })).toEqual(['a', 'b']);
+  });
+
+  it('前缀助记词被 JSON.stringify 包裹后仍命中，报外层路径', () => {
+    const state = { wallets: [{ id: 'w1', backupMeta: JSON.stringify(`seed saved: ${MNEMONIC_24}`) }] };
+    expect(findSecretLeaks(state, { keys: false })).toEqual(['wallets[0].backupMeta']);
+    expect(findSecretLeaks(state)).toEqual(['wallets[0].backupMeta']);
+  });
+
+  it('普通长句（词间被短词/长词/数字断开）不误报', () => {
+    const state = {
+      a: 'please note that this wallet has been recovered from the original seed material',
+      b: 'the wallet was restored at 12:30 and the balance looks correct after sync',
+      c: 'Recovery phrase is stored in your password manager, not in the app'
+    };
+    expect(findSecretLeaks(state, { keys: false })).toEqual([]);
   });
 });
 

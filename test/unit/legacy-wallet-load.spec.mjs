@@ -340,6 +340,70 @@ describe('state.saveWallets：vault 模式下 Domain bridge 缺失/不完整必�
   });
 });
 
+describe('state.loadWallets：字符串值里带前缀 / 大小写变体的助记词清空后不泄漏', () => {
+  it('note 字段带 "Recovery phrase: ..." 前缀时清空该值后装配', () => {
+    globalThis.localStorage.setItem(
+      LEGACY_KEY,
+      jsonState(
+        [{ id: 'prefix_w1', name: 'Prefix', accountType: 'standard', nearAddress: 'prefix.near', note: `Recovery phrase: ${MNEMONIC_12}` }],
+        'prefix_w1'
+      )
+    );
+
+    const wallets = state.loadWallets();
+
+    expect(wallets).toHaveLength(1);
+    expect(state.walletSecretLeaks).toEqual(['wallets[0].note']);
+    expect(String(wallets[0].note === undefined ? '' : wallets[0].note)).not.toContain('abandon');
+    expect(JSON.stringify(state.wallets)).not.toContain('abandon');
+    expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
+    expect(state.walletLoadError).toBeNull();
+  });
+
+  it('大写助记词变体与 JSON.stringify 包裹的前缀文本同样清空', () => {
+    const upper = MNEMONIC_12.toUpperCase();
+    globalThis.localStorage.setItem(
+      LEGACY_KEY,
+      jsonState(
+        [
+          {
+            id: 'upper_w1',
+            name: 'Upper',
+            accountType: 'standard',
+            nearAddress: 'upper.near',
+            note: upper,
+            backupMeta: JSON.stringify(`seed saved: ${MNEMONIC_12}`)
+          }
+        ],
+        'upper_w1'
+      )
+    );
+
+    const wallets = state.loadWallets();
+
+    expect(wallets).toHaveLength(1);
+    expect(state.walletSecretLeaks).toEqual(['wallets[0].note', 'wallets[0].backupMeta']);
+    const serialized = JSON.stringify(state.wallets).toLowerCase();
+    expect(serialized).not.toContain('abandon');
+    expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
+  });
+});
+
+describe('state.saveWallets：vault 已初始化但 runtime 缺失必须 fail-closed', () => {
+  it('vaultInitialized=true 且 vault=null 时返回 false，不写任何明文键', () => {
+    state.vaultInitialized = true;
+    state.vault = null;
+    state.wallets = [{ id: 'no_runtime_w1', nearAddress: 'noruntime.near', mnemonic: MNEMONIC_12 }];
+
+    const saved = state.saveWallets();
+
+    expect(saved).toBe(false);
+    expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(PUBLIC_KEY)).toBeNull();
+    expect(globalThis.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+});
+
 describe('state.initState：读取被拒绝时清空内存里的旧 wallet secret', () => {
   it('预置含 mnemonic 的内存 wallet + 字段型秘密 legacy storage：拒绝后旧 secret 不残留', () => {
     state.wallets = [{ id: 'stale_w1', nearAddress: 'stale.near', mnemonic: MNEMONIC_12 }];
