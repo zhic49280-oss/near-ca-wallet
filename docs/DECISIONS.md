@@ -145,3 +145,10 @@
 - 桥接：旧分片优先读 `window.NearCAFramework`（浏览器 bundle 的 namespace export，必须同时加入 `main.jsx` 的 `export { ... }` 列表），缺失时退回 `safeRequire('./domain/swap/execution.mjs')`——因为旧测试会把 `globalThis.NearCAFramework` 临时替换成只含 mount 函数的桩，不能让这类测试因桥接缺失而崩。
 - 测试口径：`130-swap-orders` 里“读源码找 `order.followUpXxx`”的断言（`10-phase2`、`11-ux-audit`、`25-wave1`）改为断言 `hasPendingSwapFollowUp` 的真实行为；行为覆盖同时写进 `test/unit/swap-execution.spec.mjs`，并用变异测试确认 4 处改动都会让测试变红。
 - 后果：`100-swap-state` 661→563 行、`101-swap-catalog` 673→624 行、`130-swap-orders` 519→496 行；旧分片总量 49,802 行；Vitest 110→180、旧测试 275/275 全绿；`execution.mjs` 306 行（软目标 300、硬上限 600 以内）；遗留债务：`resolveSwapNearGasRequirementPlan` / `buildSwapLiveGasCacheKey` 仍留在旧层，以函数注入形式被 Domain 使用，等 NEAR Hub Gas 估算切到 Chains 时再搬。
+
+## 2026-11-30 · C2-EVM-02 EVM 转账 build/sign/broadcast 进 Chains，旧层只留校验与回退
+- 背景：`070-evm.part.js` 的 `executeEvmTransfer` 把余额校验、金额换算、EIP-1559 字段、签名（本地私钥 / NEAR MPC）、广播与回执混在一个函数里；但 `sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 还被 Swap、Staking、WalletConnect、DApp 复用，不能随转账一起搬。
+- 决定：新增 `src/chains/evm/transfer.mjs`——`buildEvmTxRequest`（EIP-1559 / legacy 字段纯函数）、`resolveEvmGasLimit`（估算 ×buffer、调用方下限、链兜底）、`encodeErc20TransferData`、`createLocalEvmSigner` / `createMpcEvmSigner`（对未签名哈希取签名并复原地址校验）、`waitForEvmReceipt`、`sendEvmTransfer`；依赖全部注入（ethers / runWithProvider / getReceipt / 签名器），不 import UI/Domain/旧全局。新增 `src/domain/send/evm-transfer.mjs` 选择签名方式（本地私钥 12% gas buffer、MPC 12.5%，保持旧数值），并把 MPC 返回的 `big_r/s/recovery_id` 归一化。`executeEvmTransfer` 只保留余额校验与最小单位换算，委托 `NearCAFramework.executeEvmTransferOnChain`；桥接缺失时显式走旧路径。
+- 后果：`070-evm` 905 → 889 行；新增 25 个 Vitest（字段形状、真实 ethers 签名已知答案、广播失败、回执 revert/超时、MPC 复原校验、适配器派发）与 3 个真实 JSON-RPC mock 接线测试（桥接被调用、显式回退、revert 冒泡）+ E2E 20（真实 bundle namespace 形状）；Swap/Staking/WC/DApp 仍走旧 `sendEvm*SignedTransaction`，等各自切片迁移。
+- 已知取舍：本地私钥路径发送地址以私钥派生地址为准（旧行为），忽略钱包记录里的 `mpcEvmAddress`；MPC 路径对签名复原地址的校验比旧代码更严（旧代码 `tx.from` 为空时放行，现在直接拒绝）。
+- 顺带修复：`sendNearNativeTransfer`（C2-NEAR-01 新增）只挂在 `NearCAFramework` 对象上、没进 `src/app/main.jsx` 的 `export {}` 名单，导致真实 bundle 的 IIFE namespace 上取不到；本次与 `executeEvmTransferOnChain` 一起补齐，并由 E2E 20 断言运行时形状。

@@ -1,0 +1,188 @@
+'use strict';
+
+/**
+ * C2-EVM-02 真实接线测试：旧 `NearCAContracts.executeEvmTransfer` 必须把构建/签名/广播交给
+ * Chains 适配器（经 Domain 包装），并保留显式旧路径兜底。
+ * 用真实 ethers 签名 + mocked JSON-RPC（不触网），断言广播出的原始交易字段。
+ */
+
+const {
+  test,
+  assert,
+  chainContracts,
+  state,
+  TEST_MNEMONIC,
+  withMockedFetch,
+  withMockedStorage
+} = require('./helpers.js');
+
+const ethers = require('../ethers.umd.min.js');
+
+const USDC_ARB = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
+const RECIPIENT = `0x${'22'.repeat(20)}`;
+
+function makeRpcHandler(onRawTx) {
+  const receipt = (hash) => ({ transactionHash: hash, blockNumber: '0x10', status: '0x1' });
+  const block = {
+    hash: `0x${'1'.repeat(64)}`,
+    parentHash: `0x${'0'.repeat(64)}`,
+    number: '0x10',
+    timestamp: '0x67000000',
+    nonce: '0x0000000000000000',
+    difficulty: '0x0',
+    gasLimit: '0x1c9c380',
+    gasUsed: '0x0',
+    miner: `0x${'0'.repeat(40)}`,
+    extraData: '0x',
+    baseFeePerGas: '0x5f5e100',
+    transactions: []
+  };
+  const handle = (payload) => {
+    const method = payload && payload.method;
+    const id = payload && payload.id;
+    if (method === 'eth_getTransactionCount') return { jsonrpc: '2.0', id, result: '0x1' };
+    if (method === 'eth_estimateGas') return { jsonrpc: '2.0', id, result: '0xfde8' }; // 65,000
+    if (method === 'eth_gasPrice') return { jsonrpc: '2.0', id, result: '0x5f5e100' }; // 1 gwei
+    if (method === 'eth_maxPriorityFeePerGas') return { jsonrpc: '2.0', id, result: '0x0' };
+    if (method === 'eth_feeHistory') return { jsonrpc: '2.0', id, result: { oldestBlock: '0xf', baseFeePerGas: ['0x5f5e100'], gasUsedRatio: [0.1] } };
+    if (method === 'eth_getBlockByNumber') return { jsonrpc: '2.0', id, result: block };
+    if (method === 'eth_sendRawTransaction') {
+      if (onRawTx) onRawTx(payload.params[0]);
+      return { jsonrpc: '2.0', id, result: ethers.keccak256(payload.params[0]) };
+    }
+    if (method === 'eth_getTransactionReceipt') return { jsonrpc: '2.0', id, result: receipt(payload.params[0]) };
+    return { jsonrpc: '2.0', id, result: '0x1' };
+  };
+  return async (_url, opts) => {
+    const raw = typeof opts?.body === 'string' ? opts.body : Buffer.from(opts?.body || '{}').toString('utf8');
+    const parsed = JSON.parse(raw);
+    const body = Array.isArray(parsed) ? parsed.map(handle) : handle(parsed);
+    // 用真实 Response（ethers 的 FetchRequest 需要 headers.forEach / arrayBuffer）
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' }
+    });
+  };
+}
+
+async function makeLocalWallet() {
+  const w = state.normalizeWalletRecord({ id: 'w_evm_transfer', name: 'EvmTransfer', mnemonic: TEST_MNEMONIC });
+  await chainContracts.ensureWalletSigningKeysAsync(w);
+  const derived = ethers.HDNodeWallet.fromPhrase(TEST_MNEMONIC);
+  w.evmAddress = derived.address;
+  w.evmPrivateKey = derived.privateKey;
+  w.evmSignMode = 'local';
+  w.nativeBalances.arb = 0.001;
+  return w;
+}
+
+function transferParams(w) {
+  return {
+    wallet: w,
+    chainKey: 'arb',
+    toAddress: RECIPIENT,
+    amount: 10,
+    decimals: 6,
+    tokenContract: USDC_ARB,
+    tokenBalance: 50
+  };
+}
+
+test('C2-EVM-02: 旧 executeEvmTransfer 经 Framework 桥接到 Chains，广播字段与金额/代币一致', async () => {
+  const frameworkHost = globalThis.NearCAFramework;
+  const originalBridge = frameworkHost.executeEvmTransferOnChain;
+  assert.equal(typeof originalBridge, 'function', 'helpers 必须暴露真实 Domain 桥接函数');
+  const bridgeCalls = [];
+  frameworkHost.executeEvmTransferOnChain = async (args) => {
+    bridgeCalls.push(args);
+    return originalBridge(args);
+  };
+
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      const w = await makeLocalWallet();
+      let sentRawTx = null;
+      await withMockedFetch(makeRpcHandler((raw) => { sentRawTx = raw; }), async () => {
+        const res = await chainContracts.executeEvmTransfer(transferParams(w));
+        assert.ok(res && res.txHash, '必须返回真实 txHash');
+        assert.ok(sentRawTx, '必须真实广播签名后的原始交易');
+        assert.equal(res.txHash, ethers.keccak256(sentRawTx), 'txHash 必须来自真实广播的原始交易');
+        assert.ok(res.receipt && String(res.receipt.status).toLowerCase() === '0x1', '必须带回成功回执');
+      });
+
+      assert.equal(bridgeCalls.length, 1, '旧层必须走 Chains 桥接，而不是旧签名函数');
+      const bridgeArgs = bridgeCalls[0];
+      assert.equal(bridgeArgs.chainKey, 'arb');
+      assert.equal(bridgeArgs.chainId, 42161, 'chainId 必须来自真实链配置');
+      assert.equal(bridgeArgs.tokenContract, USDC_ARB);
+      assert.equal(bridgeArgs.amountRaw, '10000000', '10 USDC(6位) 必须换算为最小单位');
+      assert.equal(bridgeArgs.toAddress, RECIPIENT);
+      assert.equal(typeof bridgeArgs.runWithProvider, 'function');
+      assert.equal(typeof bridgeArgs.getReceipt, 'function');
+
+      const parsed = ethers.Transaction.from(sentRawTx);
+      assert.equal(parsed.from, w.evmAddress);
+      assert.equal(parsed.to, USDC_ARB, 'ERC-20 转账目标必须是代币合约');
+      assert.equal(parsed.value, 0n);
+      assert.ok(parsed.data.startsWith('0xa9059cbb'), 'data 必须是 transfer(address,uint256)');
+      assert.equal(parsed.gasLimit, 78000n, '估算 65,000 × 1.2 必须保持 78,000（行为不回退）');
+      assert.equal(parsed.maxPriorityFeePerGas, 0n, '真实的 0 priority fee 不能被替换');
+    });
+  } finally {
+    frameworkHost.executeEvmTransferOnChain = originalBridge;
+  }
+});
+
+test('C2-EVM-02: 桥接不可用时显式回退旧签名路径，行为与 Chains 路径一致（gas/priority 不变）', async () => {
+  const frameworkHost = globalThis.NearCAFramework;
+  const originalBridge = frameworkHost.executeEvmTransferOnChain;
+  delete frameworkHost.executeEvmTransferOnChain;
+
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      const w = await makeLocalWallet();
+      let sentRawTx = null;
+      await withMockedFetch(makeRpcHandler((raw) => { sentRawTx = raw; }), async () => {
+        const res = await chainContracts.executeEvmTransfer(transferParams(w));
+        assert.ok(res && res.txHash, '回退路径仍必须返回真实 txHash');
+        assert.ok(sentRawTx, '回退路径必须真实广播');
+        assert.equal(res.txHash, ethers.keccak256(sentRawTx));
+      });
+      const parsed = ethers.Transaction.from(sentRawTx);
+      assert.equal(parsed.to, USDC_ARB);
+      assert.equal(parsed.gasLimit, 78000n);
+      assert.equal(parsed.maxPriorityFeePerGas, 0n);
+    });
+  } finally {
+    frameworkHost.executeEvmTransferOnChain = originalBridge;
+  }
+});
+
+test('C2-EVM-02: Chains 抛出的 revert 必须冒泡给调用方，不静默成功', async () => {
+  const frameworkHost = globalThis.NearCAFramework;
+  const originalBridge = frameworkHost.executeEvmTransferOnChain;
+  frameworkHost.executeEvmTransferOnChain = async () => {
+    const err = new Error('On-chain transaction reverted');
+    err.code = 'EVM_TX_REVERTED';
+    throw err;
+  };
+
+  try {
+    await withMockedStorage({}, async () => {
+      state.initState();
+      const w = await makeLocalWallet();
+      let broadcastCount = 0;
+      await withMockedFetch(makeRpcHandler(() => { broadcastCount += 1; }), async () => {
+        await assert.rejects(
+          () => chainContracts.executeEvmTransfer(transferParams(w)),
+          (err) => err && err.code === 'EVM_TX_REVERTED'
+        );
+      });
+      assert.equal(broadcastCount, 0, 'revert 情况下不应有二次广播');
+    });
+  } finally {
+    frameworkHost.executeEvmTransferOnChain = originalBridge;
+  }
+});

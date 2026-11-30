@@ -800,6 +800,19 @@
       String(tokenContract).toLowerCase() === ARC_USDC_PRECOMPILE;
     const hasNearMpc = Boolean((wallet.nearNamedAccount || wallet.nearAddress) && wallet.nearPublicKey && wallet.nearPrivateKey);
 
+    // C2-EVM-02：真实构建/签名/广播已搬进 Chains（Domain 包装），旧层只注入 ethers/RPC/回执依赖。
+    const chainsBridge = (() => {
+      const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
+      const ethersLib = getEthersLib();
+      if (!framework || typeof framework.executeEvmTransferOnChain !== 'function' || !ethersLib) return null;
+      return (tokenContractArg, amountRawTx) => framework.executeEvmTransferOnChain({
+        wallet, chainKey: key, chainId: cfg.chainId, explorerBase: cfg.explorer,
+        toAddress: dest, tokenContract: tokenContractArg, amountRaw: amountRawTx, gasPriceWei, gasLimit, ethers: ethersLib,
+        runWithProvider: (taskFn) => withEvmProviderFailover(key, ethersLib, (provider) => taskFn(provider)),
+        getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
+      });
+    })();
+
     if (isNative) {
       validateSufficientChainBalance({
         wallet,
@@ -816,27 +829,11 @@
       if (!weiStr || BigInt(weiStr) <= 0n) {
         throw new Error(t('转账金额过小，无法构建链上交易', 'Transfer amount is too small'));
       }
+      if (chainsBridge) return chainsBridge(null, weiStr);
       if (wallet.evmPrivateKey) {
-        return sendEvmSignedTransaction({
-          chainKey: key,
-          privateKey: wallet.evmPrivateKey,
-          to: dest,
-          data: '0x',
-          value: weiStr,
-          gasPriceWei,
-          gasLimit
-        });
+        return sendEvmSignedTransaction({ chainKey: key, privateKey: wallet.evmPrivateKey, to: dest, data: '0x', value: weiStr, gasPriceWei, gasLimit });
       }
-      return sendEvmMpcSignedTransaction({
-        wallet,
-        chainKey: key,
-        to: dest,
-        data: '0x',
-        value: weiStr,
-        path: 'ethereum-1',
-        gasPriceWei,
-        gasLimit
-      });
+      return sendEvmMpcSignedTransaction({ wallet, chainKey: key, to: dest, data: '0x', value: weiStr, path: 'ethereum-1', gasPriceWei, gasLimit });
     }
 
     let effectiveErc20 =
@@ -883,22 +880,10 @@
     }
     const data = iface.encodeFunctionData('transfer', [dest, rawUnits]);
 
+    if (chainsBridge) return chainsBridge(tokenContract, rawUnits);
     if (wallet.evmPrivateKey) {
-      return sendEvmSignedTransaction({
-        chainKey: key,
-        privateKey: wallet.evmPrivateKey,
-        to: tokenContract,
-        data,
-        value: '0'
-      });
+      return sendEvmSignedTransaction({ chainKey: key, privateKey: wallet.evmPrivateKey, to: tokenContract, data, value: '0' });
     }
-    return sendEvmMpcSignedTransaction({
-      wallet,
-      chainKey: key,
-      to: tokenContract,
-      data,
-      value: '0',
-      path: 'ethereum-1'
-    });
+    return sendEvmMpcSignedTransaction({ wallet, chainKey: key, to: tokenContract, data, value: '0', path: 'ethereum-1' });
   }
 

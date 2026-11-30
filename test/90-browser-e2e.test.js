@@ -1554,4 +1554,35 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     await cdp.evalJs(`localStorage.removeItem('near_ca_vault_dev')`);
   });
+
+  test('E2E 21: EVM transfer bridge is exposed on the real bundle namespace with real guards', async () => {
+    const shape = await cdp.evalJs(`(() => {
+      const fw = window.NearCAFramework || {};
+      return {
+        transfer: typeof fw.executeEvmTransferOnChain,
+        nearNative: typeof fw.sendNearNativeTransfer,
+        dispatch: typeof fw.dispatchSendOnChain
+      };
+    })()`);
+    assert.equal(shape.transfer, 'function', 'legacy IIFE namespace must expose executeEvmTransferOnChain');
+    assert.equal(shape.nearNative, 'function', 'NEAR native delegate must also be on the namespace');
+    assert.equal(shape.dispatch, 'function', 'send dispatch must stay on the namespace');
+
+    const guards = await cdp.evalJs(`(async () => {
+      const fw = window.NearCAFramework;
+      const out = {};
+      try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.noWallet = e && e.code; }
+      try {
+        await fw.executeEvmTransferOnChain({
+          wallet: { evmAddress: '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F' },
+          chainId: 8453,
+          toAddress: '0x3535353535353535353535353535353535353535',
+          amountRaw: '1'
+        });
+      } catch (e) { out.noSigner = e && e.code; }
+      return out;
+    })()`);
+    assert.equal(guards.noWallet, 'EVM_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
+    assert.equal(guards.noSigner, 'EVM_ETHERS_REQUIRED', 'without injected signer deps it must refuse instead of inventing a tx');
+  });
 });

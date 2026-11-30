@@ -63,7 +63,8 @@ import {
   isSendMaxSweepActive,
   resolveSendGasPlan,
   dispatchSendOnChain,
-  sendNearNativeTransfer
+  sendNearNativeTransfer,
+  executeEvmTransferOnChain
 } from '../domain/send/index.mjs';
 import {
   computeSwapPriceImpact,
@@ -319,6 +320,8 @@ export {
   isSendMaxSweepActive,
   resolveSendGasPlan,
   dispatchSendOnChain,
+  sendNearNativeTransfer,
+  executeEvmTransferOnChain,
   computeSwapPriceImpact,
   getTargetChainGasReserveInfo,
   computeNetSwapOutput,
@@ -384,6 +387,7 @@ const NearCAFramework = {
   resolveSendGasPlan,
   dispatchSendOnChain,
   sendNearNativeTransfer,
+  executeEvmTransferOnChain,
   computeSwapPriceImpact,
   getTargetChainGasReserveInfo,
   computeNetSwapOutput,
