@@ -103,6 +103,11 @@
 - 决定：新增 `src/domain/perps/format.mjs`；旧 `160-perps-core` 只调用 Domain，默认周期常量仍保留在旧层用于兼容。
 - 后果：`160-perps-core` 减少 25 行；新增 4 个真实行为测试；交易/下单/行情仍在旧层。
 
+## 2026-11-30 · C4 Limit 先抽价格方向/显示价，DCL 与下单留在旧层
+- 背景：限价单“卖稳定币自动反转报价方向”和显示价格式化是纯函数；DCL point 换算与 Near 下单依赖链适配器/池信息，暂不搬。
+- 决定：新增 `src/domain/limit/price.mjs`；旧 `150-limit-orders-core` 注入 `priceInverted` 与 `isStablecoinSymbol`。
+- 后果：`150-limit-orders-core` 减少 2 行；新增 4 个真实行为测试；DCL/Near 下单仍在旧层。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

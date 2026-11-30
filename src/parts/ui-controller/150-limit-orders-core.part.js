@@ -187,24 +187,22 @@
 
   function resolveLimitPriceOrientation(sellToken, buyToken) {
     const st = getState();
-    if (!sellToken || !buyToken) {
-      return { inverted: false, baseSymbol: sellToken?.symbol || '--', quoteSymbol: buyToken?.symbol || '--' };
-    }
-    const manual = st.limit.priceInverted;
-    const auto = isStablecoinSymbol(sellToken.symbol) && !isStablecoinSymbol(buyToken.symbol);
-    const inverted = (manual === true || manual === false) ? manual : auto;
-    return {
-      inverted,
-      baseSymbol: inverted ? buyToken.symbol : sellToken.symbol,
-      quoteSymbol: inverted ? sellToken.symbol : buyToken.symbol
-    };
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.resolveLimitPriceOrientation === 'function'
+      ? fw.resolveLimitPriceOrientation({
+        sellSymbol: sellToken && sellToken.symbol,
+        buySymbol: buyToken && buyToken.symbol,
+        priceInverted: st.limit.priceInverted,
+        isStablecoin: isStablecoinSymbol
+      })
+      : { inverted: false, baseSymbol: sellToken?.symbol || '--', quoteSymbol: buyToken?.symbol || '--' };
   }
 
   function toLimitDisplayPrice(canonicalRateOutPerIn, inverted) {
-    const r = Number(canonicalRateOutPerIn);
-    if (!Number.isFinite(r) || r <= 0) return '';
-    const disp = inverted ? (1 / r) : r;
-    return Number(disp.toPrecision(6)).toString();
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    return fw && typeof fw.toLimitDisplayPrice === 'function'
+      ? fw.toLimitDisplayPrice(canonicalRateOutPerIn, inverted)
+      : '';
   }
 
   function toggleLimitPriceOrientation() {

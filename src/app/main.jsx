@@ -77,6 +77,7 @@ import {
   formatCompactUsd,
   computePerpTpSlSideEstimate
 } from '../domain/perps/index.mjs';
+import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/limit/index.mjs';
 
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
@@ -309,7 +310,9 @@ export {
   sanitizePinnedIntervals,
   formatPerpPx,
   formatCompactUsd,
-  computePerpTpSlSideEstimate
+  computePerpTpSlSideEstimate,
+  resolveLimitPriceOrientation,
+  toLimitDisplayPrice
 };
 
 export function mountAppRoot(rootEl) {
@@ -360,6 +363,8 @@ const NearCAFramework = {
   formatPerpPx,
   formatCompactUsd,
   computePerpTpSlSideEstimate,
+  resolveLimitPriceOrientation,
+  toLimitDisplayPrice,
   mountSwapHistory,
   mountAssetList,
   mountTokenPicker,
