@@ -1,3 +1,20 @@
+  // 等待源链充值的订单载荷（Domain buildSwapOrder）+ 旧对象回退。
+  function bridgeOrderOf({ wallet, fromToken, toToken, depositAddress, memo = null, originTxHash, followUp = null }) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.buildSwapOrder === 'function') {
+      return domain.buildSwapOrder({
+        walletId: wallet.id, depositAddress, memo, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
+        originTxHash, followUp: followUp || {}
+      });
+    }
+    warnSwapDomainFallback('buildSwapOrder');
+    return {
+      walletId: wallet.id, depositAddress, memo: memo || null, status: 'PENDING_DEPOSIT',
+      fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, originTxHash, autoBroadcasted: true,
+      createdAt: Date.now(), ...(followUp || {})
+    };
+  }
+
       // Super-Aggregator Route 1: SOL DEX Token (e.g. NVDAx / TSLAx / JUP) -> SOL (Jupiter/Raydium) -> 1Click External Token
       if (activeQuote?.compositeType === 'SOL_DEX_TO_CROSS_CHAIN') {
         const solAddr = wallet.solAddress;
@@ -50,21 +67,29 @@
         }
         const solGasReserve = typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve('sol') : 0.002;
         const reserveLamports = BigInt(contracts.toBaseUnits(String(solGasReserve), 9));
-        const expectedLamports = BigInt(s1Quote.outAmount || '0');
-        const hasPreLamports = preLamports !== null;
-        let deltaLamports = (hasPreLamports && postSolRes?.nativeLamports != null)
-          ? (postLamports > preLamports ? (postLamports - preLamports) : 0n)
-          : (hasPreLamports ? 0n : expectedLamports);
-        if (hasPreLamports && deltaLamports <= 0n) {
-          throw new Error(t(
-            `第一阶段兑换后 SOL 余额未增加，已暂停第二阶段以保护既有余额${s1Tx?.txHash ? ` (Tx: ${s1Tx.txHash})` : ''}`,
-            `SOL balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${s1Tx?.txHash ? ` (Tx: ${s1Tx.txHash})` : ''}`
-          ));
+        let sendLamports = 0n;
+        if (domain && typeof domain.computeSolBridgeAmount === 'function') {
+          const solBridge = domain.computeSolBridgeAmount({
+            preLamports, postLamports: postSolRes?.nativeLamports,
+            expectedLamports: s1Quote.outAmount || '0', reserveLamports: reserveLamports.toString()
+          });
+          if (!solBridge.ok) {
+            throw new Error(solBridge.code === 'SWAP_STAGE_BALANCE_UNCHANGED'
+              ? describeStageBalanceFailure('SOL', s1Tx?.txHash)
+              : t('SOL 余额不足以执行跨链第二阶段', 'Insufficient SOL for Stage 2 bridge'));
+          }
+          sendLamports = BigInt(solBridge.sendLamports);
+        } else {
+          warnSwapDomainFallback('computeSolBridgeAmount');
+          const expected = BigInt(s1Quote.outAmount || '0');
+          const delta = preLamports === null ? expected
+            : (postSolRes?.nativeLamports != null && postLamports > preLamports ? postLamports - preLamports : 0n);
+          const maxSendable = postLamports > reserveLamports ? postLamports - reserveLamports : 0n;
+          if (preLamports !== null && delta <= 0n) throw new Error(describeStageBalanceFailure('SOL', s1Tx?.txHash));
+          const capped = expected > 0n && delta > expected ? expected : delta;
+          sendLamports = capped > maxSendable ? maxSendable : capped;
+          if (sendLamports <= 0n) throw new Error(t('SOL 余额不足以执行跨链第二阶段', 'Insufficient SOL for Stage 2 bridge'));
         }
-        if (expectedLamports > 0n && deltaLamports > expectedLamports) deltaLamports = expectedLamports;
-        const maxSendable = postLamports > reserveLamports ? (postLamports - reserveLamports) : 0n;
-        const sendLamports = deltaLamports > maxSendable ? maxSendable : deltaLamports;
-        if (sendLamports <= 0n) throw new Error(t('SOL 余额不足以执行跨链第二阶段', 'Insufficient SOL for Stage 2 bridge'));
 
         let stage2Live;
         let sendSolTx;
@@ -122,17 +147,9 @@
           txHash: sendSolTx.txHash,
           nearSenderAccount: nearId
         }).catch(() => {});
-        st.swap.activeOrder = {
-          walletId: wallet.id,
-          depositAddress: stage2Live.depositAddress,
-          memo: stage2Live.memo || null,
-          status: 'PENDING_DEPOSIT',
-          fromSymbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          originTxHash: sendSolTx.txHash,
-          autoBroadcasted: true,
-          createdAt: Date.now()
-        };
+        st.swap.activeOrder = bridgeOrderOf({
+          wallet, fromToken, toToken, depositAddress: stage2Live.depositAddress, memo: stage2Live.memo, originTxHash: sendSolTx.txHash
+        });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
         recordWalletActivity(wallet, {
           type: 'swap',
@@ -181,26 +198,13 @@
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
         const solReserve = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve;
-        st.swap.activeOrder = {
-          walletId: wallet.id,
-          depositAddress: liveQuote.depositAddress,
-          memo: liveQuote.memo || null,
-          status: 'PENDING_DEPOSIT',
-          fromSymbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          originTxHash: txRes.txHash,
-          autoBroadcasted: true,
-          createdAt: Date.now(),
-          followUpSolDexSwap: {
-            outputMint: toToken.contractAddress,
-            outputDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-            toSymbol: toToken.symbol,
-            expectedSolRaw: String(liveQuote.amountOut || activeQuote.intermediaryRaw || '0'),
-            preSolLamports: String(preSolRes?.nativeLamports || '0'),
-            reserveSol: solReserve,
-            slippageBps: st.swap.slippageBps
-          }
-        };
+        st.swap.activeOrder = bridgeOrderOf({
+          wallet, fromToken, toToken, depositAddress: liveQuote.depositAddress, memo: liveQuote.memo, originTxHash: txRes.txHash,
+          followUp: destDexFollowUpOf({
+            chain: 'sol', toToken, expectedInRaw: String(liveQuote.amountOut || activeQuote.intermediaryRaw || '0'),
+            reserve: solReserve, preSolLamports: String(preSolRes?.nativeLamports || '0'), slippageBps: st.swap.slippageBps
+          })
+        });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
         recordWalletActivity(wallet, {
           type: 'swap',
@@ -252,27 +256,13 @@
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
         const evmReserve = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve;
-        st.swap.activeOrder = {
-          walletId: wallet.id,
-          depositAddress: liveQuote.depositAddress,
-          memo: liveQuote.memo || null,
-          status: 'PENDING_DEPOSIT',
-          fromSymbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          originTxHash: txRes.txHash,
-          autoBroadcasted: true,
-          createdAt: Date.now(),
-          followUpEvmDexSwap: {
-            chainKey: targetBc,
-            destToken: toToken.contractAddress,
-            destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-            toSymbol: toToken.symbol,
-            expectedInRaw: String(liveQuote.amountOut || activeQuote.intermediaryRaw || '0'),
-            preNativeWei: String(preEvmRes?.nativeRaw || '0'),
-            reserveNative: evmReserve,
-            slippageBps: st.swap.slippageBps
-          }
-        };
+        st.swap.activeOrder = bridgeOrderOf({
+          wallet, fromToken, toToken, depositAddress: liveQuote.depositAddress, memo: liveQuote.memo, originTxHash: txRes.txHash,
+          followUp: destDexFollowUpOf({
+            chain: targetBc, toToken, expectedInRaw: String(liveQuote.amountOut || activeQuote.intermediaryRaw || '0'),
+            reserve: evmReserve, preNativeRaw: String(preEvmRes?.nativeRaw || '0'), slippageBps: st.swap.slippageBps
+          })
+        });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
         recordWalletActivity(wallet, {
           type: 'swap',
@@ -420,27 +410,21 @@
         const arcRelayRecipient = (!needsArcDexSwap && recipient && /^0x[0-9a-fA-F]{40}$/.test(recipient))
           ? recipient
           : evmRecip;
-        st.swap.activeOrder = {
-          walletId: wallet.id,
-          depositAddress: liveQuote.depositAddress,
-          memo: liveQuote.memo || null,
-          status: 'PENDING_DEPOSIT',
-          fromSymbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          originTxHash: txRes.txHash,
-          autoBroadcasted: true,
-          createdAt: Date.now(),
-          followUpArcRelay: {
-            direction: 'base_to_arc',
-            destContract: toToken.contractAddress || intents.ARC_USDC_CONTRACT,
-            destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-            toSymbol: toToken.symbol,
-            recipient: arcRelayRecipient,
-            expectedBaseRaw: String(liveQuote.amountOut || activeQuote.baseBridgeRaw || '0'),
-            preBaseRaw: String(preBaseRes?.tokenRaw || '0'),
-            slippageBps: st.swap.slippageBps
+        st.swap.activeOrder = bridgeOrderOf({
+          wallet, fromToken, toToken, depositAddress: liveQuote.depositAddress, memo: liveQuote.memo, originTxHash: txRes.txHash,
+          followUp: {
+            followUpArcRelay: {
+              direction: 'base_to_arc',
+              destContract: toToken.contractAddress || intents.ARC_USDC_CONTRACT,
+              destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
+              toSymbol: toToken.symbol,
+              recipient: arcRelayRecipient,
+              expectedBaseRaw: String(liveQuote.amountOut || activeQuote.baseBridgeRaw || '0'),
+              preBaseRaw: String(preBaseRes?.tokenRaw || '0'),
+              slippageBps: st.swap.slippageBps
+            }
           }
-        };
+        });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
         recordWalletActivity(wallet, {
           type: 'swap',
@@ -532,27 +516,31 @@
             wallet.nativeBalances.arc = postArcRes.nativeFormatted;
             if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
           }
-          const reserveArcWei = BigInt(intents.toBaseUnits('0.02', 18));
-          const maxSpendableWei = postArcWei > reserveArcWei ? (postArcWei - reserveArcWei) : 0n;
-          const hasPreArc = preArcWei !== null;
-          const deltaArcWei = (hasPreArc && postArcRes?.nativeRaw != null && postArcWei > preArcWei)
-            ? (postArcWei - preArcWei)
-            : 0n;
-          if (hasPreArc && deltaArcWei <= 0n) {
-            throw new Error(t(
-              `第一阶段兑换后 Arc USDC 余额未增加，已暂停第二阶段以保护既有余额${s1Tx?.txHash ? ` (Tx: ${s1Tx.txHash})` : ''}`,
-              `Arc USDC balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${s1Tx?.txHash ? ` (Tx: ${s1Tx.txHash})` : ''}`
-            ));
+          const arcPlan = domain && typeof domain.planArcUsdcBridgeAmount === 'function'
+            ? domain.planArcUsdcBridgeAmount({
+                amountRaw, decimals: fromToken.decimals, isArcSwapStage1: true,
+                preArcWei, postArcWei: postArcRes?.nativeRaw, expectedOutUsdc6: s1Q.amountOut || '0',
+                reserveWei: intents.toBaseUnits('0.02', 18)
+              })
+            : null;
+          if (!arcPlan) {
+            warnSwapDomainFallback('planArcUsdcBridgeAmount');
+            const reserveWei = BigInt(intents.toBaseUnits('0.02', 18));
+            const maxSpendable = postArcWei > reserveWei ? postArcWei - reserveWei : 0n;
+            const expected = BigInt(s1Q.amountOut || '0') * 1000000000000n;
+            let bridgeWei = preArcWei === null ? expected : (postArcRes?.nativeRaw != null && postArcWei > preArcWei ? postArcWei - preArcWei : 0n);
+            if (preArcWei !== null && bridgeWei <= 0n) throw new Error(describeStageBalanceFailure('Arc USDC', s1Tx?.txHash));
+            if (expected > 0n && bridgeWei > expected) bridgeWei = expected;
+            if (postArcRes && bridgeWei > maxSpendable) bridgeWei = maxSpendable;
+            if (bridgeWei / 1000000000000n <= 0n) throw new Error(t('Arc 主网兑换后 USDC 余额不足以发起跨链', 'Insufficient Arc USDC after swap to bridge'));
+            arcUsdcRaw = (bridgeWei / 1000000000000n).toString();
+          } else if (!arcPlan.ok) {
+            throw new Error(arcPlan.code === 'SWAP_STAGE_BALANCE_UNCHANGED'
+              ? describeStageBalanceFailure('Arc USDC', s1Tx?.txHash)
+              : t('Arc 主网兑换后 USDC 余额不足以发起跨链', 'Insufficient Arc USDC after swap to bridge'));
+          } else {
+            arcUsdcRaw = arcPlan.arcUsdcRaw;
           }
-          const expectedArcWei = BigInt(s1Q.amountOut || '0') * 1000000000000n;
-          let bridgeArcWei = hasPreArc ? deltaArcWei : expectedArcWei;
-          if (expectedArcWei > 0n && bridgeArcWei > expectedArcWei) bridgeArcWei = expectedArcWei;
-          if (postArcRes && bridgeArcWei > maxSpendableWei) bridgeArcWei = maxSpendableWei;
-          const bridgeArc6 = bridgeArcWei / 1000000000000n;
-          if (bridgeArc6 <= 0n) {
-            throw new Error(t('Arc 主网兑换后 USDC 余额不足以发起跨链', 'Insufficient Arc USDC after swap to bridge'));
-          }
-          arcUsdcRaw = bridgeArc6.toString();
           advanceStep(arcStep, 'done', { txHash: s1Tx?.txHash, chain: 'arc' });
           arcStep += 1;
         }
