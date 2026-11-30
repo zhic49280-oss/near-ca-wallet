@@ -127,6 +127,30 @@
       if (balMsg) return String(balMsg);
     }
 
+    // C2-SOL-FIX-01：Solana 交易已在链上广播的错误必须给交易哈希，不能被下方网络启发式改写成“请重试”。
+    if (typeof err === 'object' && err) {
+      const solTx = err.txHash ? String(err.txHash) : '';
+      const solTxTag = solTx ? ` (tx: ${solTx})` : '';
+      if (err.code === 'SOLANA_CONFIRM_TIMEOUT') {
+        return t(
+          `Solana 交易确认超时，请到区块浏览器核对结果${solTxTag}`,
+          `Solana transaction not confirmed yet; check the explorer${solTxTag}`
+        );
+      }
+      if (err.code === 'SOLANA_TX_FAILED') {
+        return t(`Solana 链上交易执行失败${solTxTag}`, `Solana transaction failed${solTxTag}`);
+      }
+      if (err.code === 'SOLANA_GAS_INSUFFICIENT') {
+        const need = Number(err.requiredSol);
+        const avail = Number(err.availableSol);
+        const nums =
+          Number.isFinite(need) && Number.isFinite(avail)
+            ? t(` (需 ${need.toFixed(5)}, 当前 ${avail.toFixed(5)} SOL)`, ` (Need ${need.toFixed(5)}, Available: ${avail.toFixed(5)} SOL)`)
+            : '';
+        return t(`SOL 余额不足以支付交易费与 ATA 租金${nums}`, `Insufficient SOL for gas/ATA rent${nums}`);
+      }
+    }
+
     const names = [];
     const codes = [];
     const statuses = [];

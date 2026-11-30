@@ -1617,4 +1617,32 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(guards.btcNoFrom, 'BTC_FROM_REQUIRED', 'Bitcoin must reject before any network call');
     assert.equal(guards.pearlNoCrypto, 'PEARL_CRYPTO_REQUIRED', 'builders must refuse without real crypto deps');
   });
+
+  test('E2E 23: Solana transfer bridge is exposed on the bundle namespace with real guards', async () => {
+    const shape = await cdp.evalJs(`(() => {
+      const fw = window.NearCAFramework || {};
+      return {
+        native: typeof fw.executeSolanaNativeTransferOnChain,
+        spl: typeof fw.executeSolanaSplTransferOnChain
+      };
+    })()`);
+    assert.equal(shape.native, 'function', 'legacy IIFE namespace must expose executeSolanaNativeTransferOnChain');
+    assert.equal(shape.spl, 'function', 'legacy IIFE namespace must expose executeSolanaSplTransferOnChain');
+
+    const guards = await cdp.evalJs(`(async () => {
+      const fw = window.NearCAFramework;
+      const out = {};
+      try { await fw.executeSolanaNativeTransferOnChain({}); } catch (e) { out.noWallet = e && e.code; }
+      try {
+        await fw.executeSolanaNativeTransferOnChain({
+          wallet: { solAddress: '11111111111111111111111111111111' },
+          toAddress: '11111111111111111111111111111111',
+          amountSol: 0.01
+        });
+      } catch (e) { out.noRpc = e && e.code; }
+      return out;
+    })()`);
+    assert.equal(guards.noWallet, 'SOLANA_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
+    assert.equal(guards.noRpc, 'SOLANA_RPC_REQUIRED', 'without injected RPC it must refuse instead of inventing a tx');
+  });
 });

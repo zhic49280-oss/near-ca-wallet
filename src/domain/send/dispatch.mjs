@@ -2,6 +2,7 @@
 // 过渡期：具体链仍由 legacy contracts adapter 执行；Domain 只负责选择适配器与统一参数。
 
 import { assertChainAdapter, createLegacyContractsAdapters, EVM_CHAIN_KEYS } from '../../chains/index.mjs';
+import { createSolanaTransferHandlers } from './solana-transfer.mjs';
 
 function adapterKeyForAsset(asset) {
   const bc = String((asset && asset.blockchain) || '').toLowerCase();
@@ -42,6 +43,7 @@ export async function dispatchSendWithAdapters({
 
 /** 过渡入口：把 NearCAContracts 包成适配器后路由。 */
 export async function dispatchSendOnChain({ contracts, ...params } = {}) {
-  const adapters = createLegacyContractsAdapters(contracts);
+  // Solana 真实构建/签名/广播已搬进 Domain + Chains；缺 RPC 能力时处理器为 null，适配器回退旧实现。
+  const adapters = createLegacyContractsAdapters(contracts, { solana: createSolanaTransferHandlers({ contracts }) });
   return dispatchSendWithAdapters({ ...params, adapters });
 }

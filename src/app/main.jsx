@@ -72,7 +72,9 @@ import {
   buildPearlTaprootTx,
   bitcoinScriptPubKey,
   bitcoinTaprootScriptPubKey,
-  buildBitcoinTaprootTx
+  buildBitcoinTaprootTx,
+  executeSolanaNativeTransferOnChain,
+  executeSolanaSplTransferOnChain
 } from '../domain/send/index.mjs';
 import {
   computeSwapPriceImpact,
@@ -338,6 +340,8 @@ export {
   bitcoinScriptPubKey,
   bitcoinTaprootScriptPubKey,
   buildBitcoinTaprootTx,
+  executeSolanaNativeTransferOnChain,
+  executeSolanaSplTransferOnChain,
   computeSwapPriceImpact,
   getTargetChainGasReserveInfo,
   computeNetSwapOutput,
@@ -412,6 +416,8 @@ const NearCAFramework = {
   bitcoinScriptPubKey,
   bitcoinTaprootScriptPubKey,
   buildBitcoinTaprootTx,
+  executeSolanaNativeTransferOnChain,
+  executeSolanaSplTransferOnChain,
   computeSwapPriceImpact,
   getTargetChainGasReserveInfo,
   computeNetSwapOutput,
