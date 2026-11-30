@@ -62,9 +62,11 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
   assert.ok(prlExec.includes('followUpDclSwap:'), 'Sub-route B DCL failure must persist followUpDclSwap recovery');
 
   const ordersPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
-  assert.ok(ordersPart.includes('function hasPendingSwapFollowUp('));
-  assert.ok(ordersPart.includes('order.followUpDclSwap'));
-  assert.ok(ordersPart.includes('order.followUpSolBridgeOut'));
+  // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs）；此处断言真实行为。
+  const swapExecution = require('../src/domain/swap/execution.mjs');
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpDclSwap: true }), true);
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true);
+  assert.equal(swapExecution.hasPendingSwapFollowUp({}), false);
   // Arc->Base->PRL stage 3 must call quoteIntentSwapOrWithdraw with dry: false instead of quoteCompositePrlSwap
   const s3Idx = ordersPart.indexOf('followUpBaseOneClick');
   assert.ok(s3Idx > 0);

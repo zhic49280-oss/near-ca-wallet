@@ -1,16 +1,5 @@
   function getSwapOrderStatusLabel(rawStatus) {
-    const statusMap = {
-      PENDING_DEPOSIT: t('等待源链充值', 'Awaiting Deposit'),
-      PENDING_ARC_BRIDGE: t('Arc 跨链桥接中', 'Bridging to Arc'),
-      PENDING_BASE_BRIDGE: t('Base 跨链桥接中', 'Bridging to Base'),
-      PROCESSING: t('跨链处理中', 'Processing'),
-      SUCCESS: t('已完成', 'Completed'),
-      COMPLETED: t('已完成', 'Completed'),
-      FAILED: t('失败', 'Failed'),
-      REFUNDED: t('已退款', 'Refunded')
-    };
-    const upper = String(rawStatus || 'PENDING').toUpperCase();
-    return statusMap[upper] || rawStatus || 'PENDING';
+    return getSwapExecutionBridge().getSwapOrderStatusLabel(rawStatus, t);
   }
 
   function getSwapHistoryItems(wallet) {
@@ -224,19 +213,7 @@
   }
 
   function hasPendingSwapFollowUp(order) {
-    if (!order || order.followUpExecuted) return false;
-    return Boolean(
-      order.followUpConfidentialSwap ||
-      order.followUpRefSwap ||
-      order.followUpDclSwap ||
-      order.followUpBridgeOut ||
-      order.followUpSolBridgeOut ||
-      order.followUpSolDexSwap ||
-      order.followUpEvmDexSwap ||
-      order.followUpArcRelay ||
-      order.followUpArcDexSwap ||
-      order.followUpBaseOneClick
-    );
+    return getSwapExecutionBridge().hasPendingSwapFollowUp(order);
   }
 
   async function resumeActiveSwapFollowUp() {

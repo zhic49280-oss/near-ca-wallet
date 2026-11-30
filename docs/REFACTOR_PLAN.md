@@ -116,6 +116,7 @@
   - **C2 ChainAdapter v0**：`src/chains/base/chain-adapter.mjs` + `src/chains/legacy/contracts-adapter.mjs`；`dispatchOnChainSend` 的链路由进 Domain，`082-send-execute` 减少 32 行；适配器暂只暴露 `sendTransfer`，真实 build/sign/broadcast 仍由旧 contracts 执行。
   - **C2/C3 共享 fee-plan v0**：`src/domain/amounts/fee-plan.mjs`；金额截断、精确 raw 单位、Max spendable、Gas 抵扣模式进 Domain，`101-swap-catalog` 减少 152 行；Send/Swap/Limit/Perps 统一走该实现。
   - **C3 Swap domain 抽取 v0**：`src/domain/swap/price-impact.mjs`；5%/15% 阈值与无效输入处理进 Domain，`100-swap-state` 减少 6 行；报价/路由/执行仍在旧层。
+  - **C3 Swap 执行计划 v1**：`src/domain/swap/execution.mjs`（目标链 Gas/ATA 预留、净值扣减、NEAR Hub/MPC Gas 前置校验、Gas buffer 计划、订单状态文案、后续交付判定全部进 Domain，状态/合约/i18n 由旧层注入）；旧 `100-swap-state` / `101-swap-catalog` / `130-swap-orders` 只留 delegate，`130-swap-orders` 的两个源码字符串断言改为真实行为断言；新增 29 个 Vitest（零/负余额、净值归零、Gas 不足、状态与后续交付边界）并通过 4 组变异验证测试有效；旧分片总量 49,802 行。
   - **C4 Earn domain 抽取 v0**：`src/domain/earn/pools.mjs`；池筛选/分类/锁仓费率/APY 文案进 Domain，`169-earn-helpers` 减少 35 行；Perps/Limit/DApp/WC 仍在旧层。
   - **C4 Earn 可用余额 v0**：`src/domain/earn/available.mjs`；Burrow/Aave/Token/Native 分支进 Domain，`169-earn-helpers` 再减少 21 行。
   - **C4 Perps domain 抽取 v0**：`src/domain/perps/format.mjs`；周期清洗、价格/USD 格式化、TP/SL 盈亏估算进 Domain，`160-perps-core` 减少 25 行；交易/下单/行情仍在旧层。
@@ -130,7 +131,7 @@
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
   4. C1–C4 v0 domain + ChainAdapter v0 已完成；下一步把 `sendTransfer` 的真实 build/sign/broadcast 从 `NearCAContracts` 搬进 Chains 适配器，再扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 的启动迁移与 onboarding（新用户创建/导入即建 vault）；**浏览器/无插件仍是旧明文**；真机安全行为未验证，不能误报为“全平台已完成”。
-- **基线**：`npm run check` 全绿（Vitest 159 个、旧测试 276 个、依赖边界无违规、legacy freeze 49,971 ≤ 50,292）。
+- **基线**：`npm run check` 全绿（Vitest 180 个、旧测试 276 个、依赖边界无违规、legacy freeze 49,802 ≤ 50,292）。
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 

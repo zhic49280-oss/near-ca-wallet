@@ -65,7 +65,15 @@ import {
   dispatchSendOnChain,
   sendNearNativeTransfer
 } from '../domain/send/index.mjs';
-import { computeSwapPriceImpact } from '../domain/swap/index.mjs';
+import {
+  computeSwapPriceImpact,
+  getTargetChainGasReserveInfo,
+  computeNetSwapOutput,
+  validateSwapNearGasRequirement,
+  resolveEffectiveSwapGasPlan,
+  getSwapOrderStatusLabel,
+  hasPendingSwapFollowUp
+} from '../domain/swap/index.mjs';
 import {
   getFilteredStakingPools,
   getPoolCategoryMeta,
@@ -312,6 +320,12 @@ export {
   resolveSendGasPlan,
   dispatchSendOnChain,
   computeSwapPriceImpact,
+  getTargetChainGasReserveInfo,
+  computeNetSwapOutput,
+  validateSwapNearGasRequirement,
+  resolveEffectiveSwapGasPlan,
+  getSwapOrderStatusLabel,
+  hasPendingSwapFollowUp,
   getFilteredStakingPools,
   getPoolCategoryMeta,
   getEffectivePoolRate,
@@ -371,6 +385,12 @@ const NearCAFramework = {
   dispatchSendOnChain,
   sendNearNativeTransfer,
   computeSwapPriceImpact,
+  getTargetChainGasReserveInfo,
+  computeNetSwapOutput,
+  validateSwapNearGasRequirement,
+  resolveEffectiveSwapGasPlan,
+  getSwapOrderStatusLabel,
+  hasPendingSwapFollowUp,
   getFilteredStakingPools,
   getPoolCategoryMeta,
   getEffectivePoolRate,

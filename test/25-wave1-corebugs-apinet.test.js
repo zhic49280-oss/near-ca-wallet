@@ -85,8 +85,11 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
 });
 
 test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string precision, WNEAR balance & qtcDepositAddressAt', () => {
-  const ordersSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
-  assert.ok(ordersSrc.includes('order.followUpSolBridgeOut'), 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
+  // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs，覆盖见 test/unit/swap-execution.spec.mjs）；
+  // 这里断言真实行为，不再检查源码字符串。
+  const swapExecution = require('../src/domain/swap/execution.mjs');
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true, 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolBridgeOut: true }), false, 'executed follow-ups must not stay pending');
 
   const prlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/121-swap-execute-prl.part.js'), 'utf8');
   assert.ok(prlSrc.includes('Stage 1 swapped to PRL; tap Resume for Stage 2'), 'PRL stage 2 transfer must save resumable followUpBridgeOut on failure');

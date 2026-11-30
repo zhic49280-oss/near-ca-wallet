@@ -110,6 +110,46 @@
 
   const SWAP_LIVE_GAS_TTL_MS = 15_000;
 
+  // Swap 执行计划的纯逻辑在 Domain 层（src/domain/swap/execution.mjs）；
+  // 这里只负责把旧分片作用域里的状态/合约/文案能力注入给它。
+  // 浏览器走 window.NearCAFramework 桥接；Node 单测在框架被替换/缺失时直接 require 真实 Domain 模块。
+  function getSwapExecutionModule() {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (fw && typeof fw.getTargetChainGasReserveInfo === 'function') return fw;
+    const mod = safeRequire('./domain/swap/execution.mjs');
+    return mod && typeof mod.getTargetChainGasReserveInfo === 'function' ? mod : null;
+  }
+
+  function getSwapExecutionBridge() {
+    const mod = getSwapExecutionModule();
+    if (!mod) throw new Error('Swap execution Domain module unavailable (src/domain/swap/execution.mjs)');
+    return mod;
+  }
+
+  function getSwapExecutionDeps() {
+    const contracts = getContracts();
+    const intents = getIntents();
+    return {
+      evmChainKeys: EVM_CHAIN_KEYS,
+      destGasTtlMs: SWAP_LIVE_GAS_TTL_MS,
+      now: () => Date.now(),
+      gasBuffers: (contracts && contracts.DEFAULT_GAS_BUFFERS) || {},
+      t,
+      fromBaseUnits: intents && typeof intents.fromBaseUnits === 'function'
+        ? (raw, decimals) => intents.fromBaseUnits(raw, decimals)
+        : null,
+      getDestDexLiveGas: () => {
+        const st = getState();
+        return (st.swap && st.swap._destDexLiveGas) || null;
+      },
+      isNativeSwapToken: isSwapTokenNative,
+      isSameChainContractSwap,
+      buildLiveGasCacheKey: buildSwapLiveGasCacheKey,
+      getFreshLiveGas: getFreshSwapLiveGas,
+      resolveNearPlan: resolveSwapNearGasRequirementPlan
+    };
+  }
+
   function resolveSwapNearRouteNeeds({ wallet, fromToken, toToken, quoteData = null } = {}) {
     const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
     const toBc = String((toToken && toToken.blockchain) || '').toLowerCase();
@@ -230,27 +270,8 @@
     };
   }
 
-  function validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData = null, amountIn = 0 } = {}) {
-    if (!wallet || !fromToken || !toToken) {
-      return { ok: true, requiredNear: 0, availNearForGas: 0, needsNearHub: false, needsMpcSign: false };
-    }
-    const plan = resolveSwapNearGasRequirementPlan({ wallet, fromToken, toToken, quoteData, amountIn });
-    if (plan.requiredNear > 0 && plan.availNearForGas + 1e-12 < plan.requiredNear) {
-      throw new Error(
-        t(
-          `NEAR 余额不足以支付中转/MPC Gas (需至少 ${plan.requiredNear} NEAR，当前可用: ${plan.availNearForGas.toFixed(4)} NEAR)`,
-          `Insufficient NEAR for hub/MPC gas (Need >= ${plan.requiredNear} NEAR, available: ${plan.availNearForGas.toFixed(4)} NEAR)`
-        )
-      );
-    }
-
-    return {
-      ok: true,
-      requiredNear: plan.requiredNear,
-      availNearForGas: plan.availNearForGas,
-      needsNearHub: plan.needsNearHub,
-      needsMpcSign: plan.needsMpcSign
-    };
+  function validateSwapNearGasRequirement(options = {}) {
+    return getSwapExecutionBridge().validateSwapNearGasRequirement(options, getSwapExecutionDeps());
   }
 
   function resolveWalletEvmAddress(wallet) {
@@ -277,130 +298,11 @@
   }
 
   function getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode = 'auto', quoteData = null) {
-    const empty = {
-      showSelector: false,
-      chainKey: '',
-      gasSymbol: '',
-      isNewSolAta: false,
-      currentGasBal: 0,
-      recommendedReserve: 0,
-      extraReserve: 0,
-      selectedReserve: 0
-    };
-    if (!wallet || !fromToken || !toToken) return empty;
-
-    const toChain = String(toToken.blockchain || '').toLowerCase();
-    const fromChain = String(fromToken.blockchain || '').toLowerCase();
-    const sameChain = fromChain === toChain;
-    const solNativeMint = 'So11111111111111111111111111111111111111112';
-    const toContractLower = String(toToken.contractAddress || '').toLowerCase();
-    const isBuyingSolToken = toChain === 'sol' && toToken.contractAddress && toToken.contractAddress !== solNativeMint;
-    const isSolNative = toChain === 'sol' && (!toToken.contractAddress || toToken.contractAddress === solNativeMint);
-    const isEvmNative = toChain !== 'sol' && (
-      !toContractLower ||
-      toContractLower === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' ||
-      toContractLower === '0x0000000000000000000000000000000000000000' ||
-      toContractLower === 'native' ||
-      (toChain === 'arc' && toContractLower === '0x3600000000000000000000000000000000000000')
-    );
-    if (isSolNative || isEvmNative) return empty;
-    const hasTrackedSolAtas = Boolean(wallet.solAtaMints && typeof wallet.solAtaMints === 'object');
-    const isNewSolAta = Boolean(
-      isBuyingSolToken && (
-        hasTrackedSolAtas
-          ? !wallet.solAtaMints[toToken.contractAddress]
-          : !(wallet.splBalances && Object.prototype.hasOwnProperty.call(wallet.splBalances, toToken.contractAddress))
-      )
-    );
-
-    // Cross-chain target gas reserve ONLY applies when a resolved route actually contains a DEST_DEX stage
-    if (!(sameChain && toChain === 'sol' && isNewSolAta)) {
-      const hasDestDex = Boolean(
-        (quoteData && Array.isArray(quoteData.stages) && quoteData.stages.some((s) => s && s.type === 'DEST_DEX')) ||
-        quoteData?.compositeType === 'CROSS_CHAIN_TO_SOL_DEX' ||
-        quoteData?.compositeType === 'CROSS_CHAIN_TO_EVM_DEX'
-      );
-      if (!hasDestDex) return empty;
-    }
-
-    const nb = (wallet && wallet.nativeBalances) || {};
-    const currentGasBal = Number(nb[toChain] || 0);
-    const gasSymbolMap = { sol: 'SOL', eth: 'ETH', base: 'ETH', arb: 'ETH', op: 'ETH', hood: 'ETH', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC', near: 'NEAR' };
-    const gasSymbol = gasSymbolMap[toChain] || toChain.toUpperCase();
-
-    let minReq = 0;
-    let extraReserve = 0;
-    if (toChain === 'sol' && !isSolNative) {
-      minReq = isNewSolAta ? 0.0035 : 0.001;
-      extraReserve = 0.01;
-    } else if (EVM_CHAIN_KEYS.includes(toChain) && !sameChain) {
-      const defaults = { eth: 0.0015, base: 0.0003, arb: 0.0003, op: 0.0003, hood: 0.0003, bsc: 0.0005, pol: 0.05, avax: 0.005, hype: 0.0005, arc: 0.02 };
-      const extras = { eth: 0.005, base: 0.002, arb: 0.002, op: 0.002, hood: 0.002, bsc: 0.002, pol: 0.2, avax: 0.02, hype: 0.005, arc: 0.05 };
-      minReq = defaults[toChain] || 0.0005;
-      extraReserve = extras[toChain] || 0.002;
-    } else {
-      return empty;
-    }
-
-    const st = getState();
-    const destCache = st.swap && st.swap._destDexLiveGas;
-    const destCacheKey = `${toChain}:${toChain === 'sol' ? (isNewSolAta ? 1 : 0) : 0}`;
-    if (destCache && destCache.key === destCacheKey && (Date.now() - destCache.ts) < SWAP_LIVE_GAS_TTL_MS && destCache.data && destCache.data.isLive) {
-      const liveVal = Number(destCache.data.gasReserve);
-      if (Number.isFinite(liveVal) && liveVal > 0) {
-        minReq = Number((Math.ceil(liveVal * 1e6) / 1e6).toFixed(6));
-        if (extraReserve < minReq) extraReserve = minReq;
-      }
-    }
-
-    // Show selector when cross-chain to a non-native token (likely 2-stage DEX) or same-chain SOL -> new SPL token
-    const isCrossToDexToken = !sameChain && (isBuyingSolToken || !isEvmNative);
-    const showSelector = isCrossToDexToken || (sameChain && toChain === 'sol' && isNewSolAta);
-    if (!showSelector) return empty;
-
-    const missingGas = currentGasBal >= minReq ? 0 : minReq;
-    const normalizedMode = mode === 'extra' ? 'extra' : 'auto';
-    const selectedReserve = normalizedMode === 'extra' ? extraReserve : missingGas;
-
-    return {
-      showSelector: true,
-      chainKey: toChain,
-      gasSymbol,
-      isNewSolAta,
-      currentGasBal,
-      recommendedReserve: missingGas,
-      extraReserve,
-      selectedReserve
-    };
+    return getSwapExecutionBridge().getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode, quoteData, getSwapExecutionDeps());
   }
 
   function computeNetSwapOutput(quoteData, toToken, gasReserveInfo, grossOutNumOverride = null) {
-    const intents = getIntents();
-    const toDec = toToken && typeof toToken.decimals === 'number' ? toToken.decimals : 18;
-    const grossNum = grossOutNumOverride !== null && Number.isFinite(Number(grossOutNumOverride))
-      ? Number(grossOutNumOverride)
-      : Number((quoteData && (quoteData.amountOutFormatted || intents.fromBaseUnits(String(quoteData.amountOut || '0'), toDec))) || 0);
-    if (!Number.isFinite(grossNum) || grossNum <= 0) return { netOutNum: 0, ratio: 1 };
-    if (!quoteData || !gasReserveInfo || !gasReserveInfo.showSelector || !(gasReserveInfo.selectedReserve > 0)) {
-      return { netOutNum: grossNum, ratio: 1 };
-    }
-    const stages = Array.isArray(quoteData.stages) ? quoteData.stages : [];
-    const destIdx = stages.findIndex((s) => s && s.type === 'DEST_DEX');
-    const stageIntermRaw = (destIdx > 0 && stages[destIdx - 1] && stages[destIdx - 1].expectedOut)
-      ? stages[destIdx - 1].expectedOut
-      : (quoteData.intermediaryRaw || null);
-    if (stageIntermRaw) {
-      const nativeDecimals = gasReserveInfo.chainKey === 'sol' ? 9 : 18;
-      const bridgeNativeHuman = Number(intents.fromBaseUnits(String(stageIntermRaw), nativeDecimals));
-      if (Number.isFinite(bridgeNativeHuman) && bridgeNativeHuman > 0) {
-        if (gasReserveInfo.selectedReserve >= bridgeNativeHuman) {
-          return { netOutNum: 0, ratio: 0 };
-        }
-        const ratio = (bridgeNativeHuman - gasReserveInfo.selectedReserve) / bridgeNativeHuman;
-        return { netOutNum: grossNum * ratio, ratio };
-      }
-    }
-    return { netOutNum: grossNum, ratio: 1 };
+    return getSwapExecutionBridge().computeNetSwapOutput(quoteData, toToken, gasReserveInfo, grossOutNumOverride, getSwapExecutionDeps());
   }
 
   function updateSwapDetailsSummary() {

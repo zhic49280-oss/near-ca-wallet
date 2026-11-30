@@ -138,3 +138,10 @@
 - 决定：`vault-runtime.initializeFromState(state)` 以当前内存状态为源（不读旧明文），`splitWalletState` 拆完加密 secret、只写 public，再用 `vault-store.verifyRoundTrip()` 真解密一回校验，最后删旧明文 key；`030-onboarding` 在创建/导入后、`saveWallets()` 前 `await ensureWalletVaultAsync(st)`；`240-lifecycle.ensureWalletVaultAsync` 增加“无旧明文 + 已有钱包 → initializeFromState”分支。
 - 取舍：verify 用 store 的 `sessionKey` 直接 `cipher.decrypt`，不调 `cipher.getKey()`，所以 native 上不会为了校验再弹一次生物识别；已初始化但锁定时 `initializeFromState` 抛 `VAULT_LOCKED`，宁可失败也不静默丢 secret。浏览器无插件仍然明文（降级路径，不假装加密）。
 - 后果：`src/parts` 净减 1 行（49,971）；新增 8 个 Vitest 行为测试 + E2E 20（onboarding → reload → public-only → 解锁合并），E2E 20 已做“移除 hook 必红”的变异验证；`npm run check` 全绿（Vitest 159、旧测试 276）。
+
+## 2026-11-30 · C3 Swap 执行计划进 Domain，状态/合约/i18n 由旧层注入
+- 背景：`getTargetChainGasReserveInfo`、`computeNetSwapOutput`、`validateSwapNearGasRequirement`、`resolveEffectiveSwapGasPlan`、`getSwapOrderStatusLabel`、`hasPendingSwapFollowUp` 是纯决策逻辑（阈值、预留模式、报价阶段、状态词条），但分散在 `100-swap-state` / `101-swap-catalog` / `130-swap-orders` 三个分片里，且被 quote/execute/lifecycle 多处通过共享 IIFE 作用域调用。
+- 决定：新增 `src/domain/swap/execution.mjs`；`getState().swap` 缓存、`contracts.DEFAULT_GAS_BUFFERS`、`intents.fromBaseUnits`、NEAR Gas 计划解析、`t()` 文案全部由旧层通过 deps 注入，Domain 不 import UI/Chains/Infra，也不保存 i18n 文案。
+- 桥接：旧分片优先读 `window.NearCAFramework`（浏览器 bundle 的 namespace export，必须同时加入 `main.jsx` 的 `export { ... }` 列表），缺失时退回 `safeRequire('./domain/swap/execution.mjs')`——因为旧测试会把 `globalThis.NearCAFramework` 临时替换成只含 mount 函数的桩，不能让这类测试因桥接缺失而崩。
+- 测试口径：`130-swap-orders` 里“读源码找 `order.followUpXxx`”的断言（`10-phase2`、`11-ux-audit`、`25-wave1`）改为断言 `hasPendingSwapFollowUp` 的真实行为；行为覆盖同时写进 `test/unit/swap-execution.spec.mjs`，并用变异测试确认 4 处改动都会让测试变红。
+- 后果：`100-swap-state` 661→563 行、`101-swap-catalog` 673→624 行、`130-swap-orders` 519→496 行；旧分片总量 49,802 行；Vitest 110→180、旧测试 275/275 全绿；`execution.mjs` 306 行（软目标 300、硬上限 600 以内）；遗留债务：`resolveSwapNearGasRequirementPlan` / `buildSwapLiveGasCacheKey` 仍留在旧层，以函数注入形式被 Domain 使用，等 NEAR Hub Gas 估算切到 Chains 时再搬。

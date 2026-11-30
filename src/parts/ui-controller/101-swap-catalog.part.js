@@ -91,56 +91,7 @@
   }
 
   function resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode = 'auto', quoteData = null) {
-    const contracts = getContracts();
-    const chain = String((fromToken && fromToken.blockchain) || '').toLowerCase();
-    const isNative = Boolean(fromToken && isSwapTokenNative(fromToken));
-    const kind = isSameChainContractSwap(fromToken, toToken) ? 'dex_swap' : 'transfer';
-    const gasReserveInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, gasReserveMode || 'auto', quoteData);
-    if (!isNative || !chain) {
-      return { kind, gasBuffer: null, exactFeeBaseUnits: null, liveGas: null, gasReserveInfo };
-    }
-
-    const buffers = (contracts && contracts.DEFAULT_GAS_BUFFERS) || {};
-    const cacheKey = buildSwapLiveGasCacheKey(wallet, chain, kind, fromToken, toToken, quoteData);
-    const liveGas = getFreshSwapLiveGas(cacheKey);
-
-    let gasBuffer = null;
-    let exactFeeBaseUnits = null;
-    if (liveGas && Number.isFinite(Number(liveGas.gasReserve)) && Number(liveGas.gasReserve) >= 0) {
-      gasBuffer = Number(liveGas.gasReserve);
-      exactFeeBaseUnits = liveGas.exactFeeBaseUnits || null;
-    } else if (chain === 'sol' && kind === 'transfer') {
-      gasBuffer = 0.000005;
-      exactFeeBaseUnits = '5000';
-    } else if (chain === 'sol' && kind === 'dex_swap') {
-      gasBuffer = 0.0015;
-      exactFeeBaseUnits = '1500000';
-    } else if (chain === 'near') {
-      const nearPlan = resolveSwapNearGasRequirementPlan({ wallet, fromToken, toToken, quoteData });
-      gasBuffer = nearPlan.requiredNear > 0
-        ? nearPlan.requiredNear
-        : Number((kind === 'dex_swap' ? 0.005 : buffers.near) || 0.005);
-      exactFeeBaseUnits = nearPlan.exactFeeBaseUnits || null;
-    } else {
-      gasBuffer = Number(buffers[chain] || 0);
-    }
-
-    if (chain === 'near') {
-      const nearPlan = resolveSwapNearGasRequirementPlan({ wallet, fromToken, toToken, quoteData });
-      if (nearPlan.requiredNear > gasBuffer) {
-        gasBuffer = nearPlan.requiredNear;
-        exactFeeBaseUnits = nearPlan.exactFeeBaseUnits || null;
-      }
-    }
-
-    if (chain === 'sol' && gasReserveInfo && gasReserveInfo.selectedReserve > 0) {
-      if (gasReserveInfo.selectedReserve > gasBuffer) {
-        gasBuffer = gasReserveInfo.selectedReserve;
-        exactFeeBaseUnits = null;
-      }
-    }
-
-    return { kind, gasBuffer, exactFeeBaseUnits, liveGas, gasReserveInfo };
+    return getSwapExecutionBridge().resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode, quoteData, getSwapExecutionDeps());
   }
 
   async function prefetchSwapLiveGasAsync(force = false) {

@@ -29,13 +29,14 @@ const contactDomain = require('../src/domain/contacts/contact-record.mjs');
 const sendDomain = require('../src/domain/send/send-asset.mjs');
 const sendDispatchDomain = require('../src/domain/send/dispatch.mjs');
 const swapDomain = require('../src/domain/swap/price-impact.mjs');
+const swapExecutionDomain = require('../src/domain/swap/execution.mjs');
 const earnDomain = require('../src/domain/earn/pools.mjs');
 const earnAvailableDomain = require('../src/domain/earn/available.mjs');
 const perpsDomain = require('../src/domain/perps/format.mjs');
 const limitDomain = require('../src/domain/limit/price.mjs');
 const amountsDomain = require('../src/domain/amounts/fee-plan.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, swapDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }
