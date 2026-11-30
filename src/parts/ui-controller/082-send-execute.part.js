@@ -201,51 +201,19 @@
   }
 
   async function dispatchOnChainSend({ contracts, wallet, asset, isEvmOrigin, isNativeGas, toAddress, exactAmt, avail, gasBuf, gasMeta }) {
-    const bc = asset.blockchain;
-    if (bc === 'near' && asset.kind !== 'nep141' && asset.symbol === 'NEAR') {
-      const res = await contracts.signAndSendNearTransfer({ wallet, receiverId: toAddress.toLowerCase(), amountNear: exactAmt, gasBuffer: gasBuf });
-      return { txHash: res.txHash, tag: 'NEAR', fee: null, netSent: null };
-    }
-    if (bc === 'near' && asset.contractAddress && typeof contracts.executeNearNep141Transfer === 'function') {
-      const res = await contracts.executeNearNep141Transfer({
-        wallet, tokenContract: asset.contractAddress, receiverId: toAddress.toLowerCase(),
-        amount: exactAmt, decimals: asset.decimals ?? 8, tokenSymbol: asset.symbol, tokenBalance: avail
-      });
-      return { txHash: res.txHash, tag: `${asset.symbol} (NEAR)`, fee: null, netSent: null };
-    }
-    if (bc === 'sol') {
-      if (!asset.contractAddress || asset.contractAddress === 'So11111111111111111111111111111111111111112') {
-        const res = await contracts.executeSolanaNativeTransfer({ wallet, toAddress, amountSol: exactAmt, gasBuffer: gasBuf });
-        return { txHash: res.txHash, tag: 'SOL', fee: null, netSent: null };
-      }
-      const res = await contracts.executeSolanaSplTransfer({
-        wallet, mintAddress: asset.contractAddress, toAddress, amount: exactAmt,
-        decimals: asset.decimals ?? 6, tokenBalance: avail
-      });
-      return { txHash: res.txHash, tag: `${asset.symbol} (Solana)`, fee: null, netSent: null };
-    }
-    if (isEvmOrigin) {
-      const res = await contracts.executeEvmTransfer({
-        wallet, chainKey: bc, toAddress, amount: exactAmt, tokenContract: asset.contractAddress,
-        decimals: sendDec(asset, 18), tokenBalance: avail, gasBuffer: isNativeGas ? gasBuf : null,
-        gasPriceWei: isNativeGas ? (gasMeta.gasPriceWei ?? null) : null, gasLimit: isNativeGas ? (gasMeta.gasLimit ?? null) : null
-      });
-      return { txHash: res.txHash, tag: 'EVM', fee: null, netSent: null };
-    }
-    if (bc === 'prl') {
-      const res = await contracts.executePearlTransfer({
-        wallet, toAddress, amountPrl: exactAmt, feeDeductMode: 'extra',
-        feePerKbPrl: gasMeta.feePerKbPrl ?? null, gasBuffer: gasBuf
-      });
-      return { txHash: res.txHash, tag: 'PRL', fee: Number(res.feePrl) || 0, netSent: Number(res.amountPrl || res.sentPrl) || null };
-    }
-    if (bc === 'btc') {
-      const res = await contracts.executeBitcoinTransfer({
-        wallet, toAddress, amountBtc: exactAmt, feeDeductMode: 'extra',
-        feeRateSatVb: gasMeta.feeRateSatVb ?? null, gasBuffer: gasBuf
-      });
-      return { txHash: res.txHash, tag: 'BTC', fee: Number(res.feeBtc) || 0, netSent: Number(res.amountBtc || res.sentBtc) || null };
-    }
-    return null;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (!fw || typeof fw.dispatchSendOnChain !== 'function') return null;
+    return fw.dispatchSendOnChain({
+      contracts,
+      wallet,
+      asset,
+      isEvmOrigin,
+      isNativeGas,
+      toAddress,
+      exactAmt,
+      avail,
+      gasBuf,
+      gasMeta
+    });
   }
 

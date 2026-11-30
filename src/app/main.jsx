@@ -61,7 +61,8 @@ import {
   resolveSendDecimals,
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
-  resolveSendGasPlan
+  resolveSendGasPlan,
+  dispatchSendOnChain
 } from '../domain/send/index.mjs';
 import { computeSwapPriceImpact } from '../domain/swap/index.mjs';
 import {
@@ -301,6 +302,7 @@ export {
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
   resolveSendGasPlan,
+  dispatchSendOnChain,
   computeSwapPriceImpact,
   getFilteredStakingPools,
   getPoolCategoryMeta,
@@ -353,6 +355,7 @@ const NearCAFramework = {
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
   resolveSendGasPlan,
+  dispatchSendOnChain,
   computeSwapPriceImpact,
   getFilteredStakingPools,
   getPoolCategoryMeta,

@@ -27,12 +27,13 @@ const uiController = require('../src/ui-controller.js');
 const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
 const contactDomain = require('../src/domain/contacts/contact-record.mjs');
 const sendDomain = require('../src/domain/send/send-asset.mjs');
+const sendDispatchDomain = require('../src/domain/send/dispatch.mjs');
 const swapDomain = require('../src/domain/swap/price-impact.mjs');
 const earnDomain = require('../src/domain/earn/pools.mjs');
 const perpsDomain = require('../src/domain/perps/format.mjs');
 const limitDomain = require('../src/domain/limit/price.mjs');
 const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, swapDomain, earnDomain, perpsDomain, limitDomain);
+frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, contactDomain, sendDomain, sendDispatchDomain, swapDomain, earnDomain, perpsDomain, limitDomain);
 if (typeof globalThis.window === 'undefined') {
   globalThis.NearCAFramework = frameworkHost.NearCAFramework;
 }

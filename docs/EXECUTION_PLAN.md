@@ -8,7 +8,7 @@
 
 当前真实规模（`docs/LEGACY_INVENTORY.md`）：
 
-- 86 个旧分片、50,186 行；加上 4 个独立模块约 57k 行。
+- 86 个旧分片、50,154 行；加上 4 个独立模块约 57k 行。
 - 43 个 `ui-controller` 分片共享**同一个 IIFE 作用域**，801 个顶层定义，没有模块边界。
 - Preact 里有 429 个 `id`，旧控制器有 69 处 `getElementById/querySelector`，DOM 有两个主人。
 - 旧测试 41 个文件、35 个含 `readFileSync`、242 个调用点，大量是“读源码找文字”，不能证明行为。
@@ -76,7 +76,7 @@
 
 ### C）切片（按风险 × 改动频率）
 - C1 Contacts / Receive（简单，验证配方）：**已完成 domain 抽取 v0**（`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`）；旧分片只保留 UI 事件/渲染 glue。
-- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0**（`src/domain/send/send-asset.mjs`）；签名/广播/交易构建仍在旧 `082-send-execute`。
+- C2 Send（关键：表单、余额校验、Gas、签名、E2E）：**已完成 domain 抽取 v0 + ChainAdapter v0**（`src/domain/send/send-asset.mjs`、`src/chains/base/chain-adapter.mjs`、`src/chains/legacy/contracts-adapter.mjs`）；真实签名/广播实现仍在 `082-send-execute` 依赖的 `NearCAContracts`。
 - C3 Swap（复杂：报价、路由、执行、跨链）：**已完成 domain 抽取 v0**（`src/domain/swap/price-impact.mjs`）；报价/路由/执行仍在旧层。
 - C4 Perps / Limit / Earn / DApp / WalletConnect（按使用频率排）：**Earn/Perps/Limit domain 抽取 v0 已完成**（`src/domain/earn/pools.mjs`、`src/domain/perps/format.mjs`、`src/domain/limit/price.mjs`）；DApp/WC 仍在旧层。
 - C5 剩余工具页
@@ -118,10 +118,11 @@
 - ✅ 旧明文迁移编排（plan/migrate/verify/confirm/rollback，`src/infra/vault/legacy-migration.mjs`）。
 - ✅ public/secret 拆分 + 迁移计划（`src/domain/wallet/wallet-record.mjs`）。
 - ✅ A4 native/dev 接入：启动迁移、public 读取、vault 锁定/解锁、E2E 19。
-- ✅ 62 个新真实行为测试；Vitest 127 全绿；旧 `node --test` 275 全绿。
-- ✅ Legacy inventory：86 分片、50,186 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
+- ✅ 67 个新真实行为测试；Vitest 132 全绿；旧 `node --test` 275 全绿。
+- ✅ Legacy inventory：86 分片、50,154 行、1,542 个顶层定义；冻结基线独立于 inventory，显式更新才允许增长。
 - ✅ C1 Contacts/Receive domain 抽取 v0。
 - ✅ C2 Send domain 抽取 v0：资产分类/余额选择/Gas 计划；`080-send` 减少 38 行。
+- ✅ C2 ChainAdapter v0：`src/chains/base/chain-adapter.mjs` + `src/chains/legacy/contracts-adapter.mjs`；`dispatchOnChainSend` 路由进 Domain，`082-send-execute` 减少 32 行。
 - ✅ C3 Swap domain 抽取 v0：价格影响阈值；`100-swap-state` 减少 6 行。
 - ✅ C4 Earn domain 抽取 v0：池筛选/分类/APY；`169-earn-helpers` 减少 35 行。
 - ✅ C4 Perps domain 抽取 v0：周期/价格/USD/TP-SL 估算；`160-perps-core` 减少 25 行。
@@ -136,7 +137,7 @@
 1. NativeVault 已写并通过 CI 编译；下一步做真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补 onboarding 自动建 vault。
 2. A4 已完成启动迁移/confirm/回滚；补浏览器/无插件的新用户路径与高价值签名二次验证。
 3. 接 `010-security` 的高价值操作二次验证；补 B4 运行时 secret 深扫（已有 split 校验）。
-4. C1/C2/C3/C4 v0 domain 已完成；下一步 C5 工具页或 C2 签名/广播层（需先建 Chains adapter），每片删旧代码。
+4. C1–C4 v0 domain + ChainAdapter v0 已完成；下一步把 `sendTransfer` 里的真实 build/sign/broadcast 从 `NearCAContracts` 搬进 Chains 适配器，再扩展 C5 工具页。
 5. 完成 A/B 后再决定是否一次性切构建（E）；不要提前删 `src/parts`。
 
 > 一句话：**一次性是“一条连续的执行线”，不是“一次提交”。** 这样既能不停下来反复问，也不会把钱包一次性赌进去。

@@ -108,6 +108,11 @@
 - 决定：新增 `src/domain/limit/price.mjs`；旧 `150-limit-orders-core` 注入 `priceInverted` 与 `isStablecoinSymbol`。
 - 后果：`150-limit-orders-core` 减少 2 行；新增 4 个真实行为测试；DCL/Near 下单仍在旧层。
 
+## 2026-11-30 · ChainAdapter v0 只暴露 sendTransfer，先让 C2 消费者定义接口
+- 背景：按 strangler 规则，不能先造完整 `buildTx/sign/broadcast` 适配器再找消费者；C2 Send 的 `dispatchOnChainSend` 是第一个真实消费者。
+- 决定：`src/chains/base/chain-adapter.mjs` 只定义 `chain + sendTransfer`；`src/chains/legacy/contracts-adapter.mjs` 把 `NearCAContracts` 的 `signAndSendNearTransfer / executeNearNep141Transfer / executeSolana* / executeEvmTransfer / executePearlTransfer / executeBitcoinTransfer` 包成 5 个适配器；`src/domain/send/dispatch.mjs` 按资产链选适配器。Domain→Chains 是允许方向，UI 不直接 import Chains。
+- 后果：`082-send-execute` 的链分支从 49 行降到 17 行；新增 5 个真实行为测试；接口仍窄，等签名/广播原生实现落地再扩展，避免凭空设计。
+
 ## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
 - 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
 - 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。

@@ -109,10 +109,11 @@
   - 新增 `src/infra/vault/*`：AES-256-GCM 信封加密、key provider、vault store（初始化/解锁/锁定/读写/销毁）、NativeVault JS 适配器、runtime 组合、旧明文迁移编排。
   - 新增 `src/domain/wallet/wallet-record.mjs`：public/secret 拆分、深度泄漏检查、旧数据迁移计划（纯函数）。
   - **A4 接入完成（native/dev 路径）**：启动检测 NativeVault 或 `near_ca_vault_dev=1`，先迁移旧明文到 vault 再 `initState()`；`NearCAState` 只保留 public，secret 解锁后合并；`010-security` 锁定/解锁走 `vault.lock()/unlock()`；迁移确认成功才删旧明文，失败回滚。
-  - 新增 62 个真实行为测试（Vitest 127 全绿；旧 `node --test` 275 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,186 行、1,542 个顶层定义）。
+  - 新增 67 个真实行为测试（Vitest 132 全绿；旧 `node --test` 275 全绿）；新增 `scripts/legacy-inventory.js` 与 `docs/LEGACY_INVENTORY.md`（86 分片、50,154 行、1,542 个顶层定义）。
   - 新增护栏：`scripts/check-legacy-freeze.js`（`src/parts` 只减不增）、`scripts/check-ui-globals.js`（UI 对 `window.NearCA*` 的引用只减不增），已接入 `npm run check`。冻结基线独立为 `docs/legacy-freeze-baseline.json`，`npm run inventory` 不再自动改基线。
   - **C1 Contacts/Receive domain 抽取 v0**：`src/domain/contacts/contact-record.mjs`、`src/domain/wallet/receive-addresses.mjs`；旧分片只保留 UI 事件/渲染 glue，单元测试覆盖去重/删除/网络兼容/收款选项。
   - **C2 Send domain 抽取 v0**：`src/domain/send/send-asset.mjs`；资产分类、余额选择、Max sweep、Gas 计划进 Domain，`080-send` 由 1106 行降到 1068 行；签名/广播仍在旧 `082-send-execute`。
+  - **C2 ChainAdapter v0**：`src/chains/base/chain-adapter.mjs` + `src/chains/legacy/contracts-adapter.mjs`；`dispatchOnChainSend` 的链路由进 Domain，`082-send-execute` 减少 32 行；适配器暂只暴露 `sendTransfer`，真实 build/sign/broadcast 仍由旧 contracts 执行。
   - **C3 Swap domain 抽取 v0**：`src/domain/swap/price-impact.mjs`；5%/15% 阈值与无效输入处理进 Domain，`100-swap-state` 减少 6 行；报价/路由/执行仍在旧层。
   - **C4 Earn domain 抽取 v0**：`src/domain/earn/pools.mjs`；池筛选/分类/锁仓费率/APY 文案进 Domain，`169-earn-helpers` 减少 35 行；Perps/Limit/DApp/WC 仍在旧层。
   - **C4 Perps domain 抽取 v0**：`src/domain/perps/format.mjs`；周期清洗、价格/USD 格式化、TP/SL 盈亏估算进 Domain，`160-perps-core` 减少 25 行；交易/下单/行情仍在旧层。
@@ -124,9 +125,9 @@
   1. NativeVault 真机验证（生物识别/系统密码/无锁屏/覆盖安装/重签名），补新用户 onboarding 自动建 vault；
   2. 补高价值签名二次生物识别、浏览器/无插件路径、B4 运行时 secret 深扫；
   3. 加 B 护栏剩余项（parts 纳入依赖规则、文件大小门禁）；
-  4. C1/C2/C3/C4 v0 domain 已完成；下一步 C5 工具页或 C2 签名/广播层（需先建 Chains adapter），每片删旧代码。
+  4. C1–C4 v0 domain + ChainAdapter v0 已完成；下一步把 `sendTransfer` 的真实 build/sign/broadcast 从 `NearCAContracts` 搬进 Chains 适配器，再扩展 C5 工具页。
 - **重要状态**：Vault 已接入 native/dev 启动路径；**浏览器/无插件仍是旧明文，新用户 onboarding 尚未自动建 vault**；真机安全行为未验证，不能误报为“全平台已完成”。
-- **基线**：`npm run check` 全绿（Vitest 127 个、旧测试 275 个、依赖边界无违规）。
+- **基线**：`npm run check` 全绿（Vitest 132 个、旧测试 275 个、依赖边界无违规）。
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 C4 Limit 提交 `8dbf8e1` 已推送，CI 进行中。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
