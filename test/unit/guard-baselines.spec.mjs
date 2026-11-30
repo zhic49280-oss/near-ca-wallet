@@ -1,5 +1,8 @@
 import { createRequire } from 'node:module';
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const depBoundary = require('../../scripts/check-dep-boundary.js');
@@ -100,5 +103,65 @@ describe('file size baseline lock', () => {
       entries: [{ file: 'src/app/views/PerpsView.jsx', lines, reason: 'bad' }]
     });
     expect(errors.join('\n')).toMatch(/lines must be a positive integer/);
+  });
+});
+
+describe('file size scanner covers real sources', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'near-ca-file-size-'));
+
+  function write(rel, content) {
+    const abs = path.join(tmpRoot, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+
+  function lines(n) {
+    // 无末尾换行，countLines 得到的行数正好是 n。
+    return Array.from({ length: n }, () => 'const x = 1;').join('\n');
+  }
+
+  write('src/app/Huge.ts', lines(700));
+  write('src/app/Huge.tsx', lines(640));
+  write('src/domain/Warn.ts', lines(320));
+  write('src/domain/small.mts', lines(20));
+  write('src/chains/small.cts', lines(20));
+  write('src/parts/big.part.js', 'x'.repeat(61 * 1024));
+  write('src/parts/ok.part.js', 'x'.repeat(1024));
+
+  afterAll(() => {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  it('scans TypeScript sources in the new layers', () => {
+    const { files } = fileSize.scanLayers({ rootDir: tmpRoot });
+    expect(files.sort()).toEqual(
+      [
+        'src/app/Huge.ts',
+        'src/app/Huge.tsx',
+        'src/chains/small.cts',
+        'src/domain/Warn.ts',
+        'src/domain/small.mts'
+      ].sort()
+    );
+  });
+
+  it('fails over-limit .ts and .tsx files', () => {
+    const { errors } = fileSize.scanLayers({ rootDir: tmpRoot });
+    const errs = errors.join('\n');
+    expect(errs).toMatch(/src\/app\/Huge\.ts: 700 lines exceeds the 600-line hard limit/);
+    expect(errs).toMatch(/src\/app\/Huge\.tsx: 640 lines exceeds the 600-line hard limit/);
+    expect(errors).toHaveLength(2);
+  });
+
+  it('only warns for TypeScript files above the 300-line target', () => {
+    const { warnings } = fileSize.scanLayers({ rootDir: tmpRoot });
+    expect(warnings.join('\n')).toMatch(/src\/domain\/Warn\.ts: 320 lines/);
+  });
+
+  it('fails legacy shards over 60KB and keeps smaller ones', () => {
+    const { files, errors } = fileSize.scanParts({ rootDir: tmpRoot });
+    expect(files).toEqual(['src/parts/big.part.js', 'src/parts/ok.part.js']);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/src\/parts\/big\.part\.js: 61\.0KB exceeds 60KB/);
   });
 });

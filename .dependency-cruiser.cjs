@@ -47,11 +47,13 @@ module.exports = {
     {
       name: 'parts-inward-only',
       comment:
-        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）。按“允许目标目录”约束：src 下除这三层以外的任何目标（app、parts 之间、src 根目录的 .js/.jsx/.mjs/.cjs 旧模块）一律禁止；src 根的 build 拼接产物是分片运行期 require 的生成文件，显式豁免（仅限这些确切路径）。',
+        'legacy 分片只允许向内引用（src/chains、src/domain、src/infra）。按“允许目标目录”约束所有解析到本地文件的依赖：除这三层以外的任何本地目标（app、parts 之间、src 根旧模块、仓库根或其他目录的源码）一律禁止；src 根的 build 拼接产物是分片运行期 require 的生成文件，显式豁免（仅限这些确切路径）。bare npm / Node 核心模块不受此规则约束（dependencyTypes 不含 local）；不可解析的相对引用由 scripts/check-dep-boundary.js 的 [parts-unresolved] 单独锁死。',
       severity: 'error',
       from: { path: '^src/parts/' },
       to: {
-        path: '^src/',
+        // 只看解析到本地文件的依赖：npm 包（含经 junction 解析到仓库外的 node_modules）与
+        // Node 核心模块的 dependencyTypes 不含 local，因此继续可用。
+        dependencyTypes: ['local'],
         pathNot: [
           '^src/(chains|domain|infra)/',
           // build 拼接产物：src/parts 里的 require('./chain-contracts.js') 之类只在拼接后

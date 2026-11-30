@@ -22,7 +22,8 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const BASELINE_PATH = path.join(ROOT_DIR, 'docs', 'file-size-baseline.json');
 
 const LAYER_DIRS = ['src/app', 'src/domain', 'src/chains', 'src/infra'];
-const LAYER_SOURCE_RE = /\.(js|jsx|mjs|cjs)$/;
+// 新代码会逐步加 TypeScript（docs/ARCHITECTURE.md），.ts/.tsx/.mts/.cts 同样受 600 行硬上限约束。
+const LAYER_SOURCE_RE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PARTS_DIR = 'src/parts';
 const LAYER_HARD_LIMIT_LINES = 600;
 const LAYER_WARN_LINES = 300;
@@ -55,10 +56,6 @@ const GENERATED_FILES = new Set(
     'src/ui-controller.js'
   ].map((p) => p.toLowerCase())
 );
-
-function toRel(absPath) {
-  return path.relative(ROOT_DIR, absPath).split(path.sep).join('/');
-}
 
 function walk(dirAbs, filter) {
   const out = [];
@@ -164,28 +161,37 @@ function loadBaseline() {
   return result.map;
 }
 
-function main() {
-  const baseline = loadBaseline();
+/**
+ * 扫描新分层源码，返回 { files, errors, warnings, seenBaseline }（不打印、不退出，便于行为测试）。
+ * options.rootDir 可指向临时目录，让测试用真实文件验证 .ts/.tsx 等扩展名是否参与门禁。
+ */
+function scanLayers({
+  rootDir = ROOT_DIR,
+  baseline = new Map(),
+  approved = APPROVED_GRANDFATHERED,
+  hardLimit = LAYER_HARD_LIMIT_LINES,
+  warnLimit = LAYER_WARN_LINES,
+  sourceRe = LAYER_SOURCE_RE
+} = {}) {
   const errors = [];
   const warnings = [];
+  const files = [];
   const seenBaseline = new Set();
 
   for (const dir of LAYER_DIRS) {
-    const files = walk(
-      path.join(ROOT_DIR, dir),
-      (name) => LAYER_SOURCE_RE.test(name) && !GENERATED_FILES.has(`${dir}/${name}`.toLowerCase())
-    );
-    for (const absPath of files) {
-      const relPath = toRel(absPath);
+    const found = walk(path.join(rootDir, dir), (name) => sourceRe.test(name));
+    for (const absPath of found) {
+      const relPath = path.relative(rootDir, absPath).split(path.sep).join('/');
       if (GENERATED_FILES.has(relPath.toLowerCase())) continue;
+      files.push(relPath);
       const lines = countLines(fs.readFileSync(absPath, 'utf8'));
-      const cap = APPROVED_GRANDFATHERED.get(relPath);
+      const cap = approved.get(relPath);
       const entry = baseline.get(relPath);
 
-      if (lines > LAYER_HARD_LIMIT_LINES) {
+      if (lines > hardLimit) {
         if (cap === undefined) {
           errors.push(
-            `${relPath}: ${lines} lines exceeds the ${LAYER_HARD_LIMIT_LINES}-line hard limit; ` +
+            `${relPath}: ${lines} lines exceeds the ${hardLimit}-line hard limit; ` +
               'split into focused modules (no new baseline entries allowed)'
           );
           continue;
@@ -217,37 +223,47 @@ function main() {
       if (entry) {
         // 已降到硬上限内的文件必须删除基线条目，否则基线变成永久放行。
         seenBaseline.add(relPath);
-        errors.push(
-          `${relPath}: now ${lines} lines (<= ${LAYER_HARD_LIMIT_LINES}); prune its baseline entry`
-        );
+        errors.push(`${relPath}: now ${lines} lines (<= ${hardLimit}); prune its baseline entry`);
         continue;
       }
 
-      if (lines > LAYER_WARN_LINES) {
-        warnings.push(
-          `${relPath}: ${lines} lines (target ${LAYER_WARN_LINES} lines, hard ${LAYER_HARD_LIMIT_LINES})`
-        );
+      if (lines > warnLimit) {
+        warnings.push(`${relPath}: ${lines} lines (target ${warnLimit} lines, hard ${hardLimit})`);
       }
     }
   }
 
-  // legacy 分片：单文件硬上限 60KB。
-  const partsRoot = path.join(ROOT_DIR, PARTS_DIR);
-  const partFiles = walk(partsRoot, () => true);
-  for (const absPath of partFiles) {
-    const relPath = toRel(absPath);
+  return { files, errors, warnings, seenBaseline };
+}
+
+/** legacy 分片扫描：单文件硬上限（默认 60KB）。返回 { files, errors }。 */
+function scanParts({ rootDir = ROOT_DIR, limit = PARTS_HARD_LIMIT_BYTES } = {}) {
+  const errors = [];
+  const files = [];
+  for (const absPath of walk(path.join(rootDir, PARTS_DIR), () => true)) {
+    const relPath = path.relative(rootDir, absPath).split(path.sep).join('/');
     if (GENERATED_FILES.has(relPath.toLowerCase())) continue;
+    files.push(relPath);
     const bytes = fs.statSync(absPath).size;
-    if (bytes > PARTS_HARD_LIMIT_BYTES) {
+    if (bytes > limit) {
       errors.push(
-        `${relPath}: ${(bytes / 1024).toFixed(1)}KB exceeds ${PARTS_HARD_LIMIT_BYTES / 1024}KB ` +
+        `${relPath}: ${(bytes / 1024).toFixed(1)}KB exceeds ${limit / 1024}KB ` +
           'legacy shard hard limit; split the fragment'
       );
     }
   }
+  return { files, errors };
+}
+
+function main() {
+  const baseline = loadBaseline();
+  const layers = scanLayers({ baseline });
+  const parts = scanParts();
+  const errors = [...layers.errors, ...parts.errors];
+  const warnings = layers.warnings;
 
   for (const file of baseline.keys()) {
-    if (!seenBaseline.has(file)) {
+    if (!layers.seenBaseline.has(file)) {
       errors.push(`stale baseline entry (prune it): ${file}`);
     }
   }
@@ -262,7 +278,7 @@ function main() {
 
   console.log(
     `File size gate OK: ${LAYER_DIRS.length} layer dirs (hard ${LAYER_HARD_LIMIT_LINES} / warn ` +
-      `${LAYER_WARN_LINES} lines), ${partFiles.length} legacy shard(s) (hard ` +
+      `${LAYER_WARN_LINES} lines), ${parts.files.length} legacy shard(s) (hard ` +
       `${PARTS_HARD_LIMIT_BYTES / 1024}KB), ${baseline.size}/${APPROVED_GRANDFATHERED.size} approved ` +
       `grandfathered file(s) baselined, ${warnings.length} warning(s).`
   );
@@ -274,10 +290,14 @@ if (require.main === module) {
 
 module.exports = {
   APPROVED_GRANDFATHERED,
+  LAYER_DIRS,
   LAYER_HARD_LIMIT_LINES,
+  LAYER_SOURCE_RE,
   LAYER_WARN_LINES,
   PARTS_HARD_LIMIT_BYTES,
   countLines,
+  scanLayers,
+  scanParts,
   validateBaselineEntries,
   main
 };
