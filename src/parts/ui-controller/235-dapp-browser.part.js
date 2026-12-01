@@ -1,57 +1,56 @@
   // ==================== Native In-App DApp Browser ====================
-  // 薄接线：规则在 Domain（domain/wallet/dapp-*.mjs：URL 策略/方法分类/授权裁决/书签连接/降权上下文/结果整形），
-  // 原生壳桥与持久化在 Infra（infra/dapp-*.mjs）；本分片只留 DOM/Preact 渲染、审批弹窗、会话编排。
-  // 安全红线：这里不读私钥、不调用任何本地签名原语。签名类请求一律先过 Domain 授权裁决
+  // 薄接线：规则在 Domain（domain/wallet/dapp-*：URL 策略/方法分类/授权裁决/书签连接/降权上下文/结果整形），
+  // 原生壳桥与持久化在 Infra（infra/dapp-*）。本分片只剩三件事：会话状态、审批/请求转发编排、webview 生命周期。
+  // 渲染红线：地址栏/过滤条/书签列表/连接清单/审批弹窗内容全部由 Preact 面板独占
+  // （NearCAFramework.mountDAppBookmarksPanel / mountDAppApprovePanel）；本分片零 innerHTML / textContent 写内容，
+  // 只切 wrapper 的 hidden 类，框架缺失时宁可不画也不退回字符串拼 HTML。
+  // 安全红线：不读私钥、不调用任何本地签名原语。签名类请求一律先过 Domain 授权裁决
   // （buildDappWcInvocation → authorizeRequest），再走 WalletConnect 执行路径（wc-request → chains wc-signer）；
   // 未授权来源本地拒绝，0 次签名调用。
 
   const DAPP_CONN_STORAGE_KEY = 'near_ca_dapp_connections_v1';
   const DAPP_DISCONN_STORAGE_KEY = 'near_ca_dapp_disconnected_v1';
-
-  let _dappDomain = null;
-  let _dappInfra = null;
-  let _dappBridge = null;
-  let _dappAccountDiscovery = null;
-  let _dappStore = null;
+  let _dappDomain = null; let _dappInfra = null; let _dappBridge = null;
+  let _dappAccountDiscovery = null; let _dappStore = null;
   let _lastDappStorageRef = typeof localStorage !== 'undefined' ? localStorage : null;
+
+  /** 双路径取模块：浏览器取已发布桥（同一份实现），Node 旧测试合并 safeRequire 的 ESM；isUsable 是唯一判定。 */
+  function dappBridgedModule(pickBridged, partPaths, isUsable) {
+    const bridged = pickBridged();
+    if (bridged && isUsable(bridged)) return bridged;
+    const merged = {};
+    (partPaths || []).forEach((relPath) => { const mod = safeRequire(relPath); if (mod) Object.assign(merged, mod); });
+    return isUsable(merged) ? merged : null;
+  }
 
   /** Domain 唯一实现：浏览器取 NearCAExecution.dappBrowser，Node 旧测试 safeRequire 直连 ESM。 */
   function getDappDomain() {
     if (_dappDomain) return _dappDomain;
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = host && host.NearCAExecution ? host.NearCAExecution.dappBrowser : null;
-    if (bridged && typeof bridged.sanitizeDappUrl === 'function') return (_dappDomain = bridged);
-    const merged = {};
-    ['dapp-policy', 'dapp-connections', 'dapp-context', 'dapp-results', 'dapp-accounts'].forEach((name) => {
-      const mod = safeRequire(`./domain/wallet/${name}.mjs`);
-      if (mod) Object.assign(merged, mod);
-    });
-    _dappDomain = typeof merged.sanitizeDappUrl === 'function' ? merged : null;
+    const dappParts = ['dapp-policy', 'dapp-connections', 'dapp-context', 'dapp-results', 'dapp-accounts']
+      .map((name) => `./domain/wallet/${name}.mjs`);
+    _dappDomain = dappBridgedModule(
+      () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution ? globalThis.NearCAExecution.dappBrowser : null),
+      dappParts,
+      (mod) => typeof mod.sanitizeDappUrl === 'function'
+    );
     return _dappDomain;
   }
 
   /** Infra 唯一实现：浏览器取 NearCAInfra（构建产物已含 dapp-*），Node 走 safeRequire。 */
   function getDappInfra() {
     if (_dappInfra) return _dappInfra;
-    const infra = typeof getInfra === 'function' ? getInfra() : null;
-    if (infra && typeof infra.createNativeDappBridge === 'function' && typeof infra.createDappOriginStore === 'function') {
-      return (_dappInfra = infra);
-    }
-    const merged = {};
-    ['dapp-native-bridge', 'dapp-storage', 'dapp-account-discovery'].forEach((name) => {
-      const mod = safeRequire(`./infra/${name}.mjs`);
-      if (mod) Object.assign(merged, mod);
-    });
-    _dappInfra = typeof merged.createNativeDappBridge === 'function' ? merged : null;
+    const infraParts = ['dapp-native-bridge', 'dapp-storage', 'dapp-account-discovery'].map((name) => `./infra/${name}.mjs`);
+    _dappInfra = dappBridgedModule(
+      () => (typeof getInfra === 'function' ? getInfra() : null),
+      infraParts,
+      (mod) => typeof mod.createNativeDappBridge === 'function' && typeof mod.createDappOriginStore === 'function'
+    );
     return _dappInfra;
   }
 
   function nativeBridge() {
-    if (!_dappBridge) {
-      const infra = getDappInfra();
-      if (!infra || typeof infra.createNativeDappBridge !== 'function') return null;
-      _dappBridge = infra.createNativeDappBridge({ host: typeof window !== 'undefined' ? window : globalThis });
-    }
+    const infra = _dappBridge ? null : getDappInfra();
+    if (infra) _dappBridge = infra.createNativeDappBridge({ host: typeof window !== 'undefined' ? window : globalThis });
     return _dappBridge;
   }
 
@@ -60,29 +59,19 @@
     const infra = typeof getInfra === 'function' ? getInfra() : null;
     const source = (infra && infra.crypto) || getCrypto() || {};
     return {
-      base64ToBytes: source.base64ToBytes,
-      bytesToBase64: source.bytesToBase64,
-      bytesToBase58: source.base58Encode,
-      base58ToBytes: source.base58Decode
+      base64ToBytes: source.base64ToBytes, bytesToBase64: source.bytesToBase64,
+      bytesToBase58: source.base58Encode, base58ToBytes: source.base58Decode
     };
-  }
-
-  function dappStorageRef() {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
   }
 
   /** 连接记录仓库（storage 引用变化时重读：原生 WebView 重建 / 测试注入内存 storage）。 */
   function dappStore() {
     const infra = getDappInfra();
-    const storage = dappStorageRef();
+    const storage = typeof localStorage !== 'undefined' ? localStorage : null;
     if (!_dappStore || storage !== _lastDappStorageRef) {
       _lastDappStorageRef = storage;
       _dappStore = infra && typeof infra.createDappOriginStore === 'function'
-        ? infra.createDappOriginStore({
-          storage,
-          connectedKey: DAPP_CONN_STORAGE_KEY,
-          disconnectedKey: DAPP_DISCONN_STORAGE_KEY
-        })
+        ? infra.createDappOriginStore({ storage, connectedKey: DAPP_CONN_STORAGE_KEY, disconnectedKey: DAPP_DISCONN_STORAGE_KEY })
         : null;
       const loaded = _dappStore ? _dappStore.load() : { connected: [], disconnected: [] };
       const state = getDappDomain().createDappConnectionState(loaded);
@@ -93,15 +82,8 @@
   }
 
   const _dappSession = {
-    chainFilter: 'ALL',
-    activeEvmChainKey: 'eth',
-    connectedOrigins: new Set(),
-    disconnectedOrigins: new Set(),
-    pendingApproval: null,
-    boundPlugin: null,
-    nativeOpen: false,
-    currentUrl: '',
-    currentOrigin: ''
+    chainFilter: 'ALL', activeEvmChainKey: 'eth', connectedOrigins: new Set(), disconnectedOrigins: new Set(),
+    pendingApproval: null, boundPlugin: null, nativeOpen: false, currentUrl: '', currentOrigin: ''
   };
   let _dappBridgeQueue = Promise.resolve();
   let _launchingDApp = false;
@@ -116,13 +98,8 @@
     return '';
   }
 
-  function syncDAppStorageSetsIfChanged() {
-    dappStore();
-  }
-
-  function dappConnState() {
-    return { connected: _dappSession.connectedOrigins, disconnected: _dappSession.disconnectedOrigins };
-  }
+  function dappConnState() { return { connected: _dappSession.connectedOrigins, disconnected: _dappSession.disconnectedOrigins }; }
+  function dappWalletId(override) { return override !== undefined ? String(override || '') : getActiveDAppWalletId(); }
 
   function applyDappConnState(next) {
     _dappSession.connectedOrigins = next.connected;
@@ -131,22 +108,18 @@
     if (store) store.save({ connected: Array.from(next.connected), disconnected: Array.from(next.disconnected) });
   }
 
-  function dappWalletId(override) {
-    return override !== undefined ? String(override || '') : getActiveDAppWalletId();
-  }
-
   function isDAppOriginConnected(origin, namespace, walletIdOverride) {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     return getDappDomain().isOriginConnected(dappConnState(), dappWalletId(walletIdOverride), namespace, origin);
   }
 
   function isDAppOriginDisconnected(origin, namespace, walletIdOverride) {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     return getDappDomain().isOriginDisconnected(dappConnState(), dappWalletId(walletIdOverride), namespace, origin);
   }
 
   function setDAppOriginConnection(origin, namespace, walletIdOverride, connect) {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     const domain = getDappDomain();
     const key = domain.makeDappConnectionKey(dappWalletId(walletIdOverride), namespace, origin);
     if (!key) return;
@@ -155,29 +128,19 @@
     renderDAppConnectedSection();
   }
 
-  function markDAppOriginConnected(origin, namespace, walletIdOverride) {
-    setDAppOriginConnection(origin, namespace, walletIdOverride, true);
-  }
-
-  function markDAppOriginDisconnected(origin, namespace, walletIdOverride) {
-    setDAppOriginConnection(origin, namespace, walletIdOverride, false);
-  }
-
   function disconnectDAppOrigin(origin) {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     const clean = String(origin || '').trim();
     const wid = getActiveDAppWalletId();
     if (!clean || !wid) return;
     applyDappConnState(getDappDomain().disconnectOriginEverywhere(dappConnState(), wid, clean));
-    if (_dappSession.nativeOpen && _dappSession.currentOrigin === clean) {
-      emitProviderEvents(getDappDomain().buildDisconnectEvents());
-    }
+    if (_dappSession.nativeOpen && _dappSession.currentOrigin === clean) emitProviderEvents(getDappDomain().buildDisconnectEvents());
     renderDAppCatalog();
     showToast(t('已断开 DApp 授权', 'DApp disconnected'));
   }
 
   function disconnectAllDAppOrigins() {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     const wid = getActiveDAppWalletId();
     if (!wid) return;
     applyDappConnState(getDappDomain().disconnectWalletOrigins(dappConnState(), wid));
@@ -187,7 +150,7 @@
   }
 
   function clearDAppWalletConnections(walletId) {
-    syncDAppStorageSetsIfChanged();
+    dappStore();
     const wid = String(walletId || '').trim();
     if (!wid) return;
     applyDappConnState(getDappDomain().clearWalletConnections(dappConnState(), wid));
@@ -204,63 +167,56 @@
   function syncDAppSessionForWallet(nextWallet) {
     cancelPendingDAppApproval();
     _dappSession.activeEvmChainKey = 'eth';
-    // 强制重读：切换钱包必须按新钱包的连接记录重新裁决。
-    _dappStore = null;
-    syncDAppStorageSetsIfChanged();
+    _dappStore = null; // 强制重读：切换钱包必须按新钱包的连接记录重新裁决。
+    dappStore();
 
     const contracts = typeof getContracts === 'function' ? getContracts() : null;
     const domain = getDappDomain();
     const wid = nextWallet && nextWallet.id ? String(nextWallet.id) : getActiveDAppWalletId();
     const curOrigin = _dappSession.currentOrigin;
-    const connected = curOrigin ? domain.connectedNamespacesFor(dappConnState(), wid, curOrigin) : [];
     emitProviderEvents(domain.buildAccountsChangedEvents({
       evmAddress: (nextWallet && contracts && typeof contracts.resolveWalletEvmSender === 'function'
         ? contracts.resolveWalletEvmSender(nextWallet)
         : '') || (nextWallet && (nextWallet.mpcEvmAddress || nextWallet.evmAddress)) || '',
       solAddress: (nextWallet && nextWallet.solAddress) || '',
       nearAccountId: (nextWallet && (nextWallet.nearNamedAccount || nextWallet.nearAddress)) || '',
-      connectedNamespaces: connected
+      connectedNamespaces: curOrigin ? domain.connectedNamespacesFor(dappConnState(), wid, curOrigin) : []
     }));
     renderDAppConnectedSection();
   }
 
+  // ==================== 渲染：Preact 面板独占（本分片不拼 HTML） ====================
+  function dappFramework() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) ||
+      (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  }
+
+  /** 面板挂载唯一入口：mode/数据由本分片给，像素与文案由面板负责；没有框架就不渲染。 */
+  function mountDappPanel(containerEl, mountName, props) {
+    if (!containerEl) return false;
+    const fw = dappFramework();
+    const mount = fw && typeof fw[mountName] === 'function' ? fw[mountName] : null;
+    if (!mount) return false;
+    return Boolean(mount(containerEl, Object.assign({ isEn: getState().lang === 'en' }, props)));
+  }
+
   function renderDAppConnectedSection() {
+    dappStore();
+    const connected = getDappDomain().listConnectedOrigins(_dappSession.connectedOrigins, getActiveDAppWalletId());
     const sec = $('dapp-connected-section');
     if (!sec) return;
-    syncDAppStorageSetsIfChanged();
-    const connectedList = getDappDomain().listConnectedOrigins(_dappSession.connectedOrigins, getActiveDAppWalletId());
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const isEn = getState().lang === 'en';
-    if (fw && typeof fw.mountDAppBookmarksPanel === 'function') {
-      sec.classList.toggle('hidden', connectedList.length === 0);
-      fw.mountDAppBookmarksPanel(sec, { mode: 'connected', connected: connectedList, isEn });
-    } else {
-      sec.classList.toggle('hidden', connectedList.length === 0);
-      sec.innerHTML = connectedList
-        .map((item) => `<div class="dapp-connected-item" data-origin="${escapeHtml(item.origin)}"><span>${escapeHtml(item.host)}</span><span>${escapeHtml(item.badges)}</span></div>`)
-        .join('');
-    }
+    sec.classList.toggle('hidden', connected.length === 0);
+    mountDappPanel(sec, 'mountDAppBookmarksPanel', { mode: 'connected', connected });
   }
 
   function renderDAppCatalog() {
     renderDAppConnectedSection();
     const browserMod = getDAppBrowser();
-    const filterEl = $('dapp-filter-bar');
-    const listEl = $('dapp-catalog-list');
     if (!browserMod) return;
-
     const filter = _dappSession.chainFilter || 'ALL';
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const isEn = getState().lang === 'en';
-    const domain = getDappDomain();
-
-    if (filterEl && fw && typeof fw.mountDAppBookmarksPanel === 'function') {
-      fw.mountDAppBookmarksPanel(filterEl, { mode: 'filters', chainFilter: filter, isEn });
-    }
-    if (listEl && fw && typeof fw.mountDAppBookmarksPanel === 'function') {
-      const catalog = domain.filterDappCatalog(browserMod.DAPP_CATALOG, filter);
-      fw.mountDAppBookmarksPanel(listEl, { mode: 'catalog', catalog, chainFilter: filter, isEn });
-    }
+    mountDappPanel($('dapp-filter-bar'), 'mountDAppBookmarksPanel', { mode: 'filters', chainFilter: filter });
+    const catalog = getDappDomain().filterDappCatalog(browserMod.DAPP_CATALOG, filter);
+    mountDappPanel($('dapp-catalog-list'), 'mountDAppBookmarksPanel', { mode: 'catalog', catalog, chainFilter: filter });
   }
 
   function setDAppCatalogFilter(chainFilter) {
@@ -274,6 +230,37 @@
     openSheet('sheet-dapp-browser');
   }
 
+  // ==================== 审批弹窗：内容全在面板，这里只管 Promise 与 sheet 生命周期 ====================
+  function renderDAppApproveSheet() {
+    const details = _dappSession.pendingApproval && _dappSession.pendingApproval.details;
+    if (!details) return;
+    mountDappPanel($('dapp-approve-body'), 'mountDAppApprovePanel', {
+      origin: details.origin || '--',
+      chainLabel: details.chainLabel || details.namespace || '--',
+      method: details.method || '--',
+      account: details.account || '--',
+      summary: details.summary || '--',
+      isHighRisk: Boolean(details.isHighRisk),
+      riskWarning: details.riskWarning || '',
+      approving: false,
+      onConfirm: confirmDAppApproval,
+      onReject: rejectDAppApproval
+    });
+  }
+
+  /** 关闭审批 sheet：撤 open/aria-hidden、按需收 backdrop、解锁滚动。 */
+  function closeDAppApprovalSheet() {
+    const approveSheet = $('sheet-dapp-approve');
+    if (approveSheet && approveSheet.classList.contains('open')) {
+      approveSheet.classList.remove('open');
+      approveSheet.setAttribute('aria-hidden', 'true');
+    }
+    const backdrop = $('sheet-backdrop');
+    const stillOpen = typeof document !== 'undefined' && document.querySelector('.bottom-sheet.open');
+    if (backdrop && !stillOpen) backdrop.classList.remove('open');
+    if (typeof syncSheetScrollLock === 'function') syncSheetScrollLock();
+  }
+
   /** 取消当前待审批请求（切换钱包 / 删除钱包 / 关闭浏览器）：解析为拒绝，绝不静默挂起。 */
   function cancelPendingDAppApproval() {
     const pending = _dappSession.pendingApproval;
@@ -283,79 +270,22 @@
     return true;
   }
 
-  function renderDAppApproveSheet() {
-    if (typeof document === 'undefined' || !$('sheet-dapp-approve')) return;
-    const pending = _dappSession && _dappSession.pendingApproval;
-    if (!pending || !pending.details) return;
-    const details = pending.details;
-    const approveSheet = $('sheet-dapp-approve');
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const approveBody = approveSheet && typeof approveSheet.querySelector === 'function' ? approveSheet.querySelector('.sheet-body') : null;
-    if (fw && typeof fw.mountDAppApprovePanel === 'function' && approveBody) {
-      fw.mountDAppApprovePanel(approveBody, {
-        origin: details.origin || '--',
-        chainLabel: details.chainLabel || details.namespace || '--',
-        method: details.method || '--',
-        account: details.account || '--',
-        summary: details.summary || '--',
-        isHighRisk: Boolean(details.isHighRisk),
-        riskWarning: details.riskWarning || '',
-        approving: false,
-        isEn: getState().lang === 'en',
-        onConfirm: confirmDAppApproval,
-        onReject: rejectDAppApproval
-      });
-    } else {
-      const textFields = {
-        'dapp-approve-origin': details.origin || '--',
-        'dapp-approve-chain': details.chainLabel || details.namespace || '--',
-        'dapp-approve-method': details.method || '--',
-        'dapp-approve-account': details.account || '--',
-        'dapp-approve-detail': details.summary || '--'
-      };
-      Object.entries(textFields).forEach(([id, value]) => {
-        const el = $(id);
-        if (el) el.textContent = value;
-      });
-      const banner = $('dapp-approve-risk-banner');
-      if (banner) {
-        banner.textContent = details.riskWarning || '';
-        banner.classList[details.riskWarning ? 'remove' : 'add']('hidden');
-      }
-    }
-  }
-
   function requestDAppApprovalAsync(details) {
     return new Promise(async (resolve) => {
       cancelPendingDAppApproval();
-
-      if (typeof document === 'undefined' || !$('sheet-dapp-approve')) {
-        resolve(false);
-        return;
-      }
+      if (typeof document === 'undefined' || !$('sheet-dapp-approve')) { resolve(false); return; }
 
       const bridge = nativeBridge();
       if (_dappSession.nativeOpen && bridge) {
         await bridge.setOverlayVisible(false);
         if (!_dappSession.nativeOpen) return void resolve(false);
       }
-
       _dappSession.pendingApproval = {
         details,
         resolve: async (accepted) => {
           _dappSession.pendingApproval = null;
-          const approveSheet = $('sheet-dapp-approve');
-          if (approveSheet) {
-            approveSheet.classList.remove('open');
-            approveSheet.setAttribute('aria-hidden', 'true');
-          }
-          const backdrop = $('sheet-backdrop');
-          const stillOpen = typeof document !== 'undefined' && document.querySelector('.bottom-sheet.open');
-          if (backdrop && !stillOpen) backdrop.classList.remove('open');
-          if (typeof syncSheetScrollLock === 'function') syncSheetScrollLock();
-          if (!accepted && _dappSession.nativeOpen && bridge) {
-            await bridge.setOverlayVisible(true);
-          }
+          closeDAppApprovalSheet();
+          if (!accepted && _dappSession.nativeOpen && bridge) await bridge.setOverlayVisible(true);
           resolve(Boolean(accepted));
         }
       };
@@ -369,44 +299,27 @@
     if (!pending || typeof pending.resolve !== 'function') return;
     const details = pending.details || {};
     if (details.requireSecondConfirm || details.method === 'eth_sign') {
-      if (typeof showConfirmDialogAsync === 'function') {
-        const confirmedBlind = await showConfirmDialogAsync(
-          t(
-            `此请求要求对原始摘要进行高危盲签（eth_sign），可能导致资产被盗：\n${String(details.summary || '')}\n\n仅在完全信任该应用时继续。`,
-            `This request asks for high-risk blind signing (eth_sign), which can drain your assets:\n${String(details.summary || '')}\n\nContinue only if you fully trust this DApp.`
-          ),
-          {
-            danger: true,
-            title: t('⚠️ 高危盲签二次确认', '⚠️ High-Risk Blind Sign'),
-            confirmText: t('确认盲签', 'Confirm Blind Sign'),
-            cancelText: t('拒绝', 'Reject')
-          }
-        );
-        if (!confirmedBlind) {
-          rejectDAppApproval();
-          return;
+      if (typeof showConfirmDialogAsync !== 'function') { rejectDAppApproval(); return; }
+      const confirmedBlind = await showConfirmDialogAsync(
+        t(
+          `此请求要求对原始摘要进行高危盲签（eth_sign），可能导致资产被盗：\n${String(details.summary || '')}\n\n仅在完全信任该应用时继续。`,
+          `This request asks for high-risk blind signing (eth_sign), which can drain your assets:\n${String(details.summary || '')}\n\nContinue only if you fully trust this DApp.`
+        ),
+        {
+          danger: true,
+          title: t('⚠️ 高危盲签二次确认', '⚠️ High-Risk Blind Sign'),
+          confirmText: t('确认盲签', 'Confirm Blind Sign'),
+          cancelText: t('拒绝', 'Reject')
         }
-      } else {
-        rejectDAppApproval();
-        return;
-      }
+      );
+      if (!confirmedBlind) { rejectDAppApproval(); return; }
     }
-    if (_dappSession.pendingApproval === pending && typeof pending.resolve === 'function') {
-      pending.resolve(true);
-    }
+    if (_dappSession.pendingApproval === pending) pending.resolve(true);
   }
 
   function rejectDAppApproval() {
     if (cancelPendingDAppApproval()) return;
-    const approveSheet = $('sheet-dapp-approve');
-    if (approveSheet && approveSheet.classList.contains('open')) {
-      approveSheet.classList.remove('open');
-      approveSheet.setAttribute('aria-hidden', 'true');
-    }
-    const backdrop = $('sheet-backdrop');
-    const stillOpen = typeof document !== 'undefined' && document.querySelector('.bottom-sheet.open');
-    if (backdrop && !stillOpen) backdrop.classList.remove('open');
-    if (typeof syncSheetScrollLock === 'function') syncSheetScrollLock();
+    closeDAppApprovalSheet();
     if (_dappSession.nativeOpen) {
       const bridge = nativeBridge();
       if (bridge) bridge.setOverlayVisible(true);
@@ -415,9 +328,7 @@
 
   async function verifyDAppSecurityAuthAsync(wallet, reasonText) {
     const bridge = nativeBridge();
-    if (_dappSession.nativeOpen && bridge) {
-      await bridge.setOverlayVisible(false);
-    }
+    if (_dappSession.nativeOpen && bridge) await bridge.setOverlayVisible(false);
     try {
       return await verifySecurityAuthAsync(wallet, reasonText);
     } finally {
@@ -425,6 +336,7 @@
     }
   }
 
+  // ==================== 请求转发：读走降权上下文，签名走 WC 授权 ====================
   function handleIncomingNativeBridgePayload(rawEvent) {
     const run = () => _processNativeBridgePayload(rawEvent);
     _dappBridgeQueue = _dappBridgeQueue.then(run, run);
@@ -454,11 +366,8 @@
           ? browserMod.decodeEvmApprovalCalldata(plan.data || '')
           : null;
         const details = getDappDomain().buildApprovalDetails({
-          plan,
-          origin: trusted.origin,
-          method: invocation.method,
-          account: accountFor(invocation.namespace),
-          approval
+          plan, origin: trusted.origin, method: invocation.method,
+          account: accountFor(invocation.namespace), approval
         });
         const approved = await requestDAppApprovalAsync(details);
         if (!approved) return false;
@@ -471,21 +380,14 @@
       sendNearTransactions: async (plan) => {
         const raw = await basePorts.sendNearTransactions(plan);
         const toOutcome = (item, tx) => getDappDomain().buildNearFinalExecutionOutcome({
-          accountId: walletRef.nearAccountId,
-          receiverId: (tx && tx.receiverId) || '',
-          rawOutcome: item
+          accountId: walletRef.nearAccountId, receiverId: (tx && tx.receiverId) || '', rawOutcome: item
         });
         return Array.isArray(raw) ? raw.map((item, i) => toOutcome(item, plan.txs[i])) : toOutcome(raw, plan.txs[0]);
       },
       sendEvmTransaction: async (plan) => {
         const res = await contracts.sendEvmContractCall({
-          wallet,
-          mode: 'auto',
-          chainKey: plan.chainKey,
-          to: plan.to,
-          data: plan.data,
-          value: plan.valueWei,
-          gasLimit: plan.gasLimit
+          wallet, mode: 'auto', chainKey: plan.chainKey, to: plan.to,
+          data: plan.data, value: plan.valueWei, gasLimit: plan.gasLimit
         });
         return (res && res.txHash) || '';
       }
@@ -499,40 +401,25 @@
     const walletId = wallet && wallet.id ? String(wallet.id) : '';
     const chainCfg = activeDappEvmChain();
     const invocation = domain.buildDappWcInvocation({
-      request: msg,
-      origin: trusted.origin,
-      url: trusted.url,
-      walletRef: domain.toDappWalletRef(wallet),
-      walletId,
+      request: msg, origin: trusted.origin, url: trusted.url,
+      walletRef: domain.toDappWalletRef(wallet), walletId,
       connectedNamespaces: domain.connectedNamespacesFor(dappConnState(), walletId, trusted.origin),
       evmChains: domain.toEvmChainList((getContracts() || {}).EVM_CHAINS),
       evmChainId: Number(chainCfg && chainCfg.chainId) || 1,
       codecs: dappCodecs()
     });
-    if (!invocation.ok) {
-      throw domain.dappRpcError(invocation.error.code, invocation.error.message);
-    }
+    if (!invocation.ok) throw domain.dappRpcError(invocation.error.code, invocation.error.message);
+
     const wc = requireWcDomain('dappSigningRequest');
     const { evmChains, ports } = buildDappWcPorts(wallet, trusted, invocation);
     const outcome = await wc.runWcRequest({
-      event: invocation.event,
-      session: invocation.session,
-      walletRef: invocation.walletRef,
-      mappedWalletId: invocation.mappedWalletId,
-      evmChains,
-      ports
+      event: invocation.event, session: invocation.session, walletRef: invocation.walletRef,
+      mappedWalletId: invocation.mappedWalletId, evmChains, ports
     });
-    if (outcome.cancelled) {
-      throw domain.dappRpcError(4001, 'User rejected the request.');
-    }
-    if (!outcome.ok) {
-      throw domain.dappRpcError(outcome.error && outcome.error.code, (outcome.error && outcome.error.message) || 'DApp request failed');
-    }
+    if (outcome.cancelled) throw domain.dappRpcError(4001, 'User rejected the request.');
+    if (!outcome.ok) throw domain.dappRpcError(outcome.error && outcome.error.code, (outcome.error && outcome.error.message) || 'DApp request failed');
     return domain.adaptDappResult({
-      namespace: invocation.namespace,
-      method: invocation.method,
-      result: outcome.result,
-      codecs: dappCodecs()
+      namespace: invocation.namespace, method: invocation.method, result: outcome.result, codecs: dappCodecs()
     });
   }
 
@@ -543,18 +430,14 @@
     const wallet = st && st.getActiveWallet ? st.getActiveWallet() : null;
     const walletId = wallet && wallet.id ? String(wallet.id) : '';
     const ctx = domain.buildReadOnlyDappContext({
-      contracts: getContracts(),
-      codecs: dappCodecs(),
-      wallet,
-      origin: trusted.origin,
-      url: trusted.url,
-      title: msg.title || '',
+      contracts: getContracts(), codecs: dappCodecs(), wallet,
+      origin: trusted.origin, url: trusted.url, title: msg.title || '',
       activeEvmChainKey: _dappSession.activeEvmChainKey,
       hooks: {
         isOriginConnected: (origin, ns) => isDAppOriginConnected(origin, ns, walletId),
         isOriginDisconnected: (origin, ns) => isDAppOriginDisconnected(origin, ns, walletId),
-        markOriginConnected: (origin, ns) => markDAppOriginConnected(origin, ns, walletId),
-        markOriginDisconnected: (origin, ns) => markDAppOriginDisconnected(origin, ns, walletId),
+        markOriginConnected: (origin, ns) => setDAppOriginConnection(origin, ns, walletId, true),
+        markOriginDisconnected: (origin, ns) => setDAppOriginConnection(origin, ns, walletId, false),
         setEvmChain: (key) => { _dappSession.activeEvmChainKey = key || 'eth'; },
         onSessionChainChanged: (chainHex) => {
           const bridge = nativeBridge();
@@ -578,7 +461,6 @@
       try { msg = JSON.parse(msg); } catch (_) { return; }
     }
     if (!msg || !msg.id) return;
-
     const st = getState();
     const wallet = st && st.getActiveWallet ? st.getActiveWallet() : null;
 
@@ -586,15 +468,12 @@
     const trusted = domain.resolveTrustedDappOrigin({
       nativeOrigin: rawEvent && typeof rawEvent === 'object' ? rawEvent.nativeOrigin : '',
       nativeUrl: rawEvent && typeof rawEvent === 'object' ? rawEvent.nativeUrl : '',
-      currentOrigin: _dappSession.currentOrigin,
-      currentUrl: _dappSession.currentUrl,
+      currentOrigin: _dappSession.currentOrigin, currentUrl: _dappSession.currentUrl,
       nativeOpen: _dappSession.nativeOpen,
       sanitize: (raw) => domain.sanitizeDappUrl(raw, { allowHttpLocalhost: isDappLocalDevHost() })
     });
     if (!trusted) {
-      if (bridge) {
-        await bridge.sendResponse({ id: msg.id, error: domain.serializeDappError(domain.dappRpcError(4100, 'Untrusted DApp origin')) });
-      }
+      if (bridge) await bridge.sendResponse({ id: msg.id, error: domain.serializeDappError(domain.dappRpcError(4100, 'Untrusted DApp origin')) });
       return;
     }
 
@@ -616,6 +495,7 @@
     }
   }
 
+  // ==================== webview 生命周期：注入脚本、页面变化、原生深链 ====================
   /** http 只在本地开发（回环页面）放行；生产壳里 location 不是回环就没有这个口子。 */
   function isDappLocalDevHost() {
     // 非浏览器环境（Node 测试 / file:// 壳）拿不到 hostname → 空字符串 → 回环判定为 false。
@@ -631,9 +511,7 @@
     if (_dappSession.boundPlugin === plugin) return;
     _dappSession.boundPlugin = plugin;
 
-    bridge.addListener('bridgeMessage', (ev) => {
-      handleIncomingNativeBridgePayload(ev).catch(() => {});
-    });
+    bridge.addListener('bridgeMessage', (ev) => { handleIncomingNativeBridgePayload(ev).catch(() => {}); });
     bridge.addListener('pageChanged', (ev) => {
       if (!ev || !ev.url) return;
       const domain = getDappDomain();
@@ -643,9 +521,7 @@
       });
       _dappSession.currentUrl = next.currentUrl;
       _dappSession.currentOrigin = next.currentOrigin;
-      if ($('dapp-url-input')) {
-        $('dapp-url-input').value = ev.url;
-      }
+      if ($('dapp-url-input')) $('dapp-url-input').value = ev.url;
     });
     bridge.addListener('browserClosed', () => {
       _dappSession.nativeOpen = false;
@@ -668,10 +544,7 @@
     if (_dappAccountDiscovery) return _dappAccountDiscovery;
     const infra = getDappInfra();
     if (!infra || typeof infra.createDappAccountDiscovery !== 'function') return null;
-    _dappAccountDiscovery = infra.createDappAccountDiscovery({
-      fetchImpl: typeof fetch === 'function' ? fetch : null,
-      timeoutMs: 3500
-    });
+    _dappAccountDiscovery = infra.createDappAccountDiscovery({ fetchImpl: typeof fetch === 'function' ? fetch : null, timeoutMs: 3500 });
     return _dappAccountDiscovery;
   }
 
@@ -688,7 +561,6 @@
       if (st && typeof st.saveWalletsDebounced === 'function') st.saveWalletsDebounced();
       return cached.namedAccount;
     }
-
     if (!wallet.nearPublicKey && wallet.mnemonic && contracts && typeof contracts.ensureWalletSigningKeysAsync === 'function') {
       await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
     }
@@ -699,13 +571,11 @@
 
     const discovery = getDappAccountDiscovery();
     if (!discovery || discovery.isCoolingDown(wid)) return '';
-
     const sources = [() => discovery.fetchFastNearAccountIds(pk)];
     if (contracts && typeof contracts.discoverNearAccountsByPublicKeyAsync === 'function') {
       sources.push(() => contracts.discoverNearAccountsByPublicKeyAsync(pk));
     }
-    const lists = await discovery.discover({ sources });
-    const discovered = domain.mergeNearAccountLists(lists);
+    const discovered = domain.mergeNearAccountLists(await discovery.discover({ sources }));
     if (discovered.length > 0) {
       wallet.nearNamedAccount = discovered[0];
       wallet.discoveredNearAccounts = discovered;
@@ -755,9 +625,7 @@
           // 目录内 DApp 首次打开自动授权（用户已从书签主动进入）；显式断开过的命名空间不重连。
           const autoNamespaces = wallet && wallet.nearNamedAccount ? ['evm', 'solana', 'near'] : ['evm', 'solana'];
           autoNamespaces.forEach((ns) => {
-            if (!isDAppOriginDisconnected(originUrl, ns)) {
-              markDAppOriginConnected(originUrl, ns);
-            }
+            if (!isDAppOriginDisconnected(originUrl, ns)) setDAppOriginConnection(originUrl, ns, undefined, true);
           });
         }
       } catch (_) {}
@@ -769,18 +637,13 @@
       const nearCreds = wallet && contracts && contracts.getWalletNearSignerCredentials
         ? contracts.getWalletNearSignerCredentials(wallet)
         : { accountId: (wallet && (wallet.nearNamedAccount || wallet.nearAddress)) || '', publicKeyStr: '' };
-      const connectedNamespaces = ['evm', 'solana', 'near']
-        .filter((ns) => originUrl && isDAppOriginConnected(originUrl, ns));
+      const connectedNamespaces = ['evm', 'solana', 'near'].filter((ns) => originUrl && isDAppOriginConnected(originUrl, ns));
 
       // 注入脚本只带「已授权的地址」，未授权命名空间注入空串（页面拿不到任何地址）。
       const injectedScript = browserMod.buildInjectedProviderScript(domain.buildInjectedProviderConfig({
-        authorizedOrigin: originUrl,
-        evmAddress,
-        solAddress: (wallet && wallet.solAddress) || '',
-        nearAccountId: nearCreds.accountId || '',
-        nearPublicKey: nearCreds.publicKeyStr || '',
-        chainId: chainCfg && chainCfg.chainId,
-        connectedNamespaces
+        authorizedOrigin: originUrl, evmAddress, solAddress: (wallet && wallet.solAddress) || '',
+        nearAccountId: nearCreds.accountId || '', nearPublicKey: nearCreds.publicKeyStr || '',
+        chainId: chainCfg && chainCfg.chainId, connectedNamespaces
       }));
 
       const bridge = nativeBridge();
@@ -812,6 +675,5 @@
 
   function openDAppFromInput() {
     const input = $('dapp-url-input');
-    const raw = input ? input.value : '';
-    launchDAppUrl(raw).catch(() => {});
+    launchDAppUrl(input ? input.value : '').catch(() => {});
   }
