@@ -954,15 +954,15 @@ test('v6.10 UI/UX Overhaul: 1Click PRL Guard & Lowercase Recipient, 20-Level Ord
   // 4. Live Arbitrum Deposit & Withdraw UI Pre-Validation
   const arbNoBal = uiController.evaluatePerpArbDepositState({ amount: 10, arbUsdc: 0, arbEth: 0 });
   assert.equal(arbNoBal.disabled, true);
-  assert.match(arbNoBal.text, /USDC/);
+  assert.match(arbNoBal.text.zh, /USDC/);
 
   const arbLowAmt = uiController.evaluatePerpArbDepositState({ amount: 3, arbUsdc: 20, arbEth: 0.01 });
   assert.equal(arbLowAmt.disabled, true);
-  assert.match(arbLowAmt.error, /5 USDC/);
+  assert.match(arbLowAmt.error.zh, /5 USDC/);
 
   const arbNoGas = uiController.evaluatePerpArbDepositState({ amount: 10, arbUsdc: 20, arbEth: 0.00005 });
   assert.equal(arbNoGas.disabled, true);
-  assert.match(arbNoGas.error, /ETH/);
+  assert.match(arbNoGas.error.zh, /ETH/);
 
   const arbReady = uiController.evaluatePerpArbDepositState({ amount: 10, arbUsdc: 20, arbEth: 0.005 });
   assert.equal(arbReady.disabled, false);

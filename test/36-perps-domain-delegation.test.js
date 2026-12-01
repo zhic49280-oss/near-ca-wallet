@@ -270,19 +270,23 @@ test('C4-PERPS-164: 提现 Max 走 Domain 取整（向下 2 位，0 不填假余
   assert.equal(zeroInput.value, '');
 });
 
-test('C4-PERPS-164: 资金 sheet 显隐由 Domain 视图模型决定（oneclick/arbitrum/提现）', () => {
+test('C4-PERPS-164: 资金 sheet 只推视图模型给 Preact 面板，hidden 逐键等于 Domain', () => {
   const prevDoc = globalThis.document;
   const prevPerp = { ...state.perp };
   const prevWallet = state.getActiveWallet;
-  const classes = {};
+  const prevPanel = globalThis.__NEARCA_PERP_FUNDING_PANEL__;
+  const writes = [];
   const mkEl = (id) => ({
     id,
-    classList: { add() {}, remove() {}, toggle(name, on) { classes[id] = classes[id] || {}; classes[id][name] = Boolean(on); }, contains() { return false; } },
+    classList: { add() {}, remove() {}, toggle(name, on) { writes.push([id, name, Boolean(on)]); }, contains() { return false; } },
     textContent: ''
   });
   const ids = ['perp-mode-deposit', 'perp-mode-withdraw', 'perp-funding-panel-oneclick', 'perp-funding-panel-arbitrum', 'perp-oc-empty-state', 'perp-oc-form', 'perp-wd-spot-banner'];
   const dom = new Map(ids.map((id) => [id, mkEl(id)]));
   globalThis.document = { getElementById: (id) => dom.get(id) || null, querySelector: () => null, querySelectorAll: () => [] };
+  // 面板由 bundle 发布；Node 接线测试用 stub 精确截获旧层推送的视图模型。
+  const pushed = [];
+  globalThis.__NEARCA_PERP_FUNDING_PANEL__ = { apply: (view) => pushed.push(view) };
   state.getActiveWallet = () => ({ id: 'w_perp_funding' });
   const hlPerps = require('./helpers.js').hlPerps;
   state.perp.account = { spotUsdc: 0, withdrawable: 0 };
@@ -300,15 +304,25 @@ test('C4-PERPS-164: 资金 sheet 显隐由 Domain 视图模型决定（oneclick/
   } finally {
     state.getActiveWallet = prevWallet;
     globalThis.document = prevDoc;
+    globalThis.__NEARCA_PERP_FUNDING_PANEL__ = prevPanel;
     Object.assign(state.perp, prevPerp);
   }
   assert.equal(seen.length, 1, 'funding sheet visibility must come from Domain');
   assert.equal(seen[0].mode, 'withdraw');
   assert.equal(seen[0].tab, 'arbitrum');
-  assert.equal(classes['perp-mode-withdraw'].hidden, false);
-  assert.equal(classes['perp-mode-deposit'].hidden, true);
-  assert.equal(classes['perp-funding-panel-oneclick'].hidden, true);
-  assert.equal(classes['perp-funding-panel-arbitrum'].hidden, false);
-  assert.equal(classes['perp-wd-spot-banner'].hidden, true);   // spotUsdc 0 < 0.01
+  assert.equal(pushed.length >= 1, true, '旧层必须把视图模型推给 Preact 面板');
+  const hiddenView = pushed.find((v) => v && v.hidden);
+  assert.ok(hiddenView, '至少一次推送必须包含 hidden');
+  const expected = perpsDomain.resolvePerpFundingSheetView({ mode: 'withdraw', tab: 'arbitrum', entriesCount: 0, spotUsd: 0 }).hidden;
+  assert.deepEqual(hiddenView.hidden, expected, 'hidden 必须逐键等于 Domain 视图模型');
+  assert.equal(hiddenView.hidden.modeWithdraw, false);
+  assert.equal(hiddenView.hidden.modeDeposit, true);
+  assert.equal(hiddenView.hidden.oneclickPanel, true);
+  assert.equal(hiddenView.hidden.arbitrumPanel, false);
+  assert.equal(hiddenView.hidden.spotBanner, true);   // spotUsdc 0 < 0.01
+  assert.equal(hiddenView.tab, 'arbitrum');
+  assert.deepEqual(hiddenView.title, { zh: '提现到钱包', en: 'Withdraw to Wallet' }, '标题必须是中英成对文案');
+  // 旧层不再直接写 DOM：classList/textContent 由面板独占。
+  assert.deepEqual(writes.filter((w) => w[1] === 'hidden'), [], '旧分片不得再对资金 sheet 节点写 classList');
   assert.ok(hlPerps, 'hyperliquid module is the real chain layer');
 });
