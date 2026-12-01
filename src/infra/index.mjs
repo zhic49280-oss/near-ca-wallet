@@ -16,6 +16,9 @@ export * from './token-icons.mjs';
 export * from './token-catalog-core.mjs';
 export * from './token-catalog-dex.mjs';
 export * from './token-catalog-index.mjs';
+// 质押/理财池静态表（原 src/parts/chain-contracts/010-staking-pools-data.part.js 的唯一实现）。
+// 旧分片只保留 `STAKING_POOLS` 引用转发（同一数组引用，指标回填对旧消费者立即可见）。
+export * from './staking-pools.mjs';
 export * from './bridges.mjs';
 export * from './storage/index.mjs';
 export * from './vault/index.mjs';

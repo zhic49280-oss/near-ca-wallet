@@ -21,6 +21,8 @@ import './near-intents-bridge.mjs';
 import './exec-bridge.mjs';
 // 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
 import './ref-dex-bridge.mjs';
+// 旧分片 120 的 wNEAR 充值 / NEP-141 存储押金准备通过 globalThis.NearCAExecution.nearSwapFunding 取到 Chains 唯一实现。
+import './near-funding-bridge.mjs';
 // 旧分片 030/050 的 SmartRouter 报价与币对归一薄 delegate 通过 globalThis.NearCAExecution.{nearSmartRouter,nearPair} 取到同一实现。
 import './near-quote-bridge.mjs';
 // 旧分片 045 的机密意图薄 delegate 通过 globalThis.NearCAExecution.nearConfidential 取到 Chains 唯一实现。

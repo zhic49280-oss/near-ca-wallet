@@ -289,3 +289,40 @@ export function describeNearStorageError(err, t) {
       return null;
   }
 }
+
+// ==================== NEP-145 存储押金换算（字节 → yoctoNEAR） ====================
+
+/**
+ * 协议存储单价：1 字节 = 10^19 yoctoNEAR（NEAR `storage_byte_cost` 口径，与 domain/amounts/gas-plan.mjs
+ * 的 NEAR_STORAGE_BYTES_YOCTO 同值同义；这里再导出一份常量名以便存储模块自洽，值只有一处真实来源）。
+ */
+export const NEAR_STORAGE_BYTE_COST_YOCTO = 10n ** 19n;
+
+/**
+ * 字节数 → 存储押金（yoctoNEAR 十进制串）。
+ * 非法/负数返回 null（不返回 0 冒充「不需要押金」）。
+ */
+export function storageDepositYoctoForBytes(bytes) {
+  // 严格十进制整数：空串/负数/小数/非数字一律 null（`BigInt('')` 会静默变成 0，不能给它机会）。
+  const raw = String(bytes === undefined || bytes === null ? '' : bytes).trim();
+  if (!/^\d+$/.test(raw)) return null;
+  return (BigInt(raw) * NEAR_STORAGE_BYTE_COST_YOCTO).toString();
+}
+
+/**
+ * 批量 key 的存储押金计划（如 NEP-141 账户记录、白名单 key）。纯计算、不触网。
+ * `bytesPerKey` 必须由调用方给出实测值（链上 `storage_balance_bounds.min` 或已测量占用），本模块不猜协议布局。
+ * 已知答案口径：1 字节 = 10^19 yoctoNEAR。
+ * @returns {{ addedKeys:number, addedBytes:number, depositYocto:string }|null}
+ */
+export function planStorageKeyDeposits({ keys = [], bytesPerKey, existingKeys = [] } = {}) {
+  const perKey = Number(bytesPerKey);
+  if (!Number.isFinite(perKey) || perKey <= 0) return null;
+  const toKey = (item) => String(item === undefined || item === null ? '' : item).trim().toLowerCase();
+  const existing = new Set((Array.isArray(existingKeys) ? existingKeys : []).map(toKey).filter(Boolean));
+  const wanted = Array.from(new Set((Array.isArray(keys) ? keys : []).map(toKey).filter(Boolean)));
+  const addedKeys = wanted.filter((key) => !existing.has(key)).length;
+  const addedBytes = addedKeys * perKey;
+  const depositYocto = storageDepositYoctoForBytes(addedBytes);
+  return depositYocto === null ? null : { addedKeys, addedBytes, depositYocto };
+}
