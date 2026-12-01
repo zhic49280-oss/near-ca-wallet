@@ -307,52 +307,6 @@
   let _lastTokenDetailMergedItems = [];
   let _lastMiningNormalizedPayouts = [];
   let _txDetailFetchSeq = 0;
-  let _lastDetailHistorySig = '';
-
-  function renderTokenDetailHistoryList() {
-    const listEl = $('token-detail-history-list');
-    const allBtn = $('token-detail-history-all-btn');
-    if (!listEl) return;
-    const st = getState();
-    const wallet = st.getActiveWallet();
-    const symKey = _tokenDetailState.symbolKey;
-    const chainFilter = _tokenDetailState.chainFilter || 'all';
-    if (!wallet || !symKey) {
-      _lastTokenDetailMergedItems = [];
-      _lastDetailHistorySig = '';
-      if (allBtn) allBtn.classList.add('hidden');
-      unmountPreactContainer(listEl);
-      return;
-    }
-
-    const items = getMergedTokenHistoryItems(wallet, symKey, chainFilter);
-    _lastTokenDetailMergedItems = items;
-    if (allBtn) allBtn.classList.toggle('hidden', items.length === 0);
-
-    const nextSig = `${wallet.id}|${symKey}|${chainFilter}|${_tokenDetailState.historyLoading ? 1 : 0}|${_tokenDetailState.historyPartialUnavailable ? 1 : 0}|${st.lang}|${items.slice(0, 6).map((x) => `${x.id || x.txHash || ''}:${x.status || ''}:${x.timestamp || ''}`).join(',')}`;
-    if (nextSig === _lastDetailHistorySig && listEl.innerHTML) return;
-    _lastDetailHistorySig = nextSig;
-
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (fw && typeof fw.isPanelSlotRegistered === 'function' && fw.isPanelSlotRegistered(listEl.id)) return;
-
-    if (_tokenDetailState.historyLoading && items.length === 0) {
-      listEl.innerHTML = `<div style="color:var(--text-muted);text-align:center;padding:8px 0;">${escapeHtml(t('正在加载链上交易记录...', 'Loading on-chain activity...'))}</div>`;
-      return;
-    }
-    if (items.length === 0) {
-      const emptyMsg = _tokenDetailState.historyPartialUnavailable
-        ? t('部分网络暂无法拉取历史记录，可点击右上方前往区块浏览器查看', 'History on some networks is temporarily unavailable; tap Explorer above to view on-chain')
-        : t('暂无该代币链上变动记录，可点击右上方前往区块浏览器查看', 'No recent token activity found; click Explorer above to view on-chain');
-      listEl.innerHTML = `<div style="color:var(--text-muted);text-align:center;padding:8px 0;">${escapeHtml(emptyMsg)}</div>`;
-      return;
-    }
-
-    const partialHint = _tokenDetailState.historyPartialUnavailable
-      ? `<div style="color:var(--text-muted);font-size:11px;text-align:center;padding-top:4px;">${escapeHtml(t('部分网络暂无法拉取历史记录，可点击右上方前往区块浏览器查看', 'History on some networks is temporarily unavailable; tap Explorer above to view on-chain'))}</div>`
-      : '';
-    listEl.innerHTML = renderCompactTxPreviewHtml(items, 'token', symKey) + partialHint;
-  }
 
   function openAllTokenHistorySheet() {
     const st = getState();

@@ -240,6 +240,10 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
       querySelector: () => null
     };
 
+    // 代币详情渲染已迁入 Preact：截获推给面板的视图模型（历史行由 TokenHistoryPanel 渲染）。
+    const detailViews = [];
+    const prevDetailBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { detailViews.push(view); return true; } };
     try {
       const activePrlAddr = wallet.address;
       await withMockedFetch(async (url) => {
@@ -270,10 +274,13 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
         uiController.openTokenDetailSheet('PRL', 'prl');
         await new Promise((r) => setTimeout(r, 40));
 
-        const compactHtml = domMap.get('token-detail-history-list').innerHTML;
-        assert.equal((compactHtml.match(/class="tx-compact-row"/g) || []).length, 3, 'Token detail preview must show top 3 items only');
-        assert.ok(compactHtml.includes('-1 PRL'), 'Send row must display transfer amount -1 PRL');
-        assert.equal(domMap.get('token-detail-history-all-btn').classList.contains('hidden'), false, 'All > button must be visible');
+        const detailView = detailViews[detailViews.length - 1];
+        assert.ok(detailView && detailView.history, 'token detail must push its history view model');
+        assert.equal(detailView.history.items.length, 5, 'view model carries every merged history item (the panel slices the preview)');
+        assert.equal(detailView.historyAllVisible, true, 'All > button must be visible');
+        const detailParts = detailView.history.items.map((it) => detailView.history.resolveTxDisplayParts(it, 'PRL').amtText);
+        assert.ok(detailParts.includes('-1 PRL'), `Send row must display transfer amount -1 PRL, got ${JSON.stringify(detailParts)}`);
+        assert.equal(domMap.get('token-detail-history-list').innerHTML, '', 'legacy must not write the history list anymore');
 
         uiController.openAllTokenHistorySheet();
         assert.equal(domMap.get('sheet-tx-history').classList.contains('open'), true);
@@ -308,6 +315,8 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
         assert.equal(domMap.get('mining-payouts-all-btn').classList.contains('hidden'), false);
       });
     } finally {
+      if (prevDetailBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevDetailBridge;
       globalThis.document = prevDoc;
     }
   });

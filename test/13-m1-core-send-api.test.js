@@ -203,6 +203,10 @@ test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter 
       ['token-detail-history-all-btn', createMockDomElement('token-detail-history-all-btn')]
     ]);
     globalThis.document = { getElementById: (id) => domMap2.get(id) || null, querySelectorAll: () => [] };
+    // 详情页渲染已迁入 Preact：截获视图模型，断言交给 TokenHistoryPanel 的数据（旧层不再写 innerHTML）。
+    const arcViews = [];
+    const prevArcBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { arcViews.push(view); return true; } };
     try {
       await withMockedFetch(async (url, opts) => {
         if (url.includes('explorer.arc.io')) {
@@ -237,9 +241,15 @@ test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter 
         const arcLog = merged.find((x) => x.txHash === '0x' + 'ab'.repeat(32));
         assert.ok(arcLog, 'RPC eth_getLogs fallback must recover Arc USDC Transfer on Blockscout 403');
         assert.equal(arcLog.amount, 10, 'Arc 0x3600... Transfer logs must decode at 6 decimals');
-        assert.equal(histEl.innerHTML.includes('403'), false, 'Must never show raw HTTP 403 to user');
+        const arcView = arcViews[arcViews.length - 1];
+        assert.ok(arcView && arcView.history, 'token detail must push its history view model');
+        assert.ok(arcView.history.items.some((x) => x.txHash === '0x' + 'ab'.repeat(32)), 'recovered log reaches the panel');
+        assert.equal(JSON.stringify(arcView.history.items).includes('403'), false, 'Must never show raw HTTP 403 to user');
+        assert.equal(histEl.innerHTML, '', 'legacy must not write the history list anymore');
       });
     } finally {
+      if (prevArcBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevArcBridge;
       globalThis.document = prevDoc2;
     }
   });
@@ -594,6 +604,9 @@ test('M1.7: Iteration 2 regressions — toUserFriendlyError nesting/NotAllowedEr
         ['token-detail-history-all-btn', createMockDomElement('token-detail-history-all-btn')]
       ]);
       globalThis.document = { getElementById: (id) => domMap.get(id) || null, querySelectorAll: () => [] };
+      const partialViews = [];
+      const prevPartialBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { partialViews.push(view); return true; } };
       try {
         await withMockedFetch(async (url, opts) => {
           if (url.includes('arbitrum.blockscout.com')) {
@@ -612,10 +625,16 @@ test('M1.7: Iteration 2 regressions — toUserFriendlyError nesting/NotAllowedEr
         }, async () => {
           uiController.openTokenDetailSheet('USDC', 'arb');
           await new Promise((r) => setTimeout(r, 40));
-          assert.match(histEl.innerHTML, /temporarily unavailable/i);
-          assert.equal(histEl.innerHTML.includes('No recent token activity found'), false);
+          const partialView = partialViews[partialViews.length - 1];
+          assert.ok(partialView && partialView.history, 'token detail must push its history view model');
+          assert.equal(partialView.history.partialUnavailable, true, 'half-direction getLogs failure must surface partialUnavailable');
+          assert.equal(partialView.history.loading, false, 'loading must settle after the fetch');
+          assert.equal(partialView.history.items.length, 0, 'no fabricated rows when both directions failed');
+          assert.equal(histEl.innerHTML, '', 'legacy must not write the history list anymore');
         });
       } finally {
+        if (prevPartialBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+        else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevPartialBridge;
         globalThis.document = prevDoc;
       }
     });

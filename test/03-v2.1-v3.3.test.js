@@ -27,6 +27,29 @@ const {
   createMockDomElement
 } = require('./helpers.js');
 
+/**
+ * 代币详情弹窗的渲染已迁入 Preact（`src/app/components/TokenDetailPanel.jsx`）。
+ * Node 单测没有 DOM/Preact，旧分片只把视图模型推进全局桥 `__NEARCA_TOKEN_DETAIL_SHEET__`；
+ * 这里截获每次推送的视图模型，断言「旧层交给 UI 的真实数据」，而不是已经不再由旧层生成的 innerHTML。
+ */
+function installTokenDetailSheetCapture() {
+  const pushes = [];
+  const prev = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+  globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = {
+    apply: (view) => { pushes.push(view); return true; },
+    nodes: {},
+    slots: {}
+  };
+  return {
+    pushes,
+    last: () => pushes[pushes.length - 1] || null,
+    restore: () => {
+      if (prev === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prev;
+    }
+  };
+}
+
 // ==================== v2.1 Biometrics, Native iOS/Android & Security Modal ====================
 
 test('v2.1 Native iOS/Android Capacitor Security Bridge Files & Config', () => {
@@ -708,6 +731,7 @@ test('v2.9: OKX-style Token Detail Sheet (openTokenDetailSheet, setTokenDetailCh
       querySelectorAll: () => []
     };
 
+    let detailCapture = null;
     try {
       // 1. Home list hides chain mini-pills and opens Token Detail Sheet on click
       uiController.renderUnifiedAssetList();
@@ -731,6 +755,7 @@ test('v2.9: OKX-style Token Detail Sheet (openTokenDetailSheet, setTokenDetailCh
       assert.equal(reNormalized.activityHistory[0].txHash, 'LocalTxHash1111111111111111');
 
       // 3. Open Token Detail Sheet for PRL with mocked explorer APIs
+      detailCapture = installTokenDetailSheetCapture();
       await withMockedFetch(async (url) => {
         if (url.includes('api.prlscan.com/v1/addresses/')) {
           return jsonResponse({
@@ -760,37 +785,59 @@ test('v2.9: OKX-style Token Detail Sheet (openTokenDetailSheet, setTokenDetailCh
       }, async () => {
         uiController.openTokenDetailSheet('PRL');
         assert.equal(domMap.get('sheet-token-detail').classList.contains('open'), true);
-        assert.equal(domMap.get('token-detail-title').textContent, 'PRL');
-        assert.equal(domMap.get('token-detail-balance').textContent, '150');
-        assert.equal(domMap.get('token-detail-usd').textContent, '$63.00');
-        assert.ok(domMap.get('token-detail-chains').innerHTML.includes('data-action="set-token-detail-chain" data-chain="all"'));
-        assert.ok(domMap.get('token-detail-chains').innerHTML.includes('data-action="set-token-detail-chain" data-chain="prl"'));
-        assert.ok(domMap.get('token-detail-chains').innerHTML.includes('data-action="set-token-detail-chain" data-chain="near"'));
-        assert.equal(domMap.get('token-detail-breakdown-card').classList.contains('hidden'), false);
-        assert.ok(domMap.get('token-detail-breakdown-list').innerHTML.includes('Pearl Network'));
+        const opened = detailCapture.last();
+        assert.ok(opened, 'token detail sheet must push its view model to the Preact panel');
+        assert.equal(opened.symbol, 'PRL');
+        assert.equal(opened.balanceText, '150');
+        assert.equal(opened.usdText, '$63.00');
+        assert.deepEqual(opened.chains.items.map((i) => i.chain), ['all', 'prl', 'near'], 'chain pills come from aggregate entries');
+        assert.equal(opened.chains.activeChain, 'all');
+        assert.equal(opened.addrVisible, false, 'addr row is hidden on all networks');
+        assert.equal(opened.breakdownVisible, true);
+        assert.deepEqual(
+          opened.breakdown.entries.map((e) => e.blockchain).sort(),
+          ['near', 'prl'],
+          'breakdown lists every chain entry'
+        );
+        assert.equal(opened.breakdown.getChainMeta('prl').name, 'Pearl Network');
+        // 旧分片不再自建详情页 DOM（渲染在 Preact），这些都是空字符串
+        assert.equal(domMap.get('token-detail-chains').innerHTML, '');
+        assert.equal(domMap.get('token-detail-breakdown-list').innerHTML, '');
+        assert.equal(domMap.get('token-detail-title').textContent, '');
 
         // Let background fetch settle
         await new Promise((r) => setTimeout(r, 30));
-        const histHtml = domMap.get('token-detail-history-list').innerHTML;
-        assert.ok(histHtml.includes('PRL ➔ USDC'), 'Local activity must appear in history');
-        assert.ok(histHtml.includes('prl_tx_001'), 'Pearl L1 history must appear');
-        assert.ok(histHtml.includes('near_ft_001'), 'NEAR NEP-141 history must appear');
+        const historyView = detailCapture.last().history;
+        const hashes = historyView.items.map((i) => i.txHash);
+        assert.ok(hashes.includes('LocalTxHash1111111111111111'), 'Local activity must appear in history');
+        assert.ok(hashes.includes('prl_tx_001'), 'Pearl L1 history must appear');
+        assert.ok(hashes.includes('near_ft_001'), 'NEAR NEP-141 history must appear');
+        assert.equal(detailCapture.last().historyAllVisible, true, 'All > button must be visible when history exists');
+        const localSwap = historyView.items.find((i) => i.txHash === 'LocalTxHash1111111111111111');
+        const swapParts = historyView.resolveTxDisplayParts(localSwap, 'PRL');
+        assert.ok(swapParts.actionTitle.includes('PRL ➔ USDC'), 'Swap row keeps the PRL ➔ USDC pair label');
 
         // 4. Filter by 'prl' chain
         uiController.setTokenDetailChain('prl');
-        assert.equal(domMap.get('token-detail-balance').textContent, '100');
-        assert.equal(domMap.get('token-detail-addr').textContent, wallet.address);
-        assert.ok(domMap.get('token-detail-explorer-link').href.includes('prlscan.com/address/'));
-        assert.equal(domMap.get('token-detail-breakdown-card').classList.contains('hidden'), true);
+        const prlView = detailCapture.last();
+        assert.equal(prlView.balanceText, '100');
+        assert.equal(prlView.addrVisible, true);
+        assert.equal(prlView.addrText, wallet.address);
+        assert.ok(prlView.explorerHref.includes('prlscan.com/address/'));
+        assert.equal(prlView.explorerVisible, true);
+        assert.equal(prlView.breakdownVisible, false);
+        assert.deepEqual(prlView.breakdown.entries, [], 'chain filter clears the breakdown rows');
         await new Promise((r) => setTimeout(r, 30));
 
         // 5. Open NEAR Token Detail Sheet and verify Earn pool matching
         uiController.openTokenDetailSheet('NEAR');
-        const earnCard = domMap.get('token-detail-earn-card');
-        const earnHtml = domMap.get('token-detail-earn-list').innerHTML;
-        assert.equal(earnCard.classList.contains('hidden'), false, 'NEAR detail sheet must unhide Earn section');
-        assert.ok(earnHtml.includes('rhea_rnear'), 'NEAR detail sheet must list Rhea rNEAR pool');
-        assert.ok(earnHtml.includes('NEAR ➔ rNEAR'));
+        const nearView = detailCapture.last();
+        assert.equal(nearView.earnVisible, true, 'NEAR detail sheet must unhide Earn section');
+        const rhea = nearView.earn.pools.find((p) => p.id === 'rhea_rnear');
+        assert.ok(rhea, 'NEAR detail sheet must list Rhea rNEAR pool');
+        assert.equal(rhea.inSymbol, 'NEAR');
+        assert.equal(rhea.outSymbol, 'rNEAR');
+        assert.equal(nearView.earn.isEn, false);
         await new Promise((r) => setTimeout(r, 30));
       });
 
@@ -799,6 +846,7 @@ test('v2.9: OKX-style Token Detail Sheet (openTokenDetailSheet, setTokenDetailCh
       assert.ok(timerId);
       clearInterval(timerId);
     } finally {
+      if (detailCapture) detailCapture.restore();
       globalThis.document = prevDoc;
       state.wallets = prevWallets;
       state.activeWalletId = prevActiveId;
@@ -932,38 +980,39 @@ test('v3.0: Pill-scroll CSS, address-row visibility, chain-scoped earn/staking g
       querySelectorAll: () => []
     };
 
+    const detailCapture = installTokenDetailSheetCapture();
     try {
       await withMockedFetch(async () => jsonResponse({}, 404, 'Not Found'), async () => {
+        const isLendingPool = (p) => Boolean(p && (p.isErc4626 || p.isAaveV3 || p.isLockConvert || p.isBurrowSupply));
         uiController.openTokenDetailSheet('SOL');
-        assert.equal(domMap.get('token-detail-addr-row').classList.contains('hidden'), true, 'addr-row must be hidden on all networks');
+        assert.equal(detailCapture.last().addrVisible, false, 'addr-row must be hidden on all networks');
         uiController.setTokenDetailChain('sol');
-        assert.equal(domMap.get('token-detail-addr-row').classList.contains('hidden'), false, 'addr-row must show on sol network');
-        assert.equal(domMap.get('token-detail-earn-card').classList.contains('hidden'), false, 'Solana staking pools must show on sol');
-        assert.ok(domMap.get('token-detail-earn-list').innerHTML.includes('jito_sol'));
+        assert.equal(detailCapture.last().addrVisible, true, 'addr-row must show on sol network');
+        assert.equal(detailCapture.last().earnVisible, true, 'Solana staking pools must show on sol');
+        assert.ok(detailCapture.last().earn.pools.some((p) => p.id === 'jito_sol'));
 
         uiController.setTokenDetailChain('near');
-        assert.equal(domMap.get('token-detail-addr-row').classList.contains('hidden'), false, 'addr-row must show on near network');
-        assert.equal(domMap.get('token-detail-earn-card').classList.contains('hidden'), true, 'Solana SOL pools must not appear when near network is selected');
+        assert.equal(detailCapture.last().addrVisible, true, 'addr-row must show on near network');
+        assert.equal(detailCapture.last().earnVisible, false, 'Solana SOL pools must not appear when near network is selected');
 
         uiController.openTokenDetailSheet('ETH');
-        const ethEarnHtml = domMap.get('token-detail-earn-list').innerHTML;
-        assert.ok(ethEarnHtml.includes('Staking'), 'Staking card header must render for ETH');
-        assert.ok(ethEarnHtml.includes('Lending &amp; Earn'), 'Lending & Earn card header must render for ETH (aave_eth_weth)');
-        assert.ok(ethEarnHtml.includes('lido_steth'));
-        assert.ok(ethEarnHtml.includes('aave_eth_weth'));
+        const ethPools = detailCapture.last().earn.pools;
+        assert.ok(ethPools.some((p) => !isLendingPool(p)), 'Staking card header must render for ETH (staked pools present)');
+        assert.ok(ethPools.some(isLendingPool), 'Lending & Earn card header must render for ETH (aave_eth_weth)');
+        assert.ok(ethPools.some((p) => p.id === 'lido_steth'));
+        assert.ok(ethPools.some((p) => p.id === 'aave_eth_weth'));
 
         uiController.openTokenDetailSheet('USDC');
-        const usdcAllEarnHtml = domMap.get('token-detail-earn-list').innerHTML;
-        assert.ok(usdcAllEarnHtml.includes('Lending &amp; Earn'), 'Lending & Earn card header must render for USDC');
-        assert.equal(usdcAllEarnHtml.includes('⚡'), false);
-        assert.ok(usdcAllEarnHtml.includes('aave_eth_usdc'));
-        assert.ok(usdcAllEarnHtml.includes('aave_arb_usdc'));
+        const usdcAllPools = detailCapture.last().earn.pools;
+        assert.ok(usdcAllPools.every(isLendingPool), 'USDC must only match Lending & Earn pools');
+        assert.ok(usdcAllPools.some((p) => p.id === 'aave_eth_usdc'));
+        assert.ok(usdcAllPools.some((p) => p.id === 'aave_arb_usdc'));
 
         uiController.setTokenDetailChain('eth');
-        const usdcEthHtml = domMap.get('token-detail-earn-list').innerHTML;
-        assert.ok(usdcEthHtml.includes('aave_eth_usdc'));
-        assert.equal(usdcEthHtml.includes('aave_arb_usdc'), false, 'Chain filter eth must exclude Arbitrum Aave pool');
-        assert.equal(usdcEthHtml.includes('aave_base_usdc'), false, 'Chain filter eth must exclude Base Aave pool');
+        const usdcEthPools = detailCapture.last().earn.pools;
+        assert.ok(usdcEthPools.some((p) => p.id === 'aave_eth_usdc'));
+        assert.equal(usdcEthPools.some((p) => p.id === 'aave_arb_usdc'), false, 'Chain filter eth must exclude Arbitrum Aave pool');
+        assert.equal(usdcEthPools.some((p) => p.id === 'aave_base_usdc'), false, 'Chain filter eth must exclude Base Aave pool');
 
         // 6. Earn View lending filter & category badge
         uiController.setEarnPoolFilter('lending');
@@ -981,6 +1030,7 @@ test('v3.0: Pill-scroll CSS, address-row visibility, chain-scoped earn/staking g
         assert.ok(lendingHtml.includes('pool-cat-badge cat-vault'));
       });
     } finally {
+      detailCapture.restore();
       globalThis.document = prevDoc;
       state.wallets = prevWallets;
       state.activeWalletId = prevActiveId;
@@ -1195,6 +1245,7 @@ test('v3.1: Burrow NEAR/USDT & Aave ETH lending pools, EVM holder counts, localS
       querySelectorAll: () => []
     };
 
+    const detailCapture = installTokenDetailSheetCapture();
     try {
       await withMockedFetch(async (url) => {
         if (url.includes('api.ref.finance/get-rnear-apy')) return jsonResponse({ data: 5.55 });
@@ -1202,13 +1253,20 @@ test('v3.1: Burrow NEAR/USDT & Aave ETH lending pools, EVM holder counts, localS
       }, async () => {
         uiController.openTokenDetailSheet('NEAR');
         await new Promise((r) => setTimeout(r, 40));
-        const earnHtml = domMap.get('token-detail-earn-list').innerHTML;
-        assert.ok(earnHtml.includes('rhea_rnear'));
-        assert.ok(earnHtml.includes('burrow_near_wnear'));
-        assert.ok(earnHtml.includes('5.55%'), 'Background staking refresh must re-render live APY in open Token Detail Sheet');
-        assert.equal((earnHtml.match(/ios-glass-card/g) || []).length, 2, 'NEAR must render two separate cards for Staking and Lending & Earn');
+        const nearPools = detailCapture.last().earn.pools;
+        const poolById = Object.fromEntries(nearPools.map((p) => [p.id, p]));
+        assert.ok(poolById.rhea_rnear);
+        assert.ok(poolById.burrow_near_wnear);
+        assert.ok(
+          String(poolById.rhea_rnear.apyText).includes('5.55%'),
+          'Background staking refresh must re-push live APY to the open Token Detail Sheet'
+        );
+        const isLending = (p) => Boolean(p && (p.isErc4626 || p.isAaveV3 || p.isLockConvert || p.isBurrowSupply));
+        assert.equal(isLending(poolById.rhea_rnear), false, 'rNEAR stays in the Staking card');
+        assert.equal(isLending(poolById.burrow_near_wnear), true, 'Burrow stays in the Lending & Earn card');
       });
     } finally {
+      detailCapture.restore();
       globalThis.document = prevDoc;
       state.wallets = prevWallets;
       state.activeWalletId = prevActiveId;

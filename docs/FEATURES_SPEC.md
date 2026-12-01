@@ -27,7 +27,7 @@
   6. `mountPerpBottomList` (`#perp-bottom-list`)：渲染永续合约底部 6 宫格持仓、当前委托（含止盈止损触发单）与历史成交（含方向、盈亏与手续费）；
   7. `mountLimitOrdersPanel` (`#limit-orders-list`)：响应式订阅 `['limit', 'lang']`，渲染限价单活跃挂单与历史记录；
   8. `mountEarnPoolsPanel` (`#staking-pools-list`)：响应式订阅 `['earn', 'lang']`，渲染质押池卡片与实时 APY（未返回时显示 `--`）；
-  9. `mountTokenHistoryPanel` (`#token-detail-history-list`)：渲染代币详情交易历史记录；
+  9. `TokenDetailPanel`（`applyTokenDetailSheet`，`#sheet-token-detail` 全动态区域）：代币详情弹窗的图标/标题/链胶囊/余额/USD/收款地址行/分链明细/赚币卡/最近交易/价格栏唯一实现；`mountTokenHistoryPanel` (`#token-detail-history-list`) 与 `mountTokenBreakdownPanel` 作为该弹窗的两个 PanelSlot 分支承载交易历史与分链明细；
   10. `mountContactsPanel` (`#contacts-list`)：渲染地址簿联系人列表；
   11. `mountNearKeysPanel` / `mountSolRentPanel` / `mountNearStoragePanel`：渲染 NEAR 密钥管理、Solana 租金回收与 NEAR 存储退押金面板；
   12. `mountWalletListPanel` / `mountBackupSecretsPanel` / `mountWalletAddressesPanel`：渲染多钱包切换列表、助记词/私钥安全备份与全链地址列表；

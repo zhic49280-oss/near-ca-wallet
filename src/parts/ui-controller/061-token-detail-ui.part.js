@@ -1,12 +1,46 @@
-  function renderTokenDetailSheet() {
+  // ==================== Token Detail Sheet：数据整形（渲染由 Preact 独占） ====================
+  // 视图唯一实现在 src/app/components/TokenDetailPanel.jsx（applyTokenDetailSheet）；
+  // 本分片只负责「取钱包 → 聚合组 → 格式化」，把视图模型推进去，不再自建任何 DOM/HTML。
+
+  let _tokenDetailRenderWarned = false;
+
+  function getTokenDetailSheetBridge() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridge = g ? g.__NEARCA_TOKEN_DETAIL_SHEET__ : null;
+    return bridge && typeof bridge.apply === 'function' ? bridge : null;
+  }
+
+  function buildTokenDetailHistoryProps(wallet, symKey, chainFilter, isEn) {
+    const tokens = getTokens();
+    if (!wallet || !symKey) {
+      _lastTokenDetailMergedItems = [];
+      return { items: [], symKey: '', loading: false, partialUnavailable: false, isEn };
+    }
+    const items = getMergedTokenHistoryItems(wallet, symKey, chainFilter);
+    _lastTokenDetailMergedItems = items;
+    return {
+      items,
+      symKey,
+      loading: Boolean(_tokenDetailState.historyLoading),
+      partialUnavailable: Boolean(_tokenDetailState.historyPartialUnavailable),
+      isEn,
+      resolveTxDisplayParts,
+      formatRelativeActivityTime,
+      formatActivityTime,
+      formatTxConfirmBadgeText,
+      getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null)
+    };
+  }
+
+  function buildTokenDetailViewModel() {
     const st = getState();
     const tokens = getTokens();
     const contracts = getContracts();
     const wallet = st.getActiveWallet();
-    if (!wallet || !_tokenDetailState.symbolKey) return;
+    if (!wallet || !_tokenDetailState.symbolKey) return null;
 
     const group = resolveTokenDetailGroup(wallet, _tokenDetailState.symbolKey);
-    if (!group) return;
+    if (!group) return null;
 
     const symKey = group.symbolKey;
     const validChains = new Set(group.entries.map((e) => e.blockchain));
@@ -20,30 +54,8 @@
     const activeChain = chainFilter !== 'all'
       ? chainFilter
       : (activeEntry ? activeEntry.blockchain : 'near');
+    const isEn = st.lang === 'en';
 
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const iconEl = $('token-detail-icon');
-    if (iconEl) {
-      if (fw && typeof fw.mountTokenDetailIcon === 'function') {
-        fw.mountTokenDetailIcon(iconEl, {
-          symbol: group.symbol,
-          blockchain: activeChain,
-          showChainBadge: chainFilter !== 'all'
-        });
-      } else {
-        iconEl.innerHTML = tokens.renderTokenIconWithBadge(
-          { symbol: group.symbol, blockchain: activeChain },
-          30,
-          chainFilter !== 'all'
-        );
-      }
-    }
-    const titleEl = $('token-detail-title');
-    if (titleEl) {
-      titleEl.textContent = group.symbol;
-    }
-
-    // Build per-chain summary pills
     const chainTotals = new Map();
     for (const e of group.entries) {
       const bc = e.blockchain;
@@ -55,38 +67,18 @@
         cur.balance = (cur.balance === null ? 0 : cur.balance) + e.balance;
       }
     }
+    const chainItems = [
+      { chain: 'all', label: '' },
+      ...Array.from(chainTotals.values()).map((ct) => {
+        const meta = tokens.getChainMeta(ct.blockchain);
+        const balSuffix = typeof ct.balance === 'number' && ct.balance > 0 ? ` · ${formatBal(ct.balance, 4)}` : '';
+        return {
+          chain: ct.blockchain,
+          label: (meta.shortName || meta.name) + balSuffix
+        };
+      })
+    ];
 
-    const chainsEl = $('token-detail-chains');
-    if (chainsEl) {
-      if (fw && typeof fw.mountTokenDetailChains === 'function') {
-        const chainItems = [
-          { chain: 'all', label: t('全部网络', 'All Networks') },
-          ...Array.from(chainTotals.values()).map((ct) => {
-            const meta = tokens.getChainMeta(ct.blockchain);
-            const balSuffix = typeof ct.balance === 'number' && ct.balance > 0 ? ` · ${formatBal(ct.balance, 4)}` : '';
-            return {
-              chain: ct.blockchain,
-              label: (meta.shortName || meta.name) + balSuffix
-            };
-          })
-        ];
-        fw.mountTokenDetailChains(chainsEl, {
-          items: chainItems,
-          activeChain: chainFilter,
-          onSelectChain: (ch) => setTokenDetailChain(ch)
-        });
-      } else {
-        const allPill = `<button type="button" class="filter-pill ${chainFilter === 'all' ? 'active' : ''}" data-action="set-token-detail-chain" data-chain="all">${escapeHtml(t('全部网络', 'All Networks'))}</button>`;
-        const netPills = Array.from(chainTotals.values()).map((ct) => {
-          const meta = tokens.getChainMeta(ct.blockchain);
-          const balSuffix = typeof ct.balance === 'number' && ct.balance > 0 ? ` · ${formatBal(ct.balance, 4)}` : '';
-          return `<button type="button" class="filter-pill ${chainFilter === ct.blockchain ? 'active' : ''}" data-action="set-token-detail-chain" data-chain="${escapeHtml(ct.blockchain)}">${escapeHtml((meta.shortName || meta.name) + balSuffix)}</button>`;
-        }).join('');
-        chainsEl.innerHTML = allPill + netPills;
-      }
-    }
-
-    // Compute balance & USD for active scope
     const scopedEntries = chainFilter === 'all'
       ? group.entries
       : group.entries.filter((e) => e.blockchain === chainFilter);
@@ -101,169 +93,85 @@
     const displayBal = anyLoaded ? balSum : null;
     const displayUsd = (displayBal !== null && group.price !== null) ? displayBal * group.price : null;
 
-    if ($('token-detail-balance')) $('token-detail-balance').textContent = displayBal !== null ? formatBal(displayBal, 6) : '--';
-    if ($('token-detail-usd')) $('token-detail-usd').textContent = displayUsd !== null ? formatUsd(displayUsd) : '--';
-
     const recvAddr = getWalletDefaultRecipientForChain(wallet, activeChain) || '';
-    const addrRowEl = $('token-detail-addr-row');
-    if (addrRowEl) {
-      if (chainFilter === 'all') {
-        addrRowEl.classList.add('hidden');
-      } else {
-        addrRowEl.classList.remove('hidden');
-      }
-    }
-    if ($('token-detail-addr')) $('token-detail-addr').textContent = recvAddr || '--';
+    const explorerUrl = getExplorerAddressUrl(activeChain, recvAddr);
+    const explorerVisible = Boolean(recvAddr) && isValidHttpsUrl(explorerUrl);
 
-    const explorerEl = $('token-detail-explorer-link');
-    if (explorerEl) {
-      const url = getExplorerAddressUrl(activeChain, recvAddr);
-      const valid = isValidHttpsUrl(url);
-      explorerEl.href = valid ? url : '#';
-      explorerEl.classList.toggle('hidden', !valid);
-    }
+    const showBreakdown = chainFilter === 'all';
+    const breakdownEntries = showBreakdown
+      ? [...group.entries].sort((a, b) => {
+        const ba = typeof a.balance === 'number' ? a.balance : -1;
+        const bb = typeof b.balance === 'number' ? b.balance : -1;
+        return bb - ba;
+      })
+      : [];
 
-    // Per-chain breakdown card
-    const breakdownCard = $('token-detail-breakdown-card');
-    const breakdownList = $('token-detail-breakdown-list');
-    if (breakdownCard && breakdownList) {
-      if (chainFilter === 'all') {
-        breakdownCard.classList.remove('hidden');
-        const sortedEntries = [...group.entries].sort((a, b) => {
-          const ba = typeof a.balance === 'number' ? a.balance : -1;
-          const bb = typeof b.balance === 'number' ? b.balance : -1;
-          return bb - ba;
-        });
-        if (fw && typeof fw.mountTokenBreakdownPanel === 'function') {
-          fw.mountTokenBreakdownPanel(breakdownList, {
-            entries: sortedEntries,
-            symbol: group.symbol,
-            isEn: st.lang === 'en',
-            formatBal,
-            getChainMeta: (bc) => tokens.getChainMeta(bc)
-          });
-        } else {
-          breakdownList.innerHTML = sortedEntries.map((e) => {
-            const meta = tokens.getChainMeta(e.blockchain);
-            const cleanNetName = meta.name || e.networkName;
-            const balStr = formatBal(e.balance, 6);
-            return `<div class="detail-row-item"><div class="flex items-center gap-2" style="min-width:0;flex:1;">${tokens.renderTokenIconWithBadge(e.token, 28, true)}<div class="flex flex-col" style="min-width:0;"><span style="font-weight:700;font-size:12.5px;color:#fff;">${escapeHtml(cleanNetName)}</span><span class="mono" style="font-size:11.5px;color:var(--text-secondary);">${escapeHtml(balStr)} ${escapeHtml(group.symbol)}</span></div></div><div class="flex gap-1" style="flex-shrink:0;"><button type="button" class="mini-action-btn primary" data-action="detail-swap" data-asset-id="${escapeHtml(e.assetId)}" data-chain="${escapeHtml(e.blockchain)}" data-contract="${escapeHtml(e.contractAddress || '')}">${escapeHtml(t('闪兑', 'Swap'))}</button><button type="button" class="mini-action-btn" data-action="detail-send" data-symbol="${escapeHtml(group.symbol)}" data-chain="${escapeHtml(e.blockchain)}" data-asset-id="${escapeHtml(e.assetId)}" data-contract="${escapeHtml(e.contractAddress || '')}">${escapeHtml(t('转账', 'Send'))}</button></div></div>`;
-          }).join('');
-        }
-      } else {
-        breakdownCard.classList.add('hidden');
-        if (fw && typeof fw.mountTokenBreakdownPanel === 'function') {
-          fw.mountTokenBreakdownPanel(breakdownList, { entries: [], symbol: group.symbol, isEn: st.lang === 'en' });
-        } else {
-          unmountPreactContainer(breakdownList);
-        }
-      }
-    }
+    const allPools = (st.staking && st.staking.pools) || (contracts && contracts.STAKING_POOLS) || [];
+    const matchedPools = allPools.filter((p) => {
+      if (!p) return false;
+      const symMatch = String(p.inSymbol || '').toUpperCase() === symKey || String(p.outSymbol || '').toUpperCase() === symKey;
+      if (!symMatch) return false;
+      if (chainFilter !== 'all' && String(p.chain || '').toLowerCase() !== chainFilter) return false;
+      return true;
+    });
+    const earnPools = matchedPools.map((p) => ({
+      ...p,
+      catMeta: getPoolCategoryMeta(p),
+      iconUrl: getPoolIconUrl(p),
+      apyText: formatPoolApyText(p)
+    }));
 
-    // Earn / Staking / Lending section matching this token
-    const earnCard = $('token-detail-earn-card');
-    const earnList = $('token-detail-earn-list');
-    if (earnCard && earnList) {
-      const allPools = (st.staking && st.staking.pools) || (contracts && contracts.STAKING_POOLS) || [];
-      const matchedPools = allPools.filter((p) => {
-        if (!p) return false;
-        const symMatch = String(p.inSymbol || '').toUpperCase() === symKey || String(p.outSymbol || '').toUpperCase() === symKey;
-        if (!symMatch) return false;
-        if (chainFilter !== 'all' && String(p.chain || '').toLowerCase() !== chainFilter) return false;
-        return true;
-      });
+    const history = buildTokenDetailHistoryProps(wallet, symKey, chainFilter, isEn);
 
-      if (matchedPools.length > 0) {
-        earnCard.classList.remove('hidden');
-        if (fw && typeof fw.mountTokenDetailEarnList === 'function') {
-          const enrichedPools = matchedPools.map((p) => ({
-            ...p,
-            catMeta: getPoolCategoryMeta(p),
-            iconUrl: getPoolIconUrl(p),
-            apyText: formatPoolApyText(p)
-          }));
-          fw.mountTokenDetailEarnList(earnList, {
-            pools: enrichedPools,
-            isEn: st.lang === 'en',
-            onOpenPool: (pid) => openTokenDetailPool(pid)
-          });
-        } else {
-          const renderPoolRows = (poolList) => poolList.map((p) => {
-            const catMeta = getPoolCategoryMeta(p);
-            return `<button type="button" class="detail-row-item detail-row-clickable" data-action="open-token-detail-pool" data-pool-id="${escapeHtml(p.id)}"><div class="flex items-center gap-2" style="min-width:0;flex:1;">${tokens.renderTokenIconWithBadge({ symbol: p.outSymbol, blockchain: p.chain, logoURI: getPoolIconUrl(p) }, 26, true)}<div class="flex flex-col" style="min-width:0;"><div class="flex items-center gap-1" style="flex-wrap:wrap;"><span style="font-weight:700;font-size:12.5px;color:#fff;">${escapeHtml(p.name)}</span><span class="pool-cat-badge ${catMeta.cls}">${escapeHtml(catMeta.label)}</span></div><span style="font-size:11px;color:var(--text-secondary);">${escapeHtml(p.protocol || p.chainLabel || '')} · ${escapeHtml(p.inSymbol)} ➔ ${escapeHtml(p.outSymbol)}</span></div></div><span class="mono text-emerald" style="font-weight:800;font-size:13px;flex-shrink:0;">${escapeHtml(formatPoolApyText(p))}</span></button>`;
-          }).join('');
-          const stakingPools = matchedPools.filter((p) => !p.isErc4626 && !p.isAaveV3 && !p.isLockConvert && !p.isBurrowSupply);
-          const earnLendingPools = matchedPools.filter((p) => p.isErc4626 || p.isAaveV3 || p.isLockConvert || p.isBurrowSupply);
-          const cards = [];
-          if (stakingPools.length > 0) cards.push(`<div class="ios-glass-card flex flex-col gap-2"><div class="flex items-center justify-between"><span style="font-weight:700;font-size:13px;color:#fff;">⚡ ${escapeHtml(t('链上质押 (Staking)', 'Staking'))}</span><span class="pool-cat-badge cat-staking">${escapeHtml(t('质押', 'Staking'))}</span></div><div class="flex flex-col gap-2">${renderPoolRows(stakingPools)}</div></div>`);
-          if (earnLendingPools.length > 0) cards.push(`<div class="ios-glass-card flex flex-col gap-2"><div class="flex items-center justify-between"><span style="font-weight:700;font-size:13px;color:#fff;">🏦 ${escapeHtml(t('借贷与存款生息 (Lending & Earn)', 'Lending & Earn'))}</span><span class="pool-cat-badge cat-lending">${escapeHtml(t('借贷', 'Lending'))}</span></div><div class="flex flex-col gap-2">${renderPoolRows(earnLendingPools)}</div></div>`);
-          earnList.innerHTML = cards.join('');
-        }
-      } else {
-        earnCard.classList.add('hidden');
-        if (fw && typeof fw.mountTokenDetailEarnList === 'function') {
-          fw.mountTokenDetailEarnList(earnList, { pools: [], isEn: st.lang === 'en' });
-        } else {
-          unmountPreactContainer(earnList);
-        }
-      }
-    }
-
-    // Bottom live price bar
-    if ($('token-detail-price-label')) {
-      $('token-detail-price-label').textContent = `${group.symbol} ${t('实时参考价', 'Live Price')}`;
-    }
-    if ($('token-detail-price-val')) {
-      $('token-detail-price-val').textContent = group.price !== null ? formatTokenPrice(group.price) : '--';
-    }
-
-    renderTokenDetailHistoryWithFramework();
+    return {
+      symbol: group.symbol,
+      icon: { symbol: group.symbol, blockchain: activeChain, showChainBadge: chainFilter !== 'all' },
+      chains: {
+        items: chainItems,
+        activeChain: chainFilter,
+        onSelectChain: (ch) => setTokenDetailChain(ch)
+      },
+      balanceText: displayBal !== null ? formatBal(displayBal, 6) : '--',
+      usdText: displayUsd !== null ? formatUsd(displayUsd) : '--',
+      addrVisible: chainFilter !== 'all',
+      addrText: recvAddr || '--',
+      explorerHref: explorerVisible ? explorerUrl : '#',
+      explorerVisible,
+      breakdownVisible: showBreakdown,
+      breakdown: {
+        entries: breakdownEntries,
+        symbol: group.symbol,
+        isEn,
+        formatBal,
+        getChainMeta: (bc) => tokens.getChainMeta(bc)
+      },
+      earnVisible: earnPools.length > 0,
+      earn: {
+        pools: earnPools,
+        isEn,
+        onOpenPool: (pid) => openTokenDetailPool(pid)
+      },
+      historyAllVisible: history.items.length > 0,
+      history,
+      priceText: group.price !== null ? formatTokenPrice(group.price) : '--'
+    };
   }
 
-  function renderTokenDetailHistoryWithFramework() {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const listEl = $('token-detail-history-list');
-    const allBtn = $('token-detail-history-all-btn');
-    if (fw && typeof fw.mountTokenHistoryPanel === 'function' && listEl) {
-      const st = getState();
-      const wallet = st.getActiveWallet();
-      const symKey = _tokenDetailState.symbolKey;
-      const chainFilter = _tokenDetailState.chainFilter || 'all';
-      if (!wallet || !symKey) {
-        _lastTokenDetailMergedItems = [];
-        _lastDetailHistorySig = '';
-        if (allBtn) allBtn.classList.add('hidden');
-        fw.mountTokenHistoryPanel(listEl, {
-          items: [],
-          symKey: '',
-          loading: false,
-          partialUnavailable: false,
-          isEn: st.lang === 'en'
-        });
-        return;
+  function renderTokenDetailSheet() {
+    const view = buildTokenDetailViewModel();
+    if (!view) return false;
+    const bridge = getTokenDetailSheetBridge();
+    if (!bridge) {
+      // Preact 独占渲染：缺桥等于 UI 未加载，旧层不再自建 DOM（丢一帧好过双渲染）。
+      if (!_tokenDetailRenderWarned) {
+        _tokenDetailRenderWarned = true;
+        if (typeof console !== 'undefined' && console.warn) {
+          console.warn('[token-detail] Preact 面板未加载，代币详情页保持空态');
+        }
       }
-      const items = getMergedTokenHistoryItems(wallet, symKey, chainFilter);
-      _lastTokenDetailMergedItems = items;
-      if (allBtn) allBtn.classList.toggle('hidden', items.length === 0);
-      const nextSig = `${wallet.id}|${symKey}|${chainFilter}|${_tokenDetailState.historyLoading ? 1 : 0}|${_tokenDetailState.historyPartialUnavailable ? 1 : 0}|${st.lang}|${items.slice(0, 6).map((x) => `${x.id || x.txHash || ''}:${x.status || ''}:${x.timestamp || ''}`).join(',')}`;
-      if (nextSig === _lastDetailHistorySig && listEl.innerHTML) return;
-      _lastDetailHistorySig = nextSig;
-      const tokens = getTokens();
-      fw.mountTokenHistoryPanel(listEl, {
-        items,
-        symKey,
-        loading: Boolean(_tokenDetailState.historyLoading),
-        partialUnavailable: Boolean(_tokenDetailState.historyPartialUnavailable),
-        isEn: st.lang === 'en',
-        resolveTxDisplayParts,
-        formatRelativeActivityTime,
-        formatActivityTime,
-        formatTxConfirmBadgeText,
-        getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null)
-      });
-      return;
+      return false;
     }
-    renderTokenDetailHistoryList();
+    return bridge.apply(view);
   }
 
   function tokenDetailAction(actionType) {
@@ -430,7 +338,7 @@
     const seq = ++_tokenDetailState.fetchSeq;
     _tokenDetailState.historyLoading = true;
     _tokenDetailState.historyPartialUnavailable = false;
-    renderTokenDetailHistoryWithFramework();
+    renderTokenDetailSheet();
 
     const targetChains = chainFilter !== 'all'
       ? [chainFilter]
@@ -719,7 +627,7 @@
     _tokenDetailState.historyItems = chunks.flat().filter(Boolean);
     _tokenDetailState.historyPartialUnavailable = partialUnavailable;
     _tokenDetailState.historyLoading = false;
-    renderTokenDetailHistoryWithFramework();
+    renderTokenDetailSheet();
   }
 
   let _autoSyncTimer = null;
