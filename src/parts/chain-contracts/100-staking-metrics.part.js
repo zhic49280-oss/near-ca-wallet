@@ -90,12 +90,6 @@
     } catch (_) {}
   }
 
-  /** 池筛选与 TVL 排序：唯一实现在 Domain（metrics.filterAndSortLlamaPools）。 */
-  function filterAndSortLlamaPools(rawPools) {
-    const metrics = getEarnMetrics();
-    return metrics ? metrics.filterAndSortLlamaPools(rawPools) : [];
-  }
-
   /**
    * Fetches live APY and conversion rates across all staking/lending pools from real RPCs and protocol APIs.
    * Never populates fake values: keeps apy/rate as null when an upstream feed is unreachable.
@@ -114,6 +108,10 @@
   }
 
   async function _runFetchLiveStakingMetrics(opts = {}) {
+    // 指标纯计算/格式化唯一实现在 Domain（src/domain/earn/metrics.mjs + format-metrics.mjs）。
+    // 桥接缺失直接显式报错（EARN_METRICS_UNAVAILABLE），不返回缺字段的池数据、更不填默认 APY。
+    const M = requireEarnMetrics('fetchLiveStakingMetrics');
+    const lang = getConfiguredLang();
     const setPool = (id, patch) => {
       const target = findStakingPool(id);
       if (target && patch && typeof patch === 'object') {
@@ -121,58 +119,19 @@
       }
     };
 
-    const formatCompactNum = (val) => {
-      const n = Number(val);
-      if (!Number.isFinite(n) || n <= 0) return null;
-      const lang = getConfiguredLang();
-      if (lang === 'en') {
-        if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-        if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
-        if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-        return Math.round(n).toLocaleString('en-US');
-      }
-      if (n >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
-      if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString('en-US')}万`;
-      return Math.round(n).toLocaleString('en-US');
-    };
-    const formatTvlToken = (tokenAmt, sym, usdAmt = null) => {
-      const cTok = formatCompactNum(tokenAmt);
-      if (!cTok) return null;
-      const cUsd = usdAmt > 0 ? formatCompactNum(usdAmt) : null;
-      return cUsd ? `${cTok} ${sym} ($${cUsd})` : `${cTok} ${sym}`;
-    };
+    // 旧分片只留 delegate：格式化（亿/万 · K/M/B · TVL 文本）在 Domain/earn/format-metrics.mjs。
+    const formatTvlToken = (tokenAmt, sym, usdAmt = null) => M.formatTvlToken(tokenAmt, sym, usdAmt, lang);
 
     if (!_llamaPoolsCache.data) {
       const persisted = loadPersistedLlamaCache(LLAMA_STALE_TTL_MS);
       if (persisted) _llamaPoolsCache = persisted;
     }
-    const useCachedLlama = Boolean(opts && opts.useCache === true && Array.isArray(_llamaPoolsCache.data) && (Date.now() - _llamaPoolsCache.ts < LLAMA_FRESH_TTL_MS));
+    const cachedLlamaPools = Array.isArray(_llamaPoolsCache.data) ? _llamaPoolsCache.data : null;
+    const useCachedLlama = Boolean(opts && opts.useCache === true && cachedLlamaPools && M.isSnapshotFresh(_llamaPoolsCache.ts, LLAMA_FRESH_TTL_MS));
+    // 超时竞速（Domain settleWithin）：5500ms 请求 deadline 之外再留 5800ms 兜底，避免 DeFiLlama 拖死首屏。
     const llamaPromise = useCachedLlama
-      ? Promise.resolve({ data: _llamaPoolsCache.data })
-      : Promise.race([
-          fetchJsonWithTimeout('https://yields.llama.fi/pools', {}, 5500).catch(() => null),
-          new Promise((resolve) => {
-            const tmr = setTimeout(() => resolve(null), 5800);
-            if (tmr && typeof tmr.unref === 'function') tmr.unref();
-          })
-        ]);
-    const runTasksWithLimit = async (taskFns, limit = 6) => {
-      const results = new Array(taskFns.length);
-      let cursor = 0;
-      const worker = async () => {
-        while (cursor < taskFns.length) {
-          const i = cursor++;
-          try {
-            results[i] = { status: 'fulfilled', value: await taskFns[i]() };
-          } catch (reason) {
-            results[i] = { status: 'rejected', reason };
-          }
-        }
-      };
-      const workers = Array.from({ length: Math.min(limit, taskFns.length) }, () => worker());
-      await Promise.all(workers);
-      return results;
-    };
+      ? Promise.resolve({ data: cachedLlamaPools })
+      : M.settleWithin(fetchJsonWithTimeout('https://yields.llama.fi/pools', {}, 5500).catch(() => null), 5800);
 
     const fastTaskFns = [
       () => fetchJsonWithTimeout('https://validators.narwallets.com/metrics_json', {}, 6000),
@@ -231,7 +190,7 @@
       () => fetchJsonWithTimeout('https://api.geckoterminal.com/api/v2/networks/hyperevm/tokens/0xfd739d4e423301ce9385c1fb8850539d657c296d/info', {}, 6000)
     ];
 
-    const fastResults = await runTasksWithLimit(fastTaskFns, 6);
+    const fastResults = await M.runTasksWithLimit(fastTaskFns, 6);
     const [
       narRes,
       rnearSummaryRes,
@@ -277,32 +236,29 @@
     // If caller wants early render, notify once NEAR/Jito/Marinade/Blockscout RPCs are in while DeFiLlama finishes in parallel
     let earlyLlama = null;
     if (opts && typeof opts.onFastUpdate === 'function') {
-      const probe = await Promise.race([
+      // 120ms 探针：DeFiLlama 已在并行拉取，先到就先渲染，超时用 { done: false } 让快指标先行（Domain settleWithin）。
+      const probe = await M.settleWithin(
         llamaPromise.then((v) => ({ done: true, value: v })).catch(() => ({ done: true, value: null })),
-        new Promise((resolve) => setTimeout(() => resolve({ done: false, value: null }), 120))
-      ]);
+        120,
+        { done: false, value: null }
+      );
       if (probe && probe.done) {
         earlyLlama = probe.value;
       } else {
         // Apply fast NEAR/Solana/Lido metrics first so UI shows numbers without waiting 4s for DeFiLlama JSON
         try {
           if (narRes.status === 'fulfilled' && narRes.value) {
-            const metrics = getEarnMetrics();
-            if (metrics) {
-              const vm = metrics.apyFromValidatorMetrics(narRes.value);
-              if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
-              if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
-              if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
-            }
+            const vm = M.apyFromValidatorMetrics(narRes.value);
+            if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
+            if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
+            if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
           }
           if (rnearApyRes.status === 'fulfilled' && rnearApyRes.value && rnearApyRes.value.data !== undefined) {
-            const metrics = getEarnMetrics();
-            const apy = metrics ? metrics.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 }) : null;
+            const apy = M.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 });
             if (apy !== null) setPool('rhea_rnear', { apy });
           }
           if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy)) {
-            const metrics = getEarnMetrics();
-            const apy = metrics ? metrics.apyFromDailyApySeries(jitoApyRes.value.apy) : null;
+            const apy = M.apyFromDailyApySeries(jitoApyRes.value.apy);
             if (apy !== null) setPool('jito_sol', { apy });
           }
           opts.onFastUpdate(STAKING_POOLS);
@@ -315,46 +271,37 @@
     try {
       const llamaRaw = earlyLlama || (await llamaPromise);
       if (llamaRaw && Array.isArray(llamaRaw.data)) {
-        llamaPools = useCachedLlama ? llamaRaw.data : filterAndSortLlamaPools(llamaRaw.data);
+        llamaPools = useCachedLlama ? llamaRaw.data : M.filterAndSortLlamaPools(llamaRaw.data);
         if (!useCachedLlama && llamaPools.length > 0) llamaFromNetwork = true;
       }
     } catch (_) {
       llamaPools = [];
     }
-    if (llamaFromNetwork) {
+    // 快照合并（Domain mergeLlamaPoolsSnapshot）：网络结果优先并落盘；超时/失败回退未过期旧快照。
+    const llamaSnapshot = M.mergeLlamaPoolsSnapshot({
+      pools: llamaPools,
+      fromNetwork: llamaFromNetwork,
+      cachedPools: cachedLlamaPools,
+      cacheTs: _llamaPoolsCache.ts,
+      staleTtlMs: LLAMA_STALE_TTL_MS
+    });
+    llamaPools = llamaSnapshot.pools;
+    if (llamaSnapshot.persist) {
       _llamaPoolsCache = { ts: Date.now(), data: llamaPools };
       savePersistedLlamaCache(llamaPools);
-    } else if (llamaPools.length === 0 && Array.isArray(_llamaPoolsCache.data) && (Date.now() - _llamaPoolsCache.ts < LLAMA_STALE_TTL_MS)) {
-      // Graceful stale fallback if yields.llama.fi timed out or failed
-      llamaPools = _llamaPoolsCache.data;
     }
     // DeFiLlama 兜底选择（唯一实现：Domain metrics.pickTopLlamaPool / resolveLlamaApy / resolveLlamaTvlUsd）
-    const findLlamaPool = (predicate, opts) => {
-      const metrics = getEarnMetrics();
-      return metrics ? metrics.pickTopLlamaPool(llamaPools, predicate, opts) : null;
-    };
-    const findLlamaApy = (predicate) => {
-      const metrics = getEarnMetrics();
-      return metrics ? metrics.resolveLlamaApy(llamaPools, predicate) : null;
-    };
-    const findLlamaTvlUsd = (predicate) => {
-      const metrics = getEarnMetrics();
-      return metrics ? metrics.resolveLlamaTvlUsd(llamaPools, predicate) : null;
-    };
-    const findLlamaTvlText = (predicate) => {
-      const usd = findLlamaTvlUsd(predicate);
-      const c = usd === null ? null : formatCompactNum(usd);
-      return c ? `$${c}` : null;
-    };
+    const findLlamaApy = (predicate) => M.resolveLlamaApy(llamaPools, predicate);
+    const findLlamaTvlUsd = (predicate) => M.resolveLlamaTvlUsd(llamaPools, predicate);
+    const findLlamaTvlText = (predicate) => M.formatUsdCompact(findLlamaTvlUsd(predicate), lang);
 
     // 1. Rhea Liquid Staking (NEAR -> rNEAR, lst.rhealab.near)
     if (rnearSummaryRes.status === 'fulfilled' && rnearSummaryRes.value) {
       const sum = rnearSummaryRes.value;
-      const metrics = getEarnMetrics();
-      const ftPrice = sum.ft_price && metrics ? metrics.scaledRawToAmount(sum.ft_price, 12, 12) : null;
-      const ftRate = ftPrice ? metrics.rateFromUnitPrice(ftPrice) : null;
+      const ftPrice = sum.ft_price ? M.scaledRawToAmount(sum.ft_price, 12, 12) : null;
+      const ftRate = ftPrice ? M.rateFromUnitPrice(ftPrice) : null;
       if (ftRate !== null) setPool('rhea_rnear', { rate: ftRate });
-      const stakedNear = sum.total_staked_near_amount && metrics ? metrics.scaledRawToAmount(sum.total_staked_near_amount, 18, 6) : null;
+      const stakedNear = sum.total_staked_near_amount ? M.scaledRawToAmount(sum.total_staked_near_amount, 18, 6) : null;
       const tvlText = stakedNear ? formatTvlToken(stakedNear, 'NEAR') : null;
       if (tvlText) setPool('rhea_rnear', { tvlText, tvlTokenAmount: stakedNear });
     }
@@ -363,8 +310,7 @@
     }
     let rnearApy = null;
     if (rnearApyRes.status === 'fulfilled' && rnearApyRes.value && rnearApyRes.value.data !== undefined) {
-      const metrics = getEarnMetrics();
-      rnearApy = metrics ? metrics.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 }) : null;
+      rnearApy = M.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 });
     }
     if (rnearApy === null) {
       rnearApy = findLlamaApy((p) => p.project === 'rhea-lst' && String(p.symbol || '').toUpperCase() === 'RNEAR');
@@ -373,28 +319,22 @@
 
     // 2. Rhea xRHEA Staking (RHEA -> xRHEA, xtoken.rhealab.near)
     if (xrheaVpRes.status === 'fulfilled' && xrheaVpRes.value !== null && xrheaVpRes.value !== undefined) {
-      const metrics = getEarnMetrics();
       const priceRheaPerXrhea = Number(xrheaVpRes.value) / 1e8;
-      const rate = metrics && Number.isFinite(priceRheaPerXrhea) && priceRheaPerXrhea > 0
-        ? metrics.rateFromUnitPrice(priceRheaPerXrhea)
-        : null;
+      const rate = M.rateFromUnitPrice(priceRheaPerXrhea);
       if (rate !== null) setPool('rhea_xrhea', { rate });
     }
     let xrheaApy = null;
     if (xrheaMetaRes.status === 'fulfilled' && xrheaMetaRes.value) {
       const cm = xrheaMetaRes.value;
-      const metrics = getEarnMetrics();
-      if (metrics) {
-        xrheaApy = metrics.apyFromRewardPerSecond({
-          rewardPerSec: cm.reward_per_sec,
-          lockedAmount: cm.cur_locked_token_amount || cm.locked_token_amount,
-          maxPercent: 500
-        });
-        const lockedRaw = cm.cur_locked_token_amount || cm.locked_token_amount;
-        const lockedRhea = lockedRaw ? metrics.scaledRawToAmount(lockedRaw, 12, 6) : null;
-        const tvlText = lockedRhea ? formatTvlToken(lockedRhea, 'RHEA') : null;
-        if (tvlText) setPool('rhea_xrhea', { tvlText, tvlTokenAmount: lockedRhea });
-      }
+      xrheaApy = M.apyFromRewardPerSecond({
+        rewardPerSec: cm.reward_per_sec,
+        lockedAmount: cm.cur_locked_token_amount || cm.locked_token_amount,
+        maxPercent: 500
+      });
+      const lockedRaw = cm.cur_locked_token_amount || cm.locked_token_amount;
+      const lockedRhea = lockedRaw ? M.scaledRawToAmount(lockedRaw, 12, 6) : null;
+      const tvlText = lockedRhea ? formatTvlToken(lockedRhea, 'RHEA') : null;
+      if (tvlText) setPool('rhea_xrhea', { tvlText, tvlTokenAmount: lockedRhea });
       if (Number(cm.current_account_num) > 0) {
         setPool('rhea_xrhea', { stakersCount: Number(cm.current_account_num) });
       }
@@ -406,20 +346,18 @@
 
     // 3. Rhea oRHEA Convert (orhea-conv.rhealab.near)
     if (orheaStratRes.status === 'fulfilled' && orheaStratRes.value && typeof orheaStratRes.value === 'object') {
-      const metrics = getEarnMetrics();
-      const lockInfo = metrics ? metrics.lockTierRates(orheaStratRes.value) : null;
+      const lockInfo = M.lockTierRates(orheaStratRes.value);
       if (lockInfo) {
         setPool('rhea_orhea_convert', {
           lockTiers: lockInfo.tiers,
           rate: lockInfo.maxRate,
-          rateRangeText: `${lockInfo.minRate.toFixed(2)} ~ ${lockInfo.maxRate.toFixed(2)} RHEA`,
+          rateRangeText: M.formatRateRange(lockInfo.minRate, lockInfo.maxRate, 'RHEA'),
           apy: null
         });
       }
     }
     if (orheaAmountsRes.status === 'fulfilled' && orheaAmountsRes.value && orheaAmountsRes.value['otoken.rhealab.near']) {
-      const metrics = getEarnMetrics();
-      const amtOrhea = metrics ? metrics.scaledRawToAmount(orheaAmountsRes.value['otoken.rhealab.near'], 12, 6) : null;
+      const amtOrhea = M.scaledRawToAmount(orheaAmountsRes.value['otoken.rhealab.near'], 12, 6);
       const tvlText = amtOrhea ? formatTvlToken(amtOrhea, 'oRHEA') : null;
       if (tvlText) setPool('rhea_orhea_convert', { tvlText, tvlTokenAmount: amtOrhea });
     }
@@ -429,18 +367,14 @@
 
     // 4 & 5. Meta Pool (stNEAR) & LiNEAR
     if (narRes.status === 'fulfilled' && narRes.value) {
-      const metrics = getEarnMetrics();
-      if (metrics) {
-        const vm = metrics.apyFromValidatorMetrics(narRes.value);
-        if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
-        if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
-        if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
-      }
+      const vm = M.apyFromValidatorMetrics(narRes.value);
+      if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
+      if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
+      if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
     }
     if (metapoolStateRes.status === 'fulfilled' && metapoolStateRes.value) {
       const ms = metapoolStateRes.value;
-      const metrics = getEarnMetrics();
-      const staked = ms.total_for_staking && metrics ? metrics.scaledRawToAmount(ms.total_for_staking, 18, 6) : null;
+      const staked = ms.total_for_staking ? M.scaledRawToAmount(ms.total_for_staking, 18, 6) : null;
       const tvlText = staked ? formatTvlToken(staked, 'NEAR') : null;
       if (tvlText) setPool('metapool_stnear', { tvlText, tvlTokenAmount: staked });
       if (Number(ms.accounts_count) > 0) {
@@ -449,11 +383,10 @@
     }
     if (linearSummaryRes.status === 'fulfilled' && linearSummaryRes.value) {
       const ls = linearSummaryRes.value;
-      const metrics = getEarnMetrics();
-      const linearPrice = ls.ft_price && metrics ? metrics.scaledRawToAmount(ls.ft_price, 12, 12) : null;
-      const linearRate = linearPrice ? metrics.rateFromUnitPrice(linearPrice) : null;
+      const linearPrice = ls.ft_price ? M.scaledRawToAmount(ls.ft_price, 12, 12) : null;
+      const linearRate = linearPrice ? M.rateFromUnitPrice(linearPrice) : null;
       if (linearRate !== null) setPool('linear_near', { rate: linearRate });
-      const linearStaked = ls.total_staked_near_amount && metrics ? metrics.scaledRawToAmount(ls.total_staked_near_amount, 18, 6) : null;
+      const linearStaked = ls.total_staked_near_amount ? M.scaledRawToAmount(ls.total_staked_near_amount, 18, 6) : null;
       const linearTvl = linearStaked ? formatTvlToken(linearStaked, 'NEAR') : null;
       if (linearTvl) setPool('linear_near', { tvlText: linearTvl, tvlTokenAmount: linearStaked });
     }
@@ -462,14 +395,13 @@
     }
 
     // 6. Stader NearX
-    const staderMetrics = getEarnMetrics();
-    const staderPrice = staderPriceRes.status === 'fulfilled' && staderPriceRes.value && staderMetrics
-      ? staderMetrics.scaledRawToAmount(staderPriceRes.value, 12, 12)
+    const staderPrice = staderPriceRes.status === 'fulfilled' && staderPriceRes.value
+      ? M.scaledRawToAmount(staderPriceRes.value, 12, 12)
       : null;
-    const staderRate = staderPrice ? staderMetrics.rateFromUnitPrice(staderPrice) : null;
+    const staderRate = staderPrice ? M.rateFromUnitPrice(staderPrice) : null;
     if (staderRate !== null) setPool('stader_nearx', { rate: staderRate });
-    const staderStaked = staderTotalRes.status === 'fulfilled' && staderTotalRes.value && staderMetrics
-      ? staderMetrics.scaledRawToAmount(staderTotalRes.value, 18, 6)
+    const staderStaked = staderTotalRes.status === 'fulfilled' && staderTotalRes.value
+      ? M.scaledRawToAmount(staderTotalRes.value, 18, 6)
       : null;
     const staderTvl = staderStaked ? formatTvlToken(staderStaked, 'NEAR') : null;
     if (staderTvl) setPool('stader_nearx', { tvlText: staderTvl, tvlTokenAmount: staderStaked });
@@ -486,7 +418,8 @@
     const setRateFromSanctum = (poolId, symKey) => {
       if (sanctumVals[symKey]) {
         const solPerLst = Number(sanctumVals[symKey]) / 1e9;
-        if (Number.isFinite(solPerLst) && solPerLst > 0) setPool(poolId, { rate: 1 / solPerLst });
+        const rate = M.rateFromUnitPrice(solPerLst);
+        if (rate !== null) setPool(poolId, { rate });
       }
     };
     setRateFromSanctum('jito_sol', 'JitoSOL');
@@ -495,8 +428,7 @@
     setRateFromSanctum('sanctum_inf', 'INF');
 
     if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy)) {
-      const metrics = getEarnMetrics();
-      const jitoApy = metrics ? metrics.apyFromDailyApySeries(jitoApyRes.value.apy) : null;
+      const jitoApy = M.apyFromDailyApySeries(jitoApyRes.value.apy);
       if (jitoApy !== null) setPool('jito_sol', { apy: jitoApy });
     }
     if (!findStakingPool('jito_sol')?.apy) {
@@ -560,14 +492,11 @@
 
     let msolApy = null;
     if (marinadeApyRes.status === 'fulfilled' && marinadeApyRes.value) {
-      const metrics = getEarnMetrics();
-      if (metrics) {
-        msolApy = metrics.apyFromRatio(marinadeApyRes.value.value, { maxPercent: 50 });
-        const endP = Number(marinadeApyRes.value.end_price);
-        const endRate = Number.isFinite(endP) && endP > 0 ? metrics.rateFromUnitPrice(endP) : null;
-        if (!findStakingPool('marinade_msol')?.rate && endRate !== null) {
-          setPool('marinade_msol', { rate: endRate });
-        }
+      msolApy = M.apyFromRatio(marinadeApyRes.value.value, { maxPercent: 50 });
+      const endP = Number(marinadeApyRes.value.end_price);
+      const endRate = Number.isFinite(endP) && endP > 0 ? M.rateFromUnitPrice(endP) : null;
+      if (!findStakingPool('marinade_msol')?.rate && endRate !== null) {
+        setPool('marinade_msol', { rate: endRate });
       }
     }
     if (msolApy === null) {
@@ -580,8 +509,7 @@
 
     // 12. Lido Liquid Staking (ETH -> stETH)
     if (lidoRes.status === 'fulfilled' && lidoRes.value && lidoRes.value.data) {
-      const metrics = getEarnMetrics();
-      const lidoApy = metrics ? metrics.apyFromLidoApr(lidoRes.value) : null;
+      const lidoApy = M.apyFromLidoApr(lidoRes.value);
       if (lidoApy !== null) setPool('lido_steth', { apy: lidoApy, rate: 1.0 });
     }
     const lidoUsd = findLlamaTvlUsd((p) => p.project === 'lido' && String(p.symbol || '').toUpperCase() === 'STETH');
@@ -590,9 +518,8 @@
       const hCount = Number(lidoBlockscoutRes.value?.holders_count || lidoBlockscoutRes.value?.holders);
       if (Number.isFinite(hCount) && hCount > 0) setPool('lido_steth', { stakersCount: hCount });
       try {
-        const metrics = getEarnMetrics();
         const supRaw = lidoBlockscoutRes.value?.total_supply;
-        const ethStaked = supRaw && metrics ? metrics.scaledRawToAmount(supRaw, 12, 6) : null;
+        const ethStaked = supRaw ? M.scaledRawToAmount(supRaw, 12, 6) : null;
         if (Number.isFinite(ethStaked) && ethStaked > 0) {
           const tvlText = formatTvlToken(ethStaked, 'ETH', lidoUsd);
           if (tvlText) {
@@ -645,8 +572,7 @@
       if (tvlText) setPool('arc_steak_usdc', { tvlText });
     }
     if (arcPreviewHex) {
-      const metrics = getEarnMetrics();
-      const arcRate = metrics ? metrics.scaledRawToAmount(arcPreviewHex, 12, 6) : null;
+      const arcRate = M.scaledRawToAmount(arcPreviewHex, 12, 6);
       if (Number.isFinite(arcRate) && arcRate > 0) setPool('arc_steak_usdc', { rate: arcRate });
     }
 
@@ -706,9 +632,8 @@
       const hCount = Number(aaveEthWethInfoRes.value?.holders_count || aaveEthWethInfoRes.value?.holders);
       if (Number.isFinite(hCount) && hCount > 0) setPool('aave_eth_weth', { stakersCount: hCount });
       try {
-        const metrics = getEarnMetrics();
         const supRaw = aaveEthWethInfoRes.value?.total_supply;
-        const ethSupplied = supRaw && metrics ? metrics.scaledRawToAmount(supRaw, 12, 6) : null;
+        const ethSupplied = supRaw ? M.scaledRawToAmount(supRaw, 12, 6) : null;
         if (Number.isFinite(ethSupplied) && ethSupplied > 0) {
           const tvlText = formatTvlToken(ethSupplied, 'ETH', ethWethUsd);
           if (tvlText) {
@@ -719,12 +644,8 @@
       } catch (_) {}
     }
     if (!ethWethTvlSet && ethWethUsd > 0) {
-      const tvlText = formatLlamaTvlTextOrUsd(ethWethUsd);
+      const tvlText = M.formatUsdCompact(ethWethUsd, lang);
       if (tvlText) setPool('aave_eth_weth', { tvlText });
-    }
-    function formatLlamaTvlTextOrUsd(usdVal) {
-      const c = formatCompactNum(usdVal);
-      return c ? `$${c}` : null;
     }
 
     // 14e. Burrow Finance (Rhea Lend) NEAR & USDT
@@ -747,7 +668,6 @@
       return null;
     };
     const nearPriceUsd = resolveNearPriceFromRegistry();
-    const burrowMetrics = getEarnMetrics();
     const applyBurrowAsset = (poolId, rpcRes, baseDec, sym, llamaSyms) => {
       const isBurrowProj = (p) => String(p.chain || '').toLowerCase() === 'near' && /burrow|rhea-lend/i.test(String(p.project || ''));
       const symMatch = (p) => llamaSyms.includes(String(p.symbol || '').toUpperCase());
@@ -757,13 +677,13 @@
       if (rpcRes.status === 'fulfilled' && rpcRes.value && typeof rpcRes.value === 'object') {
         const asset = rpcRes.value;
         patch.rate = 1.0;
-        if (apy === null && burrowMetrics) apy = burrowMetrics.apyFromSupplyApr(asset.supply_apr);
+        if (apy === null) apy = M.apyFromSupplyApr(asset.supply_apr);
         const supBal = asset.supplied && asset.supplied.balance;
         if (supBal) {
           try {
             const totalDec = baseDec + Number(asset.config?.extra_decimals || 0);
             const shift = Math.max(0, totalDec - 6);
-            const suppliedAmt = burrowMetrics ? burrowMetrics.scaledRawToAmount(supBal, shift, 6) : null;
+            const suppliedAmt = M.scaledRawToAmount(supBal, shift, 6);
             if (Number.isFinite(suppliedAmt) && suppliedAmt > 0) {
               patch.tvlTokenAmount = suppliedAmt;
               const isUsdStable = sym === 'USDT' || sym === 'USDC';
@@ -784,8 +704,8 @@
           if (tvlText) patch.tvlText = tvlText;
         } else {
           patch.tvlUsd = llamaUsd;
-          const c = formatCompactNum(llamaUsd);
-          if (c) patch.tvlText = `$${c}`;
+          const compactUsd = M.formatUsdCompact(llamaUsd, lang);
+          if (compactUsd) patch.tvlText = compactUsd;
         }
       }
       if (apy !== null) {
@@ -809,8 +729,7 @@
     let susdeTvlSet = false;
     if (susdeTotalAssetsRes.status === 'fulfilled' && susdeTotalAssetsRes.value) {
       try {
-        const metrics = getEarnMetrics();
-        const usdeStaked = metrics ? metrics.scaledRawToAmount(susdeTotalAssetsRes.value, 12, 6) : null;
+        const usdeStaked = M.scaledRawToAmount(susdeTotalAssetsRes.value, 12, 6);
         if (Number.isFinite(usdeStaked) && usdeStaked > 0) {
           const tvlText = formatTvlToken(usdeStaked, 'USDe', susdeUsd || usdeStaked);
           if (tvlText) {
@@ -825,9 +744,8 @@
       if (tvlText) setPool('ethena_susde', { tvlText });
     }
     if (ethSusdeAssetsRes.status === 'fulfilled' && ethSusdeAssetsRes.value) {
-      const metrics = getEarnMetrics();
-      const perShare = metrics ? metrics.scaledRawToAmount(ethSusdeAssetsRes.value, 12, 6) : null;
-      const susdeRate = perShare ? metrics.rateFromUnitPrice(perShare) : null;
+      const perShare = M.scaledRawToAmount(ethSusdeAssetsRes.value, 12, 6);
+      const susdeRate = perShare ? M.rateFromUnitPrice(perShare) : null;
       if (susdeRate !== null) setPool('ethena_susde', { rate: susdeRate });
     }
 
@@ -846,8 +764,7 @@
     let khypeTvlSet = false;
     if (khypeSupplyRes.status === 'fulfilled' && khypeSupplyRes.value) {
       try {
-        const metrics = getEarnMetrics();
-        const khypeSupply = metrics ? metrics.scaledRawToAmount(khypeSupplyRes.value, 12, 6) : null;
+        const khypeSupply = M.scaledRawToAmount(khypeSupplyRes.value, 12, 6);
         const poolR = findStakingPool('hyper_khype')?.rate;
         const hypeStaked = poolR && poolR > 0 ? (khypeSupply / poolR) : khypeSupply;
         if (Number.isFinite(hypeStaked) && hypeStaked > 0) {

@@ -217,4 +217,76 @@ export function scaledRawToAmount(raw, scaleDecimals = 12, shiftDecimals = 6) {
   }
 }
 
+// ==================== 抓取编排（纯判定/纯调度，不做 I/O、不读全局） ====================
+
+/**
+ * 并发限流执行：最多 limit 个任务同时进行，结果按入参顺序返回 settled 形状
+ * （{ status: 'fulfilled', value } / { status: 'rejected', reason }），单个任务抛错不影响其他任务。
+ */
+export async function runTasksWithLimit(taskFns, limit = 6) {
+  const fns = Array.isArray(taskFns) ? taskFns : [];
+  const results = new Array(fns.length);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < fns.length) {
+      const index = cursor;
+      cursor += 1;
+      try {
+        results[index] = { status: 'fulfilled', value: await fns[index]() };
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason };
+      }
+    }
+  };
+  const width = Math.max(1, Math.min(Math.floor(Number(limit)) || 1, fns.length || 1));
+  await Promise.all(Array.from({ length: width }, () => worker()));
+  return results;
+}
+
+/**
+ * 超时竞速：promise 在 timeoutMs 内没落地就用 fallback 收尾（底层请求不取消，只是不再等待）。
+ * 拒绝错误照常向上抛，需要吞掉时由调用方自行 .catch()。
+ */
+export function settleWithin(promise, timeoutMs, fallback = null) {
+  const timeout = new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), Math.max(0, Number(timeoutMs) || 0));
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  });
+  return Promise.race([Promise.resolve(promise), timeout]);
+}
+
+/** 快照新鲜度：时间戳有效且未超过 ttl（ts 缺失/非法视为不新鲜）。 */
+export function isSnapshotFresh(ts, ttlMs, now = Date.now()) {
+  const stamp = Number(ts);
+  const ttl = Number(ttlMs);
+  if (!Number.isFinite(stamp) || !Number.isFinite(ttl) || stamp <= 0) return false;
+  return now - stamp < ttl;
+}
+
+/**
+ * DeFiLlama 池快照合并：网络结果优先并要求落盘；网络缺失时回退未过期旧快照，都不可用返回空数组。
+ * 只做选择，不读 localStorage、不发请求。
+ * @returns {{ pools: Array, source: 'network'|'cache'|'stale-cache'|'empty', persist: boolean }}
+ */
+export function mergeLlamaPoolsSnapshot({
+  pools = null,
+  fromNetwork = false,
+  cachedPools = null,
+  cacheTs = 0,
+  staleTtlMs,
+  now = Date.now()
+} = {}) {
+  const fresh = Array.isArray(pools) ? pools : [];
+  if (fromNetwork && fresh.length > 0) return { pools: fresh, source: 'network', persist: true };
+  if (fresh.length > 0) return { pools: fresh, source: 'cache', persist: false };
+  if (Array.isArray(cachedPools) && cachedPools.length > 0 && isSnapshotFresh(cacheTs, staleTtlMs, now)) {
+    return { pools: cachedPools, source: 'stale-cache', persist: false };
+  }
+  return { pools: [], source: 'empty', persist: false };
+}
+
+// 展示格式化也在 Domain/earn（format-metrics.mjs）；这里 re-export，旧分片只需一个 bridge 命名空间
+// （NearCAExecution.earnMetrics）就能同时拿到计算与格式化，避免为了格式化再开第二套桥接。
+export * from './format-metrics.mjs';
+
 export { SECONDS_PER_YEAR };
