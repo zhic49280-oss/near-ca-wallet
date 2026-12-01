@@ -47,3 +47,73 @@ export function describeFundingPayer(rate) {
   if (n < 0) return 'short_pays_long';
   return 'flat';
 }
+
+/** 资金 sheet 打开参数归一化：withdraw/transfer → 提现，arbitrum → Arbitrum 直充，其余一键充值。 */
+export function resolvePerpFundingOpenTarget(modeOrTab = 'deposit') {
+  const raw = String(modeOrTab === null || modeOrTab === undefined ? 'deposit' : modeOrTab);
+  if (raw === 'withdraw' || raw === 'transfer') return { mode: 'withdraw', tab: null };
+  return { mode: 'deposit', tab: raw === 'arbitrum' ? 'arbitrum' : 'oneclick' };
+}
+
+/**
+ * 资金 sheet 显隐模型：所有 hidden 判定集中在这里，旧分片只负责写 classList.textContent。
+ * spotUsd < 0.01 显示「现货划转」横幅，与旧实现一致。
+ */
+export function resolvePerpFundingSheetView({ mode = 'deposit', tab = 'oneclick', entriesCount = 0, spotUsd = 0 } = {}) {
+  const m = mode === 'withdraw' ? 'withdraw' : 'deposit';
+  const t = tab === 'arbitrum' ? 'arbitrum' : 'oneclick';
+  const entries = Number(entriesCount) || 0;
+  const spot = Number(spotUsd) || 0;
+  return {
+    mode: m,
+    tab: t,
+    hidden: {
+      modeDeposit: m !== 'deposit',
+      modeWithdraw: m !== 'withdraw',
+      oneclickPanel: t !== 'oneclick',
+      arbitrumPanel: t !== 'arbitrum',
+      oneclickEmpty: entries > 0,
+      oneclickForm: entries === 0,
+      spotBanner: spot < 0.01
+    }
+  };
+}
+
+/**
+ * 1Click 跨链充值状态分类：success / failure / processing / pending / unknown。
+ * terminal 表示该状态不再继续轮询；refreshBalances 只在真正到账时为 true。
+ */
+export function classifyPerpDepositStatus(status) {
+  const s = String(status === null || status === undefined ? '' : status).toUpperCase();
+  if (!s) return { kind: 'unknown', terminal: false, refreshBalances: false, notify: false };
+  if (s === 'SUCCESS') return { kind: 'success', terminal: true, refreshBalances: true, notify: true };
+  if (s === 'FAILED' || s === 'REFUNDED' || s === 'INCOMPLETE_DEPOSIT') {
+    return { kind: 'failure', terminal: true, refreshBalances: false, notify: true };
+  }
+  if (s === 'KNOWN_DEPOSIT_TX' || s === 'PROCESSING') {
+    return { kind: 'processing', terminal: false, refreshBalances: false, notify: true };
+  }
+  return { kind: 'pending', terminal: false, refreshBalances: false, notify: false };
+}
+
+/**
+ * 金额输入解析：text 为去空格原文，exact 在命中十进制字面量时保留原始字符串（避免浮点误差），
+ * 否则回落数值。amount 保持 Number(text || 0) 语义（非法输入为 NaN，由上层校验拦截）。
+ */
+export function parsePerpAmountInput(raw) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  const amount = Number(text || 0);
+  const exact = /^\d+(\.\d+)?$/.test(text) ? text : amount;
+  return { text, amount, exact };
+}
+
+/** 资金页 Max 按钮取值：向下取整到 digits 位；<=0 返回空串，绝不填入 0 冒充可用余额。 */
+export function floorPerpMaxAmount(value, digits = 2) {
+  const n = Number(value);
+  const decRaw = Number(digits);
+  const dec = Number.isFinite(decRaw) ? Math.max(0, Math.min(8, Math.floor(decRaw))) : 2;
+  if (!Number.isFinite(n) || n <= 0) return { value: 0, text: '' };
+  const factor = Math.pow(10, dec);
+  const floored = Math.floor(n * factor) / factor;
+  return { value: floored, text: floored > 0 ? floored.toFixed(dec) : '' };
+}

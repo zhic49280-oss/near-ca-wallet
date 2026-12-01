@@ -36,3 +36,29 @@ export function validatePerpTpSlPrices({ tp = null, sl = null, refPx = null, isL
   }
   return { ok: true, code: 'ready', params: { refPx: Number.isFinite(ref) ? ref : null }, tpPrice, slPrice };
 }
+
+/**
+ * 参考价口径（下单票面与持仓卡片共用）：限价/只做 Maker 用用户限价（缺失回落最新价），
+ * 市价用最新价；两者都缺失时返回 0，交给上层按“无参考价不做方向校验”处理。
+ */
+export function resolvePerpTpSlRefPx({ isLimitLike = false, limitPrice = null, markPx = null } = {}) {
+  const limit = Number(limitPrice);
+  const mark = Number(markPx);
+  const limitOk = Number.isFinite(limit) && limit > 0;
+  const markOk = Number.isFinite(mark) && mark > 0;
+  if (isLimitLike) return limitOk ? limit : (markOk ? mark : 0);
+  return markOk ? mark : 0;
+}
+
+/**
+ * 持仓卡片 TP/SL 提交校验：清除动作直接放行并返回 null 价格；
+ * 参考价口径为「最新价优先、缺失回落开仓价」（与旧实现一致），也可显式传 refPx。
+ */
+export function validatePerpPositionTpSl({ clearOnly = false, tp = null, sl = null, refPx = null, markPx = null, entryPx = null, isLong = true } = {}) {
+  if (clearOnly) return { ok: true, code: 'cleared', params: {}, tpPrice: null, slPrice: null };
+  const explicit = Number(refPx);
+  const ref = Number.isFinite(explicit) && explicit > 0
+    ? explicit
+    : resolvePerpTpSlRefPx({ isLimitLike: false, markPx: Number(markPx) || Number(entryPx) });
+  return validatePerpTpSlPrices({ tp, sl, refPx: ref, isLong });
+}

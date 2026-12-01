@@ -233,6 +233,32 @@
     stepper.finish(ok, msg);
   };
 
+  // 合约「预览 → 生物识别 → 步骤条 → 载入签名库」前置流程的唯一实现（下单/平仓/反手/撤单/划转 5 处共用）。
+  async function beginPerpTxFlow(wallet, preview, authLabel, stepperTitle, steps) {
+    if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(preview))) return { ok: false, stepper: null };
+    if (!(await verifySecurityAuthAsync(wallet, authLabel))) {
+      if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
+      return { ok: false, stepper: null };
+    }
+    const stepper = typeof createTxStepperController === 'function' ? createTxStepperController(stepperTitle, steps) : null;
+    if (stepper) stepper.setStep(0, 'active');
+    await ensureEthersLoaded();
+    return { ok: true, stepper };
+  }
+
+  // 合约市场元数据：先用已缓存的 markets，缺失时拉一次 /meta 并回填 state（4 处共用）。
+  async function ensurePerpMarketForCoin(coin) {
+    const st = getState();
+    let market = (st.perp.markets || []).find((m) => m.name === coin);
+    const hl = getHyperliquid();
+    if (!market && hl && typeof hl.fetchHlMarkets === 'function') {
+      const mkts = await hl.fetchHlMarkets();
+      st.perp.markets = mkts;
+      market = mkts.find((m) => m.name === coin) || null;
+    }
+    return market;
+  }
+
   function flushAllMidsRender() {
     const m = getSelectedPerpMarket();
     const nextPx = m && Number(m.markPx);
@@ -612,17 +638,12 @@
     if (typeof st.loadCachedPerpSnapshot === 'function') {
       st.loadCachedPerpSnapshot();
     }
-    const existingPos = st.perp.account && Array.isArray(st.perp.account.positions)
-      ? st.perp.account.positions.find((p) => p.coin === nextCoin)
+    const prefsOf = perpDomainFn('resolvePerpPositionLeveragePrefs');
+    const prefs = prefsOf && st.perp.account && Array.isArray(st.perp.account.positions)
+      ? prefsOf(st.perp.account.positions.find((p) => p.coin === nextCoin))
       : null;
-    if (existingPos) {
-      if (existingPos.leverageType === 'cross' || existingPos.leverageType === 'isolated') {
-        st.perp.marginMode = existingPos.leverageType;
-      }
-      if (Number(existingPos.leverageValue) >= 1) {
-        st.perp.leverage = Math.round(Number(existingPos.leverageValue));
-      }
-    }
+    if (prefs && prefs.marginMode) st.perp.marginMode = prefs.marginMode;
+    if (prefs && prefs.leverage) st.perp.leverage = prefs.leverage;
     closeAllSheets();
     renderPerpView();
     scrollPerpViewportTo(0);
@@ -663,7 +684,8 @@
     const isBuy = st.perp.side === 'long';
     const oTypeVal = st.perp.orderType || 'market';
     const isLimitOrder = oTypeVal === 'limit' || oTypeVal === 'post_only';
-    const refPx = isLimitOrder ? (Number(st.perp.limitPriceInput) || Number(market.markPx) || 0) : (Number(market.markPx) || 0);
+    const refPxOf = perpDomainFn('resolvePerpTpSlRefPx');
+    const refPx = refPxOf ? refPxOf({ isLimitLike: isLimitOrder, limitPrice: st.perp.limitPriceInput, markPx: market.markPx }) : 0;
     const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
     const tpsl = validateTpsl
       ? validateTpsl({ tp: st.perp.tpInput, sl: st.perp.slInput, refPx: st.perp.reduceOnly ? 0 : refPx, isLong: isBuy })
@@ -702,22 +724,17 @@
     renderPerpView();
     let stepper = null;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(orderPreview))) return;
-      if (!(await verifySecurityAuthAsync(wallet, confirmLabel))) {
-        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-        return;
-      }
-      stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在提交合约委托', 'Submitting Perp Order'), orderSteps)
-        : null;
-      if (stepper) stepper.setStep(0, 'active');
-      await ensureEthersLoaded();
+      const flow = await beginPerpTxFlow(wallet, orderPreview, confirmLabel, t('正在提交合约委托', 'Submitting Perp Order'), orderSteps);
+      if (!flow.ok) return;
+      stepper = flow.stepper;
       const oType = st.perp.orderType || 'market';
       const tif = st.perp.tif || (oType === 'post_only' ? 'Alo' : (oType === 'limit' ? 'Gtc' : 'Ioc'));
       const isLimitLike = oType === 'limit' || oType === 'post_only';
       const avail = st.perp.account ? Number(st.perp.account.availableMargin || 0) : null;
-      const openPos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === market.name);
-      const levUnchanged = openPos && Number(openPos.leverageValue) === Number(st.perp.leverage) && openPos.leverageType === st.perp.marginMode;
+      const levOf = perpDomainFn('resolvePerpLeverageUpdate');
+      const levPlan = levOf
+        ? levOf({ positions: (st.perp.account && st.perp.account.positions) || [], coin: market.name, leverage: st.perp.leverage, marginMode: st.perp.marginMode })
+        : { leverage: null, currentLeverage: null, isCross: st.perp.marginMode === 'cross' };
       const orderRes = await hl.placeHlPerpOrder({
         wallet,
         market,
@@ -727,9 +744,9 @@
         tif,
         limitPrice: isLimitLike ? Number(st.perp.limitPriceInput) : null,
         reduceOnly: Boolean(st.perp.reduceOnly),
-        leverage: levUnchanged ? null : st.perp.leverage,
-        currentLeverage: openPos ? Number(openPos.leverageValue) || null : null,
-        isCross: st.perp.marginMode === 'cross',
+        leverage: levPlan.leverage,
+        currentLeverage: levPlan.currentLeverage,
+        isCross: levPlan.isCross,
         tpPrice: tpNum,
         slPrice: slNum,
         availableMargin: avail
@@ -770,16 +787,17 @@
     const wallet = st.getActiveWallet();
     if (!hl || !wallet || !coin) return;
     const pos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === coin);
-    let market = (st.perp.markets || []).find((m) => m.name === coin);
     if (!pos) return;
+    const exitPlanOf = perpDomainFn('planPerpPositionExit');
+    const plan = exitPlanOf ? exitPlanOf({ position: pos }) : null;
     const closeSteps = [{ title: t('市价平仓委托', 'Submit market close order'), chain: 'hype' }];
-    const pnlVal = Number(pos.unrealizedPnl);
+    const pnlVal = plan ? plan.pnl : null;
     const closePreview = {
       title: t('确认市价平仓', 'Confirm Market Close'),
       subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('平多', 'Close Long') : t('平空', 'Close Short')}`,
       networkPath: 'Hyperliquid',
       detailRows: [
-        { label: t('仓位数量', 'Position Size'), value: `${Math.abs(Number(pos.szi || 0))} ${getPerpBaseCoinSymbol(coin)}`, mono: true },
+        { label: t('仓位数量', 'Position Size'), value: plan && plan.size !== null ? `${plan.size} ${getPerpBaseCoinSymbol(coin)}` : '--', mono: true },
         { label: t('开仓均价', 'Entry Price'), value: pos.entryPx ? `$${formatPerpPx(pos.entryPx)}` : '--', mono: true },
         { label: t('未实现盈亏', 'Unrealized PnL'), value: Number.isFinite(pnlVal) ? `${pnlVal >= 0 ? '+' : ''}$${pnlVal.toFixed(2)}` : '--', mono: true, tone: pnlVal >= 0 ? 'emerald' : 'rose' }
       ],
@@ -792,21 +810,10 @@
     renderPerpBottomList();
     let stepper = null;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(closePreview))) return;
-      if (!(await verifySecurityAuthAsync(wallet, `${t('确认市价平仓', 'Confirm Market Close')}: ${formatPerpDisplayPair(coin)}`))) {
-        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-        return;
-      }
-      stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在市价平仓', 'Closing Position'), closeSteps)
-        : null;
-      if (stepper) stepper.setStep(0, 'active');
-      await ensureEthersLoaded();
-      if (!market) {
-        const mkts = await hl.fetchHlMarkets();
-        st.perp.markets = mkts;
-        market = mkts.find((m) => m.name === coin);
-      }
+      const flow = await beginPerpTxFlow(wallet, closePreview, `${t('确认市价平仓', 'Confirm Market Close')}: ${formatPerpDisplayPair(coin)}`, t('正在市价平仓', 'Closing Position'), closeSteps);
+      if (!flow.ok) return;
+      stepper = flow.stepper;
+      const market = await ensurePerpMarketForCoin(coin);
       if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
       const closeRes = await hl.closeHlPositionMarket({ wallet, market, position: pos });
       finishPerpStepper(stepper, true, `${formatPerpDisplayPair(coin)} ${t('已市价平仓', 'position closed')}`, (closeRes && closeRes.txHash) || '');
@@ -851,11 +858,10 @@
     const pos = acct && (acct.positions || []).find((p) => p.coin === coin);
     if (!pos) return;
     let market = (st.perp.markets || []).find((m) => m.name === coin);
-    const refMark = Number((market && market.markPx) || pos.entryPx || 0);
-    const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
-    const tpsl = clearOnly || !validateTpsl
-      ? { ok: true, tpPrice: null, slPrice: null }
-      : validateTpsl({ tp: $('perp-pos-tp-input')?.value, sl: $('perp-pos-sl-input')?.value, refPx: refMark, isLong: Boolean(pos.isLong) });
+    const validateTpsl = perpDomainFn('validatePerpPositionTpSl');
+    const tpsl = validateTpsl
+      ? validateTpsl({ clearOnly, tp: $('perp-pos-tp-input')?.value, sl: $('perp-pos-sl-input')?.value, markPx: market && market.markPx, entryPx: pos.entryPx, isLong: Boolean(pos.isLong) })
+      : { ok: true, tpPrice: null, slPrice: null };
     if (!clearOnly && !tpsl.ok) {
       showToast(tpslToastText(tpsl.code));
       return;
@@ -902,13 +908,15 @@
     if (!hl || !wallet || !coin) return;
     const pos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === coin);
     if (!pos) return;
+    const exitPlanOf = perpDomainFn('planPerpPositionExit');
+    const plan = exitPlanOf ? exitPlanOf({ position: pos, reverse: true }) : null;
     const reverseSteps = [{ title: t('市价平仓并反向开仓', 'Close current & open reverse position'), chain: 'hype' }];
     const reversePreview = {
       title: t('确认反手开仓', 'Confirm Reverse Position'),
       subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('多转空', 'Long → Short') : t('空转多', 'Short → Long')}`,
       networkPath: 'Hyperliquid',
       detailRows: [
-        { label: t('反手数量', 'Reverse Size'), value: `${Math.abs(Number(pos.szi || 0))} ${getPerpBaseCoinSymbol(coin)}`, mono: true },
+        { label: t('反手数量', 'Reverse Size'), value: plan && plan.size !== null ? `${plan.size} ${getPerpBaseCoinSymbol(coin)}` : '--', mono: true },
         { label: t('杠杆倍数', 'Leverage'), value: `${pos.leverageValue || '--'}x` }
       ],
       confirmLabel: t('确认反手', 'Reverse Position'),
@@ -920,22 +928,10 @@
     renderPerpBottomList();
     let stepper = null;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(reversePreview))) return;
-      if (!(await verifySecurityAuthAsync(wallet, `${t('确认反手开仓', 'Confirm Reverse Position')}: ${formatPerpDisplayPair(coin)}`))) {
-        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-        return;
-      }
-      stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在反手开仓', 'Reversing Position'), reverseSteps)
-        : null;
-      if (stepper) stepper.setStep(0, 'active');
-      await ensureEthersLoaded();
-      let market = (st.perp.markets || []).find((m) => m.name === coin);
-      if (!market) {
-        const mkts = await hl.fetchHlMarkets();
-        st.perp.markets = mkts;
-        market = mkts.find((m) => m.name === coin);
-      }
+      const flow = await beginPerpTxFlow(wallet, reversePreview, `${t('确认反手开仓', 'Confirm Reverse Position')}: ${formatPerpDisplayPair(coin)}`, t('正在反手开仓', 'Reversing Position'), reverseSteps);
+      if (!flow.ok) return;
+      stepper = flow.stepper;
+      const market = await ensurePerpMarketForCoin(coin);
       if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
       const avail = st.perp.account ? Number(st.perp.account.availableMargin || 0) : null;
       const revRes = await hl.reverseHlPositionMarket({ wallet, market, position: pos, availableMargin: avail });
@@ -969,10 +965,11 @@
     const acct = st.perp && st.perp.account;
     if (!hl || !wallet || !acct) return;
     const tab = st.perp.bottomTab || 'positions';
+    const summarize = perpDomainFn('summarizePerpBatchAction');
+    const batch = summarize ? summarize({ tab, positions: acct.positions, openOrders: acct.openOrders }) : null;
+    if (!batch || batch.empty) return;
     const positions = acct.positions || [];
-    const openOrders = acct.openOrders || [];
-    const targetCount = tab === 'orders' ? openOrders.length : positions.length;
-    if (targetCount === 0) return;
+    const targetCount = batch.count;
     const actionLabel = tab === 'orders' ? t('确认撤销全部委托', 'Confirm Cancel All Orders') : t('确认一键全平所有仓位', 'Confirm Close All Positions');
     const confirmMsg = tab === 'orders'
       ? t(`确定要撤销当前全部 ${targetCount} 笔挂单委托吗？此操作不可撤销。`, `Cancel all ${targetCount} open orders? This cannot be undone.`)
@@ -1057,24 +1054,12 @@
     _perpTradeActionBusy = true;
     st.perp.actionBusyKey = myBusyKey;
     renderPerpBottomList();
-    let market = (st.perp.markets || []).find((m) => m.name === coin);
     let stepper = null;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(cancelPreview))) return;
-      if (!(await verifySecurityAuthAsync(wallet, `${t('撤销合约挂单', 'Cancel perp order')} ${coin} #${oid}`))) {
-        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-        return;
-      }
-      stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在撤单', 'Cancelling Order'), cancelSteps)
-        : null;
-      if (stepper) stepper.setStep(0, 'active');
-      await ensureEthersLoaded();
-      if (!market) {
-        const mkts = await hl.fetchHlMarkets();
-        st.perp.markets = mkts;
-        market = mkts.find((m) => m.name === coin);
-      }
+      const flow = await beginPerpTxFlow(wallet, cancelPreview, `${t('撤销合约挂单', 'Cancel perp order')} ${coin} #${oid}`, t('正在撤单', 'Cancelling Order'), cancelSteps);
+      if (!flow.ok) return;
+      stepper = flow.stepper;
+      const market = await ensurePerpMarketForCoin(coin);
       if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
       const cancelRes = await hl.cancelHlOrder({ wallet, assetIndex: market.index, oid: Number(oid) });
       finishPerpStepper(stepper, true, t('已撤单', 'Order cancelled'), (cancelRes && cancelRes.txHash) || '');
@@ -1121,16 +1106,9 @@
     btns.forEach((b) => { b.disabled = true; b.textContent = t('划转中...', 'Moving...'); });
     let stepper = null;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(transferPreview))) return;
-      if (!(await verifySecurityAuthAsync(wallet, `${t('现货划转至合约账户', 'Transfer Spot to Perp')} ${formatBal(amt, 4)} USDC`))) {
-        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-        return;
-      }
-      stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在划转至合约账户', 'Transferring to Perp'), transferSteps)
-        : null;
-      if (stepper) stepper.setStep(0, 'active');
-      await ensureEthersLoaded();
+      const flow = await beginPerpTxFlow(wallet, transferPreview, `${t('现货划转至合约账户', 'Transfer Spot to Perp')} ${formatBal(amt, 4)} USDC`, t('正在划转至合约账户', 'Transferring to Perp'), transferSteps);
+      if (!flow.ok) return;
+      stepper = flow.stepper;
       const txRes = await hl.transferHlUsdClass({ wallet, amount: amt, toPerp: true });
       finishPerpStepper(stepper, true, t('已划转至合约账户', 'Moved to Perp account'), (txRes && txRes.txHash) || '');
       showToast(`✅ ${t('已划转至合约账户', 'Moved to Perp account')}`);

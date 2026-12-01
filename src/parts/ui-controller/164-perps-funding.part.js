@@ -15,6 +15,21 @@
     }
   }
 
+  // 资金按钮的忙碌态：开启/恢复成对出现，三个资金流程共用（只备份一次 textContent）。
+  function setPerpFundingButtonBusy(id, busyText) {
+    const btn = $(id);
+    const prev = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = busyText; }
+    return { btn, prev };
+  }
+
+  function restorePerpFundingButton(state, fallbackText) {
+    if (!state || !state.btn) return;
+    state.btn.disabled = false;
+    if (state.prev) state.btn.textContent = state.prev;
+    else if (fallbackText) state.btn.textContent = fallbackText;
+  }
+
   function perpDepositFeeWarn(st, amt, entry) {
     const feeWarnOf = perpDomainFn('computePerpDepositFeeWarning');
     const quote = st.perp.fundingQuote;
@@ -216,16 +231,16 @@
     const wallet = st.getActiveWallet();
     if (!wallet || !hl || !$('perp-arb-amount')) return;
     const usdc = Number((st.getWalletErc20Balance && st.getWalletErc20Balance(wallet, 'arb', hl.HL_ARB_USDC_ADDRESS)) || 0);
-    const floored = usdc > 0 ? (Math.floor(usdc * 100) / 100) : 0;
-    $('perp-arb-amount').value = floored > 0 ? floored.toFixed(2) : '';
+    const floorOf = perpDomainFn('floorPerpMaxAmount') || (() => ({ text: '' }));
+    $('perp-arb-amount').value = floorOf(usdc).text;
     evaluatePerpArbDepositUI();
   }
 
   function setPerpWithdrawMax() {
     const st = getState();
     const avail = st.perp.account ? Number(st.perp.account.withdrawable || 0) : 0;
-    const floored = avail > 0 ? (Math.floor(avail * 100) / 100) : 0;
-    if ($('perp-withdraw-amount')) $('perp-withdraw-amount').value = floored > 0 ? floored.toFixed(2) : '';
+    const floorOf = perpDomainFn('floorPerpMaxAmount') || (() => ({ text: '' }));
+    if ($('perp-withdraw-amount')) $('perp-withdraw-amount').value = floorOf(avail).text;
     evaluatePerpWithdrawUI();
   }
 
@@ -242,8 +257,6 @@
     const wallet = st.getActiveWallet();
     if (!wallet || !hl || !contracts) return;
 
-    const mode = st.perp.fundingMode === 'withdraw' ? 'withdraw' : 'deposit';
-    const tab = st.perp.fundingTab === 'arbitrum' ? 'arbitrum' : 'oneclick';
     const entries = getEligiblePerpOneClickEntries(wallet);
     const hlAddr = contracts.resolveWalletEvmSender(wallet);
     const shortAddr = hlAddr ? shortenAddr(hlAddr, 8, 6) : '--';
@@ -253,9 +266,16 @@
     const spotUsd = acct ? Number(acct.spotUsdc || 0) : 0;
     const wdAvail = acct ? Number(acct.withdrawable || 0) : 0;
     const hide = (id, hidden) => $(id)?.classList.toggle('hidden', Boolean(hidden));
+    // 显隐判定全部来自 Domain（resolvePerpFundingSheetView），本层只负责写 classList。
+    const mode = st.perp.fundingMode === 'withdraw' ? 'withdraw' : 'deposit';
+    const tab = st.perp.fundingTab === 'arbitrum' ? 'arbitrum' : 'oneclick';
+    const viewOf = perpDomainFn('resolvePerpFundingSheetView');
+    const view = viewOf
+      ? viewOf({ mode, tab, entriesCount: entries.length, spotUsd })
+      : { mode, tab, hidden: { modeDeposit: mode !== 'deposit', modeWithdraw: mode !== 'withdraw', oneclickPanel: tab !== 'oneclick', arbitrumPanel: tab !== 'arbitrum', oneclickEmpty: entries.length > 0, oneclickForm: entries.length === 0, spotBanner: spotUsd < 0.01 } };
 
     applyPerpFundingFields([
-      ['perp-funding-sheet-title', { text: mode === 'withdraw' ? t('提现到钱包', 'Withdraw to Wallet') : t('合约充值', 'Deposit Funds') }],
+      ['perp-funding-sheet-title', { text: view.mode === 'withdraw' ? t('提现到钱包', 'Withdraw to Wallet') : t('合约充值', 'Deposit Funds') }],
       ['perp-oc-target-addr', { text: shortAddr }],
       ['perp-wd-dest-addr', { text: shortAddr }],
       ['perp-arb-usdc-avail', { text: arbUsdcKnown ? `${Number(arbUsdcRaw).toFixed(2)} USDC` : '--' }],
@@ -263,15 +283,15 @@
       ['perp-wd-spot-amt', { text: `${spotUsd.toFixed(2)} USDC` }]
     ]);
 
-    hide('perp-mode-deposit', mode !== 'deposit');
-    hide('perp-mode-withdraw', mode !== 'withdraw');
-    hide('perp-funding-panel-oneclick', tab !== 'oneclick');
-    hide('perp-funding-panel-arbitrum', tab !== 'arbitrum');
-    hide('perp-oc-empty-state', entries.length > 0);
-    hide('perp-oc-form', entries.length === 0);
-    hide('perp-wd-spot-banner', spotUsd < 0.01);
-    $('perp-ftab-oneclick')?.classList.toggle('active', tab === 'oneclick');
-    $('perp-ftab-arbitrum')?.classList.toggle('active', tab === 'arbitrum');
+    hide('perp-mode-deposit', view.hidden.modeDeposit);
+    hide('perp-mode-withdraw', view.hidden.modeWithdraw);
+    hide('perp-funding-panel-oneclick', view.hidden.oneclickPanel);
+    hide('perp-funding-panel-arbitrum', view.hidden.arbitrumPanel);
+    hide('perp-oc-empty-state', view.hidden.oneclickEmpty);
+    hide('perp-oc-form', view.hidden.oneclickForm);
+    hide('perp-wd-spot-banner', view.hidden.spotBanner);
+    $('perp-ftab-oneclick')?.classList.toggle('active', view.tab === 'oneclick');
+    $('perp-ftab-arbitrum')?.classList.toggle('active', view.tab === 'arbitrum');
 
     // 资产下拉的选项由 Preact（PerpFundingInfoPanel）按下发数据渲染，旧分片不再缓存/拼 HTML。
     const sel = $('perp-oc-origin-select');
@@ -314,12 +334,10 @@
       _perpQuoteTimer = null;
     }
     _perpQuoteSeq += 1;
-    if (modeOrTab === 'withdraw' || modeOrTab === 'transfer') {
-      st.perp.fundingMode = 'withdraw';
-    } else {
-      st.perp.fundingMode = 'deposit';
-      st.perp.fundingTab = modeOrTab === 'arbitrum' ? 'arbitrum' : 'oneclick';
-    }
+    const targetOf = perpDomainFn('resolvePerpFundingOpenTarget');
+    const target = targetOf ? targetOf(modeOrTab) : { mode: modeOrTab === 'withdraw' || modeOrTab === 'transfer' ? 'withdraw' : 'deposit', tab: modeOrTab === 'arbitrum' ? 'arbitrum' : 'oneclick' };
+    st.perp.fundingMode = target.mode;
+    if (target.tab) st.perp.fundingTab = target.tab;
     resetFormFields(['perp-oc-amount', 'perp-arb-amount', 'perp-withdraw-amount']);
     st.perp.fundingQuote = null;
     st.perp.fundingQuoteError = '';
@@ -431,19 +449,21 @@
         if (res && res.ok && res.status) {
           const status = String(res.status).toUpperCase();
           st.perp.oneClickDepositStatus = { depositAddress: addr, status, updatedAt: Date.now() };
-          if (status === 'SUCCESS') {
+          const classify = perpDomainFn('classifyPerpDepositStatus');
+          const cls = classify ? classify(status) : { kind: 'unknown', terminal: false, notify: false, refreshBalances: false };
+          if (cls.kind === 'success') {
             showToast(`✅ ${t('跨链充值已到账，请点击「一键转入合约」', 'Cross-chain deposit arrived; click Move to Trading')}`);
             refreshPerpDataAsync(false).catch(() => {});
-            refreshAllBalancesAsync(false);
+            if (cls.refreshBalances) refreshAllBalancesAsync(false);
             stopPerpOneClickDepositPolling();
             return;
           }
-          if (status === 'FAILED' || status === 'REFUNDED' || status === 'INCOMPLETE_DEPOSIT') {
+          if (cls.kind === 'failure') {
             showToast(`⚠️ ${t('跨链充值未完成或已退回，请查看交易记录', 'Cross-chain deposit failed or refunded; check activity')}`);
             stopPerpOneClickDepositPolling();
             return;
           }
-          if ((status === 'KNOWN_DEPOSIT_TX' || status === 'PROCESSING') && lastNotifiedStatus !== status) {
+          if (cls.notify && lastNotifiedStatus !== status) {
             lastNotifiedStatus = status;
             showToast(`⏳ ${t('跨链充值处理中，正在等待到账...', 'Cross-chain deposit processing...')}`);
           }
@@ -565,9 +585,8 @@
     const wallet = st.getActiveWallet();
     if (!hl || !intents || !contracts || !wallet) return;
 
-    const rawAmtStr = String($('perp-oc-amount')?.value || '').trim();
-    const amt = Number(rawAmtStr || 0);
-    const amtExact = /^\d+(\.\d+)?$/.test(rawAmtStr) ? rawAmtStr : amt;
+    const parseAmt = perpDomainFn('parsePerpAmountInput') || (() => ({ text: '', amount: NaN, exact: NaN }));
+    const { text: rawAmtStr, amount: amt, exact: amtExact } = parseAmt($('perp-oc-amount')?.value);
     const key = $('perp-oc-origin-select')?.value || '';
     const entry = getEligiblePerpOneClickEntries(wallet).find((e) => e.key === key);
     const check = evaluatePerpOneClickState({
@@ -605,12 +624,7 @@
       steps: ocSteps
     };
     _perpFundingBusy = true;
-    const btn = $('btn-perp-oc-deposit');
-    const prevBtnTxt = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('充值提交中...', 'Depositing...');
-    }
+    const btnState = setPerpFundingButtonBusy('btn-perp-oc-deposit', t('充值提交中...', 'Depositing...'));
     let stepper = null;
     let activeStepIdx = 0;
     try {
@@ -706,10 +720,7 @@
       showToast(st.perp.fundingQuoteError);
     } finally {
       _perpFundingBusy = false;
-      if (btn) {
-        btn.disabled = false;
-        if (prevBtnTxt) btn.textContent = prevBtnTxt;
-      }
+      restorePerpFundingButton(btnState);
       evaluatePerpOneClickUI();
     }
   }
@@ -725,9 +736,8 @@
       if (pre.error) showToast(pre.error);
       return;
     }
-    const rawAmtStr = String($('perp-arb-amount')?.value || '').trim();
-    const amt = Number(rawAmtStr || 0);
-    const amtExact = /^\d+(\.\d+)?$/.test(rawAmtStr) ? rawAmtStr : amt;
+    const parseAmt = perpDomainFn('parsePerpAmountInput') || (() => ({ text: '', amount: NaN, exact: NaN }));
+    const { text: rawAmtStr, amount: amt, exact: amtExact } = parseAmt($('perp-arb-amount')?.value);
     const arbSteps = [{ title: t('向 Hyperliquid 桥接合约转入 USDC', 'Deposit USDC to Hyperliquid bridge'), chain: 'arb' }];
     const arbPreview = {
       title: t('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit'),
@@ -742,12 +752,7 @@
       steps: arbSteps
     };
     _perpFundingBusy = true;
-    const btn = $('btn-perp-arb-deposit');
-    const prevBtnTxt = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('提交充值中...', 'Depositing...');
-    }
+    const btnState = setPerpFundingButtonBusy('btn-perp-arb-deposit', t('提交充值中...', 'Depositing...'));
     let stepper = null;
     try {
       if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(arbPreview))) return;
@@ -792,10 +797,7 @@
       showToast(msg);
     } finally {
       _perpFundingBusy = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = prevBtnTxt || t('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit');
-      }
+      restorePerpFundingButton(btnState, t('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit'));
       evaluatePerpArbDepositUI();
     }
   }
@@ -825,12 +827,7 @@
       steps: wdSteps
     };
     _perpFundingBusy = true;
-    const btn = $('btn-perp-withdraw');
-    const prevBtnTxt = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('提现提交中...', 'Withdrawing...');
-    }
+    const btnState = setPerpFundingButtonBusy('btn-perp-withdraw', t('提现提交中...', 'Withdrawing...'));
     let stepper = null;
     try {
       if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(wdPreview))) return;
@@ -862,10 +859,7 @@
       showToast(msg);
     } finally {
       _perpFundingBusy = false;
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = prevBtnTxt || t('确认提现到 Arbitrum', 'Confirm Withdraw to Arbitrum');
-      }
+      restorePerpFundingButton(btnState, t('确认提现到 Arbitrum', 'Confirm Withdraw to Arbitrum'));
       evaluatePerpWithdrawUI();
     }
   }
