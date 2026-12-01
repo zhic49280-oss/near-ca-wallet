@@ -4,6 +4,26 @@
     if (el.value !== val) el.value = val;
   }
 
+  // Preact 框架对象（浏览器里由 framework-ui.js 提供；Node 旧单测没有，返回 null）。
+  function getPerpFramework() {
+    if (typeof window !== 'undefined' && window.NearCAFramework) return window.NearCAFramework;
+    if (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) return globalThis.NearCAFramework;
+    return null;
+  }
+
+  // 静态外壳节点的唯一写入口：节点缺失时静默跳过（旧实现每处 2~3 行 guard，重复 20+ 次）。
+  function setPerpText(id, text) {
+    const el = $(id);
+    if (el) el.textContent = text;
+    return el;
+  }
+
+  function togglePerpHidden(id, hidden) {
+    const el = $(id);
+    if (el) el.classList.toggle('hidden', hidden);
+    return el;
+  }
+
   let _perpLegacyOrderbookWarned = false;
 
   // Preact 不可用（无框架 bundle / Node 单测）时的兜底渲染；浏览器里永远走不到这里。
@@ -25,22 +45,16 @@
   // 中间价 / 24h 涨跌 / 买卖占比条：这些节点属于 PerpsView 静态外壳（本卡不改 PerpsView），仍在分片就地写入。
   function renderPerpOrderbookHeader(ob, szDec) {
     const market = getSelectedPerpMarket();
-    const midEl = $('perp-ob-mid-badge');
-    if (midEl) midEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
-    const midSubEl = $('perp-ob-mid-sub');
-    if (midSubEl) {
-      const fmtChg = perpDomainFn('formatPerpChangePct');
-      const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
-      midSubEl.textContent = chg.text;
-      midSubEl.style.color = chg.tone === 'up' ? '#34d399' : (chg.tone === 'down' ? '#fb7185' : 'var(--text-muted)');
-    }
-    const bidSumEl = $('perp-ob-bid-summary');
-    const askSumEl = $('perp-ob-ask-summary');
-    const bidBarEl = $('perp-ob-bid-bar');
-    const askBarEl = $('perp-ob-ask-bar');
+    setPerpText('perp-ob-mid-badge', market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--');
+    const fmtChg = perpDomainFn('formatPerpChangePct');
+    const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
+    const midSubEl = setPerpText('perp-ob-mid-sub', chg.text);
+    if (midSubEl) midSubEl.style.color = chg.tone === 'up' ? '#34d399' : (chg.tone === 'down' ? '#fb7185' : 'var(--text-muted)');
     if (!ob || (!ob.bids.length && !ob.asks.length)) {
-      if (bidSumEl) bidSumEl.textContent = '--';
-      if (askSumEl) askSumEl.textContent = '--';
+      setPerpText('perp-ob-bid-summary', '--');
+      setPerpText('perp-ob-ask-summary', '--');
+      const bidBarEl = $('perp-ob-bid-bar');
+      const askBarEl = $('perp-ob-ask-bar');
       if (bidBarEl) bidBarEl.style.transform = 'scaleX(0.5)';
       if (askBarEl) askBarEl.style.transform = 'scaleX(0.5)';
       return;
@@ -51,8 +65,10 @@
       ? buildView({ bids: ob.bids, asks: ob.asks, rows: 8, bidRatioPct: Number.isFinite(ob.bidRatioPct) ? ob.bidRatioPct : 50, szDecimals: szDec })
       : null;
     if (!view) return;
-    if (bidSumEl) bidSumEl.textContent = `B ${view.bidPct}%`;
-    if (askSumEl) askSumEl.textContent = `${view.askPct}% S`;
+    setPerpText('perp-ob-bid-summary', `B ${view.bidPct}%`);
+    setPerpText('perp-ob-ask-summary', `${view.askPct}% S`);
+    const bidBarEl = $('perp-ob-bid-bar');
+    const askBarEl = $('perp-ob-ask-bar');
     if (bidBarEl) bidBarEl.style.transform = `scaleX(${view.bidFrac.toFixed(3)})`;
     if (askBarEl) askBarEl.style.transform = `scaleX(${view.askFrac.toFixed(3)})`;
   }
@@ -61,14 +77,11 @@
     const st = getState();
     const ob = st.perp ? st.perp.orderbook : null;
     const szDec = getSelectedPerpMarket()?.szDecimals;
-    const szHdrEl = $('perp-ob-bid-sz-hdr');
-    if (szHdrEl) {
-      szHdrEl.textContent = `${t('数量', 'Size')} (${getPerpBaseCoinSymbol((st.perp && st.perp.selectedCoin) || 'BTC')})`;
-    }
+    setPerpText('perp-ob-bid-sz-hdr', `${t('数量', 'Size')} (${getPerpBaseCoinSymbol((st.perp && st.perp.selectedCoin) || 'BTC')})`);
     const bidsEl = $('perp-ob-bids');
     const asksEl = $('perp-ob-asks');
     if (!bidsEl || !asksEl) return;
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getPerpFramework();
     if (fw && typeof fw.mountPerpOrderbookSide === 'function') {
       // 档位数量 / class / 深度条 / Domain 聚合全部由 Preact PerpOrderbookSidePanel 独占渲染：
       // 这里只下发原始盘口数据，绝不再插入第二份 DOM。
@@ -84,16 +97,14 @@
   // 底部持仓/委托/成交：tab 高亮与「一键全平/全部撤单」按钮仍属 PerpsView 静态外壳（本卡不改 PerpsView），
   // 列表行本身（pair / 实时 markPx / 空态文案 / 卡片结构）全部由 PerpBottomListPanel 独占渲染。
   function syncPerpBottomTabs(tab, posCount, ordCount) {
-    const posTab = $('perp-tab-positions');
-    if (posTab) {
-      posTab.classList.toggle('active', tab === 'positions');
-      posTab.textContent = `${t('当前持仓', 'Positions')}${posCount > 0 ? ` (${posCount})` : ''}`;
-    }
-    const ordTab = $('perp-tab-orders');
-    if (ordTab) {
-      ordTab.classList.toggle('active', tab === 'orders');
-      ordTab.textContent = `${t('当前委托', 'Open Orders')}${ordCount > 0 ? ` (${ordCount})` : ''}`;
-    }
+    const setTab = (id, key, count, zh, en) => {
+      const el = $(id);
+      if (!el) return;
+      el.classList.toggle('active', tab === key);
+      el.textContent = `${t(zh, en)}${count > 0 ? ` (${count})` : ''}`;
+    };
+    setTab('perp-tab-positions', 'positions', posCount, '当前持仓', 'Positions');
+    setTab('perp-tab-orders', 'orders', ordCount, '当前委托', 'Open Orders');
     const fillsTab = $('perp-tab-fills');
     if (fillsTab) fillsTab.classList.toggle('active', tab === 'fills');
   }
@@ -101,18 +112,12 @@
   function syncPerpBatchActionBtn(tab, posCount, ordCount, busyKey) {
     const batchBtn = $('btn-perp-batch-action');
     if (!batchBtn) return;
-    if (tab === 'positions' && posCount > 0) {
-      batchBtn.classList.remove('hidden');
-      batchBtn.disabled = busyKey === 'batch';
-      batchBtn.textContent = busyKey === 'batch' ? t('平仓中...', 'Closing...') : t('一键全平', 'Close All');
-    } else if (tab === 'orders' && ordCount > 0) {
-      batchBtn.classList.remove('hidden');
-      batchBtn.disabled = busyKey === 'batch';
-      batchBtn.textContent = busyKey === 'batch' ? t('撤单中...', 'Cancelling...') : t('全部撤单', 'Cancel All');
-    } else {
-      batchBtn.classList.add('hidden');
-      batchBtn.disabled = false;
-    }
+    const busy = busyKey === 'batch';
+    const mode = (tab === 'positions' && posCount > 0) ? 'close' : ((tab === 'orders' && ordCount > 0) ? 'cancel' : '');
+    batchBtn.classList.toggle('hidden', !mode);
+    batchBtn.disabled = mode ? busy : false;
+    if (mode === 'close') batchBtn.textContent = busy ? t('平仓中...', 'Closing...') : t('一键全平', 'Close All');
+    if (mode === 'cancel') batchBtn.textContent = busy ? t('撤单中...', 'Cancelling...') : t('全部撤单', 'Cancel All');
   }
 
   function renderPerpBottomList() {
@@ -184,6 +189,34 @@
     return t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
   }
 
+  // 无框架环境（Node 旧单测）的票面兜底写入。浏览器里 Preact PerpOrderTicketColumn 是唯一 owner，
+  // 这里整体跳过，避免双 owner 互相覆盖按钮（历史 bug：submit 永灰）。
+  function syncPerpTicketFallback(evalRes, errText) {
+    const st = getState();
+    const errEl = $('perp-error-banner');
+    if (errEl) {
+      errEl.textContent = errText;
+      errEl.classList.toggle('hidden', !errText);
+    }
+    const btn = $('btn-perp-submit');
+    if (btn) {
+      btn.disabled = Boolean(evalRes.disabled);
+      btn.textContent = evalRes.text;
+    }
+    const lev = Math.max(1, Number(st.perp.leverage) || 5);
+    const busyText = st.perp.submitting ? t('提交签名中...', 'Submitting...') : '';
+    const longBtn = $('btn-perp-submit-long');
+    if (longBtn) {
+      longBtn.disabled = Boolean(evalRes.disabled);
+      longBtn.textContent = busyText || t(`买入 (做多) ${lev}x`, `Buy Long ${lev}x`);
+    }
+    const shortBtn = $('btn-perp-submit-short');
+    if (shortBtn) {
+      shortBtn.disabled = Boolean(evalRes.disabled);
+      shortBtn.textContent = busyText || t(`卖出 (做空) ${lev}x`, `Sell Short ${lev}x`);
+    }
+  }
+
   function evaluatePerpOrderUI(syncFromDom = true) {
     const st = getState();
     const market = getSelectedPerpMarket();
@@ -198,58 +231,24 @@
 
     const evalRes = evaluatePerpOrderState({ market });
     const isCoinMode = (st.perp && st.perp.inputUnit === 'coin');
-    const ntlEl = $('perp-meta-notional');
-    const szLblEl = $('perp-meta-size-label');
-    const szEl = $('perp-meta-size');
-    const liqEl = $('perp-meta-liq');
-    const feeEl = $('perp-meta-fee');
-    if (ntlEl) ntlEl.textContent = evalRes.notional ? `$${evalRes.notional.toFixed(2)} USDC` : '--';
-    if (szLblEl) {
-      szLblEl.textContent = isCoinMode ? t('所需保证金', 'Req. Margin') : t('委托数量', 'Size');
-    }
-    if (szEl) {
-      if (isCoinMode) {
-        szEl.textContent = evalRes.marginNeeded > 0 ? `$${evalRes.marginNeeded.toFixed(2)} USDC` : '--';
-      } else {
-        szEl.textContent = evalRes.sizeNum > 0 ? `${evalRes.sizeStr} ${formatPerpDisplayPair(market ? market.name : st.perp.selectedCoin).split('-')[0]}` : '--';
-      }
-    }
-    if (liqEl) liqEl.textContent = evalRes.estLiqPx ? `$${formatPerpPx(evalRes.estLiqPx)}` : '--';
-    if (feeEl) {
-      const ratePct = `${((evalRes.feeRate || 0.00045) * 100).toFixed(3).replace(/0$/, '')}%`;
-      feeEl.textContent = evalRes.estFeeUsd !== null && evalRes.estFeeUsd !== undefined
-        ? `$${evalRes.estFeeUsd.toFixed(4)} (${evalRes.isLimitLike ? 'Maker' : 'Taker'} ${ratePct})`
-        : `${evalRes.isLimitLike ? 'Maker' : 'Taker'} ${ratePct}`;
-    }
+    const szTxt = (() => {
+      if (isCoinMode) return evalRes.marginNeeded > 0 ? `$${evalRes.marginNeeded.toFixed(2)} USDC` : '--';
+      const base = formatPerpDisplayPair(market ? market.name : st.perp.selectedCoin).split('-')[0];
+      return evalRes.sizeNum > 0 ? `${evalRes.sizeStr} ${base}` : '--';
+    })();
+    const ratePct = `${((evalRes.feeRate || 0.00045) * 100).toFixed(3).replace(/0$/, '')}%`;
+    const feeSide = evalRes.isLimitLike ? 'Maker' : 'Taker';
+    setPerpText('perp-meta-notional', evalRes.notional ? `$${evalRes.notional.toFixed(2)} USDC` : '--');
+    setPerpText('perp-meta-size-label', isCoinMode ? t('所需保证金', 'Req. Margin') : t('委托数量', 'Size'));
+    setPerpText('perp-meta-size', szTxt);
+    setPerpText('perp-meta-liq', evalRes.estLiqPx ? `$${formatPerpPx(evalRes.estLiqPx)}` : '--');
+    setPerpText('perp-meta-fee', evalRes.estFeeUsd !== null && evalRes.estFeeUsd !== undefined
+      ? `$${evalRes.estFeeUsd.toFixed(4)} (${feeSide} ${ratePct})`
+      : `${feeSide} ${ratePct}`);
 
     // 顺序：TP/SL 语法/范围/方向错误（本地纯输入校验）优先于其余阻断原因上报。
     const tpslError = resolvePerpTicketTpslError(st, market);
-    const errEl = $('perp-error-banner');
-    const errText = st.perp.errorMsg || tpslError || evalRes.error || '';
-    if (errEl && !preactOwnsPerpTicket()) {
-      errEl.textContent = errText;
-      errEl.classList.toggle('hidden', !errText);
-    }
-    const btn = $('btn-perp-submit');
-    if (btn && !preactOwnsPerpTicket()) {
-      btn.disabled = Boolean(evalRes.disabled);
-      btn.textContent = evalRes.text;
-    }
-    const lev = Math.max(1, Number(st.perp.leverage) || 5);
-    const btnLong = $('btn-perp-submit-long');
-    if (btnLong && !preactOwnsPerpTicket()) {
-      btnLong.disabled = Boolean(evalRes.disabled);
-      btnLong.textContent = st.perp.submitting
-        ? t('提交签名中...', 'Submitting...')
-        : t(`买入 (做多) ${lev}x`, `Buy Long ${lev}x`);
-    }
-    const btnShort = $('btn-perp-submit-short');
-    if (btnShort && !preactOwnsPerpTicket()) {
-      btnShort.disabled = Boolean(evalRes.disabled);
-      btnShort.textContent = st.perp.submitting
-        ? t('提交签名中...', 'Submitting...')
-        : t(`卖出 (做空) ${lev}x`, `Sell Short ${lev}x`);
-    }
+    if (!preactOwnsPerpTicket()) syncPerpTicketFallback(evalRes, st.perp.errorMsg || tpslError || evalRes.error || '');
     if (typeof updatePerpTpSlEstimateTooltip === 'function') {
       updatePerpTpSlEstimateTooltip(null, true);
     }
@@ -258,21 +257,14 @@
 
   function renderPerpOverviewPanel() {
     const st = getState();
-    const tokens = getTokens();
     const acct = st.perp.account;
-
-    const overviewPanel = $('perp-overview-panel');
-    const tradePanel = $('perp-trade-panel');
-    const isTradeView = st.perp.subView === 'trade';
-    if (overviewPanel) overviewPanel.classList.toggle('hidden', isTradeView);
-    if (tradePanel) tradePanel.classList.toggle('hidden', !isTradeView);
+    const fw = getPerpFramework();
 
     // 首页持仓卡片：原始持仓字段 → 展示串的映射已迁入 Preact PerpOverviewPositionsPanel。
     const posWrap = $('perp-overview-positions-wrap');
     if (posWrap) {
       const positions = acct && Array.isArray(acct.positions) ? acct.positions : [];
       posWrap.classList.toggle('hidden', positions.length === 0);
-      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
       if (fw && typeof fw.mountPerpOverviewPositionsPanel === 'function') {
         fw.mountPerpOverviewPositionsPanel(posWrap, {
           positions,
@@ -284,6 +276,8 @@
         });
       }
     }
+
+    // 分类 pill 的 active/自选计数与排序指示由 PerpsView 静态外壳持有（本卡不改 PerpsView），只能就地同步。
     const favCoins = getPerpFavoriteCoins();
     const favSet = new Set(favCoins);
     const activeCat = st.perp.overviewCategory || 'crypto';
@@ -291,68 +285,46 @@
       document.querySelectorAll('#perp-overview-cats [data-cat]').forEach((btn) => {
         const cat = btn.getAttribute('data-cat');
         btn.classList.toggle('active', cat === activeCat);
-        if (cat === 'favorites') {
-          btn.textContent = `${t('⭐ 自选', '⭐ Watchlist')} (${favSet.size})`;
-        }
+        if (cat === 'favorites') btn.textContent = `${t('⭐ 自选', '⭐ Watchlist')} (${favSet.size})`;
       });
     }
-
     const sortKey = st.perp.overviewSortKey || 'vol';
     const sortDir = st.perp.overviewSortDir || 'desc';
     const indFor = (k) => (sortKey === k ? (sortDir === 'asc' ? '↑' : '↓') : '⇅');
-    if ($('perp-sort-ind-vol')) $('perp-sort-ind-vol').textContent = indFor('vol');
-    if ($('perp-sort-ind-px')) $('perp-sort-ind-px').textContent = indFor('px');
-    if ($('perp-sort-ind-chg')) $('perp-sort-ind-chg').textContent = indFor('chg');
+    setPerpText('perp-sort-ind-vol', indFor('vol'));
+    setPerpText('perp-sort-ind-px', indFor('px'));
+    setPerpText('perp-sort-ind-chg', indFor('chg'));
 
     const listEl = $('perp-overview-list');
-    if (!listEl) return;
-
+    if (!listEl || !fw || typeof fw.mountPerpOverview !== 'function') return;
     const mkts = Array.isArray(st.perp.markets) ? [...st.perp.markets] : [];
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     if (mkts.length === 0) {
-      const loadingTxt = t('正在加载 Hyperliquid 实时合约...', 'Loading Hyperliquid markets...');
-      if (fw && typeof fw.mountPerpOverview === 'function') {
-        fw.mountPerpOverview(listEl, { rows: [], emptyText: loadingTxt, formatPerpPx });
-      }
+      fw.mountPerpOverview(listEl, {
+        rows: [],
+        emptyText: t('正在加载 Hyperliquid 实时合约...', 'Loading Hyperliquid markets...'),
+        formatPerpPx
+      });
       return;
     }
-
     const q = String($('perp-overview-search')?.value || st.perp.overviewSearch || '').trim().toUpperCase();
     st.perp.overviewSearch = q;
     const clearBtn = $('perp-overview-search-clear');
     if (clearBtn) clearBtn.classList.toggle('hidden', q.length === 0);
-
     const filterOverview = perpDomainFn('filterAndSortPerpOverview');
     const filtered = filterOverview
       ? filterOverview({ markets: mkts, query: q, category: activeCat, favorites: favCoins, sortKey, sortDir, limit: 120 })
       : mkts;
-
-    if (filtered.length === 0) {
-      const emptyTxt = t('暂无匹配合约', 'No matching contracts');
-      if (fw && typeof fw.mountPerpOverview === 'function') {
-        fw.mountPerpOverview(listEl, { rows: [], emptyText: emptyTxt, formatPerpPx });
-      }
-      return;
-    }
-
-    if (!fw || typeof fw.mountPerpOverview !== 'function') return;
-    const visibleRows = filtered.slice(0, 120);
-    const favList = getPerpFavoriteCoins();
-    const isFavFn = perpDomainFn('isPerpFavoriteInList');
+    // 行内展示串（pair / DEX 角标 / 24h 成交额）在分片里拼装：PerpOverviewPanel 只做排版，
+    // 自选星标由 Preact 单源（usePerpFavorites）渲染，无需再下发 isFav。
     const volumeText = perpDomainFn('formatPerpVolumeUsd');
-    const vmRows = visibleRows.map((m) => {
-      const volText = volumeText ? volumeText(m.dayNtlVlm) : '--';
-      const dexTag = m.dex ? String(m.dex).toUpperCase() : (typeof extractPerpDexBadge === 'function' ? extractPerpDexBadge(m.name) : '');
-      return {
-        ...m,
-        pair: formatPerpDisplayPair(m.name),
-        dexTag,
-        volText: `${t('24h量', '24h Vol')} ${volText}`,
-        isFav: isFavFn ? isFavFn(favList, m.name) : false
-      };
-    });
+    const rows = filtered.slice(0, 120).map((m) => ({
+      ...m,
+      pair: formatPerpDisplayPair(m.name),
+      dexTag: m.dex ? String(m.dex).toUpperCase() : (typeof extractPerpDexBadge === 'function' ? extractPerpDexBadge(m.name) : ''),
+      volText: `${t('24h量', '24h Vol')} ${volumeText ? volumeText(m.dayNtlVlm) : '--'}`
+    }));
     fw.mountPerpOverview(listEl, {
-      rows: vmRows,
+      rows,
       emptyText: t('暂无匹配合约', 'No matching contracts'),
       formatPerpPx
     });
@@ -365,42 +337,31 @@
     const market = getSelectedPerpMarket();
     const { maxLev, onlyIso } = resolvePerpMarginBounds(market);
 
-    const equityEl = $('perp-equity-val');
-    const availEl = $('perp-avail-val');
-    const tktAvailEl = $('perp-ticket-avail');
-    const upnlEl = $('perp-upnl-val');
-    const spotBanner = $('perp-spot-banner');
-    const spotAmtEl = $('perp-spot-pending-amt');
-
     if (acct) {
-      if (equityEl) equityEl.textContent = `$${Number(acct.accountValue || 0).toFixed(2)}`;
-      if (availEl) availEl.textContent = `$${Number(acct.availableMargin || 0).toFixed(2)}`;
-      if (tktAvailEl) tktAvailEl.textContent = `$${Number(acct.availableMargin || 0).toFixed(2)}`;
+      const availText = `$${Number(acct.availableMargin || 0).toFixed(2)}`;
+      setPerpText('perp-equity-val', `$${Number(acct.accountValue || 0).toFixed(2)}`);
+      setPerpText('perp-avail-val', availText);
+      setPerpText('perp-ticket-avail', availText);
       const summarize = perpDomainFn('summarizePerpPositions');
       const summary = summarize ? summarize({ positions: acct.positions, markets: st.perp.markets }) : null;
       const totalUpnl = summary ? summary.totals.totalPnl : null;
+      const upnlEl = setPerpText('perp-upnl-val', totalUpnl === null ? '--' : `${totalUpnl >= 0 ? '+' : ''}$${totalUpnl.toFixed(2)}`);
       if (upnlEl) {
-        upnlEl.textContent = totalUpnl === null ? '--' : `${totalUpnl >= 0 ? '+' : ''}$${totalUpnl.toFixed(2)}`;
         upnlEl.classList.toggle('text-emerald', totalUpnl !== null && totalUpnl >= 0);
         upnlEl.classList.toggle('text-rose', totalUpnl !== null && totalUpnl < 0);
       }
       const spotUsd = Number(acct.spotUsdc || 0);
-      if (spotBanner) spotBanner.classList.toggle('hidden', spotUsd < 0.01);
-      if (spotAmtEl) spotAmtEl.textContent = `${spotUsd.toFixed(2)} USDC`;
+      togglePerpHidden('perp-spot-banner', spotUsd < 0.01);
+      setPerpText('perp-spot-pending-amt', `${spotUsd.toFixed(2)} USDC`);
     } else {
-      if (equityEl) equityEl.textContent = '--';
-      if (availEl) availEl.textContent = '--';
-      if (tktAvailEl) tktAvailEl.textContent = '--';
-      if (upnlEl) upnlEl.textContent = '--';
-      if (spotBanner) spotBanner.classList.add('hidden');
+      ['perp-equity-val', 'perp-avail-val', 'perp-ticket-avail', 'perp-upnl-val'].forEach((id) => setPerpText(id, '--'));
+      togglePerpHidden('perp-spot-banner', true);
     }
 
     const isTradeView = st.perp.subView === 'trade';
-    if ($('perp-overview-panel')) $('perp-overview-panel').classList.toggle('hidden', isTradeView);
-    if ($('perp-trade-panel')) $('perp-trade-panel').classList.toggle('hidden', !isTradeView);
-    if (!isTradeView) {
-      renderPerpOverviewPanel();
-    }
+    togglePerpHidden('perp-overview-panel', isTradeView);
+    togglePerpHidden('perp-trade-panel', !isTradeView);
+    if (!isTradeView) renderPerpOverviewPanel();
 
     const coinRaw = market ? market.name : (st.perp.selectedCoin || 'BTC');
     const pairLabel = market && market.pairLabel ? market.pairLabel : formatPerpDisplayPair(coinRaw);
@@ -409,35 +370,24 @@
     if (coinIconEl && tokens && typeof tokens.renderTokenIconWithBadge === 'function') {
       coinIconEl.innerHTML = tokens.renderTokenIconWithBadge({ symbol: coinRaw, blockchain: 'hype' }, 20, false);
     }
-    const coinNameEl = $('perp-coin-name');
     const favCurrentBtn = $('btn-perp-fav-current');
     if (favCurrentBtn) {
       const isFav = getPerpFavoriteCoins().includes(coinRaw);
       favCurrentBtn.textContent = isFav ? '★' : '☆';
       favCurrentBtn.style.color = isFav ? '#fbbf24' : 'var(--text-secondary)';
     }
-    const markPxEl = $('perp-mark-px');
-    const chgEl = $('perp-change-24h');
-    const volEl = $('perp-vol-24h');
-    const oiEl = $('perp-oi-val');
-    if (coinNameEl) coinNameEl.textContent = dexTag ? `${pairLabel} (${dexTag})` : pairLabel;
-    if (markPxEl) markPxEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
-    if (chgEl) {
-      const fmtChg = perpDomainFn('formatPerpChangePct');
-      const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
-      chgEl.textContent = chg.text;
-      if (chg.tone !== 'muted') chgEl.style.color = chg.tone === 'up' ? '#34d399' : '#fb7185';
-    }
-    if (volEl) {
-      volEl.textContent = market && typeof market.dayNtlVlm === 'number' && market.dayNtlVlm > 0
-        ? formatCompactUsd(market.dayNtlVlm)
-        : '--';
-    }
-    if (oiEl) {
-      const oiFn = perpDomainFn('computePerpOpenInterestUsd');
-      const oiUsd = oiFn ? oiFn(market) : null;
-      oiEl.textContent = oiUsd ? formatCompactUsd(oiUsd) : '--';
-    }
+    setPerpText('perp-coin-name', dexTag ? `${pairLabel} (${dexTag})` : pairLabel);
+    setPerpText('perp-mark-px', market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--');
+    const fmtChg = perpDomainFn('formatPerpChangePct');
+    const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
+    const chgEl = setPerpText('perp-change-24h', chg.text);
+    if (chgEl && chg.tone !== 'muted') chgEl.style.color = chg.tone === 'up' ? '#34d399' : '#fb7185';
+    setPerpText('perp-vol-24h', market && typeof market.dayNtlVlm === 'number' && market.dayNtlVlm > 0
+      ? formatCompactUsd(market.dayNtlVlm)
+      : '--');
+    const oiFn = perpDomainFn('computePerpOpenInterestUsd');
+    const oiUsd = oiFn ? oiFn(market) : null;
+    setPerpText('perp-oi-val', oiUsd ? formatCompactUsd(oiUsd) : '--');
     updatePerpFundingCountdown();
 
     const curIv = st.perp.chartInterval || '15m';
@@ -498,19 +448,17 @@
       if (isMarket) setInputValIfIdle(priceInp, '');
       const phKey = isMarket ? 'perp.marketPricePlaceholder' : 'perp.limitPriceLabel';
       if (typeof priceInp.setAttribute === 'function') priceInp.setAttribute('data-i18n-placeholder', phKey);
-      priceInp.placeholder = isMarket
-        ? t('以最优市价成交', 'Best Market Price')
-        : t('委托价格', 'Limit Price');
+      priceInp.placeholder = isMarket ? t('以最优市价成交', 'Best Market Price') : t('委托价格', 'Limit Price');
     }
-    if ($('perp-reduce-only-chk')) $('perp-reduce-only-chk').checked = Boolean(st.perp.reduceOnly);
+    const reduceOnlyEl = $('perp-reduce-only-chk');
+    if (reduceOnlyEl) reduceOnlyEl.checked = Boolean(st.perp.reduceOnly);
 
     const slider = $('perp-leverage-slider');
     if (slider) {
       slider.max = String(maxLev);
       setInputValIfIdle(slider, String(st.perp.leverage));
     }
-    const levValEl = $('perp-lev-val');
-    if (levValEl) levValEl.textContent = `${st.perp.leverage}x`;
+    setPerpText('perp-lev-val', `${st.perp.leverage}x`);
 
     if (typeof syncPerpInputUnitUI === 'function') syncPerpInputUnitUI();
     evaluatePerpOrderUI(false);
@@ -548,22 +496,18 @@
       : [];
     const loadingZh = '刷新中...';
     const loadingEn = 'Refreshing...';
+    // 记录刷新前文案（loading 不算基文案），结束后原样还原。
     const prevBtnTexts = refreshBtns.map((b) => {
       if (!b.dataset) b.dataset = {};
-      if (!b.disabled) {
-        const raw = String(b.textContent || '').trim();
-        if (raw && raw !== loadingZh && raw !== loadingEn) {
-          b.dataset.baseLabel = raw;
-        }
-      }
+      const raw = String(b.textContent || '').trim();
+      if (!b.disabled && raw && raw !== loadingZh && raw !== loadingEn) b.dataset.baseLabel = raw;
       return b.dataset.baseLabel || '';
     });
-    if (force) {
-      refreshBtns.forEach((b) => {
-        b.disabled = true;
-        b.textContent = t(loadingZh, loadingEn);
-      });
-    }
+    const setRefreshBtnsBusy = (busy) => refreshBtns.forEach((b, idx) => {
+      b.disabled = busy;
+      b.textContent = busy ? t(loadingZh, loadingEn) : (prevBtnTexts[idx] || t('刷新', 'Refresh'));
+    });
+    if (force) setRefreshBtnsBusy(true);
     const run = (async () => {
       try {
         const st = getState();
@@ -615,13 +559,7 @@
           showToast(formatPerpError(err, '刷新合约数据失败，请稍后重试', 'Failed to refresh Perps. Please try again.'));
         }
       } finally {
-        if (force && forceSeq === _perpForceRefreshSeq) {
-          refreshBtns.forEach((b, idx) => {
-            b.disabled = false;
-            const base = (b.dataset && b.dataset.baseLabel) || prevBtnTexts[idx];
-            b.textContent = base || t('刷新', 'Refresh');
-          });
-        }
+        if (force && forceSeq === _perpForceRefreshSeq) setRefreshBtnsBusy(false);
       }
     })();
 
