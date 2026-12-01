@@ -2,7 +2,7 @@
 // 归属：账户分类、分批大小、回收结果统计属链语义；价格由调用方注入（本层没有价格源）。
 // 不负责：余额前置校验、签名广播（transfer.mjs）、双语文案。
 
-import { SOLANA_TOKEN_2022_PROGRAM_ID, SOLANA_TOKEN_PROGRAM_ID } from './transfer.mjs';
+import { SOLANA_TOKEN_2022_PROGRAM_ID, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from './transfer.mjs';
 import { classifyReclaimableAccount, parseOwnedTokenAccounts, summarizeReclaimableAccounts } from './accounts.mjs';
 
 export class SolanaRentError extends Error {
@@ -74,6 +74,41 @@ export async function scanReclaimableTokenAccounts({
 /** 删除签名与地址无效的条目（不改写金额），保证后续指令构建拿到的都是可用账户。 */
 export function normalizeReclaimTargets(accounts) {
   return (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.ataAddress && a.mint);
+}
+
+/**
+ * 选择态 → 回收计划（空账户/粉尘计数、选中集合、可回收 SOL、需销毁的代币）。
+ * 唯一实现：旧分片 200-solana-rent 曾各自 reduce 一份，口径以这里为准。
+ * 需销毁 = 选中且非空且不是 WSOL（WSOL 关账户即解包，不涉及销毁）。
+ */
+export function selectReclaimAccounts({ accounts = [], selectedAtas = [], wsolMint = SOLANA_WSOL_MINT } = {}) {
+  const list = normalizeReclaimTargets(accounts);
+  const chosen = new Set(
+    (selectedAtas instanceof Set ? Array.from(selectedAtas) : (Array.isArray(selectedAtas) ? selectedAtas : []))
+      .map((ata) => String(ata || ''))
+      .filter(Boolean)
+  );
+  const selected = list.filter((account) => chosen.has(String(account.ataAddress)));
+  const totalSol = selected.reduce((sum, account) => sum + Number(account.rentSol || 0), 0);
+  const burnTargets = selected.filter((account) => !account.isEmpty && String(account.mint || '') !== wsolMint);
+  const selectedSol = Number.isFinite(totalSol) ? totalSol : 0;
+  return {
+    accounts: list,
+    emptyCount: list.filter((account) => account.isEmpty).length,
+    dustCount: list.filter((account) => account.isDust).length,
+    selected,
+    selectedCount: selected.length,
+    totalSol: selectedSol,
+    burnTargets,
+    burnCount: burnTargets.length
+  };
+}
+
+/** 默认勾选集：所有空账户（粉尘默认不勾，避免误销毁有余额代币）。 */
+export function defaultRentSelection(accounts = []) {
+  return normalizeReclaimTargets(accounts)
+    .filter((account) => account.isEmpty)
+    .map((account) => String(account.ataAddress));
 }
 
 /** 按 batchSize 切分；返回的每个 chunk 顺序稳定，便于上层逐批广播。 */

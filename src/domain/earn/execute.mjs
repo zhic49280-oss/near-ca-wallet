@@ -63,16 +63,71 @@ export function toRawUnits(amount, decimals = 24) {
 }
 
 /** 最低质押量校验：pool.minStake 由池子配置提供，缺省 0 表示无下限。 */
-export function assertMinimumStake({ amount, minStake = 0 } = {}) {
+export function assertMinimumStake({ amount, minStake = 0, symbol = '' } = {}) {
   const amt = Number(amount);
+  const withSymbol = (details) => (symbol ? { ...details, tokenSymbol: symbol } : details);
   if (!Number.isFinite(amt) || amt <= 0) {
-    throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Stake amount must be a positive number', { amount });
+    throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Stake amount must be a positive number', withSymbol({ amount }));
   }
   const min = asFinite(minStake, 0);
   if (min > 0 && amt + 1e-12 < min) {
-    throw new EarnExecuteError('EARN_BELOW_MIN_STAKE', `Stake amount below pool minimum (${min})`, { amount: amt, minStake: min });
+    throw new EarnExecuteError('EARN_BELOW_MIN_STAKE', `Stake amount below pool minimum (${min})`, withSymbol({ amount: amt, minStake: min }));
   }
   return amt;
+}
+
+/**
+ * 质押前置校验（最低量 + 原生 Gas），返回可直接用于下单的金额与 Gas 预留。
+ * 旧分片 169-earn-helpers 曾各自内联一份（minStake / nativeShortfall / gasReserve），口径以这里为准。
+ * 只做本地数值判定，不发网络请求、不碰私钥。
+ * @param {{pool?:object, amount?:number|string, available?:number, nativeAvailable?:number,
+ *   wrappedBalance?:number|null, gasReserve?:number, minNativeBuffer?:number, chainLabel?:string}} params
+ * @throws {EarnExecuteError} EARN_AMOUNT_INVALID / EARN_BELOW_MIN_STAKE / EARN_GAS_RESERVE_SHORTFALL / EARN_GAS_BUFFER_SHORTFALL
+ */
+export function assertStakePreconditions({
+  pool = null,
+  amount = 0,
+  available = null,
+  nativeAvailable = 0,
+  wrappedBalance = null,
+  gasReserve = 0,
+  minNativeBuffer = 0,
+  chainLabel = ''
+} = {}) {
+  const minStake = asFinite(pool && pool.minStake, 0);
+  const amt = minStake > 0
+    ? assertMinimumStake({ amount, minStake, symbol: (pool && pool.inSymbol) || '' })
+    : asFinite(amount, 0);
+  const native = asFinite(nativeAvailable, 0);
+  const label = chainLabel || (pool && pool.chainLabel) || '';
+
+  if (!pool || !pool.isNativeWrapSupply) {
+    const buffer = asFinite(minNativeBuffer, 0);
+    if (buffer > 0 && native + 1e-12 < buffer) {
+      throw new EarnExecuteError('EARN_GAS_BUFFER_SHORTFALL', 'Native gas below buffer', {
+        available: native,
+        required: buffer,
+        chainLabel: label,
+        tokenSymbol: (pool && pool.inSymbol) || ''
+      });
+    }
+    return { amount: amt, available, isNativeWrapSupply: false, nativeShortfall: 0, gasReserve: 0, nativeAvailable: native };
+  }
+
+  const reserve = asFinite(gasReserve, 0);
+  const wrapped = asFinite(wrappedBalance, 0);
+  const nativeShortfall = Math.max(0, amt - Math.max(0, wrapped));
+  if (native < nativeShortfall + reserve) {
+    throw new EarnExecuteError('EARN_GAS_RESERVE_SHORTFALL', 'Not enough native for wrapped supply + gas', {
+      available: native,
+      required: nativeShortfall + reserve,
+      nativeShortfall,
+      gasReserve: reserve,
+      chainLabel: label,
+      tokenSymbol: (pool && pool.inSymbol) || ''
+    });
+  }
+  return { amount: amt, available, isNativeWrapSupply: true, nativeShortfall, gasReserve: reserve, nativeAvailable: native };
 }
 
 /** 锁仓周期校验（仅 isLockConvert 池子）：必须是整数且命中池子的档位。 */

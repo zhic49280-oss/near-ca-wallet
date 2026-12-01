@@ -1,7 +1,25 @@
   // ==================== Earn / Liquid Staking Controller ====================
+  // 池筛选/APY 口径/可动余额统一走 Domain（170 的 earnUiFn → NearCAExecution.earnUi / NearCAFramework / 模块直连）；
+  // 质押前置校验（最低量 + 原生 Gas）在 src/domain/earn/execute.mjs，错误文案在 errors.mjs，
+  // 下单预览（APY/锁定期/手续费）在 src/domain/earn/pools.mjs。本分片只留事件编排、鉴权、步进器与 DOM。
 
   let _stakingRefreshSeq = 0;
   let _stakingFeedbackRefreshSeq = 0;
+
+  // 质押前置校验 + 错误文案：单一解析入口（浏览器 NearCAExecution，Node 旧测试 require 同一模块）。
+  let _earnPreflight;
+  function earnPreflight() {
+    if (_earnPreflight === undefined) {
+      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
+      _earnPreflight = {
+        assertStakePreconditions: (bridge && bridge.earn && bridge.earn.assertStakePreconditions)
+          || safeRequire('./domain/earn/execute.mjs')?.assertStakePreconditions || null,
+        describeEarnError: (bridge && bridge.earnErrors && bridge.earnErrors.describeEarnError)
+          || safeRequire('./domain/earn/errors.mjs')?.describeEarnError || null
+      };
+    }
+    return _earnPreflight;
+  }
 
   async function refreshStakingMetrics(showFeedback = false) {
     const st = getState();
@@ -67,49 +85,15 @@
   }
   const refreshEarnMetricsAsync = refreshStakingMetrics;
 
+  // 薄 delegate：保留旧函数名/返回形状，真实判定全在 Domain（口径缺失时给安全默认值，金额类宁缺勿造）。
   function getEarnPoolAvailableBalance(wallet, pool) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.resolveEarnPoolAvailableBalance === 'function'
-      ? fw.resolveEarnPoolAvailableBalance({ wallet, pool, contracts: getContracts() })
-      : null;
+    return earnUiFn('resolveEarnPoolAvailableBalance')?.({ wallet, pool, contracts: getContracts() }) ?? null;
   }
-
-  function getFilteredStakingPools(pools, filterKey, searchQuery) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.getFilteredStakingPools === 'function'
-      ? fw.getFilteredStakingPools(pools, filterKey, searchQuery)
-      : [];
-  }
-
-  function getPoolCategoryMeta(pool) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.getPoolCategoryMeta === 'function'
-      ? fw.getPoolCategoryMeta(pool, t)
-      : { label: '', cls: 'cat-staking' };
-  }
-
-  function getEffectivePoolRate(pool) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const lockDays = getState().staking.lockDays || 181;
-    return fw && typeof fw.getEffectivePoolRate === 'function'
-      ? fw.getEffectivePoolRate(pool, lockDays)
-      : (pool ? pool.rate : null);
-  }
-
-  function formatLockTierLabel(tier) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.formatLockTierLabel === 'function'
-      ? fw.formatLockTierLabel(tier, t)
-      : '--';
-  }
-
-  function formatPoolApyText(p) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.formatPoolApyText === 'function'
-      ? fw.formatPoolApyText(p, t)
-      : '--';
-  }
-
+  const getFilteredStakingPools = (pools, filterKey, searchQuery) => earnUiFn('getFilteredStakingPools')?.(pools, filterKey, searchQuery) ?? [];
+  const getPoolCategoryMeta = (pool) => earnUiFn('getPoolCategoryMeta')?.(pool, t) ?? { label: '', cls: 'cat-staking' };
+  const getEffectivePoolRate = (pool) => earnUiFn('getEffectivePoolRate')?.(pool, getState().staking.lockDays || 181) ?? (pool ? pool.rate : null);
+  const formatLockTierLabel = (tier) => earnUiFn('formatLockTierLabel')?.(tier, t) ?? '--';
+  const formatPoolApyText = (p) => earnUiFn('formatPoolApyText')?.(p, t) ?? '--';
 
   async function executeSelectedStakeInner() {
     const st = getState();
@@ -123,94 +107,55 @@
       || pools[0];
     const amt = Number($('earn-amount-in')?.value || 0);
     const avail = getEarnPoolAvailableBalance(wallet, pool);
+    const preflight = earnPreflight();
+    if (!preflight.assertStakePreconditions) {
+      showToast(t('质押前置校验不可用，请刷新页面后重试', 'Stake precheck unavailable, please refresh and retry'));
+      return;
+    }
 
     try {
-      const minStake = getEarnPoolMinStake(pool);
-      if (minStake > 0 && (!Number.isFinite(amt) || amt < minStake)) {
-        throw new Error(t(`该质押池最低质押数量为 ${minStake} ${pool.inSymbol}`, `Minimum stake for this pool is ${minStake} ${pool.inSymbol}`));
-      }
-      if (pool.isNativeWrapSupply) {
-        contracts.validateSufficientChainBalance({
-          wallet,
-          chain: pool.chain,
-          tokenSymbol: pool.inSymbol,
-          amount: amt,
-          isNative: false,
-          tokenBalance: avail
-        });
-        const wrappedBal = contracts.resolveWalletPoolTokenBalance
+      // 最低质押量 + 原生 Gas 预留：Domain 单一口径（原来这里内联了两份分支判断）。
+      preflight.assertStakePreconditions({
+        pool,
+        amount: amt,
+        available: avail,
+        nativeAvailable: wallet.nativeBalances?.[pool.chain] ?? (pool.chain === 'near' ? wallet.nearBalance : 0) ?? 0,
+        wrappedBalance: pool.isNativeWrapSupply && contracts.resolveWalletPoolTokenBalance
           ? (contracts.resolveWalletPoolTokenBalance(wallet, { ...pool, isTokenStake: true, useNativeOrPrecompile: false }) || 0)
-          : 0;
-        const nativeShortfall = Math.max(0, amt - Math.max(0, Number(wrappedBal) || 0));
-        const gasReserve = pool.chain === 'near' ? 0.12 : (pool.chain === 'eth' ? 0.005 : 0.002);
-        const nativeAvail = Number(wallet.nativeBalances?.[pool.chain] ?? (pool.chain === 'near' ? wallet.nearBalance : 0) ?? 0);
-        if (nativeAvail < nativeShortfall + gasReserve) {
-          throw new Error(
-            t(
-              `${pool.chainLabel} 原生 Gas 余额不足 (可用: ${nativeAvail.toFixed(4)}，需预留 ${gasReserve})`,
-              `Insufficient native gas on ${pool.chainLabel} (Available: ${nativeAvail.toFixed(4)}, reserve ${gasReserve})`
-            )
-          );
-        }
-      } else {
-        contracts.validateSufficientChainBalance({
-          wallet,
-          chain: pool.chain,
-          tokenSymbol: pool.inSymbol,
-          amount: amt,
-          isNative: !pool.isTokenStake,
-          tokenBalance: pool.isTokenStake ? avail : null
-        });
-        if (pool.isTokenStake && contracts.DEFAULT_GAS_BUFFERS) {
-          const ck = String(pool.chain || '').toLowerCase();
-          const minNative = Number(contracts.DEFAULT_GAS_BUFFERS[ck] || 0);
-          const nativeAvail = Number(wallet.nativeBalances?.[ck] ?? (ck === 'near' ? wallet.nearBalance : 0) ?? 0);
-          if (minNative > 0 && nativeAvail + 1e-12 < minNative) {
-            throw new Error(
-              t(
-                `${pool.chainLabel} 原生 Gas 余额不足 (可用: ${nativeAvail.toFixed(5)}，需 >= ${minNative})`,
-                `Insufficient native gas on ${pool.chainLabel} (${nativeAvail.toFixed(5)} < ${minNative})`
-              )
-            );
-          }
-        }
-      }
+          : null,
+        gasReserve: pool.chain === 'near' ? 0.12 : (pool.chain === 'eth' ? 0.005 : 0.002),
+        minNativeBuffer: (contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[String(pool.chain || '').toLowerCase()]) || 0
+      });
+      contracts.validateSufficientChainBalance({
+        wallet,
+        chain: pool.chain,
+        tokenSymbol: pool.inSymbol,
+        amount: amt,
+        isNative: !pool.isTokenStake && !pool.isNativeWrapSupply,
+        tokenBalance: (pool.isTokenStake || pool.isNativeWrapSupply) ? avail : null
+      });
     } catch (err) {
-      const msg = contracts && typeof contracts.toUserFriendlyError === 'function'
-        ? contracts.toUserFriendlyError(err, '无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.')
-        : t('无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.');
+      const msg = preflight.describeEarnError?.(err, { chainLabel: pool.chainLabel, symbol: pool.inSymbol, evm: pool.chain !== 'near' })
+        || (contracts && typeof contracts.toUserFriendlyError === 'function'
+          ? contracts.toUserFriendlyError(err, '无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.')
+          : t('无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.'));
       showToast(msg);
       return;
     }
 
     const earnChainName = typeof getTxFlowChainName === 'function' ? getTxFlowChainName(pool.chain) : String(pool.chain || '').toUpperCase();
-    const apyVal = Number((st.staking.apyMap && st.staking.apyMap[pool.id]) ?? pool.apy);
-    const apyText = Number.isFinite(apyVal) && apyVal > 0 ? `${apyVal.toFixed(2)}%` : '--';
-    const lockText = pool.lockDays
-      ? `${pool.lockDays} ${t('天', 'days')}`
-      : (pool.isLockConvert || pool.id === 'rhea_orhea_convert'
-          ? `${st.staking.lockDays || 181} ${t('天', 'days')}`
-          : t('随存随取 / 按协议冷却', 'Flexible / Protocol cooldown'));
-    const stakeFeeText = pool.chain === 'near'
-      ? '< 0.02 NEAR'
-      : (pool.chain === 'sol' ? '≈ 0.0005 SOL' : t('由网络自动扣除', 'Network auto-calculated'));
-    const stakeSteps = [{ title: t(`确认 ${pool.name} 质押`, `Confirm ${pool.name} stake`), chain: pool.chain }];
-    const stakePreview = {
-      title: t('确认链上质押', 'Confirm On-Chain Stake'),
-      subtitle: `${pool.name} (${pool.inSymbol} → ${pool.outSymbol})`,
-      payLabel: t('质押数量', 'Stake Amount'),
-      payAmountText: `${amt} ${pool.inSymbol}`,
-      receiveLabel: t('质押协议', 'Protocol'),
-      receiveAmountText: pool.name,
-      networkPath: earnChainName,
-      feeText: stakeFeeText,
-      detailRows: [
-        { label: t('预计年化 (APY)', 'Est. APY'), value: apyText, tone: 'emerald', mono: true },
-        { label: t('锁定期说明', 'Lockup'), value: lockText }
-      ],
-      confirmLabel: t('确认质押', 'Confirm Stake'),
-      steps: stakeSteps
-    };
+    const stakePreview = earnUiFn('buildStakePreviewView')?.({
+      pool,
+      amount: amt,
+      apyMap: st.staking.apyMap,
+      lockDays: st.staking.lockDays || 181,
+      chainName: earnChainName,
+      t
+    }) || null;
+    if (!stakePreview) {
+      showToast(t('质押预览不可用，请刷新页面后重试', 'Stake preview unavailable, please refresh and retry'));
+      return;
+    }
 
     if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(stakePreview))) return;
     if (!(await verifySecurityAuthAsync(wallet, `${t('确认质押', 'Confirm stake')} ${amt} ${pool.inSymbol}`))) {
@@ -219,7 +164,7 @@
     }
 
     const stepper = typeof createTxStepperController === 'function'
-      ? createTxStepperController(t('正在执行质押', 'Executing Stake'), stakeSteps)
+      ? createTxStepperController(t('正在执行质押', 'Executing Stake'), stakePreview.steps)
       : null;
     if (stepper) stepper.setStep(0, 'active');
 

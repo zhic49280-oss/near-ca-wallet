@@ -32,6 +32,28 @@ export function describeEarnError(err, t, ctx = {}) {
       return t('缺少 Burrow 代币合约地址', 'Missing Burrow token contract');
     case 'EARN_AMOUNT_INVALID':
       return ctx.amountMessage || t('数量必须大于 0', 'Amount must be positive');
+    case 'EARN_BELOW_MIN_STAKE': {
+      const minStake = Number(d.minStake) || 0;
+      const symbol = d.tokenSymbol || ctx.symbol || '';
+      const amountText = symbol ? `${minStake} ${symbol}` : String(minStake);
+      return t(`该质押池最低质押数量为 ${amountText}`, `Minimum stake for this pool is ${amountText}`);
+    }
+    case 'EARN_GAS_RESERVE_SHORTFALL': {
+      const label = d.chainLabel || ctx.chainLabel || '';
+      const reserve = Number(d.gasReserve) || 0;
+      return t(
+        `${label} 原生 Gas 余额不足 (可用: ${available.toFixed(4)}，需预留 ${reserve})`,
+        `Insufficient native gas on ${label} (Available: ${available.toFixed(4)}, reserve ${reserve})`
+      );
+    }
+    case 'EARN_GAS_BUFFER_SHORTFALL': {
+      const label = d.chainLabel || ctx.chainLabel || '';
+      const required = Number(d.required) || 0;
+      return t(
+        `${label} 原生 Gas 余额不足 (可用: ${available.toFixed(5)}，需 >= ${required})`,
+        `Insufficient native gas on ${label} (${available.toFixed(5)} < ${required})`
+      );
+    }
     case 'EARN_COOLDOWN_ACTIVE': {
       const hours = Math.max(1, Number(d.remainHours) || 1);
       return t(

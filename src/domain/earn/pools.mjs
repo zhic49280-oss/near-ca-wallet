@@ -201,3 +201,61 @@ export function getEarnPoolLockupKind(pool) {
   if (pool.id === 'rhea_orhea_convert') return EARN_LOCKUP_KIND.ORHEA_LOCK;
   return '';
 }
+
+/**
+ * 实时 APY（百分数）：apyMap 优先（live 指标），回落 pool.apy；只接受 > 0 的有限数字，其余 null。
+ * 与 formatPoolApyText 的区别：那个是池列表的展示口径（含锁定兑换区间），这里是下单预览口径。
+ */
+export function resolveLivePoolApyPercent({ pool, apyMap = null } = {}) {
+  if (!pool) return null;
+  const mapped = apyMap && typeof apyMap === 'object' ? apyMap[pool.id] : undefined;
+  const raw = mapped === undefined || mapped === null ? pool.apy : mapped;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+/** 锁定期文案：池子固定 lockDays → 锁仓兑换池按当前选中档位 → 随存随取。 */
+export function formatStakeLockText({ pool, lockDays = DEFAULT_LOCK_DAYS, t = (zh) => zh } = {}) {
+  if (!pool) return '--';
+  if (pool.lockDays) return `${pool.lockDays} ${t('天', 'days')}`;
+  if (pool.isLockConvert || pool.id === 'rhea_orhea_convert') {
+    return `${Number(lockDays) || DEFAULT_LOCK_DAYS} ${t('天', 'days')}`;
+  }
+  return t('随存随取 / 按协议冷却', 'Flexible / Protocol cooldown');
+}
+
+/** 下单预览的手续费文案（按链口径，不发请求、不估算具体值）。 */
+export function formatStakeFeeText(pool, t = (zh) => zh) {
+  if (!pool) return '--';
+  if (pool.chain === 'near') return '< 0.02 NEAR';
+  if (pool.chain === 'sol') return '≈ 0.0005 SOL';
+  return t('由网络自动扣除', 'Network auto-calculated');
+}
+
+/**
+ * 质押确认预览视图（唯一实现）：APY / 锁定期 / 手续费与文案全部在这里算，
+ * 分片只负责把它交给 TxPreview 弹窗。
+ */
+export function buildStakePreviewView({ pool, amount = 0, apyMap = null, lockDays = DEFAULT_LOCK_DAYS, chainName = '', t = (zh) => zh } = {}) {
+  if (!pool) return null;
+  const apy = resolveLivePoolApyPercent({ pool, apyMap });
+  const apyText = apy === null ? '--' : `${apy.toFixed(2)}%`;
+  const steps = [{ title: t(`确认 ${pool.name} 质押`, `Confirm ${pool.name} stake`), chain: pool.chain }];
+  return {
+    title: t('确认链上质押', 'Confirm On-Chain Stake'),
+    subtitle: `${pool.name} (${pool.inSymbol} → ${pool.outSymbol})`,
+    payLabel: t('质押数量', 'Stake Amount'),
+    payAmountText: `${amount} ${pool.inSymbol}`,
+    receiveLabel: t('质押协议', 'Protocol'),
+    receiveAmountText: pool.name,
+    networkPath: chainName || String(pool.chain || '').toUpperCase(),
+    feeText: formatStakeFeeText(pool, t),
+    detailRows: [
+      { label: t('预计年化 (APY)', 'Est. APY'), value: apyText, tone: 'emerald', mono: true },
+      { label: t('锁定期说明', 'Lockup'), value: formatStakeLockText({ pool, lockDays, t }) }
+    ],
+    confirmLabel: t('确认质押', 'Confirm Stake'),
+    steps
+  };
+}
