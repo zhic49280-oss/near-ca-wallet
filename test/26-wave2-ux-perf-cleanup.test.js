@@ -53,16 +53,44 @@ test('Item 11-15: toUserFriendlyError mappings, jargon sanitization, and unified
 });
 
 test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibility poll, CSS & sheet-handle drag', () => {
-  // 均线缓存/十字线布局已下沉 Domain（src/domain/perps/chart*.mjs）：改为真实调用断言，
-  // 不再依赖源码字符串（且旧分片已不含这些实现）。
+  // 均线缓存/十字线布局与 SVG 十字线增量更新已下沉 Domain（src/domain/perps/chart*.mjs）：校验真实行为。
   const chartDomain = require('../src/domain/perps/index.mjs');
-  const chartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.ok(chartSrc.includes('updatePerpCrosshairOverlay'), 'SVG 兜底模式的十字线增量更新仍留在旧层');
-
   const rows = [
     { t: 1, o: 1, h: 2, l: 1, c: 1, v: 1 },
     { t: 2, o: 1, h: 2, l: 1, c: 2, v: 1 }
   ];
+  const makeSvgPart = () => ({ attrs: {}, textContent: '', setAttribute(k, v) { this.attrs[k] = v; } });
+  const chParts = {
+    v: makeSvgPart(),
+    h: makeSvgPart(),
+    dot: makeSvgPart(),
+    'xpill-bg': makeSvgPart(),
+    'xpill-txt': makeSvgPart(),
+    'ypill-bg': makeSvgPart(),
+    'ypill-txt': makeSvgPart()
+  };
+  const chGroup = {
+    style: { display: 'none' },
+    attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; },
+    querySelector: (sel) => {
+      const m = /\[data-ch="([^"]+)"\]/.exec(sel);
+      return m ? chParts[m[1]] || null : null;
+    }
+  };
+  const svgHost = {
+    innerHTML: '<svg data-keep="1"></svg>',
+    querySelector: (sel) => (sel === '#perp-chart-crosshair' ? chGroup : null)
+  };
+  const chartCtrl = chartDomain.createPerpChartController({
+    getState: () => ({ perp: { chartVisibleCount: 48, chartOffsetFromEnd: 0, chartInterval: '15m' } })
+  });
+  assert.equal(chartCtrl.updateCrosshairOverlay(svgHost, rows, 1), true);
+  assert.equal(chGroup.style.display, '');
+  assert.equal(chParts['ypill-txt'].textContent, '2.0000');
+  assert.equal(svgHost.innerHTML, '<svg data-keep="1"></svg>', 'crosshair overlay update must mutate attributes in-place without rebuilding innerHTML');
+  assert.equal(chartCtrl.updateCrosshairOverlay(svgHost, rows, null), true);
+  assert.equal(chGroup.style.display, 'none');
   const maFirst = chartDomain.computePerpMaCached(rows);
   const maSecond = chartDomain.computePerpMaCached(rows);
   assert.equal(maFirst, maSecond, 'MA cache must reuse the same object while the list key is unchanged');

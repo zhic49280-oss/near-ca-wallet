@@ -55,8 +55,46 @@ test('P2.2: switchTab resets window scroll & boot prefetch does not eagerly load
 });
 
 test('P2.3: Perp chart removes preserveAspectRatio=none and locks Y-axis scroll gestures', () => {
-  const chartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.equal(chartSrc.includes('preserveAspectRatio="none"'), false);
-  assert.ok(chartSrc.includes("mode = 'scroll'"));
-  assert.ok(chartSrc.includes('Math.abs(dy) > Math.abs(dx)'));
+  const series = [
+    { t: 1700000000000, o: 100, h: 105, l: 95, c: 102, v: 50 },
+    { t: 1700000900000, o: 102, h: 108, l: 99, c: 106, v: 60 }
+  ];
+  const svg = uiController.renderPerpCandleSvg(series, { markPx: 105 });
+  assert.equal(svg.includes('preserveAspectRatio="none"'), false, 'SVG output must not stretch with preserveAspectRatio="none"');
+  assert.ok(svg.includes('preserveAspectRatio="xMidYMin meet"'));
+
+  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const chartSt = {
+    perp: {
+      candles: Array.from({ length: 60 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })),
+      chartVisibleCount: 30,
+      chartOffsetFromEnd: 0,
+      inspectedCandleIdx: null
+    }
+  };
+  const listeners = {};
+  let prevented = 0;
+  const mockHost = {
+    dataset: {},
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 216 }),
+    addEventListener: (ev, fn) => { listeners[ev] = fn; }
+  };
+  const ctrl = createPerpChartController({
+    getState: () => chartSt,
+    getHost: () => mockHost,
+    canUseCanvas: () => false,
+    renderSvg: () => '<svg></svg>',
+    getDocument: () => ({ addEventListener: () => {} }),
+    getWindow: () => null,
+    getResizeObserver: () => null,
+    getRaf: () => null,
+    getCaf: () => null
+  });
+  ctrl.bindGestures();
+  listeners.touchstart({ touches: [{ identifier: 1, clientX: 100, clientY: 100 }] });
+  listeners.touchmove({ touches: [{ identifier: 1, clientX: 102, clientY: 120 }], cancelable: true, preventDefault: () => { prevented += 1; } });
+  listeners.touchmove({ touches: [{ identifier: 1, clientX: 180, clientY: 125 }], cancelable: true, preventDefault: () => { prevented += 1; } });
+  assert.equal(prevented, 0, 'Vertical scroll gesture (|dy| > |dx| >= 6px) must yield to native scroll without calling preventDefault');
+  assert.equal(chartSt.perp.chartOffsetFromEnd, 0, 'Vertical scroll lock must not pan chart horizontally');
 });

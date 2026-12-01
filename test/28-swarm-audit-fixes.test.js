@@ -287,13 +287,43 @@ test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in posi
   const obCompSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
   assert.ok(obCompSrc.includes('cumFunding'), 'PerpOrderbookAndPositions.jsx must display cumFunding on position card');
 
-  const chartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.ok(
-    chartSrc.includes("addEventListener('mousedown'") &&
-    chartSrc.includes("addEventListener('mousemove'") &&
-    chartSrc.includes("addEventListener('mouseup'"),
-    '161-perps-chart.part.js must support desktop mouse drag pan'
-  );
+  // Desktop mouse drag pan 已下沉 Domain（createPerpChartController）：校验真实 mousedown/mousemove/mouseup 行为。
+  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const panState = {
+    perp: {
+      candles: Array.from({ length: 80 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })),
+      chartVisibleCount: 40,
+      chartOffsetFromEnd: 0,
+      inspectedCandleIdx: null
+    }
+  };
+  const hostEv = {};
+  const winEv = {};
+  const dragHost = {
+    dataset: {},
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 216 }),
+    addEventListener: (ev, fn) => { hostEv[ev] = fn; }
+  };
+  const panCtrl = createPerpChartController({
+    getState: () => panState,
+    getHost: () => dragHost,
+    canUseCanvas: () => false,
+    renderSvg: () => '<svg></svg>',
+    getDocument: () => ({ addEventListener: () => {} }),
+    getWindow: () => ({ addEventListener: (ev, fn) => { winEv[ev] = fn; } }),
+    getResizeObserver: () => null,
+    getRaf: () => null,
+    getCaf: () => null
+  });
+  panCtrl.bindGestures();
+  hostEv.mousedown({ button: 0, clientX: 120 });
+  assert.equal(dragHost.style.cursor, 'grabbing');
+  winEv.mousemove({ clientX: 128 }); // crosses 5px mouseDragPx deadzone, locks mouseStartX=128
+  winEv.mousemove({ clientX: 215 }); // +87px (~10 candles at 8.7px/candle)
+  winEv.mouseup();
+  assert.equal(dragHost.style.cursor, 'grab');
+  assert.ok(panState.perp.chartOffsetFromEnd >= 9, 'Desktop mouse drag pan must shift chartOffsetFromEnd into earlier history');
 });
 
 test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsView reactive unit labels', () => {

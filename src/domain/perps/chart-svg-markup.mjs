@@ -1,7 +1,7 @@
 // Domain 层 · Perps K 线 SVG 序列化（属性模板 / 坐标格式化 / 样式表 / 文案拼装）
 // 依赖规则：不依赖 UI / State / Chains / Infra；只吃 buildPerpSvgScene 的纯数据，
 // 输出可直接插入的字符串数组与属性对象，旧分片只负责 join / setAttribute。
-import { CANDLE_GEOMETRY } from './chart.mjs';
+import { CANDLE_GEOMETRY, computeCandleDetailMetrics, formatPerpCandleTime } from './chart.mjs';
 
 /** 坐标统一保留 1 位小数（与旧版 SVG 字符串逐字节一致）。 */
 export const PERP_SVG_COORD_DECIMALS = 1;
@@ -213,4 +213,42 @@ export function buildPerpCrosshairOverlayAttrs(layout) {
       { key: 'ypill-txt', attrs: { y: c(layout.yPillText.y) }, text: layout.priceText }
     ]
   };
+}
+
+/** 十字线浮层兜底 HTML（无 Preact 调试/单测环境下使用）。 */
+export function buildPerpCandleHudFallbackHtml({
+  candle,
+  selectedIdx,
+  dockSide = 'left',
+  interval = '15m',
+  t = (zh) => zh,
+  formatPerpPx = (v) => String(v),
+  formatBal = (v) => String(v),
+  formatCompactUsd = (v) => String(v)
+} = {}) {
+  if (!candle) return '';
+  const m = computeCandleDetailMetrics(candle);
+  const diff = m.diff;
+  const cls = diff !== null ? (diff >= 0 ? 'text-emerald' : 'text-rose') : '';
+  const diffStr = diff === null ? '--' : (diff === 0 ? '0.00' : `${diff > 0 ? '+' : '-'}${formatPerpPx(Math.abs(diff))}`);
+  const pctStr = m.pctChange === null ? '--' : `${m.pctChange >= 0 ? '+' : ''}${m.pctChange.toFixed(2)}%`;
+  const ampStr = m.amplitudePct === null ? '--' : `${m.amplitudePct.toFixed(2)}%`;
+  const volQty = m.volume ? formatBal(m.volume, 2) : '--';
+  const turnover = m.turnover ? formatCompactUsd(m.turnover) : '--';
+  const rows = [
+    [t('时间', 'Time'), formatPerpCandleTime(candle.t, interval) || `#${selectedIdx + 1}`, ''],
+    [t('开盘', 'Open'), formatPerpPx(candle.o), ''],
+    [t('最高', 'High'), formatPerpPx(candle.h), ''],
+    [t('最低', 'Low'), formatPerpPx(candle.l), ''],
+    [t('收盘', 'Close'), formatPerpPx(candle.c), ''],
+    [t('涨跌额', 'Change'), diffStr, cls],
+    [t('涨跌幅', 'Change %'), pctStr, cls],
+    [t('振幅', 'Amplitude'), ampStr, ''],
+    [t('成交量', 'Volume'), volQty, ''],
+    [t('成交额', 'Turnover'), turnover, '']
+  ];
+  return `<div class="perp-okx-hud-float is-dock-${dockSide}">` +
+    rows.map(([lbl, val, rCls]) =>
+      `<div class="perp-okx-hud-row" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="perp-okx-hud-lbl">${esc(lbl)}</span><span class="perp-okx-hud-val tabular-nums ${rCls}" style="font-variant-numeric:tabular-nums;text-align:right;">${esc(val)}</span></div>`
+    ).join('') + `</div>`;
 }

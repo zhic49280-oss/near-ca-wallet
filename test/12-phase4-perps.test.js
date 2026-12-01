@@ -70,8 +70,37 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: true, limitPrice: '59000', markPx: 60000 }), 59000, '限价单用用户限价作为 TP/SL 参考价');
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: false, limitPrice: '59000', markPx: 60000 }), 60000, '市价单用最新价作为 TP/SL 参考价');
 
-  const chartCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.ok(chartCode.includes('if (rafId) return;'), 'scheduleChartRedraw must throttle instead of redrawing synchronously when rafId is set');
+  // scheduleChartRedraw 已下沉 Domain（createPerpChartController / chart-viewport.mjs）：验证快速连续平移在单帧内只排一次 rAF。
+  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const chartSt = { perp: { candles: Array.from({ length: 60 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })), chartVisibleCount: 30, chartOffsetFromEnd: 0, inspectedCandleIdx: null } };
+  const hostListeners = {};
+  const rafQueue = [];
+  let canvasDraws = 0;
+  const mockHost = {
+    dataset: {},
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 216 }),
+    addEventListener: (ev, fn) => { hostListeners[ev] = fn; }
+  };
+  const chartCtrl = createPerpChartController({
+    getState: () => chartSt,
+    getHost: () => mockHost,
+    canUseCanvas: () => true,
+    drawCanvas: () => { canvasDraws += 1; return true; },
+    getDocument: () => ({ addEventListener: () => {} }),
+    getWindow: () => null,
+    getResizeObserver: () => null,
+    getRaf: () => (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    getCaf: () => () => {}
+  });
+  chartCtrl.bindGestures();
+  hostListeners.touchstart({ touches: [{ identifier: 1, clientX: 200, clientY: 100 }] });
+  hostListeners.touchmove({ touches: [{ identifier: 1, clientX: 180, clientY: 100 }], cancelable: true, preventDefault: () => {} });
+  hostListeners.touchmove({ touches: [{ identifier: 1, clientX: 160, clientY: 100 }], cancelable: true, preventDefault: () => {} });
+  assert.equal(rafQueue.length, 1, 'rapid pan moves in the same frame must throttle to a single pending rAF');
+  assert.equal(canvasDraws, 0, 'redraw must wait for the scheduled rAF rather than drawing synchronously');
+  rafQueue.shift()();
+  assert.equal(canvasDraws, 1);
 
   const obCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
   assert.ok(obCode.includes('evaluatePerpOrderUI(false)'), 'renderPerpView must not reverse-sync DOM input into state');
