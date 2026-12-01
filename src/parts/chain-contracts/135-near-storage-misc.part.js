@@ -1,5 +1,5 @@
-  // NEAR NEP-145 存储押金扫描/回收：纯逻辑已迁到 src/domain/tools/near-storage.mjs。
-  // 旧层只负责 Registry/RPC/签名注入与中英文案；桥接缺失时抛稳定 code（fail-closed，不伪造数据）。
+  // NEAR NEP-145 存储押金扫描/回收：纯逻辑在 src/domain/tools/near-storage.mjs，本层只做 Registry/RPC/签名注入与中英文案。
+  // 视图已迁到 src/app/components/NearStoragePanel.jsx；桥接缺失时抛稳定 code（fail-closed，不伪造数据）。
   let _nearStorageTools = null;
   function getNearStorageTools() {
     if (_nearStorageTools) return _nearStorageTools;
@@ -7,7 +7,10 @@
     if (fw && fw.nearStorageTools && typeof fw.nearStorageTools.scanNearStorageDeposits === 'function') {
       return (_nearStorageTools = fw.nearStorageTools);
     }
-    // Node 旧测试/脚本：生成物 src/chain-contracts.js 与 src/domain 同级；浏览器无 require，走框架桥。
+    // bundle 的 IIFE 会把 window.NearCAFramework 覆盖成导出命名空间，Domain 工具由 NearStoragePanel.jsx 加载时挂到独立键。
+    const bridged = (typeof globalThis !== 'undefined' && globalThis.__NEARCA_NEAR_STORAGE_TOOLS__) || null;
+    if (bridged && typeof bridged.scanNearStorageDeposits === 'function') return (_nearStorageTools = bridged);
+    // Node 旧测试/脚本：生成物 src/chain-contracts.js 与 src/domain 同级；浏览器无 require，走上面的桥。
     if (typeof require === 'function' && typeof __dirname === 'string') {
       try {
         return (_nearStorageTools = require(require('path').join(__dirname, 'domain', 'tools', 'near-storage.mjs')));
@@ -33,11 +36,19 @@
     return mapped ? new Error(mapped) : err;
   }
 
+  // 统一把 Domain 抛出的稳定 code 翻成用户文案（本层不重算任何押金/余额数值）。
+  async function runNearStorageTools(run) {
+    const tools = requireNearStorageTools();
+    try {
+      return await run(tools);
+    } catch (err) {
+      throw toNearStorageToolsError(err);
+    }
+  }
+
   function resolveNearStorageTokenMetaFor(contractId) {
     const registry = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || null;
-    const dexTokens = (registry && registry.DEX_CHAIN_TOKENS && Array.isArray(registry.DEX_CHAIN_TOKENS.near))
-      ? registry.DEX_CHAIN_TOKENS.near
-      : [];
+    const dexTokens = (registry && registry.DEX_CHAIN_TOKENS && Array.isArray(registry.DEX_CHAIN_TOKENS.near)) ? registry.DEX_CHAIN_TOKENS.near : [];
     return requireNearStorageTools().resolveStorageTokenMeta({
       contractId,
       dexTokens,
@@ -47,36 +58,25 @@
     });
   }
 
-  /**
-   * Scans NEP-141 token contracts on NEAR Mainnet for locked NEP-145 storage deposits (`storage_balance_of`)
-   * and distinguishes empty accounts (`ft_balance_of === 0`, safe to unregister and reclaim) from held positions.
-   */
+  // 扫描 NEP-141 合约的 NEP-145 存储押金，并区分空账本（可注销回收）与有持仓（禁用）。
   async function scanNearReclaimableStorageAsync(nearAccountId) {
     const acct = String(nearAccountId || '').trim().toLowerCase();
     if (!acct) throw new Error(t('NEAR 账户地址不可用', 'NEAR account address unavailable'));
-    const tools = requireNearStorageTools();
-    try {
-      return await tools.scanNearStorageDeposits({
-        accountId: acct,
-        fetchAccountTokens: (accountId) => fetchFastNearAccountFt(accountId, 4000),
-        viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
-        resolveTokenMeta: (contractId) => resolveNearStorageTokenMetaFor(contractId),
-        fromBaseUnits
-      });
-    } catch (err) {
-      throw toNearStorageToolsError(err);
-    }
+    return runNearStorageTools((tools) => tools.scanNearStorageDeposits({
+      accountId: acct,
+      fetchAccountTokens: (accountId) => fetchFastNearAccountFt(accountId, 4000),
+      viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+      resolveTokenMeta: (contractId) => resolveNearStorageTokenMetaFor(contractId),
+      fromBaseUnits
+    }));
   }
 
-  /**
-   * Unregisters selected zero-balance NEP-141 token contracts (`storage_unregister`) to reclaim NEAR storage deposits.
-   */
+  // 注销选中的零余额合约（storage_unregister: force=false）并回收 NEAR 存储押金。
   async function executeNearStorageReclaim({ wallet, contracts = [] } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const tools = requireNearStorageTools();
     let list;
     try {
-      list = tools.normalizeReclaimContracts(contracts);
+      list = requireNearStorageTools().normalizeReclaimContracts(contracts);
     } catch (err) {
       throw toNearStorageToolsError(err);
     }
@@ -87,34 +87,30 @@
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
 
-    try {
-      return await tools.reclaimNearStorageDeposits({
-        accountId,
-        contracts: list,
-        nearBalance: resolveWalletChainBalance(wallet, 'near'),
-        viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
-        ensureGas: (count, requiredNear) => validateSufficientChainBalance({
-          wallet,
-          chain: 'near',
-          tokenSymbol: 'NEAR',
-          amount: requiredNear,
-          isNative: false,
-          tokenBalance: resolveWalletChainBalance(wallet, 'near')
-        }),
-        sendFunctionCall: (params) => api.signAndSendNearFunctionCall({
-          accountId: params.accountId,
-          publicKeyStr: wallet.nearPublicKey,
-          privateKeyStr: wallet.nearPrivateKey,
-          receiverId: params.receiverId,
-          methodName: params.methodName,
-          argsJson: params.argsJson,
-          gas: params.gas,
-          depositYocto: params.depositYocto
-        })
-      });
-    } catch (err) {
-      throw toNearStorageToolsError(err);
-    }
+    return runNearStorageTools((tools) => tools.reclaimNearStorageDeposits({
+      accountId,
+      contracts: list,
+      nearBalance: resolveWalletChainBalance(wallet, 'near'),
+      viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+      ensureGas: (count, requiredNear) => validateSufficientChainBalance({
+        wallet,
+        chain: 'near',
+        tokenSymbol: 'NEAR',
+        amount: requiredNear,
+        isNative: false,
+        tokenBalance: resolveWalletChainBalance(wallet, 'near')
+      }),
+      sendFunctionCall: (params) => api.signAndSendNearFunctionCall({
+        accountId: params.accountId,
+        publicKeyStr: wallet.nearPublicKey,
+        privateKeyStr: wallet.nearPrivateKey,
+        receiverId: params.receiverId,
+        methodName: params.methodName,
+        argsJson: params.argsJson,
+        gas: params.gas,
+        depositYocto: params.depositYocto
+      })
+    }));
   }
 
   // ==================== C4-EARN-REDEEM-01：赎回/退出/持仓整形已下沉到 src/domain/earn ====================
