@@ -302,3 +302,16 @@
 - 后果：`080` 1068→1054、`081` 93→90、`082` 219→191（合计 -45），legacy 49,066→49,021（冻结基线 49,066 只减不增）；新增 4 个 Vitest（60 个用例）+ 1 个真实产物接线测试（3 个用例）；`npm run check` 全绿（Vitest 46/570、旧 `node --test` 303、E2E 24）。5 组变异均还原：余额判定失效 2 红、Gas 微调阈值收紧 1 红 + 旧 `test/30` 1 红、重复窗口 8s→0 1 红、精度校验失效 2 红、实时余额固定 18 位（NEAR 24 位被放大 1e6，本卡真实踩过）4 红 + 旧 `test/30` 1 红。
 - 已知缺陷修复：分片传给 Domain 的 1Click 解析端口曾误写成 `resolveOneClickId`（实际函数名 `resolve1ClickId`），在浏览器触发 `ReferenceError` 并让 E2E 12 报“页面异常”；已改为显式 `resolveOneClickId: resolve1ClickId`。
 - 仍留旧层：DOM/事件/动画、K 线、发送成功后的活动记录与余额刷新、`applyOptimisticChainSpend`、真实签名广播（Chains）、`getSendSourceEntriesForWallet` 的资产分组（依赖 token-registry 展示名）。
+
+
+## 2026-12-01 · C3-WALLET-SESSION 钱包会话/生命周期判定进 Domain，旧分片改薄 delegate 且缺桥一律 fail-closed
+
+- 背景：`020-i18n-render`（1105 行）把「哪些字段落盘、vault 锁定时能否写 secret、加载失败怎么分类、渲染前如何把记录投影成 public」全写在 `saveWallets`/`loadWallets`/`initState` 里；`240-lifecycle`（1042 行）把「能否在前台恢复做网络同步、订单是否还要轮询、Service Worker 要不要立刻重载、启动时是否解封 secret 并上锁、vault 该迁移还是初始化」散落在 `handleForegroundResume`/`bootstrapApp`/`ensureWalletVaultAsync` 的事件代码里。这些判定只能靠浏览器 E2E 或旧 Node 测试间接验证，且 vault 分支里任何一处写错就是 fail-open（明文落盘 / 锁屏外解封 secret）。
+- 决定一（Domain 只放判定）：新增 `src/domain/wallet/session.mjs` 与 `src/domain/wallet/lifecycle.mjs`，全部纯函数 + 依赖注入（`splitWalletRecord`/`normalizeWalletRecord`/`normalizeRecord`、infra、宿主 state 由旧层传入），不 import UI/State/具体链、不碰 DOM/i18n/私钥；返回值只给稳定 `code`/`reason`，文案仍在 UI 层用 `t(zh,en)` 生成。`bootstrapWalletVault` 是唯一的"编排"函数，它接收注入的 infra 适配器，因此 Domain 仍不依赖 Infra 模块。
+- 决定二（fail-closed 优先于"保留旧实现兜底"）：桥接缺失时**不回退宽松旧实现**，而是拒绝写盘（vault 模式返回 false、零明文键）、拒绝装配（抛 `WALLET_SESSION_DOMAIN_UNAVAILABLE` / `WALLET_LOAD_PLAN_INVALID`）、不恢复不轮询、不立刻重载，并 `console.warn` 留痕一次。理由：这些旧分支在 vault 场景本身就是 fail-open（例如 vault runtime 缺失时仍写 legacy 明文），把它保留成 fallback 等于把红线写回代码里。唯一保留的旧路径是"vault 未初始化"的浏览器明文模式（既有产品取舍，SECURITY_BASELINE §3），且它与安全判定无关。
+- 决定三（vault 已初始化不得重跑初始化）：启动时 `ensureWalletVaultAsync` 在 `initState()` 之前执行，此刻内存 `wallets` 还是空的。若把"有钱包才初始化"当成前置条件，重载后会被判成"无事可做"而漏掉 `vaultInitialized=true`（本卡真实踩到，E2E 19/20 直接红）。因此拆成 `decideVaultBootstrap`（是否允许建 vault）与 `decideVaultInitialization`（已初始化 → 什么都不做；否则先迁移旧明文，再按内存钱包初始化）。
+- 决定四（钱包切换清理清单）：`planWalletSwitchCleanup` 只给"切换了、要清哪些瞬时上下文、是否阻塞恢复/要求重新验证"的判定；vault 未解锁时 `blockResume=true`，旧层据此不做任何网络工作，避免拿上一个钱包的 secret 继续跑。
+- 后果：`020` 1105→1084、`240` 1042→1033，legacy 48,433→48,403（冻结基线同步重锚到 48,403，只减不增）；新增 4 个 Vitest 文件 66 个真实行为测试 + 2 个真实接线测试（加载真实 `src/state.js` / `src/ui-controller.js`，注入 spy 断言判定来自 Domain、`blockResume` 生效、缺桥时零写入且零 DOM 工作）；`npm run check` 全绿（Vitest 61 文件 / 800 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均已还原：vault 缺失不拒绝 2 红、拆分能力缺失放行 1 红、锁定不阻断恢复 1 红、已初始化仍重跑初始化 2 红、旧分片忽略 `blockResume` 1 红。
+- 仍留旧层：DOM/渲染/事件/i18n 词典、`renderAll` 的分片渲染分派、`flushPendingWcDeepLink` 的配对流程、余额与行情刷新编排、真实签名与 vault 加密（Chains/Infra）；`ensureWalletVaultAsync`/`bootstrapApp` 仍是 240 的入口，只是把判定交给 Domain。
+- 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡未执行——`sw.js`、`src/parts/index-html/*`、`src/app/main.jsx`、`000-core`、`230-walletconnect` 都在本卡禁止触碰清单内，改会与并行卡冲突；合并时由主分支统一递增一次。
+- 剩余风险：`020` 的"缺桥 → 旧明文模式仍可写"这条路径解析度较低（只在 vault 未初始化的浏览器里生效）；`planWalletSwitchCleanup` 的清理清单目前只驱动"清 WC 深链 + 暂停 perp 实时流"，其余条目（订单轮询、DApp 会话）仍由各业务分片自行停机，待后续卡收敛。

@@ -7,22 +7,40 @@
       null;
   }
 
-  // secret 检查器由 Domain 层（NearCAFramework 桥接）提供。桥接缺失时没有任何安全兜底，
-  // legacy 读取必须显式拒绝装配（fail-open 会把 mnemonic/私钥直接装进 NearCAState）。
-  const WALLET_SECRET_GUARD_FUNCTIONS = ['assertNoSecretFieldLeaks', 'findSecretLeaks', 'scrubSecretLeaks', 'splitWalletRecord'];
-
-  function walletGuardUnavailableError(missing) {
-    const err = new Error(`wallet secret scan unavailable: ${missing}`);
-    err.code = 'WALLET_SECRET_SCAN_UNAVAILABLE';
+  // secret 检查器与守卫清单由 Domain 层（NearCAFramework / NearCAExecution.walletSession）提供。
+  // 桥接缺失时没有任何安全兜底，legacy 读取必须显式拒绝装配（fail-open 会把 mnemonic/私钥装进 NearCAState）。
+  function walletCodeError(code, detail) {
+    const err = new Error(`${detail || 'wallet rejected'} (${code})`);
+    err.code = code;
     // 只带稳定 code，不携带任何记录内容。
     err.leakPaths = [];
     return err;
   }
 
-  function requireWalletSecretGuard(fw) {
-    const missing = WALLET_SECRET_GUARD_FUNCTIONS.filter((name) => !fw || typeof fw[name] !== 'function');
-    if (missing.length > 0) throw walletGuardUnavailableError(missing.join(','));
-    return fw;
+  // 钱包会话纯判定在 Domain 层（src/domain/wallet/session.mjs）：浏览器读 NearCAExecution.walletSession
+  // （framework-ui.js 加载即发布），Node 旧单测直接 require。缺桥时不做任何写入/装配（fail-closed）并留痕一次。
+  // Node 旧单测（require 生成后的 src/state.js）没有浏览器桥接：直接加载 Domain 模块。
+  // 走变量参数，避免依赖巡航把拼接产物的相对路径当成真实分片引用。
+  function requireDomainModule(specifier) {
+    try { return require(specifier); } catch (_) { return null; }
+  }
+
+  let _walletSessionDomain = undefined;
+  function walletSessionFn(name) {
+    if (_walletSessionDomain === undefined) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      const fw = getWalletDomain();
+      _walletSessionDomain = (host && host.NearCAExecution && host.NearCAExecution.walletSession) ||
+        (fw && typeof fw.buildPublicWalletIndex === 'function' ? fw : null);
+      if (!_walletSessionDomain && typeof require === 'function') {
+        try { _walletSessionDomain = requireDomainModule('./domain/wallet/session.mjs'); } catch (_) { _walletSessionDomain = null; }
+      }
+      if (!_walletSessionDomain) {
+        console.warn('[wallet] session Domain unavailable; wallet load/save disabled (fail-closed)');
+      }
+    }
+    const fn = _walletSessionDomain && _walletSessionDomain[name];
+    return typeof fn === 'function' ? fn : null;
   }
 
   function t(zh, en) {
@@ -34,31 +52,6 @@
     return state.wallets.find((w) => w && w.id === state.activeWalletId) || state.wallets[0] || null;
   }
 
-  function serializeCompactErc20Map(rawMap) {
-    const out = {};
-    if (!rawMap || typeof rawMap !== 'object') return out;
-    for (const [k, v] of Object.entries(rawMap)) {
-      if (v && typeof v === 'object') {
-        const ck = String(k).toLowerCase();
-        out[ck] = out[ck] || {};
-        for (const [c, bal] of Object.entries(v)) {
-          if (typeof bal === 'number' && Number.isFinite(bal)) {
-            out[ck][String(c).toLowerCase()] = bal;
-          }
-        }
-      } else if (typeof v === 'number' && Number.isFinite(v)) {
-        const sep = k.indexOf('_');
-        if (sep > 0) {
-          const ck = k.slice(0, sep).toLowerCase();
-          const c = k.slice(sep + 1).toLowerCase();
-          out[ck] = out[ck] || {};
-          out[ck][c] = v;
-        }
-      }
-    }
-    return out;
-  }
-
   let _saveWalletsTimer = null;
 
   function saveWallets() {
@@ -66,41 +59,37 @@
       clearTimeout(_saveWalletsTimer);
       _saveWalletsTimer = null;
     }
-    const compactWallets = (state.wallets || []).map((w) => {
-      if (!w || typeof w !== 'object') return w;
-      const copy = { ...w };
-      delete copy.multiBalances;
-      delete copy.nearBalance;
-      delete copy.balance;
-      delete copy._needsSelfHealSave;
-      copy.erc20Balances = serializeCompactErc20Map(w.erc20Balances);
-      return copy;
-    });
-    const payload = {
-      wallets: compactWallets,
-      activeWalletId: state.activeWalletId
-    };
+    // 载荷整形与"能否写盘/写哪些部分"全部由 Domain 判定；缺桥或载荷非法一律不写（fail-closed）。
+    const buildPayload = walletSessionFn('buildWalletStoragePayload');
+    const decideSave = walletSessionFn('decideWalletSave');
+    const checkGuard = walletSessionFn('checkWalletSecretGuard');
+    const fw = getWalletDomain();
+    const payload = buildPayload ? buildPayload({ wallets: state.wallets, activeWalletId: state.activeWalletId }) : null;
+    const plan = payload && decideSave ? decideSave({
+      vaultInitialized: Boolean(state.vaultInitialized),
+      vaultAvailable: Boolean(state.vault),
+      guardAvailable: Boolean(checkGuard && checkGuard(fw).available),
+      vaultUnlocked: Boolean(state.vault && typeof state.vault.isUnlocked === 'function' && state.vault.isUnlocked()),
+      secretWriteAvailable: Boolean(state.vault && typeof state.vault.writeSecretPayload === 'function')
+    }) : null;
+    if (!plan) {
+      // Domain 缺桥：vault 模式一律拒绝（不能再有明文兜底）；旧明文模式保留既有纯文本写入路径。
+      if (state.vaultInitialized) {
+        console.error('[security] wallet save blocked: WALLET_SESSION_DOMAIN_UNAVAILABLE');
+        return false;
+      }
+      return safeStorageSet(WALLETS_STORAGE_KEY, JSON.stringify({ wallets: state.wallets || [], activeWalletId: state.activeWalletId }));
+    }
+    if (plan.allowed !== true) {
+      console.error('[security] wallet save blocked:', plan.code || 'WALLET_SAVE_BLOCKED');
+      return false;
+    }
 
-    if (state.vaultInitialized) {
-      const fw = getWalletDomain();
-      // vault 已初始化但运行时对象缺失（WebCrypto/IndexedDB 不可用等）同样无法安全分离 secret：
-      // 必须 fail-closed 返回失败，绝不能跳过拆分把明文写进 legacy key。
-      if (!state.vault) {
-        console.error('[security] wallet save blocked: vault runtime unavailable');
-        return false;
-      }
-      // vault 模式下 secret 拆分/深扫能力不可用 = 无法确认 payload 里没有 secret：
-      // 必须 fail-closed 返回失败，绝不能跳过拆分把明文写进 legacy key。
-      try {
-        requireWalletSecretGuard(fw);
-      } catch (guardErr) {
-        console.error('[security] wallet save blocked:', (guardErr && guardErr.code) || guardErr);
-        return false;
-      }
+    if (plan.mode === 'vault') {
       try {
         const split = fw.splitWalletState(payload);
         const publicSaved = safeStorageSet(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(split.publicState));
-        if (state.vault.isUnlocked() && typeof state.vault.writeSecretPayload === 'function') {
+        if (plan.writeSecret === true) {
           Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
         }
         return publicSaved;
@@ -131,39 +120,34 @@
     // 每次读取都以存储为准：先复位内存 wallet，任何拒绝/不完整/不可用路径都不能保留旧 secret。
     state.wallets = [];
     state.walletSecrets = null;
-    if (state.vaultInitialized && safeStorageGet(VAULT_STORAGE_KEY)) {
-      const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
-      if (publicRaw) {
-        try {
-          const parsed = JSON.parse(publicRaw);
-          const fw = getWalletDomain();
-          // 拆分/深扫能力缺失时不允许把原始 public JSON 直接当作 state（fail-closed）。
-          if (!fw || typeof fw.splitWalletState !== 'function') throw walletGuardUnavailableError('splitWalletState');
-          const split = fw.splitWalletState(parsed);
-          const publicState = split.publicState;
-          const list = (publicState && Array.isArray(publicState.wallets)) ? publicState.wallets : [];
-          state.wallets = list;
-          state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
-          state.walletSecrets = null;
-          return state.wallets;
-        } catch (err) {
-          console.error('[security] rejected public wallet state:', (err && err.code) || err);
-          // Fall through to legacy read; the caller will report migration/state inconsistency.
-        }
-      }
+    const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
+    const fw = getWalletDomain();
+    const planLoad = walletSessionFn('planWalletLoad');
+    const plan = planLoad ? planLoad({
+      vaultInitialized: Boolean(state.vaultInitialized),
+      hasVaultBlob: Boolean(safeStorageGet(VAULT_STORAGE_KEY)),
+      hasPublicBlob: Boolean(publicRaw),
+      splitAvailable: Boolean(fw && typeof fw.splitWalletState === 'function'),
+      hasPrimaryBlob: safeStorageGet(WALLETS_STORAGE_KEY) !== null,
+      hasLegacyBlob: safeStorageGet(LEGACY_WALLETS_STORAGE_KEY) !== null
+    }) : { source: 'rejected', code: 'WALLET_SESSION_DOMAIN_UNAVAILABLE' };
+    // 来源不明或 public 状态无法安全拆分 → 直接拒绝；不回退原始 JSON，也不装配（fail-closed）。
+    if (plan.source === 'rejected') throw walletCodeError(plan.code, 'wallet load plan rejected');
+
+    if (plan.source === 'vault_public') {
+      const split = fw.splitWalletState(JSON.parse(publicRaw));
+      const publicState = split.publicState;
+      const list = (publicState && Array.isArray(publicState.wallets)) ? publicState.wallets : [];
+      state.wallets = list;
+      state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
+      state.walletSecrets = null;
+      return state.wallets;
     }
 
-    const primaryRaw = safeStorageGet(WALLETS_STORAGE_KEY);
-    let rawJson = primaryRaw;
-    let migratedFromLegacy = false;
-
-    if (primaryRaw === null) {
-      rawJson = safeStorageGet(LEGACY_WALLETS_STORAGE_KEY);
-      if (rawJson) migratedFromLegacy = true;
-    }
-
+    const migratedFromLegacy = plan.migratedFromLegacy === true;
+    const rawJson = plan.source === 'legacy_fallback' ? safeStorageGet(LEGACY_WALLETS_STORAGE_KEY) : safeStorageGet(WALLETS_STORAGE_KEY);
     let parsed = null;
-    if (rawJson) {
+    if (plan.parseLegacy && rawJson) {
       try {
         parsed = JSON.parse(rawJson);
       } catch (_) {
@@ -171,12 +155,13 @@
       }
     }
 
-    const fw = getWalletDomain();
     // 字段型秘密 fail-closed：旧明文里的 mnemonic / 各链私钥无法在同步读取里安全拆进 vault，
     // 绝不允许经 normalizeWalletRecord 装配进 NearCAState；旧明文保持原样，供下次 vault 迁移重试。
     // 检查器桥接缺失同样拒绝装配（WALLET_SECRET_SCAN_UNAVAILABLE），不允许跳过扫描继续。
     if (parsed) {
-      requireWalletSecretGuard(fw);
+      const requireGuard = walletSessionFn('requireWalletSecretGuard');
+      if (!requireGuard) throw walletCodeError('WALLET_SESSION_DOMAIN_UNAVAILABLE', 'wallet secret guard unavailable');
+      requireGuard(fw);
       fw.assertNoSecretFieldLeaks(parsed, { code: 'WALLET_LEGACY_SECRETS_BLOCKED', label: 'legacy wallet state' });
     }
 
@@ -190,37 +175,28 @@
       state.walletSecretLeaks = null;
     }
 
+    // 渲染前的状态归一化（public 投影 / 去重 / activeWalletId 修正）在 Domain 层；
+    // 缺桥或投影能力缺失时拒绝装配，绝不把原始记录塞进 NearCAState。
+    const buildIndex = walletSessionFn('buildPublicWalletIndex');
+    const shouldPersist = walletSessionFn('shouldPersistAfterLoad');
     const rawList = (parsed && Array.isArray(parsed.wallets)) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
-    const unique = [];
-    const seen = new Set();
-    let anySelfHealed = false;
+    const index = buildIndex ? buildIndex({
+      records: rawList,
+      requestedActiveId: parsed && parsed.activeWalletId,
+      normalizeRecord: normalizeWalletRecord,
+      toPublicRecord: fw.splitWalletRecord
+    }) : null;
+    if (!index || typeof shouldPersist !== 'function') throw walletCodeError('WALLET_SESSION_DOMAIN_UNAVAILABLE', 'wallet public index unavailable');
 
-    for (const item of rawList) {
-      const norm = normalizeWalletRecord(item);
-      if (!norm) continue;
-      if (norm._needsSelfHealSave) {
-        anySelfHealed = true;
-        delete norm._needsSelfHealSave;
-      }
-      // normalize 会给每条记录补上空的 mnemonic / 各链私钥键；一律剔除，NearCAState 只留 public 字段。
-      // parsed 非空时 requireWalletSecretGuard 已保证 splitWalletRecord 可用，这里不再回退到原始记录。
-      const publicNorm = fw.splitWalletRecord(norm).publicRecord;
-      const dedupeKey = (publicNorm.nearAddress || publicNorm.address || publicNorm.evmAddress || publicNorm.id).toLowerCase();
-      if (!dedupeKey || seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      unique.push(publicNorm);
-    }
+    state.wallets = index.wallets;
+    state.activeWalletId = index.activeWalletId;
 
-    state.wallets = unique;
-    const requestedActive = parsed && parsed.activeWalletId ? String(parsed.activeWalletId) : '';
-    const activeExists = unique.some((w) => w.id === requestedActive);
-    state.activeWalletId = activeExists ? requestedActive : (unique[0] ? unique[0].id : null);
-
-    let savedAfterMigration = false;
-    if ((migratedFromLegacy || anySelfHealed) && unique.length > 0) {
-      savedAfterMigration = Boolean(saveWallets());
-    }
-    if (migratedFromLegacy && unique.length > 0 && savedAfterMigration) {
+    const persist = shouldPersist({
+      migratedFromLegacy,
+      selfHealed: index.selfHealed,
+      walletCount: state.wallets.length
+    });
+    if (persist && saveWallets() && migratedFromLegacy) {
       safeStorageRemove(LEGACY_WALLETS_STORAGE_KEY);
     }
     return state.wallets;
@@ -1011,13 +987,16 @@
     try {
       loadWallets();
     } catch (err) {
-      // loadWallets 对字段型秘密 fail-closed（WALLET_LEGACY_SECRETS_BLOCKED）；这里记录 code 与路径，不吞错。
-      // 拒绝/不完整/不可用路径一律清空内存 wallet：旧 secret 不能因为读取失败而留在 NearCAState。
-      state.wallets = [];
-      state.walletSecrets = null;
-      state.activeWalletId = null;
-      state.walletSecretLeaks = Array.isArray(err && err.leakPaths) ? err.leakPaths.slice() : null;
-      state.walletLoadError = { code: (err && err.code) || 'WALLET_LOAD_FAILED', leakPaths: state.walletSecretLeaks || [] };
+      // loadWallets 对字段型秘密 fail-closed；这里按 Domain 错误分类清空内存钱包并留下稳定 code，不吞错。
+      const classify = walletSessionFn('classifyWalletLoadError');
+      const failure = classify ? classify(err) : null;
+      Object.assign(state, failure ? failure.statePatch : {
+        wallets: [],
+        walletSecrets: null,
+        activeWalletId: null,
+        walletSecretLeaks: null,
+        walletLoadError: { code: 'WALLET_LOAD_FAILED', leakPaths: [] }
+      });
       console.error('[security] wallet load blocked:', state.walletLoadError.code, (state.walletSecretLeaks || []).join(', '));
     }
     loadContacts();

@@ -6,6 +6,31 @@
   let _pendingWcDeepLink = '';
   let _langRenderBound = false;
   let _capAppBackgrounded = false;
+  let _lastResumeWalletId = '';
+
+  // 生命周期纯判定在 Domain 层（src/domain/wallet/lifecycle.mjs）：浏览器读 NearCAExecution.walletLifecycle，
+  // Node 旧单测直接 require。缺桥时不做任何恢复/轮询/重载（fail-closed）并留痕一次。
+  function requireDomainModule(specifier) {
+    try { return require(specifier); } catch (_) { return null; }
+  }
+
+  let _walletLifecycleDomain = undefined;
+  function lifecycleFn(name) {
+    if (_walletLifecycleDomain === undefined) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      _walletLifecycleDomain = (host && host.NearCAExecution && host.NearCAExecution.walletLifecycle) || null;
+      if (!_walletLifecycleDomain && typeof require === 'function') {
+        _walletLifecycleDomain = requireDomainModule('./domain/wallet/lifecycle.mjs');
+      }
+      if (!_walletLifecycleDomain) console.warn('[lifecycle] Domain lifecycle unavailable; resume/polling disabled (fail-closed)');
+    }
+    const fn = _walletLifecycleDomain && _walletLifecycleDomain[name];
+    return typeof fn === 'function' ? fn : null;
+  }
+
+  function isVaultUnlockedNow(st) {
+    return Boolean(st && st.vault && typeof st.vault.isUnlocked === 'function' && st.vault.isUnlocked());
+  }
 
   function flushPendingWcDeepLink() {
     if (!_pendingWcDeepLink) return false;
@@ -69,10 +94,16 @@
   }
 
   function handleForegroundResume({ immediateBalanceSync = true, skipPerpAccountRefresh = false } = {}) {
-    if (isAppInBackground()) return;
-    if (typeof isAppLocked === 'function' && isAppLocked()) return;
     const st = getState();
-    if (!st || !st.getActiveWallet()) return;
+    // 闸门与钱包切换清理清单都在 Domain：后台/锁定/验证中/无钱包/切换后未解锁 → 一律不做网络工作。
+    const resumeDecide = lifecycleFn('decideForegroundResume');
+    const auth = (typeof _appLockState !== 'undefined' && _appLockState) || {};
+    const allowed = Boolean(resumeDecide) && resumeDecide({ hidden: typeof document !== 'undefined' && Boolean(document.hidden), capBackgrounded: Boolean(_capAppBackgrounded), locked: Boolean(typeof isAppLocked === 'function' && isAppLocked()), authenticating: Boolean(auth.authenticating), hasActiveWallet: Boolean(st && st.getActiveWallet()) }).resume === true;
+    const switchDecide = lifecycleFn('planWalletSwitchCleanup');
+    const switchPlan = switchDecide ? switchDecide({ previousWalletId: _lastResumeWalletId, nextWalletId: String(st.activeWalletId || ''), hasVault: Boolean(st.vaultInitialized && st.vault), vaultUnlocked: isVaultUnlockedNow(st) }) : null;
+    _lastResumeWalletId = String(st.activeWalletId || '');
+    if (!allowed || (switchPlan && switchPlan.blockResume)) return;
+    if (switchPlan && switchPlan.switched) { _pendingWcDeepLink = ''; if (typeof pausePerpRealtime === 'function') pausePerpRealtime(); }
     if (st.activeTab === 'perp') {
       if (st.perp && st.perp.subView === 'trade') {
         if (typeof startPerpLiveFeed === 'function') startPerpLiveFeed();
@@ -88,14 +119,11 @@
     } else if (st.activeTab === 'swap' && st.swap && st.swap.panelMode === 'limit' && typeof refreshLimitOrdersAsync === 'function') {
       refreshLimitOrdersAsync(false).catch(() => {});
     }
-    if (st.swap && st.swap.activeOrder && st.swap.activeOrder.depositAddress) {
-      const ord = st.swap.activeOrder;
-      const upper = String(ord.status || '').toUpperCase();
-      const pendingFollow = typeof hasPendingSwapFollowUp === 'function' && hasPendingSwapFollowUp(ord) && !ord.followUpFailed;
-      if (!['SUCCESS', 'COMPLETED', 'REFUNDED', 'FAILED'].includes(upper) || pendingFollow) {
-        if (typeof refreshActiveSwapOrderStatus === 'function') refreshActiveSwapOrderStatus(false).catch(() => {});
-        if (typeof startOrderStatusPolling === 'function') startOrderStatusPolling(false);
-      }
+    const ord = st.swap && st.swap.activeOrder;
+    const pollDecide = lifecycleFn('shouldPollSwapOrder');
+    if (ord && pollDecide && pollDecide({ depositAddress: ord.depositAddress, status: ord.status, pendingFollowUp: typeof hasPendingSwapFollowUp === 'function' && hasPendingSwapFollowUp(ord), followUpFailed: Boolean(ord.followUpFailed) }).poll) {
+      if (typeof refreshActiveSwapOrderStatus === 'function') refreshActiveSwapOrderStatus(false).catch(() => {});
+      if (typeof startOrderStatusPolling === 'function') startOrderStatusPolling(false);
     }
     if (typeof resumePerpOneClickDepositPolling === 'function') {
       resumePerpOneClickDepositPolling();
@@ -116,11 +144,7 @@
     initDeepLinkListeners();
     if (_foregroundResumeBound) return;
     _foregroundResumeBound = true;
-    const onResume = () => {
-      if (isAppInBackground()) return;
-      if (typeof isAppLocked === 'function' && isAppLocked()) return;
-      handleForegroundResume({ immediateBalanceSync: true });
-    };
+    const onResume = () => { handleForegroundResume({ immediateBalanceSync: true }); };
     if (typeof _appLockState !== 'undefined' && _appLockState && _appLockState.lifecycleBound) {
       return;
     }
@@ -317,44 +341,14 @@
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) ||
       (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) ||
       null;
-    if (!infra || !fw || typeof infra.createVaultRuntime !== 'function' || typeof fw.splitWalletState !== 'function') return;
-
-    let nativePlugin = null;
-    try {
-      nativePlugin = typeof infra.getNativeVaultPlugin === 'function' ? infra.getNativeVaultPlugin() : null;
-    } catch (_) {}
-    const devEnabled = (() => {
-      try { return typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1'; } catch (_) { return false; }
-    })();
-    if (!nativePlugin && !devEnabled) return;
-
-    try {
-      const storage = infra.createLocalStorageAdapter();
-      const runtime = infra.createVaultRuntime({
-        nativePlugin,
-        storage,
-        splitWalletState: fw.splitWalletState
-      });
-      st.vault = runtime;
-      st.vaultInitialized = runtime.isInitialized();
-      if (st.vaultInitialized) return;
-      const legacyRaw = storage.getItem('near_ca_wallets_v1') || storage.getItem('pearl_user_wallets_v4');
-      if (legacyRaw) {
-        const result = await runtime.migrateFromLegacy();
-        if (result && result.migrated) {
-          runtime.confirm();
-          st.vaultInitialized = true;
-        }
-      } else if (Array.isArray(st.wallets) && st.wallets.length > 0 && typeof runtime.initializeFromState === 'function') {
-        // 新用户 onboarding：没有旧明文，直接以当前状态建 vault（public 落盘，secret 加密）。
-        await runtime.initializeFromState({ wallets: st.wallets, activeWalletId: st.activeWalletId });
-        st.vaultInitialized = true;
-      }
-    } catch (err) {
-      st.vaultInitialized = false;
-      if (typeof showToast === 'function') {
-        showToast(t('安全保险柜暂不可用，本次仍使用旧存储；请重试', 'Secure vault unavailable; using legacy storage this session.'));
-      }
+    // 建/迁移 vault 的编排在 Domain（lifecycle.bootstrapWalletVault）；这里只注入 infra 与 dev 开关。
+    const bootstrap = lifecycleFn('bootstrapWalletVault');
+    if (!infra || !fw || typeof fw.splitWalletState !== 'function' || !bootstrap) return;
+    let devEnabled = false;
+    try { devEnabled = typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1'; } catch (_) {}
+    const result = await bootstrap({ infra, state: st, splitWalletState: fw.splitWalletState, devEnabled });
+    if (result && result.status === 'failed' && typeof showToast === 'function') {
+      showToast(t('安全保险柜暂不可用，本次仍使用旧存储；请重试', 'Secure vault unavailable; using legacy storage this session.'));
     }
   }
 
@@ -381,40 +375,39 @@
       st.onLanguageChange(() => renderAll());
     }
     renderAll();
-    const vaultUnlocked = Boolean(st.vaultInitialized && st.vault && st.vault.isUnlocked());
-    if (vaultUnlocked && typeof st.applyVaultSecrets === 'function') {
+    const activeW = st.getActiveWallet();
+    // 启动时的 secret / 锁判定在 Domain：只有 vault 已初始化 + runtime 在 + 已解锁才合回 secret；
+    // 有钱包且需要锁但 secret 不可用 → 上锁，且不做任何网络同步。
+    const decideBoot = lifecycleFn('decideBootSecretAccess');
+    const boot = decideBoot ? decideBoot({ vaultInitialized: Boolean(st.vaultInitialized), vaultAvailable: Boolean(st.vault), vaultUnlocked: isVaultUnlockedNow(st), hasActiveWallet: Boolean(activeW), lockRequired: Boolean(activeW && shouldEnableAppLockForWallet(activeW)) }) : { applySecrets: false, engageLock: Boolean(activeW), clearLock: !activeW, allowNetwork: false };
+    if (boot.applySecrets && typeof st.applyVaultSecrets === 'function') {
       const secretPayload = typeof st.vault.getSecretPayload === 'function' ? st.vault.getSecretPayload() : null;
       if (secretPayload && st.applyVaultSecrets(secretPayload)) {
         renderAll();
       }
     }
-    const activeW = st.getActiveWallet();
-    if (activeW) {
-      if (!vaultUnlocked && shouldEnableAppLockForWallet(activeW)) {
-        st._deferredBootSync = true;
-        engageAppLock(true);
-      } else {
-        clearAppLock();
-        refreshAllBalancesAsync(false);
-        if (typeof setTimeout === 'function' && typeof window !== 'undefined' && typeof document !== 'undefined') {
-          const prefetchTm = setTimeout(() => {
-            if (st.getActiveWallet()) {
-              refreshPerpDataAsync(false).catch(() => {});
-            }
-          }, 600);
-          if (prefetchTm && typeof prefetchTm.unref === 'function') prefetchTm.unref();
-        }
-      }
-    } else {
+    if (boot.engageLock) {
+      st._deferredBootSync = true;
+      engageAppLock(true);
+    } else if (boot.clearLock) {
       clearAppLock();
+    }
+    if (boot.allowNetwork) {
+      refreshAllBalancesAsync(false);
+      if (typeof setTimeout === 'function' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+        const prefetchTm = setTimeout(() => {
+          if (st.getActiveWallet()) {
+            refreshPerpDataAsync(false).catch(() => {});
+          }
+        }, 600);
+        if (prefetchTm && typeof prefetchTm.unref === 'function') prefetchTm.unref();
+      }
     }
     if (st.swap.activeOrder && st.swap.activeOrder.depositAddress) {
       renderSwapOrderCard();
-      const upper = String(st.swap.activeOrder.status || '').toUpperCase();
-      const pendingFollow = typeof hasPendingSwapFollowUp === 'function' && hasPendingSwapFollowUp(st.swap.activeOrder) && !st.swap.activeOrder.followUpFailed;
-      if (!['SUCCESS', 'COMPLETED', 'REFUNDED', 'FAILED'].includes(upper) || pendingFollow) {
-        startOrderStatusPolling();
-      }
+      const bootOrd = st.swap.activeOrder;
+      const bootPoll = lifecycleFn('shouldPollSwapOrder');
+      if (bootPoll && bootPoll({ depositAddress: bootOrd.depositAddress, status: bootOrd.status, pendingFollowUp: typeof hasPendingSwapFollowUp === 'function' && hasPendingSwapFollowUp(bootOrd), followUpFailed: Boolean(bootOrd.followUpFailed) }).poll) startOrderStatusPolling();
     }
     startAutoPriceAndBalanceSync();
     const hasWcSessions = (() => {
@@ -444,20 +437,18 @@
         navigator.serviceWorker.addEventListener?.('controllerchange', () => {
           if (_swReloaded) return;
           const curSt = getState();
-          const inOnboarding = Boolean($('view-onboarding') && !$('view-onboarding').classList.contains('hidden'));
-          const hasPendingSeed = Boolean(curSt && curSt.pendingMnemonic);
-          const lockedOrAuth = Boolean(
-            (typeof isAppLocked === 'function' && isAppLocked()) ||
-            (typeof _appLockState !== 'undefined' && _appLockState && _appLockState.authenticating)
-          );
-          const busy = Boolean(
-            inOnboarding ||
-            hasPendingSeed ||
-            lockedOrAuth ||
-            (typeof document !== 'undefined' && document.querySelector && document.querySelector('.sheet-backdrop.open')) ||
-            (curSt && ((curSt.swap && curSt.swap._executing) || (curSt.perp && curSt.perp.submitting)))
-          );
-          if (busy) {
+          // 是否必须推迟重载由 Domain 判定（有输入 / 在途交易 / 锁屏 / 弹窗中一律推迟）。
+          const decideDefer = lifecycleFn('shouldDeferServiceWorkerReload');
+          const deferReload = decideDefer ? decideDefer({
+            onboarding: Boolean($('view-onboarding') && !$('view-onboarding').classList.contains('hidden')),
+            pendingSeed: Boolean(curSt && curSt.pendingMnemonic),
+            locked: Boolean(typeof isAppLocked === 'function' && isAppLocked()),
+            authenticating: Boolean(typeof _appLockState !== 'undefined' && _appLockState && _appLockState.authenticating),
+            sheetOpen: Boolean(typeof document !== 'undefined' && document.querySelector && document.querySelector('.sheet-backdrop.open')),
+            swapExecuting: Boolean(curSt && curSt.swap && curSt.swap._executing),
+            perpSubmitting: Boolean(curSt && curSt.perp && curSt.perp.submitting)
+          }).defer : true;
+          if (deferReload) {
             showToast(t('新版本已就绪，将在下次打开时生效', 'Update ready; will apply on next launch'));
             return;
           }
