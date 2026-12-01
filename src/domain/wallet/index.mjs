@@ -27,6 +27,13 @@ import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
 import * as onboarding from './onboarding.mjs';
 import * as txFlow from './tx-flow.mjs';
 import * as txFlowPlan from './tx-flow-plan.mjs';
+// 内置 DApp 浏览器（235 的薄 delegate）：URL 策略 / 方法分类 / 授权裁决 / 书签连接 / 降权上下文 / 结果整形。
+// 全部是纯函数，不 import chains 与 infra；签名仍由 230 的 WC 端口交给 chains/*/wc-signer。
+import * as dappPolicy from './dapp-policy.mjs';
+import * as dappConnections from './dapp-connections.mjs';
+import * as dappContext from './dapp-context.mjs';
+import * as dappResults from './dapp-results.mjs';
+import * as dappAccounts from './dapp-accounts.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -46,6 +53,11 @@ export * from './wc-request.mjs';
 export * from './onboarding.mjs';
 export * from './tx-flow.mjs';
 export * from './tx-flow-plan.mjs';
+export * from './dapp-policy.mjs';
+export * from './dapp-connections.mjs';
+export * from './dapp-context.mjs';
+export * from './dapp-results.mjs';
+export * from './dapp-accounts.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -67,3 +79,6 @@ publishExecutionBridge('wcChains', { evm: wcEvmSigner, solana: wcSolanaSigner, n
 publishExecutionBridge('onboarding', onboarding);
 // 交易流程弹窗（预览/步骤条状态机 + 兑换预览计划）的过渡桥（115 的薄 delegate 用）。
 publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
+// 内置 DApp 浏览器：URL/方法分类/授权裁决/书签连接规则/降权上下文/结果整形（235 的薄 delegate 用）。
+// 只发布纯函数引用：签名一律经 wcRequest → Chains wc-signer，本桥不含任何签名或密钥能力。
+publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts });
