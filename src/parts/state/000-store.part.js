@@ -36,22 +36,19 @@
 
   const NATIVE_BALANCE_KEYS = ['near', 'sol', 'eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc', 'prl', 'btc'];
 
+  const getGlobal = (k) => (typeof window !== 'undefined' && window[k]) || (typeof globalThis !== 'undefined' && globalThis[k]) || null;
+  let _topicBridgeWarned = false;
   function getCryptoEngine() {
-    return (
-      (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
-      (typeof window !== 'undefined' && window.NearCACrypto) ||
-      (typeof require === 'function' ? (function () { try { return require('./crypto-engine.js'); } catch (_) { return null; } })() : null)
-    );
+    return getGlobal('NearCACrypto') ||
+      (typeof require === 'function' ? (function () { try { return require('./crypto-engine.js'); } catch (_) { return null; } })() : null);
   }
-
   function emitStateTopic(topic = '*') {
     try {
-      const fw = (typeof window !== 'undefined' && window.NearCAFramework) ||
-        (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) ||
-        null;
-      if (fw && typeof fw.notifyFrameworkState === 'function') {
-        fw.notifyFrameworkState(topic);
-      }
+      const bridge = getGlobal('__NEARCA_FRAMEWORK_TOPICS__');
+      if (bridge && typeof bridge.notify === 'function') return bridge.notify(topic);
+      const fw = getGlobal('NearCAFramework');
+      if (fw && typeof fw.notifyFrameworkState === 'function') return fw.notifyFrameworkState(topic);
+      if (!_topicBridgeWarned) { _topicBridgeWarned = true; console.warn('[state] topic notify bridge unavailable (topic=' + topic + ')'); }
     } catch (_) {}
   }
 

@@ -6,6 +6,7 @@ import '../i18n/dict.mjs';
 
 const _pendingTopics = new Set();
 let _flushScheduled = false;
+const _notifyStats = { dispatched: 0, lastTopic: null, topics: Object.create(null) };
 
 function scheduleMicrotask(fn) {
   if (typeof queueMicrotask === 'function') {
@@ -70,11 +71,35 @@ export function useWalletState(topics = ['*']) {
  * Coalesces rapid state notifications within the same microtask to prevent render thrashing.
  */
 export function notifyFrameworkState(topic = '*') {
-  _pendingTopics.add(String(topic || '*'));
+  const normalized = String(topic || '*');
+  _notifyStats.dispatched += 1;
+  _notifyStats.lastTopic = normalized;
+  _notifyStats.topics[normalized] = (_notifyStats.topics[normalized] || 0) + 1;
+  _pendingTopics.add(normalized);
   if (!_flushScheduled) {
     _flushScheduled = true;
     scheduleMicrotask(flushFrameworkNotifications);
   }
+}
+
+/**
+ * Returns a defensive snapshot of framework topic dispatch stats for diagnostics and E2E verification.
+ */
+export function getFrameworkNotifyStats() {
+  return {
+    dispatched: _notifyStats.dispatched,
+    lastTopic: _notifyStats.lastTopic,
+    topics: { ..._notifyStats.topics }
+  };
+}
+
+// Publish an independent global topic bridge on module evaluation so legacy state scripts
+// reach Preact subscribers even when the Vite IIFE overwrites the global NearCAFramework namespace.
+if (typeof globalThis !== 'undefined') {
+  globalThis.__NEARCA_FRAMEWORK_TOPICS__ = Object.freeze({
+    notify: notifyFrameworkState,
+    getStats: getFrameworkNotifyStats
+  });
 }
 
 /**

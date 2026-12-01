@@ -546,7 +546,7 @@ if (typeof document !== 'undefined') {
 
 export default NearCAFramework;
 
-// 旧分片 160 通过框架命名空间上的 perpFavorites 委托自选读写；
+// 旧分片 160 通过框架命名空间上的 perpFavorites 委托自选读写，旧分片 state/000 通过 notifyFrameworkState 派发主题；
 // 浏览器里该命名空间最终是 bundle 的命名导出集合（不是上面的字面量），
 // 所以必须作为命名导出暴露，否则旧分片取不到。
-export { perpFavoritesApi as perpFavorites };
+export { perpFavoritesApi as perpFavorites, notifyFrameworkState };
