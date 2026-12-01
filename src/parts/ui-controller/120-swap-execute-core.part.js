@@ -1,3 +1,37 @@
+  // 执行序列/订单状态 Domain（src/domain/swap/exec-{sequence,order}.mjs）：浏览器随 NearCAFramework 平铺，
+  // Node 单测 safeRequire；缺失时留痕，并按「已完成的段不重放、终态不再自动轮询」处理。
+  let _swapExecDomainCache;
+  function getSwapExecDomain() {
+    if (_swapExecDomainCache !== undefined) return _swapExecDomainCache;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const exec = (host && host.NearCAExecution && host.NearCAExecution.swapExec) || (host && host.NearCAFramework) || null;
+    if (exec && typeof exec.createSwapExecJournal === 'function') return (_swapExecDomainCache = exec);
+    const merged = {};
+    ['./domain/swap/exec-sequence.mjs', './domain/swap/exec-order.mjs'].forEach((rel) => {
+      const mod = safeRequire(rel);
+      if (mod) Object.assign(merged, mod);
+    });
+    return (_swapExecDomainCache = typeof merged.createSwapExecJournal === 'function' ? merged : null);
+  }
+
+  // 每笔兑换一份执行日志：顺序/重放/中止判定来自 Domain，stepper 只负责展示。
+  function createSwapExecJournalSafe(steps) {
+    const domain = getSwapExecDomain();
+    if (!domain || typeof domain.createSwapExecJournal !== 'function') return null;
+    return domain.createSwapExecJournal({ stages: Array.isArray(steps) ? steps : [], minStages: 3 });
+  }
+
+  // 轮询停止条件在 Domain（decideSwapOrderPolling）：终态、无充值地址或后续交付失败 → 不再自动轮询。
+  function startSwapPolling(order) {
+    const domain = getSwapExecDomain();
+    if (domain && typeof domain.decideSwapOrderPolling === 'function') {
+      if (domain.decideSwapOrderPolling(order).poll) startOrderStatusPolling();
+      return;
+    }
+    warnSwapDomainFallback('decideSwapOrderPolling');
+    if (order && order.depositAddress) startOrderStatusPolling();
+  }
+
   // 后续阶段失败订单（Domain buildSwapFollowUpFailure）+ 落盘/重绘，保持旧载荷形状。
   function recordSwapFollowUpFailure({ st, wallet, fromToken, toToken, originTxHash, fallbackDepositAddress, errorText, followUp }) {
     const domain = getSwapPlanDomain();
@@ -29,28 +63,21 @@
     refreshAllBalancesAsync(false);
   }
 
-  // 阶段余额增量（Domain computeStageDelta）；桥接缺失时用等价 BigInt 表达式回退并留痕。
+  // 阶段增量与金额守恒在 Domain（planStageSweep）；桥接缺失时退回 computeStageDelta，仍缺失则 fail-closed 停下。
   function stageDeltaOf(preRaw, postRaw, expectedRaw) {
     const domain = getSwapPlanDomain();
+    if (domain && typeof domain.planStageSweep === 'function') return domain.planStageSweep({ preRaw, postRaw, expectedRaw });
     if (domain && typeof domain.computeStageDelta === 'function') return domain.computeStageDelta({ preRaw, postRaw, expectedRaw });
-    warnSwapDomainFallback('computeStageDelta');
-    const expected = BigInt(expectedRaw || '0');
-    const pre = preRaw === null || preRaw === undefined ? null : BigInt(preRaw);
-    const post = postRaw === null || postRaw === undefined ? null : BigInt(postRaw);
-    let delta = pre === null ? expected : (post !== null && post > pre ? post - pre : 0n);
-    if (pre !== null && delta <= 0n) return { ok: false, sendRaw: '0' };
-    if (expected > 0n && delta > expected) delta = expected;
-    return { ok: true, sendRaw: (pre === null ? (delta > 0n ? delta : expected) : delta).toString() };
+    warnSwapDomainFallback('planStageSweep');
+    return { ok: false, code: 'SWAP_STAGE_BALANCE_UNCHANGED', sendRaw: '0' };
   }
 
+  // 文案 key 在 Domain（describeStageBalanceError）；桥接缺失时只保留一句可读兜底，不再复制第二套措辞。
   function describeStageBalanceFailure(subject, txHash) {
     const domain = getSwapPlanDomain();
     if (domain && typeof domain.describeStageBalanceError === 'function') return domain.describeStageBalanceError({ subject, txHash }, t);
     warnSwapDomainFallback('describeStageBalanceError');
-    const hs = txHash ? ` (Tx: ${txHash})` : '';
-    return subject
-      ? t(`第一阶段兑换后 ${subject} 余额未增加，已暂停第二阶段以保护既有余额${hs}`, `${subject} balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${hs}`)
-      : t(`第一阶段兑换后余额未增加，已暂停第二阶段以保护既有余额${hs}`, `Balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance${hs}`);
+    return t(`第一阶段兑换后余额未增加，已暂停第二阶段以保护既有余额 (Tx: ${txHash})`, `Balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance (Tx: ${txHash})`);
   }
 
   async function broadcastOriginDepositTx({ wallet, fromToken, amt, avail, depositAddress, gasOverride = null }) {
@@ -226,6 +253,7 @@
     setSwapControlsDisabled(true);
     updateSwapPrimaryButtonState();
     let _swapAbortedOrFailed = false;
+    let execSeq = null;
     try {
       if (!st.swap.quoteData) {
         if (typeof fetchLiveSwapQuoteAsync === 'function') {
@@ -358,7 +386,20 @@
       setSwapError('');
       let _activeStepIdx = 0;
       const stepper = createTxStepperController(t('正在执行兑换', 'Executing Swap'), flowPlan.steps);
+      // 阶段划分/顺序在 Domain（planSwapExecSequence）：智能路由未知阶段或顺序错乱在发网络前中止。
+      const execStages = (() => {
+        const domain = getSwapExecDomain();
+        if (!domain || typeof domain.planSwapExecSequence !== 'function') { warnSwapDomainFallback('planSwapExecSequence'); return null; }
+        try {
+          return domain.planSwapExecSequence({ quote: st.swap.quoteData || {} }).stages.map((stage) => stage.key);
+        } catch (err) {
+          throw new Error(toUserFriendlyError(err, '暂不支持该智能路由阶段', 'Unsupported smart route stage'));
+        }
+      })();
+      // 阶段顺序/中止/重放在 Domain（createSwapExecJournal）：已完成段重放或失败后继续下一段都会被拒绝。
+      execSeq = createSwapExecJournalSafe(execStages && execStages.length >= flowPlan.steps.length ? execStages : flowPlan.steps);
       const advanceStep = (idx, status, opts) => {
+        if (execSeq && status !== 'error') execSeq.mark(idx, status, opts || {});
         _activeStepIdx = idx;
         stepper.setStep(idx, status, opts);
       };
@@ -538,29 +579,23 @@
         advanceStep(0, 'done', { txHash: inTx.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
-        st.swap.activeOrder = {
-          walletId: wallet.id,
-          depositAddress: depRes.depositAddress,
-          memo: depRes.memo || null,
-          status: 'PENDING_DEPOSIT',
-          fromSymbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          originTxHash: inTx.txHash,
-          autoBroadcasted: true,
-          createdAt: Date.now(),
-          followUpConfidentialSwap: {
-            depositProof: depRes.proof,
-            originAsset: activeQuote.originAsset,
-            destinationAsset: activeQuote.destinationAsset,
-            destinationChain: activeQuote.destinationChain,
-            destinationBlockchain: toToken.blockchain,
-            amountInRaw: amountRaw,
-            slippageBps: st.swap.slippageBps,
-            recipient,
-            feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : 25,
-            feeRecipient: intents.DEFAULT_REFERRAL_ACCOUNT
+        st.swap.activeOrder = bridgeOrderOf({
+          wallet, fromToken, toToken, depositAddress: depRes.depositAddress, memo: depRes.memo || null, originTxHash: inTx.txHash,
+          followUp: {
+            followUpConfidentialSwap: {
+              depositProof: depRes.proof,
+              originAsset: activeQuote.originAsset,
+              destinationAsset: activeQuote.destinationAsset,
+              destinationChain: activeQuote.destinationChain,
+              destinationBlockchain: toToken.blockchain,
+              amountInRaw: amountRaw,
+              slippageBps: st.swap.slippageBps,
+              recipient,
+              feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : 25,
+              feeRecipient: intents.DEFAULT_REFERRAL_ACCOUNT
+            }
           }
-        };
+        });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
         recordWalletActivity(wallet, {
           type: 'swap',
@@ -572,7 +607,7 @@
           title: `${fromToken.symbol} ➔ ${toToken.symbol}`
         });
         renderSwapOrderCard();
-        startOrderStatusPolling();
+        startSwapPolling(st.swap.activeOrder);
         showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
         return;
       }
@@ -702,41 +737,18 @@
           }
           return (leg && leg.recipient) || recipient;
         };
+        // 目标链 DEX 后续交付载荷统一走 Domain（destDexFollowUpOf，121 分片的薄 delegate）。
         const buildDestDexFollowUp = async (expectedInRaw) => {
           if (!destDexLeg) return {};
           const gasMode = st.swap.gasReserveMode || 'auto';
           const destReserveInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, gasMode, activeQuote);
+          const common = { toToken, expectedInRaw, reserve: destReserveInfo.selectedReserve, gasReserveMode: gasMode, slippageBps: st.swap.slippageBps };
           if (destDexLeg.chain === 'sol') {
             const preSol = await contracts.fetchSolanaNativeAndSplBalances(wallet.solAddress, []).catch(() => null);
-            return {
-              followUpSolDexSwap: {
-                outputMint: toToken.contractAddress,
-                outputDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-                toSymbol: toToken.symbol,
-                expectedSolRaw: String(expectedInRaw || '0'),
-                preSolLamports: String(preSol?.nativeLamports || '0'),
-                reserveSol: destReserveInfo.selectedReserve,
-                gasReserveMode: gasMode,
-                isNewSolAta: Boolean(destReserveInfo.isNewSolAta),
-                slippageBps: st.swap.slippageBps
-              }
-            };
+            return destDexFollowUpOf({ ...common, chain: 'sol', preSolLamports: String(preSol?.nativeLamports || '0'), isNewSolAta: Boolean(destReserveInfo.isNewSolAta) });
           }
-          const evmRecip = resolveWalletEvmAddress(wallet);
-          const preEvm = await contracts.fetchEvmNativeAndErc20Balance(destDexLeg.chain, evmRecip).catch(() => null);
-          return {
-            followUpEvmDexSwap: {
-              chainKey: destDexLeg.chain,
-              destToken: toToken.contractAddress,
-              destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-              toSymbol: toToken.symbol,
-              expectedInRaw: String(expectedInRaw || '0'),
-              preNativeWei: String(preEvm?.nativeRaw || '0'),
-              reserveNative: destReserveInfo.selectedReserve,
-              gasReserveMode: gasMode,
-              slippageBps: st.swap.slippageBps
-            }
-          };
+          const preEvm = await contracts.fetchEvmNativeAndErc20Balance(destDexLeg.chain, resolveWalletEvmAddress(wallet)).catch(() => null);
+          return destDexFollowUpOf({ ...common, chain: destDexLeg.chain, preNativeRaw: String(preEvm?.nativeRaw || '0') });
         };
         const commitSmartHubBridgeOrder = async ({
           depositAddress,
@@ -747,25 +759,18 @@
           stepChain = fromToken.blockchain,
           activateNext = true
         }) => {
-          advanceStep(stepIdx, 'done', { txHash: originTxHash, chain: stepChain });
+          // 同一段可能已被上游标记完成（旧 stepper 允许重复标记），只有仍在当前段时才落 done 并推进 stepper。
+          if (!execSeq || execSeq.canRun(stepIdx)) advanceStep(stepIdx, 'done', { txHash: originTxHash, chain: stepChain });
           if (activateNext && stepIdx + 1 < flowPlan.steps.length) advanceStep(stepIdx + 1, 'active');
           stepper.finish(true, {
             text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'),
             inTransit: true,
             doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival')
           });
-          const orderObj = {
-            walletId: wallet.id,
-            depositAddress,
-            memo: memo || null,
-            status: 'PENDING_DEPOSIT',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash,
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            ...(extraOrderFields || {})
-          };
+          const orderObj = bridgeOrderOf({
+            wallet, fromToken, toToken, depositAddress, memo: memo || null, originTxHash,
+            followUp: extraOrderFields || {}
+          });
           if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(orderObj, wallet.id);
           recordWalletActivity(wallet, {
             type: 'swap',
@@ -784,7 +789,7 @@
           if (st.getActiveWallet()?.id === wallet.id) {
             st.swap.activeOrder = orderObj;
             renderSwapOrderCard();
-            startOrderStatusPolling();
+            startSwapPolling(st.swap.activeOrder);
             showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
           }
         };
@@ -1022,35 +1027,25 @@
               tokenBalance: realHubBal
             });
           } catch (s2Err) {
-            const failedOrder = {
-              walletId: wallet.id,
-              depositAddress: swapRes.txHash || `near_hub_bridge_${Date.now()}`,
-              status: 'SUCCESS',
-              fromSymbol: fromToken.symbol,
-              toSymbol: toToken.symbol,
-              originTxHash: swapRes.txHash || '',
-              autoBroadcasted: true,
-              createdAt: Date.now(),
-              followUpFailed: true,
-              followUpError: toUserFriendlyError(s2Err, '第一阶段已成交，第二步跨链失败，请点击继续重试', 'Stage 1 swapped; tap Resume for Stage 2 bridge'),
-              followUpBridgeOut: {
-                originAsset: outLeg.originAsset,
-                destinationAsset: outLeg.destinationAsset,
-                hubContract: outLeg.hubContract,
-                hubDecimals: outLeg.hubDecimals || first.outDecimals || 8,
-                hubSymbol: outLeg.hubSymbol || first.outSymbol || 'PRL',
-                recipient: resolveBridgeOutRecipient(outLeg),
-                expectedInRaw: bridgeInRaw,
-                slippageBps: st.swap.slippageBps,
-                toSymbol: toToken.symbol,
-                ...destFollow
+            recordSwapFollowUpFailure({
+              st, wallet, fromToken, toToken, originTxHash: swapRes.txHash,
+              fallbackDepositAddress: `near_hub_bridge_${Date.now()}`,
+              errorText: toUserFriendlyError(s2Err, '第一阶段已成交，第二步跨链失败，请点击继续重试', 'Stage 1 swapped; tap Resume for Stage 2 bridge'),
+              followUp: {
+                followUpBridgeOut: {
+                  originAsset: outLeg.originAsset,
+                  destinationAsset: outLeg.destinationAsset,
+                  hubContract: outLeg.hubContract,
+                  hubDecimals: outLeg.hubDecimals || first.outDecimals || 8,
+                  hubSymbol: outLeg.hubSymbol || first.outSymbol || 'PRL',
+                  recipient: resolveBridgeOutRecipient(outLeg),
+                  expectedInRaw: bridgeInRaw,
+                  slippageBps: st.swap.slippageBps,
+                  toSymbol: toToken.symbol,
+                  ...destFollow
+                }
               }
-            };
-            if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(failedOrder, wallet.id);
-            if (st.getActiveWallet()?.id === wallet.id) {
-              st.swap.activeOrder = failedOrder;
-              renderSwapOrderCard();
-            }
+            });
             throw s2Err;
           }
           await commitSmartHubBridgeOrder({
