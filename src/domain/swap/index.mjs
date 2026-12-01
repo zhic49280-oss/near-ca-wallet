@@ -12,3 +12,5 @@ export * from './exec-sequence.mjs';
 export * from './exec-order.mjs';
 export * from './relay.mjs';
 import './exec-bridge.mjs';
+// 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
+import './ref-dex-bridge.mjs';
