@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T10:49:42.704Z",
-  "totalLines": 36983,
+  "generatedAt": "2026-12-01T11:07:07.128Z",
+  "totalLines": 36864,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -240,11 +240,11 @@
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 1232
+      "lines": 1178
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
-      "lines": 432
+      "lines": 367
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",

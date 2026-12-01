@@ -174,3 +174,52 @@ export function formatPerpAxisTime(ts, interval = null, showYear = false) {
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   return showYear ? `${ymd} ${hm}` : `${pad2(d.getMonth() + 1)}/${pad2(d.getDate())} ${hm}`;
 }
+
+/** 可见根数收敛到 [20,140]，不做取整（Canvas 需要小数做双指缩放过渡）。 */
+export function clampPerpVisibleCount(value = NaN, limits = CANDLE_WINDOW_LIMITS) {
+  return Math.max(limits.minVisible, Math.min(limits.maxVisible, Number(value)));
+}
+
+/** 可见根数四舍五入后再收敛（手势落定 / 滚轮 / 状态写回）。 */
+export function clampPerpVisibleCountRounded(value = NaN, limits = CANDLE_WINDOW_LIMITS) {
+  return Math.max(limits.minVisible, Math.min(limits.maxVisible, Math.round(Number(value))));
+}
+
+/** 偏移收敛：offset 落在 [0, 总根数-可见根数]；round=true 用于手势落定，false 用于拖拽中的小数偏移。 */
+export function clampPerpOffset({
+  total = 0,
+  visibleCount = 48,
+  offset = 0,
+  round = false,
+  limits = CANDLE_WINDOW_LIMITS
+} = {}) {
+  const count = Math.max(0, Math.floor(Number(total) || 0));
+  const vis = clampPerpVisibleCountRounded(Number(visibleCount) || limits.defaultVisible, limits);
+  const maxOff = Math.max(0, count - Math.min(count, vis));
+  const raw = Number(offset);
+  const bounded = Math.max(0, Math.min(maxOff, Number.isFinite(raw) ? raw : 0));
+  const value = round ? Math.max(0, Math.min(maxOff, Math.round(bounded))) : bounded;
+  return { offset: value, maxOff, visibleCount: vis, hitBound: !Number.isFinite(raw) || raw !== value };
+}
+
+/**
+ * 均线缓存：仅在「总根数 / 首尾时间 / 末收」变化时重算三条 MA，避免每帧重复计算。
+ * 传入同一数组且键不变时返回上一次的对象（调用方可直接读 ma5/ma10/ma20）。
+ */
+let _perpMaCache = { ref: null, key: '', ma5: [], ma10: [], ma20: [] };
+
+export function computePerpMaCached(fullList) {
+  const list = Array.isArray(fullList) ? fullList : [];
+  const len = list.length;
+  const last = len > 0 ? list[len - 1] : null;
+  const key = `${len}|${len > 0 ? Number(list[0].t || 0) : 0}|${last ? Number(last.t || 0) : 0}|${last ? Number(last.c || 0) : 0}`;
+  if (_perpMaCache.ref === list && _perpMaCache.key === key) return _perpMaCache;
+  _perpMaCache = {
+    ref: list,
+    key,
+    ma5: computeMaSeries(list, 5),
+    ma10: computeMaSeries(list, 10),
+    ma20: computeMaSeries(list, 20)
+  };
+  return _perpMaCache;
+}
