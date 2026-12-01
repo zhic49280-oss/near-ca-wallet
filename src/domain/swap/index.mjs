@@ -1,6 +1,9 @@
 // Domain 层 · Swap 模块出口。
 export * from './price-impact.mjs';
 export * from './execution.mjs';
+export * from './catalog.mjs';
+export * from './form-state.mjs';
+export * from './button-state.mjs';
 export * from './quote-select.mjs';
 export * from './quote-view.mjs';
 export * from './preflight.mjs';
@@ -21,6 +24,8 @@ import './near-intents-bridge.mjs';
 import './exec-bridge.mjs';
 // 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
 import './ref-dex-bridge.mjs';
+// 旧分片 100-110 的 swap 目录/表单/报价/按钮薄 delegate 通过 globalThis.NearCAExecution.swap 取到同一实现。
+import './swap-bridge.mjs';
 // 旧分片 120 的 wNEAR 充值 / NEP-141 存储押金准备通过 globalThis.NearCAExecution.nearSwapFunding 取到 Chains 唯一实现。
 import './near-funding-bridge.mjs';
 // 旧分片 030/050 的 SmartRouter 报价与币对归一薄 delegate 通过 globalThis.NearCAExecution.{nearSmartRouter,nearPair} 取到同一实现。

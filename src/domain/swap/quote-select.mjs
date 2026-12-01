@@ -4,6 +4,7 @@
 export const SWAP_QUOTE_CACHE_TTL_MS = 15_000;
 export const SWAP_QUOTE_MAX_AGE_MS = 30_000;
 export const SWAP_SLIPPAGE_DEFAULT_BPS = 100;
+export const SWAP_QUOTE_DEBOUNCE_MS = 350;
 
 const COMPOSITE_LABEL_KEYS = {
   PRL_TO_NEAR_DCL: 'liquidity_pool',
@@ -170,4 +171,56 @@ export function resolveSwapRouteBadgeText({ fromToken, toToken, sameChainDex, t 
     return tr('多池跨链聚合', 'Multi-Pool Cross-Chain');
   }
   return `${fromMeta.shortName} ➔ ${toMeta.shortName} · ${tr('跨链最优聚合', 'Best Cross-Chain')}`;
+}
+
+/**
+ * 报价调度计划：金额为空/非法时不该发起报价，其余按防抖窗口等待用户停止输入。
+ * 返回 pending 由调用方写入 st.swap._quotePending（用于按钮“报价获取中”态）。
+ */
+export function planSwapQuoteSchedule(swapState = {}) {
+  const amt = Number(swapState && swapState.amountIn);
+  return {
+    pending: Number.isFinite(amt) && amt > 0,
+    delayMs: SWAP_QUOTE_DEBOUNCE_MS,
+    amount: Number.isFinite(amt) ? amt : 0
+  };
+}
+
+/**
+ * 报价走哪条传输：同链 SOL → Jupiter、同链 EVM → 聚合器、其余（含 NEAR 同链与跨链）→ 1Click/复合聚合。
+ * 只做选择，不发起请求。
+ */
+export function resolveSwapQuoteRouteKind({ fromToken = null, toToken = null, sameChainDex = false } = {}) {
+  const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
+  if (!sameChainDex || fromBc === 'near') return { kind: 'near_aggregator', chainKey: fromBc };
+  if (fromBc === 'sol') return { kind: 'sol_dex', chainKey: fromBc };
+  return { kind: 'evm_dex', chainKey: fromBc };
+}
+
+/**
+ * 报价异常分类（保持旧层文案分流：AbortError 与超时/中断关键字都按“超时”提示）。
+ */
+export function classifySwapQuoteFailure(error) {
+  const name = error && error.name ? String(error.name) : '';
+  const message = String((error && error.message) || '');
+  const isAbort = name === 'AbortError' || /abort/i.test(message);
+  const isTimeout = /timeout|超时/i.test(message);
+  return {
+    kind: isAbort ? 'aborted' : (isTimeout ? 'timeout' : 'error'),
+    isAbort,
+    isTimeoutLike: isAbort || isTimeout
+  };
+}
+
+/** 报价失败的用户文案（i18n 与错误归并函数由 UI 注入）。 */
+export function describeSwapQuoteFailure(error, deps = {}) {
+  const tr = typeof deps.t === 'function' ? deps.t : (zh) => zh;
+  const friendly = typeof deps.toUserFriendlyError === 'function'
+    ? deps.toUserFriendlyError
+    : (err) => String((err && err.message) || err || '');
+  const cls = classifySwapQuoteFailure(error);
+  if (cls.isTimeoutLike) {
+    return tr('获取报价超时，请稍后重试', 'Quote request timed out. Please try again.');
+  }
+  return friendly(error, '获取报价失败，请稍后重试', 'Failed to fetch quote. Please try again.');
 }

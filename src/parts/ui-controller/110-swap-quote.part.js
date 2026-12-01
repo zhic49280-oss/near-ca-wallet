@@ -8,9 +8,7 @@
     const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
     if (fw && typeof fw.buildSwapQuoteView === 'function') return (_swapPlanDomainCache = fw);
     const merged = {};
-    ['./domain/swap/quote-select.mjs', './domain/swap/quote-view.mjs', './domain/swap/preflight.mjs',
-      './domain/swap/stage-amount.mjs', './domain/swap/route-plan.mjs', './domain/swap/recovery.mjs',
-      './domain/swap/origin-deposit.mjs'].forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
+    _SWAP_DOMAIN_MODULES.forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
     return (_swapPlanDomainCache = typeof merged.buildSwapQuoteView === 'function' ? merged : null);
   }
   function warnSwapDomainFallback(feature) {
@@ -119,7 +117,7 @@
 
   function setSwapSlippage(bps) {
     const st = getState();
-    st.swap.slippageBps = Number(bps) || 100;
+    st.swap.slippageBps = getSwapDomain().normalizeSwapSlippageBps(bps);
     renderSwapView();
     if (st.swap.amountIn) scheduleSwapQuote();
   }
@@ -150,9 +148,7 @@
 
   function resetSwapQuoteDisplay() {
     const st = getState();
-    st.swap.amountOut = '';
-    st.swap.quoteData = null;
-    st.swap._quoteRateOutPerIn = null;
+    Object.assign(st.swap, getSwapDomain().buildSwapQuoteClearedPatch());
     if ($('swap-amount-out')) $('swap-amount-out').value = '';
     renderSwapRouteDisplay('--', false, '');
     if ($('swap-quote-fee')) $('swap-quote-fee').textContent = '--';
@@ -173,18 +169,10 @@
   function handleSwapAmountInput(opts = {}) {
     const st = getState();
     const amtEl = $('swap-amount-in');
-    if (amtEl) {
-      st.swap.amountIn = String(amtEl.value || '').trim();
-    } else {
-      st.swap.amountIn = String(st.swap.amountIn || '').trim();
-    }
-    if (!opts || !opts.preserveMaxSweep) {
-      st.swap._isMaxSweep = false;
-      st.swap._maxSweepAssetId = '';
-      st.swap._maxSweepAmount = '';
-    }
-    st.swap._lastError = '';
-    st.swap._quoting = false;
+    Object.assign(st.swap, getSwapDomain().planSwapAmountInput({
+      rawInput: amtEl ? amtEl.value : st.swap.amountIn,
+      preserveMaxSweep: Boolean(opts && opts.preserveMaxSweep)
+    }));
     resetSwapQuoteDisplay();
     updateSwapPrimaryButtonState();
     scheduleSwapQuote();
@@ -265,17 +253,14 @@
         try { st.swap._quoteAbortCtrl.abort(); } catch (_) {}
         st.swap._quoteAbortCtrl = null;
       }
-      st.swap._quotePending = false;
-      st.swap._quoting = false;
+      Object.assign(st.swap, getSwapDomain().buildSwapQuoteCancelPatch());
     }
   }
 
   function clearSwapAmountAndQuote() {
     const st = getState();
     cancelPendingSwapQuote();
-    st.swap._isMaxSweep = false;
-    st.swap._maxSweepAssetId = '';
-    st.swap._maxSweepAmount = '';
+    Object.assign(st.swap, getSwapDomain().buildSwapFormResetPatch());
     resetFormFields(['swap-amount-in'], st.swap, { amountIn: '', _lastError: '' });
     resetSwapQuoteDisplay();
     updateSwapPrimaryButtonState();
@@ -284,19 +269,7 @@
   function flipSwapTokens() {
     const st = getState();
     cancelPendingSwapQuote();
-    const tmp = st.swap.fromAssetId;
-    st.swap.fromAssetId = st.swap.toAssetId;
-    st.swap.toAssetId = tmp;
-    st.swap.recipientAddress = '';
-    st.swap.rateInverted = false;
-    st.swap._quoteRateOutPerIn = null;
-    st.swap._quoting = false;
-    st.swap._lastError = '';
-    st.swap._liveGas = null;
-    st.swap._destDexLiveGas = null;
-    st.swap._isMaxSweep = false;
-    st.swap._maxSweepAssetId = '';
-    st.swap._maxSweepAmount = '';
+    Object.assign(st.swap, getSwapDomain().buildSwapFlipPatch(st.swap));
     resetFormFields(['swap-amount-in'], st.swap, { amountIn: '' });
     if (typeof st.saveSwapPair === 'function') st.saveSwapPair();
     setSwapError('');
@@ -309,12 +282,12 @@
   function scheduleSwapQuote() {
     cancelPendingSwapQuote();
     const st = getState();
-    const amtNum = Number(st.swap.amountIn);
-    st.swap._quotePending = Number.isFinite(amtNum) && amtNum > 0;
+    const plan = getSwapDomain().planSwapQuoteSchedule(st.swap);
+    st.swap._quotePending = plan.pending;
     st.swap._lastError = '';
     resetSwapQuoteDisplay();
     updateSwapPrimaryButtonState();
-    _swapQuoteTimer = setTimeout(() => { fetchLiveSwapQuoteAsync(); }, 350);
+    _swapQuoteTimer = setTimeout(() => { fetchLiveSwapQuoteAsync(); }, plan.delayMs);
   }
 
   function setSwapError(msg) {
@@ -335,12 +308,13 @@
 
   async function fetchLiveSwapQuoteAsync() {
     const st = getState();
+    const domain = getSwapPlanDomain();
+    const swapDomain = getSwapDomain();
     const intents = getIntents();
     const contracts = getContracts();
     const wallet = st.getActiveWallet();
     if (!wallet) return;
     st.swap._quotePending = false;
-    const domain = getSwapPlanDomain();
 
     const amtRaw = Number(st.swap.amountIn);
     if (!Number.isFinite(amtRaw) || amtRaw <= 0) {
@@ -356,10 +330,9 @@
     updateSwapUsdEstimates();
 
     if (!isSwapOriginSupported(fromToken)) {
-      const unsupMsg = t(`暂不支持从 ${String(fromToken.blockchain || '').toUpperCase()} 发起闪兑`, `Swaps from ${String(fromToken.blockchain || '').toUpperCase()} are not supported yet`);
       st.swap._quoting = false;
       resetSwapQuoteDisplay();
-      setSwapError(unsupMsg);
+      setSwapError(swapDomain.describeUnsupportedSwapOrigin({ chain: fromToken.blockchain }, t));
       return;
     }
 
@@ -367,13 +340,13 @@
     const amtInputStr = String(st.swap.amountIn);
 
     const sameChainDex = isSameChainContractSwap(fromToken, toToken);
+    const routeKind = swapDomain.resolveSwapQuoteRouteKind({ fromToken, toToken, sameChainDex }).kind;
     // Domain 判定源链/目标链实时 Gas 预取；桥接缺失时用旧表达式回退并留痕。
     const triggerPostQuoteGasSync = (activeQuoteData) => {
       const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
       const kind = sameChainDex ? 'dex_swap' : 'transfer';
       const qKey = buildSwapLiveGasCacheKey(wallet, fromBc, kind, fromToken, toToken, activeQuoteData);
       const destInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuoteData);
-      const domain = getSwapPlanDomain();
       let plan;
       if (domain && typeof domain.planSwapLiveGasPrefetch === 'function') {
         plan = domain.planSwapLiveGasPrefetch({
@@ -400,32 +373,14 @@
     }
 
     st.swap._quoteReqSeq = (st.swap._quoteReqSeq || 0) + 1;
-    const reqSeq = st.swap._quoteReqSeq;
-    const reqSnapshot = {
-      seq: reqSeq,
-      amountIn: st.swap.amountIn,
-      fromId: fromToken.assetId,
-      toId: toToken.assetId,
-      slippageBps: st.swap.slippageBps || 100,
-      recipientAddress: st.swap.recipientAddress || '',
-      gasReserveMode: st.swap.gasReserveMode || 'auto'
-    };
-    const isStaleReq = () => (
-      st.swap._quoteReqSeq !== reqSnapshot.seq ||
-      st.swap.amountIn !== reqSnapshot.amountIn ||
-      st.swap.fromAssetId !== reqSnapshot.fromId ||
-      st.swap.toAssetId !== reqSnapshot.toId ||
-      (st.swap.slippageBps || 100) !== reqSnapshot.slippageBps ||
-      (st.swap.recipientAddress || '') !== reqSnapshot.recipientAddress ||
-      (st.swap.gasReserveMode || 'auto') !== reqSnapshot.gasReserveMode
-    );
+    const reqSnapshot = swapDomain.createSwapQuoteRequestSnapshot(st.swap);
+    const isStaleReq = () => swapDomain.isSwapQuoteRequestStale(reqSnapshot, st.swap);
 
     // 报价展示数值（净值/汇率/USD/服务费）统一走 Domain buildSwapQuoteView；缺失时显式回退并留痕。
     const renderQuoteView = (quoteData, quoteSource, outHumanNum, usdInRaw, usdOutRaw, preferredRate = null, feeBpsFallback = null) => {
       const gInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', quoteData);
       const unitIn = getTokenUnitPrice(fromToken), outPrice = getTokenUnitPrice(toToken);
       const args = { quote: quoteData, toToken, gasReserveInfo: gInfo, amountIn: amt, grossOutNum: outHumanNum, usdInRaw, usdOutRaw, fromPrice: unitIn, toPrice: outPrice, preferredRate, feeBpsFallback, fromSymbol: fromToken.symbol };
-      const domain = getSwapPlanDomain();
       let view = domain && typeof domain.buildSwapQuoteView === 'function'
         ? domain.buildSwapQuoteView(args, { fromBaseUnits: intents.fromBaseUnits, formatBal, formatUsd })
         : null;
@@ -458,9 +413,17 @@
       return view;
     };
 
-    const cacheKey = `${wallet.id || ''}|${fromToken.assetId}|${toToken.assetId}|${amountRaw}|${st.swap.slippageBps || 100}|${st.swap.recipientAddress || ''}|${st.swap.gasReserveMode || 'auto'}`;
+    const cacheKey = swapDomain.buildSwapQuoteCacheKey({
+      walletId: wallet.id || '',
+      fromToken,
+      toToken,
+      amountRaw,
+      slippageBps: st.swap.slippageBps,
+      recipientAddress: st.swap.recipientAddress || '',
+      gasReserveMode: st.swap.gasReserveMode
+    });
     const cached = _swapQuoteCache.get(cacheKey);
-    if (cached && (Date.now() - cached.ts < 15000)) {
+    if (swapDomain.isSwapQuoteCacheFresh(cached)) {
       st.swap._quoting = false;
       st.swap._lastError = '';
       setSwapError('');
@@ -499,23 +462,23 @@
 
     try {
 
-      if (sameChainDex && fromToken.blockchain !== 'near') {
-        if (fromToken.blockchain === 'sol') {
-          const jQuote = await contracts.quoteSolanaJupiterSwap({
-            inputMint: fromToken.contractAddress,
-            outputMint: toToken.contractAddress,
-            amountRaw,
-            slippageBps: st.swap.slippageBps,
-            platformFeeBps: 0,
-            signal: reqSignal
-          });
-          if (isCancelledOrStale()) return;
-          const outHuman = contracts.fromBaseUnits(jQuote.outAmount, toToken.decimals);
-          const routeText = jQuote.routeLabel || jQuote.bestSource || 'Solana Jupiter V1';
-          applyAndCacheQuote({ serviceFeeBps: 0, ...jQuote }, routeText, Number(outHuman), null, null);
-          return;
-        }
+      if (routeKind === 'sol_dex') {
+        const jQuote = await contracts.quoteSolanaJupiterSwap({
+          inputMint: fromToken.contractAddress,
+          outputMint: toToken.contractAddress,
+          amountRaw,
+          slippageBps: st.swap.slippageBps,
+          platformFeeBps: 0,
+          signal: reqSignal
+        });
+        if (isCancelledOrStale()) return;
+        const outHuman = contracts.fromBaseUnits(jQuote.outAmount, toToken.decimals);
+        const routeText = jQuote.routeLabel || jQuote.bestSource || 'Solana Jupiter V1';
+        applyAndCacheQuote({ serviceFeeBps: 0, ...jQuote }, routeText, Number(outHuman), null, null);
+        return;
+      }
 
+      if (routeKind === 'evm_dex') {
         const evmQuote = await contracts.quoteEvmDexSwap({
           chainKey: fromToken.blockchain,
           srcToken: fromToken.contractAddress,
@@ -544,12 +507,24 @@
       const nearId = wallet.nearNamedAccount || wallet.nearAddress;
       const isThirdParty = isCustomThirdPartySwapRecipient(wallet, toToken);
       const defaultSelf = getWalletDefaultRecipientForChain(wallet, toToken.blockchain);
-      const recipient = isThirdParty
-        ? st.swap.recipientAddress
-        : (doesSwapRouteRequireSelfRecipient(fromToken, toToken, null)
-            ? (defaultSelf || nearId)
-            : (st.swap.recipientAddress || defaultSelf || nearId));
-      const refundTo = getWalletDefaultRecipientForChain(wallet, fromToken.blockchain) || nearId;
+      const recipients = domain && typeof domain.resolveCrossChainRecipients === 'function'
+        ? domain.resolveCrossChainRecipients({
+          nearId,
+          defaultTo: defaultSelf,
+          defaultFrom: getWalletDefaultRecipientForChain(wallet, fromToken.blockchain),
+          custom: st.swap.recipientAddress || '',
+          isThirdParty,
+          selfRequired: doesSwapRouteRequireSelfRecipient(fromToken, toToken, null)
+        })
+        : {
+          recipient: isThirdParty
+            ? st.swap.recipientAddress
+            : (doesSwapRouteRequireSelfRecipient(fromToken, toToken, null)
+              ? (defaultSelf || nearId)
+              : (st.swap.recipientAddress || defaultSelf || nearId)),
+          refundTo: getWalletDefaultRecipientForChain(wallet, fromToken.blockchain) || nearId
+        };
+      const { recipient, refundTo } = recipients;
 
       const q = await intents.quoteCrossChainWithDexRelay({
         fromToken,
@@ -586,12 +561,8 @@
       if (isCancelledOrStale()) return;
       st.swap._quoting = false;
       resetSwapQuoteDisplay();
-      const isTimeout = e && (e.name === 'AbortError' || /abort|timeout|超时/i.test(String(e.message || '')));
-      setSwapError(isTimeout
-        ? t('获取报价超时，请稍后重试', 'Quote request timed out. Please try again.')
-        : toUserFriendlyError(e, '获取报价失败，请稍后重试', 'Failed to fetch quote. Please try again.'));
+      setSwapError(swapDomain.describeSwapQuoteFailure(e, { t, toUserFriendlyError }));
     } finally {
       if (st.swap._quoteAbortCtrl === abortCtrl) st.swap._quoteAbortCtrl = null;
     }
   }
-
