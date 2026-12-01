@@ -1,5 +1,36 @@
   let _perpFundingBusy = false;
 
+  // 资金 sheet 字段写入适配：判定与文案全部来自 Domain（evaluate*State）+ 本层 i18n，
+  // 这里只做一次性的 DOM 应用，避免三个 evaluate*UI 各写一遍 textContent/classList。
+  function applyPerpFundingFields(fields) {
+    for (let i = 0; i < fields.length; i += 1) {
+      const id = fields[i][0];
+      const patch = fields[i][1];
+      const el = id ? $(id) : null;
+      if (!el || !patch) continue;
+      if (patch.text !== undefined) el.textContent = patch.text;
+      if (patch.className !== undefined) el.className = patch.className;
+      if (patch.hidden !== undefined && el.classList) el.classList.toggle('hidden', Boolean(patch.hidden));
+      if (patch.disabled !== undefined) el.disabled = Boolean(patch.disabled);
+    }
+  }
+
+  function perpDepositFeeWarn(st, amt, entry) {
+    const feeWarnOf = perpDomainFn('computePerpDepositFeeWarning');
+    const quote = st.perp.fundingQuote;
+    const info = feeWarnOf && !st.perp.fundingQuoting && quote && quote.ok
+      ? feeWarnOf({ quote, amount: amt, entrySymbol: entry && entry.symbol })
+      : null;
+    const pctText = info && Number.isFinite(info.lossPct) && info.lossPct > 0 ? ` (~${info.lossPct.toFixed(1)}%)` : '';
+    const warnMsg = info && info.warn
+      ? t(
+        `小额跨链充值固定网络/跨链费用占比较高${pctText}，建议单笔 >= $10–$20 或使用 Arbitrum 直接充值。`,
+        `Small cross-chain deposits incur a fixed network/bridge fee${pctText}. Consider >= $10–$20 or Arbitrum direct deposit.`
+      )
+      : '';
+    return { text: warnMsg, hidden: !warnMsg };
+  }
+
   function getEligiblePerpOneClickEntries(wallet) {
     const hl = getHyperliquid();
     if (!wallet || !hl) return [];
@@ -84,45 +115,18 @@
       quoteError: st.perp.fundingQuoteError,
       quoting: st.perp.fundingQuoting
     });
-    const outEl = $('perp-oc-quote-out');
-    if (outEl) {
-      if (st.perp.fundingQuoting) {
-        outEl.className = 'meta-val';
-        outEl.textContent = t('询价中...', 'Quoting...');
-      } else if (st.perp.fundingQuote && st.perp.fundingQuote.ok && st.perp.fundingQuote.amountOutFormatted) {
-        outEl.className = 'meta-val text-emerald';
-        outEl.textContent = `${st.perp.fundingQuote.amountOutFormatted} USDC`;
-      } else {
-        outEl.className = 'meta-val';
-        outEl.textContent = '--';
-      }
-    }
-    const errEl = $('perp-oc-error');
-    if (errEl) {
-      errEl.textContent = res.error || '';
-      errEl.classList.toggle('hidden', !res.error);
-    }
-    const warnEl = $('perp-oc-fee-warn');
-    if (warnEl) {
-      const feeWarnOf = perpDomainFn('computePerpDepositFeeWarning');
-      const info = feeWarnOf && !st.perp.fundingQuoting && st.perp.fundingQuote && st.perp.fundingQuote.ok
-        ? feeWarnOf({ quote: st.perp.fundingQuote, amount: amt, entrySymbol: entry && entry.symbol })
-        : null;
-      const pctText = info && Number.isFinite(info.lossPct) && info.lossPct > 0 ? ` (~${info.lossPct.toFixed(1)}%)` : '';
-      const warnMsg = info && info.warn
-        ? t(
-          `小额跨链充值固定网络/跨链费用占比较高${pctText}，建议单笔 >= $10–$20 或使用 Arbitrum 直接充值。`,
-          `Small cross-chain deposits incur a fixed network/bridge fee${pctText}. Consider >= $10–$20 or Arbitrum direct deposit.`
-        )
-        : '';
-      warnEl.textContent = warnMsg;
-      warnEl.classList.toggle('hidden', !warnMsg);
-    }
-    const btn = $('btn-perp-oc-deposit');
-    if (btn) {
-      btn.disabled = Boolean(res.disabled);
-      btn.textContent = res.text;
-    }
+    const quote = st.perp.fundingQuote;
+    const quoteOut = st.perp.fundingQuoting
+      ? { text: t('询价中...', 'Quoting...'), className: 'meta-val' }
+      : (quote && quote.ok && quote.amountOutFormatted
+        ? { text: `${quote.amountOutFormatted} USDC`, className: 'meta-val text-emerald' }
+        : { text: '--', className: 'meta-val' });
+    applyPerpFundingFields([
+      ['perp-oc-quote-out', quoteOut],
+      ['perp-oc-error', { text: res.error || '', hidden: !res.error }],
+      ['perp-oc-fee-warn', perpDepositFeeWarn(st, amt, entry)],
+      ['btn-perp-oc-deposit', { text: res.text, disabled: res.disabled }]
+    ]);
     return res;
   }
 
@@ -136,16 +140,10 @@
     const arbEth = contracts.resolveWalletChainBalance(wallet, 'arb');
     const amt = Number($('perp-arb-amount')?.value || 0);
     const res = evaluatePerpArbDepositState({ amount: amt, arbUsdc, arbEth });
-    const errEl = $('perp-arb-error');
-    if (errEl) {
-      errEl.textContent = res.error || '';
-      errEl.classList.toggle('hidden', !res.error);
-    }
-    const btn = $('btn-perp-arb-deposit');
-    if (btn) {
-      btn.disabled = Boolean(res.disabled);
-      btn.textContent = res.text;
-    }
+    applyPerpFundingFields([
+      ['perp-arb-error', { text: res.error || '', hidden: !res.error }],
+      ['btn-perp-arb-deposit', { text: res.text, disabled: res.disabled }]
+    ]);
     return res;
   }
 
@@ -154,18 +152,11 @@
     const withdrawable = st.perp.account ? Number(st.perp.account.withdrawable || 0) : 0;
     const amt = Number($('perp-withdraw-amount')?.value || 0);
     const res = evaluatePerpWithdrawState({ amount: amt, withdrawable });
-    const netEl = $('perp-wd-net-val');
-    if (netEl) netEl.textContent = res.netReceive !== null ? `${res.netReceive.toFixed(2)} USDC` : '--';
-    const errEl = $('perp-wd-error');
-    if (errEl) {
-      errEl.textContent = res.error || '';
-      errEl.classList.toggle('hidden', !res.error);
-    }
-    const btn = $('btn-perp-withdraw');
-    if (btn) {
-      btn.disabled = Boolean(res.disabled);
-      btn.textContent = res.text;
-    }
+    applyPerpFundingFields([
+      ['perp-wd-net-val', { text: res.netReceive !== null ? `${res.netReceive.toFixed(2)} USDC` : '--' }],
+      ['perp-wd-error', { text: res.error || '', hidden: !res.error }],
+      ['btn-perp-withdraw', { text: res.text, disabled: res.disabled }]
+    ]);
     return res;
   }
 
@@ -252,61 +243,51 @@
     if (!wallet || !hl || !contracts) return;
 
     const mode = st.perp.fundingMode === 'withdraw' ? 'withdraw' : 'deposit';
-    const titleEl = $('perp-funding-sheet-title');
-    if (titleEl) {
-      titleEl.textContent = mode === 'withdraw' ? t('提现到钱包', 'Withdraw to Wallet') : t('合约充值', 'Deposit Funds');
-    }
-    $('perp-mode-deposit')?.classList.toggle('hidden', mode !== 'deposit');
-    $('perp-mode-withdraw')?.classList.toggle('hidden', mode !== 'withdraw');
-
     const tab = st.perp.fundingTab === 'arbitrum' ? 'arbitrum' : 'oneclick';
-    $('perp-ftab-oneclick')?.classList.toggle('active', tab === 'oneclick');
-    $('perp-ftab-arbitrum')?.classList.toggle('active', tab === 'arbitrum');
-    $('perp-funding-panel-oneclick')?.classList.toggle('hidden', tab !== 'oneclick');
-    $('perp-funding-panel-arbitrum')?.classList.toggle('hidden', tab !== 'arbitrum');
-
     const entries = getEligiblePerpOneClickEntries(wallet);
-    $('perp-oc-empty-state')?.classList.toggle('hidden', entries.length > 0);
-    $('perp-oc-form')?.classList.toggle('hidden', entries.length === 0);
-
-    const sel = $('perp-oc-origin-select');
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (sel && entries.length > 0) {
-      const prevVal = st.perp.fundingOriginAssetId || sel.value;
-      const chosen = entries.find((e) => e.key === prevVal) || entries[0] || null;
-      const selectedVal = chosen ? chosen.key : '';
-      const optSig = `${entries.map((e) => `${e.key}:${formatBal(e.balance, 4)}`).join('|')}::${selectedVal}`;
-      if (!sel.dataset || sel.dataset.optSig !== optSig) {
-        if (sel.dataset) sel.dataset.optSig = optSig;
-        if (fw && typeof fw.mountPerpFundingInfoPanel === 'function') {
-          fw.mountPerpFundingInfoPanel(sel, { entries, formatBal, selectedValue: selectedVal });
-        }
-      }
-      st.perp.fundingOriginAssetId = selectedVal;
-      const availEl = $('perp-oc-origin-avail');
-      if (availEl) availEl.textContent = chosen ? `${formatBal(chosen.balance, 4)} ${chosen.symbol}` : '--';
-    } else if (sel) {
-      if (fw && typeof fw.mountPerpFundingInfoPanel === 'function') {
-        fw.mountPerpFundingInfoPanel(sel, { entries: [], formatBal, selectedValue: '' });
-      }
-    }
-
     const hlAddr = contracts.resolveWalletEvmSender(wallet);
-    if ($('perp-oc-target-addr')) $('perp-oc-target-addr').textContent = hlAddr ? shortenAddr(hlAddr, 8, 6) : '--';
-    if ($('perp-wd-dest-addr')) $('perp-wd-dest-addr').textContent = hlAddr ? shortenAddr(hlAddr, 8, 6) : '--';
-
+    const shortAddr = hlAddr ? shortenAddr(hlAddr, 8, 6) : '--';
     const arbUsdcRaw = st.getWalletErc20Balance ? st.getWalletErc20Balance(wallet, 'arb', hl.HL_ARB_USDC_ADDRESS) : null;
     const arbUsdcKnown = arbUsdcRaw !== null && arbUsdcRaw !== undefined && Number.isFinite(Number(arbUsdcRaw));
-    const arbUsdc = arbUsdcKnown ? Number(arbUsdcRaw) : 0;
-    const usdcAvailEl = $('perp-arb-usdc-avail');
-    if (usdcAvailEl) usdcAvailEl.textContent = arbUsdcKnown ? `${arbUsdc.toFixed(2)} USDC` : '--';
-
     const acct = st.perp.account;
     const spotUsd = acct ? Number(acct.spotUsdc || 0) : 0;
     const wdAvail = acct ? Number(acct.withdrawable || 0) : 0;
-    if ($('perp-wd-avail')) $('perp-wd-avail').textContent = acct ? `${wdAvail.toFixed(2)} USDC` : '--';
-    $('perp-wd-spot-banner')?.classList.toggle('hidden', spotUsd < 0.01);
-    if ($('perp-wd-spot-amt')) $('perp-wd-spot-amt').textContent = `${spotUsd.toFixed(2)} USDC`;
+    const hide = (id, hidden) => $(id)?.classList.toggle('hidden', Boolean(hidden));
+
+    applyPerpFundingFields([
+      ['perp-funding-sheet-title', { text: mode === 'withdraw' ? t('提现到钱包', 'Withdraw to Wallet') : t('合约充值', 'Deposit Funds') }],
+      ['perp-oc-target-addr', { text: shortAddr }],
+      ['perp-wd-dest-addr', { text: shortAddr }],
+      ['perp-arb-usdc-avail', { text: arbUsdcKnown ? `${Number(arbUsdcRaw).toFixed(2)} USDC` : '--' }],
+      ['perp-wd-avail', { text: acct ? `${wdAvail.toFixed(2)} USDC` : '--' }],
+      ['perp-wd-spot-amt', { text: `${spotUsd.toFixed(2)} USDC` }]
+    ]);
+
+    hide('perp-mode-deposit', mode !== 'deposit');
+    hide('perp-mode-withdraw', mode !== 'withdraw');
+    hide('perp-funding-panel-oneclick', tab !== 'oneclick');
+    hide('perp-funding-panel-arbitrum', tab !== 'arbitrum');
+    hide('perp-oc-empty-state', entries.length > 0);
+    hide('perp-oc-form', entries.length === 0);
+    hide('perp-wd-spot-banner', spotUsd < 0.01);
+    $('perp-ftab-oneclick')?.classList.toggle('active', tab === 'oneclick');
+    $('perp-ftab-arbitrum')?.classList.toggle('active', tab === 'arbitrum');
+
+    // 资产下拉的选项由 Preact（PerpFundingInfoPanel）按下发数据渲染，旧分片不再缓存/拼 HTML。
+    const sel = $('perp-oc-origin-select');
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (sel) {
+      const chosen = entries.find((e) => e.key === (st.perp.fundingOriginAssetId || sel.value)) || entries[0] || null;
+      const selectedVal = chosen ? chosen.key : '';
+      if (fw && typeof fw.mountPerpFundingInfoPanel === 'function') {
+        fw.mountPerpFundingInfoPanel(sel, { entries, formatBal, selectedValue: selectedVal });
+      }
+      if (chosen) {
+        st.perp.fundingOriginAssetId = selectedVal;
+        const availEl = $('perp-oc-origin-avail');
+        if (availEl) availEl.textContent = `${formatBal(chosen.balance, 4)} ${chosen.symbol}`;
+      }
+    }
 
     evaluatePerpOneClickUI();
     evaluatePerpArbDepositUI();
