@@ -40,6 +40,34 @@
   let _stakingMetricsCache = { ts: 0, pools: null };
   let _stakingMetricsInFlight = null;
 
+  // C4-EARN-METRICS-01：APY / 年化 / 奖励率 / 锁仓档位 / DeFiLlama 兜底选择 的纯计算在 Domain
+  // （src/domain/earn/metrics.mjs）。浏览器取 globalThis.NearCAExecution.earnMetrics，Node 旧测试 safeRequire。
+  // 桥接缺失时 console.warn 一次：APY 保持空值（显示 --），绝不用默认值伪装成真实收益。
+  let _earnMetricsBridge = null;
+  let _earnMetricsWarned = false;
+  function getEarnMetrics() {
+    if (_earnMetricsBridge) return _earnMetricsBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.earnMetrics) || null;
+    const mod = bridge || safeRequire('./domain/earn/metrics.mjs');
+    if (!mod) {
+      if (!_earnMetricsWarned) {
+        _earnMetricsWarned = true;
+        console.warn('[legacy] Earn metrics domain bridge unavailable; APY metrics stay empty (no fake values)');
+      }
+      return null;
+    }
+    _earnMetricsBridge = mod;
+    return mod;
+  }
+  function requireEarnMetrics(feature) {
+    const metrics = getEarnMetrics();
+    if (metrics) return metrics;
+    const err = new Error(t('质押指标模块不可用，请更新应用后重试', 'Staking metrics module unavailable; please update the app'));
+    err.code = 'EARN_METRICS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
   function loadPersistedLlamaCache(maxAgeMs = LLAMA_STALE_TTL_MS) {
     try {
       if (typeof localStorage === 'undefined' || !localStorage) return null;
@@ -62,38 +90,10 @@
     } catch (_) {}
   }
 
-  const RELEVANT_LLAMA_PROJECTS = new Set([
-    'rhea-lst',
-    'jito-liquid-staking',
-    'jupiter-staked-sol',
-    'marinade-liquid-staking',
-    'sanctum-infinity',
-    'lido',
-    'aave-v3',
-    'ethena-usde',
-    'kinetiq-khype'
-  ]);
-
+  /** 池筛选与 TVL 排序：唯一实现在 Domain（metrics.filterAndSortLlamaPools）。 */
   function filterAndSortLlamaPools(rawPools) {
-    if (!Array.isArray(rawPools)) return [];
-    const filtered = [];
-    for (let i = 0; i < rawPools.length; i++) {
-      const p = rawPools[i];
-      if (!p) continue;
-      const proj = String(p.project || '').toLowerCase();
-      const ch = String(p.chain || '').toLowerCase();
-      if (
-        RELEVANT_LLAMA_PROJECTS.has(proj) ||
-        ch === 'near' ||
-        ch === 'arc' ||
-        proj.includes('burrow') ||
-        proj.includes('rhea-lend')
-      ) {
-        filtered.push(p);
-      }
-    }
-    filtered.sort((a, b) => Number(b.tvlUsd || 0) - Number(a.tvlUsd || 0));
-    return filtered;
+    const metrics = getEarnMetrics();
+    return metrics ? metrics.filterAndSortLlamaPools(rawPools) : [];
   }
 
   /**
@@ -287,23 +287,23 @@
         // Apply fast NEAR/Solana/Lido metrics first so UI shows numbers without waiting 4s for DeFiLlama JSON
         try {
           if (narRes.status === 'fulfilled' && narRes.value) {
-            const m = narRes.value;
-            const apy = Number(m.st_near_30_day_apy || m.st_near_7_day_apy);
-            const price = Number(m.st_near_price);
-            if (Number.isFinite(apy) && apy > 0) setPool('metapool_stnear', { apy: Number(apy.toFixed(2)) });
-            if (Number.isFinite(price) && price > 0) setPool('metapool_stnear', { rate: 1 / price });
-            const linApy = Number(m.linear_30_day_apy || m.linear_3_day_apy);
-            if (Number.isFinite(linApy) && linApy > 0) setPool('linear_near', { apy: Number(linApy.toFixed(2)) });
+            const metrics = getEarnMetrics();
+            if (metrics) {
+              const vm = metrics.apyFromValidatorMetrics(narRes.value);
+              if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
+              if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
+              if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
+            }
           }
           if (rnearApyRes.status === 'fulfilled' && rnearApyRes.value && rnearApyRes.value.data !== undefined) {
-            const num = Number(rnearApyRes.value.data);
-            if (Number.isFinite(num) && num > 0) setPool('rhea_rnear', { apy: Number(num.toFixed(2)) });
+            const metrics = getEarnMetrics();
+            const apy = metrics ? metrics.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 }) : null;
+            if (apy !== null) setPool('rhea_rnear', { apy });
           }
-          if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy) && jitoApyRes.value.apy.length > 0) {
-            const latestApy = Number(jitoApyRes.value.apy[jitoApyRes.value.apy.length - 1].data) * 100;
-            if (Number.isFinite(latestApy) && latestApy > 0 && latestApy < 50) {
-              setPool('jito_sol', { apy: Number(latestApy.toFixed(2)) });
-            }
+          if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy)) {
+            const metrics = getEarnMetrics();
+            const apy = metrics ? metrics.apyFromDailyApySeries(jitoApyRes.value.apy) : null;
+            if (apy !== null) setPool('jito_sol', { apy });
           }
           opts.onFastUpdate(STAKING_POOLS);
         } catch (_) {}
@@ -328,52 +328,43 @@
       // Graceful stale fallback if yields.llama.fi timed out or failed
       llamaPools = _llamaPoolsCache.data;
     }
-    const findLlamaPool = (predicate) => {
-      for (let i = 0; i < llamaPools.length; i++) {
-        const p = llamaPools[i];
-        if (p && predicate(p)) return p; // already sorted descending by tvlUsd
-      }
-      return null;
+    // DeFiLlama 兜底选择（唯一实现：Domain metrics.pickTopLlamaPool / resolveLlamaApy / resolveLlamaTvlUsd）
+    const findLlamaPool = (predicate, opts) => {
+      const metrics = getEarnMetrics();
+      return metrics ? metrics.pickTopLlamaPool(llamaPools, predicate, opts) : null;
     };
     const findLlamaApy = (predicate) => {
-      const top = findLlamaPool((p) => typeof p.apy === 'number' && Number.isFinite(p.apy) && p.apy > 0 && predicate(p));
-      return top ? Number(Number(top.apy).toFixed(2)) : null;
+      const metrics = getEarnMetrics();
+      return metrics ? metrics.resolveLlamaApy(llamaPools, predicate) : null;
     };
     const findLlamaTvlUsd = (predicate) => {
-      const top = findLlamaPool((p) => typeof p.tvlUsd === 'number' && Number.isFinite(p.tvlUsd) && p.tvlUsd > 0 && predicate(p));
-      return top ? Number(top.tvlUsd) : null;
+      const metrics = getEarnMetrics();
+      return metrics ? metrics.resolveLlamaTvlUsd(llamaPools, predicate) : null;
     };
     const findLlamaTvlText = (predicate) => {
-      const top = findLlamaPool((p) => typeof p.tvlUsd === 'number' && Number.isFinite(p.tvlUsd) && p.tvlUsd > 0 && predicate(p));
-      if (!top) return null;
-      const c = formatCompactNum(top.tvlUsd);
+      const usd = findLlamaTvlUsd(predicate);
+      const c = usd === null ? null : formatCompactNum(usd);
       return c ? `$${c}` : null;
     };
 
     // 1. Rhea Liquid Staking (NEAR -> rNEAR, lst.rhealab.near)
     if (rnearSummaryRes.status === 'fulfilled' && rnearSummaryRes.value) {
       const sum = rnearSummaryRes.value;
-      if (sum.ft_price) {
-        try {
-          const ftPrice = Number(BigInt(String(sum.ft_price)) / 10n ** 12n) / 1e12;
-          if (Number.isFinite(ftPrice) && ftPrice > 0) setPool('rhea_rnear', { rate: 1 / ftPrice });
-        } catch (_) {}
-      }
-      if (sum.total_staked_near_amount) {
-        try {
-          const stakedNear = Number(BigInt(String(sum.total_staked_near_amount)) / 10n ** 18n) / 1e6;
-          const tvlText = formatTvlToken(stakedNear, 'NEAR');
-          if (tvlText) setPool('rhea_rnear', { tvlText, tvlTokenAmount: stakedNear });
-        } catch (_) {}
-      }
+      const metrics = getEarnMetrics();
+      const ftPrice = sum.ft_price && metrics ? metrics.scaledRawToAmount(sum.ft_price, 12, 12) : null;
+      const ftRate = ftPrice ? metrics.rateFromUnitPrice(ftPrice) : null;
+      if (ftRate !== null) setPool('rhea_rnear', { rate: ftRate });
+      const stakedNear = sum.total_staked_near_amount && metrics ? metrics.scaledRawToAmount(sum.total_staked_near_amount, 18, 6) : null;
+      const tvlText = stakedNear ? formatTvlToken(stakedNear, 'NEAR') : null;
+      if (tvlText) setPool('rhea_rnear', { tvlText, tvlTokenAmount: stakedNear });
     }
     if (rnearAccountsRes.status === 'fulfilled' && Number(rnearAccountsRes.value) > 0) {
       setPool('rhea_rnear', { stakersCount: Number(rnearAccountsRes.value) });
     }
     let rnearApy = null;
     if (rnearApyRes.status === 'fulfilled' && rnearApyRes.value && rnearApyRes.value.data !== undefined) {
-      const num = Number(rnearApyRes.value.data);
-      if (Number.isFinite(num) && num > 0) rnearApy = Number(num.toFixed(2));
+      const metrics = getEarnMetrics();
+      rnearApy = metrics ? metrics.boundedApy(rnearApyRes.value.data, { maxPercent: 10_000 }) : null;
     }
     if (rnearApy === null) {
       rnearApy = findLlamaApy((p) => p.project === 'rhea-lst' && String(p.symbol || '').toUpperCase() === 'RNEAR');
@@ -382,27 +373,27 @@
 
     // 2. Rhea xRHEA Staking (RHEA -> xRHEA, xtoken.rhealab.near)
     if (xrheaVpRes.status === 'fulfilled' && xrheaVpRes.value !== null && xrheaVpRes.value !== undefined) {
-      const vpNum = Number(xrheaVpRes.value);
-      if (Number.isFinite(vpNum) && vpNum > 0) {
-        const priceRheaPerXrhea = vpNum / 1e8;
-        setPool('rhea_xrhea', { rate: 1 / priceRheaPerXrhea });
-      }
+      const metrics = getEarnMetrics();
+      const priceRheaPerXrhea = Number(xrheaVpRes.value) / 1e8;
+      const rate = metrics && Number.isFinite(priceRheaPerXrhea) && priceRheaPerXrhea > 0
+        ? metrics.rateFromUnitPrice(priceRheaPerXrhea)
+        : null;
+      if (rate !== null) setPool('rhea_xrhea', { rate });
     }
     let xrheaApy = null;
     if (xrheaMetaRes.status === 'fulfilled' && xrheaMetaRes.value) {
       const cm = xrheaMetaRes.value;
-      const rps = Number(cm.reward_per_sec);
-      const locked = Number(cm.cur_locked_token_amount || cm.locked_token_amount);
-      if (Number.isFinite(rps) && rps > 0 && Number.isFinite(locked) && locked > 0) {
-        const calc = ((rps * 31536000) / locked) * 100;
-        if (Number.isFinite(calc) && calc > 0 && calc < 500) xrheaApy = Number(calc.toFixed(2));
-      }
-      if (cm.cur_locked_token_amount || cm.locked_token_amount) {
-        try {
-          const lockedRhea = Number(BigInt(String(cm.cur_locked_token_amount || cm.locked_token_amount)) / 10n ** 12n) / 1e6;
-          const tvlText = formatTvlToken(lockedRhea, 'RHEA');
-          if (tvlText) setPool('rhea_xrhea', { tvlText, tvlTokenAmount: lockedRhea });
-        } catch (_) {}
+      const metrics = getEarnMetrics();
+      if (metrics) {
+        xrheaApy = metrics.apyFromRewardPerSecond({
+          rewardPerSec: cm.reward_per_sec,
+          lockedAmount: cm.cur_locked_token_amount || cm.locked_token_amount,
+          maxPercent: 500
+        });
+        const lockedRaw = cm.cur_locked_token_amount || cm.locked_token_amount;
+        const lockedRhea = lockedRaw ? metrics.scaledRawToAmount(lockedRaw, 12, 6) : null;
+        const tvlText = lockedRhea ? formatTvlToken(lockedRhea, 'RHEA') : null;
+        if (tvlText) setPool('rhea_xrhea', { tvlText, tvlTokenAmount: lockedRhea });
       }
       if (Number(cm.current_account_num) > 0) {
         setPool('rhea_xrhea', { stakersCount: Number(cm.current_account_num) });
@@ -415,36 +406,22 @@
 
     // 3. Rhea oRHEA Convert (orhea-conv.rhealab.near)
     if (orheaStratRes.status === 'fulfilled' && orheaStratRes.value && typeof orheaStratRes.value === 'object') {
-      const tiers = [];
-      for (const [kStr, v] of Object.entries(orheaStratRes.value)) {
-        try {
-          const parsedKey = JSON.parse(kStr);
-          const days = Number(parsedKey?.Oneshot?.lock_period_days);
-          const rateBig = v && v.conversion_rate ? BigInt(String(v.conversion_rate)) : 0n;
-          const rateVal = Number(rateBig / 10n ** 26n) / 10000;
-          if (Number.isFinite(days) && days > 0 && Number.isFinite(rateVal) && rateVal > 0) {
-            tiers.push({ days, rate: rateVal });
-          }
-        } catch (_) {}
-      }
-      if (tiers.length > 0) {
-        tiers.sort((a, b) => a.days - b.days);
-        const minR = tiers[0].rate;
-        const maxR = tiers[tiers.length - 1].rate;
+      const metrics = getEarnMetrics();
+      const lockInfo = metrics ? metrics.lockTierRates(orheaStratRes.value) : null;
+      if (lockInfo) {
         setPool('rhea_orhea_convert', {
-          lockTiers: tiers,
-          rate: maxR,
-          rateRangeText: `${minR.toFixed(2)} ~ ${maxR.toFixed(2)} RHEA`,
+          lockTiers: lockInfo.tiers,
+          rate: lockInfo.maxRate,
+          rateRangeText: `${lockInfo.minRate.toFixed(2)} ~ ${lockInfo.maxRate.toFixed(2)} RHEA`,
           apy: null
         });
       }
     }
     if (orheaAmountsRes.status === 'fulfilled' && orheaAmountsRes.value && orheaAmountsRes.value['otoken.rhealab.near']) {
-      try {
-        const amtOrhea = Number(BigInt(String(orheaAmountsRes.value['otoken.rhealab.near'])) / 10n ** 12n) / 1e6;
-        const tvlText = formatTvlToken(amtOrhea, 'oRHEA');
-        if (tvlText) setPool('rhea_orhea_convert', { tvlText, tvlTokenAmount: amtOrhea });
-      } catch (_) {}
+      const metrics = getEarnMetrics();
+      const amtOrhea = metrics ? metrics.scaledRawToAmount(orheaAmountsRes.value['otoken.rhealab.near'], 12, 6) : null;
+      const tvlText = amtOrhea ? formatTvlToken(amtOrhea, 'oRHEA') : null;
+      if (tvlText) setPool('rhea_orhea_convert', { tvlText, tvlTokenAmount: amtOrhea });
     }
     if (orheaAccountsRes.status === 'fulfilled' && Number(orheaAccountsRes.value) > 0) {
       setPool('rhea_orhea_convert', { stakersCount: Number(orheaAccountsRes.value) });
@@ -452,61 +429,50 @@
 
     // 4 & 5. Meta Pool (stNEAR) & LiNEAR
     if (narRes.status === 'fulfilled' && narRes.value) {
-      const m = narRes.value;
-      const apy = Number(m.st_near_30_day_apy || m.st_near_7_day_apy);
-      const price = Number(m.st_near_price);
-      if (Number.isFinite(apy) && apy > 0) setPool('metapool_stnear', { apy: Number(apy.toFixed(2)) });
-      if (Number.isFinite(price) && price > 0) setPool('metapool_stnear', { rate: 1 / price });
-      const linApy = Number(m.linear_30_day_apy || m.linear_3_day_apy);
-      if (Number.isFinite(linApy) && linApy > 0) setPool('linear_near', { apy: Number(linApy.toFixed(2)) });
+      const metrics = getEarnMetrics();
+      if (metrics) {
+        const vm = metrics.apyFromValidatorMetrics(narRes.value);
+        if (vm.stNearApy !== null) setPool('metapool_stnear', { apy: vm.stNearApy });
+        if (vm.stNearRate !== null) setPool('metapool_stnear', { rate: vm.stNearRate });
+        if (vm.linearApy !== null) setPool('linear_near', { apy: vm.linearApy });
+      }
     }
     if (metapoolStateRes.status === 'fulfilled' && metapoolStateRes.value) {
       const ms = metapoolStateRes.value;
-      if (ms.total_for_staking) {
-        try {
-          const staked = Number(BigInt(String(ms.total_for_staking)) / 10n ** 18n) / 1e6;
-          const tvlText = formatTvlToken(staked, 'NEAR');
-          if (tvlText) setPool('metapool_stnear', { tvlText, tvlTokenAmount: staked });
-        } catch (_) {}
-      }
+      const metrics = getEarnMetrics();
+      const staked = ms.total_for_staking && metrics ? metrics.scaledRawToAmount(ms.total_for_staking, 18, 6) : null;
+      const tvlText = staked ? formatTvlToken(staked, 'NEAR') : null;
+      if (tvlText) setPool('metapool_stnear', { tvlText, tvlTokenAmount: staked });
       if (Number(ms.accounts_count) > 0) {
         setPool('metapool_stnear', { stakersCount: Number(ms.accounts_count) });
       }
     }
     if (linearSummaryRes.status === 'fulfilled' && linearSummaryRes.value) {
       const ls = linearSummaryRes.value;
-      if (ls.ft_price) {
-        try {
-          const p = Number(BigInt(String(ls.ft_price)) / 10n ** 12n) / 1e12;
-          if (Number.isFinite(p) && p > 0) setPool('linear_near', { rate: 1 / p });
-        } catch (_) {}
-      }
-      if (ls.total_staked_near_amount) {
-        try {
-          const staked = Number(BigInt(String(ls.total_staked_near_amount)) / 10n ** 18n) / 1e6;
-          const tvlText = formatTvlToken(staked, 'NEAR');
-          if (tvlText) setPool('linear_near', { tvlText, tvlTokenAmount: staked });
-        } catch (_) {}
-      }
+      const metrics = getEarnMetrics();
+      const linearPrice = ls.ft_price && metrics ? metrics.scaledRawToAmount(ls.ft_price, 12, 12) : null;
+      const linearRate = linearPrice ? metrics.rateFromUnitPrice(linearPrice) : null;
+      if (linearRate !== null) setPool('linear_near', { rate: linearRate });
+      const linearStaked = ls.total_staked_near_amount && metrics ? metrics.scaledRawToAmount(ls.total_staked_near_amount, 18, 6) : null;
+      const linearTvl = linearStaked ? formatTvlToken(linearStaked, 'NEAR') : null;
+      if (linearTvl) setPool('linear_near', { tvlText: linearTvl, tvlTokenAmount: linearStaked });
     }
     if (linearAccountsRes.status === 'fulfilled' && Number(linearAccountsRes.value) > 0) {
       setPool('linear_near', { stakersCount: Number(linearAccountsRes.value) });
     }
 
     // 6. Stader NearX
-    if (staderPriceRes.status === 'fulfilled' && staderPriceRes.value) {
-      try {
-        const p = Number(BigInt(String(staderPriceRes.value)) / 10n ** 12n) / 1e12;
-        if (Number.isFinite(p) && p > 0) setPool('stader_nearx', { rate: 1 / p });
-      } catch (_) {}
-    }
-    if (staderTotalRes.status === 'fulfilled' && staderTotalRes.value) {
-      try {
-        const staked = Number(BigInt(String(staderTotalRes.value)) / 10n ** 18n) / 1e6;
-        const tvlText = formatTvlToken(staked, 'NEAR');
-        if (tvlText) setPool('stader_nearx', { tvlText, tvlTokenAmount: staked });
-      } catch (_) {}
-    }
+    const staderMetrics = getEarnMetrics();
+    const staderPrice = staderPriceRes.status === 'fulfilled' && staderPriceRes.value && staderMetrics
+      ? staderMetrics.scaledRawToAmount(staderPriceRes.value, 12, 12)
+      : null;
+    const staderRate = staderPrice ? staderMetrics.rateFromUnitPrice(staderPrice) : null;
+    if (staderRate !== null) setPool('stader_nearx', { rate: staderRate });
+    const staderStaked = staderTotalRes.status === 'fulfilled' && staderTotalRes.value && staderMetrics
+      ? staderMetrics.scaledRawToAmount(staderTotalRes.value, 18, 6)
+      : null;
+    const staderTvl = staderStaked ? formatTvlToken(staderStaked, 'NEAR') : null;
+    if (staderTvl) setPool('stader_nearx', { tvlText: staderTvl, tvlTokenAmount: staderStaked });
     if (staderAccountsRes.status === 'fulfilled' && Number(staderAccountsRes.value) > 0) {
       setPool('stader_nearx', { stakersCount: Number(staderAccountsRes.value) });
     }
@@ -528,11 +494,10 @@
     setRateFromSanctum('marinade_msol', 'mSOL');
     setRateFromSanctum('sanctum_inf', 'INF');
 
-    if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy) && jitoApyRes.value.apy.length > 0) {
-      const latestApy = Number(jitoApyRes.value.apy[jitoApyRes.value.apy.length - 1].data) * 100;
-      if (Number.isFinite(latestApy) && latestApy > 0 && latestApy < 50) {
-        setPool('jito_sol', { apy: Number(latestApy.toFixed(2)) });
-      }
+    if (jitoApyRes.status === 'fulfilled' && jitoApyRes.value && Array.isArray(jitoApyRes.value.apy)) {
+      const metrics = getEarnMetrics();
+      const jitoApy = metrics ? metrics.apyFromDailyApySeries(jitoApyRes.value.apy) : null;
+      if (jitoApy !== null) setPool('jito_sol', { apy: jitoApy });
     }
     if (!findStakingPool('jito_sol')?.apy) {
       const jitoLlama = findLlamaApy((p) => p.project === 'jito-liquid-staking' && String(p.symbol || '').toUpperCase() === 'JITOSOL');
@@ -546,17 +511,13 @@
     // Jupiter DAO Staking (JUP -> Staked JUP) from Solana Locker CVMdMd... offset 73
     // Active Staking Rewards (ASR) official pool: 50M JUP/quarter (200M JUP/yr) allocated by locked JUP share
     if (jupLockerRes.status === 'fulfilled' && jupLockerRes.value && jupLockerRes.value.value?.data?.[0]) {
-      try {
-        const buf = base64ToBytes(String(jupLockerRes.value.value.data[0]));
-        if (buf.length >= 81) {
-          const lockedRaw = decodeU64LE(buf, 73);
-          const lockedJup = Number(lockedRaw) / 1e6;
-          if (Number.isFinite(lockedJup) && lockedJup > 0) {
-            const tvlText = formatTvlToken(lockedJup, 'JUP');
-            setPool('jupiter_jup', { rate: 1.0, apy: null, isAsrEstimated: false, tvlText, tvlTokenAmount: lockedJup });
-          }
-        }
-      } catch (_) {}
+      const chains = getSolanaChains();
+      const lockedRaw = chains ? chains.parseJupiterLockerLockedAmount(base64ToBytes(String(jupLockerRes.value.value.data[0]))) : null;
+      const lockedJup = lockedRaw === null ? null : Number(lockedRaw) / 1e6;
+      if (Number.isFinite(lockedJup) && lockedJup > 0) {
+        const tvlText = formatTvlToken(lockedJup, 'JUP');
+        setPool('jupiter_jup', { rate: 1.0, apy: null, isAsrEstimated: false, tvlText, tvlTokenAmount: lockedJup });
+      }
     } else {
       setPool('jupiter_jup', { rate: 1.0, apy: null, isAsrEstimated: false });
     }
@@ -599,11 +560,14 @@
 
     let msolApy = null;
     if (marinadeApyRes.status === 'fulfilled' && marinadeApyRes.value) {
-      const v = Number(marinadeApyRes.value.value) * 100;
-      if (Number.isFinite(v) && v > 0 && v < 50) msolApy = Number(v.toFixed(2));
-      const endP = Number(marinadeApyRes.value.end_price);
-      if (!findStakingPool('marinade_msol')?.rate && Number.isFinite(endP) && endP > 0) {
-        setPool('marinade_msol', { rate: 1 / endP });
+      const metrics = getEarnMetrics();
+      if (metrics) {
+        msolApy = metrics.apyFromRatio(marinadeApyRes.value.value, { maxPercent: 50 });
+        const endP = Number(marinadeApyRes.value.end_price);
+        const endRate = Number.isFinite(endP) && endP > 0 ? metrics.rateFromUnitPrice(endP) : null;
+        if (!findStakingPool('marinade_msol')?.rate && endRate !== null) {
+          setPool('marinade_msol', { rate: endRate });
+        }
       }
     }
     if (msolApy === null) {
@@ -616,12 +580,9 @@
 
     // 12. Lido Liquid Staking (ETH -> stETH)
     if (lidoRes.status === 'fulfilled' && lidoRes.value && lidoRes.value.data) {
-      const data = lidoRes.value.data;
-      const aprs = Array.isArray(data.aprs) ? data.aprs : [];
-      const latest = Number(data.smaApr !== undefined ? data.smaApr : (aprs.length > 0 ? aprs[aprs.length - 1].apr : NaN));
-      if (Number.isFinite(latest) && latest > 0) {
-        setPool('lido_steth', { apy: Number(latest.toFixed(2)), rate: 1.0 });
-      }
+      const metrics = getEarnMetrics();
+      const lidoApy = metrics ? metrics.apyFromLidoApr(lidoRes.value) : null;
+      if (lidoApy !== null) setPool('lido_steth', { apy: lidoApy, rate: 1.0 });
     }
     const lidoUsd = findLlamaTvlUsd((p) => p.project === 'lido' && String(p.symbol || '').toUpperCase() === 'STETH');
     let lidoTvlSet = false;
@@ -629,8 +590,9 @@
       const hCount = Number(lidoBlockscoutRes.value?.holders_count || lidoBlockscoutRes.value?.holders);
       if (Number.isFinite(hCount) && hCount > 0) setPool('lido_steth', { stakersCount: hCount });
       try {
+        const metrics = getEarnMetrics();
         const supRaw = lidoBlockscoutRes.value?.total_supply;
-        const ethStaked = supRaw ? Number(BigInt(String(supRaw)) / 10n ** 12n) / 1e6 : null;
+        const ethStaked = supRaw && metrics ? metrics.scaledRawToAmount(supRaw, 12, 6) : null;
         if (Number.isFinite(ethStaked) && ethStaked > 0) {
           const tvlText = formatTvlToken(ethStaked, 'ETH', lidoUsd);
           if (tvlText) {
@@ -683,11 +645,9 @@
       if (tvlText) setPool('arc_steak_usdc', { tvlText });
     }
     if (arcPreviewHex) {
-      try {
-        const shares = BigInt(arcPreviewHex);
-        const r = Number(shares / 10n ** 12n) / 1e6;
-        if (Number.isFinite(r) && r > 0) setPool('arc_steak_usdc', { rate: r });
-      } catch (_) {}
+      const metrics = getEarnMetrics();
+      const arcRate = metrics ? metrics.scaledRawToAmount(arcPreviewHex, 12, 6) : null;
+      if (Number.isFinite(arcRate) && arcRate > 0) setPool('arc_steak_usdc', { rate: arcRate });
     }
 
     // 14. Aave V3 Base USDC
@@ -746,8 +706,9 @@
       const hCount = Number(aaveEthWethInfoRes.value?.holders_count || aaveEthWethInfoRes.value?.holders);
       if (Number.isFinite(hCount) && hCount > 0) setPool('aave_eth_weth', { stakersCount: hCount });
       try {
+        const metrics = getEarnMetrics();
         const supRaw = aaveEthWethInfoRes.value?.total_supply;
-        const ethSupplied = supRaw ? Number(BigInt(String(supRaw)) / 10n ** 12n) / 1e6 : null;
+        const ethSupplied = supRaw && metrics ? metrics.scaledRawToAmount(supRaw, 12, 6) : null;
         if (Number.isFinite(ethSupplied) && ethSupplied > 0) {
           const tvlText = formatTvlToken(ethSupplied, 'ETH', ethWethUsd);
           if (tvlText) {
@@ -786,6 +747,7 @@
       return null;
     };
     const nearPriceUsd = resolveNearPriceFromRegistry();
+    const burrowMetrics = getEarnMetrics();
     const applyBurrowAsset = (poolId, rpcRes, baseDec, sym, llamaSyms) => {
       const isBurrowProj = (p) => String(p.chain || '').toLowerCase() === 'near' && /burrow|rhea-lend/i.test(String(p.project || ''));
       const symMatch = (p) => llamaSyms.includes(String(p.symbol || '').toUpperCase());
@@ -795,16 +757,13 @@
       if (rpcRes.status === 'fulfilled' && rpcRes.value && typeof rpcRes.value === 'object') {
         const asset = rpcRes.value;
         patch.rate = 1.0;
-        const rpcApr = Number(asset.supply_apr) * 100;
-        if (apy === null && Number.isFinite(rpcApr) && rpcApr > 0) {
-          apy = Number(rpcApr.toFixed(2));
-        }
+        if (apy === null && burrowMetrics) apy = burrowMetrics.apyFromSupplyApr(asset.supply_apr);
         const supBal = asset.supplied && asset.supplied.balance;
         if (supBal) {
           try {
             const totalDec = baseDec + Number(asset.config?.extra_decimals || 0);
             const shift = Math.max(0, totalDec - 6);
-            const suppliedAmt = Number(BigInt(String(supBal)) / (10n ** BigInt(shift))) / 1e6;
+            const suppliedAmt = burrowMetrics ? burrowMetrics.scaledRawToAmount(supBal, shift, 6) : null;
             if (Number.isFinite(suppliedAmt) && suppliedAmt > 0) {
               patch.tvlTokenAmount = suppliedAmt;
               const isUsdStable = sym === 'USDT' || sym === 'USDC';
@@ -850,7 +809,8 @@
     let susdeTvlSet = false;
     if (susdeTotalAssetsRes.status === 'fulfilled' && susdeTotalAssetsRes.value) {
       try {
-        const usdeStaked = Number(BigInt(susdeTotalAssetsRes.value) / 10n ** 12n) / 1e6;
+        const metrics = getEarnMetrics();
+        const usdeStaked = metrics ? metrics.scaledRawToAmount(susdeTotalAssetsRes.value, 12, 6) : null;
         if (Number.isFinite(usdeStaked) && usdeStaked > 0) {
           const tvlText = formatTvlToken(usdeStaked, 'USDe', susdeUsd || usdeStaked);
           if (tvlText) {
@@ -865,11 +825,10 @@
       if (tvlText) setPool('ethena_susde', { tvlText });
     }
     if (ethSusdeAssetsRes.status === 'fulfilled' && ethSusdeAssetsRes.value) {
-      try {
-        const assetsPerShare = BigInt(ethSusdeAssetsRes.value);
-        const num = Number(assetsPerShare / 10n ** 12n) / 1e6;
-        if (Number.isFinite(num) && num > 0) setPool('ethena_susde', { rate: 1 / num });
-      } catch (_) {}
+      const metrics = getEarnMetrics();
+      const perShare = metrics ? metrics.scaledRawToAmount(ethSusdeAssetsRes.value, 12, 6) : null;
+      const susdeRate = perShare ? metrics.rateFromUnitPrice(perShare) : null;
+      if (susdeRate !== null) setPool('ethena_susde', { rate: susdeRate });
     }
 
     // 16. Kinetiq kHYPE (HyperEVM)
@@ -887,7 +846,8 @@
     let khypeTvlSet = false;
     if (khypeSupplyRes.status === 'fulfilled' && khypeSupplyRes.value) {
       try {
-        const khypeSupply = Number(BigInt(khypeSupplyRes.value) / 10n ** 12n) / 1e6;
+        const metrics = getEarnMetrics();
+        const khypeSupply = metrics ? metrics.scaledRawToAmount(khypeSupplyRes.value, 12, 6) : null;
         const poolR = findStakingPool('hyper_khype')?.rate;
         const hypeStaked = poolR && poolR > 0 ? (khypeSupply / poolR) : khypeSupply;
         if (Number.isFinite(hypeStaked) && hypeStaked > 0) {

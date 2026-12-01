@@ -403,161 +403,50 @@
     return frac ? `${whole}.${frac}` : whole;
   }
 
-  const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-
-  function base58Encode(bytes) {
-    const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    if (arr.length === 0) return '';
-    let zeros = 0;
-    while (zeros < arr.length && arr[zeros] === 0) zeros++;
-    let num = 0n;
-    for (let i = zeros; i < arr.length; i++) {
-      num = (num << 8n) | BigInt(arr[i]);
-    }
-    let out = '';
-    while (num > 0n) {
-      out = BASE58_ALPHABET[Number(num % 58n)] + out;
-      num /= 58n;
-    }
-    return '1'.repeat(zeros) + out;
-  }
-
-  function base58Decode(str) {
-    const clean = String(str || '').trim();
-    if (!clean) return new Uint8Array(0);
-    let zeros = 0;
-    while (zeros < clean.length && clean[zeros] === '1') zeros++;
-    let num = 0n;
-    for (let i = zeros; i < clean.length; i++) {
-      const idx = BASE58_ALPHABET.indexOf(clean[i]);
-      if (idx < 0) throw new Error(`Invalid Base58 character: ${clean[i]}`);
-      num = num * 58n + BigInt(idx);
-    }
-    const bytes = [];
-    while (num > 0n) {
-      bytes.unshift(Number(num & 0xffn));
-      num >>= 8n;
-    }
-    const out = new Uint8Array(zeros + bytes.length);
-    out.set(bytes, zeros);
-    return out;
-  }
-
-  function bytesToBase64(bytes) {
-    const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-    if (typeof Buffer !== 'undefined') return Buffer.from(arr).toString('base64');
-    let bin = '';
-    for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
-    return btoa(bin);
-  }
-
-  function base64ToBytes(b64) {
-    if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(String(b64), 'base64'));
-    const bin = atob(String(b64));
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-
-  function bytesToHex(bytes) {
-    return Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
-  }
-
-  function hexToBytes(hexStr) {
-    const clean = String(hexStr || '').replace(/^0x/i, '');
-    if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
-      throw new Error('Invalid hex string');
-    }
-    const out = new Uint8Array(clean.length / 2);
-    for (let i = 0; i < out.length; i++) {
-      out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-    }
-    return out;
-  }
-
-  function concatUint8Arrays(arrs) {
-    const total = arrs.reduce((sum, a) => sum + a.length, 0);
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const a of arrs) {
-      out.set(a, offset);
-      offset += a.length;
-    }
-    return out;
-  }
-
-  function decodeCompactU16(bytes, offset = 0) {
-    let val = 0;
-    let shift = 0;
-    let pos = offset;
-    while (pos < bytes.length) {
-      const elem = bytes[pos++];
-      val |= (elem & 0x7f) << shift;
-      if ((elem & 0x80) === 0) break;
-      shift += 7;
-    }
-    return { value: val, length: pos - offset };
-  }
-
-  function encodeCompactU16(n) {
-    const out = [];
-    let val = Number(n);
-    while (true) {
-      let elem = val & 0x7f;
-      val >>>= 7;
-      if (val === 0) {
-        out.push(elem);
-        break;
+  // ==================== C2-UTILS-02：字节/编码工具已迁到 Chains（唯一实现） ====================
+  // 唯一实现：src/chains/utils/bytes.mjs（复用 src/chains/utxo/bytes.mjs 的 concatBytes/u32/u64/hex）。
+  // 旧分片是经典脚本、无法 import ESM：浏览器取 Domain 出口发布的 globalThis.NearCAExecution.bytes，
+  // Node 旧测试用 safeRequire 直接加载真实模块。桥接缺失时 console.warn 一次并显式抛错（不静默降级、不伪造编码）。
+  let _chainsBytesBridge = null;
+  let _chainsBytesWarned = false;
+  function getChainsBytes() {
+    if (_chainsBytesBridge) return _chainsBytesBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bytes) || null;
+    const mod = bridge || safeRequire('./chains/utils/bytes.mjs');
+    if (!mod) {
+      if (!_chainsBytesWarned) {
+        _chainsBytesWarned = true;
+        console.warn('[legacy] Chains bytes bridge unavailable; encoding helpers will throw');
       }
-      out.push(elem | 0x80);
+      return null;
     }
-    return new Uint8Array(out);
+    _chainsBytesBridge = mod;
+    return mod;
   }
-
-  function encodeU32LE(n) {
-    const out = new Uint8Array(4);
-    new DataView(out.buffer).setUint32(0, Number(n) >>> 0, true);
-    return out;
-  }
-
-  function encodeU64LE(n) {
-    const out = new Uint8Array(8);
-    let v = BigInt(n);
-    for (let i = 0; i < 8; i++) {
-      out[i] = Number(v & 0xffn);
-      v >>= 8n;
+  function chainsBytesCall(name, args) {
+    const mod = getChainsBytes();
+    const fn = mod && mod[name];
+    if (typeof fn !== 'function') {
+      const err = new Error(`Chains bytes bridge missing: ${name}`);
+      err.code = 'CHAINS_BYTES_UNAVAILABLE';
+      throw err;
     }
-    return out;
+    return fn(...args);
   }
-
-  function encodeU128LE(n) {
-    const out = new Uint8Array(16);
-    let v = BigInt(n);
-    for (let i = 0; i < 16; i++) {
-      out[i] = Number(v & 0xffn);
-      v >>= 8n;
-    }
-    return out;
-  }
-
-  function encodeBorshString(str) {
-    const bytes = new TextEncoder().encode(String(str));
-    return concatUint8Arrays([encodeU32LE(bytes.length), bytes]);
-  }
-
-  async function sha256BytesAsync(data) {
-    const buf = data instanceof Uint8Array ? data : new Uint8Array(data);
-    if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
-      return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', buf));
-    }
-    const nodeCrypto = safeRequire('crypto');
-    if (nodeCrypto && nodeCrypto.createHash) {
-      return new Uint8Array(nodeCrypto.createHash('sha256').update(buf).digest());
-    }
-    throw new Error('SHA-256 unavailable');
-  }
+  const base58Encode = (bytes) => chainsBytesCall('base58Encode', [bytes]);
+  const base58Decode = (str) => chainsBytesCall('base58Decode', [str]);
+  const bytesToBase64 = (bytes) => chainsBytesCall('bytesToBase64', [bytes]);
+  const base64ToBytes = (b64) => chainsBytesCall('base64ToBytes', [b64]);
+  const bytesToHex = (bytes) => chainsBytesCall('bytesToHex', [bytes]);
+  const hexToBytes = (hexStr) => chainsBytesCall('hexToBytes', [hexStr]);
+  const concatUint8Arrays = (arrs) => chainsBytesCall('concatBytes', [arrs]);
+  const decodeCompactU16 = (bytes, offset) => chainsBytesCall('decodeCompactU16', [bytes, offset]);
+  const encodeCompactU16 = (n) => chainsBytesCall('encodeCompactU16', [n]);
+  const encodeU32LE = (n) => chainsBytesCall('encodeU32LE', [n]);
+  const encodeU64LE = (n) => chainsBytesCall('encodeU64LE', [n]);
+  const encodeU128LE = (n) => chainsBytesCall('encodeU128LE', [n]);
+  const encodeBorshString = (str) => chainsBytesCall('encodeBorshString', [str]);
+  const sha256BytesAsync = (data) => chainsBytesCall('sha256BytesAsync', [data]);
 
   // Keccak-f[1600] supporting both NIST SHA3-256 (domain 0x06) and Keccak-256 (domain 0x01) for MPC KDF fallback
   const KECCAK_RC = [

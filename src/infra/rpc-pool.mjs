@@ -12,6 +12,24 @@ export const retry = (cooldownMs, error) => ({ type: 'retry', cooldownMs, error 
 /** attempt 返回值：确定性业务错误（如合约 revert、参数无效、余额不足），不冷却当前节点，也不再重试其他节点，直接抛出。 */
 export const fatal = (error) => ({ type: 'fatal', error });
 
+/** 这些 HTTP 状态表示「这个节点暂时不可用」（限流/鉴权/网关），应冷却并换节点；4xx 参数类错误不冷却。 */
+export const RETRYABLE_HTTP_STATUSES = Object.freeze([401, 403, 408, 410, 429]);
+
+/**
+ * 传输层通用判定：是否应该冷却这个节点。
+ * - 抛错且没有 status（网络/CORS/DNS/TypeError）或 AbortError → 冷却；
+ * - 401/403/408/410/429 与 5xx → 冷却；
+ * - 其余（400/404 等确定性请求错误）→ 不冷却，但仍会交给下一个节点。
+ * 只看传输层信号；"响应内容算不算业务失败"由链适配器用 classify 决定（见 createJsonRpcCaller）。
+ */
+export function shouldCooldownHttpError(err) {
+  if (!err) return true;
+  if (err.name === 'AbortError') return true;
+  const status = Number(err.status || 0);
+  if (!status) return true;
+  return RETRYABLE_HTTP_STATUSES.includes(status) || status >= 500;
+}
+
 function abortError() {
   const err = new Error('Request aborted');
   err.name = 'AbortError';
@@ -226,3 +244,105 @@ export function createRpcPool({
     }
   };
 }
+
+/**
+ * JSON-RPC 节点池 executor：把「构造请求体 → 选节点 → 成功/重试/失败判定」收敛成一处，
+ * 各链只提供传输函数（send）与链特有的失败分类（classifyError）。
+ *
+ * 冷却与换节点仍由 createRpcPool 负责：传输层错误走 shouldCooldown（默认 shouldCooldownHttpError），
+ * 响应内容由 classifyError({ error, message }) 返回 'fatal'（确定性错误：不冷却、不换节点、立即抛）或 'retry'。
+ *
+ * @param {Object} config
+ * @param {string[] | (() => string[])} config.endpoints
+ * @param {(url: string, init: Object, timeoutMs: number) => Promise<any>} config.send 传输函数（抛错表示节点不可用）
+ * @param {(info: { error: any, message: string, method: string }) => 'fatal' | 'retry'} [config.classifyError]
+ * @param {number | ((method: string) => number)} [config.hedgeDelayMs]
+ * @param {(url: string) => boolean} [config.preferFirstAlone]
+ */
+export function createJsonRpcCaller({
+  endpoints,
+  send,
+  defaultCooldownMs = 90_000,
+  cooldownStore = null,
+  classifyError = null,
+  hedgeDelayMs = 0,
+  preferFirstAlone = null,
+  now = () => Date.now(),
+  shouldCooldown = shouldCooldownHttpError,
+  requestId = 1
+}) {
+  if (typeof send !== 'function') throw new Error('createJsonRpcCaller: send must be a function');
+  const pool = createRpcPool({ endpoints, defaultCooldownMs, now, shouldCooldown, cooldownStore });
+  const classify = typeof classifyError === 'function' ? classifyError : () => 'retry';
+
+  async function call(method, params, timeoutMs, options = {}) {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params });
+    const hedge = typeof hedgeDelayMs === 'function' ? Number(hedgeDelayMs(method)) || 0 : hedgeDelayMs;
+    return pool.run(
+      async (url, signal) => {
+        const res = await send(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal }, timeoutMs);
+        if (res && !res.error && res.result !== undefined) return success(res.result);
+        const rpcError = res ? res.error : null;
+        const message = (rpcError && rpcError.message) || JSON.stringify(rpcError || 'RPC error');
+        const err = new Error(message);
+        err.method = method;
+        if (rpcError) err.rpcError = rpcError;
+        if (classify({ error: rpcError, message, method }) === 'fatal') return fatal(err);
+        return retry(defaultCooldownMs, err);
+      },
+      { signal: options.signal, hedgeDelayMs: hedge, preferFirstAlone }
+    );
+  }
+
+  return { pool, call };
+}
+
+/**
+ * 通用竞速聚合器：并发发起多个异步请求，一旦首个有效结果到达，仅再等待 graceMs 让更快的候选参与比价，
+ * 超时立即返回当前已到达的结果数组（未完成项为 null），并在结束时主动 abort 未完成分支。
+ * 返回值与 Promise.allSettled 形状兼容：每项 { status: 'fulfilled' | 'rejected', value | reason }。
+ */
+export async function raceWithGraceWindow(promises, isValidFn = (v) => Boolean(v), graceMs = 600, maxWaitMs = 8000, abortCtrl = null) {
+  const list = Array.isArray(promises) ? promises : [];
+  if (list.length === 0) return [];
+  return new Promise((resolve) => {
+    const results = new Array(list.length).fill(null);
+    let remaining = list.length;
+    let done = false;
+    let graceTimer = null;
+    let globalTimer = null;
+
+    const finish = () => {
+      if (done) return;
+      done = true;
+      if (graceTimer) clearTimeout(graceTimer);
+      if (globalTimer) clearTimeout(globalTimer);
+      if (abortCtrl && abortCtrl.signal && !abortCtrl.signal.aborted) {
+        try {
+          abortCtrl.abort();
+        } catch (_) {
+          /* ignore */
+        }
+      }
+      resolve(results);
+    };
+
+    if (maxWaitMs > 0) globalTimer = setTimeout(finish, maxWaitMs);
+
+    list.forEach((p, idx) => {
+      Promise.resolve(p)
+        .then((val) => {
+          results[idx] = { status: 'fulfilled', value: val };
+          if (!done && isValidFn(val) && !graceTimer && remaining > 1) graceTimer = setTimeout(finish, graceMs);
+        })
+        .catch((err) => {
+          results[idx] = { status: 'rejected', reason: err };
+        })
+        .finally(() => {
+          remaining -= 1;
+          if (remaining <= 0) finish();
+        });
+    });
+  });
+}
+
