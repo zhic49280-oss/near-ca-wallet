@@ -2353,4 +2353,120 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-perp-back');
     await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview');
   });
+
+  // 缺陷复现卡：切币种不清 orderType（遗留 limit + 空限价）＋切币种不清 TP/SL，
+  // 以及任何被 evaluatePerpOrderState 拦住的下单在 error 为空时静默 return（零反馈）。
+  test('E2E 30: 切币种必须回到市价并双清金额/限价/TP-SL；被校验阻断的下单必须有 toast 且零交易所请求', async () => {
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="perp"]');
+    await cdp.waitFor(`!document.getElementById('view-perp')?.classList.contains('hidden')`, 2000, 'perp view visible for E2E 30');
+    // 上一张卡（E2E 27）停在概览；若仍在交易页则先返回，保证从概览点行进入。
+    if (await cdp.evalJs(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`)) {
+      await cdp.clickReal('#btn-perp-back');
+      await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview for E2E 30');
+    }
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length > 0`, 4000, 'perp overview rows ready for E2E 30');
+    await cdp.clickReal('#perp-overview-list .perp-overview-row');
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible for E2E 30');
+
+    const startCoin30 = await cdp.evalJs(`window.NearCAState.perp.selectedCoin`);
+    const markPx30 = await cdp.evalJs(`Number((window.NearCAState.perp.markets || []).find((m) => m.name === window.NearCAState.perp.selectedCoin)?.markPx || 0)`);
+    assert.ok(markPx30 > 0, `perp mark price must be real before ticket input, got ${markPx30}`);
+
+    // 1) 缺陷现场第一步：把票面切到限价
+    await cdp.clickReal('#perp-type-limit');
+    await cdp.waitFor(`window.NearCAState.perp.orderType === 'limit'`, 2000, 'orderType switched to limit');
+    await cdp.typeReal('#perp-margin-input', '15');
+    await cdp.typeReal('#perp-tp-input', (markPx30 * 1.2).toFixed(2));
+    await cdp.typeReal('#perp-sl-input', (markPx30 * 0.8).toFixed(2));
+    const filled30 = await cdp.evalJs(`(() => ({
+      orderType: window.NearCAState.perp.orderType,
+      margin: (document.getElementById('perp-margin-input')?.value || ''),
+      tp: (document.getElementById('perp-tp-input')?.value || ''),
+      sl: (document.getElementById('perp-sl-input')?.value || '')
+    }))()`);
+    assert.equal(filled30.orderType, 'limit', 'ticket must be in limit mode before switching coin');
+    assert.ok(filled30.margin && filled30.tp && filled30.sl, `form must hold real user input before switching coin, got ${JSON.stringify(filled30)}`);
+
+    // 2) 真实点切换币种：头部币对 -> 市场 sheet -> 另一个币
+    const targetCoin30 = startCoin30 === 'SOL' ? 'ETH' : 'SOL';
+    await cdp.clickReal('#perp-coin-btn');
+    await cdp.waitFor(`document.getElementById('sheet-perp-markets')?.classList.contains('open')`, 2000, 'markets sheet open for E2E 30');
+    await cdp.waitFor(`document.querySelectorAll('#perp-market-list .perp-market-item').length >= 40`, 3000, 'markets sheet rows ready for E2E 30');
+    await cdp.clickReal(`#perp-market-list .perp-market-item[data-coin="${targetCoin30}"]`);
+    await cdp.waitFor(`window.NearCAState.perp.selectedCoin === ${JSON.stringify(targetCoin30)}`, 3000, `coin switched to ${targetCoin30}`);
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'trade panel visible after coin switch');
+
+    // 3) 双清断言：orderType 回市价 + 金额/限价/TP/SL 的 state 与 DOM 全空
+    const afterSwitch30 = await cdp.evalJs(`(() => {
+      const p = window.NearCAState.perp;
+      const domVal = (id) => { const el = document.getElementById(id); return el ? String(el.value) : null; };
+      return {
+        coin: p.selectedCoin,
+        orderType: p.orderType,
+        tif: p.tif,
+        state: { marginInput: p.marginInput, limitPriceInput: p.limitPriceInput, tpInput: p.tpInput, slInput: p.slInput, reduceOnly: Boolean(p.reduceOnly) },
+        dom: { marginInput: domVal('perp-margin-input'), limitPriceInput: domVal('perp-limit-price-input'), tpInput: domVal('perp-tp-input'), slInput: domVal('perp-sl-input') }
+      };
+    })()`);
+    assert.equal(afterSwitch30.coin, targetCoin30, `coin must switch to ${targetCoin30}, got ${afterSwitch30.coin}`);
+    assert.equal(afterSwitch30.orderType, 'market', `切币种后 orderType 必须回到默认市价，实际 "${afterSwitch30.orderType}"（旧缺陷会遗留 limit + 空价格并静默拦截）`);
+    assert.equal(afterSwitch30.tif, 'Ioc', `切币种后 tif 必须回到 Ioc，实际 "${afterSwitch30.tif}"`);
+    for (const key of ['marginInput', 'limitPriceInput', 'tpInput', 'slInput']) {
+      assert.equal(afterSwitch30.state[key], '', `切币种后 state.perp.${key} 必须清空，实际 "${afterSwitch30.state[key]}"`);
+      assert.equal(afterSwitch30.dom[key], '', `切币种后 DOM #perp-${key === 'limitPriceInput' ? 'limit-price-input' : key === 'marginInput' ? 'margin-input' : key === 'tpInput' ? 'tp-input' : 'sl-input'} 必须清空，实际 "${afterSwitch30.dom[key]}"`);
+    }
+    assert.equal(afterSwitch30.state.reduceOnly, false, '切币种后只减仓勾选必须复位');
+
+    // 4) 静默吞错复现 A：新票面（市价 + 空金额）点买入 —— 必须给出明确原因，且零交易所请求
+    const attemptsBefore30 = perpOrderAttempts;
+    await cdp.clickReal('#btn-perp-submit-long');
+    await waitForEval(cdp, `/请输入开仓金额或数量|Enter an order amount or size/i.test(document.getElementById('toast')?.textContent || '')`, 2500, 'blocked submit (empty amount) must surface an explicit toast, never silent');
+    const emptyAmountToast30 = await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`);
+    assert.match(emptyAmountToast30, /请输入开仓金额或数量|Enter an order amount or size/i, `empty-amount block must explain itself, got "${emptyAmountToast30}"`);
+    assert.doesNotMatch(emptyAmountToast30, /\b(RPC|HTTP 4\d\d|TypeError|undefined|NaN)\b/i, `block toast must stay user-facing, got "${emptyAmountToast30}"`);
+    assert.equal(perpOrderAttempts, attemptsBefore30, 'blocked submit (empty amount) must not reach the exchange API');
+
+    // 5) 静默吞错复现 B：限价模式 + 空限价（原 limit_price_required 静默 return 的唯一现场）
+    await cdp.clickReal('#perp-type-limit');
+    await cdp.waitFor(`window.NearCAState.perp.orderType === 'limit'`, 2000, 'limit mode for limit_price_required repro');
+    await cdp.typeReal('#perp-margin-input', '15');
+    await cdp.typeReal('#perp-limit-price-input', '');
+    await cdp.waitFor(`window.NearCAState.perp.limitPriceInput === ''`, 2000, 'limit price cleared for limit_price_required repro');
+    await cdp.clickReal('#btn-perp-submit-long');
+    await waitForEval(cdp, `/限价价格|limit price/i.test(document.getElementById('toast')?.textContent || '')`, 2500, 'limit_price_required must surface an explicit toast, never silent');
+    const limitToast30 = await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`);
+    assert.match(limitToast30, /限价价格|limit price/i, `missing limit price must be reported to the user, got "${limitToast30}"`);
+    assert.equal(perpOrderAttempts, attemptsBefore30, 'missing limit price must be rejected locally before any exchange API call');
+
+    // 6) 同币种内不得误清：TP/SL 输入后触发一次重绘（单位切换，不换币），值必须原样保留
+    await cdp.clickReal('#perp-type-market');
+    await cdp.waitFor(`window.NearCAState.perp.orderType === 'market'`, 2000, 'back to market mode');
+    const markPx30b = await cdp.evalJs(`Number((window.NearCAState.perp.markets || []).find((m) => m.name === window.NearCAState.perp.selectedCoin)?.markPx || 0)`);
+    const tpKeep30 = (markPx30b * 1.15).toFixed(2);
+    const slKeep30 = (markPx30b * 0.85).toFixed(2);
+    await cdp.typeReal('#perp-tp-input', tpKeep30);
+    await cdp.typeReal('#perp-sl-input', slKeep30);
+    await cdp.clickReal('#btn-perp-input-unit');
+    await cdp.waitFor(`(document.getElementById('btn-perp-input-unit')?.textContent || '').includes('${targetCoin30}')`, 2000, 'unit toggled to coin unit for E2E 30');
+    const kept30 = await cdp.evalJs(`(() => ({
+      coin: window.NearCAState.perp.selectedCoin,
+      orderType: window.NearCAState.perp.orderType,
+      tp: (document.getElementById('perp-tp-input')?.value || ''),
+      sl: (document.getElementById('perp-sl-input')?.value || ''),
+      stateTp: window.NearCAState.perp.tpInput,
+      stateSl: window.NearCAState.perp.slInput
+    }))()`);
+    assert.equal(kept30.coin, targetCoin30, 're-render inside the same coin must not switch coin');
+    assert.equal(kept30.orderType, 'market', 're-render inside the same coin must not change orderType');
+    assert.equal(kept30.tp, tpKeep30, `same-coin re-render must keep TP input, got "${kept30.tp}"`);
+    assert.equal(kept30.sl, slKeep30, `same-coin re-render must keep SL input, got "${kept30.sl}"`);
+    assert.equal(kept30.stateTp, tpKeep30, `same-coin re-render must keep state.perp.tpInput, got "${kept30.stateTp}"`);
+    assert.equal(kept30.stateSl, slKeep30, `same-coin re-render must keep state.perp.slInput, got "${kept30.stateSl}"`);
+    await cdp.clickReal('#btn-perp-input-unit');
+    await cdp.waitFor(`(document.getElementById('btn-perp-input-unit')?.textContent || '').includes('USDC')`, 2000, 'unit toggled back to USDC');
+
+    assert.equal(perpOrderAttempts, attemptsBefore30, 'no blocked interaction may ever reach the exchange API');
+    await cdp.clickReal('#btn-perp-back');
+    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview after E2E 30');
+  });
 });
