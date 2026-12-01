@@ -1,5 +1,29 @@
   // ==================== Perpetual Futures (Hyperliquid) Controller ====================
 
+  // Perps 纯计算/状态逻辑在 Domain（src/domain/perps/*.mjs），旧分片只留 DOM 渲染与中英文案：
+  // 浏览器走 NearCAFramework 平铺函数 / globalThis.NearCAExecution.perps 桥接；Node 单测 safeRequire
+  // 真实 Domain 模块；都缺失时显式回退旧实现并一次性 console.warn，绝不静默吞掉。
+  let _perpsDomainCache;
+  const _perpsDomainWarned = {};
+  function getPerpsDomain() {
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const fw = host && host.NearCAFramework;
+    if (fw && typeof fw.computePerpOrderQuote === 'function') return (_perpsDomainCache = fw);
+    const bridge = host && host.NearCAExecution && host.NearCAExecution.perps;
+    if (bridge && typeof bridge.computePerpOrderQuote === 'function') return (_perpsDomainCache = bridge);
+    const mod = safeRequire('./domain/perps/index.mjs');
+    return (_perpsDomainCache = mod && typeof mod.computePerpOrderQuote === 'function' ? mod : null);
+  }
+  function perpDomainFn(name) {
+    const domain = getPerpsDomain();
+    if (domain && typeof domain[name] === 'function') return domain[name];
+    if (!_perpsDomainWarned[name]) {
+      _perpsDomainWarned[name] = true;
+      console.warn(`[perps] Domain ${name} unavailable; using legacy fallback`);
+    }
+    return null;
+  }
+
   let _perpQuoteTimer = null;
   const PERP_FAV_STORAGE_KEY = 'near_ca_perp_favorites_v1';
   const PERP_INTERVALS_STORAGE_KEY = 'near_ca_perp_intervals_v1';
@@ -8,10 +32,8 @@
   let _perpIntervalPrefsLoaded = false;
 
   function sanitizePinnedIntervals(list) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.sanitizePinnedIntervals === 'function'
-      ? fw.sanitizePinnedIntervals(list)
-      : [...DEFAULT_PINNED_INTERVALS];
+    const fn = perpDomainFn('sanitizePinnedIntervals');
+    return fn ? fn(list) : [...DEFAULT_PINNED_INTERVALS];
   }
 
   function loadPerpIntervalPrefs() {
@@ -94,22 +116,14 @@
     const iv = String(interval || '');
     if (!HL_VALID_INTERVALS.includes(iv)) return;
     if (st.perp.editingIntervals) {
-      const pinned = [...sanitizePinnedIntervals(st.perp.pinnedIntervals)];
-      const idx = pinned.indexOf(iv);
-      if (idx >= 0) {
-        if (pinned.length <= 1) {
-          showToast(t('至少保留 1 个常用周期', 'Keep at least 1 pinned interval'));
-          return;
-        }
-        pinned.splice(idx, 1);
-      } else {
-        if (pinned.length >= 5) {
-          showToast(t('最多保留 5 个常用周期', 'Up to 5 pinned intervals'));
-          return;
-        }
-        pinned.push(iv);
+      const toggle = perpDomainFn('togglePinnedPerpInterval');
+      const res = toggle ? toggle({ pinned: st.perp.pinnedIntervals, interval: iv }) : { ok: false, code: 'invalid', pinned: st.perp.pinnedIntervals };
+      if (!res.ok) {
+        if (res.code === 'min') showToast(t('至少保留 1 个常用周期', 'Keep at least 1 pinned interval'));
+        else if (res.code === 'max') showToast(t('最多保留 5 个常用周期', 'Up to 5 pinned intervals'));
+        return;
       }
-      st.perp.pinnedIntervals = pinned;
+      st.perp.pinnedIntervals = res.pinned;
       savePerpIntervalPrefs();
       if (typeof st.emitStateTopic === 'function') st.emitStateTopic('perp');
       if (typeof renderPerpView === 'function') renderPerpView();
@@ -139,7 +153,8 @@
   }
 
   function savePerpFavoriteCoins(list) {
-    const clean = Array.from(new Set((Array.isArray(list) ? list : []).map((x) => String(x)).filter(Boolean)));
+    const normalize = perpDomainFn('normalizePerpFavorites');
+    const clean = normalize ? normalize(list) : Array.from(new Set((Array.isArray(list) ? list : []).map((x) => String(x)).filter(Boolean)));
     getState().perp.favoriteCoins = clean;
     try {
       if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
@@ -152,11 +167,11 @@
   function togglePerpFavorite(coin) {
     const c = String(coin || '').trim();
     if (!c) return;
-    const list = [...getPerpFavoriteCoins()];
-    const idx = list.indexOf(c);
-    if (idx >= 0) list.splice(idx, 1);
-    else list.unshift(c);
-    savePerpFavoriteCoins(list);
+    const toggle = perpDomainFn('togglePerpFavoriteCoin');
+    const res = toggle
+      ? toggle({ favorites: getPerpFavoriteCoins(), coin: c })
+      : { list: Array.from(new Set([...getPerpFavoriteCoins(), c])) };
+    savePerpFavoriteCoins(res.list);
     renderPerpView();
     if ($('sheet-perp-markets')?.classList?.contains('open') && typeof renderPerpMarketsSheet === 'function') {
       renderPerpMarketsSheet();
@@ -193,17 +208,19 @@
 
   function resolvePerpMarginBounds(market) {
     const st = getState();
-    const maxLev = market ? (Number(market.maxLeverage) || 20) : 50;
-    const onlyIso = Boolean(market && market.onlyIsolated);
-    if (onlyIso) st.perp.marginMode = 'isolated';
-    if (st.perp.leverage > maxLev) st.perp.leverage = maxLev;
-    if (st.perp.leverage < 1) st.perp.leverage = 1;
-    return { maxLev, onlyIso };
+    const resolveBounds = perpDomainFn('resolvePerpLeverageBounds');
+    const clampLev = perpDomainFn('clampPerpLeverage');
+    const bounds = resolveBounds
+      ? resolveBounds({ maxLeverage: market ? market.maxLeverage : null, onlyIsolated: Boolean(market && market.onlyIsolated), fallbackMaxLeverage: market ? 20 : 50 })
+      : { maxLev: market ? (Number(market.maxLeverage) || 20) : 50, onlyIsolated: Boolean(market && market.onlyIsolated) };
+    if (bounds.onlyIsolated) st.perp.marginMode = 'isolated';
+    st.perp.leverage = clampLev ? clampLev(st.perp.leverage, bounds.maxLev) : Math.max(1, Math.min(bounds.maxLev, Number(st.perp.leverage) || 1));
+    return { maxLev: bounds.maxLev, onlyIso: bounds.onlyIsolated };
   }
 
   function formatPerpPx(val) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.formatPerpPx === 'function' ? fw.formatPerpPx(val) : '--';
+    const fn = perpDomainFn('formatPerpPx');
+    return fn ? fn(val) : '--';
   }
 
   function getPerpBaseCoinSymbol(coin) {
@@ -255,86 +272,60 @@
     const isBuy = side === 'long';
     const orderType = override.orderType || st.perp.orderType || 'market';
     const reduceOnly = Boolean(override.reduceOnly !== undefined ? override.reduceOnly : st.perp.reduceOnly);
-    const isPostOnly = String(orderType).toLowerCase() === 'post_only';
-    const isLimitLike = String(orderType).toLowerCase() === 'limit' || isPostOnly;
     const lev = Math.max(1, Number(override.leverage ?? st.perp.leverage) || 5);
     const inputUnit = ((override.inputUnit || (st.perp && st.perp.inputUnit) || 'margin') === 'coin') ? 'coin' : 'margin';
     const rawInputVal = Number(override.marginInput ?? st.perp.marginInput);
     const limitPx = Number(override.limitPriceInput ?? st.perp.limitPriceInput);
     const availMargin = acct ? Number(acct.availableMargin || 0) : null;
     const markPx = market ? Number(market.markPx || 0) : null;
-    const rawExecPx = isLimitLike ? limitPx : markPx;
-    const execPx = (hl && market && Number.isFinite(rawExecPx) && rawExecPx > 0)
-      ? Number(hl.formatHlPrice(rawExecPx, market.szDecimals))
-      : rawExecPx;
-    const feeRate = isLimitLike
-      ? (acct && Number.isFinite(Number(acct.makerFeeRate)) ? Number(acct.makerFeeRate) : 0.00015)
-      : (acct && Number.isFinite(Number(acct.takerFeeRate)) ? Number(acct.takerFeeRate) : 0.00045);
-
-    let margin = inputUnit === 'margin' ? rawInputVal : NaN;
-    let notional = null;
-    let sizeNum = null;
-    let sizeStr = '--';
-    let estLiqPx = null;
-    let estFeeUsd = null;
-    if (Number.isFinite(rawInputVal) && rawInputVal > 0 && execPx && Number.isFinite(execPx) && execPx > 0) {
-      if (inputUnit === 'coin') {
-        sizeStr = hl ? hl.formatHlSize(rawInputVal, market ? market.szDecimals : 4) : rawInputVal.toFixed(4);
-        sizeNum = Number(sizeStr);
-        notional = (sizeNum > 0 ? sizeNum : rawInputVal) * execPx;
-        margin = lev > 0 ? notional / lev : notional;
-        estFeeUsd = notional * feeRate;
-      } else {
-        notional = margin * lev;
-        estFeeUsd = notional * feeRate;
-        const rawSize = notional / execPx;
-        sizeStr = hl ? hl.formatHlSize(rawSize, market ? market.szDecimals : 4) : rawSize.toFixed(4);
-        sizeNum = Number(sizeStr);
-      }
-      if (hl) {
-        estLiqPx = hl.computeEstimatedLiqPrice({ markPx: execPx, leverage: lev, isLong: isBuy, maxLeverage: market ? market.maxLeverage : 100 });
-      }
-    }
-
     const coinLabel = market ? formatPerpDisplayPair(market.name) : formatPerpDisplayPair(st.perp.selectedCoin || 'BTC');
-    const actionLabel = isBuy ? `${t('开多', 'Long')} ${coinLabel}` : `${t('开空', 'Short')} ${coinLabel}`;
-    const marginNeeded = Number.isFinite(margin) && margin > 0 ? margin : null;
-
-    if (st.perp.submitting) {
-      return { disabled: true, error: '', text: t('提交签名中...', 'Submitting...'), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    if (!market || !markPx) {
-      return { disabled: true, error: '', text: t('同步市场行情...', 'Loading market...'), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    if (isLimitLike && (!Number.isFinite(limitPx) || limitPx <= 0)) {
-      return { disabled: true, error: '', text: t('请输入限价价格', 'Enter limit price'), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    if (!Number.isFinite(rawInputVal) || rawInputVal <= 0) {
-      return { disabled: true, error: '', text: actionLabel, notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    if (!reduceOnly && availMargin !== null && margin > availMargin + 1e-6) {
-      const msg = t(`可用保证金不足 (当前: $${availMargin.toFixed(2)} USDC)`, `Insufficient margin (avail: $${availMargin.toFixed(2)} USDC)`);
-      return { disabled: true, error: msg, text: t('保证金不足', 'Insufficient Margin'), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
+    const actionLabel = `${t(isBuy ? '开多' : '开空', isBuy ? 'Long' : 'Short')} ${coinLabel}`;
     const minNotional = hl ? hl.HL_MIN_ORDER_USD : 10;
-    const flooredNotional = (sizeNum > 0 && execPx > 0) ? (sizeNum * execPx) : 0;
-    if (!reduceOnly && (!flooredNotional || flooredNotional < minNotional)) {
-      const msg = t(`名义价值需 >= $${minNotional} USDC (按精度取整后 $${flooredNotional.toFixed(2)})`, `Notional must be >= $${minNotional} USDC ($${flooredNotional.toFixed(2)} after size step)`);
-      return { disabled: true, error: msg, text: t(`最低名义 $${minNotional}`, `Min $${minNotional} Notional`), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    if (!sizeNum || sizeNum <= 0) {
-      return { disabled: true, error: t('数量低于最小精度', 'Size below tick step'), notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
-    }
-    return { disabled: false, error: '', text: actionLabel, notional, sizeNum, sizeStr, estLiqPx, execPx, estFeeUsd, feeRate, isLimitLike, marginNeeded, margin: marginNeeded, inputUnit };
+
+    const buildQuote = perpDomainFn('computePerpOrderQuote');
+    const quote = buildQuote ? buildQuote({
+      side, orderType, leverage: lev, inputUnit, amount: rawInputVal, limitPrice: limitPx, markPx,
+      szDecimals: market ? market.szDecimals : null, maxLeverage: market ? market.maxLeverage : 100,
+      makerFeeRate: acct ? acct.makerFeeRate : null, takerFeeRate: acct ? acct.takerFeeRate : null,
+      formatSize: hl && typeof hl.formatHlSize === 'function' ? (v, d) => hl.formatHlSize(v, d) : null,
+      formatPrice: hl && market && typeof hl.formatHlPrice === 'function' ? (v, d) => hl.formatHlPrice(v, d) : null
+    }) : null;
+    const validateOrder = perpDomainFn('validatePerpOrder');
+    const verdict = quote && validateOrder ? validateOrder({
+      quote, submitting: Boolean(st.perp.submitting), marketReady: Boolean(market && markPx), reduceOnly,
+      limitPriceReady: !(quote.isLimitLike && (!Number.isFinite(limitPx) || limitPx <= 0)),
+      availableMargin: availMargin, minNotionalUsd: minNotional
+    }) : { disabled: true, code: 'domain_unavailable', params: {} };
+    const params = verdict.params || {};
+    const avail = Number(params.availableMargin || 0);
+    const floored = Number(params.flooredNotional || 0);
+    const text = verdict.code === 'margin_insufficient' ? t('保证金不足', 'Insufficient Margin')
+      : verdict.code === 'notional_below_min' ? t(`最低名义 $${minNotional}`, `Min $${minNotional} Notional`)
+        : verdict.code === 'size_below_step' ? t('数量低于最小精度', 'Size below tick step')
+          : verdict.code === 'submitting' ? t('提交签名中...', 'Submitting...')
+            : verdict.code === 'loading_market' ? t('同步市场行情...', 'Loading market...')
+              : verdict.code === 'limit_price_required' ? t('请输入限价价格', 'Enter limit price')
+                : verdict.code === 'domain_unavailable' ? t('交易模块加载中...', 'Trading module loading...') : actionLabel;
+    const error = verdict.code === 'margin_insufficient'
+      ? t(`可用保证金不足 (当前: $${avail.toFixed(2)} USDC)`, `Insufficient margin (avail: $${avail.toFixed(2)} USDC)`)
+      : verdict.code === 'notional_below_min'
+        ? t(`名义价值需 >= $${minNotional} USDC (按精度取整后 $${floored.toFixed(2)})`, `Notional must be >= $${minNotional} USDC ($${floored.toFixed(2)} after size step)`)
+        : '';
+    const q = quote || {};
+    return {
+      disabled: Boolean(verdict.disabled), error, text,
+      notional: q.notional ?? null, sizeNum: q.sizeNum ?? null, sizeStr: q.sizeStr || '--',
+      estLiqPx: q.estLiqPx ?? null, execPx: q.execPx ?? null, estFeeUsd: q.estFeeUsd ?? null,
+      feeRate: q.feeRate ?? null, isLimitLike: Boolean(q.isLimitLike),
+      marginNeeded: q.marginNeeded ?? null, margin: q.marginNeeded ?? null, inputUnit
+    };
   }
 
   let _activeTpSlFocusKind = null;
 
   function computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.computePerpTpSlSideEstimate === 'function'
-      ? fw.computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin)
-      : null;
+    const fn = perpDomainFn('computePerpTpSlSideEstimate');
+    return fn ? fn(kind, side, triggerPx, entryPx, size, margin) : null;
   }
 
   function updatePerpTpSlEstimateTooltip(kind, visible) {
@@ -379,7 +370,7 @@
   }
 
   function formatCompactUsd(val) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    return fw && typeof fw.formatCompactUsd === 'function' ? fw.formatCompactUsd(val) : '--';
+    const fn = perpDomainFn('formatCompactUsd');
+    return fn ? fn(val) : '--';
   }
 

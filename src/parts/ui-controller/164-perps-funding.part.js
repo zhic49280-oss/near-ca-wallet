@@ -8,85 +8,66 @@
     );
   }
 
+  // 三种资金划转的状态判定在 Domain（evaluatePerpOneClickDeposit / evaluatePerpArbDeposit / evaluatePerpWithdraw），
+  // 这里只把错误码翻成中英文案并写 DOM。
   function evaluatePerpOneClickState({ entry = null, amount = 0, quote = null, quoteError = '', quoting = false } = {}) {
-    if (!entry) {
-      return { disabled: true, error: '', text: t('暂无可用跨链资产', 'No eligible asset') };
-    }
-    const amt = Number(amount);
-    const avail = Number(entry.balance || 0);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      return { disabled: true, error: '', text: t('请输入充值数量', 'Enter amount') };
-    }
-    if (amt > avail + 1e-12) {
-      const msg = t(`${entry.symbol} 余额不足 (可用: ${formatBal(avail, 4)})`, `Insufficient ${entry.symbol} (avail: ${formatBal(avail, 4)})`);
-      return { disabled: true, error: msg, text: t(`${entry.symbol} 余额不足`, `Insufficient ${entry.symbol}`) };
-    }
-    if (quoting) {
-      return { disabled: true, error: '', text: t('正在获取跨链报价...', 'Fetching route...') };
-    }
-    if (quoteError) {
-      return { disabled: true, error: quoteError, text: t('当前路由暂不可用', 'Route unavailable') };
-    }
-    if (!quote || !quote.ok || !quote.amountOutFormatted) {
-      return { disabled: true, error: '', text: t('等待跨链报价', 'Waiting for quote') };
-    }
-    return { disabled: false, error: '', text: t('确认跨链充值', 'Confirm Cross-Chain Deposit') };
+    const evaluate = perpDomainFn('evaluatePerpOneClickDeposit');
+    const res = evaluate ? evaluate({ entry, amount, quote, quoteError, quoting }) : { disabled: true, code: 'unavailable', params: {} };
+    const p = res.params || {};
+    const symbol = p.symbol || (entry && entry.symbol) || '';
+    const text = res.code === 'no_asset' ? t('暂无可用跨链资产', 'No eligible asset')
+      : res.code === 'amount_required' ? t('请输入充值数量', 'Enter amount')
+        : res.code === 'balance_insufficient' ? t(`${symbol} 余额不足`, `Insufficient ${symbol}`)
+          : res.code === 'quoting' ? t('正在获取跨链报价...', 'Fetching route...')
+            : res.code === 'quote_error' ? t('当前路由暂不可用', 'Route unavailable')
+              : res.code === 'quote_pending' ? t('等待跨链报价', 'Waiting for quote')
+                : res.code === 'ready' ? t('确认跨链充值', 'Confirm Cross-Chain Deposit') : t('充值暂不可用', 'Deposit unavailable');
+    const error = res.code === 'balance_insufficient'
+      ? t(`${symbol} 余额不足 (可用: ${formatBal(p.available, 4)})`, `Insufficient ${symbol} (avail: ${formatBal(p.available, 4)})`)
+      : res.code === 'quote_error' ? String(quoteError || '') : '';
+    return { disabled: Boolean(res.disabled), error, text };
   }
 
   function evaluatePerpArbDepositState({ amount = 0, arbUsdc = 0, arbEth = 0 } = {}) {
     const hl = getHyperliquid();
     const minUsdc = hl ? hl.HL_ARB_BRIDGE_MIN_USDC : 5;
     const minEth = hl ? hl.HL_ARB_MIN_ETH_GAS : 0.0002;
-    const amt = Number(amount);
-    const usdc = Number(arbUsdc || 0);
-    const eth = Number(arbEth || 0);
-
-    if (usdc < minUsdc) {
-      const msg = t(`Arbitrum USDC 余额不足 (可用 ${usdc.toFixed(2)}，最低需 ${minUsdc} USDC)`, `Insufficient Arbitrum USDC (${usdc.toFixed(2)} avail, need >= ${minUsdc})`);
-      return { disabled: true, error: msg, text: t('Arbitrum USDC 不足', 'Insufficient Arbitrum USDC') };
-    }
-    if (!Number.isFinite(amt) || amt <= 0) {
-      return { disabled: true, error: '', text: t('请输入充值数量 (>= 5 USDC)', 'Enter amount (>= 5 USDC)') };
-    }
-    if (amt < minUsdc) {
-      const msg = t(`最低充值 ${minUsdc} USDC（低于 ${minUsdc} 将无法上账）`, `Minimum deposit is ${minUsdc} USDC`);
-      return { disabled: true, error: msg, text: t(`最低充值 ${minUsdc} USDC`, `Min ${minUsdc} USDC`) };
-    }
-    if (amt > usdc + 1e-9) {
-      const msg = t(`Arbitrum USDC 余额不足 (当前可用: ${usdc.toFixed(2)} USDC)`, `Insufficient Arbitrum USDC (avail: ${usdc.toFixed(2)})`);
-      return { disabled: true, error: msg, text: t('Arbitrum USDC 不足', 'Insufficient Arbitrum USDC') };
-    }
-    if (eth < minEth) {
-      const msg = t(`Arbitrum 网络需使用 ETH 支付手续费 (需 >= ${minEth} ETH，当前 ${eth.toFixed(5)} ETH)`, `Arbitrum requires ETH for network fees (need >= ${minEth} ETH, avail ${eth.toFixed(5)} ETH)`);
-      return { disabled: true, error: msg, text: t('Arbitrum ETH 手续费不足', 'Insufficient ETH for Fee') };
-    }
-    return { disabled: false, error: '', text: t('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit') };
+    const evaluate = perpDomainFn('evaluatePerpArbDeposit');
+    const res = evaluate ? evaluate({ amount, arbUsdc, arbEth, minUsdc, minEth }) : { disabled: true, code: 'unavailable', params: {} };
+    const p = res.params || {};
+    const usdc = Number(p.available !== undefined ? p.available : arbUsdc) || 0;
+    const eth = Number(arbEth) || 0;
+    const text = res.code === 'usdc_insufficient' || res.code === 'amount_exceeds' ? t('Arbitrum USDC 不足', 'Insufficient Arbitrum USDC')
+      : res.code === 'amount_required' ? t(`请输入充值数量 (>= ${minUsdc} USDC)`, `Enter amount (>= ${minUsdc} USDC)`)
+        : res.code === 'below_min' ? t(`最低充值 ${minUsdc} USDC`, `Min ${minUsdc} USDC`)
+          : res.code === 'eth_insufficient' ? t('Arbitrum ETH 手续费不足', 'Insufficient ETH for Fee')
+            : res.code === 'ready' ? t('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit') : t('充值暂不可用', 'Deposit unavailable');
+    const error = res.code === 'usdc_insufficient'
+      ? t(`Arbitrum USDC 余额不足 (可用 ${usdc.toFixed(2)}，最低需 ${minUsdc} USDC)`, `Insufficient Arbitrum USDC (${usdc.toFixed(2)} avail, need >= ${minUsdc})`)
+      : res.code === 'below_min' ? t(`最低充值 ${minUsdc} USDC（低于 ${minUsdc} 将无法上账）`, `Minimum deposit is ${minUsdc} USDC`)
+        : res.code === 'amount_exceeds' ? t(`Arbitrum USDC 余额不足 (当前可用: ${usdc.toFixed(2)} USDC)`, `Insufficient Arbitrum USDC (avail: ${usdc.toFixed(2)})`)
+          : res.code === 'eth_insufficient' ? t(`Arbitrum 网络需使用 ETH 支付手续费 (需 >= ${minEth} ETH，当前 ${eth.toFixed(5)} ETH)`, `Arbitrum requires ETH for network fees (need >= ${minEth} ETH, avail ${eth.toFixed(5)} ETH)`) : '';
+    return { disabled: Boolean(res.disabled), error, text };
   }
 
   function evaluatePerpWithdrawState({ amount = 0, withdrawable = null } = {}) {
     const hl = getHyperliquid();
     const minW = hl ? hl.HL_WITHDRAW_MIN_USDC : 2;
     const fee = hl ? hl.HL_WITHDRAW_FEE_USDC : 1;
-    const amt = Number(amount);
-    const avail = withdrawable === null || withdrawable === undefined ? 0 : Number(withdrawable);
-    const netReceive = Number.isFinite(amt) && amt >= minW ? Math.max(0, amt - fee) : null;
-
-    if (avail < minW) {
-      const msg = t(`可提现余额不足 (当前 $${avail.toFixed(2)}，最低提现 ${minW} USDC)`, `Insufficient withdrawable ($${avail.toFixed(2)} avail, min ${minW} USDC)`);
-      return { disabled: true, error: msg, netReceive: null, text: t('可提现余额不足', 'Insufficient Balance') };
-    }
-    if (!Number.isFinite(amt) || amt <= 0) {
-      return { disabled: true, error: '', netReceive: null, text: t('请输入提现数量', 'Enter withdraw amount') };
-    }
-    if (amt < minW) {
-      const msg = t(`最低提现 ${minW} USDC（含 ${fee} USDC 协议手续费）`, `Minimum withdrawal is ${minW} USDC (incl. ${fee} USDC fee)`);
-      return { disabled: true, error: msg, netReceive: null, text: t(`最低提现 ${minW} USDC`, `Min ${minW} USDC`) };
-    }
-    if (amt > avail + 1e-9) {
-      const msg = t(`超出可提现余额 (可用: ${avail.toFixed(2)} USDC)`, `Exceeds withdrawable (${avail.toFixed(2)} USDC)`);
-      return { disabled: true, error: msg, netReceive: null, text: t('超出可提现余额', 'Exceeds Withdrawable') };
-    }
-    return { disabled: false, error: '', netReceive, text: t('安全验证并提现', 'Verify & Withdraw') };
+    const evaluate = perpDomainFn('evaluatePerpWithdraw');
+    const res = evaluate ? evaluate({ amount, withdrawable, minWithdraw: minW, fee }) : { disabled: true, code: 'unavailable', netReceive: null, params: {} };
+    const p = res.params || {};
+    const avail = Number(p.available !== undefined ? p.available : withdrawable) || 0;
+    const text = res.code === 'available_below_min' ? t('可提现余额不足', 'Insufficient Balance')
+      : res.code === 'amount_required' ? t('请输入提现数量', 'Enter withdraw amount')
+        : res.code === 'below_min' ? t(`最低提现 ${minW} USDC`, `Min ${minW} USDC`)
+          : res.code === 'amount_exceeds' ? t('超出可提现余额', 'Exceeds Withdrawable')
+            : res.code === 'ready' ? t('安全验证并提现', 'Verify & Withdraw') : t('提现暂不可用', 'Withdraw unavailable');
+    const error = res.code === 'available_below_min'
+      ? t(`可提现余额不足 (当前 $${avail.toFixed(2)}，最低提现 ${minW} USDC)`, `Insufficient withdrawable ($${avail.toFixed(2)} avail, min ${minW} USDC)`)
+      : res.code === 'below_min' ? t(`最低提现 ${minW} USDC（含 ${fee} USDC 协议手续费）`, `Minimum withdrawal is ${minW} USDC (incl. ${fee} USDC fee)`)
+        : res.code === 'amount_exceeds' ? t(`超出可提现余额 (可用: ${avail.toFixed(2)} USDC)`, `Exceeds withdrawable (${avail.toFixed(2)} USDC)`) : '';
+    return { disabled: Boolean(res.disabled), error, text, netReceive: res.netReceive === undefined ? null : res.netReceive };
   }
 
   function evaluatePerpOneClickUI() {
@@ -123,26 +104,17 @@
     }
     const warnEl = $('perp-oc-fee-warn');
     if (warnEl) {
-      let warnMsg = '';
-      if (!st.perp.fundingQuoting && st.perp.fundingQuote && st.perp.fundingQuote.ok) {
-        const q = st.perp.fundingQuote;
-        const inUsd = Number(q.amountInUsd);
-        const outUsd = Number(q.amountOutUsd);
-        const outNum = Number(q.amountOutFormatted);
-        let lossPct = NaN;
-        if (Number.isFinite(inUsd) && inUsd > 0 && Number.isFinite(outUsd) && outUsd >= 0) {
-          lossPct = ((inUsd - outUsd) / inUsd) * 100;
-        } else if (entry && /^(USDC|USDT|USD)/i.test(String(entry.symbol || '')) && Number.isFinite(amt) && amt > 0 && Number.isFinite(outNum) && outNum >= 0) {
-          lossPct = ((amt - outNum) / amt) * 100;
-        }
-        if ((Number.isFinite(lossPct) && lossPct > 3) || (Number.isFinite(outNum) && outNum > 0 && outNum < 5)) {
-          const pctText = Number.isFinite(lossPct) && lossPct > 0 ? ` (~${lossPct.toFixed(1)}%)` : '';
-          warnMsg = t(
-            `小额跨链充值固定网络/跨链费用占比较高${pctText}，建议单笔 >= $10–$20 或使用 Arbitrum 直接充值。`,
-            `Small cross-chain deposits incur a fixed network/bridge fee${pctText}. Consider >= $10–$20 or Arbitrum direct deposit.`
-          );
-        }
-      }
+      const feeWarnOf = perpDomainFn('computePerpDepositFeeWarning');
+      const info = feeWarnOf && !st.perp.fundingQuoting && st.perp.fundingQuote && st.perp.fundingQuote.ok
+        ? feeWarnOf({ quote: st.perp.fundingQuote, amount: amt, entrySymbol: entry && entry.symbol })
+        : null;
+      const pctText = info && Number.isFinite(info.lossPct) && info.lossPct > 0 ? ` (~${info.lossPct.toFixed(1)}%)` : '';
+      const warnMsg = info && info.warn
+        ? t(
+          `小额跨链充值固定网络/跨链费用占比较高${pctText}，建议单笔 >= $10–$20 或使用 Arbitrum 直接充值。`,
+          `Small cross-chain deposits incur a fixed network/bridge fee${pctText}. Consider >= $10–$20 or Arbitrum direct deposit.`
+        )
+        : '';
       warnEl.textContent = warnMsg;
       warnEl.classList.toggle('hidden', !warnMsg);
     }
