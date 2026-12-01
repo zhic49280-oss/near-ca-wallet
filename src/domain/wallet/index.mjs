@@ -24,6 +24,9 @@ import * as wcRequest from './wc-request.mjs';
 import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
 import * as wcSolanaSigner from '../../chains/solana/wc-signer.mjs';
 import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
+import * as onboarding from './onboarding.mjs';
+import * as txFlow from './tx-flow.mjs';
+import * as txFlowPlan from './tx-flow-plan.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -40,6 +43,9 @@ export * from './token-picker.mjs';
 export * from './wc-pairing.mjs';
 export * from './wc-session.mjs';
 export * from './wc-request.mjs';
+export * from './onboarding.mjs';
+export * from './tx-flow.mjs';
+export * from './tx-flow-plan.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -56,3 +62,8 @@ publishExecutionBridge('nearAccount', nearAccountChains);
 // WalletConnect：Domain 纯函数 + Chains 签名能力（229/230/231 的薄 delegate 用；删除 src/parts 后一并删除）。
 publishExecutionBridge('wcDomain', { ...wcPairing, ...wcSession, ...wcRequest });
 publishExecutionBridge('wcChains', { evm: wcEvmSigner, solana: wcSolanaSigner, near: wcNearSigner });
+// 首屏创建/导入钱包到 Domain 的过渡桥（030 的薄 delegate 用；删除 src/parts 后一并删除）。
+// 只发布纯函数引用：助记词/私钥不经过这里，Domain 也不保存任何输入。
+publishExecutionBridge('onboarding', onboarding);
+// 交易流程弹窗（预览/步骤条状态机 + 兑换预览计划）的过渡桥（115 的薄 delegate 用）。
+publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
