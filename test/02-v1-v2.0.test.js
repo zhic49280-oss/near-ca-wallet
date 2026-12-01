@@ -411,17 +411,22 @@ test('v1.8: Favorite tokens bar, Arc receive/hub/picker support, no xStocks filt
       }
     };
     try {
-      uiController.renderTokenPickerList();
-      assert.ok(domNodes['token-picker-favorites'].innerHTML.includes('data-action="select-swap-token"'));
-      assert.ok(domNodes['token-picker-chains'].innerHTML.includes('data-action="set-picker-chain" data-chain="arc"'));
-      assert.equal(domNodes['token-picker-chains'].innerHTML.includes('data-chain="xstock"'), false, 'xStocks filter pill must be removed');
-      assert.ok(domNodes['token-picker-list'].innerHTML.includes('data-action="toggle-fav-token"'));
+      // 换币弹窗渲染已归 Preact（TokenPickerPanel + TokenPickerPillsPanel），旧层只产出视图模型：
+      // 这里断言模型契约（胶囊/行/DOM 由 E2E 94 在真实 Chrome 里断言）。
+      const pickerVm = uiController.renderTokenPickerList();
+      assert.ok(pickerVm.favTokens.length > 0, 'Favorite tokens bar must list the saved favorites');
+      assert.ok(pickerVm.pinnedVisible.includes('arc'), 'Arc chain pill must be pinned in the picker');
+      assert.equal(pickerVm.pinnedVisible.includes('xstock'), false, 'xStocks filter pill must be removed');
+      assert.ok(pickerVm.rows.length > 0, 'picker must produce token rows');
+      assert.equal(domNodes['token-picker-list'].innerHTML, '', 'legacy 140 must not write innerHTML anymore (Preact owns the picker)');
 
-      uiController.openReceiveSheet('arc');
-      assert.ok(domNodes['receive-network-pills'].innerHTML.includes('data-action="select-receive-network" data-net="evm"'));
-      assert.ok(domNodes['receive-network-pills'].innerHTML.includes('EVM (ETH / Base / ARB / OP / POL / BSC / Arc)'));
-      assert.equal(domNodes['receive-network-pills'].innerHTML.includes('data-net="arc"'), false);
-      assert.equal(domNodes['receive-addr-value'].textContent, w.mpcEvmAddress);
+      const receiveVm = uiController.openReceiveSheet('arc');
+      assert.equal(receiveVm.selectedNetwork, 'evm', 'Arc receive entry must map to the EVM network');
+      assert.ok(receiveVm.options.some((o) => o.key === 'evm'));
+      assert.ok(receiveVm.options.some((o) => o.label === 'EVM (ETH / Base / ARB / OP / POL / BSC / Arc)'));
+      assert.equal(receiveVm.options.some((o) => o.key === 'arc'), false, 'no separate Arc network pill');
+      assert.equal(receiveVm.addrText, w.mpcEvmAddress);
+      assert.equal(domNodes['receive-addr-value'].textContent, '', 'legacy 090 must not write the address node anymore');
 
       uiController.switchTab('hub');
       assert.ok(domNodes['hub-addresses-list'].innerHTML.includes('EVM (ETH / Base / ARB / OP / POL / BSC / Arc)'));
@@ -1018,10 +1023,9 @@ test('v2.0 Fix 1: formatTokenPrice precision, Arc DexScreener+Kyber pricing & pr
     });
 
     // Verify picker priority order puts USDC, EURC, cirBTC, WETH, CRCL, steakUSDC BEFORE AF/ARCMAN
-    const pickerList = { innerHTML: '' };
     const prevDoc = globalThis.document;
     globalThis.document = {
-      getElementById: (id) => (id === 'token-picker-list' ? pickerList : id === 'token-picker-search' ? { value: '' } : null),
+      getElementById: (id) => (id === 'token-picker-search' ? { value: '' } : null),
       querySelectorAll: () => []
     };
     try {
@@ -1030,10 +1034,14 @@ test('v2.0 Fix 1: formatTokenPrice precision, Arc DexScreener+Kyber pricing & pr
         state.wallets = [w];
         state.activeWalletId = w.id;
         state.swap.pickerChainFilter = 'arc';
-        uiController.renderTokenPickerList();
-        const symbols = [...pickerList.innerHTML.matchAll(/<span class="asset-sub-name">([^·<]+) ·/g)].map((m) => m[1].trim());
+        // 换币列表由 Preact 面板渲染；旧层产物是视图模型（行顺序 + 真实价格）。
+        const vm = uiController.renderTokenPickerList();
+        const symbols = vm.rows.map((r) => r.tok.symbol);
         assert.deepEqual(symbols.slice(0, 6), ['USDC', 'EURC', 'cirBTC', 'WETH', 'CRCL', 'steakUSDC']);
-        assert.ok(pickerList.innerHTML.includes('$0.000750'), 'Sub-cent Arc price must show 6 decimals instead of $0.00');
+        const astock = vm.rows.find((r) => r.tok.symbol === 'ASTOCK');
+        assert.ok(astock, 'ASTOCK must be listed under the Arc chain filter');
+        assert.equal(astock.tok.price, 0.00075, 'Sub-cent Arc price must stay a real number, not 0');
+        assert.equal(uiController.formatTokenPrice(astock.tok.price), '$0.000750', 'Sub-cent Arc price must show 6 decimals instead of $0.00');
       });
     } finally {
       if (prevDoc === undefined) delete globalThis.document;

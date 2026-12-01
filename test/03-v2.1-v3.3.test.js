@@ -733,11 +733,10 @@ test('v2.9: OKX-style Token Detail Sheet (openTokenDetailSheet, setTokenDetailCh
 
     let detailCapture = null;
     try {
-      // 1. Home list hides chain mini-pills and opens Token Detail Sheet on click
-      uiController.renderUnifiedAssetList();
-      const homeHtml = domMap.get('home-unified-asset-list').innerHTML;
-      assert.ok(homeHtml.includes('data-action="open-token-detail" data-symbol="PRL"'));
-      assert.equal(homeHtml.includes('net-mini-pill'), false, 'Home list must not render net-mini-pill');
+      // 1. Home list view model feeds the Preact panel; PRL row still opens Token Detail (data-action lives in the panel)
+      const homeVm = uiController.renderUnifiedAssetList();
+      assert.ok(homeVm && homeVm.mainGroups.some((g) => g.symbolKey === 'PRL'), 'PRL must be a home asset group');
+      assert.equal(domMap.get('home-unified-asset-list').innerHTML, '', 'legacy 050 must not write innerHTML (Preact owns the list)');
 
       // 2. Record local wallet activity & verify normalization preserves activityHistory
       const act = uiController.recordWalletActivity(wallet, {

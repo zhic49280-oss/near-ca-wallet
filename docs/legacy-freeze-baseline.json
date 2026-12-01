@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T10:05:40.806Z",
-  "totalLines": 37671,
+  "generatedAt": "2026-12-01T10:35:25.627Z",
+  "totalLines": 37154,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -156,7 +156,7 @@
     },
     {
       "path": "src/parts/ui-controller/050-token-list.part.js",
-      "lines": 521
+      "lines": 142
     },
     {
       "path": "src/parts/ui-controller/060-token-detail-core.part.js",
@@ -168,7 +168,7 @@
     },
     {
       "path": "src/parts/ui-controller/070-home.part.js",
-      "lines": 61
+      "lines": 56
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
@@ -184,7 +184,7 @@
     },
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
-      "lines": 191
+      "lines": 166
     },
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
@@ -224,7 +224,7 @@
     },
     {
       "path": "src/parts/ui-controller/140-token-picker.part.js",
-      "lines": 439
+      "lines": 331
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",

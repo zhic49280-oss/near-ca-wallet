@@ -126,30 +126,34 @@ test('v6.24 UI & UX Fixes: Token Picker pinned bar [All,NEAR,SOL,ETH,HOOD,ARC] +
     state.swap.pickerChainFilter = 'all';
     state.swap.pickerShowMoreChains = false;
     state.limit.pickerSide = null;
-    uiController.renderTokenPickerList();
 
-    for (const c of ['all', 'near', 'sol', 'eth', 'hood', 'arc']) {
-      assert.ok(chainBar.innerHTML.includes(`data-chain="${c}"`), `Pinned chain bar missing ${c}`);
+    // 链胶囊顺序/临时链/更多网络全部来自 Domain 视图模型（DOM 由 Preact 面板渲染）。
+    const vm0 = uiController.renderTokenPickerList();
+    for (const c of ['near', 'sol', 'eth', 'hood', 'arc']) {
+      assert.ok(vm0.pinnedVisible.includes(c), `Pinned chain bar missing ${c}`);
     }
-    assert.ok(chainBar.innerHTML.includes('data-action="toggle-picker-more-chains"'), 'Missing More Networks button');
-    assert.equal(chainBar.innerHTML.includes('data-chain="hype"'), false, 'hype should not appear before selection');
-    assert.equal(moreEl.classList.contains('hidden'), true);
+    assert.equal(vm0.pinnedVisible.includes('hype'), false, 'hype should not be pinned before selection');
+    assert.equal(vm0.showMoreChains, false);
+    assert.ok(vm0.moreOrder.includes('hype'), 'HYPE must be available inside More Networks grid');
 
     uiController.toggleTokenPickerMoreChains();
-    assert.equal(moreEl.classList.contains('hidden'), false, 'More Networks grid must expand');
-    assert.ok(moreEl.innerHTML.includes('data-chain="hype"'), 'HYPE must appear inside More Networks grid');
+    const vm1 = uiController.renderTokenPickerList();
+    assert.equal(vm1.showMoreChains, true, 'More Networks grid must expand');
+    assert.ok(vm1.moreOrder.includes('hype'), 'HYPE must appear inside More Networks grid');
 
     await withMockedStorage({}, () => {
       uiController.setTokenPickerChain('hype');
     });
-    assert.ok(chainBar.innerHTML.includes('data-chain="hype"'), 'HYPE must temporarily appear in chain bar when selected');
-    assert.equal(moreEl.classList.contains('hidden'), true, 'Selecting a chain collapses More Networks grid');
+    const vm2 = uiController.renderTokenPickerList();
+    assert.equal(vm2.tempExtraChain, 'hype', 'HYPE must temporarily appear in chain bar when selected');
+    assert.equal(vm2.showMoreChains, false, 'Selecting a chain collapses More Networks grid');
 
     await withMockedStorage({}, () => {
       uiController.setTokenPickerChain('prl');
     });
-    assert.equal(chainBar.innerHTML.includes('data-chain="hype"'), false, 'Previous temporary chain HYPE must disappear when selecting PRL');
-    assert.ok(chainBar.innerHTML.includes('data-chain="prl"'), 'PRL must replace HYPE in temporary slot');
+    const vm3 = uiController.renderTokenPickerList();
+    assert.equal(vm3.pinnedVisible.includes('hype'), false, 'Previous temporary chain HYPE must disappear when selecting PRL');
+    assert.equal(vm3.tempExtraChain, 'prl', 'PRL must replace HYPE in temporary slot');
   } finally {
     state.swap.pickerChainFilter = 'all';
     state.swap.pickerShowMoreChains = false;
@@ -1222,14 +1226,16 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
       querySelectorAll: () => []
     };
 
-    uiController.renderUnifiedAssetList();
-    assert.ok(homeListEl.innerHTML.includes('dust-drawer-toggle'), 'Small < $0.05 non-core balance must fold into dust drawer');
-    assert.ok(!homeListEl.innerHTML.includes('data-symbol="BONK"'), 'Collapsed dust drawer must hide BONK card initially');
-    assert.equal(heroUsdEl.textContent, '$0.02', 'Portfolio USD total must still include folded dust');
+    const vmDust = uiController.renderUnifiedAssetList();
+    assert.ok(vmDust.dustGroups.some((g) => g.symbolKey === 'BONK'), 'Small < $0.05 non-core balance must fold into dust drawer');
+    assert.equal(vmDust.mainGroups.some((g) => g.symbolKey === 'BONK'), false, 'Collapsed dust drawer must hide BONK card initially');
+    assert.equal(vmDust.portfolioUsd, 0.02, 'Portfolio USD total must still include folded dust');
+    assert.equal(homeListEl.innerHTML, '', 'legacy 050 must not write innerHTML (Preact owns the dust drawer)');
 
     uiController.toggleHomeDustAssets();
     assert.equal(state.showDustAssets, true);
-    assert.ok(homeListEl.innerHTML.includes('data-symbol="BONK"'), 'Expanding dust drawer must reveal BONK card');
+    const vmDustOpen = uiController.renderUnifiedAssetList();
+    assert.equal(vmDustOpen.dustGroups.some((g) => g.symbolKey === 'BONK'), true, 'Expanding dust drawer must reveal BONK card');
   } finally {
     state.wallets = prevWallets;
     state.activeWalletId = prevActiveId;

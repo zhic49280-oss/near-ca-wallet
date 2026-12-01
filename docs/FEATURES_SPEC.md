@@ -56,6 +56,7 @@
    - 默认核心币种 (`NEAR`, `PRL`, `QTC`, `SOL`, `ETH`, `BNB`, `BTC`) 常驻展示，其余非核心代币在余额 `> 0` 时自动展示；
    - 非核心且总价值 `< $0.05` 的有余额代币自动归入底部【小额资产】折叠抽屉；
    - **交互规范（已废弃首页内联展开子链抽屉）**：点击任意资产行，**直接打开 OKX 风格代币详情弹窗 (`openTokenDetailSheet(symbolKey)`)**。
+   - **实现归属（2026-12-01）**：聚合/可见性/排序/小额拆分在 `src/domain/wallet/token-list.mjs`（静态表在 `token-list-tables.mjs`），列表渲染唯一实现是 `src/app/components/TokenListPanel.jsx`（`#home-unified-asset-list` 为 PanelSlot），Hero（账户短地址/总资产 USD/注册入口/WC 角标）唯一写入者是 `src/app/components/HomePanel.jsx`；旧分片 `050/070` 只推视图模型，不再直写 DOM。
 
 ### 2.2 代币详情弹窗 (`sheet-token-detail`) 与 OKX Web3 风格交易记录
 1. **多链网络筛选胶囊 (`#token-detail-chains`)**：

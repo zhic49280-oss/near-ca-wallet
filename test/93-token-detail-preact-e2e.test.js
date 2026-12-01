@@ -260,8 +260,13 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
         return;
       }
       // 链上历史/行情一律回空：详情页只展示本地已知活动，数值断言因此是确定的。
+      // 行情端点固定返回 PRL 0.42，避免后台行情刷新把注入价格清空造成断言竞态。
       let bodyObj = { txns: [], txs: [], items: [], data: [] };
-      if (request.postData && request.postData.includes('"jsonrpc"')) {
+      if (url.includes('1click.chaindefuser.com') && url.includes('/v0/tokens')) {
+        bodyObj = [
+          { assetId: 'nep141:prl.omft.near', symbol: 'PRL', blockchain: 'near', decimals: 8, price: PRL_PRICE }
+        ];
+      } else if (request.postData && request.postData.includes('"jsonrpc"')) {
         let rpcReq = {};
         try { rpcReq = JSON.parse(request.postData || '{}'); } catch (_) {}
         bodyObj = { jsonrpc: '2.0', id: rpcReq.id || 1, result: {} };

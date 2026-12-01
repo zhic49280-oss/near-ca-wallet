@@ -73,8 +73,9 @@ test('v6.36 Audit Fixes: Receive EVM address matches local evmPrivateKey wallet 
       w.evmAddress = '0x1111111111111111111111111111111111111111';
       state.wallets = [w];
       state.activeWalletId = w.id;
-      uiController.openReceiveSheet('evm');
-      assert.equal(domNodes['receive-addr-value'].textContent, '0x1111111111111111111111111111111111111111');
+      const vm = uiController.openReceiveSheet('evm');
+      assert.equal(vm.mode, 'address', 'EVM receive shows the address branch');
+      assert.equal(vm.addrText, '0x1111111111111111111111111111111111111111');
     });
   } finally {
     globalThis.document = prevDoc;
