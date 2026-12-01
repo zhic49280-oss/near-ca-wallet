@@ -21,6 +21,11 @@ import { SendFeeSummaryPanel, ReceiveAddressListPanel } from './components/SendR
 import { TokenBreakdownPanel, TxDetailPanel, TxHistorySheetPanel } from './components/TokenDetailPanels.jsx';
 import { SwapActiveOrderPanel, SwapRouteInfoPanel } from './components/SwapQuoteStatusPanel.jsx';
 import { PerpMarketsSheetPanel, PerpFundingInfoPanel, PerpChartHudPanel } from './components/PerpDetailPanels.jsx';
+import {
+  PerpCoinNamePanel,
+  PerpChangeBadgePanel,
+  PerpMarketStatsPanel
+} from './components/PerpTradePanel.jsx';
 import { EarnStakeSheetPanel, EarnValidatorsPanel } from './components/EarnStakeSheetPanel.jsx';
 import { MiningTelemetryPanel, MiningWorkersPanel } from './components/MiningProPanel.jsx';
 import { WcSessionsPanel, WcProposalPanel } from './components/WalletConnectPanel.jsx';
@@ -283,6 +288,18 @@ export function mountPerpChartHudPanel(containerEl, props = {}) {
   return mountOrDispatch(containerEl, PerpChartHudPanel, props);
 }
 
+export function mountPerpMarketStatsPanel(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpMarketStatsPanel, props);
+}
+
+export function mountPerpCoinNamePanel(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpCoinNamePanel, props);
+}
+
+export function mountPerpChangeBadgePanel(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpChangeBadgePanel, props);
+}
+
 export function mountEarnStakeSheetPanel(containerEl, props = {}) {
   return mountOrDispatch(containerEl, EarnStakeSheetPanel, props);
 }
@@ -539,6 +556,9 @@ const NearCAFramework = {
   mountPerpMarketsSheetPanel,
   mountPerpFundingInfoPanel,
   mountPerpChartHudPanel,
+  mountPerpMarketStatsPanel,
+  mountPerpCoinNamePanel,
+  mountPerpChangeBadgePanel,
   mountEarnStakeSheetPanel,
   mountEarnValidatorsPanel,
   mountMiningTelemetryPanel,

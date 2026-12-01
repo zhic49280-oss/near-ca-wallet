@@ -1,16 +1,13 @@
 import { h, Fragment } from 'preact';
-import { useI18n, useWalletState } from '../store/useWalletStore.js';
+import { useI18n, useWalletState, notifyFrameworkState } from '../store/useWalletStore.js';
 import {
   PerpChartStage,
   defaultFormatPerpPx,
   defaultFormatCompactUsd,
   defaultFormatCandleTime
 } from './PerpChartPanel.jsx';
-import { usePerpFavorites } from '../store/usePerpFavorites.js';
-import { filterAndSortPerpMarketSheet } from '../../domain/perps/markets.mjs';
-import { formatPerpPx as domainFormatPerpPx, formatPerpVolumeUsd } from '../../domain/perps/format.mjs';
-import { TokenIconBadge } from './TokenIconBadge.jsx';
-import { EmptyState } from './ui/EmptyState.jsx';
+import { formatPerpPx as domainFormatPerpPx } from '../../domain/perps/format.mjs';
+import { buildPerpOrderMetaView } from '../../domain/perps/view-model.mjs';
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);
@@ -26,104 +23,7 @@ const PERP_IV_ZH_MAP = {
   '1d': '1日', '3d': '3日', '1w': '1周', '1M': '1月'
 };
 
-const PERP_SHEET_PINNED_COINS = ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'];
-
-/** 合约名 → 展示币对（HIP-3 形如 `dex:BASE` 只取基础币），与旧分片 formatPerpDisplayPair 同源规则。 */
-function perpSheetPairLabel(coin) {
-  const s = String(coin || '').trim();
-  const base = s.includes(':') ? s.split(':').slice(1).join(':') : s;
-  return base ? `${base}-USDC` : '--';
-}
-
-/** HIP-3 市场名 → DEX 角标（`xyz:CRCL` → `xyz`）。 */
-function perpSheetDexTag(coin) {
-  const s = String(coin || '').trim();
-  const idx = s.indexOf(':');
-  return idx > 0 ? s.slice(0, idx) : '';
-}
-
-/**
- * 合约市场 sheet 列表：行数据（筛选/排序/搜索/自选/成交额）由本组件按 state + Domain 单源计算，
- * 旧分片 163 只把搜索框与筛选状态同步进 state，不再构造任何行 DOM（无双重渲染）。
- */
-export function PerpMarketsSheetPanel(props = {}) {
-  const st = useWalletState(['perp', 'lang']);
-  const { t } = useI18n();
-  const { isFavorite } = usePerpFavorites();
-  const perp = (st && st.perp) || {};
-  const injected = Array.isArray(props.markets) ? props.markets : null;
-  const markets = injected || (Array.isArray(perp.markets) ? perp.markets : []);
-  const selectedCoin = String(props.selectedCoin || perp.selectedCoin || 'BTC');
-  const query = props.query !== undefined ? String(props.query || '') : String(perp.marketSearch || '');
-  const filter = String(props.filter || perp.marketFilter || 'hot');
-  const formatPx = typeof props.formatPerpPx === 'function' ? props.formatPerpPx : domainFormatPerpPx;
-  const list = injected
-    ? injected.slice(0, 120)
-    : filterAndSortPerpMarketSheet({ markets, query, filter, pinned: PERP_SHEET_PINNED_COINS, hotLimit: 45, limit: 120 });
-
-  if (list.length === 0) {
-    return (
-      <EmptyState
-        title={props.emptyText || t('未找到匹配市场', 'No matching market')}
-      />
-    );
-  }
-
-  return (
-    <div class="flex flex-col gap-1">
-      {list.map((m, idx) => {
-        const coin = String(m.name || '');
-        const isActive = coin === selectedCoin;
-        const chg = typeof m.change24hPct === 'number' && Number.isFinite(m.change24hPct) ? m.change24hPct : null;
-        const chgStr = chg !== null ? `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : '--';
-        const chgCls = chg !== null ? (chg >= 0 ? 'text-emerald' : 'text-rose') : '';
-        const pairLabel = m.pair || m.pairLabel || perpSheetPairLabel(coin);
-        const dexTag = m.dexTag || (m.dex ? String(m.dex).toUpperCase() : perpSheetDexTag(coin));
-        const isFav = isFavorite(coin);
-        const volText = m.volText || `${t('24h量', '24h Vol')} ${formatPerpVolumeUsd(m.dayNtlVlm)}`;
-
-        return (
-          <div
-            key={coin || idx}
-            role="button"
-            tabIndex={0}
-            class={`perp-market-item ${isActive ? 'active' : ''}`}
-            data-action="select-perp-market"
-            data-coin={coin}
-          >
-            <div class="flex items-center gap-2" style={{ minWidth: 0 }}>
-              <button
-                type="button"
-                class="btn-ghost-sm"
-                data-action="toggle-perp-fav"
-                data-stop="1"
-                data-coin={coin}
-                style={{ padding: '2px 4px', fontSize: '13px', color: isFav ? '#fbbf24' : 'var(--text-muted)' }}
-              >
-                {isFav ? '★' : '☆'}
-              </button>
-              <TokenIconBadge symbol={coin} blockchain="hype" size={28} showChainBadge={false} />
-              <div class="flex flex-col" style={{ gap: '1px', minWidth: 0 }}>
-                <div class="flex items-center gap-1" style={{ flexWrap: 'wrap' }}>
-                  <strong>{pairLabel}</strong>
-                  {dexTag ? <span class="perp-dex-pill">{dexTag}</span> : null}
-                  <span class="ca-badge">{String(m.maxLeverage || 20)}x</span>
-                </div>
-                {volText ? (
-                  <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>{volText}</span>
-                ) : null}
-              </div>
-            </div>
-            <div class="flex flex-col mono" style={{ fontSize: '12.5px', textAlign: 'right', gap: '2px', flexShrink: 0 }}>
-              <strong style={{ color: '#fff' }}>{m.markPx ? `$${formatPx(m.markPx)}` : '--'}</strong>
-              <span class={chgCls} style={{ fontSize: '11px' }}>{chgStr}</span>
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+export { PerpMarketsSheetPanel } from './PerpTradePanelMarkets.jsx';
 
 export function PerpFundingInfoPanel({
   entries = [],
@@ -242,8 +142,6 @@ export function PerpChartHudPanel({
   );
 }
 
-/** 交易页下单区（左 57% 订单票）：逐仓/全仓、杠杆滑块、市价/限价/只做Maker、限价与保证金、单位切换、保证金圆点、
- *  只减仓、TP/SL、名义价值/数量/强平/手续费预估与双色下单按钮；class/data-* 属性与文案 key 与原内联标记逐字一致。 */
 export function PerpOrderTicketColumn({
   tr,
   marginMode = 'isolated',
@@ -252,6 +150,27 @@ export function PerpOrderTicketColumn({
   perpBaseCoin = 'BTC',
   marginInputPlaceholder = ''
 }) {
+  const st = useWalletState(['perp', 'lang']);
+  const perp = (st && st.perp) || {};
+  // 票面元数据/按钮禁用态与下单执行共用同一个 Legacy 评估器（evaluatePerpOrderState），
+  // 保证「显示的数量/名义/手续费」与「真正提交的 sizeNum」永远一致（无第二套报价）。
+  const evalRes = (typeof window !== 'undefined' && typeof window.evaluatePerpOrderState === 'function')
+    ? window.evaluatePerpOrderState()
+    : null;
+  const account = perp.account || null;
+  const availNum = account ? Number(account.availableMargin || 0) : null;
+  const marginNeeded = evalRes && evalRes.marginNeeded !== undefined ? evalRes.marginNeeded : null;
+  const reduceOnly = Boolean(perp.reduceOnly);
+  const submitting = Boolean(perp.submitting);
+  // 余额不足真实禁用：仅在「已填数量且所需保证金 > 可用保证金」时禁用（空输入仍可点击并给出可见提示）。
+  const insufficient = Boolean(
+    evalRes && availNum !== null && marginNeeded !== null && Number(marginNeeded) > availNum + 1e-6 && !reduceOnly
+  );
+  const blocked = insufficient || submitting;
+  const meta = buildPerpOrderMetaView({ evalRes: evalRes || {}, perp, formatPx: domainFormatPerpPx });
+  const availText = availNum === null ? '--' : `$${availNum.toFixed(2)}`;
+  const errorMsg = perp.errorMsg || (insufficient ? evalRes.error : '');
+  const notifyPerp = () => notifyFrameworkState('perp');
   return (
             <div className="perp-okx-ticket-col flex flex-col gap-2">
               <div className="flex items-center justify-between gap-1">
@@ -286,7 +205,7 @@ export function PerpOrderTicketColumn({
                 step="1"
                 defaultValue="5"
                 className="perp-slider"
-                onInput={(e) => window.setPerpLeverage && window.setPerpLeverage(e.currentTarget.value)}
+                onInput={(e) => { if (window.setPerpLeverage) window.setPerpLeverage(e.currentTarget.value); notifyPerp(); }}
               />
 
               <div className="mode-pill-switch perp-okx-ordtype-switch" style={{ width: '100%', justifyContent: 'space-between' }}>
@@ -294,7 +213,7 @@ export function PerpOrderTicketColumn({
                   type="button"
                   id="perp-type-market"
                   className="mode-pill-btn active flex-1"
-                  onClick={() => window.setPerpOrderType && window.setPerpOrderType('market')}
+                  onClick={() => { if (window.setPerpOrderType) window.setPerpOrderType('market'); notifyPerp(); }}
                   data-i18n="perp.marketBtn"
                 >
                   {tr('perp.marketBtn', '市价')}
@@ -303,7 +222,7 @@ export function PerpOrderTicketColumn({
                   type="button"
                   id="perp-type-limit"
                   className="mode-pill-btn flex-1"
-                  onClick={() => window.setPerpOrderType && window.setPerpOrderType('limit')}
+                  onClick={() => { if (window.setPerpOrderType) window.setPerpOrderType('limit'); notifyPerp(); }}
                   data-i18n="perp.limitBtn"
                 >
                   {tr('perp.limitBtn', '限价')}
@@ -312,7 +231,7 @@ export function PerpOrderTicketColumn({
                   type="button"
                   id="perp-type-post-only"
                   className="mode-pill-btn flex-1"
-                  onClick={() => window.setPerpOrderType && window.setPerpOrderType('post_only')}
+                  onClick={() => { if (window.setPerpOrderType) window.setPerpOrderType('post_only'); notifyPerp(); }}
                   data-i18n="perp.postOnlyBtn"
                 >
                   {tr('perp.postOnlyBtn', '只做Maker')}
@@ -332,7 +251,7 @@ export function PerpOrderTicketColumn({
                   className="perp-okx-input mono"
                   data-i18n-placeholder={isMarketOrder ? 'perp.marketPricePlaceholder' : 'perp.limitPriceLabel'}
                   placeholder={isMarketOrder ? tr('perp.marketPricePlaceholder', '以最优市价成交') : tr('perp.limitPriceLabel', '委托价格')}
-                  onInput={() => window.handlePerpLimitPriceInput && window.handlePerpLimitPriceInput()}
+                  onInput={() => { if (window.handlePerpLimitPriceInput) window.handlePerpLimitPriceInput(); notifyPerp(); }}
                 />
                 <button
                   type="button"
@@ -353,13 +272,13 @@ export function PerpOrderTicketColumn({
                   className="perp-okx-input mono"
                   data-i18n-placeholder={isCoinUnit ? undefined : 'perp.marginInputLabel'}
                   placeholder={marginInputPlaceholder}
-                  onInput={() => window.handlePerpMarginInput && window.handlePerpMarginInput()}
+                  onInput={() => { if (window.handlePerpMarginInput) window.handlePerpMarginInput(); notifyPerp(); }}
                 />
                 <button
                   type="button"
                   id="btn-perp-input-unit"
                   className="perp-okx-unit-toggle mono"
-                  onClick={() => window.togglePerpInputUnit && window.togglePerpInputUnit()}
+                  onClick={() => { if (window.togglePerpInputUnit) window.togglePerpInputUnit(); notifyPerp(); }}
                 >
                   {isCoinUnit ? `${perpBaseCoin} ▾` : 'USDC ▾'}
                 </button>
@@ -379,7 +298,7 @@ export function PerpOrderTicketColumn({
                     type="button"
                     className="perp-okx-pct-node"
                     data-pct={String(n.pct)}
-                    onClick={() => window.setPerpMarginPercent && window.setPerpMarginPercent(n.pct)}
+                    onClick={() => { if (window.setPerpMarginPercent) window.setPerpMarginPercent(n.pct); notifyPerp(); }}
                   >
                     <span className="perp-okx-pct-dot" />
                     <span className="perp-okx-pct-lbl mono">{n.label}</span>
@@ -390,7 +309,7 @@ export function PerpOrderTicketColumn({
               <div className="perp-okx-avail-row">
                 <span className="meta-key" data-i18n="swap.balanceLabel">{tr('swap.balanceLabel', '可用')}</span>
                 <div className="flex items-center gap-1">
-                  <span id="perp-ticket-avail" className="mono">--</span>
+                  <span id="perp-ticket-avail" key={`avail:${availText}`} className="mono">{availText}</span>
                   <button
                     type="button"
                     className="perp-okx-deposit-plus"
@@ -407,7 +326,7 @@ export function PerpOrderTicketColumn({
                   <input
                     id="perp-reduce-only-chk"
                     type="checkbox"
-                    onChange={(e) => window.togglePerpReduceOnly && window.togglePerpReduceOnly(e.currentTarget.checked)}
+                    onChange={(e) => { if (window.togglePerpReduceOnly) window.togglePerpReduceOnly(e.currentTarget.checked); notifyPerp(); }}
                   />
                   <span data-i18n="perp.reduceOnlyLabel">{tr('perp.reduceOnlyLabel', '只减仓')}</span>
                 </label>
@@ -429,6 +348,7 @@ export function PerpOrderTicketColumn({
                     onInput={() => {
                       if (window.evaluatePerpOrderUI) window.evaluatePerpOrderUI();
                       if (window.updatePerpTpSlEstimateTooltip) window.updatePerpTpSlEstimateTooltip('tp', true);
+                      notifyPerp();
                     }}
                     onBlur={() => window.updatePerpTpSlEstimateTooltip && window.updatePerpTpSlEstimateTooltip('tp', false)}
                   />
@@ -445,6 +365,7 @@ export function PerpOrderTicketColumn({
                     onInput={() => {
                       if (window.evaluatePerpOrderUI) window.evaluatePerpOrderUI();
                       if (window.updatePerpTpSlEstimateTooltip) window.updatePerpTpSlEstimateTooltip('sl', true);
+                      notifyPerp();
                     }}
                     onBlur={() => window.updatePerpTpSlEstimateTooltip && window.updatePerpTpSlEstimateTooltip('sl', false)}
                   />
@@ -454,7 +375,7 @@ export function PerpOrderTicketColumn({
               <div className="perp-okx-meta-grid">
                 <div className="perp-okx-meta-cell">
                   <span className="meta-key" data-i18n="perp.notionalLabel">{tr('perp.notionalLabel', '名义价值')}</span>
-                  <span id="perp-meta-notional" className="meta-val">--</span>
+                  <span id="perp-meta-notional" key={`notional:${meta.notional}`} className="meta-val">{meta.notional}</span>
                 </div>
                 <div className="perp-okx-meta-cell">
                   <span
@@ -465,24 +386,27 @@ export function PerpOrderTicketColumn({
                   >
                     {isCoinUnit ? tr('perp.requiredMarginLabel', '所需保证金') : tr('perp.sizeLabel', '委托数量')}
                   </span>
-                  <span id="perp-meta-size" className="meta-val">--</span>
+                  <span id="perp-meta-size" key={`size:${meta.size}`} className="meta-val">{meta.size}</span>
                 </div>
                 <div className="perp-okx-meta-cell">
                   <span className="meta-key" data-i18n="perp.liqEstLabel">{tr('perp.liqEstLabel', '预估强平价')}</span>
-                  <span id="perp-meta-liq" className="meta-val">--</span>
+                  <span id="perp-meta-liq" key={`liq:${meta.liq}`} className="meta-val">{meta.liq}</span>
                 </div>
                 <div className="perp-okx-meta-cell">
                   <span className="meta-key" data-i18n="perp.estFeeLabel">{tr('perp.estFeeLabel', '预估手续费')}</span>
-                  <span id="perp-meta-fee" className="meta-val">--</span>
+                  <span id="perp-meta-fee" key={`fee:${meta.fee}`} className="meta-val">{meta.fee}</span>
                 </div>
               </div>
 
-              <div id="perp-error-banner" className="swap-error-banner hidden"></div>
+              <div id="perp-error-banner" className={`swap-error-banner${errorMsg ? '' : ' hidden'}`}>{errorMsg}</div>
               <div className="perp-okx-dual-actions">
                 <button
                   type="button"
                   id="btn-perp-submit-long"
                   className="perp-okx-btn-long"
+                  disabled={submitting}
+                  aria-disabled={blocked ? 'true' : undefined}
+                  style={insufficient && !submitting ? { opacity: 0.55 } : undefined}
                   onClick={() => (window.submitPerpOrderWithSide
                     ? window.submitPerpOrderWithSide('long')
                     : (window.setPerpSide && window.setPerpSide('long'), window.executePerpOrderUI && window.executePerpOrderUI()))}
@@ -494,6 +418,9 @@ export function PerpOrderTicketColumn({
                   type="button"
                   id="btn-perp-submit-short"
                   className="perp-okx-btn-short"
+                  disabled={submitting}
+                  aria-disabled={blocked ? 'true' : undefined}
+                  style={insufficient && !submitting ? { opacity: 0.55 } : undefined}
                   onClick={() => (window.submitPerpOrderWithSide
                     ? window.submitPerpOrderWithSide('short')
                     : (window.setPerpSide && window.setPerpSide('short'), window.executePerpOrderUI && window.executePerpOrderUI()))}

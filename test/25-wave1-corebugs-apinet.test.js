@@ -56,9 +56,6 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
 test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
     ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['executePerpOrderUI'], 'st.perp.submitting = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['closePerpPositionUI', 'submitPerpPositionTpSlUI', 'reversePerpPositionUI', 'cancelPerpOrderUI', 'quickTransferSpotToPerpUI'], '_perpTradeActionBusy = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['executePerpBatchAction'], '_perpBatchBusy = true'],
     ['src/parts/ui-controller/170-earn.part.js', ['executeSelectedStake'], '_earnStakeInFlight = true'],
     ['src/parts/ui-controller/170-earn.part.js', ['executeEarnPositionAction'], '_earnActionInFlight = true'],
     ['src/parts/ui-controller/200-solana-rent.part.js', ['executeSolRentReclaimUI'], '_solRentReclaimInFlight = true'],
@@ -110,6 +107,88 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
   });
   await flow.approveRequest({ setBusy: (v) => order.push(`busy:${v}`) });
   assert.deepEqual(order, ['busy:true', 'auth', 'busy:false']);
+
+  // 163 永续交易动作的防重入忙态锁已迁入 Domain（createPerpTradeActions）：
+  // 真实行为断言全部 7 个入口在 verifyAuth 之前即持有忙态锁，且结束后释放。
+  const perpsDomain = require('../src/domain/perps/index.mjs');
+  const perpSt = {
+    perp: {
+      side: 'long',
+      orderType: 'market',
+      leverage: 10,
+      marginMode: 'isolated',
+      limitPriceInput: '',
+      tpInput: '',
+      slInput: '',
+      reduceOnly: false,
+      submitting: false,
+      selectedCoin: 'BTC',
+      bottomTab: 'positions',
+      editingTpslCoin: 'BTC',
+      tpDraft: '65000',
+      slDraft: '',
+      tpslSubmitting: false,
+      actionBusyKey: '',
+      markets: [{ name: 'BTC', markPx: 60000, index: 0 }],
+      account: {
+        availableMargin: 500,
+        spotUsdc: 25,
+        positions: [{ coin: 'BTC', szi: '0.1', isLong: true, entryPx: 59000, leverageValue: 10 }],
+        openOrders: [{ coin: 'BTC', oid: 42 }]
+      }
+    },
+    getActiveWallet: () => ({ id: 'w_perp_lock' })
+  };
+  let busyAtAuth = false;
+  let submittingAtAuth = false;
+  let authCalls = 0;
+  const actions = perpsDomain.createPerpTradeActions({
+    getState: () => perpSt,
+    flowFn: (n) => perpsDomain[n],
+    getMarket: () => perpSt.perp.markets[0],
+    getHyperliquid: () => ({
+      placeHlPerpOrder: async () => ({ txHash: '0x1' }),
+      closeHlPositionMarket: async () => ({ txHash: '0x2' }),
+      reverseHlPositionMarket: async () => ({ txHash: '0x3' }),
+      cancelHlOrder: async () => ({ txHash: '0x4' }),
+      updateHlPositionTpSl: async () => ({ ok: true }),
+      cancelAllHlOrders: async () => ({ ok: true }),
+      transferHlUsdClass: async () => ({ txHash: '0x5' })
+    }),
+    t: (zh, en) => en || zh,
+    formatPair: (c) => `${c}-USDC`,
+    formatPx: (v) => String(v),
+    baseSymbol: (c) => c,
+    formatBal: (v, dp) => Number(v).toFixed(dp),
+    evaluateOrder: () => ({ disabled: false, sizeNum: 0.01, marginNeeded: 60 }),
+    confirm: async () => true,
+    verifyAuth: async () => {
+      authCalls += 1;
+      busyAtAuth = actions.isPerpActionBusy();
+      submittingAtAuth = Boolean(perpSt.perp.submitting);
+      return false;
+    },
+    domainFn: (n) => perpsDomain[n]
+  });
+
+  await actions.executePerpOrderUI();
+  assert.equal(busyAtAuth && submittingAtAuth, true, 'executePerpOrderUI must set submitting & busy lock before auth');
+  assert.equal(actions.isPerpActionBusy(), false);
+
+  for (const run of [
+    () => actions.closePerpPositionUI('BTC'),
+    () => actions.reversePerpPositionUI('BTC'),
+    () => actions.cancelPerpOrderUI('BTC', '42'),
+    () => actions.submitPerpPositionTpSlUI(false),
+    () => actions.executePerpBatchAction(),
+    () => actions.quickTransferSpotToPerpUI()
+  ]) {
+    busyAtAuth = false;
+    await run();
+    assert.equal(busyAtAuth, true, 'perp trade action must acquire busy lock before auth');
+    assert.equal(actions.isPerpActionBusy(), false, 'perp trade action must release busy lock after completion');
+  }
+  assert.equal(authCalls, 7);
 });
 
 test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string precision, WNEAR balance & qtcDepositAddressAt', () => {

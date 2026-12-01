@@ -28,10 +28,43 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   assert.ok(hlCode.includes('warn.oldCancelled = true'), 'updateHlPositionTpSl must flag when old triggers cancelled before new order failure');
   assert.ok(hlCode.includes('slippageBps = 250'), 'closeHlPositionMarket must use safer 250bps protective slippage');
 
-  const tradeCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/163-perps-trade.part.js'), 'utf8');
-  assert.ok(tradeCode.includes('function startPerpLiveFeed()'));
-  assert.ok(tradeCode.includes('wss://api.hyperliquid.xyz/ws'));
-  assert.ok(tradeCode.includes('_perpTradeActionBusy'));
+  // 163 实时流与交易动作已下沉 Domain（live-controller.mjs / trade-actions.mjs）：直接校验真实行为，不再匹配分片源码字符串。
+  const { createPerpLiveController, createPerpTradeActions } = require('../src/domain/perps/index.mjs');
+  const startedSessions = [];
+  const liveCtrl = createPerpLiveController({
+    getState: () => ({ activeTab: 'perp', perp: { subView: 'trade', selectedCoin: 'BTC', chartInterval: '15m' } }),
+    getHyperliquid: () => ({}),
+    getInfra: () => ({
+      createPerpLiveSession: (opts) => ({
+        start: () => startedSessions.push(opts),
+        stop: () => {},
+        isFeedOpen: () => false
+      })
+    }),
+    domainFn: (n) => require('../src/domain/perps/index.mjs')[n],
+    isActive: () => true,
+    evmAddress: () => '0xabc',
+    formatPx: (v) => String(v),
+    getMarket: () => ({ name: 'BTC', markPx: 60000 }),
+    wsUrl: 'wss://api.hyperliquid.xyz/ws'
+  });
+  liveCtrl.start();
+  assert.equal(startedSessions.length, 1);
+  assert.equal(startedSessions[0].feedOptions.url, 'wss://api.hyperliquid.xyz/ws');
+
+  let authBusy = false;
+  const actions = createPerpTradeActions({
+    getState: () => ({ perp: { submitting: false, account: { positions: [{ coin: 'BTC', szi: '0.1', isLong: true }] } }, getActiveWallet: () => ({ id: 'w1' }) }),
+    flowFn: (n) => require('../src/domain/perps/index.mjs')[n],
+    getMarket: () => ({ name: 'BTC', markPx: 60000 }),
+    getHyperliquid: () => ({ closeHlPositionMarket: async () => ({ txHash: '0x1' }) }),
+    t: (zh) => zh,
+    verifyAuth: async () => { authBusy = actions.isPerpActionBusy(); return false; },
+    domainFn: (n) => require('../src/domain/perps/index.mjs')[n]
+  });
+  await actions.closePerpPositionUI('BTC');
+  assert.equal(authBusy, true, 'closePerpPositionUI must hold busy lock during auth');
+  assert.equal(actions.isPerpActionBusy(), false, 'busy lock must release after completion');
   // TP/SL 参考价口径已下沉 Domain：直接断言真实函数结果，不再匹配源码字符串。
   const { resolvePerpTpSlRefPx } = require('../src/domain/perps/tpsl.mjs');
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: true, limitPrice: '59000', markPx: 60000 }), 59000, '限价单用用户限价作为 TP/SL 参考价');

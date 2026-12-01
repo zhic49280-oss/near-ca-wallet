@@ -4,6 +4,16 @@ import { PanelSlot } from '../components/PanelSlot.jsx';
 import { PerpOverviewPanel } from '../components/PerpOverviewPanel.jsx';
 import { PerpBottomListPanel, PerpOverviewPositionsPanel } from '../components/PerpOrderbookAndPositions.jsx';
 import { PerpChartHudPanel, PerpOrderTicketColumn } from '../components/PerpDetailPanels.jsx';
+import {
+  PerpCoinNamePanel,
+  PerpChangeBadgePanel,
+  PerpMarketStatsPanel
+} from '../components/PerpTradePanel.jsx';
+
+/** 票面 meta 节点统一走 PanelSlot：内容由 Preact 组件按 state 自渲染。 */
+const perpSlot = (slotId, Comp) => (
+  <PanelSlot slotId={slotId} component={Comp} renderEmpty={<Comp />} />
+);
 
 const PERP_VALID_IV_SET = new Set(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '12h', '1d', '3d', '1w', '1M']);
 const PERP_DEFAULT_PINNED_IVS = ['5m', '15m', '1h', '4h', '1d'];
@@ -182,11 +192,11 @@ export function PerpView() {
                 onClick={() => window.openPerpMarketsSheet && window.openPerpMarketsSheet()}
               >
                 <span id="perp-coin-icon" className="perp-coin-icon-slot"></span>
-                <span id="perp-coin-name" className="perp-coin-name-text">BTC-USDC</span>
+                {perpSlot('perp-coin-name', PerpCoinNamePanel)}
                 <span className="perp-okx-perp-badge" data-i18n="perp.perpBadge">{tr('perp.perpBadge', '永续')}</span>
                 <span style={{ flexShrink: 0, fontSize: '10px', opacity: 0.7 }}>▾</span>
               </button>
-              <span id="perp-change-24h" className="perp-okx-chg-badge mono">--</span>
+              {perpSlot('perp-change-24h', PerpChangeBadgePanel)}
             </div>
             <div className="perp-trade-top-right">
               <button
@@ -201,18 +211,7 @@ export function PerpView() {
           </div>
 
           <div id="perp-market-stats" className="perp-market-stats perp-okx-stats-strip">
-            <div className="perp-mstat">
-              <span className="meta-key" data-i18n="perp.colLastPx">{tr('perp.colLastPx', '最新价')}</span>
-              <span id="perp-mark-px" className="mono" style={{ fontSize: '11px', fontWeight: 700, color: '#ffffff' }}>--</span>
-            </div>
-            <div className="perp-mstat">
-              <span className="meta-key" data-i18n="perp.vol24hLabel">{tr('perp.vol24hLabel', '24h 成交额')}</span>
-              <span id="perp-vol-24h" className="mono" style={{ fontSize: '11px', fontWeight: 700 }}>--</span>
-            </div>
-            <div className="perp-mstat" style={{ textAlign: 'right' }}>
-              <span className="meta-key" data-i18n="perp.oiLabel">{tr('perp.oiLabel', '全网持仓 (OI)')}</span>
-              <span id="perp-oi-val" className="mono" style={{ fontSize: '11px', fontWeight: 700 }}>--</span>
-            </div>
+            {perpSlot('perp-market-stats', PerpMarketStatsPanel)}
           </div>
 
           <div id="perp-chart-wrap" className="perp-chart-wrap">

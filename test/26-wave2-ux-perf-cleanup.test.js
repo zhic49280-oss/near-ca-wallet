@@ -75,8 +75,27 @@ test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibil
   assert.ok(layout.vLine.x1 > 6 && layout.vLine.x1 < 354, 'crosshair X must land inside the plot area');
   assert.equal(layout.priceText, '2.0000');
 
-  const tradeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/163-perps-trade.part.js'), 'utf8');
-  assert.ok(tradeSrc.includes('scheduleThrottledAllMidsRender'));
+  const { createPerpLiveController } = require('../src/domain/perps/index.mjs');
+  let markPx = 60000;
+  let notifies = 0;
+  let evals = 0;
+  let obRenders = 0;
+  const ctrl = createPerpLiveController({
+    getState: () => ({ activeTab: 'perp', perp: { subView: 'trade', selectedCoin: 'BTC', marginInput: '100', side: 'long', orderType: 'market', inputUnit: 'margin', leverage: 5 } }),
+    getHyperliquid: () => ({}),
+    formatPx: (v) => String(v),
+    getMarket: () => ({ name: 'BTC', markPx }),
+    notify: () => { notifies += 1; },
+    renderOrderbook: () => { obRenders += 1; },
+    evaluateOrder: () => { evals += 1; }
+  });
+  ctrl.scheduleMidsRender();
+  assert.equal(notifies, 1);
+  assert.equal(obRenders, 1);
+  assert.equal(evals, 1);
+  ctrl.scheduleMidsRender();
+  assert.equal(notifies, 1, 'rapid duplicate mids ticks within 150ms must throttle instead of re-evaluating synchronously');
+  ctrl.stop();
 
   const navSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/020-navigation.part.js'), 'utf8');
   assert.ok(navSrc.includes('bindSheetHandleDrag'));

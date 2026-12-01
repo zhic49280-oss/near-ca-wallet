@@ -1,6 +1,7 @@
 import { h } from 'preact';
 import { useI18n, useWalletState, notifyFrameworkState } from '../store/useWalletStore.js';
-import { formatPerpPx as domainFormatPerpPx } from '../../domain/perps/format.mjs';
+import { formatPerpPx as domainFormatPerpPx, formatCompactUsd, formatPerpChangePct } from '../../domain/perps/format.mjs';
+import { computePerpOpenInterestUsd, parsePerpCoinName } from '../../domain/perps/markets.mjs';
 
 /**
  * 持仓卡片 TP/SL 编辑弹窗内容（Preact 单源渲染）。
@@ -104,6 +105,75 @@ function perpPairLabel(coin) {
   const s = String(coin || '').trim();
   const base = s.includes(':') ? s.split(':').slice(1).join(':') : s;
   return base ? `${base}-USDC` : '--';
+}
+
+/** 交易页当前选中市场（state 单源；markets 未加载时返回 null，数值显示 --）。 */
+function usePerpMarketView() {
+  const st = useWalletState(['perp', 'lang']);
+  const perp = (st && st.perp) || {};
+  const markets = Array.isArray(perp.markets) ? perp.markets : [];
+  const coin = String(perp.selectedCoin || 'BTC');
+  const market = markets.find((m) => m && m.name === coin) || null;
+  return { st, perp, coin, market };
+}
+
+/**
+ * 票面币种名（`#perp-coin-name`）：Preact 单源渲染。
+ * 标记与旧静态外壳逐字一致（id/class 不变），key 防御旧层文本覆写导致 TextNode 游离。
+ */
+export function PerpCoinNamePanel() {
+  const { coin, market } = usePerpMarketView();
+  const parsed = parsePerpCoinName(market && market.name ? market.name : coin);
+  const pairLabel = (market && market.pairLabel) || parsed.pairLabel;
+  const dexTag = (market && market.dex) || parsed.dexTag;
+  const label = dexTag ? `${pairLabel} (${dexTag})` : pairLabel;
+  return (
+    <span id="perp-coin-name" key={label} className="perp-coin-name-text">
+      {label}
+    </span>
+  );
+}
+
+/** 24h 涨跌角标（`#perp-change-24h`）：文案与涨跌色调都来自 state。 */
+export function PerpChangeBadgePanel() {
+  const { market } = usePerpMarketView();
+  const chg = formatPerpChangePct(market && market.change24hPct);
+  const style = chg.tone === 'up' ? { color: '#34d399' } : (chg.tone === 'down' ? { color: '#fb7185' } : undefined);
+  return (
+    <span id="perp-change-24h" key={`${chg.text}|${chg.tone}`} className="perp-okx-chg-badge mono" style={style}>
+      {chg.text}
+    </span>
+  );
+}
+
+/**
+ * 票面 meta 三元格（最新价 / 24h 成交额 / 全网持仓）：数值完全由 state 市场数据派生。
+ */
+export function PerpMarketStatsPanel() {
+  const { market } = usePerpMarketView();
+  const { tr } = useI18n();
+  const markText = market && market.markPx ? `$${domainFormatPerpPx(market.markPx)}` : '--';
+  const volText = market && typeof market.dayNtlVlm === 'number' && market.dayNtlVlm > 0
+    ? formatCompactUsd(market.dayNtlVlm)
+    : '--';
+  const oiUsd = computePerpOpenInterestUsd(market);
+  const oiText = oiUsd ? formatCompactUsd(oiUsd) : '--';
+  return (
+    <>
+      <div className="perp-mstat">
+        <span className="meta-key" data-i18n="perp.colLastPx">{tr('perp.colLastPx', '最新价')}</span>
+        <span id="perp-mark-px" key={markText} className="mono" style={{ fontSize: '11px', fontWeight: 700, color: '#ffffff' }}>{markText}</span>
+      </div>
+      <div className="perp-mstat">
+        <span className="meta-key" data-i18n="perp.vol24hLabel">{tr('perp.vol24hLabel', '24h 成交额')}</span>
+        <span id="perp-vol-24h" key={volText} className="mono" style={{ fontSize: '11px', fontWeight: 700 }}>{volText}</span>
+      </div>
+      <div className="perp-mstat" style={{ textAlign: 'right' }}>
+        <span className="meta-key" data-i18n="perp.oiLabel">{tr('perp.oiLabel', '全网持仓 (OI)')}</span>
+        <span id="perp-oi-val" key={oiText} className="mono" style={{ fontSize: '11px', fontWeight: 700 }}>{oiText}</span>
+      </div>
+    </>
+  );
 }
 
 export default PerpTpSlSheetPanel;
