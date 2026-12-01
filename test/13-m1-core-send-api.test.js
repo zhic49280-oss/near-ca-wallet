@@ -315,8 +315,8 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   const onboardHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
   assert.ok(onboardHtml.includes('id="btn-confirm-create-wallet"'));
   assert.ok(onboardHtml.includes('id="btn-confirm-import-wallet"'));
-  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/CoreSheets.jsx'), 'utf8');
-  assert.ok(sendHtml.includes('id="btn-send-max"'));
+  const sendFormHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/SendFormPanel.jsx'), 'utf8');
+  assert.ok(sendFormHtml.includes('id="btn-send-max"'));
 
   const onboardJs = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');
   assert.equal(/\bevent\b/.test(onboardJs), false, '030-onboarding must not rely on deprecated global event');

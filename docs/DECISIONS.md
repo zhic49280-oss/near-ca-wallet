@@ -1539,3 +1539,13 @@
 - 背景：`emitStateTopic()` 只在 `window.NearCAFramework.notifyFrameworkState` 存在时派发；而浏览器里这个全局是 bundle 命名空间对象（该函数挂在 `default` 上），于是旧层所有 `emitStateTopic` 实际是空操作。Preact 视图能更新只是因为多数面板由旧层命令式 `mount*` 重挂。
 - 决定：需要旧层驱动 Preact 重绘的地方（如持仓 TP-SL 弹窗的草稿/合约行）直接派发框架契约事件 `nexus:state-updated`（`detail: { topic, topics }`），语言切换再挂 `state.onLanguageChange` 一跳。不修改 `main.jsx`/`state` 分片的桥实现。
 - 后果：弹窗内容真正单源（Preact 读 state），并顺带删除 `240-lifecycle` 对 `#perp-tpsl-sheet-pair` 的第二份 textContent 写入。根因（全局影子缺命名导出）仍需一张独立卡统一修掉，届时这些临时派发可一并删除。
+
+## 2026-12-01 · 发送 sheet 字段区渲染归 Preact，确认按钮态由 UI 唯一判定（C2-SEND-FORM-PREACT）
+
+- 背景：`080-send` 的字段区 markup 早已在 `CoreSheets.jsx`（Preact）里，但"内容"仍由旧层直写：`openSendSheet`/`populateSendSourceSelect` 用 `innerHTML` 拼 `<option>`，`executeUnifiedSend` 用 `textContent`/`disabled` 改确认按钮。结果是每次重开/切币种都有一次 DOM 重建，按钮态在点击后才靠 toast 报"余额不足"，且这些节点有两个 owner。
+- 决定一（渲染归 UI）：新增 `SendFormPanel.jsx`（字段区 + `SendConfirmButton`）作为唯一渲染实现，旧层只推一份 `send-form` 视图模型（选项文案、选中项、可用余额原始值与展示文本、当前金额、busy）。`080` 删除全部 option `innerHTML`、按钮 `textContent/disabled` 直写与 `escapeHtml` 用法。
+- 决定二（判定放纯函数）：`SendFormPanelModel.jsx`（无 JSX）导出 `resolveSendConfirmView`，以「扣 Gas 预留后的可用余额」为上限，超限 → 按钮 `disabled` 且文案就是「币种 余额不足 (当前可用: X 币种)」；余额未知（同步中）不伪造不足，仍交执行前 `planSendSubmission` 拦截。抽成无 JSX 模块是为了 Node/Vitest 能真实调用它（`.jsx` 需要 Preact JSX 运行时，`vitest.config.mjs` 未装插件）。
+- 决定三（输入框仍不受控）：`#send-amount-input`/`#send-recipient-input` 不绑定 `value`，值继续由旧层 `resetFormFields`/`setSendFieldValue` 同步并镜像到 `NearCAState.send.amount|recipient`。原因：`220` 地址簿、`231` 扫码直接写 `.value`，`082` 直接读 `.value`，受控绑定会让这些链路在下次重渲染时被静默回滚。渲染期不读任何 DOM 值。
+- 决定四（语言跟随）：浏览器里 `NearCAFramework` 未导出 `notifyFrameworkState`，Preact 的 `lang` topic 今日无在线接收者；`080` 用 `state.onLanguageChange` 重推同一份 props 让按钮文案跟随，主入口导出后自动升级。
+- 后果：`080` 924→922 行（legacy 34,697→34,695），新增 `SendFormPanel.jsx` 171 行 + `SendFormPanelModel.jsx` 39 行；新增 8 例单测 + E2E 96（零 innerHTML / 双清 / 余额拦截 / 中英跟随）；4 组变异全部变红并还原。**卡片"降到 400 行以下"的目标未达成**：剩余 286 行的 `executeUnifiedSend` 与约 250 行 Gas 校准/最大可花/跨链报价 glue 是"请求留旧层"的执行路径，`081/082` 禁改且 freeze 门禁禁止新增 `.part.js`，只能由后续卡把它们搬进 082 或 `src/domain/send/`。
+- 剩余风险：① 输入值仍由旧层同步（见决定三），"Preact 拥有输入值"要等 082/220 一起迁移；② `#btn-confirm-send`/`send-tx-receipt`/`send-route-preview` 的 `hidden` 仍由 081/`closeAllSheets` 切 class，Preact 只拥有 disabled/文案（class prop 不变 → Preact 不重写，双 owner 靠此规避）；③ `?v=` 未递增（`sw.js`/index-html 在禁改清单）。

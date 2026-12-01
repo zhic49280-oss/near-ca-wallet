@@ -4,8 +4,9 @@
   let _sendTargetEvmChain = 'eth';
 
   // C2-SEND-FORM：输入校验、余额/Gas 前置判定、签名前 Gas 校准、执行守卫与编排的纯逻辑在
-  // src/domain/send/*（input / preflight / gas-reconcile / execute / preview）。本分片只留 DOM、
-  // 事件与依赖注入；桥接缺失（旧 bundle / 未加载 Domain 的宿主）时显式回退并留痕，绝不静默。
+  // src/domain/send/*。字段区（币种/来源/收款人/数量/可用余额/Gas 提示条/确认按钮）由
+  // src/app/components/SendFormPanel.jsx 独占渲染（Preact 单一 owner，旧层零 innerHTML、零按钮
+  // textContent/disabled 直写）。本分片只留事件、输入框值同步与依赖注入；桥接缺失时显式留痕。
   let _sendDomainCache;
   let _sendDomainWarned = false;
   function getSendDomainModule() {
@@ -29,13 +30,43 @@
     return null;
   }
 
-  // 发送 sheet 视图由 Preact SendSheetPanel 独占：本分片只推视图模型，不写这些节点的 DOM；select/input 的 value 仍同步读写。
   const getSendFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
   function pushSendPanelProps(slotId, props) {
     const fw = getSendFw();
     if (!fw || typeof fw.setPanelProps !== 'function') return false;
     fw.setPanelProps(slotId, props);
     return true;
+  }
+
+  // 表单视图模型：面板只读 'send-form' 这一份 props。旧层只推原始输入（选项/选中项/余额/金额/发送中），
+  // 文案与按钮可用性由面板 `resolveSendConfirmView` 计算；输入框值仍由本层写回（不受控输入，渲染不回读 DOM）。
+  let _sendFormVm = {};
+  function pushSendFormVm(patch = {}, replace = false) {
+    _sendFormVm = replace ? { ...patch } : { ..._sendFormVm, ...patch };
+    pushSendPanelProps('send-form', _sendFormVm);
+    return _sendFormVm;
+  }
+
+  // 表单双清红线：State 与 DOM 必须同时清空/写入（切币种、切来源链、关闭、Max、Gas 微调都走这里）。
+  function setSendFieldState(field, value) {
+    const st = getState();
+    if (!st.send || typeof st.send !== 'object') st.send = {};
+    st.send[field] = String(value === undefined || value === null ? '' : value);
+  }
+  function setSendFieldValue(id, field, value, skipFocused = false) {
+    const text = String(value === undefined || value === null ? '' : value);
+    const el = $(id);
+    if (el && (!skipFocused || typeof document === 'undefined' || document.activeElement !== el)) el.value = text;
+    setSendFieldState(field, text);
+    return text;
+  }
+  function clearSendField(id, field) {
+    if (typeof resetFormFields === 'function') resetFormFields([id]);
+    else {
+      const el = $(id);
+      if (el) el.value = '';
+    }
+    setSendFieldState(field, '');
   }
 
   // 稳定错误码 → 用户文案（唯一实现在 Domain；i18n 与金额格式化由本层注入）。
@@ -47,13 +78,6 @@
       formatBalance: (v) => formatBal(v, 4),
       formatGas: (v) => formatBal(v, 6)
     });
-  }
-
-  function resolveSendGasSymbol(chain) {
-    const domain = getSendDomainModule();
-    if (domain && typeof domain.resolveSendGasSymbol === 'function') return domain.resolveSendGasSymbol(chain);
-    const legacyMap = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' };
-    return legacyMap[String(chain || '').toLowerCase()] || 'ETH';
   }
 
   function renderSendEvmChainPills() {
@@ -94,27 +118,38 @@
     );
   }
 
+  // 来源链选项（含余额文本）仍按 Domain 规则选择，面板只渲染 vdom 与选中态。
   function populateSendSourceSelect(symbolKey, preferredChainKey = '', preferredAssetId = '') {
     const wallet = getState().getActiveWallet();
-    const srcSel = $('send-source-select');
-    if (!srcSel || !wallet) return;
-
+    if (!wallet) return;
     const domain = requireSendDomain('selectSendSourceEntry');
     if (!domain) return;
     const entries = getSendSourceEntriesForWallet(wallet);
     const { matching, chosen } = domain.selectSendSourceEntry(entries, { symbolKey, preferredAssetId, preferredChainKey });
-    srcSel.innerHTML = matching.map((e) => {
-      const balStr = e.balance !== null ? ` (${formatBal(e.balance, 4)} ${e.symbol})` : '';
-      return `<option value="${escapeHtml(e.key)}">${escapeHtml(e.chainLabel + balStr)}</option>`;
-    }).join('');
-    if (chosen) srcSel.value = chosen.key;
+    pushSendFormVm({
+      symbol: String(symbolKey || ''),
+      sourceKey: chosen ? chosen.key : '',
+      sourceOptions: matching.map((e) => {
+        const balStr = e.balance !== null && e.balance !== undefined ? ` (${formatBal(e.balance, 4)} ${e.symbol})` : '';
+        return { key: e.key, label: `${e.chainLabel}${balStr}` };
+      })
+    });
+  }
+
+  // 语言切换后按钮态/文案必须跟随：state.onLanguageChange 是旧层唯一的语言变更通知通道（重推同一份 props 即重算文案）。
+  let _sendLangBound = false;
+  function bindSendLanguageRefresh() {
+    const st = getState();
+    if (_sendLangBound || !st || typeof st.onLanguageChange !== 'function') return;
+    _sendLangBound = true;
+    st.onLanguageChange(() => { if (_sendFormVm.symbol) pushSendFormVm({}); });
   }
 
   function openSendSheet(opts = {}) {
     const st = getState();
     const wallet = st.getActiveWallet();
     if (!wallet) return;
-
+    bindSendLanguageRefresh();
     const allEntries = getSendSourceEntriesForWallet(wallet);
     const domain = requireSendDomain('buildSendSheetPlan');
     if (!domain) return;
@@ -124,29 +159,19 @@
       defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS,
       evmChainKeys: EVM_CHAIN_KEYS
     });
-    const sel = $('send-asset-select');
-    if (sel) {
-      sel.innerHTML = sheetPlan.symbolOptions.map((sym) => `<option value="${escapeHtml(sym)}">${escapeHtml(sym)}</option>`).join('');
-      sel.value = sheetPlan.initialSymbol;
-    }
-
+    // 重新打开 = 全新表单：选项、选中项、余额、金额、发送中标记一次性替换，杜绝上次残留。
+    pushSendFormVm({ symbolOptions: sheetPlan.symbolOptions, busy: false, amount: '', available: null, availableEffective: null, availableText: '' }, true);
     populateSendSourceSelect(sheetPlan.initialSymbol, opts.chainKey || '', opts.assetId || '');
     _sendTargetEvmChain = sheetPlan.targetEvmChain;
     $('send-evm-chain-row')?.classList.add('hidden');
 
-    const recInp = $('send-recipient-input');
-    if (recInp && (typeof document === 'undefined' || document.activeElement !== recInp)) {
-      recInp.value = opts.recipient || '';
-    }
-    const amtInp = $('send-amount-input');
-    if (amtInp) {
-      amtInp.value = '';
-    }
+    // 收款人随重开一起重置（State + DOM 双写；输入中不抢焦点）。
+    setSendFieldValue('send-recipient-input', 'recipient', opts.recipient || '', true);
     clearSendMaxSweepState(st);
     pushSendPanelProps('send-detected-net', { text: '', tone: '' });
     $('send-route-preview')?.classList.add('hidden');
     if (typeof resetSendTxReceipt === 'function') resetSendTxReceipt();
-    $('send-gas-fix-banner')?.classList.add('hidden');
+    hideSendGasFix();
     if (_sendCrossQuoteTimer) {
       clearTimeout(_sendCrossQuoteTimer);
       _sendCrossQuoteTimer = null;
@@ -154,8 +179,6 @@
     ++_sendCrossQuoteSeq;
     _sendCrossQuoteWarn = null;
     _sendCachedCrossQuote = null;
-    const confirmBtn = $('btn-confirm-send');
-    if (confirmBtn) confirmBtn.disabled = false;
 
     updateSendAvailabilityUI();
     if (opts.recipient) handleSendRecipientInput();
@@ -183,12 +206,9 @@
 
   // 提交成功后一次性清空 State 与 DOM（严禁跨币种/跨弹窗残留金额与收款人）。
   function resetSendFormAfterSuccess(st) {
-    if (typeof resetFormFields === 'function') {
-      resetFormFields(['send-amount-input', 'send-recipient-input']);
-    } else {
-      if ($('send-amount-input')) $('send-amount-input').value = '';
-      if ($('send-recipient-input')) $('send-recipient-input').value = '';
-    }
+    clearSendField('send-amount-input', 'amount');
+    clearSendField('send-recipient-input', 'recipient');
+    pushSendFormVm({ amount: '', busy: false });
     clearSendMaxSweepState(st);
     _sendCachedCrossQuote = null;
     _sendCrossQuoteWarn = null;
@@ -309,10 +329,7 @@
     if (!result.ok && result.code === 'SEND_GAS_INSUFFICIENT') handleSendAmountInput();
     if (!result.ok) return { ...result, error: describeSendDomainError(result) };
     if (result.trimmed && result.applyAmountStr) {
-      const nextInp = $('send-amount-input');
-      if (nextInp && (typeof document === 'undefined' || document.activeElement !== nextInp)) {
-        nextInp.value = result.applyAmountStr;
-      }
+      setSendFieldValue('send-amount-input', 'amount', result.applyAmountStr, true);
       markSendMaxSweep(asset, result.applyAmountStr);
       handleSendAmountInput({ preserveMaxSweep: true });
       result.toastMsg = t(
@@ -321,6 +338,16 @@
       );
     }
     return result;
+  }
+
+  // 签名前实时 Gas 校准 + Solana 免租校验（签名前后各一次，顺序与口径只写一份）。
+  async function resolveSendLiveGasForSign(domain, { wallet, asset, avail, rawAmtStr, isNative }) {
+    const gas = await reconcileSendLiveGasBeforeSignAsync({ wallet, asset, avail, rawAmtStr });
+    if (!gas.ok) return { ok: false, error: gas.error || '' };
+    const rent = typeof domain.checkSolRentExemption === 'function'
+      ? domain.checkSolRentExemption({ chain: asset.blockchain, isNative, available: gas.effectiveAvail, amount: gas.amt, gasBuffer: gas.gasBuf })
+      : { ok: true };
+    return rent.ok ? { ok: true, gas } : { ok: false, error: describeSendDomainError(rent) };
   }
 
   function checkChainAddressValid(crypto, net, addr) {
@@ -342,8 +369,11 @@
     return { valid: Boolean(legacy), error: '' };
   }
 
-  function handleSendAssetChange() {
-    const sym = ($('send-asset-select')?.value || '').toUpperCase();
+  // 切币种：选项先落到面板，再按 Domain 计划做「金额/Max/回执/旧报价」四清。
+  function handleSendAssetChange(symbol) {
+    const sym = String(symbol !== undefined && symbol !== null ? symbol : ($('send-asset-select')?.value || '')).toUpperCase();
+    if (!sym) return;
+    pushSendFormVm({ symbol: sym });
     populateSendSourceSelect(sym);
     const asset = getSelectedSendAsset();
     const domain = requireSendDomain('planSendAssetChange');
@@ -357,8 +387,7 @@
     if (change.clearCrossQuote) _sendCachedCrossQuote = null;
     if (change.clearMaxSweep) clearSendMaxSweepState(getState());
     // 切换币种/来源链必须清空金额：不做 activeElement 保护，避免输入框聚焦时残留旧金额。
-    const amtInput = $('send-amount-input');
-    if (change.clearAmount && amtInput) amtInput.value = '';
+    if (change.clearAmount) clearSendField('send-amount-input', 'amount');
     if (change.clearReceipt && typeof resetSendTxReceipt === 'function') resetSendTxReceipt();
     updateSendAvailabilityUI();
     if (change.targetEvmChain) _sendTargetEvmChain = change.targetEvmChain;
@@ -368,8 +397,9 @@
 
   function getSelectedSendAsset() {
     const wallet = getState().getActiveWallet();
-    const sym = ($('send-asset-select')?.value || '').toUpperCase();
-    const srcKey = $('send-source-select')?.value || '';
+    // 浏览器里选中项来自面板视图模型（零 DOM 回读）；Node 旧单测/旧 bundle 才回退读 select。
+    const sym = String(_sendFormVm.symbol || ($('send-asset-select')?.value || '')).toUpperCase();
+    const srcKey = _sendFormVm.sourceKey || ($('send-source-select')?.value || '');
     const allEntries = getSendSourceEntriesForWallet(wallet);
     return allEntries.find((e) => e.key === srcKey)
       || allEntries.find((e) => e.symbolKey === sym)
@@ -384,20 +414,20 @@
     return getWalletNativeBalanceForToken(wallet, asset.blockchain, asset.symbol, asset.contractAddress);
   }
 
-  function updateSendAvailabilityUI() {
-    // 来源链/币种切换后必须清空金额（含 Max 快照），不允许聚焦中残留。
+  // 来源链/币种切换后必须清空金额（含 Max 快照），不允许聚焦中残留；同时刷新可用余额与面板按钮态。
+  function updateSendAvailabilityUI(sourceKey) {
+    if (sourceKey !== undefined && sourceKey !== null) pushSendFormVm({ sourceKey: String(sourceKey) });
     clearSendMaxSweepState(getState());
-    if (typeof resetFormFields === 'function') {
-      resetFormFields(['send-amount-input']);
-    } else {
-      const amtInpUi = $('send-amount-input');
-      if (amtInpUi) amtInpUi.value = '';
-    }
+    clearSendField('send-amount-input', 'amount');
+    const wallet = getState().getActiveWallet();
     const asset = getSelectedSendAsset();
-    const bal = getSendSourceAvailable();
-    if (asset) {
-      pushSendPanelProps('send-available-bal', { text: `${formatBal(bal, 6)} ${asset.symbol}` });
-    }
+    const avail = getSendSourceAvailable();
+    pushSendPanelProps('send-available-bal', { text: asset ? `${formatBal(avail, 6)} ${asset.symbol}` : '' });
+    // 确认按钮的余额拦截用「扣 Gas 预留后的可用余额」，与执行前 planSendSubmission 同一口径。
+    const effectiveAvail = asset && wallet
+      ? resolveSendEffectiveAvail(avail, resolveEffectiveSendGasPlan(wallet, asset), asset).effectiveAvail
+      : null;
+    pushSendFormVm({ available: avail, availableEffective: effectiveAvail, availableText: formatBal(effectiveAvail, 4) });
     if (asset && isNativeSendAsset(asset)) {
       prefetchSendLiveGasAsync(false).catch(() => {});
     }
@@ -415,16 +445,17 @@
     const st = getState();
     const wallet = st.getActiveWallet();
     const asset = getSelectedSendAsset();
-    if (!opts || !opts.preserveMaxSweep) {
-      clearSendMaxSweepState(st);
-    }
+    const amtStr = opts && opts.value !== undefined ? String(opts.value) : ($('send-amount-input')?.value || '');
+    if (opts && opts.value !== undefined) setSendFieldState('amount', amtStr);
+    pushSendFormVm({ amount: amtStr });
+    if (!(opts && opts.preserveMaxSweep)) clearSendMaxSweepState(st);
     const fixBanner = $('send-gas-fix-banner');
     if (!fixBanner || !wallet || !asset) {
       if (fixBanner) fixBanner.classList.add('hidden');
       pushSendPanelProps('send-gas-fix-text', { text: '' });
       return null;
     }
-    const amt = Number($('send-amount-input')?.value || 0);
+    const amt = Number(amtStr || 0);
     if (!Number.isFinite(amt) || amt <= 0 || !isNativeSendAsset(asset)) {
       hideSendGasFix();
       return null;
@@ -461,20 +492,17 @@
   function applySendMaxSpendableFix() {
     const asset = getSelectedSendAsset();
     const feePlan = handleSendAmountInput();
-    const inp = $('send-amount-input');
-    if (inp && (typeof document === 'undefined' || document.activeElement !== inp) && feePlan && feePlan.maxSpendableStr && feePlan.maxSpendableStr !== '0') {
-      inp.value = feePlan.maxSpendableStr;
-      if (asset) markSendMaxSweep(asset, feePlan.maxSpendableStr);
-      $('send-gas-fix-banner')?.classList.add('hidden');
-      handleSendAmountInput({ preserveMaxSweep: true });
-    }
+    if (!feePlan || !feePlan.maxSpendableStr || feePlan.maxSpendableStr === '0') return;
+    setSendFieldValue('send-amount-input', 'amount', feePlan.maxSpendableStr, true);
+    if (asset) markSendMaxSweep(asset, feePlan.maxSpendableStr);
+    $('send-gas-fix-banner')?.classList.add('hidden');
+    handleSendAmountInput({ preserveMaxSweep: true });
   }
 
   let _sendMaxSeq = 0;
 
   async function setSendMaxAmount() {
     const st = getState();
-    const contracts = getContracts();
     const wallet = st.getActiveWallet();
     const asset = getSelectedSendAsset();
     const bal = getSendSourceAvailable();
@@ -490,9 +518,7 @@
     if (!isNativeSendAsset(asset)) {
       const rawUnits = getWalletTokenRawBaseUnits(wallet, asset.blockchain, asset.contractAddress);
       const maxStr = formatMaxDecimalString(bal, asset.decimals ?? 6, rawUnits);
-      if (typeof document === 'undefined' || document.activeElement !== inp) {
-        inp.value = maxStr;
-      }
+      setSendFieldValue('send-amount-input', 'amount', maxStr, true);
       markSendMaxSweep(asset, maxStr);
       handleSendAmountInput({ preserveMaxSweep: true });
       return;
@@ -518,9 +544,7 @@
         exactFeeBaseUnits: gasPlan.exactFeeBaseUnits
       });
       const nextVal = maxInfo.maxAmountStr || '0';
-      if (inp && (typeof document === 'undefined' || document.activeElement !== inp)) {
-        inp.value = nextVal;
-      }
+      setSendFieldValue('send-amount-input', 'amount', nextVal, true);
       const sweep = markSendMaxSweep(curAsset, nextVal, Boolean(nextVal && nextVal !== '0'));
       handleSendAmountInput({ preserveMaxSweep: sweep._isMaxSweep });
     } finally {
@@ -531,9 +555,8 @@
   async function pasteToSendAddress() {
     try {
       const text = await navigator.clipboard.readText();
-      const inp = $('send-recipient-input');
-      if (inp && text) {
-        inp.value = text.trim();
+      if (text) {
+        setSendFieldValue('send-recipient-input', 'recipient', text.trim());
         handleSendRecipientInput();
       }
     } catch (_) {
@@ -541,10 +564,12 @@
     }
   }
 
-  function handleSendRecipientInput() {
+  function handleSendRecipientInput(value) {
     const crypto = getCrypto();
     const tokens = getTokens();
-    const addr = ($('send-recipient-input')?.value || '').trim();
+    const raw = value !== undefined && value !== null ? String(value) : ($('send-recipient-input')?.value || '');
+    const addr = raw.trim();
+    if (value !== undefined && value !== null) setSendFieldState('recipient', raw);
     const evmRow = $('send-evm-chain-row');
     if (!addr) {
       pushSendPanelProps('send-detected-net', { text: '', tone: '' });
@@ -718,32 +743,19 @@
 
     let sendSucceeded = false;
     let sendStepper = null;
-    const btn = $('btn-confirm-send');
-    const prevBtnText = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('发送中...', 'Sending...');
-    }
+    // 按钮的「发送中…」由 Preact 面板按 busy 渲染，旧层不再改 textContent / disabled。
+    pushSendFormVm({ busy: true });
 
     try {
       if (isNativeGas) {
-        const preGas = await reconcileSendLiveGasBeforeSignAsync({ wallet, asset, avail, rawAmtStr });
-        if (!preGas.ok) {
-          throw new Error(preGas.error);
+        const preGas = await resolveSendLiveGasForSign(domain, { wallet, asset, avail, rawAmtStr, isNative: isNativeGas });
+        if (!preGas.ok) throw new Error(preGas.error);
+        ({ gasPlan, gasBuf, gasMeta, effectiveAvail } = preGas.gas);
+        if (preGas.gas.trimmed) {
+          rawAmtStr = preGas.gas.amtStr;
+          amountNum = preGas.gas.amt;
+          if (preGas.gas.toastMsg) showToast(preGas.gas.toastMsg);
         }
-        gasPlan = preGas.gasPlan;
-        gasBuf = preGas.gasBuf;
-        gasMeta = preGas.gasMeta;
-        effectiveAvail = preGas.effectiveAvail;
-        if (preGas.trimmed) {
-          rawAmtStr = preGas.amtStr;
-          amountNum = preGas.amt;
-          if (preGas.toastMsg) showToast(preGas.toastMsg);
-        }
-        const rent = typeof domain.checkSolRentExemption === 'function'
-          ? domain.checkSolRentExemption({ chain: asset.blockchain, isNative: isNativeGas, available: effectiveAvail, amount: amountNum, gasBuffer: gasBuf })
-          : { ok: true };
-        if (!rent.ok) throw new Error(describeSendDomainError(rent));
       }
 
       let exactAmt = rawAmtStr || amountNum;
@@ -776,26 +788,16 @@
         return;
       }
       if (isNativeGas) {
-        const postGas = await reconcileSendLiveGasBeforeSignAsync({ wallet, asset, avail, rawAmtStr: String(exactAmt) });
+        const postGas = await resolveSendLiveGasForSign(domain, { wallet, asset, avail, rawAmtStr: String(exactAmt), isNative: isNativeGas });
         if (!postGas.ok) {
           if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
           throw new Error(postGas.error);
         }
-        gasPlan = postGas.gasPlan;
-        gasBuf = postGas.gasBuf;
-        gasMeta = postGas.gasMeta;
-        effectiveAvail = postGas.effectiveAvail;
-        if (postGas.trimmed) {
-          exactAmt = postGas.amtStr;
-          amountNum = postGas.amt;
-          if (postGas.toastMsg) showToast(postGas.toastMsg);
-        }
-        const rent = typeof domain.checkSolRentExemption === 'function'
-          ? domain.checkSolRentExemption({ chain: asset.blockchain, isNative: isNativeGas, available: effectiveAvail, amount: amountNum, gasBuffer: gasBuf })
-          : { ok: true };
-        if (!rent.ok) {
-          if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-          throw new Error(describeSendDomainError(rent));
+        ({ gasPlan, gasBuf, gasMeta, effectiveAvail } = postGas.gas);
+        if (postGas.gas.trimmed) {
+          exactAmt = postGas.gas.amtStr;
+          amountNum = postGas.gas.amt;
+          if (postGas.gas.toastMsg) showToast(postGas.gas.toastMsg);
         }
       }
       sendStepper = sendPlan && typeof createTxStepperController === 'function'
@@ -907,10 +909,7 @@
       showToast(errMsg);
     } finally {
       if (guard) guard.finish({ ok: sendSucceeded });
-      if (btn) {
-        btn.disabled = false;
-        if (prevBtnText) btn.textContent = prevBtnText;
-      }
+      pushSendFormVm({ busy: false });
     }
   }
 
@@ -921,4 +920,3 @@
     const previewEl = $('send-route-preview');
     if (previewEl) previewEl.textContent = fallbackText || '';
   }
-
