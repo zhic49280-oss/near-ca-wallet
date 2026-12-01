@@ -1529,3 +1529,13 @@
 - 等价性证据：迁移前逐字快照 `test/fixtures/i18n-dict-baseline.json`（327 条 ×2）作为外部基准，`test/unit/i18n-dict.spec.mjs` 比对 key 数量 / 排序 / 逐条文案 / 顺序，并断言真实 `src/state.js` 的 `state.i18nDict.zh` 与 ESM 字典同一引用；`test/95-i18n-dict-e2e.test.js` 在真实 Chrome 375×812 里验证 `NearCAI18n` 发布、同引用与 `applyLanguage` 的中英切换。4 组变异（改文案 4 红 / 删 key 6 红 / 颠倒 `t` 3 红 / 桥键改名后重建 bundle → 浏览器 E2E 红）全部还原。
 - 后果：`010` 854→210 行，legacy 35,348→34,704；运行时接口（`state.i18nDict[lang][key]`、`state.t`、`state.applyLanguage`）零改动；`test/11` 的 4 行源码字符串断言删除（同处已有真实行为断言），`test/19` 的 vm 沙箱显式注入 `NearCAI18n`。
 - 剩余风险：① `020-i18n-render` 自带的 3 行 `t()` 与桥上 `t` 同语义但仍是两份实现（该片在禁改清单，随其迁移一起删）；② `010` 的 `require('./app/i18n/dict.mjs')` 是 legacy→app 的过渡读法，只在 Node 单测触发（浏览器无 `require`）；③ framework-ui.js 加载失败时启动即抛可读错误（不再有中文静态兜底）；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
+
+## 2026-12-01 · 发送 sheet 字段区渲染归 Preact，确认按钮态由 UI 唯一判定（C2-SEND-FORM-PREACT）
+
+- 背景：`080-send` 的字段区 markup 早已在 `CoreSheets.jsx`（Preact）里，但"内容"仍由旧层直写：`openSendSheet`/`populateSendSourceSelect` 用 `innerHTML` 拼 `<option>`，`executeUnifiedSend` 用 `textContent`/`disabled` 改确认按钮。结果是每次重开/切币种都有一次 DOM 重建，按钮态在点击后才靠 toast 报"余额不足"，且这些节点有两个 owner。
+- 决定一（渲染归 UI）：新增 `SendFormPanel.jsx`（字段区 + `SendConfirmButton`）作为唯一渲染实现，旧层只推一份 `send-form` 视图模型（选项文案、选中项、可用余额原始值与展示文本、当前金额、busy）。`080` 删除全部 option `innerHTML`、按钮 `textContent/disabled` 直写与 `escapeHtml` 用法。
+- 决定二（判定放纯函数）：`SendFormPanelModel.jsx`（无 JSX）导出 `resolveSendConfirmView`，以「扣 Gas 预留后的可用余额」为上限，超限 → 按钮 `disabled` 且文案就是「币种 余额不足 (当前可用: X 币种)」；余额未知（同步中）不伪造不足，仍交执行前 `planSendSubmission` 拦截。抽成无 JSX 模块是为了 Node/Vitest 能真实调用它（`.jsx` 需要 Preact JSX 运行时，`vitest.config.mjs` 未装插件）。
+- 决定三（输入框仍不受控）：`#send-amount-input`/`#send-recipient-input` 不绑定 `value`，值继续由旧层 `resetFormFields`/`setSendFieldValue` 同步并镜像到 `NearCAState.send.amount|recipient`。原因：`220` 地址簿、`231` 扫码直接写 `.value`，`082` 直接读 `.value`，受控绑定会让这些链路在下次重渲染时被静默回滚。渲染期不读任何 DOM 值。
+- 决定四（语言跟随）：浏览器里 `NearCAFramework` 未导出 `notifyFrameworkState`，Preact 的 `lang` topic 今日无在线接收者；`080` 用 `state.onLanguageChange` 重推同一份 props 让按钮文案跟随，主入口导出后自动升级。
+- 后果：`080` 924→922 行（legacy 34,697→34,695），新增 `SendFormPanel.jsx` 171 行 + `SendFormPanelModel.jsx` 39 行；新增 8 例单测 + E2E 96（零 innerHTML / 双清 / 余额拦截 / 中英跟随）；4 组变异全部变红并还原。**卡片"降到 400 行以下"的目标未达成**：剩余 286 行的 `executeUnifiedSend` 与约 250 行 Gas 校准/最大可花/跨链报价 glue 是"请求留旧层"的执行路径，`081/082` 禁改且 freeze 门禁禁止新增 `.part.js`，只能由后续卡把它们搬进 082 或 `src/domain/send/`。
+- 剩余风险：① 输入值仍由旧层同步（见决定三），"Preact 拥有输入值"要等 082/220 一起迁移；② `#btn-confirm-send`/`send-tx-receipt`/`send-route-preview` 的 `hidden` 仍由 081/`closeAllSheets` 切 class，Preact 只拥有 disabled/文案（class prop 不变 → Preact 不重写，双 owner 靠此规避）；③ `?v=` 未递增（`sw.js`/index-html 在禁改清单）。

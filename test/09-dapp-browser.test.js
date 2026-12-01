@@ -1246,7 +1246,8 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
 
   // 5. HTML Gas-Fix Banners, Zero Inline Events in ui-controller & SW v6.29
   const swapHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'SwapLimitView.jsx'), 'utf8');
-  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'sheets', 'CoreSheets.jsx'), 'utf8');
+  // 发送字段区已迁进 Preact（SendFormPanel.jsx）：Gas 提示条与「设为最大可用」按钮的宿主在那里。
+  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'SendFormPanel.jsx'), 'utf8');
   assert.ok(swapHtml.includes('id="swap-gas-fix-banner"') && swapHtml.includes('applySwapMaxSpendableFix()'));
   assert.ok(sendHtml.includes('id="send-gas-fix-banner"') && sendHtml.includes('applySendMaxSpendableFix'));
 

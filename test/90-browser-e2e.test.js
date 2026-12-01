@@ -593,15 +593,20 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.waitFor(`document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet open');
     await cdp.typeReal('#send-recipient-input', 'alice.near');
     await cdp.typeReal('#send-amount-input', '999999');
+    // 余额不足：确认按钮直接置灰并就地显示「余额不足 (当前可用: …)」，点击不再发请求
+    // （旧实现是点击后弹 toast；拦截提前到按钮态，断言强度不变）。
+    await cdp.waitFor(`(() => {
+      const b = document.getElementById('btn-confirm-send');
+      return Boolean(b && b.disabled === true && /余额不足 \\(当前可用:/.test(b.textContent || ''));
+    })()`, 3000, 'send confirm disabled with balance hint');
     await cdp.clickReal('#btn-confirm-send');
-    await cdp.waitFor(`(document.getElementById('toast')?.textContent || '').trim().length > 0`, 2000, 'send insufficient balance toast');
 
     const toastCheck = await cdp.evalJs(`(() => {
-      const txt = (document.getElementById('toast')?.textContent || '').trim();
+      const txt = (document.getElementById('btn-confirm-send')?.textContent || '').trim();
       return { txt, hasJargon: /\\b(RPC|HTTP 4|WebView|CORS)\\b/i.test(txt) };
     })()`);
-    assert.match(toastCheck.txt, /余额不足|balance insufficient/i, `Send toast must positively report insufficient balance, got "${toastCheck.txt}"`);
-    assert.equal(toastCheck.hasJargon, false, `Send error toast must not leak jargon: ${toastCheck.txt}`);
+    assert.match(toastCheck.txt, /余额不足 \(当前可用: /, `Send button must positively report insufficient balance, got "${toastCheck.txt}"`);
+    assert.equal(toastCheck.hasJargon, false, `Send insufficient-balance copy must not leak jargon: ${toastCheck.txt}`);
     assert.equal(sendRpcAttempts, rpcBefore, 'Insufficient-balance send must be blocked before any RPC broadcast');
 
     await cdp.clickReal('#sheet-backdrop');
@@ -2430,13 +2435,17 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.match(pills.labelText, /\(EVM\)$/, `detected-network label must end with (EVM), got "${pills.labelText}"`);
     assert.equal(pills.labelColor, 'var(--cyan-glow)', `detected-network label must keep cyan tone, got "${pills.labelColor}"`);
 
-    // 3) 余额不足：本地拦截（先校验余额再发请求），文案与迁移前一致且零广播
+    // 3) 余额不足：本地拦截（先校验余额再发请求）——按钮置灰并把「余额不足 (当前可用: …)」就地展示，
+    //    点击禁用按钮不产生任何广播（旧 toast 路径已由 Preact 按钮态取代，断言强度不变）。
     const rpcBefore29 = sendRpcAttempts;
     await cdp.typeReal('#send-amount-input', '999999');
+    await cdp.waitFor(`(() => {
+      const b = document.getElementById('btn-confirm-send');
+      return Boolean(b && b.disabled === true && /余额不足 \\(当前可用:/.test(b.textContent || ''));
+    })()`, 3000, 'send confirm disabled with balance hint for E2E 29');
+    const insufToast = await cdp.evalJs(`(document.getElementById('btn-confirm-send')?.textContent || '').trim()`);
+    assert.match(insufToast, /余额不足 \(当前可用: /, `insufficient-balance copy must stay positive and show available, got "${insufToast}"`);
     await cdp.clickReal('#btn-confirm-send');
-    await cdp.waitFor(`/余额不足|balance insufficient/i.test(document.getElementById('toast')?.textContent || '')`, 3000, 'send insufficient balance toast for E2E 29');
-    const insufToast = await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`);
-    assert.match(insufToast, /余额不足|balance insufficient/i, `insufficient-balance toast must stay positive copy, got "${insufToast}"`);
     assert.equal(sendRpcAttempts, rpcBefore29, 'insufficient-balance send must be blocked locally before any broadcast');
 
     // 4) 切币种：金额（DOM）清空、收款人保留（与迁移前一致）、state 金额不得被持久化
