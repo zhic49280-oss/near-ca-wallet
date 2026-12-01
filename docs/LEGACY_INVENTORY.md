@@ -1,6 +1,6 @@
 # Legacy Inventory（静态盘点）
 
-> 生成时间：2026-11-30T10:47:09.586Z
+> 生成时间：2026-12-01T07:56:14.209Z
 > 命令：`node scripts/legacy-inventory.js`
 > 说明：正则 + 标识符计数的静态近似，用于排期/风险评估；不是 AST 级证明。
 
@@ -8,12 +8,12 @@
 
 | 指标 | 数值 |
 | --- | ---: |
-| 分片文件 | 86 |
-| 总行数 | 49,452 |
-| 顶层定义 | 1541 |
-| DOM id 引用 | 438 |
-| storage key 常量 | 23 |
-| innerHTML / insertAdjacentHTML | 59 |
+| 分片文件 | 82 |
+| 总行数 | 43,414 |
+| 顶层定义 | 1521 |
+| DOM id 引用 | 413 |
+| storage key 常量 | 21 |
+| innerHTML / insertAdjacentHTML | 53 |
 | fetch 调用 | 1 |
 | new WebSocket | 1 |
 
@@ -21,57 +21,57 @@
 
 | 组 | 文件 | 行数 | 定义 | DOM id | storage key | innerHTML | fetch | WebSocket |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ui-controller | 43 | 26,646 | 804 | 436 | 6 | 59 | 1 | 1 |
-| chain-contracts | 18 | 10,494 | 301 | 1 | 1 | 0 | 0 | 0 |
-| near-intents | 11 | 5,352 | 138 | 0 | 0 | 0 | 0 | 0 |
-| state | 3 | 2,398 | 87 | 0 | 15 | 0 | 0 | 0 |
-| crypto-engine | 5 | 2,345 | 148 | 0 | 0 | 0 | 0 | 0 |
+| ui-controller | 43 | 26,032 | 878 | 411 | 6 | 53 | 1 | 1 |
+| chain-contracts | 18 | 8,512 | 337 | 1 | 1 | 0 | 0 | 0 |
+| near-intents | 11 | 4,364 | 148 | 0 | 0 | 0 | 0 | 0 |
+| state | 3 | 2,249 | 92 | 0 | 13 | 0 | 0 | 0 |
 | token-registry | 6 | 2,217 | 63 | 1 | 1 | 0 | 0 | 0 |
+| crypto-engine | 1 | 40 | 3 | 0 | 0 | 0 | 0 | 0 |
 
 ## 被引用最多的共享符号（迁移切片的耦合点）
 
 | 符号 | 定义文件数 | 引用文件数 | 引用次数 | 定义位置（前 4） |
 | --- | ---: | ---: | ---: | --- |
-| `getState` | 1 | 38 | 355 | `src/parts/ui-controller/000-core.part.js` |
-| `fromBaseUnits` | 2 | 37 | 152 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
-| `getActiveWallet` | 1 | 33 | 149 | `src/parts/state/020-i18n-render.part.js` |
-| `showToast` | 1 | 29 | 248 | `src/parts/ui-controller/000-core.part.js` |
-| `toUserFriendlyError` | 2 | 27 | 81 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
-| `msg` | 1 | 26 | 202 | `src/parts/crypto-engine/000-core-hash-bip39.part.js` |
-| `api` | 1 | 24 | 120 | `src/parts/chain-contracts/140-exports.part.js` |
-| `getContracts` | 1 | 23 | 78 | `src/parts/ui-controller/000-core.part.js` |
-| `formatBal` | 1 | 22 | 114 | `src/parts/ui-controller/000-core.part.js` |
-| `shortenAddr` | 1 | 22 | 106 | `src/parts/ui-controller/000-core.part.js` |
-| `escapeHtml` | 2 | 21 | 208 | `src/parts/token-registry/000-core-icon-data.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
-| `ensureWalletSigningKeysAsync` | 1 | 20 | 62 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
+| `getState` | 1 | 38 | 359 | `src/parts/ui-controller/000-core.part.js` |
+| `fromBaseUnits` | 2 | 37 | 139 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
+| `getActiveWallet` | 1 | 33 | 148 | `src/parts/state/020-i18n-render.part.js` |
+| `showToast` | 1 | 29 | 244 | `src/parts/ui-controller/000-core.part.js` |
+| `toUserFriendlyError` | 2 | 27 | 83 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
+| `api` | 1 | 25 | 124 | `src/parts/chain-contracts/140-exports.part.js` |
+| `getContracts` | 1 | 23 | 79 | `src/parts/ui-controller/000-core.part.js` |
+| `formatBal` | 1 | 22 | 113 | `src/parts/ui-controller/000-core.part.js` |
+| `shortenAddr` | 1 | 22 | 105 | `src/parts/ui-controller/000-core.part.js` |
+| `ensureWalletSigningKeysAsync` | 1 | 20 | 63 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
+| `escapeHtml` | 2 | 19 | 197 | `src/parts/token-registry/000-core-icon-data.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `openSheet` | 1 | 18 | 39 | `src/parts/ui-controller/020-navigation.part.js` |
-| `toBaseUnits` | 2 | 16 | 51 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
-| `refreshAllBalancesAsync` | 1 | 16 | 47 | `src/parts/ui-controller/040-balance-sync.part.js` |
-| `validateSufficientChainBalance` | 1 | 16 | 42 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
-| `fetchJsonWithTimeout` | 3 | 15 | 54 | `src/parts/chain-contracts/030-rpc-balances.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/ui-controller/061-token-detail-ui.part.js` |
-| `getTokens` | 1 | 15 | 26 | `src/parts/ui-controller/000-core.part.js` |
+| `safeRequire` | 3 | 18 | 29 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
+| `refreshAllBalancesAsync` | 1 | 16 | 45 | `src/parts/ui-controller/040-balance-sync.part.js` |
+| `validateSufficientChainBalance` | 1 | 16 | 40 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
+| `fetchJsonWithTimeout` | 3 | 15 | 46 | `src/parts/chain-contracts/030-rpc-balances.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/ui-controller/061-token-detail-ui.part.js` |
 | `verifySecurityAuthAsync` | 1 | 14 | 33 | `src/parts/ui-controller/010-security.part.js` |
 | `resolveWalletEvmSender` | 1 | 14 | 32 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
+| `getTokens` | 1 | 14 | 26 | `src/parts/ui-controller/000-core.part.js` |
+| `state` | 1 | 13 | 221 | `src/parts/state/010-i18n-dict.part.js` |
 | `closeAllSheets` | 1 | 13 | 29 | `src/parts/ui-controller/020-navigation.part.js` |
-| `getIntents` | 1 | 13 | 21 | `src/parts/ui-controller/000-core.part.js` |
-| `state` | 1 | 12 | 205 | `src/parts/state/010-i18n-dict.part.js` |
-| `EVM_CHAINS` | 1 | 12 | 32 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
+| `getIntents` | 1 | 13 | 22 | `src/parts/ui-controller/000-core.part.js` |
+| `EVM_CHAINS` | 1 | 12 | 39 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
+| `toBaseUnits` | 2 | 12 | 35 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
 | `ensureEthersLoaded` | 1 | 12 | 32 | `src/parts/ui-controller/000-core.part.js` |
-| `resolveWalletChainBalance` | 1 | 11 | 35 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
+| `infra` | 1 | 11 | 64 | `src/parts/crypto-engine/000-core-hash-bip39.part.js` |
+| `storage` | 1 | 11 | 46 | `src/parts/state/020-i18n-render.part.js` |
+| `resolveWalletChainBalance` | 1 | 11 | 38 | `src/parts/chain-contracts/030-rpc-balances.part.js` |
 | `closeTxFlowModal` | 1 | 10 | 46 | `src/parts/ui-controller/115-tx-flow-ui.part.js` |
-| `DEFAULT_GAS_BUFFERS` | 1 | 10 | 21 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
+| `DEFAULT_GAS_BUFFERS` | 1 | 10 | 20 | `src/parts/chain-contracts/000-config-evm-chains.part.js` |
 | `quoteEvmDexSwap` | 1 | 10 | 20 | `src/parts/chain-contracts/071-evm-transfers.part.js` |
-| `UNIFIED_CORE_TOKENS` | 1 | 10 | 20 | `src/parts/token-registry/030-core-tokens.part.js` |
 | `quoteSolanaJupiterSwap` | 1 | 10 | 19 | `src/parts/chain-contracts/040-solana.part.js` |
-| `base58Decode` | 2 | 9 | 54 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/crypto-engine/010-address-encoding.part.js` |
-| `recordWalletActivity` | 1 | 9 | 48 | `src/parts/ui-controller/060-token-detail-core.part.js` |
+| `recordWalletActivity` | 1 | 9 | 46 | `src/parts/ui-controller/060-token-detail-core.part.js` |
 | `openTxPreviewModalAsync` | 1 | 9 | 33 | `src/parts/ui-controller/115-tx-flow-ui.part.js` |
 | `createTxStepperController` | 1 | 9 | 33 | `src/parts/ui-controller/115-tx-flow-ui.part.js` |
-| `resetFormFields` | 1 | 9 | 28 | `src/parts/ui-controller/000-core.part.js` |
+| `resetFormFields` | 1 | 9 | 30 | `src/parts/ui-controller/000-core.part.js` |
 | `quoteIntentSwapOrWithdraw` | 1 | 9 | 27 | `src/parts/near-intents/040-oneclick.part.js` |
 | `showConfirmDialogAsync` | 1 | 9 | 15 | `src/parts/ui-controller/000-core.part.js` |
-| `quoteNearRefFinanceSwap` | 1 | 9 | 12 | `src/parts/chain-contracts/120-near-ref-dex.part.js` |
-| `viewNearContractCall` | 1 | 8 | 42 | `src/parts/chain-contracts/120-near-ref-dex.part.js` |
+| `quoteNearRefFinanceSwap` | 1 | 9 | 13 | `src/parts/chain-contracts/120-near-ref-dex.part.js` |
+| `chainLabel` | 1 | 8 | 44 | `src/parts/near-intents/070-smart-hub.part.js` |
 
 ## 被多个文件引用的 DOM id
 
@@ -105,7 +105,6 @@
 | `perp-ob-mid-badge` | 2 | `src/parts/ui-controller/162-perps-orderbook.part.js`<br>`src/parts/ui-controller/163-perps-trade.part.js` |
 | `perp-tpsl-sheet-pair` | 2 | `src/parts/ui-controller/163-perps-trade.part.js`<br>`src/parts/ui-controller/240-lifecycle.part.js` |
 | `send-amount-input` | 2 | `src/parts/ui-controller/080-send.part.js`<br>`src/parts/ui-controller/082-send-execute.part.js` |
-| `send-detected-net` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/080-send.part.js` |
 | `send-evm-chain-row` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/080-send.part.js` |
 | `send-gas-fix-banner` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/080-send.part.js` |
 | `send-tx-receipt` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/081-send-receipt.part.js` |
@@ -117,6 +116,7 @@
 | `swap-from-balance` | 2 | `src/parts/ui-controller/040-balance-sync.part.js`<br>`src/parts/ui-controller/110-swap-quote.part.js` |
 | `swap-to-balance` | 2 | `src/parts/ui-controller/040-balance-sync.part.js`<br>`src/parts/ui-controller/110-swap-quote.part.js` |
 | `swap-usd-in` | 2 | `src/parts/ui-controller/100-swap-state.part.js`<br>`src/parts/ui-controller/110-swap-quote.part.js` |
+| `token-detail-history-all-btn` | 2 | `src/parts/ui-controller/060-token-detail-core.part.js`<br>`src/parts/ui-controller/061-token-detail-ui.part.js` |
 
 ## storage key 常量
 
@@ -138,8 +138,6 @@
 | `near_ca_staking_metrics_v3` | 1 | `src/parts/state/000-store.part.js` |
 | `near_ca_swap_pair_v1` | 1 | `src/parts/state/000-store.part.js` |
 | `near_ca_swap_picker_chain` | 1 | `src/parts/ui-controller/140-token-picker.part.js` |
-| `near_ca_vault_v1` | 1 | `src/parts/state/020-i18n-render.part.js` |
-| `near_ca_wallet_public_v1` | 1 | `src/parts/state/020-i18n-render.part.js` |
 | `near_ca_wallets_v1` | 1 | `src/parts/state/000-store.part.js` |
 | `near_ca_wc_project_id` | 1 | `src/parts/state/000-store.part.js` |
 | `near_ca_wc_session_wallets_v1` | 1 | `src/parts/ui-controller/229-walletconnect-core.part.js` |
@@ -150,36 +148,36 @@
 
 | 名称 | 文件数 | 文件（前 4） |
 | --- | ---: | --- |
-| `NearCAFramework` | 39 | `src/parts/chain-contracts/050-pearl.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/chain-contracts/070-evm.part.js`<br>`src/parts/chain-contracts/080-near.part.js` |
+| `NearCAFramework` | 42 | `src/parts/chain-contracts/040-solana.part.js`<br>`src/parts/chain-contracts/050-pearl.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/chain-contracts/070-evm.part.js` |
+| `NearCAExecution` | 15 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/040-solana.part.js`<br>`src/parts/chain-contracts/070-evm.part.js`<br>`src/parts/chain-contracts/080-near.part.js` |
 | `fetch` | 9 | `src/parts/chain-contracts/000-config-evm-chains.part.js`<br>`src/parts/chain-contracts/030-rpc-balances.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/chain-contracts/071-evm-transfers.part.js` |
 | `Capacitor` | 8 | `src/parts/chain-contracts/000-config-evm-chains.part.js`<br>`src/parts/chain-contracts/050-pearl.part.js`<br>`src/parts/chain-contracts/060-bitcoin.part.js`<br>`src/parts/near-intents/045-nearcom-confidential.part.js` |
 | `NearCA` | 7 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/140-exports.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/near-intents/090-intents-exports.part.js` |
-| `NearCACrypto` | 7 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/crypto-engine/000-core-hash-bip39.part.js`<br>`src/parts/crypto-engine/040-intents-mpc-vault.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
 | `NearCATokens` | 7 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/135-near-storage-misc.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/state/020-i18n-render.part.js` |
-| `state` | 7 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/100-staking-metrics.part.js`<br>`src/parts/crypto-engine/000-core-hash-bip39.part.js`<br>`src/parts/near-intents/000-core-utils.part.js` |
+| `NearCACrypto` | 6 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/crypto-engine/000-core-hash-bip39.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/state/000-store.part.js` |
 | `NearCAState` | 6 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/100-staking-metrics.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/state/000-store.part.js` |
+| `state` | 6 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/chain-contracts/100-staking-metrics.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/state/000-store.part.js` |
 | `addEventListener` | 5 | `src/parts/state/020-i18n-render.part.js`<br>`src/parts/ui-controller/010-security.part.js`<br>`src/parts/ui-controller/030-onboarding.part.js`<br>`src/parts/ui-controller/161-perps-chart.part.js` |
 | `NearCAContracts` | 5 | `src/parts/chain-contracts/140-exports.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/near-intents/050-near-pair-swap.part.js`<br>`src/parts/state/020-i18n-render.part.js` |
-| `crypto` | 4 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/crypto-engine/000-core-hash-bip39.part.js`<br>`src/parts/near-intents/045-nearcom-confidential.part.js`<br>`src/parts/ui-controller/010-security.part.js` |
 | `location` | 4 | `src/parts/chain-contracts/050-pearl.part.js`<br>`src/parts/near-intents/045-nearcom-confidential.part.js`<br>`src/parts/ui-controller/190-mining.part.js`<br>`src/parts/ui-controller/240-lifecycle.part.js` |
+| `NearCAInfra` | 4 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/state/020-i18n-render.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `__clearPbkdf2Cache` | 3 | `src/parts/crypto-engine/000-core-hash-bip39.part.js`<br>`src/parts/ui-controller/010-security.part.js`<br>`src/parts/ui-controller/030-onboarding.part.js` |
 | `ethers` | 3 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/229-walletconnect-core.part.js` |
 | `jsQR` | 3 | `src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/230-walletconnect.part.js`<br>`src/parts/ui-controller/231-qr-scanner.part.js` |
-| `NearCAInfra` | 3 | `src/parts/chain-contracts/020-utils-crypto.part.js`<br>`src/parts/near-intents/000-core-utils.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `NearCAIntents` | 3 | `src/parts/near-intents/090-intents-exports.part.js`<br>`src/parts/state/020-i18n-render.part.js`<br>`src/parts/ui-controller/000-core.part.js` |
 | `NearCAUI` | 3 | `src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/030-onboarding.part.js`<br>`src/parts/ui-controller/240-lifecycle.part.js` |
 | `scrollY` | 3 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/040-balance-sync.part.js`<br>`src/parts/ui-controller/162-perps-orderbook.part.js` |
+| `crypto` | 2 | `src/parts/near-intents/045-nearcom-confidential.part.js`<br>`src/parts/ui-controller/010-security.part.js` |
 | `pageYOffset` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/162-perps-orderbook.part.js` |
 | `PearlWalletConnect` | 2 | `src/parts/ui-controller/000-core.part.js`<br>`src/parts/ui-controller/230-walletconnect.part.js` |
 | `scrollTo` | 2 | `src/parts/ui-controller/020-navigation.part.js`<br>`src/parts/ui-controller/162-perps-orderbook.part.js` |
+| `__NEARCA_PREACT_PERP_TICKET__` | 1 | `src/parts/ui-controller/162-perps-orderbook.part.js` |
 | `BarcodeDetector` | 1 | `src/parts/ui-controller/231-qr-scanner.part.js` |
-| `BIP39_WORDLIST` | 1 | `src/parts/crypto-engine/000-core-hash-bip39.part.js` |
 | `confirm` | 1 | `src/parts/ui-controller/000-core.part.js` |
 | `devicePixelRatio` | 1 | `src/parts/ui-controller/161b-perps-chart-canvas.part.js` |
 | `innerHeight` | 1 | `src/parts/ui-controller/020-navigation.part.js` |
 | `navigator` | 1 | `src/parts/ui-controller/010-security.part.js` |
 | `NearCADAppBrowser` | 1 | `src/parts/ui-controller/000-core.part.js` |
-| `NearCAHyperliquid` | 1 | `src/parts/ui-controller/000-core.part.js` |
 
 ## 完整数据
 

@@ -179,11 +179,14 @@
   - 迁移完成：NEAR/EVM/Solana/BTC/Pearl 五大链转账与合约调用（`src/chains/*`）；send 表单校验与执行编排、swap 报价/执行序列/订单状态机、跨链中继、earn 质押/赎回/退出/指标、limit DCL 下单撤单、perps 纯计算、near-keys/balance-sync、价格与 1Click（`src/infra/*`）。
   - 护栏：`src/parts` 纳入依赖边界（新层禁止回引）、文件体积门禁、secret 深扫（fail-closed）、冻结基线可收紧不可放宽。
   - 终局线首步：`020-i18n-render` 持久化 → `src/infra/storage/`（16 键 + JSON 容错 + 缓存 TTL + 在途订单分键），`240-lifecycle` 启动编排 → `src/domain/wallet/boot-plan.mjs`；Perps 自选状态单源化（`domain/perps/favorites.mjs` + `app/store/usePerpFavorites.js`），列表星标由 Preact 驱动。
-  - **当前基线**：`npm run check` 全绿（Vitest 1308 例 / `node --test` 313 例含 E2E 1–25）；legacy 86 分片 / **45,870 行**（起点 50,292）；缓存版本 **7.05**。
+  - **当前基线**：`npm run check` 全绿（Vitest 1349 例 / `node --test` 318 例含 E2E 1–30）；legacy 82 分片 / **43,414 行**（起点 50,292，冻结基线已重锚）；缓存版本 **7.08**。
   - **像素级不变验收方法（新增门禁，端局线每页必做）**：同一 origin、同一 375×812 视口、同一导入钱包，分别用迁移前 commit 与迁移后 HEAD 采集 `#app-root` 下全部可见元素的 `getBoundingClientRect`，逐元素比较 id/class 与 x/y（容差 1px）。首页结果：wallet/swap/earn/hub 各 0 差异（共 2,420 元素），perp 仅 30 处文字宽度漂移（隐藏 sheet 行、y 不变）。
   - **剩余终局线**：`162-perps-orderbook`（57 处 DOM）、`163-perps-trade`、`164-perps-funding` 搬入 Preact；随后 `000/010` 核心壳与其余 ui-controller 分片；最后删除 `src/parts`、`build-parts.js` 与全部 `NearCAExecution`/`NearCAFramework` 过渡桥，切换单次 Vite 构建。
 
+  - **P0-CRYPTO-01 crypto-engine 五片并入四层（2026-12-01，wt/z-crypto）**：2,340 行零依赖密码学整体下沉 `src/infra/crypto/`（`bytes` / `hash` / `bip39` / `encoding` / `secp256k1` / `bip32` / `ed25519` / `near-mpc` 派生内核 / `derive` / `nep413` / `env` / `math` / `i18n`），由冻结的 `crypto` 对象（60 键，与迁移前 `Object.keys(globalThis.NearCACrypto)` 逐字同序）经 `NearCAInfra.crypto` 暴露；NEAR MPC 的**链语义**（网络/signer 合约/domain_id/账户 ID 校验/地址聚合）落在 `src/chains/near/mpc.mjs`，复用同一份派生公式（不写第二套）。旧 5 片 → 1 片 40 行 shim（沿用 `000-core-hash-bip39` 文件名，`globalThis.NearCACrypto = NearCAInfra.crypto` + `module.exports` + `__clearPbkdf2Cache`），legacy 45,719→43,414 行。新层不再读全局：`chains/solana/transfer.mjs` 的本地签名器默认取 `src/infra/crypto`，`domain/send/solana-transfer.mjs` 去掉 `host.NearCACrypto` 兜底（引擎只接受注入，Chains 侧默认 Infra）。等价性证据：① 新旧实现 573 项对拍 0 差异（哈希 12 种长度 ×4、HMAC、PBKDF2、Base58/Bech32/Base64、BIP-39、BIP-32/Ed25519/Schnorr/MPC 全网络·路径·选项、NEP-413 全返回字段、Borsh、键集合与类型）；② 新增 `test/unit/crypto-vectors.spec.mjs` 41 例公开向量（RFC 8032 向量 1/2、BIP-32 官方向量 1 的 m / m/0' / m/0'/1、BIP-39 助记词→seed 含 TREZOR 口令、SLIP-0010 m / m/0'、keccak256 与 SHA-2/SHA3 已知答案、EIP-55 规范 4 例、MPC 历史值、删除全局后仍可签名的行为断言）；③ 旧 `node --test` 318 例（含 E2E 1–30）全绿不变。3 组变异（keccak 轮常量 10 红、Solana 派生路径 1 红、BASE58 字符表 5 红）均还原。
+
 ## 5.2 新对话恢复流程（给 AI）
+
 1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 §5.1 → `docs/DECISIONS.md` 最近几条。
 2. `git log --oneline -10`、`git status`、`npm run check`，确认与 §5.1 描述一致；不一致先向用户说明。
 3. 从“下一步”里挑一项，按 `DEVELOPMENT_GUIDE` §2.4 五步法执行；完成后更新 §5.1 与 `DECISIONS.md`。

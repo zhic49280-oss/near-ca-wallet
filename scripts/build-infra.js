@@ -14,7 +14,9 @@ esbuild.buildSync({
   bundle: true,
   format: 'iife',
   globalName: 'NearCAInfra',
-  target: 'es2019',
+  // es2020：Infra 的密码学模块使用 BigInt（secp256k1/ed25519/BIP-32），ES2019 目标会刷满
+  // 「bigint literal 不可用」的告警。运行环境本就要求支持 BigInt（旧 crypto-engine 同款）。
+  target: 'es2020',
   banner: { js: '// GENERATED FILE: bundled by scripts/build-infra.js from src/infra/*.mjs. Edit the sources, then run npm run build.' },
   footer: {
     js: "if (typeof globalThis !== 'undefined') globalThis.NearCAInfra = NearCAInfra;\nif (typeof module !== 'undefined' && module.exports) module.exports = NearCAInfra;"

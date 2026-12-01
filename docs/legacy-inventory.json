@@ -1,32 +1,32 @@
 {
-  "generatedAt": "2026-11-30T10:47:09.586Z",
+  "generatedAt": "2026-12-01T07:56:14.209Z",
   "root": "src/parts",
-  "totalFiles": 86,
-  "totalLines": 49452,
-  "totalBytes": 2313857,
-  "totalDefinitions": 1541,
-  "totalDomIds": 438,
-  "totalStorageKeys": 23,
-  "totalInnerHtmlWrites": 59,
+  "totalFiles": 82,
+  "totalLines": 43414,
+  "totalBytes": 2101028,
+  "totalDefinitions": 1521,
+  "totalDomIds": 413,
+  "totalStorageKeys": 21,
+  "totalInnerHtmlWrites": 53,
   "totalFetchCalls": 1,
   "totalWebsockets": 1,
   "groups": [
     {
       "group": "ui-controller",
       "files": 43,
-      "lines": 26646,
-      "definitions": 804,
-      "domIds": 436,
+      "lines": 26032,
+      "definitions": 878,
+      "domIds": 411,
       "storageKeys": 6,
-      "innerHtmlWrites": 59,
+      "innerHtmlWrites": 53,
       "fetchCalls": 1,
       "websockets": 1
     },
     {
       "group": "chain-contracts",
       "files": 18,
-      "lines": 10494,
-      "definitions": 301,
+      "lines": 8512,
+      "definitions": 337,
       "domIds": 1,
       "storageKeys": 1,
       "innerHtmlWrites": 0,
@@ -36,8 +36,8 @@
     {
       "group": "near-intents",
       "files": 11,
-      "lines": 5352,
-      "definitions": 138,
+      "lines": 4364,
+      "definitions": 148,
       "domIds": 0,
       "storageKeys": 0,
       "innerHtmlWrites": 0,
@@ -47,21 +47,10 @@
     {
       "group": "state",
       "files": 3,
-      "lines": 2398,
-      "definitions": 87,
+      "lines": 2249,
+      "definitions": 92,
       "domIds": 0,
-      "storageKeys": 15,
-      "innerHtmlWrites": 0,
-      "fetchCalls": 0,
-      "websockets": 0
-    },
-    {
-      "group": "crypto-engine",
-      "files": 5,
-      "lines": 2345,
-      "definitions": 148,
-      "domIds": 0,
-      "storageKeys": 0,
+      "storageKeys": 13,
       "innerHtmlWrites": 0,
       "fetchCalls": 0,
       "websockets": 0
@@ -76,6 +65,17 @@
       "innerHtmlWrites": 0,
       "fetchCalls": 0,
       "websockets": 0
+    },
+    {
+      "group": "crypto-engine",
+      "files": 1,
+      "lines": 40,
+      "definitions": 3,
+      "domIds": 0,
+      "storageKeys": 0,
+      "innerHtmlWrites": 0,
+      "fetchCalls": 0,
+      "websockets": 0
     }
   ],
   "topSharedSymbols": [
@@ -84,7 +84,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 355,
+      "referenceCount": 359,
       "referencingFileCount": 38,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -133,7 +133,7 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/near-intents/000-core-utils.part.js"
       ],
-      "referenceCount": 152,
+      "referenceCount": 139,
       "referencingFileCount": 37,
       "referencingFiles": [
         "src/parts/chain-contracts/030-rpc-balances.part.js",
@@ -180,7 +180,7 @@
       "definedIn": [
         "src/parts/state/020-i18n-render.part.js"
       ],
-      "referenceCount": 149,
+      "referenceCount": 148,
       "referencingFileCount": 33,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -223,7 +223,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 248,
+      "referenceCount": 244,
       "referencingFileCount": 29,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -263,7 +263,7 @@
         "src/parts/chain-contracts/020-utils-crypto.part.js",
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 81,
+      "referenceCount": 83,
       "referencingFileCount": 27,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -296,48 +296,12 @@
       ]
     },
     {
-      "name": "msg",
-      "definedIn": [
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js"
-      ],
-      "referenceCount": 202,
-      "referencingFileCount": 26,
-      "referencingFiles": [
-        "src/parts/chain-contracts/000-config-evm-chains.part.js",
-        "src/parts/chain-contracts/030-rpc-balances.part.js",
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/chain-contracts/050-pearl.part.js",
-        "src/parts/chain-contracts/070-evm.part.js",
-        "src/parts/chain-contracts/071-evm-transfers.part.js",
-        "src/parts/chain-contracts/090-near-keys.part.js",
-        "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
-        "src/parts/crypto-engine/010-address-encoding.part.js",
-        "src/parts/crypto-engine/020-secp256k1-bip32.part.js",
-        "src/parts/ui-controller/000-core.part.js",
-        "src/parts/ui-controller/010-security.part.js",
-        "src/parts/ui-controller/082-send-execute.part.js",
-        "src/parts/ui-controller/110-swap-quote.part.js",
-        "src/parts/ui-controller/120-swap-execute-core.part.js",
-        "src/parts/ui-controller/151-limit-orders-ui.part.js",
-        "src/parts/ui-controller/160-perps-core.part.js",
-        "src/parts/ui-controller/163-perps-trade.part.js",
-        "src/parts/ui-controller/164-perps-funding.part.js",
-        "src/parts/ui-controller/169-earn-helpers.part.js",
-        "src/parts/ui-controller/170-earn.part.js",
-        "src/parts/ui-controller/180-near-keys.part.js",
-        "src/parts/ui-controller/229-walletconnect-core.part.js",
-        "src/parts/ui-controller/230-walletconnect.part.js",
-        "src/parts/ui-controller/235-dapp-browser.part.js"
-      ]
-    },
-    {
       "name": "api",
       "definedIn": [
         "src/parts/chain-contracts/140-exports.part.js"
       ],
-      "referenceCount": 120,
-      "referencingFileCount": 24,
+      "referenceCount": 124,
+      "referencingFileCount": 25,
       "referencingFiles": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js",
         "src/parts/chain-contracts/020-utils-crypto.part.js",
@@ -357,10 +321,11 @@
         "src/parts/chain-contracts/135-near-storage-misc.part.js",
         "src/parts/near-intents/000-core-utils.part.js",
         "src/parts/near-intents/010-near-tokens.part.js",
-        "src/parts/near-intents/020-prices.part.js",
         "src/parts/near-intents/045-nearcom-confidential.part.js",
         "src/parts/near-intents/060-bridges.part.js",
+        "src/parts/state/020-i18n-render.part.js",
         "src/parts/ui-controller/061-token-detail-ui.part.js",
+        "src/parts/ui-controller/160-perps-core.part.js",
         "src/parts/ui-controller/163-perps-trade.part.js",
         "src/parts/ui-controller/235-dapp-browser.part.js"
       ]
@@ -370,7 +335,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 78,
+      "referenceCount": 79,
       "referencingFileCount": 23,
       "referencingFiles": [
         "src/parts/ui-controller/030-onboarding.part.js",
@@ -403,7 +368,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 114,
+      "referenceCount": 113,
       "referencingFileCount": 22,
       "referencingFiles": [
         "src/parts/ui-controller/040-balance-sync.part.js",
@@ -435,7 +400,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 106,
+      "referenceCount": 105,
       "referencingFileCount": 22,
       "referencingFiles": [
         "src/parts/ui-controller/030-onboarding.part.js",
@@ -463,43 +428,11 @@
       ]
     },
     {
-      "name": "escapeHtml",
-      "definedIn": [
-        "src/parts/token-registry/000-core-icon-data.part.js",
-        "src/parts/ui-controller/000-core.part.js"
-      ],
-      "referenceCount": 208,
-      "referencingFileCount": 21,
-      "referencingFiles": [
-        "src/parts/token-registry/020-chain-meta-render.part.js",
-        "src/parts/ui-controller/030-onboarding.part.js",
-        "src/parts/ui-controller/050-token-list.part.js",
-        "src/parts/ui-controller/060-token-detail-core.part.js",
-        "src/parts/ui-controller/061-token-detail-ui.part.js",
-        "src/parts/ui-controller/080-send.part.js",
-        "src/parts/ui-controller/081-send-receipt.part.js",
-        "src/parts/ui-controller/090-receive.part.js",
-        "src/parts/ui-controller/110-swap-quote.part.js",
-        "src/parts/ui-controller/130-swap-orders.part.js",
-        "src/parts/ui-controller/140-token-picker.part.js",
-        "src/parts/ui-controller/150-limit-orders-core.part.js",
-        "src/parts/ui-controller/151-limit-orders-ui.part.js",
-        "src/parts/ui-controller/160-perps-core.part.js",
-        "src/parts/ui-controller/161-perps-chart.part.js",
-        "src/parts/ui-controller/162-perps-orderbook.part.js",
-        "src/parts/ui-controller/163-perps-trade.part.js",
-        "src/parts/ui-controller/169-earn-helpers.part.js",
-        "src/parts/ui-controller/170-earn.part.js",
-        "src/parts/ui-controller/180-near-keys.part.js",
-        "src/parts/ui-controller/235-dapp-browser.part.js"
-      ]
-    },
-    {
       "name": "ensureWalletSigningKeysAsync",
       "definedIn": [
         "src/parts/chain-contracts/030-rpc-balances.part.js"
       ],
-      "referenceCount": 62,
+      "referenceCount": 63,
       "referencingFileCount": 20,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -521,6 +454,36 @@
         "src/parts/ui-controller/162-perps-orderbook.part.js",
         "src/parts/ui-controller/180-near-keys.part.js",
         "src/parts/ui-controller/230-walletconnect.part.js",
+        "src/parts/ui-controller/235-dapp-browser.part.js"
+      ]
+    },
+    {
+      "name": "escapeHtml",
+      "definedIn": [
+        "src/parts/token-registry/000-core-icon-data.part.js",
+        "src/parts/ui-controller/000-core.part.js"
+      ],
+      "referenceCount": 197,
+      "referencingFileCount": 19,
+      "referencingFiles": [
+        "src/parts/token-registry/020-chain-meta-render.part.js",
+        "src/parts/ui-controller/030-onboarding.part.js",
+        "src/parts/ui-controller/050-token-list.part.js",
+        "src/parts/ui-controller/060-token-detail-core.part.js",
+        "src/parts/ui-controller/061-token-detail-ui.part.js",
+        "src/parts/ui-controller/080-send.part.js",
+        "src/parts/ui-controller/090-receive.part.js",
+        "src/parts/ui-controller/110-swap-quote.part.js",
+        "src/parts/ui-controller/130-swap-orders.part.js",
+        "src/parts/ui-controller/140-token-picker.part.js",
+        "src/parts/ui-controller/150-limit-orders-core.part.js",
+        "src/parts/ui-controller/151-limit-orders-ui.part.js",
+        "src/parts/ui-controller/160-perps-core.part.js",
+        "src/parts/ui-controller/161-perps-chart.part.js",
+        "src/parts/ui-controller/162-perps-orderbook.part.js",
+        "src/parts/ui-controller/169-earn-helpers.part.js",
+        "src/parts/ui-controller/170-earn.part.js",
+        "src/parts/ui-controller/180-near-keys.part.js",
         "src/parts/ui-controller/235-dapp-browser.part.js"
       ]
     },
@@ -553,30 +516,33 @@
       ]
     },
     {
-      "name": "toBaseUnits",
+      "name": "safeRequire",
       "definedIn": [
         "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/near-intents/000-core-utils.part.js"
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 51,
-      "referencingFileCount": 16,
+      "referenceCount": 29,
+      "referencingFileCount": 18,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
         "src/parts/chain-contracts/070-evm.part.js",
+        "src/parts/chain-contracts/071-evm-transfers.part.js",
         "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/090-near-keys.part.js",
+        "src/parts/chain-contracts/100-staking-metrics.part.js",
+        "src/parts/chain-contracts/120-near-ref-dex.part.js",
         "src/parts/chain-contracts/135-near-storage-misc.part.js",
-        "src/parts/chain-contracts/140-exports.part.js",
-        "src/parts/near-intents/090-intents-exports.part.js",
+        "src/parts/near-intents/080-cross-chain-relay.part.js",
+        "src/parts/ui-controller/040-balance-sync.part.js",
         "src/parts/ui-controller/080-send.part.js",
-        "src/parts/ui-controller/082-send-execute.part.js",
+        "src/parts/ui-controller/100-swap-state.part.js",
         "src/parts/ui-controller/110-swap-quote.part.js",
         "src/parts/ui-controller/120-swap-execute-core.part.js",
-        "src/parts/ui-controller/122-swap-execute-relay.part.js",
-        "src/parts/ui-controller/130-swap-orders.part.js",
-        "src/parts/ui-controller/131-swap-orders-followup.part.js",
         "src/parts/ui-controller/150-limit-orders-core.part.js",
-        "src/parts/ui-controller/151-limit-orders-ui.part.js"
+        "src/parts/ui-controller/160-perps-core.part.js",
+        "src/parts/ui-controller/170-earn.part.js",
+        "src/parts/ui-controller/180-near-keys.part.js"
       ]
     },
     {
@@ -584,7 +550,7 @@
       "definedIn": [
         "src/parts/ui-controller/040-balance-sync.part.js"
       ],
-      "referenceCount": 47,
+      "referenceCount": 45,
       "referencingFileCount": 16,
       "referencingFiles": [
         "src/parts/ui-controller/010-security.part.js",
@@ -610,7 +576,7 @@
       "definedIn": [
         "src/parts/chain-contracts/030-rpc-balances.part.js"
       ],
-      "referenceCount": 42,
+      "referenceCount": 40,
       "referencingFileCount": 16,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -638,7 +604,7 @@
         "src/parts/near-intents/000-core-utils.part.js",
         "src/parts/ui-controller/061-token-detail-ui.part.js"
       ],
-      "referenceCount": 54,
+      "referenceCount": 46,
       "referencingFileCount": 15,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -656,31 +622,6 @@
         "src/parts/near-intents/045-nearcom-confidential.part.js",
         "src/parts/near-intents/060-bridges.part.js",
         "src/parts/near-intents/080-cross-chain-relay.part.js"
-      ]
-    },
-    {
-      "name": "getTokens",
-      "definedIn": [
-        "src/parts/ui-controller/000-core.part.js"
-      ],
-      "referenceCount": 26,
-      "referencingFileCount": 15,
-      "referencingFiles": [
-        "src/parts/ui-controller/040-balance-sync.part.js",
-        "src/parts/ui-controller/050-token-list.part.js",
-        "src/parts/ui-controller/060-token-detail-core.part.js",
-        "src/parts/ui-controller/061-token-detail-ui.part.js",
-        "src/parts/ui-controller/080-send.part.js",
-        "src/parts/ui-controller/082-send-execute.part.js",
-        "src/parts/ui-controller/100-swap-state.part.js",
-        "src/parts/ui-controller/110-swap-quote.part.js",
-        "src/parts/ui-controller/130-swap-orders.part.js",
-        "src/parts/ui-controller/140-token-picker.part.js",
-        "src/parts/ui-controller/150-limit-orders-core.part.js",
-        "src/parts/ui-controller/151-limit-orders-ui.part.js",
-        "src/parts/ui-controller/162-perps-orderbook.part.js",
-        "src/parts/ui-controller/163-perps-trade.part.js",
-        "src/parts/ui-controller/170-earn.part.js"
       ]
     },
     {
@@ -732,6 +673,53 @@
       ]
     },
     {
+      "name": "getTokens",
+      "definedIn": [
+        "src/parts/ui-controller/000-core.part.js"
+      ],
+      "referenceCount": 26,
+      "referencingFileCount": 14,
+      "referencingFiles": [
+        "src/parts/ui-controller/040-balance-sync.part.js",
+        "src/parts/ui-controller/050-token-list.part.js",
+        "src/parts/ui-controller/060-token-detail-core.part.js",
+        "src/parts/ui-controller/061-token-detail-ui.part.js",
+        "src/parts/ui-controller/080-send.part.js",
+        "src/parts/ui-controller/082-send-execute.part.js",
+        "src/parts/ui-controller/100-swap-state.part.js",
+        "src/parts/ui-controller/110-swap-quote.part.js",
+        "src/parts/ui-controller/130-swap-orders.part.js",
+        "src/parts/ui-controller/140-token-picker.part.js",
+        "src/parts/ui-controller/150-limit-orders-core.part.js",
+        "src/parts/ui-controller/151-limit-orders-ui.part.js",
+        "src/parts/ui-controller/162-perps-orderbook.part.js",
+        "src/parts/ui-controller/170-earn.part.js"
+      ]
+    },
+    {
+      "name": "state",
+      "definedIn": [
+        "src/parts/state/010-i18n-dict.part.js"
+      ],
+      "referenceCount": 221,
+      "referencingFileCount": 13,
+      "referencingFiles": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/chain-contracts/040-solana.part.js",
+        "src/parts/chain-contracts/100-staking-metrics.part.js",
+        "src/parts/crypto-engine/000-core-hash-bip39.part.js",
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/state/000-store.part.js",
+        "src/parts/state/020-i18n-render.part.js",
+        "src/parts/ui-controller/000-core.part.js",
+        "src/parts/ui-controller/115-tx-flow-ui.part.js",
+        "src/parts/ui-controller/162-perps-orderbook.part.js",
+        "src/parts/ui-controller/163-perps-trade.part.js",
+        "src/parts/ui-controller/164-perps-funding.part.js",
+        "src/parts/ui-controller/240-lifecycle.part.js"
+      ]
+    },
+    {
       "name": "closeAllSheets",
       "definedIn": [
         "src/parts/ui-controller/020-navigation.part.js"
@@ -759,7 +747,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 21,
+      "referenceCount": 22,
       "referencingFileCount": 13,
       "referencingFiles": [
         "src/parts/ui-controller/040-balance-sync.part.js",
@@ -778,33 +766,11 @@
       ]
     },
     {
-      "name": "state",
-      "definedIn": [
-        "src/parts/state/010-i18n-dict.part.js"
-      ],
-      "referenceCount": 205,
-      "referencingFileCount": 12,
-      "referencingFiles": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/chain-contracts/100-staking-metrics.part.js",
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-        "src/parts/near-intents/000-core-utils.part.js",
-        "src/parts/near-intents/080-cross-chain-relay.part.js",
-        "src/parts/state/000-store.part.js",
-        "src/parts/state/020-i18n-render.part.js",
-        "src/parts/ui-controller/000-core.part.js",
-        "src/parts/ui-controller/115-tx-flow-ui.part.js",
-        "src/parts/ui-controller/164-perps-funding.part.js",
-        "src/parts/ui-controller/240-lifecycle.part.js"
-      ]
-    },
-    {
       "name": "EVM_CHAINS",
       "definedIn": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js"
       ],
-      "referenceCount": 32,
+      "referenceCount": 39,
       "referencingFileCount": 12,
       "referencingFiles": [
         "src/parts/chain-contracts/020-utils-crypto.part.js",
@@ -819,6 +785,29 @@
         "src/parts/ui-controller/229-walletconnect-core.part.js",
         "src/parts/ui-controller/230-walletconnect.part.js",
         "src/parts/ui-controller/235-dapp-browser.part.js"
+      ]
+    },
+    {
+      "name": "toBaseUnits",
+      "definedIn": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/near-intents/000-core-utils.part.js"
+      ],
+      "referenceCount": 35,
+      "referencingFileCount": 12,
+      "referencingFiles": [
+        "src/parts/chain-contracts/070-evm.part.js",
+        "src/parts/chain-contracts/080-near.part.js",
+        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/140-exports.part.js",
+        "src/parts/near-intents/090-intents-exports.part.js",
+        "src/parts/ui-controller/110-swap-quote.part.js",
+        "src/parts/ui-controller/120-swap-execute-core.part.js",
+        "src/parts/ui-controller/122-swap-execute-relay.part.js",
+        "src/parts/ui-controller/130-swap-orders.part.js",
+        "src/parts/ui-controller/131-swap-orders-followup.part.js",
+        "src/parts/ui-controller/150-limit-orders-core.part.js",
+        "src/parts/ui-controller/151-limit-orders-ui.part.js"
       ]
     },
     {
@@ -844,11 +833,53 @@
       ]
     },
     {
+      "name": "infra",
+      "definedIn": [
+        "src/parts/crypto-engine/000-core-hash-bip39.part.js"
+      ],
+      "referenceCount": 64,
+      "referencingFileCount": 11,
+      "referencingFiles": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/chain-contracts/030-rpc-balances.part.js",
+        "src/parts/chain-contracts/040-solana.part.js",
+        "src/parts/chain-contracts/080-near.part.js",
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/near-intents/020-prices.part.js",
+        "src/parts/near-intents/040-oneclick.part.js",
+        "src/parts/state/020-i18n-render.part.js",
+        "src/parts/ui-controller/000-core.part.js",
+        "src/parts/ui-controller/061-token-detail-ui.part.js",
+        "src/parts/ui-controller/240-lifecycle.part.js"
+      ]
+    },
+    {
+      "name": "storage",
+      "definedIn": [
+        "src/parts/state/020-i18n-render.part.js"
+      ],
+      "referenceCount": 46,
+      "referencingFileCount": 11,
+      "referencingFiles": [
+        "src/parts/chain-contracts/080-near.part.js",
+        "src/parts/chain-contracts/110-staking-execute.part.js",
+        "src/parts/chain-contracts/120-near-ref-dex.part.js",
+        "src/parts/chain-contracts/135-near-storage-misc.part.js",
+        "src/parts/near-intents/020-prices.part.js",
+        "src/parts/state/010-i18n-dict.part.js",
+        "src/parts/token-registry/010-icon-map-resolvers.part.js",
+        "src/parts/token-registry/040-dex-tokens-indexes.part.js",
+        "src/parts/ui-controller/180-near-keys.part.js",
+        "src/parts/ui-controller/210-near-storage.part.js",
+        "src/parts/ui-controller/240-lifecycle.part.js"
+      ]
+    },
+    {
       "name": "resolveWalletChainBalance",
       "definedIn": [
         "src/parts/chain-contracts/030-rpc-balances.part.js"
       ],
-      "referenceCount": 35,
+      "referenceCount": 38,
       "referencingFileCount": 11,
       "referencingFiles": [
         "src/parts/chain-contracts/040-solana.part.js",
@@ -889,7 +920,7 @@
       "definedIn": [
         "src/parts/chain-contracts/000-config-evm-chains.part.js"
       ],
-      "referenceCount": 21,
+      "referenceCount": 20,
       "referencingFileCount": 10,
       "referencingFiles": [
         "src/parts/chain-contracts/110-staking-execute.part.js",
@@ -925,26 +956,6 @@
       ]
     },
     {
-      "name": "UNIFIED_CORE_TOKENS",
-      "definedIn": [
-        "src/parts/token-registry/030-core-tokens.part.js"
-      ],
-      "referenceCount": 20,
-      "referencingFileCount": 10,
-      "referencingFiles": [
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/near-intents/000-core-utils.part.js",
-        "src/parts/near-intents/020-prices.part.js",
-        "src/parts/near-intents/030-ref-dex.part.js",
-        "src/parts/state/020-i18n-render.part.js",
-        "src/parts/token-registry/040-dex-tokens-indexes.part.js",
-        "src/parts/ui-controller/040-balance-sync.part.js",
-        "src/parts/ui-controller/050-token-list.part.js",
-        "src/parts/ui-controller/082-send-execute.part.js",
-        "src/parts/ui-controller/100-swap-state.part.js"
-      ]
-    },
-    {
       "name": "quoteSolanaJupiterSwap",
       "definedIn": [
         "src/parts/chain-contracts/040-solana.part.js"
@@ -965,31 +976,11 @@
       ]
     },
     {
-      "name": "base58Decode",
-      "definedIn": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/crypto-engine/010-address-encoding.part.js"
-      ],
-      "referenceCount": 54,
-      "referencingFileCount": 9,
-      "referencingFiles": [
-        "src/parts/chain-contracts/030-rpc-balances.part.js",
-        "src/parts/chain-contracts/040-solana.part.js",
-        "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/chain-contracts/135-near-storage-misc.part.js",
-        "src/parts/crypto-engine/030-ed25519-derivation.part.js",
-        "src/parts/crypto-engine/040-intents-mpc-vault.part.js",
-        "src/parts/ui-controller/180-near-keys.part.js",
-        "src/parts/ui-controller/230-walletconnect.part.js"
-      ]
-    },
-    {
       "name": "recordWalletActivity",
       "definedIn": [
         "src/parts/ui-controller/060-token-detail-core.part.js"
       ],
-      "referenceCount": 48,
+      "referenceCount": 46,
       "referencingFileCount": 9,
       "referencingFiles": [
         "src/parts/ui-controller/080-send.part.js",
@@ -1046,7 +1037,7 @@
       "definedIn": [
         "src/parts/ui-controller/000-core.part.js"
       ],
-      "referenceCount": 28,
+      "referenceCount": 30,
       "referencingFileCount": 9,
       "referencingFiles": [
         "src/parts/ui-controller/020-navigation.part.js",
@@ -1103,7 +1094,7 @@
       "definedIn": [
         "src/parts/chain-contracts/120-near-ref-dex.part.js"
       ],
-      "referenceCount": 12,
+      "referenceCount": 13,
       "referencingFileCount": 9,
       "referencingFiles": [
         "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
@@ -1118,21 +1109,21 @@
       ]
     },
     {
-      "name": "viewNearContractCall",
+      "name": "chainLabel",
       "definedIn": [
-        "src/parts/chain-contracts/120-near-ref-dex.part.js"
+        "src/parts/near-intents/070-smart-hub.part.js"
       ],
-      "referenceCount": 42,
+      "referenceCount": 44,
       "referencingFileCount": 8,
       "referencingFiles": [
-        "src/parts/chain-contracts/030-rpc-balances.part.js",
-        "src/parts/chain-contracts/080-near.part.js",
-        "src/parts/chain-contracts/100-staking-metrics.part.js",
+        "src/parts/chain-contracts/010-staking-pools-data.part.js",
         "src/parts/chain-contracts/110-staking-execute.part.js",
-        "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
-        "src/parts/chain-contracts/135-live-gas-estimator.part.js",
         "src/parts/chain-contracts/135-near-storage-misc.part.js",
-        "src/parts/chain-contracts/140-exports.part.js"
+        "src/parts/ui-controller/061-token-detail-ui.part.js",
+        "src/parts/ui-controller/080-send.part.js",
+        "src/parts/ui-controller/169-earn-helpers.part.js",
+        "src/parts/ui-controller/170-earn.part.js",
+        "src/parts/ui-controller/235-dapp-browser.part.js"
       ]
     }
   ],
@@ -1375,14 +1366,6 @@
       ]
     },
     {
-      "id": "send-detected-net",
-      "fileCount": 2,
-      "files": [
-        "src/parts/ui-controller/020-navigation.part.js",
-        "src/parts/ui-controller/080-send.part.js"
-      ]
-    },
-    {
       "id": "send-evm-chain-row",
       "fileCount": 2,
       "files": [
@@ -1468,6 +1451,14 @@
       "files": [
         "src/parts/ui-controller/100-swap-state.part.js",
         "src/parts/ui-controller/110-swap-quote.part.js"
+      ]
+    },
+    {
+      "id": "token-detail-history-all-btn",
+      "fileCount": 2,
+      "files": [
+        "src/parts/ui-controller/060-token-detail-core.part.js",
+        "src/parts/ui-controller/061-token-detail-ui.part.js"
       ]
     }
   ],
@@ -1585,20 +1576,6 @@
       ]
     },
     {
-      "key": "near_ca_vault_v1",
-      "fileCount": 1,
-      "files": [
-        "src/parts/state/020-i18n-render.part.js"
-      ]
-    },
-    {
-      "key": "near_ca_wallet_public_v1",
-      "fileCount": 1,
-      "files": [
-        "src/parts/state/020-i18n-render.part.js"
-      ]
-    },
-    {
       "key": "near_ca_wallets_v1",
       "fileCount": 1,
       "files": [
@@ -1637,10 +1614,20 @@
   "topGlobals": [
     {
       "name": "NearCAFramework",
-      "fileCount": 39,
+      "fileCount": 42,
       "files": [
+        "src/parts/chain-contracts/040-solana.part.js",
         "src/parts/chain-contracts/050-pearl.part.js",
         "src/parts/chain-contracts/060-bitcoin.part.js",
+        "src/parts/chain-contracts/070-evm.part.js"
+      ]
+    },
+    {
+      "name": "NearCAExecution",
+      "fileCount": 15,
+      "files": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/chain-contracts/040-solana.part.js",
         "src/parts/chain-contracts/070-evm.part.js",
         "src/parts/chain-contracts/080-near.part.js"
       ]
@@ -1676,16 +1663,6 @@
       ]
     },
     {
-      "name": "NearCACrypto",
-      "fileCount": 7,
-      "files": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-        "src/parts/crypto-engine/040-intents-mpc-vault.part.js",
-        "src/parts/near-intents/000-core-utils.part.js"
-      ]
-    },
-    {
       "name": "NearCATokens",
       "fileCount": 7,
       "files": [
@@ -1696,17 +1673,27 @@
       ]
     },
     {
-      "name": "state",
-      "fileCount": 7,
+      "name": "NearCACrypto",
+      "fileCount": 6,
       "files": [
         "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/chain-contracts/100-staking-metrics.part.js",
         "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-        "src/parts/near-intents/000-core-utils.part.js"
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/state/000-store.part.js"
       ]
     },
     {
       "name": "NearCAState",
+      "fileCount": 6,
+      "files": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/chain-contracts/100-staking-metrics.part.js",
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/state/000-store.part.js"
+      ]
+    },
+    {
+      "name": "state",
       "fileCount": 6,
       "files": [
         "src/parts/chain-contracts/020-utils-crypto.part.js",
@@ -1736,16 +1723,6 @@
       ]
     },
     {
-      "name": "crypto",
-      "fileCount": 4,
-      "files": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-        "src/parts/near-intents/045-nearcom-confidential.part.js",
-        "src/parts/ui-controller/010-security.part.js"
-      ]
-    },
-    {
       "name": "location",
       "fileCount": 4,
       "files": [
@@ -1753,6 +1730,16 @@
         "src/parts/near-intents/045-nearcom-confidential.part.js",
         "src/parts/ui-controller/190-mining.part.js",
         "src/parts/ui-controller/240-lifecycle.part.js"
+      ]
+    },
+    {
+      "name": "NearCAInfra",
+      "fileCount": 4,
+      "files": [
+        "src/parts/chain-contracts/020-utils-crypto.part.js",
+        "src/parts/near-intents/000-core-utils.part.js",
+        "src/parts/state/020-i18n-render.part.js",
+        "src/parts/ui-controller/000-core.part.js"
       ]
     },
     {
@@ -1783,15 +1770,6 @@
       ]
     },
     {
-      "name": "NearCAInfra",
-      "fileCount": 3,
-      "files": [
-        "src/parts/chain-contracts/020-utils-crypto.part.js",
-        "src/parts/near-intents/000-core-utils.part.js",
-        "src/parts/ui-controller/000-core.part.js"
-      ]
-    },
-    {
       "name": "NearCAIntents",
       "fileCount": 3,
       "files": [
@@ -1819,6 +1797,14 @@
       ]
     },
     {
+      "name": "crypto",
+      "fileCount": 2,
+      "files": [
+        "src/parts/near-intents/045-nearcom-confidential.part.js",
+        "src/parts/ui-controller/010-security.part.js"
+      ]
+    },
+    {
       "name": "pageYOffset",
       "fileCount": 2,
       "files": [
@@ -1843,17 +1829,17 @@
       ]
     },
     {
+      "name": "__NEARCA_PREACT_PERP_TICKET__",
+      "fileCount": 1,
+      "files": [
+        "src/parts/ui-controller/162-perps-orderbook.part.js"
+      ]
+    },
+    {
       "name": "BarcodeDetector",
       "fileCount": 1,
       "files": [
         "src/parts/ui-controller/231-qr-scanner.part.js"
-      ]
-    },
-    {
-      "name": "BIP39_WORDLIST",
-      "fileCount": 1,
-      "files": [
-        "src/parts/crypto-engine/000-core-hash-bip39.part.js"
       ]
     },
     {
@@ -1886,13 +1872,6 @@
     },
     {
       "name": "NearCADAppBrowser",
-      "fileCount": 1,
-      "files": [
-        "src/parts/ui-controller/000-core.part.js"
-      ]
-    },
-    {
-      "name": "NearCAHyperliquid",
       "fileCount": 1,
       "files": [
         "src/parts/ui-controller/000-core.part.js"
@@ -2211,8 +2190,8 @@
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
       "group": "chain-contracts",
-      "bytes": 30392,
-      "lines": 725,
+      "bytes": 24214,
+      "lines": 490,
       "definitions": [
         {
           "name": "safeRequire",
@@ -2275,95 +2254,15 @@
           "kind": "function"
         },
         {
-          "name": "base58Encode",
+          "name": "getChainsBytes",
           "kind": "function"
         },
         {
-          "name": "base58Decode",
+          "name": "chainsBytesCall",
           "kind": "function"
         },
         {
-          "name": "bytesToBase64",
-          "kind": "function"
-        },
-        {
-          "name": "base64ToBytes",
-          "kind": "function"
-        },
-        {
-          "name": "bytesToHex",
-          "kind": "function"
-        },
-        {
-          "name": "hexToBytes",
-          "kind": "function"
-        },
-        {
-          "name": "concatUint8Arrays",
-          "kind": "function"
-        },
-        {
-          "name": "decodeCompactU16",
-          "kind": "function"
-        },
-        {
-          "name": "encodeCompactU16",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU32LE",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU64LE",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU128LE",
-          "kind": "function"
-        },
-        {
-          "name": "encodeBorshString",
-          "kind": "function"
-        },
-        {
-          "name": "sha256BytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "rotl64",
-          "kind": "function"
-        },
-        {
-          "name": "keccakSponge256",
-          "kind": "function"
-        },
-        {
-          "name": "sha3_256Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "keccak256Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "secpMod",
-          "kind": "function"
-        },
-        {
-          "name": "secpInv",
-          "kind": "function"
-        },
-        {
-          "name": "secpPointAdd",
-          "kind": "function"
-        },
-        {
-          "name": "secpPointMultiply",
-          "kind": "function"
-        },
-        {
-          "name": "eip55ChecksumAddress",
+          "name": "requireMpcEvmDeriveFn",
           "kind": "function"
         },
         {
@@ -2387,39 +2286,71 @@
           "kind": "var"
         },
         {
-          "name": "BASE58_ALPHABET",
+          "name": "_chainsBytesBridge",
           "kind": "var"
         },
         {
-          "name": "KECCAK_RC",
+          "name": "_chainsBytesWarned",
           "kind": "var"
         },
         {
-          "name": "KECCAK_ROTC",
+          "name": "base58Encode",
           "kind": "var"
         },
         {
-          "name": "KECCAK_PILN",
+          "name": "base58Decode",
           "kind": "var"
         },
         {
-          "name": "MASK64",
+          "name": "bytesToBase64",
           "kind": "var"
         },
         {
-          "name": "SECP256K1_P",
+          "name": "base64ToBytes",
           "kind": "var"
         },
         {
-          "name": "SECP256K1_N",
+          "name": "bytesToHex",
           "kind": "var"
         },
         {
-          "name": "SECP256K1_GX",
+          "name": "hexToBytes",
           "kind": "var"
         },
         {
-          "name": "SECP256K1_GY",
+          "name": "concatUint8Arrays",
+          "kind": "var"
+        },
+        {
+          "name": "decodeCompactU16",
+          "kind": "var"
+        },
+        {
+          "name": "encodeCompactU16",
+          "kind": "var"
+        },
+        {
+          "name": "encodeU32LE",
+          "kind": "var"
+        },
+        {
+          "name": "encodeU64LE",
+          "kind": "var"
+        },
+        {
+          "name": "encodeU128LE",
+          "kind": "var"
+        },
+        {
+          "name": "encodeBorshString",
+          "kind": "var"
+        },
+        {
+          "name": "sha256BytesAsync",
+          "kind": "var"
+        },
+        {
+          "name": "MPC_EVM_DERIVE_METHODS",
           "kind": "var"
         }
       ],
@@ -2439,6 +2370,16 @@
         "normalizeDecimalInput",
         "toBaseUnits",
         "fromBaseUnits",
+        "getChainsBytes",
+        "chainsBytesCall",
+        "requireMpcEvmDeriveFn",
+        "deriveMpcEvmAddressAsync",
+        "_solFeeAtaCache",
+        "_solanaRpcPool",
+        "_nearRpcPool",
+        "_evmRpcPools",
+        "_chainsBytesBridge",
+        "_chainsBytesWarned",
         "base58Encode",
         "base58Decode",
         "bytesToBase64",
@@ -2453,29 +2394,7 @@
         "encodeU128LE",
         "encodeBorshString",
         "sha256BytesAsync",
-        "rotl64",
-        "keccakSponge256",
-        "sha3_256Bytes",
-        "keccak256Bytes",
-        "secpMod",
-        "secpInv",
-        "secpPointAdd",
-        "secpPointMultiply",
-        "eip55ChecksumAddress",
-        "deriveMpcEvmAddressAsync",
-        "_solFeeAtaCache",
-        "_solanaRpcPool",
-        "_nearRpcPool",
-        "_evmRpcPools",
-        "BASE58_ALPHABET",
-        "KECCAK_RC",
-        "KECCAK_ROTC",
-        "KECCAK_PILN",
-        "MASK64",
-        "SECP256K1_P",
-        "SECP256K1_N",
-        "SECP256K1_GX",
-        "SECP256K1_GY"
+        "MPC_EVM_DERIVE_METHODS"
       ],
       "domIds": [],
       "storageKeys": [],
@@ -2488,7 +2407,7 @@
         "NearCA",
         "NearCAState",
         "state",
-        "crypto"
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -2499,8 +2418,8 @@
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
       "group": "chain-contracts",
-      "bytes": 28320,
-      "lines": 615,
+      "bytes": 26794,
+      "lines": 579,
       "definitions": [
         {
           "name": "fetchJsonWithTimeout",
@@ -2580,9 +2499,21 @@
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
       "group": "chain-contracts",
-      "bytes": 50785,
-      "lines": 1184,
+      "bytes": 36276,
+      "lines": 829,
       "definitions": [
+        {
+          "name": "getSolanaChains",
+          "kind": "function"
+        },
+        {
+          "name": "requireSolanaChains",
+          "kind": "function"
+        },
+        {
+          "name": "getSolanaRpcCaller",
+          "kind": "function"
+        },
         {
           "name": "callSolanaRpc",
           "kind": "function"
@@ -2608,11 +2539,11 @@
           "kind": "function"
         },
         {
-          "name": "extractSolanaMpcSignatureBytes",
+          "name": "resolveSolanaSignerCapability",
           "kind": "function"
         },
         {
-          "name": "parseSolanaTxSignerKeys",
+          "name": "mapSolanaSignError",
           "kind": "function"
         },
         {
@@ -2628,19 +2559,7 @@
           "kind": "function"
         },
         {
-          "name": "solModPow",
-          "kind": "function"
-        },
-        {
-          "name": "isEd25519OnCurve",
-          "kind": "function"
-        },
-        {
           "name": "findSolanaPdaAsync",
-          "kind": "function"
-        },
-        {
-          "name": "decodeU64LE",
           "kind": "function"
         },
         {
@@ -2653,6 +2572,10 @@
         },
         {
           "name": "executeSolanaJupiterSwap",
+          "kind": "function"
+        },
+        {
+          "name": "mapSolanaChainsError",
           "kind": "function"
         },
         {
@@ -2692,45 +2615,38 @@
           "kind": "function"
         },
         {
-          "name": "SOL_ED25519_P",
+          "name": "_solanaChainsBridge",
           "kind": "var"
         },
         {
-          "name": "SOL_ED25519_D",
+          "name": "_solanaChainsWarned",
           "kind": "var"
         },
         {
-          "name": "SOLANA_STAKE_PROGRAM_ID",
-          "kind": "var"
-        },
-        {
-          "name": "SOLANA_SYSVAR_CLOCK",
-          "kind": "var"
-        },
-        {
-          "name": "SOLANA_SYSVAR_STAKE_HISTORY",
+          "name": "_solanaRpcCaller",
           "kind": "var"
         }
       ],
       "defNames": [
+        "getSolanaChains",
+        "requireSolanaChains",
+        "getSolanaRpcCaller",
         "callSolanaRpc",
         "waitForSolanaTxConfirmation",
         "raceWithGraceWindow",
         "fetchSolanaNativeAndSplBalances",
         "resolveSolanaFeeAta",
         "quoteSolanaJupiterSwap",
-        "extractSolanaMpcSignatureBytes",
-        "parseSolanaTxSignerKeys",
+        "resolveSolanaSignerCapability",
+        "mapSolanaSignError",
         "signSolanaBase64Tx",
         "broadcastAndConfirmSolanaTx",
         "signAndBroadcastSolanaBase64Tx",
-        "solModPow",
-        "isEd25519OnCurve",
         "findSolanaPdaAsync",
-        "decodeU64LE",
         "buildAndBroadcastSolanaInstructionsAsync",
         "resolveSolanaTokenDecimals",
         "executeSolanaJupiterSwap",
+        "mapSolanaChainsError",
         "executeSolanaNativeTransfer",
         "executeSolanaSplTransfer",
         "buildSolanaCloseOrBurnInstructions",
@@ -2740,16 +2656,17 @@
         "buildSolanaStakeWithdrawInstruction",
         "deactivateSolanaStakeAccount",
         "withdrawSolanaStakeAccount",
-        "SOL_ED25519_P",
-        "SOL_ED25519_D",
-        "SOLANA_STAKE_PROGRAM_ID",
-        "SOLANA_SYSVAR_CLOCK",
-        "SOLANA_SYSVAR_STAKE_HISTORY"
+        "_solanaChainsBridge",
+        "_solanaChainsWarned",
+        "_solanaRpcCaller"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAExecution",
+        "NearCAFramework"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -2817,7 +2734,7 @@
     {
       "path": "src/parts/chain-contracts/060-bitcoin.part.js",
       "group": "chain-contracts",
-      "bytes": 15528,
+      "bytes": 15885,
       "lines": 343,
       "definitions": [
         {
@@ -2825,7 +2742,7 @@
           "kind": "function"
         },
         {
-          "name": "getUtxoChainsBridge",
+          "name": "getBitcoinChainsBridge",
           "kind": "function"
         },
         {
@@ -2883,7 +2800,7 @@
       ],
       "defNames": [
         "fetchBtcFeeRateSatVb",
-        "getUtxoChainsBridge",
+        "getBitcoinChainsBridge",
         "mapBitcoinChainsError",
         "bitcoinTaprootScriptPubKey",
         "bitcoinOutputScriptPubKey",
@@ -2915,9 +2832,25 @@
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
       "group": "chain-contracts",
-      "bytes": 40253,
-      "lines": 892,
+      "bytes": 24865,
+      "lines": 489,
       "definitions": [
+        {
+          "name": "getEvmChains",
+          "kind": "function"
+        },
+        {
+          "name": "evmChainsCall",
+          "kind": "function"
+        },
+        {
+          "name": "createEvmRpcTransport",
+          "kind": "function"
+        },
+        {
+          "name": "createEvmChainReceiptGetter",
+          "kind": "function"
+        },
         {
           "name": "sliceEvmUint256WordHex",
           "kind": "function"
@@ -2935,7 +2868,7 @@
           "kind": "function"
         },
         {
-          "name": "isEvmReceiptSuccess",
+          "name": "mapEvmReceiptError",
           "kind": "function"
         },
         {
@@ -2959,31 +2892,43 @@
           "kind": "function"
         },
         {
-          "name": "getOrderedHealthyEvmRpcs",
-          "kind": "function"
-        },
-        {
-          "name": "createEvmStaticProvider",
-          "kind": "function"
-        },
-        {
           "name": "withEvmProviderFailover",
           "kind": "function"
         },
         {
-          "name": "isEvmDeterministicEstimateError",
+          "name": "getEvmSendBridge",
           "kind": "function"
         },
         {
-          "name": "getEvmFallbackGasLimit",
+          "name": "createEvmSignerCapability",
           "kind": "function"
         },
         {
-          "name": "sendEvmMpcSignedTransaction",
+          "name": "createEvmSendDeps",
           "kind": "function"
         },
         {
-          "name": "signEvmTypedDataUnified",
+          "name": "createEvmSendAdapter",
+          "kind": "function"
+        },
+        {
+          "name": "mapEvmSendError",
+          "kind": "function"
+        },
+        {
+          "name": "sendEvmViaLegacySender",
+          "kind": "function"
+        },
+        {
+          "name": "executeEvmSend",
+          "kind": "function"
+        },
+        {
+          "name": "sendEvmContractCall",
+          "kind": "function"
+        },
+        {
+          "name": "sendEvmStepsOnChains",
           "kind": "function"
         },
         {
@@ -2991,8 +2936,28 @@
           "kind": "function"
         },
         {
+          "name": "sendEvmMpcSignedTransaction",
+          "kind": "function"
+        },
+        {
+          "name": "mapEvmTypedDataError",
+          "kind": "function"
+        },
+        {
+          "name": "signEvmTypedDataUnified",
+          "kind": "function"
+        },
+        {
           "name": "executeEvmTransfer",
           "kind": "function"
+        },
+        {
+          "name": "_evmChainsBridge",
+          "kind": "var"
+        },
+        {
+          "name": "_evmChainsWarned",
+          "kind": "var"
         },
         {
           "name": "ARC_USDC_PRECOMPILE",
@@ -3004,25 +2969,37 @@
         }
       ],
       "defNames": [
+        "getEvmChains",
+        "evmChainsCall",
+        "createEvmRpcTransport",
+        "createEvmChainReceiptGetter",
         "sliceEvmUint256WordHex",
         "encodeMulticall3Aggregate3",
         "decodeMulticall3Aggregate3Result",
         "callEvmRpc",
-        "isEvmReceiptSuccess",
+        "mapEvmReceiptError",
         "waitForEvmTxConfirmation",
         "confirmEvmTxOrThrow",
         "waitForApprovalReceipt",
         "fetchEvmNativeAndErc20Balance",
         "fetchEvmChainBalancesBatch",
-        "getOrderedHealthyEvmRpcs",
-        "createEvmStaticProvider",
         "withEvmProviderFailover",
-        "isEvmDeterministicEstimateError",
-        "getEvmFallbackGasLimit",
-        "sendEvmMpcSignedTransaction",
-        "signEvmTypedDataUnified",
+        "getEvmSendBridge",
+        "createEvmSignerCapability",
+        "createEvmSendDeps",
+        "createEvmSendAdapter",
+        "mapEvmSendError",
+        "sendEvmViaLegacySender",
+        "executeEvmSend",
+        "sendEvmContractCall",
+        "sendEvmStepsOnChains",
         "sendEvmSignedTransaction",
+        "sendEvmMpcSignedTransaction",
+        "mapEvmTypedDataError",
+        "signEvmTypedDataUnified",
         "executeEvmTransfer",
+        "_evmChainsBridge",
+        "_evmChainsWarned",
         "ARC_USDC_PRECOMPILE",
         "LIFI_API_URL"
       ],
@@ -3030,6 +3007,7 @@
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
+        "NearCAExecution",
         "NearCAFramework"
       ],
       "urls": [],
@@ -3041,8 +3019,8 @@
     {
       "path": "src/parts/chain-contracts/071-evm-transfers.part.js",
       "group": "chain-contracts",
-      "bytes": 26201,
-      "lines": 580,
+      "bytes": 22949,
+      "lines": 511,
       "definitions": [
         {
           "name": "normalizeArcUsdcParams",
@@ -3087,11 +3065,15 @@
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
       "group": "chain-contracts",
-      "bytes": 24142,
-      "lines": 583,
+      "bytes": 15437,
+      "lines": 398,
       "definitions": [
         {
-          "name": "extractNearEd25519SeedHex",
+          "name": "getNearAccountChains",
+          "kind": "function"
+        },
+        {
+          "name": "requireNearAccountChains",
           "kind": "function"
         },
         {
@@ -3099,15 +3081,11 @@
           "kind": "function"
         },
         {
-          "name": "nearRpcPostAsync",
-          "kind": "function"
-        },
-        {
           "name": "encodeNearPublicKeyBorsh",
           "kind": "function"
         },
         {
-          "name": "extractNearOutcomeFailure",
+          "name": "nearRpcPostAsync",
           "kind": "function"
         },
         {
@@ -3137,26 +3115,37 @@
         {
           "name": "executeNearNep141Transfer",
           "kind": "function"
+        },
+        {
+          "name": "_nearAccountChains",
+          "kind": "var"
+        },
+        {
+          "name": "_nearAccountChainsWarned",
+          "kind": "var"
         }
       ],
       "defNames": [
-        "extractNearEd25519SeedHex",
+        "getNearAccountChains",
+        "requireNearAccountChains",
         "getWalletNearSignerCredentials",
-        "nearRpcPostAsync",
         "encodeNearPublicKeyBorsh",
-        "extractNearOutcomeFailure",
+        "nearRpcPostAsync",
         "buildSignAndBroadcastNearActionsWithOutcome",
         "buildSignAndBroadcastNearActions",
         "_signAndSendNearFunctionCallWithOutcome",
         "signAndSendNearFunctionCall",
         "signAndSendNearActionsBatch",
         "signAndSendNearTransfer",
-        "executeNearNep141Transfer"
+        "executeNearNep141Transfer",
+        "_nearAccountChains",
+        "_nearAccountChainsWarned"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
+        "NearCAExecution",
         "NearCAFramework"
       ],
       "urls": [],
@@ -3168,9 +3157,17 @@
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
       "group": "chain-contracts",
-      "bytes": 22457,
-      "lines": 584,
+      "bytes": 19789,
+      "lines": 514,
       "definitions": [
+        {
+          "name": "getNearKeysChains",
+          "kind": "function"
+        },
+        {
+          "name": "requireNearKeysChains",
+          "kind": "function"
+        },
         {
           "name": "fetchNearAccessKeysAsync",
           "kind": "function"
@@ -3189,6 +3186,14 @@
         },
         {
           "name": "checkNearAccountAvailability",
+          "kind": "function"
+        },
+        {
+          "name": "resolveNearKeySigner",
+          "kind": "function"
+        },
+        {
+          "name": "assertNearKeyFeeBalance",
           "kind": "function"
         },
         {
@@ -3222,14 +3227,26 @@
         {
           "name": "requestNearMpcChainSignature",
           "kind": "function"
+        },
+        {
+          "name": "_nearKeysChains",
+          "kind": "var"
+        },
+        {
+          "name": "_nearKeysChainsWarned",
+          "kind": "var"
         }
       ],
       "defNames": [
+        "getNearKeysChains",
+        "requireNearKeysChains",
         "fetchNearAccessKeysAsync",
         "buildAddKeyActionBytes",
         "buildDeleteKeyActionBytes",
         "buildDeleteAccountActionBytes",
         "checkNearAccountAvailability",
+        "resolveNearKeySigner",
+        "assertNearKeyFeeBalance",
         "addNearAccessKeyAsync",
         "deleteNearAccessKeyAsync",
         "rotateNearAccountKeyAsync",
@@ -3237,12 +3254,16 @@
         "normalizePayload32Bytes",
         "normalizeMpcEddsaBytes",
         "decodeSuccessValueJson",
-        "requestNearMpcChainSignature"
+        "requestNearMpcChainSignature",
+        "_nearKeysChains",
+        "_nearKeysChainsWarned"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAExecution"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -3252,8 +3273,8 @@
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
       "group": "chain-contracts",
-      "bytes": 46216,
-      "lines": 911,
+      "bytes": 42805,
+      "lines": 788,
       "definitions": [
         {
           "name": "findStakingPool",
@@ -3264,15 +3285,19 @@
           "kind": "function"
         },
         {
+          "name": "getEarnMetrics",
+          "kind": "function"
+        },
+        {
+          "name": "requireEarnMetrics",
+          "kind": "function"
+        },
+        {
           "name": "loadPersistedLlamaCache",
           "kind": "function"
         },
         {
           "name": "savePersistedLlamaCache",
-          "kind": "function"
-        },
-        {
-          "name": "filterAndSortLlamaPools",
           "kind": "function"
         },
         {
@@ -3308,16 +3333,21 @@
           "kind": "var"
         },
         {
-          "name": "RELEVANT_LLAMA_PROJECTS",
+          "name": "_earnMetricsBridge",
+          "kind": "var"
+        },
+        {
+          "name": "_earnMetricsWarned",
           "kind": "var"
         }
       ],
       "defNames": [
         "findStakingPool",
         "ethReadCall",
+        "getEarnMetrics",
+        "requireEarnMetrics",
         "loadPersistedLlamaCache",
         "savePersistedLlamaCache",
-        "filterAndSortLlamaPools",
         "fetchLiveStakingMetrics",
         "_runFetchLiveStakingMetrics",
         "_llamaPoolsCache",
@@ -3326,7 +3356,8 @@
         "LLAMA_STALE_TTL_MS",
         "_stakingMetricsCache",
         "_stakingMetricsInFlight",
-        "RELEVANT_LLAMA_PROJECTS"
+        "_earnMetricsBridge",
+        "_earnMetricsWarned"
       ],
       "domIds": [],
       "storageKeys": [
@@ -3336,6 +3367,7 @@
         "near_ca_llama_pools_v1"
       ],
       "globals": [
+        "NearCAExecution",
         "NearCAState",
         "state"
       ],
@@ -3348,15 +3380,35 @@
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
       "group": "chain-contracts",
-      "bytes": 24104,
-      "lines": 526,
+      "bytes": 25869,
+      "lines": 521,
       "definitions": [
         {
           "name": "resolveWalletPoolTokenBalance",
           "kind": "function"
         },
         {
+          "name": "getEarnExecutionBridge",
+          "kind": "function"
+        },
+        {
+          "name": "createEarnExecutionPorts",
+          "kind": "function"
+        },
+        {
           "name": "executeOnChainStaking",
+          "kind": "function"
+        },
+        {
+          "name": "ensureNearStorageIfExplicitlyNull",
+          "kind": "function"
+        },
+        {
+          "name": "stakeExecutionResult",
+          "kind": "function"
+        },
+        {
+          "name": "legacyExecuteOnChainStaking",
           "kind": "function"
         },
         {
@@ -3370,14 +3422,21 @@
       ],
       "defNames": [
         "resolveWalletPoolTokenBalance",
+        "getEarnExecutionBridge",
+        "createEarnExecutionPorts",
         "executeOnChainStaking",
+        "ensureNearStorageIfExplicitlyNull",
+        "stakeExecutionResult",
+        "legacyExecuteOnChainStaking",
         "fetchAllStakingRates",
         "executePoolStake"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAExecution"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -3387,15 +3446,23 @@
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
       "group": "chain-contracts",
-      "bytes": 26177,
-      "lines": 580,
+      "bytes": 12000,
+      "lines": 279,
       "definitions": [
         {
-          "name": "resolveNearDclPoolIds",
+          "name": "getNearRefDexChains",
           "kind": "function"
         },
         {
-          "name": "viewNearContractCall",
+          "name": "requireNearRefDexChains",
+          "kind": "function"
+        },
+        {
+          "name": "nearRefDexDeps",
+          "kind": "function"
+        },
+        {
+          "name": "resolveNearDclPoolIds",
           "kind": "function"
         },
         {
@@ -3403,19 +3470,15 @@
           "kind": "function"
         },
         {
-          "name": "quoteNearDclPoolSwap",
-          "kind": "function"
-        },
-        {
           "name": "normalizeNearRefTokenContract",
           "kind": "function"
         },
         {
-          "name": "resolveKnownOrApiRefV2PoolId",
+          "name": "viewNearContractCall",
           "kind": "function"
         },
         {
-          "name": "quoteDirectRefV2SingleHop",
+          "name": "quoteNearDclPoolSwap",
           "kind": "function"
         },
         {
@@ -3436,6 +3499,18 @@
         },
         {
           "name": "_sharedNearIntents",
+          "kind": "var"
+        },
+        {
+          "name": "_nearRefDexChains",
+          "kind": "var"
+        },
+        {
+          "name": "_nearRefDexChainsWarned",
+          "kind": "var"
+        },
+        {
+          "name": "_refDexAtLoad",
           "kind": "var"
         },
         {
@@ -3465,38 +3540,39 @@
         {
           "name": "NEAR_DCL_POOLS",
           "kind": "var"
-        },
-        {
-          "name": "_refV2PoolIdCache",
-          "kind": "var"
         }
       ],
       "defNames": [
+        "getNearRefDexChains",
+        "requireNearRefDexChains",
+        "nearRefDexDeps",
         "resolveNearDclPoolIds",
-        "viewNearContractCall",
         "computeSlippageMinAmount",
-        "quoteNearDclPoolSwap",
         "normalizeNearRefTokenContract",
-        "resolveKnownOrApiRefV2PoolId",
-        "quoteDirectRefV2SingleHop",
+        "viewNearContractCall",
+        "quoteNearDclPoolSwap",
         "quoteNearRefFinanceSwap",
         "ensureNearNep141StorageRegistered",
         "unwrapNearToNativeAsync",
         "prepareNearSwapFundingAndStorage",
         "_sharedNearIntents",
+        "_nearRefDexChains",
+        "_nearRefDexChainsWarned",
+        "_refDexAtLoad",
         "REF_FINANCE_CONTRACT",
         "REF_SMART_ROUTER_URL",
         "DCL_CONTRACT_ID",
         "WRAP_NEAR_CONTRACT",
         "NEAR_USDC_CONTRACT_REF",
         "KNOWN_REF_V2_POOLS",
-        "NEAR_DCL_POOLS",
-        "_refV2PoolIdCache"
+        "NEAR_DCL_POOLS"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAExecution"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -3506,9 +3582,17 @@
     {
       "path": "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
       "group": "chain-contracts",
-      "bytes": 12472,
+      "bytes": 13324,
       "lines": 318,
       "definitions": [
+        {
+          "name": "getLimitExecutionBridge",
+          "kind": "function"
+        },
+        {
+          "name": "createNearSwapExecutionPorts",
+          "kind": "function"
+        },
         {
           "name": "executeNearDclPoolSwap",
           "kind": "function"
@@ -3516,16 +3600,60 @@
         {
           "name": "executeNearRefFinanceSwap",
           "kind": "function"
+        },
+        {
+          "name": "legacyRequireSwapAmount",
+          "kind": "function"
+        },
+        {
+          "name": "resolveLegacyGasBuffer",
+          "kind": "function"
+        },
+        {
+          "name": "assertLegacyNearSwapBalance",
+          "kind": "function"
+        },
+        {
+          "name": "requireLegacyNearSigner",
+          "kind": "function"
+        },
+        {
+          "name": "readLegacyWrapBalance",
+          "kind": "function"
+        },
+        {
+          "name": "legacyRunNearSwapMailbox",
+          "kind": "function"
+        },
+        {
+          "name": "legacyExecuteNearDclPoolSwap",
+          "kind": "function"
+        },
+        {
+          "name": "legacyExecuteNearRefFinanceSwap",
+          "kind": "function"
         }
       ],
       "defNames": [
+        "getLimitExecutionBridge",
+        "createNearSwapExecutionPorts",
         "executeNearDclPoolSwap",
-        "executeNearRefFinanceSwap"
+        "executeNearRefFinanceSwap",
+        "legacyRequireSwapAmount",
+        "resolveLegacyGasBuffer",
+        "assertLegacyNearSwapBalance",
+        "requireLegacyNearSigner",
+        "readLegacyWrapBalance",
+        "legacyRunNearSwapMailbox",
+        "legacyExecuteNearDclPoolSwap",
+        "legacyExecuteNearRefFinanceSwap"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAExecution"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -3674,15 +3802,43 @@
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
       "group": "chain-contracts",
-      "bytes": 47678,
-      "lines": 997,
+      "bytes": 37605,
+      "lines": 797,
       "definitions": [
+        {
+          "name": "getNearStorageTools",
+          "kind": "function"
+        },
+        {
+          "name": "requireNearStorageTools",
+          "kind": "function"
+        },
+        {
+          "name": "toNearStorageToolsError",
+          "kind": "function"
+        },
+        {
+          "name": "resolveNearStorageTokenMetaFor",
+          "kind": "function"
+        },
         {
           "name": "scanNearReclaimableStorageAsync",
           "kind": "function"
         },
         {
           "name": "executeNearStorageReclaim",
+          "kind": "function"
+        },
+        {
+          "name": "getEarnDomain",
+          "kind": "function"
+        },
+        {
+          "name": "requireEarnDomain",
+          "kind": "function"
+        },
+        {
+          "name": "localizeEarnError",
           "kind": "function"
         },
         {
@@ -3726,17 +3882,32 @@
           "kind": "function"
         },
         {
-          "name": "DEFAULT_NEAR_STORAGE_SCAN_CONTRACTS",
+          "name": "_nearStorageTools",
           "kind": "var"
         },
         {
-          "name": "KNOWN_NEAR_STORAGE_META",
+          "name": "_earnDomainCache",
+          "kind": "var"
+        },
+        {
+          "name": "_earnDomainWarned",
+          "kind": "var"
+        },
+        {
+          "name": "EARN_DOMAIN_PATHS",
           "kind": "var"
         }
       ],
       "defNames": [
+        "getNearStorageTools",
+        "requireNearStorageTools",
+        "toNearStorageToolsError",
+        "resolveNearStorageTokenMetaFor",
         "scanNearReclaimableStorageAsync",
         "executeNearStorageReclaim",
+        "getEarnDomain",
+        "requireEarnDomain",
+        "localizeEarnError",
         "unstakeFromNearValidator",
         "withdrawFromNearValidator",
         "withdrawFromAaveV3",
@@ -3747,14 +3918,18 @@
         "redeemErc4626Vault",
         "unstakeJupiterDao",
         "exitLiquidStakingToken",
-        "DEFAULT_NEAR_STORAGE_SCAN_CONTRACTS",
-        "KNOWN_NEAR_STORAGE_META"
+        "_nearStorageTools",
+        "_earnDomainCache",
+        "_earnDomainWarned",
+        "EARN_DOMAIN_PATHS"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
-        "NearCATokens"
+        "NearCAFramework",
+        "NearCATokens",
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -3765,7 +3940,7 @@
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
       "group": "chain-contracts",
-      "bytes": 3666,
+      "bytes": 3687,
       "lines": 124,
       "definitions": [
         {
@@ -3792,839 +3967,33 @@
     {
       "path": "src/parts/crypto-engine/000-core-hash-bip39.part.js",
       "group": "crypto-engine",
-      "bytes": 33578,
-      "lines": 829,
+      "bytes": 1936,
+      "lines": 40,
       "definitions": [
         {
-          "name": "isEnglishLocale",
-          "kind": "function"
-        },
-        {
-          "name": "msg",
-          "kind": "function"
-        },
-        {
-          "name": "toUint8Array",
-          "kind": "function"
-        },
-        {
-          "name": "concatUint8Arrays",
-          "kind": "function"
-        },
-        {
-          "name": "bytesToHex",
-          "kind": "function"
-        },
-        {
-          "name": "hexToBytes",
-          "kind": "function"
-        },
-        {
-          "name": "bytesToBase64",
-          "kind": "function"
-        },
-        {
-          "name": "base64ToBytes",
-          "kind": "function"
-        },
-        {
-          "name": "getRandomBytes",
-          "kind": "function"
-        },
-        {
-          "name": "encodeBorshString",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU32LE",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU64LE",
-          "kind": "function"
-        },
-        {
-          "name": "encodeU128LE",
-          "kind": "function"
-        },
-        {
-          "name": "sha256Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "sha256BytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "sha512BytesPure",
-          "kind": "function"
-        },
-        {
-          "name": "sha512Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "sha512BytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "rotl64",
-          "kind": "function"
-        },
-        {
-          "name": "keccakSponge256",
-          "kind": "function"
-        },
-        {
-          "name": "keccak256Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "sha3_256Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "cryptoHmacSha512Sync",
-          "kind": "function"
-        },
-        {
-          "name": "cryptoHmacSha512Async",
-          "kind": "function"
-        },
-        {
-          "name": "normalizeMnemonicInput",
-          "kind": "function"
-        },
-        {
-          "name": "clearPbkdf2Cache",
-          "kind": "function"
-        },
-        {
-          "name": "cryptoPbkdf2Sync",
-          "kind": "function"
-        },
-        {
-          "name": "cryptoPbkdf2Async",
-          "kind": "function"
-        },
-        {
-          "name": "getBip39Wordlist",
-          "kind": "function"
-        },
-        {
-          "name": "ensureWordCaches",
-          "kind": "function"
-        },
-        {
-          "name": "getBip39WordSet",
-          "kind": "function"
-        },
-        {
-          "name": "verifyBip39Checksum",
-          "kind": "function"
-        },
-        {
-          "name": "generateMnemonic",
-          "kind": "function"
-        },
-        {
-          "name": "validateMnemonic",
-          "kind": "function"
-        },
-        {
-          "name": "BIP39_WORDS_FALLBACK",
+          "name": "infraSpecifier",
           "kind": "var"
         },
         {
-          "name": "nodeCrypto",
+          "name": "infra",
           "kind": "var"
         },
         {
-          "name": "_loadedNodeWordlist",
-          "kind": "var"
-        },
-        {
-          "name": "_cachedWordlistRef",
-          "kind": "var"
-        },
-        {
-          "name": "_cachedWordSet",
-          "kind": "var"
-        },
-        {
-          "name": "_cachedWordIndexMap",
-          "kind": "var"
-        },
-        {
-          "name": "SHA256_K",
-          "kind": "var"
-        },
-        {
-          "name": "SHA512_K_HI",
-          "kind": "var"
-        },
-        {
-          "name": "SHA512_K_LO",
-          "kind": "var"
-        },
-        {
-          "name": "KECCAK_RC",
-          "kind": "var"
-        },
-        {
-          "name": "KECCAK_ROTC",
-          "kind": "var"
-        },
-        {
-          "name": "KECCAK_PILN",
-          "kind": "var"
-        },
-        {
-          "name": "MASK64",
-          "kind": "var"
-        },
-        {
-          "name": "_pbkdf2Cache",
+          "name": "engine",
           "kind": "var"
         }
       ],
       "defNames": [
-        "isEnglishLocale",
-        "msg",
-        "toUint8Array",
-        "concatUint8Arrays",
-        "bytesToHex",
-        "hexToBytes",
-        "bytesToBase64",
-        "base64ToBytes",
-        "getRandomBytes",
-        "encodeBorshString",
-        "encodeU32LE",
-        "encodeU64LE",
-        "encodeU128LE",
-        "sha256Bytes",
-        "sha256BytesAsync",
-        "sha512BytesPure",
-        "sha512Bytes",
-        "sha512BytesAsync",
-        "rotl64",
-        "keccakSponge256",
-        "keccak256Bytes",
-        "sha3_256Bytes",
-        "cryptoHmacSha512Sync",
-        "cryptoHmacSha512Async",
-        "normalizeMnemonicInput",
-        "clearPbkdf2Cache",
-        "cryptoPbkdf2Sync",
-        "cryptoPbkdf2Async",
-        "getBip39Wordlist",
-        "ensureWordCaches",
-        "getBip39WordSet",
-        "verifyBip39Checksum",
-        "generateMnemonic",
-        "validateMnemonic",
-        "BIP39_WORDS_FALLBACK",
-        "nodeCrypto",
-        "_loadedNodeWordlist",
-        "_cachedWordlistRef",
-        "_cachedWordSet",
-        "_cachedWordIndexMap",
-        "SHA256_K",
-        "SHA512_K_HI",
-        "SHA512_K_LO",
-        "KECCAK_RC",
-        "KECCAK_ROTC",
-        "KECCAK_PILN",
-        "MASK64",
-        "_pbkdf2Cache"
+        "infraSpecifier",
+        "infra",
+        "engine"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
         "NearCACrypto",
-        "crypto",
-        "BIP39_WORDLIST",
-        "state",
         "__clearPbkdf2Cache"
-      ],
-      "urls": [],
-      "fetchCalls": 0,
-      "websockets": 0,
-      "innerHtmlWrites": 0,
-      "evalCalls": 0
-    },
-    {
-      "path": "src/parts/crypto-engine/010-address-encoding.part.js",
-      "group": "crypto-engine",
-      "bytes": 13695,
-      "lines": 373,
-      "definitions": [
-        {
-          "name": "base58Encode",
-          "kind": "function"
-        },
-        {
-          "name": "base58Decode",
-          "kind": "function"
-        },
-        {
-          "name": "bech32Polymod",
-          "kind": "function"
-        },
-        {
-          "name": "bech32HrpExpand",
-          "kind": "function"
-        },
-        {
-          "name": "convertBits",
-          "kind": "function"
-        },
-        {
-          "name": "encodeBech32m",
-          "kind": "function"
-        },
-        {
-          "name": "decodeBech32Any",
-          "kind": "function"
-        },
-        {
-          "name": "decodeBech32",
-          "kind": "function"
-        },
-        {
-          "name": "decodeBech32m",
-          "kind": "function"
-        },
-        {
-          "name": "base58CheckDecode",
-          "kind": "function"
-        },
-        {
-          "name": "validatePearlAddress",
-          "kind": "function"
-        },
-        {
-          "name": "eip55ChecksumAddress",
-          "kind": "function"
-        },
-        {
-          "name": "isNearNamedAccount",
-          "kind": "function"
-        },
-        {
-          "name": "isValidSolanaAddressFormat",
-          "kind": "function"
-        },
-        {
-          "name": "isValidBitcoinAddressFormat",
-          "kind": "function"
-        },
-        {
-          "name": "isValidTronAddressFormat",
-          "kind": "function"
-        },
-        {
-          "name": "validateChainAddress",
-          "kind": "function"
-        },
-        {
-          "name": "detectAddressNetwork",
-          "kind": "function"
-        },
-        {
-          "name": "BASE58_ALPHABET",
-          "kind": "var"
-        },
-        {
-          "name": "BASE58_MAP",
-          "kind": "var"
-        },
-        {
-          "name": "BECH32_CHARSET",
-          "kind": "var"
-        },
-        {
-          "name": "BECH32M_CONST",
-          "kind": "var"
-        },
-        {
-          "name": "EVM_NETWORKS",
-          "kind": "var"
-        }
-      ],
-      "defNames": [
-        "base58Encode",
-        "base58Decode",
-        "bech32Polymod",
-        "bech32HrpExpand",
-        "convertBits",
-        "encodeBech32m",
-        "decodeBech32Any",
-        "decodeBech32",
-        "decodeBech32m",
-        "base58CheckDecode",
-        "validatePearlAddress",
-        "eip55ChecksumAddress",
-        "isNearNamedAccount",
-        "isValidSolanaAddressFormat",
-        "isValidBitcoinAddressFormat",
-        "isValidTronAddressFormat",
-        "validateChainAddress",
-        "detectAddressNetwork",
-        "BASE58_ALPHABET",
-        "BASE58_MAP",
-        "BECH32_CHARSET",
-        "BECH32M_CONST",
-        "EVM_NETWORKS"
-      ],
-      "domIds": [],
-      "storageKeys": [],
-      "declaredStorageConstants": [],
-      "globals": [],
-      "urls": [],
-      "fetchCalls": 0,
-      "websockets": 0,
-      "innerHtmlWrites": 0,
-      "evalCalls": 0
-    },
-    {
-      "path": "src/parts/crypto-engine/020-secp256k1-bip32.part.js",
-      "group": "crypto-engine",
-      "bytes": 12862,
-      "lines": 324,
-      "definitions": [
-        {
-          "name": "secpMod",
-          "kind": "function"
-        },
-        {
-          "name": "secpModInverse",
-          "kind": "function"
-        },
-        {
-          "name": "secpJacDouble",
-          "kind": "function"
-        },
-        {
-          "name": "secpJacAdd",
-          "kind": "function"
-        },
-        {
-          "name": "secpJacToAffine",
-          "kind": "function"
-        },
-        {
-          "name": "secpPointAdd",
-          "kind": "function"
-        },
-        {
-          "name": "secpPointMultiply",
-          "kind": "function"
-        },
-        {
-          "name": "bip32DeriveMasterKey",
-          "kind": "function"
-        },
-        {
-          "name": "bip32DeriveMasterKeyAsync",
-          "kind": "function"
-        },
-        {
-          "name": "buildBip32ChildInput",
-          "kind": "function"
-        },
-        {
-          "name": "finishBip32Child",
-          "kind": "function"
-        },
-        {
-          "name": "parseBip32PathSegments",
-          "kind": "function"
-        },
-        {
-          "name": "bip32DerivePath",
-          "kind": "function"
-        },
-        {
-          "name": "bip32DerivePathAsync",
-          "kind": "function"
-        },
-        {
-          "name": "taggedHash",
-          "kind": "function"
-        },
-        {
-          "name": "tapTweakHash",
-          "kind": "function"
-        },
-        {
-          "name": "signSchnorrBip340",
-          "kind": "function"
-        },
-        {
-          "name": "liftXSecp256k1",
-          "kind": "function"
-        },
-        {
-          "name": "verifySchnorrBip340",
-          "kind": "function"
-        },
-        {
-          "name": "privateKeyToTaprootAddress",
-          "kind": "function"
-        },
-        {
-          "name": "SECP256K1_P",
-          "kind": "var"
-        },
-        {
-          "name": "SECP256K1_N",
-          "kind": "var"
-        },
-        {
-          "name": "SECP256K1_GX",
-          "kind": "var"
-        },
-        {
-          "name": "SECP256K1_GY",
-          "kind": "var"
-        }
-      ],
-      "defNames": [
-        "secpMod",
-        "secpModInverse",
-        "secpJacDouble",
-        "secpJacAdd",
-        "secpJacToAffine",
-        "secpPointAdd",
-        "secpPointMultiply",
-        "bip32DeriveMasterKey",
-        "bip32DeriveMasterKeyAsync",
-        "buildBip32ChildInput",
-        "finishBip32Child",
-        "parseBip32PathSegments",
-        "bip32DerivePath",
-        "bip32DerivePathAsync",
-        "taggedHash",
-        "tapTweakHash",
-        "signSchnorrBip340",
-        "liftXSecp256k1",
-        "verifySchnorrBip340",
-        "privateKeyToTaprootAddress",
-        "SECP256K1_P",
-        "SECP256K1_N",
-        "SECP256K1_GX",
-        "SECP256K1_GY"
-      ],
-      "domIds": [],
-      "storageKeys": [],
-      "declaredStorageConstants": [],
-      "globals": [],
-      "urls": [],
-      "fetchCalls": 0,
-      "websockets": 0,
-      "innerHtmlWrites": 0,
-      "evalCalls": 0
-    },
-    {
-      "path": "src/parts/crypto-engine/030-ed25519-derivation.part.js",
-      "group": "crypto-engine",
-      "bytes": 16926,
-      "lines": 473,
-      "definitions": [
-        {
-          "name": "edMod",
-          "kind": "function"
-        },
-        {
-          "name": "edPow",
-          "kind": "function"
-        },
-        {
-          "name": "edInv",
-          "kind": "function"
-        },
-        {
-          "name": "edAdd",
-          "kind": "function"
-        },
-        {
-          "name": "edPointScalarMult",
-          "kind": "function"
-        },
-        {
-          "name": "edEncodePoint",
-          "kind": "function"
-        },
-        {
-          "name": "edScalarMult",
-          "kind": "function"
-        },
-        {
-          "name": "edDecodePoint",
-          "kind": "function"
-        },
-        {
-          "name": "bytesToLeBigInt",
-          "kind": "function"
-        },
-        {
-          "name": "leBigIntTo32Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "parseSeed32Bytes",
-          "kind": "function"
-        },
-        {
-          "name": "parseEd25519KeyBytes",
-          "kind": "function"
-        },
-        {
-          "name": "ed25519PublicKeyFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "ed25519SignAsync",
-          "kind": "function"
-        },
-        {
-          "name": "ed25519VerifyAsync",
-          "kind": "function"
-        },
-        {
-          "name": "slip0010Ed25519DeriveFromSeedBytesSync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearFromSeed",
-          "kind": "function"
-        },
-        {
-          "name": "slip0010Ed25519DeriveFromSeedBytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "assertNonEmptyMnemonic",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearFromSeedBytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveSolanaFromSeedBytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveSolanaFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveEvmFromSeedBytesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveEvmFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "derivePearlFromSeed",
-          "kind": "function"
-        },
-        {
-          "name": "derivePearlFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveBitcoinFromSeed",
-          "kind": "function"
-        },
-        {
-          "name": "deriveBitcoinFromSeedAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveCandidatePearlAddressesAsync",
-          "kind": "function"
-        },
-        {
-          "name": "deriveAllChainKeysAsync",
-          "kind": "function"
-        },
-        {
-          "name": "ED_P",
-          "kind": "var"
-        },
-        {
-          "name": "ED_L",
-          "kind": "var"
-        },
-        {
-          "name": "ED_D",
-          "kind": "var"
-        },
-        {
-          "name": "ED_BX",
-          "kind": "var"
-        },
-        {
-          "name": "ED_BY",
-          "kind": "var"
-        },
-        {
-          "name": "ED_SQRT_M1",
-          "kind": "var"
-        },
-        {
-          "name": "ED_BASE_POINT",
-          "kind": "var"
-        },
-        {
-          "name": "ED_IDENTITY",
-          "kind": "var"
-        }
-      ],
-      "defNames": [
-        "edMod",
-        "edPow",
-        "edInv",
-        "edAdd",
-        "edPointScalarMult",
-        "edEncodePoint",
-        "edScalarMult",
-        "edDecodePoint",
-        "bytesToLeBigInt",
-        "leBigIntTo32Bytes",
-        "parseSeed32Bytes",
-        "parseEd25519KeyBytes",
-        "ed25519PublicKeyFromSeedAsync",
-        "ed25519SignAsync",
-        "ed25519VerifyAsync",
-        "slip0010Ed25519DeriveFromSeedBytesSync",
-        "deriveNearFromSeed",
-        "slip0010Ed25519DeriveFromSeedBytesAsync",
-        "assertNonEmptyMnemonic",
-        "deriveNearFromSeedBytesAsync",
-        "deriveNearFromSeedAsync",
-        "deriveSolanaFromSeedBytesAsync",
-        "deriveSolanaFromSeedAsync",
-        "deriveEvmFromSeedBytesAsync",
-        "deriveEvmFromSeedAsync",
-        "derivePearlFromSeed",
-        "derivePearlFromSeedAsync",
-        "deriveBitcoinFromSeed",
-        "deriveBitcoinFromSeedAsync",
-        "deriveCandidatePearlAddressesAsync",
-        "deriveAllChainKeysAsync",
-        "ED_P",
-        "ED_L",
-        "ED_D",
-        "ED_BX",
-        "ED_BY",
-        "ED_SQRT_M1",
-        "ED_BASE_POINT",
-        "ED_IDENTITY"
-      ],
-      "domIds": [],
-      "storageKeys": [],
-      "declaredStorageConstants": [],
-      "globals": [],
-      "urls": [],
-      "fetchCalls": 0,
-      "websockets": 0,
-      "innerHtmlWrites": 0,
-      "evalCalls": 0
-    },
-    {
-      "path": "src/parts/crypto-engine/040-intents-mpc-vault.part.js",
-      "group": "crypto-engine",
-      "bytes": 12543,
-      "lines": 346,
-      "definitions": [
-        {
-          "name": "signNep413IntentMessageAsync",
-          "kind": "function"
-        },
-        {
-          "name": "parseSecp256k1NearPublicKey",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcSecp256k1Point",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcEvmAddress",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcSolanaAddress",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcPearlAddress",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcBitcoinAddress",
-          "kind": "function"
-        },
-        {
-          "name": "deriveNearMpcAllAddresses",
-          "kind": "function"
-        },
-        {
-          "name": "NEP413_TAG_PREFIX",
-          "kind": "var"
-        },
-        {
-          "name": "NEAR_MPC_MAINNET_ROOT_KEY",
-          "kind": "var"
-        },
-        {
-          "name": "NEAR_MPC_TESTNET_ROOT_KEY",
-          "kind": "var"
-        },
-        {
-          "name": "NEAR_MPC_MAINNET_ED25519_ROOT_KEY",
-          "kind": "var"
-        },
-        {
-          "name": "_mpcAllCache",
-          "kind": "var"
-        },
-        {
-          "name": "NearCACrypto",
-          "kind": "var"
-        }
-      ],
-      "defNames": [
-        "signNep413IntentMessageAsync",
-        "parseSecp256k1NearPublicKey",
-        "deriveNearMpcSecp256k1Point",
-        "deriveNearMpcEvmAddress",
-        "deriveNearMpcSolanaAddress",
-        "deriveNearMpcPearlAddress",
-        "deriveNearMpcBitcoinAddress",
-        "deriveNearMpcAllAddresses",
-        "NEP413_TAG_PREFIX",
-        "NEAR_MPC_MAINNET_ROOT_KEY",
-        "NEAR_MPC_TESTNET_ROOT_KEY",
-        "NEAR_MPC_MAINNET_ED25519_ROOT_KEY",
-        "_mpcAllCache",
-        "NearCACrypto"
-      ],
-      "domIds": [],
-      "storageKeys": [],
-      "declaredStorageConstants": [],
-      "globals": [
-        "NearCACrypto"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -4986,11 +4355,15 @@
     {
       "path": "src/parts/near-intents/020-prices.part.js",
       "group": "near-intents",
-      "bytes": 43092,
-      "lines": 872,
+      "bytes": 2625,
+      "lines": 64,
       "definitions": [
         {
-          "name": "resolveLocalBundledLogo",
+          "name": "warnPriceInfraFallback",
+          "kind": "function"
+        },
+        {
+          "name": "getPriceService",
           "kind": "function"
         },
         {
@@ -5002,20 +4375,21 @@
           "kind": "function"
         },
         {
-          "name": "_execFetchLiveDefuseTokenPrices",
-          "kind": "function"
+          "name": "_priceServiceCache",
+          "kind": "var"
         },
         {
-          "name": "CANONICAL_PRICE_SYMBOLS",
+          "name": "_priceInfraWarned",
           "kind": "var"
         }
       ],
       "defNames": [
-        "resolveLocalBundledLogo",
+        "warnPriceInfraFallback",
+        "getPriceService",
         "seedLivePricesCache",
         "fetchLiveDefuseTokenPrices",
-        "_execFetchLiveDefuseTokenPrices",
-        "CANONICAL_PRICE_SYMBOLS"
+        "_priceServiceCache",
+        "_priceInfraWarned"
       ],
       "domIds": [],
       "storageKeys": [],
@@ -5141,9 +4515,21 @@
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
       "group": "near-intents",
-      "bytes": 28358,
-      "lines": 718,
+      "bytes": 22985,
+      "lines": 595,
       "definitions": [
+        {
+          "name": "warnOneClickInfraFallback",
+          "kind": "function"
+        },
+        {
+          "name": "getOneClickService",
+          "kind": "function"
+        },
+        {
+          "name": "emptyOneClickQuote",
+          "kind": "function"
+        },
         {
           "name": "quoteRawOneClick",
           "kind": "function"
@@ -5155,12 +4541,25 @@
         {
           "name": "quoteIntentSwapOrWithdraw",
           "kind": "function"
+        },
+        {
+          "name": "_oneClickServiceCache",
+          "kind": "var"
+        },
+        {
+          "name": "_oneClickInfraWarned",
+          "kind": "var"
         }
       ],
       "defNames": [
+        "warnOneClickInfraFallback",
+        "getOneClickService",
+        "emptyOneClickQuote",
         "quoteRawOneClick",
         "quoteCompositePrlSwap",
-        "quoteIntentSwapOrWithdraw"
+        "quoteIntentSwapOrWithdraw",
+        "_oneClickServiceCache",
+        "_oneClickInfraWarned"
       ],
       "domIds": [],
       "storageKeys": [],
@@ -5463,9 +4862,17 @@
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
       "group": "near-intents",
-      "bytes": 39939,
-      "lines": 899,
+      "bytes": 38006,
+      "lines": 842,
       "definitions": [
+        {
+          "name": "getRelayDomain",
+          "kind": "function"
+        },
+        {
+          "name": "warnRelayDomainFallback",
+          "kind": "function"
+        },
         {
           "name": "_execQuoteCrossChainWithDexRelay",
           "kind": "function"
@@ -5487,22 +4894,36 @@
           "kind": "function"
         },
         {
+          "name": "_relayDomainWarned",
+          "kind": "var"
+        },
+        {
+          "name": "_relayDeduper",
+          "kind": "var"
+        },
+        {
           "name": "_solverRelay403Until",
           "kind": "var"
         }
       ],
       "defNames": [
+        "getRelayDomain",
+        "warnRelayDomainFallback",
         "_execQuoteCrossChainWithDexRelay",
         "quoteCrossChainWithDexRelayLegacy",
         "signAndPublishNep413Intent",
         "fetchSwapOrderStatus",
         "submitExternalDepositTxHash",
+        "_relayDomainWarned",
+        "_relayDeduper",
         "_solverRelay403Until"
       ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
-      "globals": [],
+      "globals": [
+        "NearCAFramework"
+      ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
@@ -5761,7 +5182,7 @@
     {
       "path": "src/parts/state/010-i18n-dict.part.js",
       "group": "state",
-      "bytes": 37462,
+      "bytes": 37510,
       "lines": 855,
       "definitions": [
         {
@@ -5800,11 +5221,39 @@
     {
       "path": "src/parts/state/020-i18n-render.part.js",
       "group": "state",
-      "bytes": 43002,
-      "lines": 1047,
+      "bytes": 38758,
+      "lines": 898,
       "definitions": [
         {
+          "name": "storageInfra",
+          "kind": "function"
+        },
+        {
+          "name": "storage",
+          "kind": "function"
+        },
+        {
+          "name": "localStore",
+          "kind": "function"
+        },
+        {
+          "name": "persistJsonKey",
+          "kind": "function"
+        },
+        {
           "name": "getWalletDomain",
+          "kind": "function"
+        },
+        {
+          "name": "walletCodeError",
+          "kind": "function"
+        },
+        {
+          "name": "requireDomainModule",
+          "kind": "function"
+        },
+        {
+          "name": "walletSessionFn",
           "kind": "function"
         },
         {
@@ -5813,10 +5262,6 @@
         },
         {
           "name": "getActiveWallet",
-          "kind": "function"
-        },
-        {
-          "name": "serializeCompactErc20Map",
           "kind": "function"
         },
         {
@@ -5856,11 +5301,7 @@
           "kind": "function"
         },
         {
-          "name": "_collectStaticCatalogTokens",
-          "kind": "function"
-        },
-        {
-          "name": "_isStaleLocalSvgLogo",
+          "name": "tokenRegistry",
           "kind": "function"
         },
         {
@@ -5960,11 +5401,11 @@
           "kind": "function"
         },
         {
-          "name": "PUBLIC_WALLETS_STORAGE_KEY",
+          "name": "_storageInfra",
           "kind": "var"
         },
         {
-          "name": "VAULT_STORAGE_KEY",
+          "name": "_walletSessionDomain",
           "kind": "var"
         },
         {
@@ -6017,10 +5458,16 @@
         }
       ],
       "defNames": [
+        "storageInfra",
+        "storage",
+        "localStore",
+        "persistJsonKey",
         "getWalletDomain",
+        "walletCodeError",
+        "requireDomainModule",
+        "walletSessionFn",
         "t",
         "getActiveWallet",
-        "serializeCompactErc20Map",
         "saveWallets",
         "saveWalletsDebounced",
         "loadWallets",
@@ -6030,8 +5477,7 @@
         "saveContacts",
         "loadFavoriteTokens",
         "saveFavoriteTokens",
-        "_collectStaticCatalogTokens",
-        "_isStaleLocalSvgLogo",
+        "tokenRegistry",
         "loadCachedLiveTokens",
         "saveCachedLiveTokens",
         "loadCachedStakingMetrics",
@@ -6056,8 +5502,8 @@
         "loadCachedPerpSnapshot",
         "getCachedPerpCandles",
         "initState",
-        "PUBLIC_WALLETS_STORAGE_KEY",
-        "VAULT_STORAGE_KEY",
+        "_storageInfra",
+        "_walletSessionDomain",
         "_saveWalletsTimer",
         "PERP_CANDLE_MEM_MAX_KEYS",
         "PERP_CANDLE_MEM_MAX_BARS",
@@ -6072,14 +5518,8 @@
         "_perpSnapshotObSavedAt"
       ],
       "domIds": [],
-      "storageKeys": [
-        "PUBLIC_WALLETS_STORAGE_KEY",
-        "VAULT_STORAGE_KEY"
-      ],
-      "declaredStorageConstants": [
-        "near_ca_wallet_public_v1",
-        "near_ca_vault_v1"
-      ],
+      "storageKeys": [],
+      "declaredStorageConstants": [],
       "globals": [
         "NearCAFramework",
         "NearCATokens",
@@ -6088,7 +5528,8 @@
         "addEventListener",
         "NearCAState",
         "state",
-        "NearCA"
+        "NearCA",
+        "NearCAInfra"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -7257,9 +6698,17 @@
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
       "group": "ui-controller",
-      "bytes": 39125,
-      "lines": 873,
+      "bytes": 39853,
+      "lines": 855,
       "definitions": [
+        {
+          "name": "requireBalanceSyncDomain",
+          "kind": "function"
+        },
+        {
+          "name": "getPendingSpendStore",
+          "kind": "function"
+        },
         {
           "name": "rebuildPriceIndex",
           "kind": "function"
@@ -7311,6 +6760,18 @@
         {
           "name": "initHomePullToRefresh",
           "kind": "function"
+        },
+        {
+          "name": "_balanceSyncDomain",
+          "kind": "var"
+        },
+        {
+          "name": "_balanceSyncWarned",
+          "kind": "var"
+        },
+        {
+          "name": "_pendingSpendStore",
+          "kind": "var"
         },
         {
           "name": "_priceIndexMap",
@@ -7365,15 +6826,13 @@
           "kind": "var"
         },
         {
-          "name": "_pendingChainSpends",
-          "kind": "var"
-        },
-        {
           "name": "_ptrInitialized",
           "kind": "var"
         }
       ],
       "defNames": [
+        "requireBalanceSyncDomain",
+        "getPendingSpendStore",
         "rebuildPriceIndex",
         "getSymbolPrice",
         "getTokenUnitPrice",
@@ -7387,6 +6846,9 @@
         "reconcileFetchedChainBalance",
         "computePtrPullDistance",
         "initHomePullToRefresh",
+        "_balanceSyncDomain",
+        "_balanceSyncWarned",
+        "_pendingSpendStore",
         "_priceIndexMap",
         "_priceIndexLiveRef",
         "_priceIndexLiveLen",
@@ -7400,7 +6862,6 @@
         "_lastStakingPositionsSyncAt",
         "_nearDiscoverCooldown",
         "_pendingPostRefresh",
-        "_pendingChainSpends",
         "_ptrInitialized"
       ],
       "domIds": [
@@ -7417,7 +6878,8 @@
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
-        "scrollY"
+        "scrollY",
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -7874,9 +7336,29 @@
     {
       "path": "src/parts/ui-controller/080-send.part.js",
       "group": "ui-controller",
-      "bytes": 47916,
-      "lines": 1069,
+      "bytes": 50763,
+      "lines": 1053,
       "definitions": [
+        {
+          "name": "getSendDomainModule",
+          "kind": "function"
+        },
+        {
+          "name": "requireSendDomain",
+          "kind": "function"
+        },
+        {
+          "name": "pushSendPanelProps",
+          "kind": "function"
+        },
+        {
+          "name": "describeSendDomainError",
+          "kind": "function"
+        },
+        {
+          "name": "resolveSendGasSymbol",
+          "kind": "function"
+        },
         {
           "name": "renderSendEvmChainPills",
           "kind": "function"
@@ -7910,11 +7392,23 @@
           "kind": "function"
         },
         {
+          "name": "resetSendFormAfterSuccess",
+          "kind": "function"
+        },
+        {
+          "name": "markSendMaxSweep",
+          "kind": "function"
+        },
+        {
           "name": "isSendMaxSweepActive",
           "kind": "function"
         },
         {
           "name": "resolveEffectiveSendGasPlan",
+          "kind": "function"
+        },
+        {
+          "name": "resolveSendEffectiveAvail",
           "kind": "function"
         },
         {
@@ -7946,6 +7440,10 @@
           "kind": "function"
         },
         {
+          "name": "hideSendGasFix",
+          "kind": "function"
+        },
+        {
           "name": "handleSendAmountInput",
           "kind": "function"
         },
@@ -7966,11 +7464,23 @@
           "kind": "function"
         },
         {
+          "name": "getSendExecutionGuard",
+          "kind": "function"
+        },
+        {
+          "name": "planSendCrossQuote",
+          "kind": "function"
+        },
+        {
+          "name": "isSendCrossQuoteCached",
+          "kind": "function"
+        },
+        {
           "name": "executeUnifiedSend",
           "kind": "function"
         },
         {
-          "name": "renderSendRouteSummary",
+          "name": "showSendRouteSummary",
           "kind": "function"
         },
         {
@@ -7982,11 +7492,15 @@
           "kind": "var"
         },
         {
-          "name": "sendDec",
+          "name": "_sendDomainWarned",
           "kind": "var"
         },
         {
-          "name": "SEND_LIVE_GAS_TTL_MS",
+          "name": "getSendFw",
+          "kind": "var"
+        },
+        {
+          "name": "sendDec",
           "kind": "var"
         },
         {
@@ -7994,11 +7508,16 @@
           "kind": "var"
         },
         {
-          "name": "_sendExecuting",
+          "name": "_sendExecGuard",
           "kind": "var"
         }
       ],
       "defNames": [
+        "getSendDomainModule",
+        "requireSendDomain",
+        "pushSendPanelProps",
+        "describeSendDomainError",
+        "resolveSendGasSymbol",
         "renderSendEvmChainPills",
         "setSendTargetEvmChain",
         "getSendSourceEntriesForWallet",
@@ -8007,8 +7526,11 @@
         "openSendSheet",
         "isNativeSendAsset",
         "clearSendMaxSweepState",
+        "resetSendFormAfterSuccess",
+        "markSendMaxSweep",
         "isSendMaxSweepActive",
         "resolveEffectiveSendGasPlan",
+        "resolveSendEffectiveAvail",
         "prefetchSendLiveGasAsync",
         "reconcileSendLiveGasBeforeSignAsync",
         "checkChainAddressValid",
@@ -8016,52 +7538,54 @@
         "getSelectedSendAsset",
         "getSendSourceAvailable",
         "updateSendAvailabilityUI",
+        "hideSendGasFix",
         "handleSendAmountInput",
         "applySendMaxSpendableFix",
         "setSendMaxAmount",
         "pasteToSendAddress",
         "handleSendRecipientInput",
+        "getSendExecutionGuard",
+        "planSendCrossQuote",
+        "isSendCrossQuoteCached",
         "executeUnifiedSend",
-        "renderSendRouteSummary",
+        "showSendRouteSummary",
         "EVM_CHAIN_KEYS",
         "_sendTargetEvmChain",
+        "_sendDomainWarned",
+        "getSendFw",
         "sendDec",
-        "SEND_LIVE_GAS_TTL_MS",
         "_sendMaxSeq",
-        "_sendExecuting"
+        "_sendExecGuard"
       ],
       "domIds": [
-        "send-evm-chain-row",
-        "send-evm-chain-pills",
         "send-source-select",
         "send-asset-select",
+        "send-evm-chain-row",
         "send-recipient-input",
         "send-amount-input",
-        "send-detected-net",
         "send-route-preview",
         "send-gas-fix-banner",
         "btn-confirm-send",
-        "send-available-bal",
-        "send-gas-fix-text",
         "btn-send-max",
         "sheet-tx-flow"
       ],
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
-        "NearCAFramework"
+        "NearCAFramework",
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
-      "innerHtmlWrites": 3,
+      "innerHtmlWrites": 2,
       "evalCalls": 0
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
       "group": "ui-controller",
-      "bytes": 5088,
-      "lines": 94,
+      "bytes": 5653,
+      "lines": 90,
       "definitions": [
         {
           "name": "resetSendTxReceipt",
@@ -8082,8 +7606,6 @@
         "buildSendTxFlowPlan"
       ],
       "domIds": [
-        "btn-send-receipt-detail",
-        "btn-send-receipt-done",
         "send-tx-receipt",
         "btn-confirm-send"
       ],
@@ -8093,14 +7615,14 @@
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
-      "innerHtmlWrites": 2,
+      "innerHtmlWrites": 0,
       "evalCalls": 0
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
       "group": "ui-controller",
-      "bytes": 10892,
-      "lines": 220,
+      "bytes": 9525,
+      "lines": 179,
       "definitions": [
         {
           "name": "scheduleSendCrossQuoteAsync",
@@ -8127,10 +7649,6 @@
           "kind": "function"
         },
         {
-          "name": "_sendCrossQuoteTimer",
-          "kind": "var"
-        },
-        {
           "name": "_sendCrossQuoteSeq",
           "kind": "var"
         },
@@ -8150,7 +7668,6 @@
         "isOneClickAsset",
         "resolveDestinationAssetForNetwork",
         "dispatchOnChainSend",
-        "_sendCrossQuoteTimer",
         "_sendCrossQuoteSeq",
         "_sendCachedCrossQuote",
         "_sendCrossQuoteWarn"
@@ -8596,9 +8113,17 @@
     {
       "path": "src/parts/ui-controller/110-swap-quote.part.js",
       "group": "ui-controller",
-      "bytes": 28579,
-      "lines": 619,
+      "bytes": 28774,
+      "lines": 598,
       "definitions": [
+        {
+          "name": "getSwapPlanDomain",
+          "kind": "function"
+        },
+        {
+          "name": "warnSwapDomainFallback",
+          "kind": "function"
+        },
         {
           "name": "renderSwapView",
           "kind": "function"
@@ -8652,6 +8177,10 @@
           "kind": "function"
         },
         {
+          "name": "_swapDomainWarned",
+          "kind": "var"
+        },
+        {
           "name": "_swapMaxSeq",
           "kind": "var"
         },
@@ -8661,6 +8190,8 @@
         }
       ],
       "defNames": [
+        "getSwapPlanDomain",
+        "warnSwapDomainFallback",
         "renderSwapView",
         "setSwapSlippage",
         "handleSwapRecipientInput",
@@ -8674,6 +8205,7 @@
         "scheduleSwapQuote",
         "setSwapError",
         "fetchLiveSwapQuoteAsync",
+        "_swapDomainWarned",
         "_swapMaxSeq",
         "_swapQuoteCache"
       ],
@@ -8802,9 +8334,37 @@
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
       "group": "ui-controller",
-      "bytes": 56603,
-      "lines": 1111,
+      "bytes": 60492,
+      "lines": 1065,
       "definitions": [
+        {
+          "name": "getSwapExecDomain",
+          "kind": "function"
+        },
+        {
+          "name": "createSwapExecJournalSafe",
+          "kind": "function"
+        },
+        {
+          "name": "startSwapPolling",
+          "kind": "function"
+        },
+        {
+          "name": "recordSwapFollowUpFailure",
+          "kind": "function"
+        },
+        {
+          "name": "finishSwapSuccess",
+          "kind": "function"
+        },
+        {
+          "name": "stageDeltaOf",
+          "kind": "function"
+        },
+        {
+          "name": "describeStageBalanceFailure",
+          "kind": "function"
+        },
         {
           "name": "broadcastOriginDepositTx",
           "kind": "function"
@@ -8819,6 +8379,13 @@
         }
       ],
       "defNames": [
+        "getSwapExecDomain",
+        "createSwapExecJournalSafe",
+        "startSwapPolling",
+        "recordSwapFollowUpFailure",
+        "finishSwapSuccess",
+        "stageDeltaOf",
+        "describeStageBalanceFailure",
         "broadcastOriginDepositTx",
         "setSwapControlsDisabled",
         "executeActiveSwap"
@@ -8836,10 +8403,22 @@
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
       "group": "ui-controller",
-      "bytes": 30624,
-      "lines": 601,
-      "definitions": [],
-      "defNames": [],
+      "bytes": 28435,
+      "lines": 512,
+      "definitions": [
+        {
+          "name": "pearlBridgeFollowUpOf",
+          "kind": "function"
+        },
+        {
+          "name": "destDexFollowUpOf",
+          "kind": "function"
+        }
+      ],
+      "defNames": [
+        "pearlBridgeFollowUpOf",
+        "destDexFollowUpOf"
+      ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
@@ -8853,10 +8432,17 @@
     {
       "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
       "group": "ui-controller",
-      "bytes": 45674,
-      "lines": 868,
-      "definitions": [],
-      "defNames": [],
+      "bytes": 45496,
+      "lines": 833,
+      "definitions": [
+        {
+          "name": "bridgeOrderOf",
+          "kind": "function"
+        }
+      ],
+      "defNames": [
+        "bridgeOrderOf"
+      ],
       "domIds": [],
       "storageKeys": [],
       "declaredStorageConstants": [],
@@ -9114,9 +8700,13 @@
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
       "group": "ui-controller",
-      "bytes": 38243,
-      "lines": 769,
+      "bytes": 39259,
+      "lines": 747,
       "definitions": [
+        {
+          "name": "limitUiFn",
+          "kind": "function"
+        },
         {
           "name": "getLimitTokenListForChain",
           "kind": "function"
@@ -9204,9 +8794,42 @@
         {
           "name": "renderLimitOrderCalculations",
           "kind": "function"
+        },
+        {
+          "name": "_limitUiWarned",
+          "kind": "var"
+        },
+        {
+          "name": "limitProgress",
+          "kind": "var"
+        },
+        {
+          "name": "limitStatusLabel",
+          "kind": "var"
+        },
+        {
+          "name": "limitCanCancel",
+          "kind": "var"
+        },
+        {
+          "name": "limitCanClaim",
+          "kind": "var"
+        },
+        {
+          "name": "limitExpiry",
+          "kind": "var"
+        },
+        {
+          "name": "limitPlainRate",
+          "kind": "var"
+        },
+        {
+          "name": "limitExactBuyRaw",
+          "kind": "var"
         }
       ],
       "defNames": [
+        "limitUiFn",
         "getLimitTokenListForChain",
         "getLimitTokenBalance",
         "getLimitPickerCatalog",
@@ -9228,7 +8851,15 @@
         "setLimitOrdersTab",
         "evaluateLimitOrderState",
         "computeNearLimitWorseMarketPct",
-        "renderLimitOrderCalculations"
+        "renderLimitOrderCalculations",
+        "_limitUiWarned",
+        "limitProgress",
+        "limitStatusLabel",
+        "limitCanCancel",
+        "limitCanClaim",
+        "limitExpiry",
+        "limitPlainRate",
+        "limitExactBuyRaw"
       ],
       "domIds": [
         "swap-market-panel",
@@ -9271,15 +8902,11 @@
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
       "group": "ui-controller",
-      "bytes": 46978,
-      "lines": 945,
+      "bytes": 45803,
+      "lines": 913,
       "definitions": [
         {
           "name": "renderLimitOrderView",
-          "kind": "function"
-        },
-        {
-          "name": "formatPlainDecimalRate",
           "kind": "function"
         },
         {
@@ -9329,7 +8956,6 @@
       ],
       "defNames": [
         "renderLimitOrderView",
-        "formatPlainDecimalRate",
         "refreshLimitMarketContextAsync",
         "refreshLimitOrdersAsync",
         "renderLimitOrdersList",
@@ -9373,9 +8999,17 @@
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
       "group": "ui-controller",
-      "bytes": 18475,
-      "lines": 386,
+      "bytes": 18559,
+      "lines": 377,
       "definitions": [
+        {
+          "name": "getPerpsDomain",
+          "kind": "function"
+        },
+        {
+          "name": "perpDomainFn",
+          "kind": "function"
+        },
         {
           "name": "sanitizePinnedIntervals",
           "kind": "function"
@@ -9402,6 +9036,10 @@
         },
         {
           "name": "handlePerpIntervalPick",
+          "kind": "function"
+        },
+        {
+          "name": "getPerpFavoritesApi",
           "kind": "function"
         },
         {
@@ -9469,6 +9107,10 @@
           "kind": "function"
         },
         {
+          "name": "_perpsDomainWarned",
+          "kind": "var"
+        },
+        {
           "name": "_perpQuoteTimer",
           "kind": "var"
         },
@@ -9498,6 +9140,8 @@
         }
       ],
       "defNames": [
+        "getPerpsDomain",
+        "perpDomainFn",
         "sanitizePinnedIntervals",
         "loadPerpIntervalPrefs",
         "savePerpIntervalPrefs",
@@ -9505,6 +9149,7 @@
         "openPerpIntervalSheet",
         "togglePerpIntervalEditMode",
         "handlePerpIntervalPick",
+        "getPerpFavoritesApi",
         "getPerpFavoriteCoins",
         "savePerpFavoriteCoins",
         "togglePerpFavorite",
@@ -9521,6 +9166,7 @@
         "computePerpTpSlSideEstimate",
         "updatePerpTpSlEstimateTooltip",
         "formatCompactUsd",
+        "_perpsDomainWarned",
         "_perpQuoteTimer",
         "PERP_FAV_STORAGE_KEY",
         "PERP_INTERVALS_STORAGE_KEY",
@@ -9544,6 +9190,7 @@
         "near_ca_perp_intervals_v1"
       ],
       "globals": [
+        "NearCAExecution",
         "NearCAFramework"
       ],
       "urls": [],
@@ -9555,8 +9202,8 @@
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
       "group": "ui-controller",
-      "bytes": 56394,
-      "lines": 1294,
+      "bytes": 55601,
+      "lines": 1232,
       "definitions": [
         {
           "name": "getPerpChartWindow",
@@ -9575,6 +9222,22 @@
           "kind": "function"
         },
         {
+          "name": "perpFramework",
+          "kind": "function"
+        },
+        {
+          "name": "canUsePreactChartStage",
+          "kind": "function"
+        },
+        {
+          "name": "perpChartRenderMode",
+          "kind": "function"
+        },
+        {
+          "name": "onPerpChartStageReady",
+          "kind": "function"
+        },
+        {
           "name": "renderPerpCandleDetailBar",
           "kind": "function"
         },
@@ -9584,6 +9247,10 @@
         },
         {
           "name": "getCachedPerpMa",
+          "kind": "function"
+        },
+        {
+          "name": "setSvgAttrs",
           "kind": "function"
         },
         {
@@ -9623,6 +9290,10 @@
           "kind": "var"
         },
         {
+          "name": "PERP_CHART_GEOM",
+          "kind": "var"
+        },
+        {
           "name": "_perpMaCache",
           "kind": "var"
         },
@@ -9640,9 +9311,14 @@
         "getVisiblePerpCandles",
         "formatPerpCandleTime",
         "formatPerpAxisTime",
+        "perpFramework",
+        "canUsePreactChartStage",
+        "perpChartRenderMode",
+        "onPerpChartStageReady",
         "renderPerpCandleDetailBar",
         "computeMaSeriesFast",
         "getCachedPerpMa",
+        "setSvgAttrs",
         "updatePerpCrosshairOverlay",
         "inspectPerpCandle",
         "isInsidePerpChartHost",
@@ -9652,14 +9328,15 @@
         "stopPerpChartMotion",
         "bindPerpChartGestures",
         "PERP_DATE_ONLY_INTERVALS",
+        "PERP_CHART_GEOM",
         "_perpMaCache",
         "_lastLongPressAt",
         "_lastTapHandledAt"
       ],
       "domIds": [
         "perp-chart-crosshair",
-        "perp-candle-detail",
-        "perp-chart-svg"
+        "perp-chart-svg",
+        "perp-candle-detail"
       ],
       "storageKeys": [],
       "declaredStorageConstants": [],
@@ -9676,8 +9353,8 @@
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
       "group": "ui-controller",
-      "bytes": 18676,
-      "lines": 462,
+      "bytes": 18552,
+      "lines": 432,
       "definitions": [
         {
           "name": "canUsePerpChartCanvas",
@@ -9737,15 +9414,19 @@
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
       "group": "ui-controller",
-      "bytes": 45951,
-      "lines": 1047,
+      "bytes": 44008,
+      "lines": 979,
       "definitions": [
         {
           "name": "setInputValIfIdle",
           "kind": "function"
         },
         {
-          "name": "updateOrderbookSidePool",
+          "name": "renderPerpOrderbookLegacySide",
+          "kind": "function"
+        },
+        {
+          "name": "renderPerpOrderbookHeader",
           "kind": "function"
         },
         {
@@ -9753,7 +9434,23 @@
           "kind": "function"
         },
         {
+          "name": "syncPerpBottomTabs",
+          "kind": "function"
+        },
+        {
+          "name": "syncPerpBatchActionBtn",
+          "kind": "function"
+        },
+        {
           "name": "renderPerpBottomList",
+          "kind": "function"
+        },
+        {
+          "name": "preactOwnsPerpTicket",
+          "kind": "function"
+        },
+        {
+          "name": "resolvePerpTicketTpslError",
           "kind": "function"
         },
         {
@@ -9869,6 +9566,10 @@
           "kind": "function"
         },
         {
+          "name": "_perpLegacyOrderbookWarned",
+          "kind": "var"
+        },
+        {
           "name": "_perpRefreshInFlight",
           "kind": "var"
         },
@@ -9895,9 +9596,14 @@
       ],
       "defNames": [
         "setInputValIfIdle",
-        "updateOrderbookSidePool",
+        "renderPerpOrderbookLegacySide",
+        "renderPerpOrderbookHeader",
         "renderPerpOrderbook",
+        "syncPerpBottomTabs",
+        "syncPerpBatchActionBtn",
         "renderPerpBottomList",
+        "preactOwnsPerpTicket",
+        "resolvePerpTicketTpslError",
         "evaluatePerpOrderUI",
         "renderPerpOverviewPanel",
         "renderPerpView",
@@ -9926,6 +9632,7 @@
         "fillPerpLimitPrice",
         "setPerpBottomTab",
         "setPerpMarketFilter",
+        "_perpLegacyOrderbookWarned",
         "_perpRefreshInFlight",
         "_perpRefreshWalletId",
         "_perpRefreshSeq",
@@ -9934,20 +9641,20 @@
         "_perpOverviewScrollY"
       ],
       "domIds": [
-        "perp-ob-bids",
-        "perp-ob-asks",
         "perp-ob-mid-badge",
+        "perp-ob-mid-sub",
         "perp-ob-bid-summary",
         "perp-ob-ask-summary",
         "perp-ob-bid-bar",
         "perp-ob-ask-bar",
         "perp-ob-bid-sz-hdr",
-        "perp-ob-mid-sub",
-        "perp-bottom-list",
+        "perp-ob-bids",
+        "perp-ob-asks",
         "perp-tab-positions",
         "perp-tab-orders",
         "perp-tab-fills",
         "btn-perp-batch-action",
+        "perp-bottom-list",
         "perp-margin-input",
         "perp-limit-price-input",
         "perp-tp-input",
@@ -10007,19 +9714,20 @@
         "NearCAFramework",
         "scrollY",
         "pageYOffset",
-        "scrollTo"
+        "scrollTo",
+        "__NEARCA_PREACT_PERP_TICKET__"
       ],
       "urls": [],
       "fetchCalls": 0,
       "websockets": 0,
-      "innerHtmlWrites": 6,
+      "innerHtmlWrites": 3,
       "evalCalls": 0
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
       "group": "ui-controller",
-      "bytes": 58315,
-      "lines": 1202,
+      "bytes": 56448,
+      "lines": 1148,
       "definitions": [
         {
           "name": "refreshPerpOrderbookAndCandlesAsync",
@@ -10066,15 +9774,15 @@
           "kind": "function"
         },
         {
-          "name": "resumePerpRealtime",
-          "kind": "function"
-        },
-        {
           "name": "isPerpActionBusy",
           "kind": "function"
         },
         {
           "name": "formatPerpError",
+          "kind": "function"
+        },
+        {
+          "name": "tpslToastText",
           "kind": "function"
         },
         {
@@ -10091,6 +9799,10 @@
         },
         {
           "name": "submitPerpOrderWithSide",
+          "kind": "function"
+        },
+        {
+          "name": "perpOrderBlockedToast",
           "kind": "function"
         },
         {
@@ -10238,13 +9950,14 @@
         "flushOrderbookRenderRaf",
         "startPerpLiveFeed",
         "pausePerpRealtime",
-        "resumePerpRealtime",
         "isPerpActionBusy",
         "formatPerpError",
+        "tpslToastText",
         "renderPerpMarketsSheet",
         "openPerpMarketsSheet",
         "selectPerpMarket",
         "submitPerpOrderWithSide",
+        "perpOrderBlockedToast",
         "executePerpOrderUI",
         "closePerpPositionUI",
         "openPerpPositionTpSlSheet",
@@ -10306,9 +10019,17 @@
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
       "group": "ui-controller",
-      "bytes": 42848,
-      "lines": 920,
+      "bytes": 42502,
+      "lines": 873,
       "definitions": [
+        {
+          "name": "applyPerpFundingFields",
+          "kind": "function"
+        },
+        {
+          "name": "perpDepositFeeWarn",
+          "kind": "function"
+        },
         {
           "name": "getEligiblePerpOneClickEntries",
           "kind": "function"
@@ -10427,6 +10148,8 @@
         }
       ],
       "defNames": [
+        "applyPerpFundingFields",
+        "perpDepositFeeWarn",
         "getEligiblePerpOneClickEntries",
         "evaluatePerpOneClickState",
         "evaluatePerpArbDepositState",
@@ -10460,33 +10183,14 @@
       "domIds": [
         "perp-oc-origin-select",
         "perp-oc-amount",
-        "perp-oc-quote-out",
-        "perp-oc-error",
-        "perp-oc-fee-warn",
-        "btn-perp-oc-deposit",
         "perp-arb-amount",
-        "perp-arb-error",
-        "btn-perp-arb-deposit",
         "perp-withdraw-amount",
-        "perp-wd-net-val",
-        "perp-wd-error",
-        "btn-perp-withdraw",
-        "perp-funding-sheet-title",
-        "perp-mode-deposit",
-        "perp-mode-withdraw",
         "perp-ftab-oneclick",
         "perp-ftab-arbitrum",
-        "perp-funding-panel-oneclick",
-        "perp-funding-panel-arbitrum",
-        "perp-oc-empty-state",
-        "perp-oc-form",
         "perp-oc-origin-avail",
-        "perp-oc-target-addr",
-        "perp-wd-dest-addr",
-        "perp-arb-usdc-avail",
-        "perp-wd-avail",
-        "perp-wd-spot-banner",
-        "perp-wd-spot-amt"
+        "btn-perp-oc-deposit",
+        "btn-perp-arb-deposit",
+        "btn-perp-withdraw"
       ],
       "storageKeys": [],
       "declaredStorageConstants": [],
@@ -10585,9 +10289,17 @@
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
       "group": "ui-controller",
-      "bytes": 49772,
-      "lines": 957,
+      "bytes": 50329,
+      "lines": 953,
       "definitions": [
+        {
+          "name": "earnUiFn",
+          "kind": "function"
+        },
+        {
+          "name": "partitionEarnPosition",
+          "kind": "function"
+        },
         {
           "name": "syncEarnPoolsSwr",
           "kind": "function"
@@ -10613,7 +10325,7 @@
           "kind": "function"
         },
         {
-          "name": "getEarnPoolMinStake",
+          "name": "renderEarnLockupNotice",
           "kind": "function"
         },
         {
@@ -10637,6 +10349,26 @@
           "kind": "function"
         },
         {
+          "name": "_earnUiWarned",
+          "kind": "var"
+        },
+        {
+          "name": "resolveEarnUnitRate",
+          "kind": "var"
+        },
+        {
+          "name": "getEarnPoolMinStake",
+          "kind": "var"
+        },
+        {
+          "name": "resolveEarnMaxAmount",
+          "kind": "var"
+        },
+        {
+          "name": "computeEarnOutputValue",
+          "kind": "var"
+        },
+        {
           "name": "_lastEarnSwrRef",
           "kind": "var"
         },
@@ -10654,18 +10386,25 @@
         }
       ],
       "defNames": [
+        "earnUiFn",
+        "partitionEarnPosition",
         "syncEarnPoolsSwr",
         "renderEarnView",
         "setEarnPoolFilter",
         "handleEarnPoolSearch",
         "selectEarnLockTier",
         "getEarnPoolLockupNotice",
-        "getEarnPoolMinStake",
+        "renderEarnLockupNotice",
         "selectStakingPool",
         "setEarnMaxAmount",
         "updateEarnEstimatedOut",
         "executeSelectedStake",
         "executeEarnPositionAction",
+        "_earnUiWarned",
+        "resolveEarnUnitRate",
+        "getEarnPoolMinStake",
+        "resolveEarnMaxAmount",
+        "computeEarnOutputValue",
         "_lastEarnSwrRef",
         "_earnSearchTimer",
         "_earnStakeInFlight",
@@ -10708,9 +10447,13 @@
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
       "group": "ui-controller",
-      "bytes": 46669,
-      "lines": 938,
+      "bytes": 46023,
+      "lines": 930,
       "definitions": [
+        {
+          "name": "requireNearKeysView",
+          "kind": "function"
+        },
         {
           "name": "generateRotateMnemonicInSheet",
           "kind": "function"
@@ -10804,6 +10547,14 @@
           "kind": "function"
         },
         {
+          "name": "_nearKeysView",
+          "kind": "var"
+        },
+        {
+          "name": "_nearKeysViewWarned",
+          "kind": "var"
+        },
+        {
           "name": "_nearKeyActionBusy",
           "kind": "var"
         },
@@ -10814,17 +10565,10 @@
         {
           "name": "_lastNearKeysNormalized",
           "kind": "var"
-        },
-        {
-          "name": "_pendingConfirmSig",
-          "kind": "var"
-        },
-        {
-          "name": "_pendingConfirmTs",
-          "kind": "var"
         }
       ],
       "defNames": [
+        "requireNearKeysView",
         "generateRotateMnemonicInSheet",
         "renderNearAccountSummary",
         "openNearAccountSheet",
@@ -10848,11 +10592,11 @@
         "recomputeMpcAddressesForNamedAccount",
         "registerNearDomainFromHub",
         "bindNearDomainFromHub",
+        "_nearKeysView",
+        "_nearKeysViewWarned",
         "_nearKeyActionBusy",
         "_deletingNearAccessKey",
-        "_lastNearKeysNormalized",
-        "_pendingConfirmSig",
-        "_pendingConfirmTs"
+        "_lastNearKeysNormalized"
       ],
       "domIds": [
         "near-keys-rotate-mnemonic",
@@ -10890,7 +10634,8 @@
       "storageKeys": [],
       "declaredStorageConstants": [],
       "globals": [
-        "NearCAFramework"
+        "NearCAFramework",
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
@@ -11405,8 +11150,8 @@
     {
       "path": "src/parts/ui-controller/230-walletconnect.part.js",
       "group": "ui-controller",
-      "bytes": 39432,
-      "lines": 796,
+      "bytes": 39242,
+      "lines": 795,
       "definitions": [
         {
           "name": "formatWcError",
@@ -11868,9 +11613,29 @@
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
       "group": "ui-controller",
-      "bytes": 38552,
-      "lines": 1034,
+      "bytes": 43189,
+      "lines": 1027,
       "definitions": [
+        {
+          "name": "requireDomainModule",
+          "kind": "function"
+        },
+        {
+          "name": "lifecycleFn",
+          "kind": "function"
+        },
+        {
+          "name": "bootPlan",
+          "kind": "function"
+        },
+        {
+          "name": "isVaultUnlockedNow",
+          "kind": "function"
+        },
+        {
+          "name": "dispatchWcDeepLink",
+          "kind": "function"
+        },
         {
           "name": "flushPendingWcDeepLink",
           "kind": "function"
@@ -11912,6 +11677,10 @@
           "kind": "function"
         },
         {
+          "name": "bootFlags",
+          "kind": "function"
+        },
+        {
           "name": "bootstrapApp",
           "kind": "function"
         },
@@ -11940,6 +11709,22 @@
           "kind": "var"
         },
         {
+          "name": "_lastResumeWalletId",
+          "kind": "var"
+        },
+        {
+          "name": "_walletLifecycleDomain",
+          "kind": "var"
+        },
+        {
+          "name": "RESUME_ACTIONS",
+          "kind": "var"
+        },
+        {
+          "name": "BOOT_ACTIONS",
+          "kind": "var"
+        },
+        {
           "name": "NearCAUI",
           "kind": "var"
         },
@@ -11949,6 +11734,11 @@
         }
       ],
       "defNames": [
+        "requireDomainModule",
+        "lifecycleFn",
+        "bootPlan",
+        "isVaultUnlockedNow",
+        "dispatchWcDeepLink",
         "flushPendingWcDeepLink",
         "handleIncomingAppUrl",
         "initDeepLinkListeners",
@@ -11959,6 +11749,7 @@
         "initDelegatedEventListeners",
         "renderAll",
         "ensureWalletVaultAsync",
+        "bootFlags",
         "bootstrapApp",
         "_delegatedListenersBound",
         "_foregroundResumeBound",
@@ -11966,6 +11757,10 @@
         "_pendingWcDeepLink",
         "_langRenderBound",
         "_capAppBackgrounded",
+        "_lastResumeWalletId",
+        "_walletLifecycleDomain",
+        "RESUME_ACTIONS",
+        "BOOT_ACTIONS",
         "NearCAUI",
         "globalHandlers"
       ],
@@ -11985,7 +11780,8 @@
         "NearCAFramework",
         "location",
         "NearCAUI",
-        "NearCA"
+        "NearCA",
+        "NearCAExecution"
       ],
       "urls": [],
       "fetchCalls": 0,
