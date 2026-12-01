@@ -184,26 +184,21 @@
   }
 
   function formatPerpDisplayPair(coin) {
-    const hl = getHyperliquid();
-    if (hl && typeof hl.formatPerpPairName === 'function') return hl.formatPerpPairName(coin);
-    const s = String(coin || '').trim();
-    const base = s.includes(':') ? s.split(':').slice(1).join(':') : s;
-    return base ? `${base}-USDC` : '--';
+    const parse = perpDomainFn('parsePerpCoinName');
+    return parse ? parse(coin).pairLabel : '--';
   }
 
   function extractPerpDexBadge(coin) {
-    const hl = getHyperliquid();
-    if (hl && typeof hl.extractPerpDexTag === 'function') return hl.extractPerpDexTag(coin);
-    const s = String(coin || '').trim();
-    const idx = s.indexOf(':');
-    return idx > 0 ? s.slice(0, idx) : '';
+    const parse = perpDomainFn('parsePerpCoinName');
+    return parse ? parse(coin).dexTag : '';
   }
 
   function getSelectedPerpMarket() {
     const st = getState();
-    const list = Array.isArray(st.perp && st.perp.markets) ? st.perp.markets : [];
-    const coin = String((st.perp && st.perp.selectedCoin) || 'BTC');
-    return list.find((m) => m.name === coin) || list[0] || null;
+    const select = perpDomainFn('selectPerpMarket');
+    return select
+      ? select({ markets: st.perp && st.perp.markets, coin: st.perp && st.perp.selectedCoin })
+      : null;
   }
 
   function resolvePerpMarginBounds(market) {
@@ -281,11 +276,15 @@
     const coinLabel = market ? formatPerpDisplayPair(market.name) : formatPerpDisplayPair(st.perp.selectedCoin || 'BTC');
     const actionLabel = `${t(isBuy ? '开多' : '开空', isBuy ? 'Long' : 'Short')} ${coinLabel}`;
     const minNotional = hl ? hl.HL_MIN_ORDER_USD : 10;
+    const contractFn = perpDomainFn('resolvePerpContractParams');
+    const contract = contractFn
+      ? contractFn(market)
+      : { szDecimals: market ? market.szDecimals : null, maxLeverage: market ? market.maxLeverage : null };
 
     const buildQuote = perpDomainFn('computePerpOrderQuote');
     const quote = buildQuote ? buildQuote({
       side, orderType, leverage: lev, inputUnit, amount: rawInputVal, limitPrice: limitPx, markPx,
-      szDecimals: market ? market.szDecimals : null, maxLeverage: market ? market.maxLeverage : 100,
+      szDecimals: contract.szDecimals, maxLeverage: contract.maxLeverage || 100,
       makerFeeRate: acct ? acct.makerFeeRate : null, takerFeeRate: acct ? acct.takerFeeRate : null,
       formatSize: hl && typeof hl.formatHlSize === 'function' ? (v, d) => hl.formatHlSize(v, d) : null,
       formatPrice: hl && market && typeof hl.formatHlPrice === 'function' ? (v, d) => hl.formatHlPrice(v, d) : null

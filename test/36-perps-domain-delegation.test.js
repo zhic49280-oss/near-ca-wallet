@@ -41,7 +41,8 @@ test('C4-PERPS: evaluatePerpOrderState 把精度/费率传给 Domain 并透传�
   const calls = [];
   withBridge({
     computePerpOrderQuote: (args) => { calls.push(['quote', args]); return perpsDomain.computePerpOrderQuote(args); },
-    validatePerpOrder: (args) => { calls.push(['validate', args]); return perpsDomain.validatePerpOrder(args); }
+    validatePerpOrder: (args) => { calls.push(['validate', args]); return perpsDomain.validatePerpOrder(args); },
+    parsePerpCoinName: perpsDomain.parsePerpCoinName
   }, () => {
     const res = uiController.evaluatePerpOrderState({ market: MARKET, account: ACCOUNT, orderType: 'market', leverage: 10, marginInput: '100' });
     assert.equal(calls.length, 2, 'both Domain quote + validation must be called');
@@ -59,7 +60,10 @@ test('C4-PERPS: evaluatePerpOrderState 把精度/费率传给 Domain 并透传�
 });
 
 test('C4-PERPS: Domain 缺 validatePerpOrder 时 fail-closed 并一次性 console.warn', () => {
-  withBridge({ computePerpOrderQuote: perpsDomain.computePerpOrderQuote }, (warnings) => {
+  withBridge({
+    computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+    parsePerpCoinName: perpsDomain.parsePerpCoinName
+  }, (warnings) => {
     const res = uiController.evaluatePerpOrderState({ market: MARKET, account: ACCOUNT, orderType: 'market', leverage: 10, marginInput: '100' });
     assert.equal(res.disabled, true, 'missing Domain validation must never enable the order button');
     assert.match(String(res.text), /加载中|loading/i);
@@ -87,6 +91,7 @@ test('C4-PERPS: 资金费率倒计时走 Domain 结算周期（8h 口径下文�
     state.perp.selectedCoin = 'BTC';
     withBridge({
       computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      selectPerpMarket: perpsDomain.selectPerpMarket,
       formatFundingRate: (rate, digits) => perpsDomain.formatFundingRate(rate, digits),
       resolveNextFundingSettlement: (args) => {
         seen.push(args);

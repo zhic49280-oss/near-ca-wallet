@@ -77,3 +77,75 @@ export function filterAndSortPerpMarketSheet({
   }
   return limit > 0 ? filtered.slice(0, limit) : filtered;
 }
+
+/**
+ * 选中合约：按 name 精确匹配，找不到回落列表首个；空列表返回 null（UI 显示 --）。
+ * 旧 160 getSelectedPerpMarket 的唯一实现。
+ */
+export function selectPerpMarket({ markets = [], coin = 'BTC' } = {}) {
+  const list = Array.isArray(markets) ? markets : [];
+  const target = String(coin || 'BTC');
+  return list.find((m) => m && m.name === target) || list[0] || null;
+}
+
+/**
+ * Hyperliquid 合约名语义（HIP-3 为 `dex:BASE`）：
+ * `xyz:CRCL` → { dexTag:'xyz', baseSymbol:'CRCL', pairLabel:'CRCL-USDC' }；`BTC` → dexTag ''。
+ * 链语义在此集中一份，旧分片 160/163 与 Preact 列表共用，不再各自 split(':'）。
+ */
+export function parsePerpCoinName(coin) {
+  const s = String(coin || '').trim();
+  const idx = s.indexOf(':');
+  const dexTag = idx > 0 ? s.slice(0, idx) : '';
+  const baseSymbol = idx >= 0 ? s.slice(idx + 1) : s;
+  return { dexTag, baseSymbol, pairLabel: baseSymbol ? `${baseSymbol}-USDC` : '--' };
+}
+
+/** 基础币种符号（数量后缀）：非法名称回落 'BTC'（与旧 getPerpBaseCoinSymbol 一致）。 */
+export function getPerpBaseSymbol(coin) {
+  const { pairLabel } = parsePerpCoinName(coin);
+  const base = pairLabel === '--' ? '' : pairLabel.split('-')[0];
+  return base || 'BTC';
+}
+
+/** 持仓名义（USD）= openInterest × markPx；任一缺失/非正返回 null（UI 显示 --，不写 0）。 */
+export function computePerpOpenInterestUsd(market = null) {
+  const oi = Number(market && market.openInterest);
+  const px = Number(market && market.markPx);
+  if (!(oi > 0) || !(px > 0)) return null;
+  return oi * px;
+}
+
+/**
+ * 合约参数（Hyperliquid universe 语义）：数量精度 / 最大杠杆 / 仅逐仓。
+ * 缺失字段返回 null，由调用方决定兜底（下单报价传 null 时 Domain 用自身默认值），不伪造 0。
+ */
+export function resolvePerpContractParams(market = null) {
+  const m = market && typeof market === 'object' ? market : null;
+  const szRaw = Number(m && m.szDecimals);
+  const levRaw = Number(m && m.maxLeverage);
+  return {
+    szDecimals: m && Number.isFinite(szRaw) ? Math.max(0, Math.min(8, Math.floor(szRaw))) : null,
+    maxLeverage: Number.isFinite(levRaw) && levRaw > 0 ? levRaw : null,
+    onlyIsolated: Boolean(m && m.onlyIsolated)
+  };
+}
+
+/**
+ * 进入交易页时的初始杠杆/保证金模式：已有持仓沿用交易所杠杆与模式（仅逐仓市场强制 isolated），
+ * 无持仓时仅在 onlyIsolated 市场设 isolated，否则返回 null 让调用方保留用户当前选择。
+ */
+export function resolvePerpTradeEntry({ account = null, markets = [], coin = 'BTC' } = {}) {
+  const market = selectPerpMarket({ markets, coin });
+  const positions = account && Array.isArray(account.positions) ? account.positions : [];
+  const position = positions.find((p) => p && p.coin === String(coin)) || null;
+  const levRaw = position
+    ? Number(position.leverageValue ?? (position.leverage && position.leverage.value))
+    : NaN;
+  const leverage = Number.isFinite(levRaw) && levRaw >= 1 ? Math.round(levRaw) : null;
+  const onlyIsolated = Boolean(market && market.onlyIsolated);
+  const marginMode = position
+    ? (position.leverageType === 'cross' && !onlyIsolated ? 'cross' : 'isolated')
+    : (onlyIsolated ? 'isolated' : null);
+  return { market, position, leverage, marginMode };
+}

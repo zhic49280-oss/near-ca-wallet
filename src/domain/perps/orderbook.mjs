@@ -85,6 +85,16 @@ export function computeOrderbookMidPrice({ bids = [], asks = [], markPx = null }
   return { midPx: null, spreadPx: null, bestBid: null, bestAsk: null };
 }
 
+/** 单侧展示档位：买盘最优价在上；卖盘最差价在上、最优价在下（与旧 DOM 一致）。 */
+function takeDisplayRows(grouped, side, rows) {
+  const limited = grouped.slice(0, rows);
+  return side === 'ask' ? limited.reverse() : limited;
+}
+
+function buildDisplayRows(levels, { side = 'bid', rows = 8, tickSize = 0 } = {}) {
+  return takeDisplayRows(groupOrderbookLevels({ levels, tickSize, side }), side, rows);
+}
+
 /**
  * 盘口视图：分组 → 取前 rows 档 → 最大档量 / 买卖占比 / 深度条比例。
  * askRows 按“最差价在上、最优价在下”的展示顺序返回（与旧 DOM 一致）。
@@ -92,8 +102,8 @@ export function computeOrderbookMidPrice({ bids = [], asks = [], markPx = null }
 export function buildOrderbookView({ bids = [], asks = [], rows = 8, tickSize = 0, bidRatioPct = null, markPx = null } = {}) {
   const bidLevels = groupOrderbookLevels({ levels: bids, tickSize, side: 'bid' });
   const askLevels = groupOrderbookLevels({ levels: asks, tickSize, side: 'ask' });
-  const bidRows = bidLevels.slice(0, rows);
-  const askRows = askLevels.slice(0, rows).reverse();
+  const bidRows = takeDisplayRows(bidLevels, 'bid', rows);
+  const askRows = takeDisplayRows(askLevels, 'ask', rows);
   let maxBidSz = 0;
   let maxAskSz = 0;
   for (const r of bidRows) if (r.sz > maxBidSz) maxBidSz = r.sz;
@@ -144,4 +154,51 @@ export function formatOrderbookSize(value, szDecimals = null) {
   const dec = hasPrecision ? clamp(Math.floor(Number(szDecimals)), 0, 5) : 3;
   const v = Number(value || 0);
   return v.toFixed(v >= 1000 ? Math.min(2, dec) : dec);
+}
+
+/**
+ * 单侧盘口视图（旧 162 的 innerHTML 兜底渲染与 Preact 槽位共用同一口径）：
+ * 档位合并 / 累计量 / 最大档量 / 深度条百分比 / 数量文案全部在这里算完，调用方只拼模板。
+ * 空盘口返回 rows=[]（UI 显示 --），绝不补 0 档。
+ */
+export function buildOrderbookSideView({
+  orderbook = null,
+  side = 'bid',
+  rows = 8,
+  tickSize = 0,
+  szDecimals = null
+} = {}) {
+  const ob = orderbook && typeof orderbook === 'object' ? orderbook : null;
+  const isAsk = side === 'ask';
+  const levels = ob ? (isAsk ? ob.asks : ob.bids) : [];
+  const display = Array.isArray(levels) && levels.length > 0
+    ? buildDisplayRows(levels, { side: isAsk ? 'ask' : 'bid', rows, tickSize })
+    : [];
+  let maxSz = 0;
+  for (const r of display) if (r.sz > maxSz) maxSz = r.sz;
+  return {
+    hasLevels: display.length > 0,
+    maxSz,
+    rows: display.map((r) => ({
+      px: r.px,
+      sz: r.sz,
+      cumSz: r.cumSz,
+      count: r.count,
+      szText: formatOrderbookSize(r.sz, szDecimals),
+      depthPct: orderbookDepthPercent(r.sz, maxSz)
+    }))
+  };
+}
+
+/**
+ * 最优可成交价（BBO）：多头取买一、空头取卖一；该侧无档时回落 markPx；都没有返回 null。
+ * 原始盘口按“最优价在前”排序，这里保留首档语义（不重新排序），与旧 fillPerpBboPrice 一致。
+ */
+export function selectPerpBboPrice({ orderbook = null, side = 'long', markPx = null } = {}) {
+  const ob = orderbook && typeof orderbook === 'object' ? orderbook : null;
+  const isLong = side !== 'short';
+  const levels = normalizeOrderbookLevels(ob ? (isLong ? ob.bids : ob.asks) : []);
+  if (levels.length > 0) return levels[0].px;
+  const mark = Number(markPx);
+  return Number.isFinite(mark) && mark > 0 ? mark : null;
 }

@@ -12,19 +12,14 @@
       _perpLegacyOrderbookWarned = true;
       console.warn('[perps] mountPerpOrderbookSide 不可用，盘口回退旧 innerHTML 渲染（仅 Node/无框架环境）');
     }
-    const buildView = perpDomainFn('buildOrderbookView');
-    const formatObSz = perpDomainFn('formatOrderbookSize');
-    const hasLevels = Boolean(ob && ((ob.bids && ob.bids.length) || (ob.asks && ob.asks.length)));
-    const view = buildView && hasLevels
-      ? buildView({ bids: ob.bids, asks: ob.asks, rows: 8, bidRatioPct: Number.isFinite(ob.bidRatioPct) ? ob.bidRatioPct : 50 })
-      : null;
-    const rows = view ? (side === 'ask' ? view.askRows : view.bidRows) : [];
-    const maxSz = view ? (side === 'ask' ? view.maxAskSz : view.maxBidSz) : 0;
-    const fmtObSz = (v) => (formatObSz ? formatObSz(v, szDec) : Number(v || 0).toFixed(3));
-    el.innerHTML = rows.map((r) => {
-      const pct = maxSz > 0 ? Math.max(6, (r.sz / maxSz) * 100) : 0;
-      return `<button type="button" class="perp-ob-row ${side}" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(pct / 100).toFixed(3)})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(fmtObSz(r.sz))}</span></button>`;
-    }).join('') || `<div class="perp-ob-row"><span>--</span><span>--</span></div>`;
+    const buildView = perpDomainFn('buildOrderbookSideView');
+    const view = buildView ? buildView({ orderbook: ob, side, rows: 8, szDecimals: szDec }) : null;
+    el.innerHTML = (view && view.rows.length)
+      ? view.rows.map((r) => {
+          const pct = (r.depthPct / 100).toFixed(3);
+          return `<button type="button" class="perp-ob-row ${side}" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${pct})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(r.szText)}</span></button>`;
+        }).join('')
+      : `<div class="perp-ob-row"><span>--</span><span>--</span></div>`;
   }
 
   // 中间价 / 24h 涨跌 / 买卖占比条：这些节点属于 PerpsView 静态外壳（本卡不改 PerpsView），仍在分片就地写入。
@@ -34,14 +29,10 @@
     if (midEl) midEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
     const midSubEl = $('perp-ob-mid-sub');
     if (midSubEl) {
-      if (market && typeof market.change24hPct === 'number') {
-        const pos = market.change24hPct >= 0;
-        midSubEl.textContent = `${pos ? '+' : ''}${market.change24hPct.toFixed(2)}%`;
-        midSubEl.style.color = pos ? '#34d399' : '#fb7185';
-      } else {
-        midSubEl.textContent = '--';
-        midSubEl.style.color = 'var(--text-muted)';
-      }
+      const fmtChg = perpDomainFn('formatPerpChangePct');
+      const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
+      midSubEl.textContent = chg.text;
+      midSubEl.style.color = chg.tone === 'up' ? '#34d399' : (chg.tone === 'down' ? '#fb7185' : 'var(--text-muted)');
     }
     const bidSumEl = $('perp-ob-bid-summary');
     const askSumEl = $('perp-ob-ask-summary');
@@ -137,12 +128,23 @@
     syncPerpBatchActionBtn(tab, posCount, ordCount, busyKey);
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     if (!fw || typeof fw.mountPerpBottomList !== 'function') return;
+    // 成交历史聚合（条数/名义/手续费/已实现盈亏）走 Domain；行字段保持原样，只补 pair 供排版。
+    const aggregateFills = tab === 'fills' && acct ? perpDomainFn('aggregatePerpFills') : null;
+    const fillItems = aggregateFills
+      ? aggregateFills({ fills: acct.fills, limit: 20 }).items.map((f) => {
+          const item = { ...f, pair: formatPerpDisplayPair(f.coin) };
+          // 手续费缺失时删掉字段（Preact 以 undefined 判定隐藏）；保留 null 会被 Number(null)=0 误显示 $0。
+          if (item.fee === null) delete item.fee;
+          return item;
+        })
+      : undefined;
     // 行映射已迁入 Preact PerpBottomListPanel：这里只下发原始账户/市场数据（含 busyKey 供按钮禁用态）。
     fw.mountPerpBottomList(listEl, {
       account: acct,
       markets: st.perp.markets,
       tab,
       busyKey,
+      items: fillItems,
       formatPair: formatPerpDisplayPair,
       formatPerpPx
     });
@@ -336,19 +338,17 @@
     if (!fw || typeof fw.mountPerpOverview !== 'function') return;
     const visibleRows = filtered.slice(0, 120);
     const favList = getPerpFavoriteCoins();
-    const favsExact = new Set(favList);
-    const favsUpper = new Set(favList.map((x) => String(x || '').toUpperCase()));
+    const isFavFn = perpDomainFn('isPerpFavoriteInList');
     const volumeText = perpDomainFn('formatPerpVolumeUsd');
     const vmRows = visibleRows.map((m) => {
       const volText = volumeText ? volumeText(m.dayNtlVlm) : '--';
       const dexTag = m.dex ? String(m.dex).toUpperCase() : (typeof extractPerpDexBadge === 'function' ? extractPerpDexBadge(m.name) : '');
-      const coinKey = String(m.name || '');
       return {
         ...m,
         pair: formatPerpDisplayPair(m.name),
         dexTag,
         volText: `${t('24h量', '24h Vol')} ${volText}`,
-        isFav: favsExact.has(coinKey) || favsUpper.has(coinKey.toUpperCase())
+        isFav: isFavFn ? isFavFn(favList, m.name) : false
       };
     });
     fw.mountPerpOverview(listEl, {
@@ -376,12 +376,13 @@
       if (equityEl) equityEl.textContent = `$${Number(acct.accountValue || 0).toFixed(2)}`;
       if (availEl) availEl.textContent = `$${Number(acct.availableMargin || 0).toFixed(2)}`;
       if (tktAvailEl) tktAvailEl.textContent = `$${Number(acct.availableMargin || 0).toFixed(2)}`;
-      const sumUpnl = perpDomainFn('sumPerpUnrealizedPnl');
-      const totalUpnl = sumUpnl ? sumUpnl(acct.positions) : (acct.positions || []).reduce((acc, p) => acc + (Number(p.unrealizedPnl) || 0), 0);
+      const summarize = perpDomainFn('summarizePerpPositions');
+      const summary = summarize ? summarize({ positions: acct.positions, markets: st.perp.markets }) : null;
+      const totalUpnl = summary ? summary.totals.totalPnl : null;
       if (upnlEl) {
-        upnlEl.textContent = `${totalUpnl >= 0 ? '+' : ''}$${totalUpnl.toFixed(2)}`;
-        upnlEl.classList.toggle('text-emerald', totalUpnl >= 0);
-        upnlEl.classList.toggle('text-rose', totalUpnl < 0);
+        upnlEl.textContent = totalUpnl === null ? '--' : `${totalUpnl >= 0 ? '+' : ''}$${totalUpnl.toFixed(2)}`;
+        upnlEl.classList.toggle('text-emerald', totalUpnl !== null && totalUpnl >= 0);
+        upnlEl.classList.toggle('text-rose', totalUpnl !== null && totalUpnl < 0);
       }
       const spotUsd = Number(acct.spotUsdc || 0);
       if (spotBanner) spotBanner.classList.toggle('hidden', spotUsd < 0.01);
@@ -422,13 +423,10 @@
     if (coinNameEl) coinNameEl.textContent = dexTag ? `${pairLabel} (${dexTag})` : pairLabel;
     if (markPxEl) markPxEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
     if (chgEl) {
-      if (market && typeof market.change24hPct === 'number') {
-        const pos = market.change24hPct >= 0;
-        chgEl.textContent = `${pos ? '+' : ''}${market.change24hPct.toFixed(2)}%`;
-        chgEl.style.color = pos ? '#34d399' : '#fb7185';
-      } else {
-        chgEl.textContent = '--';
-      }
+      const fmtChg = perpDomainFn('formatPerpChangePct');
+      const chg = fmtChg ? fmtChg(market && market.change24hPct) : { text: '--', tone: 'muted' };
+      chgEl.textContent = chg.text;
+      if (chg.tone !== 'muted') chgEl.style.color = chg.tone === 'up' ? '#34d399' : '#fb7185';
     }
     if (volEl) {
       volEl.textContent = market && typeof market.dayNtlVlm === 'number' && market.dayNtlVlm > 0
@@ -436,7 +434,8 @@
         : '--';
     }
     if (oiEl) {
-      const oiUsd = (market && market.openInterest && market.markPx) ? market.openInterest * market.markPx : null;
+      const oiFn = perpDomainFn('computePerpOpenInterestUsd');
+      const oiUsd = oiFn ? oiFn(market) : null;
       oiEl.textContent = oiUsd ? formatCompactUsd(oiUsd) : '--';
     }
     updatePerpFundingCountdown();
@@ -757,14 +756,12 @@
     st.perp.selectedCoin = nextCoin;
     st.perp.subView = 'trade';
     resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true });
-    const existingPos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === nextCoin);
-    const mkt = (st.perp.markets || []).find((m) => m.name === nextCoin);
-    if (existingPos) {
-      if (existingPos.leverageValue) st.perp.leverage = Number(existingPos.leverageValue);
-      st.perp.marginMode = existingPos.leverageType === 'cross' && !(mkt && mkt.onlyIsolated) ? 'cross' : 'isolated';
-    } else if (mkt && mkt.onlyIsolated) {
-      st.perp.marginMode = 'isolated';
-    }
+    const resolveEntry = perpDomainFn('resolvePerpTradeEntry');
+    const entry = resolveEntry
+      ? resolveEntry({ account: st.perp.account, markets: st.perp.markets, coin: nextCoin })
+      : null;
+    if (entry && entry.leverage) st.perp.leverage = entry.leverage;
+    if (entry && entry.marginMode) st.perp.marginMode = entry.marginMode;
     st.perp.inspectedCandleIdx = null;
     st.perp.chartOffsetFromEnd = 0;
     st.perp.chartVisibleCount = 48;
@@ -839,17 +836,11 @@
 
   function fillPerpBboPrice() {
     const st = getState();
-    const ob = st.perp && st.perp.orderbook;
     const market = getSelectedPerpMarket();
-    const isLong = st.perp.side !== 'short';
-    let bboPx = null;
-    if (ob && isLong && Array.isArray(ob.bids) && ob.bids.length > 0) {
-      bboPx = ob.bids[0].px;
-    } else if (ob && !isLong && Array.isArray(ob.asks) && ob.asks.length > 0) {
-      bboPx = ob.asks[0].px;
-    } else if (market && market.markPx) {
-      bboPx = market.markPx;
-    }
+    const pickBbo = perpDomainFn('selectPerpBboPrice');
+    const bboPx = pickBbo
+      ? pickBbo({ orderbook: st.perp && st.perp.orderbook, side: st.perp.side, markPx: market && market.markPx })
+      : null;
     if (!bboPx) return;
     if (st.perp.orderType !== 'limit' && st.perp.orderType !== 'post_only') {
       st.perp.orderType = 'limit';
@@ -939,11 +930,17 @@
         showToast(t('正在同步市场价格，请稍候', 'Market price loading, please wait'));
         return;
       }
-      const rawCoin = Math.max(0, plan.coinSize / refPx);
       const hl = getHyperliquid();
-      const szDec = market && Number.isFinite(Number(market.szDecimals)) ? Number(market.szDecimals) : 4;
-      const formatted = hl ? hl.formatHlSize(rawCoin, szDec) : (Math.floor(rawCoin * Math.pow(10, szDec)) / Math.pow(10, szDec)).toFixed(szDec);
-      amt = Number(formatted) > 0 ? formatted : '';
+      const toCoinSize = perpDomainFn('computePerpPercentCoinSize');
+      const coinPlan = toCoinSize
+        ? toCoinSize({
+            coinSize: plan.coinSize,
+            refPx,
+            szDecimals: market && market.szDecimals,
+            formatSize: hl && typeof hl.formatHlSize === 'function' ? hl.formatHlSize : null
+          })
+        : null;
+      amt = coinPlan ? coinPlan.text : '';
     } else {
       amt = plan.marginUsd.toFixed(2);
     }
