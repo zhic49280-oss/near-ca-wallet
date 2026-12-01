@@ -121,9 +121,11 @@ test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey an
 
 test('Phase 1.5: WalletConnect enforces session wallet match, advances request queue on reject/error, and validates chain switch', () => {
   const wcPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
+  // 4100「账户不一致」等码→文案已迁到 UI 文案层（真实行为见 test/unit/walletconnect-request-text.spec.mjs）。
+  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
   assert.ok(wcPart.includes('_wcSessionWallets'));
   assert.ok(wcPart.includes('_wcApprovingRequest'));
-  assert.ok(wcPart.includes('Active wallet account mismatch'));
+  assert.ok(wcText.includes('Active wallet account mismatch'));
   assert.ok(wcPart.includes('err.code = 4902'));
   assert.ok(!wcPart.includes('ETH\\n'), 'Must not hardcode ETH symbol for non-ETH chains');
   // _nexusShiftNextRequest should be called in approve success, approve catch, and rejectWcRequest

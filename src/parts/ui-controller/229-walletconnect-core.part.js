@@ -1,16 +1,60 @@
-  // ==================== WalletConnect v2 Core：Domain/Chains 薄接线 + 会话 UI 状态 ====================
+  // ==================== WalletConnect v2 Core：Domain/Chains 薄接线 + 会话状态 ====================
   // Domain(wc-*.mjs)：配对/扫码归一/主题↔钱包映射/请求队列/权限裁决/计划对象；Chains(*/wc-signer.mjs)：真实签名。
-  // 本分片只保留 SDK 生命周期、localStorage 缓存、i18n 文案与 DOM/Preact 渲染；私钥不经过这里。
+  // 渲染唯一实现：src/app/components/WalletConnectPanel*.jsx（请求审批卡/会话列表/配对提示/状态胶囊）。
+  // 本分片只保留 SDK 生命周期、会话钱包缓存、双语文案选择与「把视图模型推给 Preact」；私钥不经过这里。
 
   const DEFAULT_WC_PROJECT_ID = 'a1e691683a26f67375ef31ee654a1f49';
   const WC_TIMEOUT_MS = 12000;
   const WC_PROPOSAL_WAIT_MS = 18000;
   const WC_SESSION_WALLETS_STORAGE_KEY = 'near_ca_wc_session_wallets_v1';
   let _wcProposalWaitTimer = null;
-
   let _wcDomain = null;
   let _wcChains = null;
   let _wcBridgeWarned = false;
+
+  /** Preact 侧唯一落笔入口（bundle 内模块发布到独立全局键）；缺桥只降级文案，绝不重建第二份渲染。 */
+  function wcSheet() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const b = g ? g.__NEARCA_WC_SHEET__ : null;
+    return b && typeof b.request === 'function' ? b : null;
+  }
+
+  function wcLang() {
+    const st = getState();
+    return st && st.lang === 'en' ? 'en' : 'zh';
+  }
+
+  /** 当前语言错误文案（toast 用）。 */
+  function wcErrorText(err, fbZh, fbEn) {
+    const sheet = wcSheet();
+    return sheet && sheet.text ? sheet.text.describeError(err, wcLang(), fbZh, fbEn) : t(fbZh, fbEn);
+  }
+
+  function wcCodeErrorText(error) {
+    const sheet = wcSheet();
+    return sheet && sheet.text ? sheet.text.describeCodeError(error, wcLang()) : t('该请求已被拒绝', 'Request rejected');
+  }
+
+  /** 提示条/状态胶囊一律推双语对，语言切换由 Preact 的 `useLang()` 重绘。 */
+  function setWcPairHint(zh = '', en = '', tone = '') {
+    const sheet = wcSheet();
+    const pair = zh && typeof zh === 'object' ? zh : { zh: String(zh || ''), en: String(en || '') };
+    if (sheet && sheet.hint) sheet.hint({ zh: pair.zh, en: pair.en, tone: tone || '' });
+  }
+
+  function setWcPairHintError(err, fbZh, fbEn) {
+    const sheet = wcSheet();
+    const pair = sheet && sheet.text
+      ? { zh: sheet.text.describeError(err, 'zh', fbZh, fbEn), en: sheet.text.describeError(err, 'en', fbZh, fbEn) }
+      : { zh: t(fbZh, fbEn), en: t(fbZh, fbEn) };
+    setWcPairHint(pair, '', 'error');
+  }
+
+  function updateWcStatusPill(zh, en, ok = false) {
+    const sheet = wcSheet();
+    const pair = zh && typeof zh === 'object' ? zh : { zh: String(zh || '--'), en: String(en || '--') };
+    if (sheet && sheet.status) sheet.status({ zh: pair.zh, en: pair.en, ok: Boolean(ok) });
+  }
 
   /** Domain/Chains 唯一实现：浏览器取 NearCAExecution.wcDomain/.wcChains，Node 旧测试 safeRequire 直连 ESM。 */
   function loadWcModules() {
@@ -60,10 +104,6 @@
     throw err;
   }
 
-  function isEvmAddrHex(v) {
-    return typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v.trim());
-  }
-
   function withTimeout(promise, ms, errMsg) {
     let timer = null;
     return Promise.race([
@@ -73,17 +113,6 @@
         if (timer && typeof timer.unref === 'function') timer.unref();
       })
     ]);
-  }
-
-  function setWcPairHint(text = '', tone = '') {
-    const el = $('wc-pair-hint');
-    if (!el) return;
-    const msg = String(text || '').trim();
-    el.textContent = msg;
-    if (el.dataset) el.dataset.tone = tone || '';
-    el.classList?.toggle('hidden', !msg);
-    el.classList?.toggle('text-rose', tone === 'error');
-    el.classList?.toggle('text-emerald', tone === 'ok');
   }
 
   function clearWcProposalWaitTimer() {
@@ -99,9 +128,10 @@
       _wcProposalWaitTimer = null;
       const st = getState();
       if (st && st.wc && !st.wc.pendingProposal && $('sheet-walletconnect')?.classList?.contains('open')) {
-        const msg = t('DApp 暂未响应，请刷新页面二维码后重试', 'No response from DApp. Refresh the QR code and retry.');
-        setWcPairHint(msg, 'error');
-        showToast(msg);
+        const zh = 'DApp 暂未响应，请刷新页面二维码后重试';
+        const en = 'No response from DApp. Refresh the QR code and retry.';
+        setWcPairHint(zh, en, 'error');
+        showToast(t(zh, en));
       }
     }, WC_PROPOSAL_WAIT_MS);
     if (_wcProposalWaitTimer && typeof _wcProposalWaitTimer.unref === 'function') {
@@ -137,13 +167,6 @@
         'https://raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-512.png'
       ]
     };
-  }
-
-  function updateWcStatusPill(text, ok = false) {
-    const pill = $('wc-status-pill');
-    if (!pill) return;
-    pill.textContent = text;
-    pill.classList.toggle('active', Boolean(ok));
   }
 
   async function teardownWcClient(client) {
@@ -190,121 +213,77 @@
     if (!st || !st.wc || !st.wc.client) return false;
     try {
       await ensureWcRelayerConnected(st.wc.client, 6000);
-      updateWcStatusPill(t('已就绪', 'Ready'), true);
+      updateWcStatusPill('已就绪', 'Ready', true);
       return true;
     } catch (_) {
       const dead = st.wc.client;
       st.wc.client = null;
       st.wc.initProjectId = '';
       await teardownWcClient(dead);
-      updateWcStatusPill(t('重新连接中...', 'Reconnecting...'), false);
+      updateWcStatusPill('重新连接中...', 'Reconnecting...', false);
       try {
         await ensureWcReady();
         return true;
       } catch (_) {
-        updateWcStatusPill(t('连接断开', 'Disconnected'), false);
+        updateWcStatusPill('连接断开', 'Disconnected', false);
         return false;
       }
     }
   }
 
-  function formatWcMethodLabel(method) {
-    const m = String(method || '').trim();
-    const map = {
-      eth_sendTransaction: t('发送交易', 'Send Transaction'),
-      personal_sign: t('消息签名', 'Sign Message'),
-      eth_sign: t('消息签名', 'Sign Message'),
-      eth_signTypedData: t('结构化数据签名', 'Sign Typed Data'),
-      eth_signTypedData_v3: t('结构化数据签名', 'Sign Typed Data'),
-      eth_signTypedData_v4: t('结构化数据签名', 'Sign Typed Data'),
-      wallet_switchEthereumChain: t('切换网络', 'Switch Network'),
-      wallet_addEthereumChain: t('添加网络', 'Add Network'),
-      solana_signTransaction: t('Solana 交易签名', 'Sign Solana Transaction'),
-      solana_signAllTransactions: t('Solana 批量签名', 'Sign Solana Transactions'),
-      solana_signAndSendTransaction: t('发送 Solana 交易', 'Send Solana Transaction'),
-      solana_signMessage: t('Solana 消息签名', 'Sign Solana Message'),
-      near_signAndSendTransaction: t('发送 NEAR 交易', 'Send NEAR Transaction'),
-      near_signAndSendTransactions: t('批量发送 NEAR 交易', 'Send NEAR Transactions'),
-      near_signMessage: t('NEAR 消息签名', 'Sign NEAR Message')
+  function wcToBigInt(val) {
+    const s = String(val ?? '').trim();
+    if (!s || s === '0x' || s === '0X') return 0n;
+    try {
+      return BigInt(s);
+    } catch (_) {
+      return 0n;
+    }
+  }
+
+  /**
+   * 请求审批卡视图模型（只整形，不渲染）：原始方法/参数 + 会话链/对端名 + 旧层按 EVM_CHAINS
+   * 算好的原生币金额与符号；文案与 calldata 高危解码在 `WalletConnectPanelText.jsx`。
+   */
+  function buildWcRequestVm() {
+    const st = getState();
+    const ev = st && st.wc ? st.wc.pendingRequest : null;
+    if (!ev) return { empty: true };
+    const req = (ev.params && ev.params.request) || {};
+    const chainId = (ev.params && ev.params.chainId) || 'eip155:1';
+    const client = st.wc.client;
+    const sess = ev.topic && client && client.session && typeof client.session.get === 'function'
+      ? client.session.get(ev.topic)
+      : null;
+    const peerMeta = sess && sess.peer && sess.peer.metadata ? sess.peer.metadata : null;
+    const vm = {
+      empty: false,
+      id: ev.id,
+      topic: ev.topic,
+      method: req.method || '',
+      params: req.params,
+      chainId,
+      dappName: (peerMeta && peerMeta.name) || '',
+      approving: Boolean(_wcApprovingRequest),
+      valueText: '',
+      symbol: '',
+      highRisk: false
     };
-    return map[m] || m || '--';
-  }
-
-  function summarizeWcStructuredPayload(method, reqParams) {
-    const m = String(method || '').trim();
-    const list = Array.isArray(reqParams) ? reqParams : (reqParams ? [reqParams] : []);
-    if (m.startsWith('eth_signTypedData')) {
-      const typedArg = (list[1] !== undefined && !isEvmAddrHex(list[1])) ? list[1] : list[0];
-      const rawTyped = typeof typedArg === 'string' ? JSON.parse(typedArg) : (typedArg || {});
-      const domain = rawTyped.domain || {};
-      const msg = rawTyped.message || {};
-      const lines = [];
-      if (domain.name || domain.version) {
-        lines.push(`${t('应用', 'Domain')}: ${domain.name || '--'}${domain.version ? ` v${domain.version}` : ''}`);
+    if (req.method === 'eth_sendTransaction' && Array.isArray(req.params) && req.params[0]) {
+      const contracts = getContracts();
+      const tx = req.params[0];
+      if (contracts && typeof contracts.fromBaseUnits === 'function') {
+        vm.valueText = contracts.fromBaseUnits(wcToBigInt(tx.value).toString(), 18);
       }
-      if (rawTyped.primaryType) {
-        lines.push(`${t('类型', 'Type')}: ${rawTyped.primaryType}`);
-      }
-      if (domain.verifyingContract) {
-        lines.push(`${t('合约', 'Contract')}: ${shortenAddr(domain.verifyingContract, 10, 8)}`);
-      }
-      for (const [k, v] of Object.entries(msg).slice(0, 6)) {
-        const valStr = (v && typeof v === 'object') ? JSON.stringify(v).slice(0, 80) : String(v);
-        lines.push(`${k}: ${valStr.slice(0, 80)}`);
-      }
-      return lines.join('\n') || formatWcMethodLabel(m);
+      const cidNum = Number(String(chainId).split(':')[1] || 1);
+      const entry = contracts && contracts.EVM_CHAINS
+        ? Object.values(contracts.EVM_CHAINS).find((c) => c && c.chainId === cidNum)
+        : null;
+      vm.symbol = (entry && entry.symbol) || 'ETH';
     }
-    if (m === 'wallet_switchEthereumChain' || m === 'wallet_addEthereumChain') {
-      const arg = list[0] || {};
-      return `${t('目标网络', 'Target Chain')}: ${arg.chainName ? `${arg.chainName} (${arg.chainId || '--'})` : (arg.chainId || '--')}`;
-    }
-    if (m.startsWith('solana_')) {
-      const arg = list[0] || {};
-      if (m === 'solana_signMessage') {
-        const rawMsg = arg.message || list[0] || '';
-        return `${t('网络', 'Chain')}: Solana\n${t('消息', 'Message')}: ${String(rawMsg).slice(0, 300)}`;
-      }
-      if (m === 'solana_signAllTransactions') {
-        const count = Array.isArray(arg.transactions) ? arg.transactions.length : list.length;
-        return `${t('网络', 'Chain')}: Solana\n${t('交易数量', 'Transactions')}: ${count}`;
-      }
-      return `${t('网络', 'Chain')}: Solana\n${t('操作', 'Action')}: ${formatWcMethodLabel(m)}`;
-    }
-    if (m.startsWith('near_')) {
-      const arg = list[0] || {};
-      if (m === 'near_signMessage') {
-        return `${t('接收方', 'Recipient')}: ${arg.recipient || '--'}\n${t('消息', 'Message')}: ${String(arg.message || '').slice(0, 300)}`;
-      }
-      if (m === 'near_signAndSendTransactions') {
-        const txs = Array.isArray(arg.transactions) ? arg.transactions : list;
-        return `${t('网络', 'Chain')}: NEAR\n${t('批量交易数', 'Transactions')}: ${txs.length}`;
-      }
-      const actions = Array.isArray(arg.actions) ? arg.actions : [];
-      return `${t('接收方', 'Receiver')}: ${arg.receiverId || '--'}\n${t('操作数', 'Actions')}: ${actions.length}`;
-    }
-    return `${t('请求类型', 'Method')}: ${formatWcMethodLabel(m)}`;
-  }
-
-  function syncWcRiskBanner(rCard, methodEl, riskText) {
-    let el = $('wc-request-risk-banner');
-    if (!el && riskText && typeof document !== 'undefined' && typeof document.createElement === 'function' && typeof rCard.insertBefore === 'function') {
-      el = document.createElement('div');
-      el.id = 'wc-request-risk-banner';
-      el.className = 'wc-risk-banner hidden';
-      el.setAttribute('role', 'alert');
-      const pEl = $('wc-request-payload');
-      if (pEl && pEl.parentNode === rCard) rCard.insertBefore(el, pEl);
-      else if (typeof rCard.appendChild === 'function') rCard.appendChild(el);
-    }
-    if (el) {
-      el.textContent = riskText || '';
-      el.classList.toggle('hidden', !riskText);
-    }
-    rCard.classList.toggle('is-high-risk', Boolean(riskText));
-    if (methodEl) {
-      methodEl.classList.toggle('text-rose', Boolean(riskText));
-      methodEl.classList.toggle('text-emerald', !riskText);
-    }
+    const sheet = wcSheet();
+    vm.highRisk = Boolean(sheet && sheet.text && sheet.text.buildRequestText(vm, 'zh').highRisk);
+    return vm;
   }
 
   function renderWcCards() {
@@ -312,137 +291,27 @@
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     const pCard = $('wc-proposal-card');
     const p = st.wc.pendingProposal;
-    if (pCard) {
-      if (!p) {
-        pCard.classList.add('hidden');
-        if (fw && typeof fw.mountWcProposalPanel === 'function') {
-          fw.mountWcProposalPanel(pCard, { proposal: null, approving: Boolean(_wcApprovingProposal), isEn: st.lang === 'en' });
-        }
-      } else if (fw && typeof fw.mountWcProposalPanel === 'function') {
-        fw.mountWcProposalPanel(pCard, {
-          proposal: p,
-          approving: Boolean(_wcApprovingProposal),
-          isEn: st.lang === 'en',
-          onApprove: approveWcProposal,
-          onReject: rejectWcProposal
-        });
-        pCard.classList.remove('hidden');
-      }
+    if (pCard && fw && typeof fw.mountWcProposalPanel === 'function') {
+      fw.mountWcProposalPanel(pCard, p
+        ? { proposal: p, approving: Boolean(_wcApprovingProposal), isEn: st.lang === 'en', onApprove: approveWcProposal, onReject: rejectWcProposal }
+        : { proposal: null, approving: false, isEn: st.lang === 'en' });
+      pCard.classList.toggle('hidden', !p);
     }
-
+    const sheet = wcSheet();
+    if (sheet) {
+      sheet.request(buildWcRequestVm());
+      return;
+    }
     const rCard = $('wc-request-card');
-    const ev = st.wc.pendingRequest;
-    if (rCard) {
-      const methodEl = $('wc-request-method');
-      if (!ev) {
-        rCard.classList.add('hidden');
-        syncWcRiskBanner(rCard, methodEl, '');
-      } else {
-        const req = (ev.params && ev.params.request) || {};
-        const sess = ev.topic && st.wc.client && typeof st.wc.client.session?.get === 'function'
-          ? st.wc.client.session.get(ev.topic)
-          : null;
-        const peerMeta = sess && sess.peer && sess.peer.metadata ? sess.peer.metadata : null;
-        const chainIdLabel = ev.params?.chainId || 'eip155:1';
-        const dappLabel = peerMeta ? `${peerMeta.name || 'DApp'} (${chainIdLabel})` : chainIdLabel;
-        if (methodEl) methodEl.textContent = formatWcMethodLabel(req.method);
-        if ($('wc-request-dapp')) $('wc-request-dapp').textContent = dappLabel;
-
-        let riskBannerText = '';
-        let preview = '';
-        try {
-          if (req.method === 'personal_sign' && Array.isArray(req.params) && req.params.length > 0) {
-            const p0 = String(req.params[0] || '');
-            const p1 = String(req.params[1] || '');
-            const msgParam = (isEvmAddrHex(p0) && p1) ? p1 : p0;
-            if (/^0x[0-9a-fA-F]+$/.test(msgParam) && msgParam.length > 2) {
-              const pairs = msgParam.slice(2).match(/.{2}/g) || [];
-              preview = new TextDecoder().decode(new Uint8Array(pairs.map((h) => parseInt(h, 16))));
-            } else {
-              preview = msgParam;
-            }
-          } else if (req.method === 'eth_sign') {
-            riskBannerText = t(
-              '⚠️ 高危盲签 (eth_sign)：签名原始摘要可能盗取您的全部资产，仅在完全信任该应用时继续。',
-              '⚠️ High-risk blind sign (eth_sign): signing raw digests can drain your assets. Continue only if you fully trust this DApp.'
-            );
-            const p0 = Array.isArray(req.params) ? String(req.params[0] || '') : '';
-            const p1 = Array.isArray(req.params) ? String(req.params[1] || '') : '';
-            const rawHex = (isEvmAddrHex(p0) && p1) ? p1 : p0;
-            preview = `${t('原始摘要', 'Raw Digest')}: ${rawHex || '--'}`;
-          } else if (req.method === 'eth_sendTransaction' && Array.isArray(req.params) && req.params[0]) {
-            const dappTx = req.params[0];
-            const weiBig = parseHexBigInt(dappTx.value);
-            const contractsMod = getContracts();
-            const ethStr = (contractsMod && typeof contractsMod.fromBaseUnits === 'function')
-              ? contractsMod.fromBaseUnits(weiBig.toString(), 18)
-              : ((typeof window !== 'undefined' && window.ethers && typeof window.ethers.formatEther === 'function')
-                ? window.ethers.formatEther(weiBig)
-                : '0');
-            const cidNum = Number(String(chainIdLabel).split(':')[1] || 1);
-            const chainEntry = contractsMod && contractsMod.EVM_CHAINS
-              ? Object.values(contractsMod.EVM_CHAINS).find((c) => c && c.chainId === cidNum)
-              : null;
-            const nativeSym = (chainEntry && chainEntry.symbol) || 'ETH';
-            const dataHex = String(dappTx.data || '');
-            const dataLower = dataHex.toLowerCase();
-            let decodedApproval = '';
-            if (dataLower.startsWith('0x095ea7b3') && dataHex.length >= 138) {
-              const spender = `0x${dataHex.slice(34, 74)}`;
-              const amountBig = BigInt(`0x${dataHex.slice(74, 138)}`);
-              if (amountBig >= (1n << 255n)) {
-                riskBannerText = t(
-                  '⚠️ 高危无限代币授权：授权对象可转走您钱包中的全部该代币。',
-                  '⚠️ High-risk unlimited token approval: spender can transfer all of this token from your wallet.'
-                );
-                decodedApproval = `\n⚠️ ${t('授权操作', 'Approval')}: ERC-20 approve\n${t('授权对象', 'Spender')}: ${spender}\n${t('授权额度', 'Allowance')}: ${t('无限授权 (Unlimited)', 'Unlimited Approval')}`;
-              } else if (amountBig === 0n) {
-                decodedApproval = `\n${t('撤权操作', 'Revoke Approval')}: ERC-20 approve (0)\n${t('撤权对象', 'Spender')}: ${spender}`;
-              } else {
-                decodedApproval = `\n${t('授权操作', 'Approval')}: ERC-20 approve\n${t('授权对象', 'Spender')}: ${spender}\n${t('授权额度', 'Allowance')}: ${amountBig.toString()}`;
-              }
-            } else if (dataLower.startsWith('0xa22cb465') && dataHex.length >= 138) {
-              const operator = `0x${dataHex.slice(34, 74)}`;
-              const approved = BigInt(`0x${dataHex.slice(74, 138)}`) !== 0n;
-              if (approved) {
-                riskBannerText = t(
-                  '⚠️ 高危 NFT 全部资产授权：授权对象可转移该合集下的全部 NFT。',
-                  '⚠️ High-risk NFT full approval: operator can transfer all NFTs in this collection.'
-                );
-                decodedApproval = `\n⚠️ ${t('授权操作', 'Approval')}: NFT setApprovalForAll\n${t('授权对象', 'Operator')}: ${operator}\n${t('授权状态', 'Approved')}: ${t('开启 (全部资产)', 'Enabled (All)')}`;
-              } else {
-                decodedApproval = `\n${t('撤权操作', 'Revoke Approval')}: NFT setApprovalForAll\n${t('撤权对象', 'Operator')}: ${operator}\n${t('授权状态', 'Approved')}: ${t('已撤销 (安全)', 'Revoked')}`;
-              }
-            }
-            preview = `${t('收款地址', 'To')}: ${dappTx.to || '--'}\n${t('金额', 'Value')}: ${ethStr} ${nativeSym}${decodedApproval}\n${t('数据', 'Data')}: ${dappTx.data && dappTx.data !== '0x' ? `${String(dappTx.data).slice(0, 42)}...` : t('无', 'None')}`;
-          } else {
-            preview = summarizeWcStructuredPayload(req.method, req.params);
-          }
-        } catch (_) {
-          preview = formatWcMethodLabel(req.method);
-        }
-
-        if ($('wc-request-payload')) $('wc-request-payload').textContent = preview;
-        syncWcRiskBanner(rCard, methodEl, riskBannerText);
-        if (typeof document !== 'undefined') {
-          const rejectBtnEl = $('btn-wc-request-reject') || document.querySelector('#wc-request-card .btn-secondary');
-          const approveBtnEl = $('btn-wc-request-approve') || document.querySelector('#wc-request-card .btn-primary');
-          if (rejectBtnEl) rejectBtnEl.disabled = Boolean(_wcApprovingRequest);
-          if (approveBtnEl) approveBtnEl.disabled = Boolean(_wcApprovingRequest);
-        }
-        rCard.classList.remove('hidden');
-      }
-    }
+    if (rCard) rCard.classList.toggle('hidden', !st.wc.pendingRequest);
   }
 
   function renderWcSessions() {
-    const st = getState();
     const listEl = $('wc-sessions-list');
     if (!listEl) return;
-    const sessions = getActiveWalletWcSessions();
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     if (!fw || typeof fw.mountWcSessionsPanel !== 'function') return;
-    fw.mountWcSessionsPanel(listEl, { sessions, isEn: st.lang === 'en' });
+    fw.mountWcSessionsPanel(listEl, { sessions: getActiveWalletWcSessions(), isEn: wcLang() === 'en' });
   }
 
   function loadPersistedWcSessionWallets() {

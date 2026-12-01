@@ -110,11 +110,18 @@ test('M4.4: 190-mining & ToolsAndChainSheets fix #btn-mining-query binding and t
     '190-mining must not reference old mismatched telemetry field names');
 });
 
-test('M4.5: 230-walletconnect adds approveWcProposal loading guard & uses toUserFriendlyError', () => {
+test('M4.5: WalletConnect 审批在途双按钮禁用 + 错误文案唯一实现在 Preact 文案层', () => {
+  const src229 = readPart('src/parts/ui-controller/229-walletconnect-core.part.js');
   const src230 = readPart('src/parts/ui-controller/230-walletconnect.part.js');
+  const wcPanel = readPart('src/app/components/WalletConnectPanel.jsx');
+  const wcText = readPart('src/app/components/WalletConnectPanelText.jsx');
   assert.ok(src230.includes('_wcApprovingProposal'), '230-walletconnect must guard approveWcProposal against double submit');
-  assert.ok(src230.includes("document.querySelector('#wc-proposal-card .btn-primary')"));
-  assert.ok(src230.includes('toUserFriendlyError('), '230-walletconnect must use toUserFriendlyError');
+  // 在途状态经视图模型推给 Preact，按钮禁用/loading 由组件渲染（旧层不再直写 DOM）
+  assert.ok(src229.includes('approving: Boolean(_wcApprovingRequest)'), 'approving state must be pushed into the view model');
+  assert.ok(wcPanel.includes('loading={approving}'), 'proposal approve button loading must be rendered by Preact');
+  assert.ok(wcPanel.includes('disabled={approving}'), 'proposal reject button must be disabled while approving');
+  assert.ok(wcText.includes('export function describeWcError'), 'error copy must live in the UI text module');
+  assert.equal(src230.includes('toUserFriendlyError('), false, 'legacy 分片不再自带错误文案实现');
 });
 
 test('M4.6: dapp-browser sanitizeDAppUrl & handleDAppRpcRequest basic validation', async () => {

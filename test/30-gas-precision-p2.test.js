@@ -141,6 +141,30 @@ function createDomEnv(domMap) {
   };
 }
 
+/**
+ * 载入 `src/app/components/*.jsx` 的 UI 模块（Node 无 JSX 转换链）。
+ * 与 test/21 的 `loadJsxModule` 同一做法：esbuild 转 CJS + vm 沙箱执行；
+ * 这里加载的是纯文案模块（无 import、无 DOM 依赖），因此 require 直接拒绝。
+ */
+function loadJsxModule(relPath) {
+  const esbuild = require('esbuild');
+  const vmMod = require('node:vm');
+  const absPath = path.resolve(ROOT_DIR, relPath);
+  const out = esbuild.transformSync(fs.readFileSync(absPath, 'utf8'), {
+    loader: 'jsx',
+    jsxFactory: 'h',
+    jsxFragment: 'Fragment',
+    format: 'cjs'
+  });
+  const mod = { exports: {} };
+  const fn = vmMod.runInNewContext(
+    `(function(require, module, exports) {\n${out.code}\n})`,
+    { console, Date, Number, String, Boolean, Array, Object, Set, Map, Math, URL, JSON, BigInt, TextDecoder }
+  );
+  fn((id) => { throw new Error(`Unexpected import "${id}" in ${relPath}`); }, mod, mod.exports);
+  return mod.exports;
+}
+
 function makeNearRpcMock({ storageUsage = 182, amountYocto = '1000000000000000000000000', storageMap = {}, minDepositYocto = '1250000000000000000000' }) {
   return async (url, opts) => {
     const body = opts && opts.body ? JSON.parse(String(opts.body)) : {};
@@ -884,7 +908,7 @@ test('Wave 4 P2-A: Pure CSPRNG (throws without crypto, no Math.random) & EIP-712
   assert.match(sig, /^0x[0-9a-f]{130}$/i);
 });
 
-test('Wave 4 P2-B: WC setApprovalForAll(false) has no warning, eth_sign & high-risk approvals show red risk banner', async () => {
+test('Wave 4 P2-B: WC 请求预览/高危判定由 Preact 文案层产出，旧层零 DOM 写入（视图模型契约）', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
     const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
@@ -912,15 +936,25 @@ test('Wave 4 P2-B: WC setApprovalForAll(false) has no warning, eth_sign & high-r
     rCard.appendChild(domMap.get('wc-request-dapp'));
     rCard.appendChild(domMap.get('wc-request-payload'));
 
+    // 渲染与文案已迁到 Preact：Node 侧用真实文案模块 + 桥接桩验证「视图模型 → 文案」契约。
+    const wcText = loadJsxModule('src/app/components/WalletConnectPanelText.jsx').WC_TEXT;
+    const pushed = [];
     const prevFw = globalThis.NearCAFramework;
+    const prevSheet = globalThis.__NEARCA_WC_SHEET__;
     globalThis.NearCAFramework = { mountWcProposalPanel() {}, mountWcSessionsPanel() {} };
+    globalThis.__NEARCA_WC_SHEET__ = {
+      request(vm) { pushed.push(vm); },
+      hint() {},
+      status() {},
+      text: wcText
+    };
     env.install();
     try {
       const opPadded = '000000000000000000000000' + '1111111111111111111111111111111111111111';
       const zeroArg = '0'.repeat(64);
       const oneArg = '0'.repeat(63) + '1';
 
-      // 1) setApprovalForAll(operator, false) -> no ⚠️, banner hidden, card not is-high-risk
+      // 1) setApprovalForAll(operator, false) -> no ⚠️, not high risk, revoked copy
       state.wc.pendingRequest = {
         id: 1,
         topic: 't1',
@@ -933,14 +967,21 @@ test('Wave 4 P2-B: WC setApprovalForAll(false) has no warning, eth_sign & high-r
         }
       };
       await uiController.openWalletConnectSheet();
-      const revokePayload = domMap.get('wc-request-payload').textContent;
-      assert.equal(revokePayload.includes('⚠️'), false, `Revoke setApprovalForAll(false) must NOT show ⚠️: ${revokePayload}`);
-      assert.ok(/Revoke|Revoked/i.test(revokePayload));
-      assert.equal(rCard.classList.contains('is-high-risk'), false);
-      const bannerEl = domMap.get('wc-request-risk-banner');
-      if (bannerEl) assert.equal(bannerEl.classList.contains('hidden'), true);
+      const revokeVm = pushed[pushed.length - 1];
+      assert.equal(revokeVm.method, 'eth_sendTransaction');
+      assert.equal(revokeVm.chainId, 'eip155:1');
+      assert.equal(revokeVm.dappName, 'TestDApp');
+      assert.equal(revokeVm.highRisk, false, 'Revoke setApprovalForAll(false) must not be high risk');
+      const revokeText = wcText.buildRequestText(revokeVm, 'en');
+      assert.equal(revokeText.payload.includes('⚠️'), false, `Revoke setApprovalForAll(false) must NOT show ⚠️: ${revokeText.payload}`);
+      assert.ok(/Revoke|Revoked/i.test(revokeText.payload));
+      assert.equal(revokeText.highRisk, false);
+      // 旧层不再写这张卡的任何文本（Preact 独占）
+      assert.equal(domMap.get('wc-request-payload').textContent, '');
+      assert.equal(domMap.get('wc-request-method').textContent, '');
+      assert.equal(domMap.get('wc-request-dapp').textContent, '');
 
-      // 2) setApprovalForAll(operator, true) -> red risk banner + is-high-risk
+      // 2) setApprovalForAll(operator, true) -> high risk + NFT 文案
       state.wc.pendingRequest = {
         id: 2,
         topic: 't1',
@@ -953,11 +994,13 @@ test('Wave 4 P2-B: WC setApprovalForAll(false) has no warning, eth_sign & high-r
         }
       };
       await uiController.openWalletConnectSheet();
-      assert.equal(rCard.classList.contains('is-high-risk'), true);
-      assert.equal(domMap.get('wc-request-risk-banner').classList.contains('hidden'), false);
-      assert.ok(domMap.get('wc-request-risk-banner').textContent.includes('NFT'));
+      const nftVm = pushed[pushed.length - 1];
+      assert.equal(nftVm.highRisk, true);
+      const nftText = wcText.buildRequestText(nftVm, 'en');
+      assert.ok(nftText.risk.includes('NFT'), `NFT approval banner must mention NFT: ${nftText.risk}`);
+      assert.ok(nftText.payload.includes('⚠️'));
 
-      // 3) eth_sign -> red risk banner + is-high-risk
+      // 3) eth_sign -> 盲签高危 + 原始摘要预览
       state.wc.pendingRequest = {
         id: 3,
         topic: 't1',
@@ -970,13 +1013,37 @@ test('Wave 4 P2-B: WC setApprovalForAll(false) has no warning, eth_sign & high-r
         }
       };
       await uiController.openWalletConnectSheet();
-      assert.equal(rCard.classList.contains('is-high-risk'), true);
-      const ethSignBanner = domMap.get('wc-request-risk-banner');
-      assert.ok(ethSignBanner && !ethSignBanner.classList.contains('hidden'));
-      assert.ok(ethSignBanner.textContent.includes('eth_sign'));
+      const ethSignVm = pushed[pushed.length - 1];
+      assert.equal(ethSignVm.highRisk, true);
+      const ethSignText = wcText.buildRequestText(ethSignVm, 'en');
+      assert.ok(ethSignText.risk.includes('eth_sign'));
+      assert.ok(ethSignText.payload.includes('Raw Digest'));
+      assert.equal(wcText.buildRequestText(ethSignVm, 'zh').payload.includes('原始摘要'), true);
+
+      // 4) eth_sendTransaction 的金额来自 contracts.fromBaseUnits（已知答案 1e18 wei -> 1）
+      state.wc.pendingRequest = {
+        id: 4,
+        topic: 't1',
+        params: {
+          chainId: 'eip155:1',
+          request: {
+            method: 'eth_sendTransaction',
+            params: [{ to: '0x2222222222222222222222222222222222222222', value: '0xde0b6b3a7640000', data: '0x' }]
+          }
+        }
+      };
+      await uiController.openWalletConnectSheet();
+      const sendVm = pushed[pushed.length - 1];
+      assert.equal(sendVm.valueText, '1');
+      assert.equal(sendVm.symbol, 'ETH');
+      const sendText = wcText.buildRequestText(sendVm, 'en');
+      assert.ok(sendText.payload.includes('1 ETH'), `value must be formatted from wei: ${sendText.payload}`);
+      assert.ok(sendText.payload.includes('None'));
     } finally {
       if (prevFw === undefined) delete globalThis.NearCAFramework;
       else globalThis.NearCAFramework = prevFw;
+      if (prevSheet === undefined) delete globalThis.__NEARCA_WC_SHEET__;
+      else globalThis.__NEARCA_WC_SHEET__ = prevSheet;
       env.restore();
     }
   });
