@@ -131,6 +131,30 @@ export function planSwapExecSequence({ quote = null, stages = null } = {}) {
 }
 
 /**
+ * 执行日志使用的阶段 key 列表（旧分片 advanceStep 的索引口径）。
+ * 输入：{ quote, minSteps, fallbackSteps }
+ * - 报价给的阶段数 >= 展示步数（minSteps）时，用报价阶段 key（顺序即依赖顺序）；
+ * - 不够（智能路由报价阶段被省略/未知路由）时退回展示步（fallbackSteps），
+ *   保证日志索引不越界，也不会把计划外的阶段凭空补出来；
+ * - 报价阶段未知/顺序错乱由 planSwapExecSequence 抛 SWAP_STAGE_* 错误，这里原样上抛（发网络前中止）。
+ */
+export function resolveExecStageKeys({ quote = null, minSteps = 0, fallbackSteps = [] } = {}) {
+  const plan = planSwapExecSequence({ quote: quote || {} });
+  const keys = plan.stages.map((stage) => stage.key);
+  const required = Math.max(0, Number(minSteps) || 0);
+  const fallback = Array.isArray(fallbackSteps) ? fallbackSteps.slice() : [];
+  const useQuote = keys.length > 0 && keys.length >= required;
+  return {
+    kind: plan.kind,
+    compositeType: plan.compositeType,
+    supported: plan.supported,
+    keys,
+    source: useQuote ? 'quote' : 'fallback',
+    stages: useQuote ? keys : fallback
+  };
+}
+
+/**
  * 源链可用余额拆分：实际可发送量 + 留存（Gas/找零），守恒 `expected = send + retained`。
  * 用于阶段余额增量核对，防止把同一笔增量重复作为下一段输入。
  */

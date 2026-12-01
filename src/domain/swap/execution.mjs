@@ -418,6 +418,35 @@ export function getSwapOrderStatusLabel(rawStatus, t) {
 }
 
 /**
+ * 兑换活动记录载荷（写进 wallet.activityHistory 的字段；id/时间戳仍由状态层生成）。
+ * 符号与链做大小写归一，标题统一 `FROM ➔ TO`，分段成功再附 `(Stage N)`。
+ * 只整形数据，不写存储、不渲染。
+ */
+export function buildSwapActivityRecord({
+  fromSymbol = '',
+  toSymbol = '',
+  chain = '',
+  amount = null,
+  txHash = '',
+  stageLabel = ''
+} = {}) {
+  const from = String(fromSymbol || '').trim();
+  const to = String(toSymbol || '').trim();
+  const label = String(stageLabel || '').trim();
+  // 缺金额给 null（显示 `--`），绝不把缺失当成 0。
+  const numeric = amount === null || amount === undefined || amount === '' ? Number.NaN : Number(amount);
+  return {
+    type: 'swap',
+    symbol: from.toUpperCase(),
+    toSymbol: to.toUpperCase(),
+    chain: String(chain || '').toLowerCase(),
+    amount: Number.isFinite(numeric) ? numeric : null,
+    txHash: String(txHash || '').trim(),
+    title: `${from} ➔ ${to}${label ? ` (${label})` : ''}`
+  };
+}
+
+/**
  * 是否还有待执行的后续跨链/换币交付（多段路由的第二步）。
  */
 export function hasPendingSwapFollowUp(order) {
