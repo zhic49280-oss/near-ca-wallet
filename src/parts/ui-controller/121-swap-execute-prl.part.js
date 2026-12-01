@@ -1,41 +1,46 @@
-  // PRL 跨链后续载荷（Domain buildPearlBridgeFollowUp）；桥接缺失时旧对象回退。
+  // PRL 跨链后续载荷（Domain recovery.buildPearlBridgeFollowUp）：唯一实现在 Domain，缺桥直接抛错。
   function pearlBridgeFollowUpOf({ intents, toToken, recipient, expectedInRaw, slippageBps }) {
-    const domain = getSwapPlanDomain();
-    if (domain && typeof domain.buildPearlBridgeFollowUp === 'function') {
-      return domain.buildPearlBridgeFollowUp({
-        originAsset: intents.PRL_NEAR_ASSET_ID, hubContract: intents.PRL_NEAR_CONTRACT,
-        destinationAsset: intents.PRL_PEARL_ASSET_ID, recipient, expectedInRaw, slippageBps, toSymbol: toToken.symbol
-      });
-    }
-    warnSwapDomainFallback('buildPearlBridgeFollowUp');
-    return {
-      followUpBridgeOut: {
-        originAsset: intents.PRL_NEAR_ASSET_ID, hubContract: intents.PRL_NEAR_CONTRACT, hubDecimals: 8,
-        destinationAsset: intents.PRL_PEARL_ASSET_ID, recipient, expectedInRaw, slippageBps, toSymbol: toToken.symbol
-      }
-    };
+    return requireSwapRelayDomain().buildPearlBridgeFollowUp({
+      originAsset: intents.PRL_NEAR_ASSET_ID, hubContract: intents.PRL_NEAR_CONTRACT,
+      destinationAsset: intents.PRL_PEARL_ASSET_ID, recipient, expectedInRaw, slippageBps, toSymbol: toToken.symbol
+    });
   }
 
-  // 目标链 DEX 后续交付（Domain buildDestDexFollowUp）——SOL / EVM 二选一。
+  // 目标链 DEX 后续交付（Domain recovery.buildDestDexFollowUp）——SOL / EVM 二选一。
   function destDexFollowUpOf({ chain, toToken, expectedInRaw, reserve, preSolLamports, preNativeRaw, gasReserveMode = null, isNewSolAta = null, slippageBps }) {
-    const domain = getSwapPlanDomain();
-    if (domain && typeof domain.buildDestDexFollowUp === 'function') {
-      return domain.buildDestDexFollowUp({ chain, toToken, expectedInRaw, reserve, preSolLamports, preNativeRaw, gasReserveMode, isNewSolAta, slippageBps });
-    }
-    warnSwapDomainFallback('buildDestDexFollowUp');
-    const key = String(chain || '').toLowerCase();
-    const decimals = toToken && typeof toToken.decimals === 'number' ? toToken.decimals : (key === 'sol' ? 6 : 18);
-    const base = { toSymbol: (toToken && toToken.symbol) || '', slippageBps };
-    if (key === 'sol') {
-      return { followUpSolDexSwap: { ...base, outputMint: (toToken && toToken.contractAddress) || '', outputDecimals: decimals, expectedSolRaw: String(expectedInRaw || '0'), reserveSol: reserve,
-        ...(preSolLamports !== undefined && preSolLamports !== null ? { preSolLamports: String(preSolLamports) } : {}),
-        ...(gasReserveMode ? { gasReserveMode } : {}) } };
-    }
-    return { followUpEvmDexSwap: { ...base, chainKey: key, destToken: (toToken && toToken.contractAddress) || '', destDecimals: decimals, expectedInRaw: String(expectedInRaw || '0'), reserveNative: reserve,
-      ...(preNativeRaw !== undefined && preNativeRaw !== null ? { preNativeWei: String(preNativeRaw) } : {}) } };
+    return requireSwapRelayDomain().buildDestDexFollowUp({ chain, toToken, expectedInRaw, reserve, preSolLamports, preNativeRaw, gasReserveMode, isNewSolAta, slippageBps });
+  }
+
+  // 121/122 的 Domain 入口：浏览器优先 NearCAExecution.{swap,swapExec}（bundle 顶层 IIFE 会覆盖 window.NearCAFramework），
+  // Node 单测直连模块；只取纯函数，不取钱包/私钥。缺桥直接抛错，不静默跳过多段校验。
+  // 用 var 而非 let：120 的 SMART_HUB 分支会在 121 的声明语句之前调用 destDexFollowUpOf（同一函数作用域，let 会 TDZ）。
+  var _swapRelayDomainCache;
+  function getSwapRelayDomain() {
+    if (_swapRelayDomainCache !== undefined) return _swapRelayDomainCache;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const exec = (host && host.NearCAExecution) || {};
+    const merged = { ...((host && host.NearCAFramework) || {}), ...(exec.swap || {}), ...(exec.swapExec || {}) };
+    // Node 旧测试只挂了部分 Domain 模块，缺失的从 src/domain 直连补齐（浏览器没有 require，自动跳过）。
+    ['execution', 'exec-sequence', 'recovery', 'stage-amount'].forEach((name) => Object.assign(merged, safeRequire(`./domain/swap/${name}.mjs`) || {}));
+    const ready = typeof merged.classifyPearlOriginFollowUp === 'function' && typeof merged.buildSwapOrder === 'function' && typeof merged.planNep141DepositAmount === 'function';
+    return (_swapRelayDomainCache = ready ? merged : null);
+  }
+  function requireSwapRelayDomain() {
+    const domain = getSwapRelayDomain();
+    if (domain) return domain;
+    throw new Error(t('兑换执行模块未加载，请刷新页面后重试', 'Swap execution module unavailable; please reload'));
   }
 
       const isDirect1ClickPrl = Boolean((originIsPrl !== destIsPrl) && activeQuote && isDirectOneClickQuote(activeQuote));
+
+      // NEAR NEP-141 余额读取（实时优先、旧缓存兜底）：121 里三处重复分支收敛成一处。
+      const nearNep141BalanceOf = async (tokenContract, decimals) => {
+        const map = await intents.fetchNearNep141Balances(nearId, { [tokenContract]: decimals }).catch(() => null);
+        const live = map && map[tokenContract];
+        if (live && live.formatted !== undefined) return Number(live.formatted);
+        const cached = wallet.nearNep141Balances && wallet.nearNep141Balances[tokenContract];
+        return cached && cached.formatted !== undefined ? Number(cached.formatted) : null;
+      };
 
       // Sub-route A: NEAR Token -> PRL (Pearl L1) via Ref Finance -> 1Click bridge
       if (!isDirect1ClickPrl && !originIsPrl && destIsPrl && toToken.blockchain === 'prl' && fromToken.blockchain === 'near') {
@@ -53,7 +58,6 @@
         advanceStep(0, 'done', { txHash: refRes.txHash, chain: 'near' });
         advanceStep(1, 'active');
         const prlOutRaw = refRes.amountOut || (st.swap.quoteData && st.swap.quoteData.refQuote && st.swap.quoteData.refQuote.amountOut);
-        if (!prlOutRaw) throw new Error(t('兑换后未获得预期 PRL 数量', 'Missing PRL amount after swap'));
         const bridgeQuote = await intents.quoteIntentSwapOrWithdraw({
           originAsset: intents.PRL_NEAR_ASSET_ID,
           destinationAsset: intents.PRL_PEARL_ASSET_ID,
@@ -73,20 +77,19 @@
           });
           throw new Error(toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击订单卡片中的“继续执行下一步”重试', 'Failed to get PRL bridge route; tap Resume in the order card'));
         }
-        const prlHuman = intents.fromBaseUnits(prlOutRaw, 8);
-        const prlBalMap = await intents.fetchNearNep141Balances(nearId, { [intents.PRL_NEAR_CONTRACT]: 8 }).catch(() => null);
-        const realPrlBal = (prlBalMap && prlBalMap[intents.PRL_NEAR_CONTRACT] && prlBalMap[intents.PRL_NEAR_CONTRACT].formatted !== undefined)
-          ? Number(prlBalMap[intents.PRL_NEAR_CONTRACT].formatted)
-          : (wallet.nearNep141Balances && wallet.nearNep141Balances[intents.PRL_NEAR_CONTRACT]
-              ? Number(wallet.nearNep141Balances[intents.PRL_NEAR_CONTRACT].formatted)
-              : null);
+        const realPrlBal = await nearNep141BalanceOf(intents.PRL_NEAR_CONTRACT, 8);
+        // 转出金额/最小到账校验在 Domain（planNep141DepositAmount）：缺金额或余额不足都在发网络前停下。
+        const prlDeposit = requireSwapRelayDomain().planNep141DepositAmount({ amountRaw: prlOutRaw, decimals: 8, availableHuman: realPrlBal });
+        if (!prlDeposit.ok) throw new Error(prlDeposit.code === 'SWAP_DEPOSIT_BALANCE_SHORT'
+          ? t(`PRL 余额不足 (当前可用: ${prlDeposit.availableHuman}，需要: ${prlDeposit.amountHuman})`, `Insufficient PRL (available: ${prlDeposit.availableHuman}, required: ${prlDeposit.amountHuman})`)
+          : t('兑换后未获得预期 PRL 数量', 'Missing PRL amount after swap'));
         let sendBridge;
         try {
           sendBridge = await contracts.executeNearNep141Transfer({
             wallet,
             tokenContract: intents.PRL_NEAR_CONTRACT,
             receiverId: bridgeQuote.depositAddress,
-            amount: prlHuman,
+            amount: prlDeposit.amountHuman,
             decimals: 8,
             tokenSymbol: 'PRL',
             tokenBalance: realPrlBal
@@ -169,14 +172,10 @@
           recipientType: 'DESTINATION_CHAIN',
           dry: false
         });
-        if (!bridgeLive.ok || !bridgeLive.depositAddress) {
-          throw new Error(bridgeLive.error || t('创建 PRL 跨链订单失败', 'Failed to create PRL bridge order'));
-        }
+        requireBridgeDepositOf(bridgeLive, 'prl_origin_deposit', '创建 PRL 跨链订单失败', 'Failed to create PRL bridge order');
         advanceStep(0, 'active');
         const bridgeTx = await broadcastOriginDepositTx({ wallet, fromToken, amt: amtStr, avail, depositAddress: bridgeLive.depositAddress, gasOverride: originGasOverride });
-        if (!bridgeTx || !bridgeTx.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(bridgeTx, 'prl_origin_deposit');
         advanceStep(0, 'done', { txHash: bridgeTx.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
@@ -273,12 +272,7 @@
           }).catch(() => null);
           if (dclCheck && dclCheck.ok) {
             try {
-              const usdcBalMap = await intents.fetchNearNep141Balances(nearId, { [intents.NEAR_USDC_CONTRACT]: 6 }).catch(() => null);
-              const realUsdcBal = (usdcBalMap && usdcBalMap[intents.NEAR_USDC_CONTRACT] && usdcBalMap[intents.NEAR_USDC_CONTRACT].formatted !== undefined)
-                ? Number(usdcBalMap[intents.NEAR_USDC_CONTRACT].formatted)
-                : (wallet.nearNep141Balances && wallet.nearNep141Balances[intents.NEAR_USDC_CONTRACT]
-                    ? Number(wallet.nearNep141Balances[intents.NEAR_USDC_CONTRACT].formatted)
-                    : null);
+              const realUsdcBal = await nearNep141BalanceOf(intents.NEAR_USDC_CONTRACT, 6);
               const dclRes = await contracts.executeNearDclPoolSwap({
                 wallet,
                 poolIds: dclCheck.poolIds,
@@ -345,21 +339,17 @@
             recipientType: 'DESTINATION_CHAIN',
             dry: false
           });
-          if (!step2Live.ok || !step2Live.depositAddress) {
-            throw new Error(step2Live.error || t('创建跨链订单失败，请重试', 'Failed to create cross-chain order'));
-          }
-          const usdcHuman = intents.fromBaseUnits(sendUsdcRaw, 6);
-          const step2BalMap = await intents.fetchNearNep141Balances(nearId, { [intents.NEAR_USDC_CONTRACT]: 6 }).catch(() => null);
-          const realStep2UsdcBal = (step2BalMap && step2BalMap[intents.NEAR_USDC_CONTRACT] && step2BalMap[intents.NEAR_USDC_CONTRACT].formatted !== undefined)
-            ? Number(step2BalMap[intents.NEAR_USDC_CONTRACT].formatted)
-            : (wallet.nearNep141Balances && wallet.nearNep141Balances[intents.NEAR_USDC_CONTRACT]
-                ? Number(wallet.nearNep141Balances[intents.NEAR_USDC_CONTRACT].formatted)
-                : null);
+          requireBridgeDepositOf(step2Live, 'near_swap', '创建跨链订单失败，请重试', 'Failed to create cross-chain order');
+          const realStep2UsdcBal = await nearNep141BalanceOf(intents.NEAR_USDC_CONTRACT, 6);
+          const step2Deposit = requireSwapRelayDomain().planNep141DepositAmount({ amountRaw: sendUsdcRaw, decimals: 6, availableHuman: realStep2UsdcBal });
+          if (!step2Deposit.ok) throw new Error(step2Deposit.code === 'SWAP_DEPOSIT_BALANCE_SHORT'
+            ? t(`NEAR USDC 余额不足 (当前可用: ${step2Deposit.availableHuman}，需要: ${step2Deposit.amountHuman})`, `Insufficient NEAR USDC (available: ${step2Deposit.availableHuman}, required: ${step2Deposit.amountHuman})`)
+            : t('第一阶段换出的 USDC 数量不完整', 'Stage 1 USDC amount is incomplete'));
           sendTx = await contracts.executeNearNep141Transfer({
             wallet,
             tokenContract: intents.NEAR_USDC_CONTRACT,
             receiverId: step2Live.depositAddress,
-            amount: usdcHuman,
+            amount: step2Deposit.amountHuman,
             decimals: 6,
             tokenSymbol: 'USDC',
             tokenBalance: realStep2UsdcBal
@@ -443,9 +433,7 @@
           appFeeBps: destNeedsPearlBridge ? 0 : 25,
           dry: false
         });
-        if (!liveQuote.ok || !liveQuote.depositAddress) {
-          throw new Error(liveQuote.error || t('创建跨链第一步订单失败', 'Failed to create step 1 cross-chain order'));
-        }
+        requireBridgeDepositOf(liveQuote, 'origin_deposit', '创建跨链第一步订单失败', 'Failed to create step 1 cross-chain order');
         advanceStep(0, 'active');
         const txRes = await broadcastOriginDepositTx({
           wallet,
@@ -455,9 +443,7 @@
           depositAddress: liveQuote.depositAddress,
           gasOverride: originGasOverride
         });
-        if (!txRes || !txRes.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(txRes, 'origin_deposit');
         advanceStep(0, 'done', { txHash: txRes.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });

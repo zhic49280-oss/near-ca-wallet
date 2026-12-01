@@ -243,6 +243,48 @@ export function planStageSweep({ preRaw = null, postRaw = null, expectedRaw = '0
   };
 }
 
+/* ==================== PRL 源链后续段分类（121/122 共用口径） ==================== */
+
+/**
+ * PRL 源链后续段分类（PRL 在 NEAR → 目标链）。
+ * - 直连 1Click 报价不走本分支（isDirect1Click → kind 'none'）；
+ * - 目标为 QTC 资产 → near_dcl（Ref 换 USDC 后再 DCL 换 QTC）；
+ * - 目标为其他 NEAR NEP-141（非 PRL、非 QTC）→ near_ref；
+ * - 目标为非 NEAR 链 → external；其余（同链 PRL 等）→ unknown / none。
+ */
+export function classifyPearlOriginFollowUp({
+  originIsPrl = false,
+  destIsPrl = false,
+  fromBlockchain = '',
+  toBlockchain = '',
+  toAssetId = '',
+  toContractAddress = '',
+  qtcNearAssetId = '',
+  prlNearContract = '',
+  isDirect1Click = false
+} = {}) {
+  const toChain = String(toBlockchain || '').toLowerCase();
+  const toAsset = String(toAssetId || '');
+  const toContract = String(toContractAddress || '');
+  const followUp = Boolean(originIsPrl) && !destIsPrl
+    && String(fromBlockchain || '').toLowerCase() === 'prl' && !isDirect1Click;
+  const nearDcl = followUp && toChain === 'near' && toAsset === String(qtcNearAssetId || '');
+  const nearRef = followUp && toChain === 'near' && Boolean(toContract)
+    && toContract !== String(prlNearContract || '') && !nearDcl;
+  const external = followUp && toChain !== 'near';
+  const kind = !followUp ? 'none' : nearDcl ? 'near_dcl' : nearRef ? 'near_ref' : external ? 'external' : 'unknown';
+  return {
+    followUp,
+    nearDcl,
+    nearRef,
+    external,
+    kind,
+    // PRL 后续段统一先收到 NEAR 上的 PRL，并用本人 NEAR 账户做中转收款人。
+    destAssetMode: followUp ? 'prl_near' : 'token',
+    recipientMode: followUp ? 'near' : 'quote'
+  };
+}
+
 function stageError(code, message, extra = {}) {
   const err = new Error(message);
   err.code = code;

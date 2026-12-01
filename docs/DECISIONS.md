@@ -1448,3 +1448,12 @@
 - 决定四（活动记录载荷归 Domain）：`execution.mjs` 增 `buildSwapActivityRecord`，symbol/toSymbol 大写、chain 小写、标题 `FROM ➔ TO`（分段附 `(Stage N)`）、缺金额给 `null`——`recordWalletActivity` 仍负责 id/时间戳/去重，Domain 只整形。
 - 后果：120 从 1064 → 1036 行（legacy 36,983 → 36,955），`npm run build` + `npm run check` 全绿；新增 16 例真调用测试 + 5 组变异。重试/回滚决策**不新增第二套**：仍由 `exec-order.mjs`（failed→refund/retried）、`exec-sequence` journal（中止后禁后续段）、`recovery.mjs`（followUp 续跑）承担。121/122 是同一函数体的续片，里面同样的手写 txHash 抛错留待后续卡替换。
 
+## 2026-12-01 · “已广播”只认真实 txHash，桥订单 ok:false 一律拒收（121/122 执行残部）
+- 背景：121/122 是同一个 `executeActiveSwap` 按行切开的执行残部，仍散着 6 处手写 `if (!res.txHash) throw` 与 8 处手写 `!live.ok || !live.depositAddress`；`EVM_TO_ARC_MAINNET` 的 `bridgeResTx` 与 `ARC_MAINNET_TO_CROSS_CHAIN` 的 `s1Tx`/`rTx` 两段原本连校验都没有，空结果是直接当“已广播”推进下一段的。
+- 决定：执行段一律复用 `exec-guard` 的 `requireSwapTxHash`（带 `stageKey`，定位失败段）与 `requireBridgeDeposit`；`requireBridgeDeposit` 增加“上游 `ok:false` 时即使带充值地址也不放行”。禁止再在任何分片里手写第二套守卫。
+- 后果：缺 txHash / 缺充值地址 / 上游失败都在推进前抛稳定错误码（`SWAP_TX_HASH_MISSING` / `SWAP_BRIDGE_DEPOSIT_MISSING`），`exec-sequence` journal 记录中止点并永久阻断后续段；新增段必须复用这两个守卫。
+
+## 2026-12-01 · 跨分片共享的 Domain 缓存必须用 `var`，不能用 `let`
+- 背景：120/121/122 三片拼进同一个 IIFE 里的同一个 `executeActiveSwap` 函数作用域；120 的 SMART_HUB 分支在 121 的声明语句之前就会调用 `destDexFollowUpOf`。用 `let` 缓存 Domain 句柄时会命中 TDZ（`Cannot access '_swapRelayDomainCache' before initialization`），表现为兑换直接失败。
+- 决定：121 引入的 `getSwapRelayDomain()` 用 `var _swapRelayDomainCache`；取数顺序为 `NearCAFramework`（Node 旧测试）+ `NearCAExecution.swap/swapExec`（浏览器可靠桥，`window.NearCAFramework` 会被 bundle IIFE 覆盖），再用 `safeRequire` 直连 `execution/exec-sequence/recovery/stage-amount` 补齐。
+- 后果：浏览器与 Node 单测走同一份 Domain 实现；Domain 整体缺失时抛双语提示而不是静默跳过校验（缺桥只允许显式失败，不允许假执行）。
