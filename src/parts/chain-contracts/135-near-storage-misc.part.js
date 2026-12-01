@@ -117,6 +117,92 @@
     }
   }
 
+  // ==================== C4-EARN-REDEEM-01：赎回/退出/持仓整形已下沉到 src/domain/earn ====================
+  // 纯决策在 Domain：redeem.mjs（验证人/Aave/Burrow/ERC-4626）、exit.mjs（LST/Jupiter DAO/Rhea）、
+  // positions.mjs（EVM 持仓整形）。旧层只保留 RPC 读取、calldata/指令编码、签名广播与中英文案。
+  // 桥接缺失时 console.warn 一次并显式失败（绝不静默降级成假执行）。
+  const _earnDomainCache = Object.create(null);
+  let _earnDomainWarned = false;
+  const EARN_DOMAIN_PATHS = {
+    earnRedeem: './domain/earn/redeem.mjs',
+    earnExit: './domain/earn/exit.mjs',
+    earnPositions: './domain/earn/positions.mjs'
+  };
+  function getEarnDomain(name) {
+    if (_earnDomainCache[name]) return _earnDomainCache[name];
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
+    const relPath = EARN_DOMAIN_PATHS[name];
+    const mod = bridge || (relPath ? safeRequire(relPath) : null);
+    if (!mod) {
+      if (!_earnDomainWarned) {
+        _earnDomainWarned = true;
+        console.warn('[legacy] Earn redeem/exit/positions domain bridge unavailable; these flows will fail explicitly');
+      }
+      return null;
+    }
+    _earnDomainCache[name] = mod;
+    return mod;
+  }
+  function requireEarnDomain(name) {
+    const mod = getEarnDomain(name);
+    if (mod) return mod;
+    const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
+    err.code = 'EARN_DOMAIN_UNAVAILABLE';
+    throw err;
+  }
+  /** Domain 只抛稳定 code，用户可见文案与数字格式在旧层统一映射。 */
+  function localizeEarnError(err, ctx = {}) {
+    const code = err && err.code;
+    if (!code) return err;
+    const d = (err && err.details) || {};
+    const num = Number(d.available);
+    const available = Number.isFinite(num) ? num : 0;
+    switch (code) {
+      case 'EARN_GAS_INSUFFICIENT':
+        return ctx.evm
+          ? new Error(t(`${ctx.chainLabel} 原生 Gas 不足 (当前: ${available.toFixed(5)})`, `Insufficient native gas on ${ctx.chainLabel} (Available: ${available.toFixed(5)})`))
+          : new Error(t(`NEAR 余额不足以支付 Gas (当前: ${available.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${available.toFixed(4)} NEAR)`));
+      case 'EARN_VALIDATOR_REQUIRED':
+        return new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
+      case 'EARN_TOKEN_REQUIRED':
+        return new Error(t('缺少 Burrow 代币合约地址', 'Missing Burrow token contract'));
+      case 'EARN_AMOUNT_INVALID':
+        return new Error(ctx.amountMessage || t('数量必须大于 0', 'Amount must be positive'));
+      case 'EARN_COOLDOWN_ACTIVE': {
+        const hours = Math.max(1, Number(d.remainHours) || 1);
+        return new Error(t(`sUSDe 仍在冷却期中，预计约 ${hours} 小时后可领取 USDe`, `sUSDe cooldown active (~${hours}h remaining)`));
+      }
+      case 'EARN_NO_MATURED_COOLDOWN':
+        return new Error(t('当前暂无已到期可领取的 USDe', 'No matured USDe cooldown to unstake'));
+      case 'EARN_NO_SUSDE_POSITION':
+        return new Error(t('无可赎回或待领取的 sUSDe 持仓', 'No sUSDe balance or matured cooldown to claim'));
+      case 'EARN_NO_REDEEMABLE_SHARES':
+        return new Error(t('金库可赎回份额为 0', 'No vault shares available to redeem'));
+      case 'EARN_LST_UNSUPPORTED':
+        return new Error(t(`不支持的 NEAR 质押合约: ${d.contractId || ''}`, `Unsupported NEAR LST contract: ${d.contractId || ''}`));
+      case 'EARN_LST_ACTION_UNSUPPORTED':
+        return new Error(t(`不支持的操作类型: ${d.action || ''}`, `Unsupported action: ${d.action || ''}`));
+      case 'EARN_LST_LIQUID_UNSUPPORTED':
+        return new Error(t('仅 Meta Pool 支持 liquid_unstake', 'Only Meta Pool supports liquid_unstake'));
+      case 'EARN_LST_REQUEST_ID_REQUIRED':
+        return new Error(t('缺少 xRHEA 解质押请求 ID', 'Missing xRHEA unstake request ID'));
+      case 'EARN_RHEA_NOTHING_TO_CLAIM':
+        return new Error(t('暂无已到期可领取的 oRHEA 兑换记录', 'No matured oRHEA conversions ready to claim'));
+      case 'EARN_UNSTAKE_UNSUPPORTED':
+        return new Error(ctx.unsupportedMessage || t('该质押池不支持此退出方式', 'Exit not supported for this pool'));
+      case 'EARN_JUP_EMPTY':
+        return new Error(t('Jupiter DAO 当前可提取 JUP 数量为 0', 'No locked JUP in Jupiter DAO escrow'));
+      case 'EARN_JUP_MAX_LOCK_OFF':
+        return new Error(t('当前已处于解锁倒计时状态，无需重复关闭永久锁仓', 'Max lock is already disabled'));
+      case 'EARN_JUP_COOLDOWN': {
+        const days = Math.max(1, Number(d.remainDays) || 1);
+        return new Error(t(`JUP 正在 30 天解锁冷却期中，还剩约 ${days} 天可提取`, `JUP unstaking cooldown active (~${days} days remaining)`));
+      }
+      default:
+        return err;
+    }
+  }
+
   /**
    * NEAR 验证节点全额解质押 (unstake_all)
    */
@@ -129,19 +215,25 @@
     if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
-    const nearGas = resolveWalletChainBalance(wallet, 'near');
-    if (nearGas < 0.02) {
-      throw new Error(t(`NEAR 余额不足以支付 Gas (当前: ${nearGas.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${nearGas.toFixed(4)} NEAR)`));
+    let plan;
+    try {
+      plan = requireEarnDomain('earnRedeem').planValidatorUnstake({
+        validatorId: vid,
+        nearBalance: resolveWalletChainBalance(wallet, 'near')
+      });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
+    const step = plan.steps[0];
     const txHash = await api.signAndSendNearFunctionCall({
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
-      receiverId: vid,
-      methodName: 'unstake_all',
-      argsJson: '{}',
-      gas: '80000000000000',
-      depositYocto: '0'
+      receiverId: step.receiverId,
+      methodName: step.methodName,
+      argsJson: step.argsJson,
+      gas: step.gas,
+      depositYocto: step.depositYocto
     });
     return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
   }
@@ -158,19 +250,25 @@
     if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
-    const nearGas = resolveWalletChainBalance(wallet, 'near');
-    if (nearGas < 0.02) {
-      throw new Error(t(`NEAR 余额不足以支付 Gas (当前: ${nearGas.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${nearGas.toFixed(4)} NEAR)`));
+    let plan;
+    try {
+      plan = requireEarnDomain('earnRedeem').planValidatorWithdraw({
+        validatorId: vid,
+        nearBalance: resolveWalletChainBalance(wallet, 'near')
+      });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
+    const step = plan.steps[0];
     const txHash = await api.signAndSendNearFunctionCall({
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
-      receiverId: vid,
-      methodName: 'withdraw_all',
-      argsJson: '{}',
-      gas: '80000000000000',
-      depositYocto: '0'
+      receiverId: step.receiverId,
+      methodName: step.methodName,
+      argsJson: step.argsJson,
+      gas: step.gas,
+      depositYocto: step.depositYocto
     });
     return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
   }
@@ -189,17 +287,25 @@
     if (!wallet.evmPrivateKey && !hasNearMpc) {
       throw new Error(t('EVM 签名凭据不可用', 'EVM signing credentials unavailable'));
     }
-    const gasBal = resolveWalletChainBalance(wallet, pool.chain);
-    const minGas = DEFAULT_GAS_BUFFERS[pool.chain] || 0.001;
-    if (gasBal < minGas) {
-      throw new Error(t(`${pool.chainLabel} 原生 Gas 不足 (当前: ${gasBal.toFixed(5)})`, `Insufficient native gas on ${pool.chainLabel} (Available: ${gasBal.toFixed(5)})`));
+    let plan;
+    try {
+      plan = requireEarnDomain('earnRedeem').planAaveWithdraw({
+        pool,
+        amount,
+        chainBalance: resolveWalletChainBalance(wallet, pool.chain),
+        minGas: DEFAULT_GAS_BUFFERS[pool.chain] || 0.001
+      });
+    } catch (err) {
+      throw localizeEarnError(err, {
+        evm: true,
+        chainLabel: pool.chainLabel,
+        amountMessage: t('请输入有效的提取数量', 'Enter a valid withdraw amount')
+      });
     }
     const ethersLib = getEthersLib();
     if (!ethersLib) throw new Error(t('EVM 签名库不可用', 'EVM signer library unavailable'));
     const evmSender = resolveWalletEvmSender(wallet, ethersLib);
-    const rawAmt = String(amount).toLowerCase() === 'max'
-      ? ethersLib.MaxUint256
-      : toBaseUnits(amount, pool.decimals || 6);
+    const rawAmt = plan.isMax ? ethersLib.MaxUint256 : plan.rawAmount;
     const iface = new ethersLib.Interface(['function withdraw(address asset, uint256 amount, address to) returns (uint256)']);
     const data = iface.encodeFunctionData('withdraw', [pool.tokenContract, rawAmt, evmSender]);
     const res = await sendEvmContractCall({ wallet, chainKey: pool.chain, to: pool.contract, data, value: '0' });
@@ -219,45 +325,33 @@
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
     const nearGas = resolveWalletChainBalance(wallet, 'near');
-    if (nearGas < 0.05) {
-      throw new Error(t(`NEAR 余额不足以支付 Gas (当前: ${nearGas.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${nearGas.toFixed(4)} NEAR)`));
-    }
     const isMax = typeof amount === 'string' && amount.trim().toLowerCase() === 'max';
-    let withdrawAction = { token_id: tokenId };
-    if (!isMax) {
-      const baseDec = Number(decimals) || (tokenId === 'wrap.near' ? 24 : 6);
-      const assetInfo = await viewNearContractCall('contract.main.burrow.near', 'get_asset', { token_id: tokenId }).catch(() => null);
-      const extraDec = assetInfo && assetInfo.config && assetInfo.config.extra_decimals !== undefined
-        ? Number(assetInfo.config.extra_decimals)
-        : null;
-      const internalDec = extraDec !== null && Number.isFinite(extraDec)
-        ? (baseDec + extraDec)
-        : (tokenId === 'wrap.near' || baseDec === 24 ? 24 : 18);
-      const rawBurrowAmt = toBaseUnits(amount, internalDec);
-      if (!/^\d+$/.test(rawBurrowAmt) || BigInt(rawBurrowAmt) <= 0n) {
-        throw new Error(t('提取数量必须大于 0', 'Withdraw amount must be positive'));
-      }
-      withdrawAction = { token_id: tokenId, max_amount: rawBurrowAmt };
+    // 仅当不是 100% 提取且 Gas 足够时才需要 get_asset 的 extra_decimals（与旧逻辑同序，不白发 RPC）。
+    const assetInfo = (!isMax && nearGas >= 0.05)
+      ? await viewNearContractCall('contract.main.burrow.near', 'get_asset', { token_id: tokenId }).catch(() => null)
+      : null;
+    let plan;
+    try {
+      plan = requireEarnDomain('earnRedeem').planBurrowWithdraw({ tokenContract: tokenId, amount, decimals, assetInfo, nearBalance: nearGas });
+    } catch (err) {
+      throw localizeEarnError(err, { amountMessage: t('提取数量必须大于 0', 'Withdraw amount must be positive') });
     }
     const txHash = await api.signAndSendNearFunctionCall({
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
-      receiverId: 'contract.main.burrow.near',
-      methodName: 'execute',
-      argsJson: JSON.stringify({
-        actions: [{
-          Withdraw: withdrawAction
-        }]
-      }),
-      gas: '120000000000000',
-      depositYocto: '1'
+      receiverId: plan.receiverId,
+      methodName: plan.methodName,
+      argsJson: plan.argsJson,
+      gas: plan.gas,
+      depositYocto: plan.depositYocto
     });
     return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, tokenContract: tokenId };
   }
 
   /**
    * 批量读取用户在 EVM / Arc / HyperEVM 上的活跃理财与质押持仓（Aave V3、Ethena sUSDe 含冷却、Steakhouse ERC-4626、stETH、kHYPE）
+   * calldata 与字槽解码留在本层；阈值/状态/文案整形在 src/domain/earn/positions.mjs。
    */
   async function fetchEvmAccountStakingPositionsAsync(wallet) {
     const evmAddr = wallet && (wallet.evmPrivateKey ? (wallet.evmAddress || wallet.mpcEvmAddress) : (wallet.mpcEvmAddress || wallet.evmAddress));
@@ -265,7 +359,6 @@
     const addrLower = String(evmAddr).toLowerCase();
     const paddedAddr = addrLower.replace(/^0x/, '').padStart(64, '0');
     const balCallData = '0x70a08231' + paddedAddr;
-    const positions = [];
 
     const ethCalls = [
       { target: '0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84', allowFailure: true, callData: balCallData }, // 0: Lido stETH
@@ -296,167 +389,30 @@
     const decodedEth = ethMcRes && typeof ethMcRes.result === 'string'
       ? decodeMulticall3Aggregate3Result(ethMcRes.result)
       : null;
+    const word = (entry, index = 0) => (entry && entry.success ? sliceEvmUint256WordHex(entry.returnData, index) : null);
+    const singleWord = (res) => (res ? sliceEvmUint256WordHex(res, 0) : null);
+    const eth = decodedEth && decodedEth.length >= 4
+      ? {
+        stEthRaw: word(decodedEth[0]),
+        aEthUsdcRaw: word(decodedEth[1]),
+        aEthWethRaw: word(decodedEth[2]),
+        susdeSharesRaw: word(decodedEth[3]) || '0',
+        cooldownEnd: decodedEth[4] && decodedEth[4].success ? Number(sliceEvmUint256WordHex(decodedEth[4].returnData, 0)) : 0,
+        underlyingCooldownRaw: word(decodedEth[4], 1) || '0',
+        cooldownDuration: decodedEth[5] && decodedEth[5].success ? Number(sliceEvmUint256WordHex(decodedEth[5].returnData, 0)) : 604800
+      }
+      : null;
 
-    if (decodedEth && decodedEth.length >= 4) {
-      if (decodedEth[0].success) {
-        const raw = sliceEvmUint256WordHex(decodedEth[0].returnData, 0);
-        const amt = Number(fromBaseUnits(raw, 18));
-        if (amt > 0.00001) {
-          positions.push({
-            type: 'liquid_lst',
-            poolId: 'lido_steth',
-            chain: 'eth',
-            symbol: 'stETH',
-            outSymbol: 'ETH',
-            amount: amt,
-            rawAmount: raw,
-            decimals: 18,
-            canExit: true,
-            title: 'Lido Staked ETH',
-            subtitle: t('可随时在链上兑换回 ETH', 'Exit stETH to ETH anytime')
-          });
-        }
-      }
-      if (decodedEth[1].success) {
-        const raw = sliceEvmUint256WordHex(decodedEth[1].returnData, 0);
-        const amt = Number(fromBaseUnits(raw, 6));
-        if (amt > 0.0001) {
-          positions.push({
-            type: 'aave_v3',
-            poolId: 'aave_eth_usdc',
-            chain: 'eth',
-            symbol: 'USDC',
-            outSymbol: 'aEthUSDC',
-            amount: amt,
-            rawAmount: raw,
-            decimals: 6,
-            canWithdraw: true,
-            title: 'Aave V3 Ethereum USDC',
-            subtitle: t('计息存款，随时可提取', 'Earning yield — withdraw anytime')
-          });
-        }
-      }
-      if (decodedEth[2].success) {
-        const raw = sliceEvmUint256WordHex(decodedEth[2].returnData, 0);
-        const amt = Number(fromBaseUnits(raw, 18));
-        if (amt > 0.00001) {
-          positions.push({
-            type: 'aave_v3',
-            poolId: 'aave_eth_weth',
-            chain: 'eth',
-            symbol: 'WETH',
-            outSymbol: 'aEthWETH',
-            amount: amt,
-            rawAmount: raw,
-            decimals: 18,
-            canWithdraw: true,
-            title: 'Aave V3 Ethereum ETH',
-            subtitle: t('计息存款，随时可提取', 'Earning yield — withdraw anytime')
-          });
-        }
-      }
-      const susdeSharesRaw = decodedEth[3].success ? sliceEvmUint256WordHex(decodedEth[3].returnData, 0) : '0';
-      const susdeAmt = Number(fromBaseUnits(susdeSharesRaw, 18));
-      const cooldownEnd = decodedEth[4] && decodedEth[4].success ? Number(sliceEvmUint256WordHex(decodedEth[4].returnData, 0)) : 0;
-      const underlyingCooldownRaw = decodedEth[4] && decodedEth[4].success ? sliceEvmUint256WordHex(decodedEth[4].returnData, 1) : '0';
-      const underlyingCooldownAmt = Number(fromBaseUnits(underlyingCooldownRaw, 18));
-      const cooldownDuration = decodedEth[5] && decodedEth[5].success ? Number(sliceEvmUint256WordHex(decodedEth[5].returnData, 0)) : 604800;
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (susdeAmt > 0.0001 || underlyingCooldownAmt > 0.0001) {
-        const canUnstakeCooldown = underlyingCooldownAmt > 0.0001 && nowSec >= cooldownEnd;
-        const waitingCooldown = underlyingCooldownAmt > 0.0001 && nowSec < cooldownEnd;
-        const needsCooldown = cooldownDuration > 0 && susdeAmt > 0.0001 && !canUnstakeCooldown;
-        positions.push({
-          type: 'erc4626',
-          poolId: 'ethena_susde',
-          chain: 'eth',
-          symbol: canUnstakeCooldown || waitingCooldown ? 'USDe' : 'sUSDe',
-          outSymbol: 'USDe',
-          amount: susdeAmt > 0.0001 ? susdeAmt : underlyingCooldownAmt,
-          sharesRaw: susdeSharesRaw,
-          cooldownEnd,
-          cooldownDuration,
-          underlyingCooldownAmount: underlyingCooldownAmt,
-          canRedeem: cooldownDuration === 0 && susdeAmt > 0.0001,
-          canUnstakeCooldown,
-          needsCooldown,
-          title: 'Ethena Staked USDe',
-          subtitle: canUnstakeCooldown
-            ? t(`冷却已完成 (${underlyingCooldownAmt.toFixed(2)} USDe 可领取)`, `Cooldown ready (${underlyingCooldownAmt.toFixed(2)} USDe claimable)`)
-            : waitingCooldown
-              ? t(`冷却解锁中 (${underlyingCooldownAmt.toFixed(2)} USDe)`, `Cooldown in progress (${underlyingCooldownAmt.toFixed(2)} USDe)`)
-              : (cooldownDuration > 0 ? t('点击发起解质押冷却', 'Initiate unstake cooldown') : t('随时可赎回 USDe', 'Redeem anytime'))
-        });
-      }
-    }
-
-    const pushAave = (rawHex, poolId, decimals, symbol, title) => {
-      if (!rawHex) return;
-      const raw = sliceEvmUint256WordHex(rawHex, 0);
-      const amt = Number(fromBaseUnits(raw, decimals));
-      if (amt > 0.0001) {
-        positions.push({
-          type: 'aave_v3',
-          poolId,
-          chain: findStakingPool(poolId)?.chain || 'base',
-          symbol,
-          outSymbol: findStakingPool(poolId)?.outSymbol || symbol,
-          amount: amt,
-          rawAmount: raw,
-          decimals,
-          canWithdraw: true,
-          title,
-          subtitle: t('计息存款，随时可提取', 'Earning yield — withdraw anytime')
-        });
-      }
-    };
-
-    pushAave(baseRes, 'aave_base_usdc', 6, 'USDC', 'Aave V3 Base USDC');
-    pushAave(arbRes, 'aave_arb_usdc', 6, 'USDC', 'Aave V3 Arbitrum USDC');
-
-    if (arcRes) {
-      const sharesRaw = sliceEvmUint256WordHex(arcRes, 0);
-      const sharesAmt = Number(fromBaseUnits(sharesRaw, 18));
-      if (sharesAmt > 0.0001) {
-        const pool = findStakingPool('arc_steak_usdc');
-        const rate = pool && pool.rate > 0 ? (1 / pool.rate) : 1;
-        positions.push({
-          type: 'erc4626',
-          poolId: 'arc_steak_usdc',
-          chain: 'arc',
-          symbol: 'USDC',
-          outSymbol: 'steakUSDC',
-          amount: sharesAmt * rate,
-          sharesAmount: sharesAmt,
-          sharesRaw,
-          canRedeem: true,
-          title: 'Steakhouse Prime (Arc)',
-          subtitle: t('ERC-4626 凭证，可随时赎回 USDC', 'ERC-4626 vault — redeem USDC anytime')
-        });
-      }
-    }
-
-    if (hypeRes) {
-      const raw = sliceEvmUint256WordHex(hypeRes, 0);
-      const amt = Number(fromBaseUnits(raw, 18));
-      if (amt > 0.00001) {
-        positions.push({
-          type: 'liquid_lst',
-          poolId: 'hyper_khype',
-          chain: 'hype',
-          symbol: 'kHYPE',
-          outSymbol: 'HYPE',
-          amount: amt,
-          rawAmount: raw,
-          decimals: 18,
-          canExit: true,
-          title: 'Kinetiq kHYPE',
-          subtitle: t('可随时兑换回 HYPE', 'Exit kHYPE to HYPE anytime')
-        });
-      }
-    }
-
-    return positions;
+    return requireEarnDomain('earnPositions').shapeEvmStakingPositions({
+      eth,
+      baseAaveRaw: singleWord(baseRes),
+      arbAaveRaw: singleWord(arbRes),
+      arcSharesRaw: singleWord(arcRes),
+      hypeRaw: singleWord(hypeRes),
+      resolvePool: (id) => findStakingPool(id),
+      nowSec: Math.floor(Date.now() / 1000),
+      t
+    });
   }
 
   /**
@@ -470,86 +426,56 @@
     requestId = null
   } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const cid = String(contractId || '').trim();
-    const allowedContracts = new Set([
-      'lst.rhealab.near',
-      'meta-pool.near',
-      'linear-protocol.near',
-      'v2-nearx.stader-labs.near',
-      'xtoken.rhealab.near'
-    ]);
-    if (!allowedContracts.has(cid)) {
-      throw new Error(t(`不支持的 NEAR 质押合约: ${cid}`, `Unsupported NEAR LST contract: ${cid}`));
+    const exitDomain = requireEarnDomain('earnExit');
+    let cid;
+    try {
+      cid = exitDomain.assertSupportedNearLstContract(contractId);
+    } catch (err) {
+      throw localizeEarnError(err);
     }
     await ensureWalletSigningKeysAsync(wallet);
     const accountId = wallet.nearNamedAccount || wallet.nearAddress;
     if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
-    const nearGas = resolveWalletChainBalance(wallet, 'near');
-    if (nearGas < 0.03) {
-      throw new Error(t(`NEAR 余额不足以支付 Gas (当前: ${nearGas.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${nearGas.toFixed(4)} NEAR)`));
+    try {
+      exitDomain.assertNearLstGas(resolveWalletChainBalance(wallet, 'near'));
+    } catch (err) {
+      throw localizeEarnError(err);
     }
 
-    let methodName = String(action || 'unstake_all');
-    let argsObj = {};
-    let depositYocto = '0';
-    let gas = '80000000000000';
-
-    if (cid === 'xtoken.rhealab.near') {
-      depositYocto = '1'; // xtoken.rhealab.near methods are #[payable]
-      gas = '100000000000000';
-      if (methodName === 'claim_unstake') {
-        if (!requestId) throw new Error(t('缺少 xRHEA 解质押请求 ID', 'Missing xRHEA unstake request ID'));
-        argsObj = { request_id: String(requestId) };
-      } else {
-        methodName = 'unstake';
-        const rawAmt = toBaseUnits(amount, 18);
-        if (!/^\d+$/.test(rawAmt) || BigInt(rawAmt) <= 0n) {
-          throw new Error(t('解质押数量必须大于 0', 'Unstake amount must be positive'));
-        }
-        argsObj = { amount: rawAmt, client_echo: null };
-      }
-    } else if (methodName === 'liquid_unstake') {
-      if (cid !== 'meta-pool.near') {
-        throw new Error(t('仅 Meta Pool 支持 liquid_unstake', 'Only Meta Pool supports liquid_unstake'));
-      }
-      const rawAmt = toBaseUnits(amount, 24);
-      if (!/^\d+$/.test(rawAmt) || BigInt(rawAmt) <= 0n) {
-        throw new Error(t('解质押数量必须大于 0', 'Unstake amount must be positive'));
-      }
-      const est = await viewNearContractCall('meta-pool.near', 'get_near_amount_sell_st_near', { st_near_amount: rawAmt }).catch(() => null);
-      const minExpected = est && /^\d+$/.test(String(est))
-        ? computeSlippageMinAmount(String(est), 200)
-        : '1';
-      argsObj = { st_near_to_burn: rawAmt, min_expected_near: minExpected };
-    } else if (methodName === 'unstake') {
-      const rawAmt = toBaseUnits(amount, 24);
-      if (!/^\d+$/.test(rawAmt) || BigInt(rawAmt) <= 0n) {
-        throw new Error(t('解质押数量必须大于 0', 'Unstake amount must be positive'));
-      }
-      argsObj = { amount: rawAmt };
-    } else if (methodName === 'withdraw_all' || methodName === 'unstake_all') {
-      argsObj = {};
-    } else {
-      throw new Error(t(`不支持的操作类型: ${methodName}`, `Unsupported action: ${methodName}`));
+    let quoteRequest = null;
+    try {
+      quoteRequest = exitDomain.planNearLstQuote({ contractId: cid, action, amount });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
+    const estimateNearRaw = quoteRequest
+      ? await viewNearContractCall(quoteRequest.receiverId, quoteRequest.methodName, quoteRequest.argsObj).catch(() => null)
+      : null;
 
+    let plan;
+    try {
+      plan = exitDomain.planNearLstAction({ contractId: cid, action, amount, requestId, estimateNearRaw });
+    } catch (err) {
+      throw localizeEarnError(err);
+    }
     const txHash = await api.signAndSendNearFunctionCall({
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
       receiverId: cid,
-      methodName,
-      argsJson: JSON.stringify(argsObj),
-      gas,
-      depositYocto
+      methodName: plan.methodName,
+      argsJson: plan.argsJson,
+      gas: plan.gas,
+      depositYocto: plan.depositYocto
     });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, contractId: cid, action: methodName };
+    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, contractId: cid, action: plan.methodName };
   }
 
   /**
    * Rhea oRHEA 锁仓到期领取 (orhea-conv.rhealab.near claim / batch_claim, depositYocto: '0')
+   * 到期判定（含时间戳单位归一）在 src/domain/earn/exit.mjs；本层只读 get_account 与广播。
    */
   async function claimRheaOrheaConversion({ wallet, conversionIds = [] } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
@@ -558,59 +484,24 @@
     if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
       throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
     }
-    const nearGas = resolveWalletChainBalance(wallet, 'near');
-    if (nearGas < 0.03) {
-      throw new Error(t(`NEAR 余额不足以支付 Gas (当前: ${nearGas.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${nearGas.toFixed(4)} NEAR)`));
+    const exitDomain = requireEarnDomain('earnExit');
+    try {
+      exitDomain.assertRheaClaimGas(resolveWalletChainBalance(wallet, 'near'));
+    } catch (err) {
+      throw localizeEarnError(err);
     }
 
     let ids = Array.isArray(conversionIds) ? conversionIds.filter(Boolean).map((x) => String(x)) : [];
     if (ids.length === 0) {
       const orheaAcc = await viewNearContractCall('orhea-conv.rhealab.near', 'get_account', { account_id: accountId }).catch(() => null);
-      const entries = Array.isArray(orheaAcc)
-        ? orheaAcc.map((c, idx) => [c?.conversion_id ?? c?.id ?? idx, c])
-        : (orheaAcc && typeof orheaAcc === 'object'
-          ? (Array.isArray(orheaAcc.conversions)
-            ? orheaAcc.conversions.map((c, idx) => [c?.conversion_id ?? c?.id ?? idx, c])
-            : (orheaAcc.conversions && typeof orheaAcc.conversions === 'object' ? Object.entries(orheaAcc.conversions) : []))
-          : []);
-      const nowMs = Date.now();
-      const nowNs = BigInt(nowMs) * 1000000n;
-      for (const [entryId, c] of entries) {
-        if (!c || typeof c !== 'object') continue;
-        const statusLower = String(c.status || '').toLowerCase();
-        if (c.is_withdrawn === true || c.withdrawn === true || statusLower === 'withdrawn' || statusLower === 'claimed') {
-          continue;
-        }
-        const detail = (c.conversion_detail && typeof c.conversion_detail === 'object') ? c.conversion_detail : c;
-        const cid = c.conversion_id ?? c.id ?? entryId;
-        if (cid === undefined || cid === null) continue;
-        try {
-          const sourceBig = BigInt(String(detail.source_amount ?? detail.amount ?? detail.locked_amount ?? detail.source_token_amount ?? '0'));
-          const claimedBig = BigInt(String(detail.claimed_amount ?? '0'));
-          if (sourceBig - claimedBig <= 0n) continue;
-          const lockDays = Number(c.conversion_strategy?.Oneshot?.lock_period_days ?? detail.lock_period_days ?? 0);
-          const startMs = Number(detail.start_time_ms ?? c.start_time_ms ?? 0);
-          let isClaimable = false;
-          if (Number.isFinite(startMs) && startMs > 0 && Number.isFinite(lockDays) && lockDays > 0) {
-            isClaimable = (startMs + lockDays * 86400_000) <= nowMs;
-          } else {
-            const relTime = BigInt(String(detail.release_timestamp ?? detail.unlock_time ?? detail.end_timestamp ?? c.release_timestamp ?? c.unlock_time ?? c.end_timestamp ?? '0'));
-            if (relTime > 0n) {
-              if (relTime < 10_000_000_000n) {
-                isClaimable = (Number(relTime) * 1000) <= nowMs;
-              } else if (relTime < 10_000_000_000_000n) {
-                isClaimable = Number(relTime) <= nowMs;
-              } else {
-                isClaimable = relTime <= nowNs;
-              }
-            }
-          }
-          if (isClaimable) ids.push(String(cid));
-        } catch (_) {}
-      }
+      ids = exitDomain.resolveRheaClaimableIds({ account: orheaAcc, nowMs: Date.now() });
     }
-    if (ids.length === 0) {
-      throw new Error(t('暂无已到期可领取的 oRHEA 兑换记录', 'No matured oRHEA conversions ready to claim'));
+
+    let plan;
+    try {
+      plan = exitDomain.planRheaClaim({ accountId, conversionIds: ids });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
 
     await ensureNearNep141StorageRegistered({
@@ -619,26 +510,22 @@
       tokenContract: 'token.rhealab.near'
     });
 
-    const useBatch = ids.length > 1;
-    const methodName = useBatch ? 'batch_claim' : 'claim';
-    const argsJson = useBatch
-      ? JSON.stringify({ account_id: accountId, conversion_ids: ids })
-      : JSON.stringify({ account_id: accountId, conversion_id: ids[0] });
     const txHash = await api.signAndSendNearFunctionCall({
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
-      receiverId: 'orhea-conv.rhealab.near',
-      methodName,
-      argsJson,
-      gas: useBatch ? '150000000000000' : '100000000000000',
-      depositYocto: '0'
+      receiverId: plan.contractId,
+      methodName: plan.methodName,
+      argsJson: plan.argsJson,
+      gas: plan.gas,
+      depositYocto: plan.depositYocto
     });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, claimedCount: ids.length, conversionIds: ids };
+    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, claimedCount: plan.claimedCount, conversionIds: plan.conversionIds };
   }
 
   /**
    * EVM / Arc ERC-4626 金库赎回（支持 Steakhouse Prime USDC redeem 以及 Ethena sUSDe 冷却 cooldownShares -> unstake）
+   * 路径判定在 src/domain/earn/redeem.mjs（planErc4626Redeem）；本层只读余额/冷却并按判定编码 calldata 广播。
    */
   async function redeemErc4626Vault({ wallet, poolId, shares = 'max', mode = 'auto' } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
@@ -651,10 +538,15 @@
     if (!wallet.evmPrivateKey && !hasNearMpc) {
       throw new Error(t('EVM 签名凭据不可用', 'EVM signing credentials unavailable'));
     }
-    const gasBal = resolveWalletChainBalance(wallet, pool.chain);
-    const minGas = DEFAULT_GAS_BUFFERS[pool.chain] || 0.001;
-    if (gasBal < minGas) {
-      throw new Error(t(`${pool.chainLabel} 原生 Gas 不足 (当前: ${gasBal.toFixed(5)})`, `Insufficient native gas on ${pool.chainLabel} (Available: ${gasBal.toFixed(5)})`));
+    const redeemDomain = requireEarnDomain('earnRedeem');
+    try {
+      redeemDomain.assertEarnEvmGas({
+        pool,
+        chainBalance: resolveWalletChainBalance(wallet, pool.chain),
+        minGas: DEFAULT_GAS_BUFFERS[pool.chain] || 0.001
+      });
+    } catch (err) {
+      throw localizeEarnError(err, { evm: true, chainLabel: pool.chainLabel });
     }
     const ethersLib = getEthersLib();
     if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library unavailable'));
@@ -663,13 +555,12 @@
 
     const paddedSender = evmSender.toLowerCase().replace(/^0x/, '').padStart(64, '0');
     const balHex = await ethReadCall(pool.chain, pool.contract, '0x70a08231' + paddedSender, 6000);
-    const currentSharesBig = balHex ? BigInt(sliceEvmUint256WordHex(balHex, 0)) : 0n;
-    const requestedSharesBig = String(shares).toLowerCase() === 'max'
-      ? currentSharesBig
-      : BigInt(toBaseUnits(shares, pool.outDecimals || 18));
+    const currentSharesRaw = balHex ? sliceEvmUint256WordHex(balHex, 0) : '0';
 
+    let cooldown = null;
+    let ethenaIface = null;
     if (pool.id === 'ethena_susde') {
-      const ethenaIface = new ethersLib.Interface([
+      ethenaIface = new ethersLib.Interface([
         'function cooldownDuration() view returns (uint24)',
         'function cooldowns(address) view returns (uint104 cooldownEnd, uint152 underlyingAmount)',
         'function cooldownShares(uint256 shares) returns (uint256 assets)',
@@ -680,56 +571,46 @@
         ethReadCall(pool.chain, pool.contract, ethenaIface.encodeFunctionData('cooldownDuration', []), 5500),
         ethReadCall(pool.chain, pool.contract, ethenaIface.encodeFunctionData('cooldowns', [evmSender]), 5500)
       ]);
-      const cdDur = cdDurHex ? Number(sliceEvmUint256WordHex(cdDurHex, 0)) : 604800;
-      const cooldownEnd = cdStateHex ? Number(sliceEvmUint256WordHex(cdStateHex, 0)) : 0;
-      const underlyingAmt = cdStateHex ? BigInt(sliceEvmUint256WordHex(cdStateHex, 1)) : 0n;
-      const nowSec = Math.floor(Date.now() / 1000);
-
-      if (cdDur > 0) {
-        if (mode === 'unstake') {
-          if (underlyingAmt <= 0n || nowSec < cooldownEnd) {
-            if (underlyingAmt > 0n && nowSec < cooldownEnd) {
-              const remainHours = Math.max(1, Math.ceil((cooldownEnd - nowSec) / 3600));
-              throw new Error(t(`sUSDe 仍在冷却期中，预计约 ${remainHours} 小时后可领取 USDe`, `sUSDe cooldown active (~${remainHours}h remaining)`));
-            }
-            throw new Error(t('当前暂无已到期可领取的 USDe', 'No matured USDe cooldown to unstake'));
-          }
-          const data = ethenaIface.encodeFunctionData('unstake', [evmSender]);
-          const res = await sendCall(data);
-          return { ...res, poolId: pool.id, step: 'unstaked' };
-        }
-        if (underlyingAmt > 0n && nowSec >= cooldownEnd) {
-          const data = ethenaIface.encodeFunctionData('unstake', [evmSender]);
-          const res = await sendCall(data);
-          return { ...res, poolId: pool.id, step: 'unstaked' };
-        }
-        if (requestedSharesBig > 0n) {
-          const data = ethenaIface.encodeFunctionData('cooldownShares', [requestedSharesBig.toString()]);
-          const res = await sendCall(data);
-          return { ...res, poolId: pool.id, step: 'cooldown_started' };
-        }
-        if (underlyingAmt > 0n && nowSec < cooldownEnd) {
-          const remainHours = Math.max(1, Math.ceil((cooldownEnd - nowSec) / 3600));
-          throw new Error(t(`sUSDe 仍在冷却期中，预计约 ${remainHours} 小时后可领取 USDe`, `sUSDe cooldown active (~${remainHours}h remaining)`));
-        }
-        throw new Error(t('无可赎回或待领取的 sUSDe 持仓', 'No sUSDe balance or matured cooldown to claim'));
-      }
+      cooldown = {
+        duration: cdDurHex ? Number(sliceEvmUint256WordHex(cdDurHex, 0)) : 604800,
+        end: cdStateHex ? Number(sliceEvmUint256WordHex(cdStateHex, 0)) : 0,
+        underlyingRaw: cdStateHex ? sliceEvmUint256WordHex(cdStateHex, 1) : '0'
+      };
     }
 
-    if (requestedSharesBig <= 0n) {
-      throw new Error(t('金库可赎回份额为 0', 'No vault shares available to redeem'));
+    let plan;
+    try {
+      plan = redeemDomain.planErc4626Redeem({
+        pool,
+        shares,
+        currentSharesRaw,
+        mode,
+        cooldown,
+        nowSec: Math.floor(Date.now() / 1000)
+      });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
-    const erc4626Iface = new ethersLib.Interface([
-      'function redeem(uint256 shares, address receiver, address owner) returns (uint256 assets)'
-    ]);
-    const data = erc4626Iface.encodeFunctionData('redeem', [requestedSharesBig.toString(), evmSender, evmSender]);
+
+    let data;
+    if (plan.op === 'unstake') {
+      data = ethenaIface.encodeFunctionData('unstake', [evmSender]);
+    } else if (plan.op === 'cooldownShares') {
+      data = ethenaIface.encodeFunctionData('cooldownShares', [plan.sharesRaw]);
+    } else {
+      const erc4626Iface = new ethersLib.Interface([
+        'function redeem(uint256 shares, address receiver, address owner) returns (uint256 assets)'
+      ]);
+      data = erc4626Iface.encodeFunctionData('redeem', [plan.sharesRaw, evmSender, evmSender]);
+    }
     const res = await sendCall(data);
-    return { ...res, poolId: pool.id, step: 'redeemed' };
+    return { ...res, poolId: pool.id, step: plan.step };
   }
 
   /**
    * Jupiter DAO (voTpe3tHQ7AjQHMapgSue2HJFAh2cGsdokqN3XqmVSj) 解锁与提取 JUP
    * 支持 toggleMaxLock(false) 开启 30 天解锁倒计时，以及到期后执行 withdraw 提取 JUP
+   * 决策（永久锁仓/冷却/到期）在 src/domain/earn/exit.mjs（planJupiterDaoExit）；本层只解码 escrow 账户并组指令。
    */
   async function unstakeJupiterDao({ wallet, action = 'auto' } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
@@ -743,10 +624,11 @@
       throw new Error(t(`SOL 余额不足以支付交易费 (当前: ${solGas.toFixed(4)} SOL)`, `Insufficient SOL for gas (Available: ${solGas.toFixed(4)} SOL)`));
     }
 
+    const exitDomain = requireEarnDomain('earnExit');
     const ownerStr = wallet.solAddress;
-    const voterProgId = 'voTpe3tHQ7AjQHMapgSue2HJFAh2cGsdokqN3XqmVSj';
-    const lockerStr = 'CVMdMd79no569tjc5Sq7kzz8isbfCcFyBS5TLGsrZ5dN';
-    const jupMintStr = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
+    const voterProgId = exitDomain.JUPITER_DAO_VOTER_PROGRAM_ID;
+    const lockerStr = exitDomain.JUPITER_DAO_LOCKER_ADDRESS;
+    const jupMintStr = exitDomain.JUPITER_JUP_MINT;
     const tokProg = SPL_TOKEN_PROGRAM_ID;
     const ataProg = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
     const sysProg = '11111111111111111111111111111111';
@@ -764,20 +646,24 @@
       throw new Error(t('Jupiter DAO Escrow 账户数据长度异常', 'Invalid Jupiter DAO escrow account data'));
     }
     const amountRaw = decodeU64LE(buf, 105);
-    const escrowEndsAtRaw = decodeU64LE(buf, 121);
-    const escrowEndsAtSec = Number(BigInt.asIntN(64, escrowEndsAtRaw));
+    const escrowEndsAtSec = Number(BigInt.asIntN(64, decodeU64LE(buf, 121)));
     const isMaxLock = buf[161] === 1;
-    const nowSec = Math.floor(Date.now() / 1000);
-    if (amountRaw <= 0n) {
-      throw new Error(t('Jupiter DAO 当前可提取 JUP 数量为 0', 'No locked JUP in Jupiter DAO escrow'));
+
+    let plan;
+    try {
+      plan = exitDomain.planJupiterDaoExit({
+        action,
+        amountRaw: amountRaw.toString(),
+        escrowEndsAtSec,
+        isMaxLock,
+        nowSec: Math.floor(Date.now() / 1000)
+      });
+    } catch (err) {
+      throw localizeEarnError(err);
     }
 
     const instructions = [];
-    let performedStep = '';
-    if (action === 'toggle_max_lock' || (action === 'auto' && isMaxLock)) {
-      if (!isMaxLock) {
-        throw new Error(t('当前已处于解锁倒计时状态，无需重复关闭永久锁仓', 'Max lock is already disabled'));
-      }
+    if (plan.step === 'cooldown_started') {
       instructions.push({
         programId: voterProgId,
         keys: [
@@ -787,8 +673,7 @@
         ],
         data: hexToBytes('a39da184b36b7f8f00') // toggle_max_lock(is_max_lock: false)
       });
-      performedStep = 'cooldown_started';
-    } else if (!isMaxLock && nowSec >= escrowEndsAtSec) {
+    } else {
       const [escrowTokensPda, destTokensPda] = await Promise.all([
         findSolanaPdaAsync([escrowPda.bytes, base58Decode(tokProg), base58Decode(jupMintStr)], base58Decode(ataProg)),
         findSolanaPdaAsync([base58Decode(ownerStr), base58Decode(tokProg), base58Decode(jupMintStr)], base58Decode(ataProg))
@@ -819,44 +704,35 @@
         ],
         data: hexToBytes('b712469c946da122') // withdraw()
       });
-      performedStep = 'withdrawn';
-    } else {
-      const remainDays = Math.max(1, Math.ceil((escrowEndsAtSec - nowSec) / 86400));
-      throw new Error(t(`JUP 正在 30 天解锁冷却期中，还剩约 ${remainDays} 天可提取`, `JUP unstaking cooldown active (~${remainDays} days remaining)`));
     }
 
     const res = await buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions });
-    return {
-      ...res,
-      poolId: 'jupiter_jup',
-      step: performedStep
-    };
+    return { ...res, poolId: 'jupiter_jup', step: plan.step };
   }
 
   /**
    * 流动性质押代币极速退出 (rNEAR->NEAR / JitoSOL,jupSOL,mSOL,INF->SOL / kHYPE->HYPE / stETH->ETH)
+   * 路径选择与金额换算在 src/domain/earn/exit.mjs（planLiquidStakeExit）；本层只做报价与执行。
    */
   async function exitLiquidStakingToken({ wallet, poolId, amount, slippageBps = 100 } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
     const pool = findStakingPool(poolId);
     if (!pool) throw new Error(t(`未找到质押池: ${poolId}`, `Staking pool not found: ${poolId}`));
-    const amtNum = Number(amount);
-    if (!Number.isFinite(amtNum) || amtNum <= 0) {
-      throw new Error(t('请输入有效的退出数量', 'Enter a valid positive exit amount'));
+    const exitDomain = requireEarnDomain('earnExit');
+    let plan;
+    try {
+      plan = exitDomain.planLiquidStakeExit({ pool, amount, slippageBps });
+    } catch (err) {
+      throw localizeEarnError(err, {
+        unsupportedMessage: pool.chain === 'near'
+          ? t('该 NEAR 池暂不支持一键兑换退出', 'Instant swap exit unsupported for this NEAR pool')
+          : t('该质押池不支持此退出方式', 'Exit not supported for this pool')
+      });
     }
     await ensureWalletSigningKeysAsync(wallet);
 
-    if (pool.chain === 'near') {
-      const lstContractMap = {
-        rhea_rnear: 'lst.rhealab.near',
-        metapool_stnear: 'meta-pool.near',
-        linear_near: 'linear-protocol.near',
-        stader_nearx: 'v2-nearx.stader-labs.near'
-      };
-      const lstContract = lstContractMap[pool.id];
-      if (!lstContract) throw new Error(t('该 NEAR 池暂不支持一键兑换退出', 'Instant swap exit unsupported for this NEAR pool'));
-      const rawAmt = toBaseUnits(amtNum, pool.decimals || 24);
-      const q = await quoteNearRefFinanceSwap({ tokenIn: lstContract, tokenOut: WRAP_NEAR_CONTRACT, amountRaw: rawAmt, slippageBps });
+    if (plan.venue === 'near-ref') {
+      const q = await quoteNearRefFinanceSwap({ tokenIn: plan.tokenIn, tokenOut: plan.tokenOut, amountRaw: plan.amountRaw, slippageBps: plan.slippageBps });
       if (!q || !q.ok) throw new Error((q && q.error) || t('Ref Finance 退出报价失败', 'Ref Finance exit quote failed'));
       const res = await executeNearRefFinanceSwap({
         wallet,
@@ -864,64 +740,57 @@
         actions: q.actions,
         poolIds: q.poolIds,
         minAmountOut: q.minAmountOut,
-        tokenIn: lstContract,
-        tokenOut: WRAP_NEAR_CONTRACT,
-        amountRaw: rawAmt,
-        slippageBps,
-        inputDecimals: pool.decimals || 24,
+        tokenIn: plan.tokenIn,
+        tokenOut: plan.tokenOut,
+        amountRaw: plan.amountRaw,
+        slippageBps: plan.slippageBps,
+        inputDecimals: plan.decimals,
         tokenSymbol: pool.outSymbol || 'LST'
       });
       return { ...res, poolId: pool.id };
     }
 
-    if (pool.chain === 'sol' && pool.mintOut) {
-      const rawAmt = toBaseUnits(amtNum, pool.decimals || 9);
+    if (plan.venue === 'sol-jupiter') {
       const quote = await quoteSolanaJupiterSwap({
-        inputMint: pool.mintOut,
+        inputMint: plan.inputMint,
         outputMint: WSOL_MINT,
-        amountRaw: rawAmt,
-        slippageBps,
+        amountRaw: plan.amountRaw,
+        slippageBps: plan.slippageBps,
         platformFeeBps: 0
       });
       const res = await executeSolanaJupiterSwap({
         wallet,
         quoteResponse: quote,
         wrapAndUnwrapSol: true,
-        inputDecimals: pool.decimals || 9
+        inputDecimals: plan.decimals
       });
       return { ...res, poolId: pool.id };
     }
 
-    if (pool.chain === 'eth' || pool.chain === 'hype') {
-      const evmSender = resolveWalletEvmSender(wallet);
-      const rawAmt = toBaseUnits(amtNum, pool.decimals || 18);
-      const q = await quoteEvmDexSwap({
-        chainKey: pool.chain,
-        srcToken: pool.contract,
-        destToken: NATIVE_EVM_SENTINEL,
-        amountRaw: rawAmt,
-        srcDecimals: pool.decimals || 18,
-        destDecimals: 18,
-        slippageBps,
-        feeBps: 0,
-        fromAddress: evmSender
-      });
-      if (!q || !q.ok) throw new Error((q && q.error) || t('EVM 退出报价失败', 'EVM exit quote failed'));
-      const res = await executeEvmDexSwap({
-        wallet,
-        chainKey: pool.chain,
-        routeSource: q.routeSource,
-        routeData: q.routeData,
-        srcToken: pool.contract,
-        destToken: NATIVE_EVM_SENTINEL,
-        amountRaw: rawAmt,
-        srcDecimals: pool.decimals || 18,
-        slippageBps,
-        feeBps: 0
-      });
-      return { ...res, poolId: pool.id };
-    }
-
-    throw new Error(t('该质押池不支持此退出方式', 'Exit not supported for this pool'));
+    const evmSender = resolveWalletEvmSender(wallet);
+    const q = await quoteEvmDexSwap({
+      chainKey: plan.chain,
+      srcToken: plan.srcToken,
+      destToken: NATIVE_EVM_SENTINEL,
+      amountRaw: plan.amountRaw,
+      srcDecimals: plan.decimals,
+      destDecimals: 18,
+      slippageBps: plan.slippageBps,
+      feeBps: 0,
+      fromAddress: evmSender
+    });
+    if (!q || !q.ok) throw new Error((q && q.error) || t('EVM 退出报价失败', 'EVM exit quote failed'));
+    const res = await executeEvmDexSwap({
+      wallet,
+      chainKey: plan.chain,
+      routeSource: q.routeSource,
+      routeData: q.routeData,
+      srcToken: plan.srcToken,
+      destToken: NATIVE_EVM_SENTINEL,
+      amountRaw: plan.amountRaw,
+      srcDecimals: plan.decimals,
+      slippageBps: plan.slippageBps,
+      feeBps: 0
+    });
+    return { ...res, poolId: pool.id };
   }
-
