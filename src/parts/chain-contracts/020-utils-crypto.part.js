@@ -448,190 +448,42 @@
   const encodeBorshString = (str) => chainsBytesCall('encodeBorshString', [str]);
   const sha256BytesAsync = (data) => chainsBytesCall('sha256BytesAsync', [data]);
 
-  // Keccak-f[1600] supporting both NIST SHA3-256 (domain 0x06) and Keccak-256 (domain 0x01) for MPC KDF fallback
-  const KECCAK_RC = [
-    0x0000000000000001n, 0x0000000000008082n, 0x800000000000808an, 0x8000000080008000n,
-    0x000000000000808bn, 0x0000000080000001n, 0x8000000080008081n, 0x8000000000008009n,
-    0x000000000000008an, 0x0000000000000088n, 0x0000000080008009n, 0x000000008000000an,
-    0x000000008000808bn, 0x800000000000008bn, 0x8000000000008089n, 0x8000000000008003n,
-    0x8000000000008002n, 0x8000000000000080n, 0x000000000000800an, 0x800000008000000an,
-    0x8000000080008081n, 0x8000000000008080n, 0x0000000080000001n, 0x8000000080008008n
+  // ==================== C2-UTILS-03：MPC EVM 地址派生（唯一实现在 Crypto Engine） ====================
+  // 旧分片曾内置整份 keccak256 / SHA3-256 / secp256k1 点运算 / EIP-55 实现，与 Crypto Engine
+  // （NearCACrypto.deriveNearMpcEvmAddress，Additive Key Derivation）完全重复，已删除（AGENTS §7 禁止重复实现）。
+  // 这里只做薄 delegate：engine 缺失或没有派生方法时显式抛错，绝不返回伪造地址。
+  const MPC_EVM_DERIVE_METHODS = [
+    'deriveNearMpcEvmAddress',
+    'deriveMpcEvmAddressAsync',
+    'deriveMpcAddressAsync',
+    'deriveChainSignatureEvmAddressAsync'
   ];
-  const KECCAK_ROTC = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44];
-  const KECCAK_PILN = [10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1];
-  const MASK64 = 0xffffffffffffffffn;
 
-  function rotl64(x, n) {
-    const k = BigInt(n);
-    return ((x << k) | (x >> (64n - k))) & MASK64;
-  }
-
-  function keccakSponge256(input, domainByte) {
-    const data = input instanceof Uint8Array ? input : new TextEncoder().encode(String(input));
-    const rate = 136;
-    const blockCount = Math.floor(data.length / rate) + 1;
-    const padded = new Uint8Array(blockCount * rate);
-    padded.set(data);
-    padded[data.length] ^= domainByte;
-    padded[padded.length - 1] ^= 0x80;
-
-    const st = new Array(25).fill(0n);
-    for (let off = 0; off < padded.length; off += rate) {
-      for (let i = 0; i < 17; i++) {
-        let lane = 0n;
-        for (let b = 0; b < 8; b++) {
-          lane |= BigInt(padded[off + i * 8 + b]) << BigInt(b * 8);
-        }
-        st[i] ^= lane;
-      }
-      for (let r = 0; r < 24; r++) {
-        const bc = new Array(5);
-        for (let i = 0; i < 5; i++) bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
-        for (let i = 0; i < 5; i++) {
-          const tVal = bc[(i + 4) % 5] ^ rotl64(bc[(i + 1) % 5], 1);
-          for (let j = 0; j < 25; j += 5) st[j + i] ^= tVal;
-        }
-        let temp = st[1];
-        for (let i = 0; i < 24; i++) {
-          const j = KECCAK_PILN[i];
-          const next = st[j];
-          st[j] = rotl64(temp, KECCAK_ROTC[i]);
-          temp = next;
-        }
-        for (let j = 0; j < 25; j += 5) {
-          const s0 = st[j], s1 = st[j + 1], s2 = st[j + 2], s3 = st[j + 3], s4 = st[j + 4];
-          st[j] = s0 ^ ((~s1 & MASK64) & s2);
-          st[j + 1] = s1 ^ ((~s2 & MASK64) & s3);
-          st[j + 2] = s2 ^ ((~s3 & MASK64) & s4);
-          st[j + 3] = s3 ^ ((~s4 & MASK64) & s0);
-          st[j + 4] = s4 ^ ((~s0 & MASK64) & s1);
-        }
-        st[0] ^= KECCAK_RC[r];
-      }
+  function requireMpcEvmDeriveFn() {
+    const engine = getCryptoEngine();
+    for (const name of MPC_EVM_DERIVE_METHODS) {
+      const fn = engine && engine[name];
+      if (typeof fn === 'function') return fn;
     }
-    const out = new Uint8Array(32);
-    for (let i = 0; i < 4; i++) {
-      const lane = st[i];
-      for (let b = 0; b < 8; b++) {
-        out[i * 8 + b] = Number((lane >> BigInt(b * 8)) & 0xffn);
-      }
-    }
-    return out;
-  }
-
-  function sha3_256Bytes(input) {
-    return keccakSponge256(input, 0x06);
-  }
-
-  function keccak256Bytes(input) {
-    return keccakSponge256(input, 0x01);
-  }
-
-  const SECP256K1_P = 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
-  const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
-  const SECP256K1_GX = 0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
-  const SECP256K1_GY = 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n;
-
-  function secpMod(a, m = SECP256K1_P) {
-    const r = a % m;
-    return r >= 0n ? r : r + m;
-  }
-
-  function secpInv(a, m = SECP256K1_P) {
-    let lm = 1n, hm = 0n;
-    let low = secpMod(a, m), high = m;
-    while (low > 1n) {
-      const ratio = high / low;
-      const nm = hm - lm * ratio;
-      const nw = high - low * ratio;
-      hm = lm;
-      lm = nm;
-      high = low;
-      low = nw;
-    }
-    return secpMod(lm, m);
-  }
-
-  function secpPointAdd(p1, p2) {
-    if (!p1) return p2;
-    if (!p2) return p1;
-    if (p1.x === p2.x) {
-      if (p1.y !== p2.y) return null;
-      const lam = secpMod(3n * p1.x * p1.x * secpInv(2n * p1.y));
-      const x3 = secpMod(lam * lam - 2n * p1.x);
-      const y3 = secpMod(lam * (p1.x - x3) - p1.y);
-      return { x: x3, y: y3 };
-    }
-    const lam = secpMod((p2.y - p1.y) * secpInv(secpMod(p2.x - p1.x)));
-    const x3 = secpMod(lam * lam - p1.x - p2.x);
-    const y3 = secpMod(lam * (p1.x - x3) - p1.y);
-    return { x: x3, y: y3 };
-  }
-
-  function secpPointMultiply(k, point = { x: SECP256K1_GX, y: SECP256K1_GY }) {
-    let scalar = secpMod(k, SECP256K1_N);
-    let result = null;
-    let addend = point;
-    while (scalar > 0n) {
-      if (scalar & 1n) result = secpPointAdd(result, addend);
-      addend = secpPointAdd(addend, addend);
-      scalar >>= 1n;
-    }
-    return result;
-  }
-
-  function eip55ChecksumAddress(rawHex20) {
-    const clean = rawHex20.toLowerCase().replace(/^0x/, '');
-    const hashHex = bytesToHex(keccak256Bytes(clean));
-    let out = '0x';
-    for (let i = 0; i < 40; i++) {
-      out += parseInt(hashHex[i], 16) >= 8 ? clean[i].toUpperCase() : clean[i];
-    }
-    return out;
+    const err = new Error(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'));
+    err.code = 'MPC_DERIVE_UNAVAILABLE';
+    throw err;
   }
 
   /**
-   * Derives the NEAR MPC (v1.signer) controlled EVM address for a NEAR account and path
-   * using official Additive Key Derivation: tweak = sha3_256("near-mpc-recovery v0.1.0 epsilon derivation:" + accountId + "," + path).
+   * Derives the NEAR MPC (v1.signer, domain_id 0) controlled EVM address for a NEAR account and path.
+   * 派生公式的唯一实现在 Crypto Engine：tweak = sha3_256("near-mpc-recovery v0.1.0 epsilon derivation:" + accountId + "," + path)。
    */
   async function deriveMpcEvmAddressAsync(nearAccountId, path = 'ethereum-1') {
     const acct = String(nearAccountId || '').trim();
     if (!acct) return '';
-
-    const cryptoEngine = getCryptoEngine();
-    if (cryptoEngine) {
-      const delegated =
-        cryptoEngine.deriveNearMpcEvmAddress ||
-        cryptoEngine.deriveMpcEvmAddressAsync ||
-        cryptoEngine.deriveMpcAddressAsync ||
-        cryptoEngine.deriveChainSignatureEvmAddressAsync;
-      if (typeof delegated === 'function') {
-        const res = await delegated(acct, path);
-        const addr = typeof res === 'string' ? res : (res && (res.mpcEvmAddress || res.address || res.evmAddress));
-        if (addr) return addr;
-      }
+    const derive = requireMpcEvmDeriveFn();
+    const res = await derive(acct, path || 'ethereum-1');
+    const addr = typeof res === 'string' ? res : (res && (res.mpcEvmAddress || res.address || res.evmAddress));
+    if (!addr) {
+      const err = new Error(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'));
+      err.code = 'MPC_DERIVE_UNAVAILABLE';
+      throw err;
     }
-
-    const rootBytes = base58Decode(V1_SIGNER_ROOT_PK_BASE58);
-    if (rootBytes.length !== 64) {
-      throw new Error('Invalid v1.signer root public key length');
-    }
-    const rootX = BigInt('0x' + bytesToHex(rootBytes.slice(0, 32)));
-    const rootY = BigInt('0x' + bytesToHex(rootBytes.slice(32, 64)));
-    const rootPoint = { x: rootX, y: rootY };
-
-    const preimage = `near-mpc-recovery v0.1.0 epsilon derivation:${acct},${path}`;
-    const tweakBytes = sha3_256Bytes(preimage);
-    const epsilon = BigInt('0x' + bytesToHex(tweakBytes)) % SECP256K1_N;
-    const tweakPoint = secpPointMultiply(epsilon);
-    const childPoint = secpPointAdd(rootPoint, tweakPoint);
-    if (!childPoint) throw new Error('MPC child public key at infinity');
-
-    const childXyBytes = hexToBytes(
-      childPoint.x.toString(16).padStart(64, '0') +
-      childPoint.y.toString(16).padStart(64, '0')
-    );
-    const addrHash = keccak256Bytes(childXyBytes);
-    return eip55ChecksumAddress(bytesToHex(addrHash.slice(12)));
+    return addr;
   }
-
