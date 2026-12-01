@@ -5,6 +5,7 @@ import * as toolsNearStorage from './near-storage.mjs';
 import * as toolsMining from './mining.mjs';
 import * as toolsSolanaRent from './solana-rent.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import '../bridge/chains-near-bridge.mjs';
 
 export * from './near-storage.mjs';
 export * from './near-storage-contracts.mjs';

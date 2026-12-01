@@ -12,6 +12,7 @@ import * as earnExit from './exit.mjs';
 import * as earnPositions from './positions.mjs';
 import * as earnErrors from './errors.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import '../bridge/chains-near-bridge.mjs';
 
 export * from './pools.mjs';
 export * from './available.mjs';

@@ -149,8 +149,34 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
   assert.ok(peak <= 6, `Metrics fetch must bound concurrency (peak=${peak})`);
   assert.ok(peak > 1, `Metrics fetch must still run in parallel (peak=${peak})`);
 
-  const execPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/110-staking-execute.part.js'), 'utf8');
-  assert.ok(execPart.includes('pool.isAaveV3 || pool.isBurrowSupply'), 'Burrow must support combined wNEAR + NEAR balance');
+  // Burrow combined wNEAR + NEAR balance behavioral check (migrated from 110-staking-execute -> chains/near/staking-exec.mjs)
+  const { cryptoEngine } = require('./helpers.js');
+  const burrowKeys = await cryptoEngine.deriveNearFromSeedAsync(TEST_MNEMONIC, 0);
+  const origNearSign = chainContracts.signAndSendNearFunctionCall;
+  const burrowSent = [];
+  chainContracts.signAndSendNearFunctionCall = async (params) => {
+    burrowSent.push(params);
+    return `burrow_combo_${burrowSent.length}`;
+  };
+  try {
+    const comboRes = await chainContracts.executeOnChainStaking({
+      wallet: {
+        nearNamedAccount: 'alice.near',
+        nearPublicKey: burrowKeys.nearPublicKey,
+        nearPrivateKey: burrowKeys.nearPrivateKey,
+        nearBalance: 2.0,
+        nativeBalances: { near: 2.0 },
+        nearNep141Balances: { 'wrap.near': { raw: '1000000000000000000000000', formatted: 1.0 } }
+      },
+      poolId: 'burrow_near_wnear',
+      amount: 2.5
+    });
+    assert.ok(comboRes.txHash, 'Burrow must succeed using combined wNEAR (1.0) + NEAR (2.0) balance');
+    assert.ok(burrowSent.some((c) => c.methodName === 'near_deposit'), 'Burrow must wrap shortfall NEAR');
+    assert.ok(burrowSent.some((c) => c.methodName === 'ft_transfer_call'), 'Burrow must supply wNEAR');
+  } finally {
+    chainContracts.signAndSendNearFunctionCall = origNearSign;
+  }
 
   const earnPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/170-earn.part.js'), 'utf8');
   assert.ok(earnPart.includes('getEarnPoolLockupNotice'));
