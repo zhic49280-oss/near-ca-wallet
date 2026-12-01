@@ -24,49 +24,37 @@
     hood: 'nep141:hood.omft.near'
   };
 
+  // 币对请求归一与比价排序的唯一实现：src/domain/swap/near-pair.mjs；
+  // 并发竞速的唯一实现：Infra 的 raceWithGraceWindow（本分片不再自带第二份竞速器）。
+  function getNearPairDomain() {
+    return getSharedImplementation('nearPair', './domain/swap/near-pair.mjs');
+  }
+
+  function getNearPairDomainUnavailable() {
+    return {
+      ok: false,
+      error: t('NEAR 兑换模块不可用，请更新应用后重试', 'NEAR swap module unavailable; please update the app'),
+      comparedRoutesCount: 0
+    };
+  }
+
+  function getGraceWindowRace() {
+    const infra = getInfra();
+    return infra && typeof infra.raceWithGraceWindow === 'function' ? infra.raceWithGraceWindow : null;
+  }
+
+  /** 竞速器薄 delegate：唯一实现在 Infra（raceWithGraceWindow），旧层不再自带第二份竞速器。 */
+  function safeRaceWithGraceWindow(promises, graceMs = 700, globalTimeoutMs = 6000, abortCtrl = null) {
+    const race = getGraceWindowRace();
+    const isValidQuote = (v) => Boolean(v && v.ok && v.amountOut && /^\d+$/.test(String(v.amountOut)) && BigInt(v.amountOut) > 0n);
+    if (!race) return Promise.allSettled(promises);
+    return race(promises, isValidQuote, graceMs, globalTimeoutMs, abortCtrl);
+  }
+
   /**
    * Multi-pool best-price comparator for NEAR same-chain token pairs:
    * concurrently queries Ref V2 AMM, Rhea/Ref CLMM (dclv2 + PRL composite), and 1Click Solver.
    */
-  function safeRaceWithGraceWindow(promises, graceMs = 700, globalTimeoutMs = 6000) {
-    return new Promise((resolve) => {
-      const results = promises.map(() => ({ status: 'pending', value: null }));
-      let remaining = promises.length;
-      if (remaining === 0) {
-        resolve(results);
-        return;
-      }
-      let settled = false;
-      let graceTimer = null;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        if (graceTimer) clearTimeout(graceTimer);
-        if (globalTimer) clearTimeout(globalTimer);
-        resolve(results);
-      };
-      const globalTimer = setTimeout(done, globalTimeoutMs);
-      promises.forEach((p, idx) => {
-        Promise.resolve(p).then(
-          (val) => {
-            results[idx] = { status: 'fulfilled', value: val };
-            remaining--;
-            const hasWinner = val && val.ok && val.amountOut && /^\d+$/.test(String(val.amountOut)) && BigInt(val.amountOut) > 0n;
-            if (remaining === 0) done();
-            else if (hasWinner && !graceTimer) {
-              graceTimer = setTimeout(done, graceMs);
-            }
-          },
-          (err) => {
-            results[idx] = { status: 'rejected', reason: err };
-            remaining--;
-            if (remaining === 0) done();
-          }
-        );
-      });
-    });
-  }
-
   async function quoteBestNearPairSwap({
     fromToken,
     toToken,
@@ -77,12 +65,19 @@
     requireThirdPartyRecipient = false,
     signal = null
   } = {}) {
+    const pairDomain = getNearPairDomain();
+    if (!pairDomain) return getNearPairDomainUnavailable();
     const contracts = getContractsHelper();
     const nearAcct = nearAccountId || recipient;
-    const tokenInContract = fromToken.contractAddress || extractNearTokenContract(fromToken.assetId) || 'wrap.near';
-    const tokenOutContract = toToken.contractAddress || extractNearTokenContract(toToken.assetId) || 'wrap.near';
-    const amtStr = String(amountRaw || '0').trim();
-    const outDec = typeof toToken.decimals === 'number' ? toToken.decimals : resolveTokenDecimals(toToken.assetId);
+    const params = pairDomain.normalizeNearPairSwapRequest({
+      fromToken,
+      toToken,
+      amountRaw,
+      slippageBps,
+      resolveDecimals: resolveTokenDecimals,
+      extractContract: extractNearTokenContract
+    });
+    const { tokenInContract, tokenOutContract, amtStr, outDecimals: outDec } = params;
 
     const curFetch = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
     const cacheKey = `near|${tokenInContract}|${tokenOutContract}|${amtStr}|${slippageBps}|${nearAcct || ''}|${requireThirdPartyRecipient ? `3p:${String(recipient || '')}` : 'any'}`;
@@ -121,29 +116,24 @@
           : Promise.resolve(null)
       ]);
       const cands = [];
-      if (ocVal && ocVal.ok && /^\d+$/.test(String(ocVal.amountOut || '0')) && BigInt(ocVal.amountOut) > 0n) {
-        cands.push({
-          outBig: BigInt(ocVal.amountOut),
-          payload: {
-            ...ocVal,
-            ok: true,
-            routeSource: 'NEAR_INTENTS_1CLICK',
-            bestSource: '1Click Solver',
-            comparedRoutesCount: 1,
-            comparedPools: 1,
-            routeLabel: t('1Click 直连 (第三方收款)', '1Click Direct (Custom Recipient)'),
-            serviceFeeBps: ocVal.serviceFeeBps !== undefined ? ocVal.serviceFeeBps : 25,
-            amountOut: String(ocVal.amountOut),
-            amountOutFormatted: ocVal.amountOutFormatted || fromBaseUnits(ocVal.amountOut, outDec)
-          }
-        });
-      }
-      if (confVal && confVal.ok && /^\d+$/.test(String(confVal.amountOut || '0')) && BigInt(confVal.amountOut) > 0n) {
-        cands.push({ outBig: BigInt(confVal.amountOut), payload: confVal });
-      }
+      const ocCandidate = pairDomain.normalizeNearPairQuote({
+        source: '1Click Solver',
+        outDecimals: outDec,
+        defaultFeeBps: 25,
+        quote: ocVal && {
+          ...ocVal,
+          routeSource: 'NEAR_INTENTS_1CLICK',
+          bestSource: '1Click Solver',
+          comparedRoutesCount: 1,
+          comparedPools: 1,
+          routeLabel: t('1Click 直连 (第三方收款)', '1Click Direct (Custom Recipient)')
+        }
+      });
+      if (ocCandidate) cands.push(ocCandidate);
+      const confCandidate = pairDomain.normalizeNearPairQuote({ source: 'nearcom', quote: confVal, outDecimals: outDec });
+      if (confCandidate) cands.push(confCandidate);
       if (cands.length > 0) {
-        cands.sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-        const best = cands[0].payload;
+        const best = pairDomain.rankNearPairQuotes(cands)[0].payload;
         _quoteCache.set(cacheKey, { ts: Date.now(), fetchRef: curFetch, val: best });
         if (_quoteCache.size > 60) _quoteCache.delete(_quoteCache.keys().next().value);
         return best;
@@ -205,48 +195,32 @@
       const [rRes, dRes, cRes, oRes] = await safeRaceWithGraceWindow(
         [refPromise, dclPromise, compositePrlPromise, oneClickPromise],
         2400,
-        7500
+        7500,
+        ctrl
       );
-      if (ctrl && !ctrl.signal.aborted) ctrl.abort();
-
-      const candidates = [];
-      const pushCand = (source, res, defaultFeeBps = 0, formatter = null) => {
-        if (!res || !res.ok || !res.amountOut || !/^\d+$/.test(String(res.amountOut))) return;
-        const outBig = BigInt(res.amountOut);
-        if (outBig <= 0n) return;
-        candidates.push({
-          source,
-          outBig,
-          payload: {
-            ...res,
-            serviceFeeBps: res.serviceFeeBps !== undefined ? res.serviceFeeBps : defaultFeeBps,
-            amountOut: String(res.amountOut),
-            amountOutFormatted: res.amountOutFormatted || (formatter ? formatter(res.amountOut) : fromBaseUnits(res.amountOut, outDec))
-          }
-        });
-      };
 
       const refVal = rRes && rRes.status === 'fulfilled' ? rRes.value : null;
-      if (refVal && refVal.ok && !refVal.isDcl) pushCand('Ref Finance V2', refVal, 0);
       const dclVal = dRes && dRes.status === 'fulfilled' ? dRes.value : null;
-      if (dclVal && dclVal.ok) pushCand('Rhea CLMM (dclv2)', dclVal, 0);
-      else if (refVal && refVal.ok && refVal.isDcl) pushCand('Rhea CLMM (dclv2)', refVal, 0);
-
       const compVal = cRes && cRes.status === 'fulfilled' ? cRes.value : null;
-      if (compVal && compVal.ok) {
-        pushCand(compVal.bestSource || 'Ref + Composite', compVal, compVal.serviceFeeBps || 0);
-      }
       const ocVal = oRes && oRes.status === 'fulfilled' ? oRes.value : null;
-      if (ocVal && ocVal.ok) pushCand('1Click Solver', { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, 25);
 
-      if (candidates.length === 0) {
+      const selection = pairDomain.pickBestNearPairQuote({
+        outDecimals: outDec,
+        entries: [
+          { source: 'Ref Finance V2', quote: refVal && refVal.ok && !refVal.isDcl ? refVal : null, defaultFeeBps: 0 },
+          { source: 'Rhea CLMM (dclv2)', quote: dclVal && dclVal.ok ? dclVal : (refVal && refVal.ok && refVal.isDcl ? refVal : null), defaultFeeBps: 0 },
+          { source: (compVal && compVal.bestSource) || 'Ref + Composite', quote: compVal, defaultFeeBps: (compVal && compVal.serviceFeeBps) || 0 },
+          { source: '1Click Solver', quote: ocVal && { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, defaultFeeBps: 25 }
+        ]
+      });
+
+      if (!selection.ok) {
         const errMsg = (compVal && compVal.error) || (ocVal && ocVal.error) || (refVal && refVal.error) || t('暂无 NEAR 流动性报价', 'No NEAR quote available');
         return { ok: false, error: errMsg, comparedRoutesCount: 0 };
       }
 
-      candidates.sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-      const best = candidates[0];
-      const comparedRoutesCount = candidates.length;
+      const best = selection.best;
+      const comparedRoutesCount = selection.comparedRoutesCount;
       const routeLabel = comparedRoutesCount > 1
         ? `⚡ ${t('最优', 'Best')}: ${best.source} (${t(`比价 ${comparedRoutesCount} 池`, `${comparedRoutesCount} pools`)})`
         : best.source;
@@ -268,4 +242,3 @@
       }
     }
   }
-

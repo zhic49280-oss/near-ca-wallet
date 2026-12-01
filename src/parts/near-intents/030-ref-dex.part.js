@@ -1,3 +1,6 @@
+  // Ref Finance / Rhea DCL 的报价唯一实现在 src/chains/near/ref-dex.mjs（池表、滑点最小输出、SmartRouter/直连/2-hop/3-hop/DCL）；
+  // SmartRouter→DCL 的回退顺序在 src/domain/swap/near-smart-router.mjs。本分片不再保留任何一份报价算法或池表副本，
+  // 只保留：常量透出、两条薄 delegate、1Click 跨链收款地址请求、资产 ID 解析。桥不可用时显式失败（绝不静默重写实现）。
   const REF_SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
   const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
   const PRL_PEARL_ASSET_ID = 'nep141:prl.omft.near';
@@ -8,110 +11,99 @@
   const QTC_NEAR_CONTRACT = 'qtc.omft.near';
   const NEAR_USDC_ASSET_ID = 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
   const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
-  const NEAR_DCL_POOLS = {
-    '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1|qtc.omft.near': [
-      '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1|qtc.omft.near|2000'
-    ],
-    'qtc.omft.near|wrap.near': ['qtc.omft.near|wrap.near|10000'],
-    'otoken.rhealab.near|token.rhealab.near': ['otoken.rhealab.near|token.rhealab.near|10000'],
-    'token.rhealab.near|xtoken.rhealab.near': ['token.rhealab.near|xtoken.rhealab.near|400'],
-    'lst.rhealab.near|token.rhealab.near': ['lst.rhealab.near|token.rhealab.near|2000'],
-    'token.rhealab.near|wrap.near': [
-      'token.rhealab.near|wrap.near|2000',
-      'token.rhealab.near|wrap.near|100',
-      'token.rhealab.near|wrap.near|10000'
-    ],
-    '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1|token.rhealab.near': [
-      '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1|token.rhealab.near|100'
-    ],
-    'qtc.omft.near|token.rhealab.near': ['qtc.omft.near|token.rhealab.near|2000'],
-    'otoken.rhealab.near|wrap.near': ['otoken.rhealab.near|wrap.near|100'],
-    'lst.rhealab.near|wrap.near': ['lst.rhealab.near|wrap.near|100']
-  };
+  // 资产 ID → 精度表只有一份（Infra）；缺失时退到 resolveTokenDecimals，语义与旧表一致。
+  const NEAR_ASSET_DECIMALS = (getInfra() && getInfra().NEAR_ASSET_DECIMALS) || Object.freeze({});
 
-  const NEAR_ASSET_DECIMALS = {
-    'nep141:wrap.near': 24,
-    'nep141:usdt.tether-token.near': 6,
-    [NEAR_USDC_ASSET_ID]: 6,
-    [PRL_PEARL_ASSET_ID]: 8,
-    [PRL_NEAR_ASSET_ID]: 8,
-    [QTC_ORIGIN_ASSET_ID]: 12,
-    [QTC_NEAR_ASSET_ID]: 12
-  };
-
-  async function quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null } = {}) {
-    const inId = String(tokenIn || '').trim();
-    const outId = String(tokenOut || '').trim();
-    const amtStr = String(amountRaw || '0').trim();
-    const pairKeyA = `${inId}|${outId}`;
-    const pairKeyB = `${outId}|${inId}`;
-    const poolCandidates = NEAR_DCL_POOLS[pairKeyA] || NEAR_DCL_POOLS[pairKeyB] || [];
-    const poolIdsList = Array.isArray(poolCandidates) ? poolCandidates : [poolCandidates];
-    if (poolIdsList.length === 0 || !/^\d+$/.test(amtStr) || BigInt(amtStr) <= 0n) {
-      return { ok: false, isDcl: true, poolIds: [], amountOut: null, minAmountOut: '0', error: t('未找到 DCL 池', 'DCL pool not found') };
+  // 浏览器：Domain 出口把唯一实现发布到 globalThis.NearCAExecution；Node 旧测试：safeRequire 直接加载 ESM。
+  const _nearSharedCache = Object.create(null);
+  const _nearSharedWarned = Object.create(null);
+  function getSharedImplementation(name, relPath) {
+    if (_nearSharedCache[name]) return _nearSharedCache[name];
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
+    const mod = bridge || safeRequire(relPath);
+    if (mod) {
+      _nearSharedCache[name] = mod;
+      return mod;
     }
-    try {
-      const results = await Promise.all(
-        poolIdsList.map(async (poolId) => {
-          const resp = await nearRpcQueryWithFallback(
-            {
-              jsonrpc: '2.0',
-              id: `dcl-quote-${poolId}`,
-              method: 'query',
-              params: {
-                request_type: 'call_function',
-                finality: 'final',
-                account_id: DCL_CONTRACT_ID,
-                method_name: 'quote',
-                args_base64: utf8ToBase64(JSON.stringify({
-                  pool_ids: [poolId],
-                  input_token: inId,
-                  output_token: outId,
-                  input_amount: amtStr
-                }))
-              }
-            },
-            5000,
-            signal
-          ).catch(() => null);
-          const bytes = resp && resp.ok && resp.data && resp.data.result && resp.data.result.result;
-          if (!Array.isArray(bytes)) return null;
-          const parsed = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
-          const outAmt = parsed && parsed.amount !== undefined ? String(parsed.amount) : '0';
-          if (!/^\d+$/.test(outAmt) || BigInt(outAmt) <= 0n) return null;
-          return { poolId, outAmt, outBig: BigInt(outAmt) };
-        })
-      );
-      const valid = results.filter(Boolean).sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-      if (valid.length === 0) {
-        return { ok: false, isDcl: true, poolIds: [poolIdsList[0]], amountOut: null, minAmountOut: '0', error: t('DCL 池深度不足', 'Insufficient DCL liquidity') };
+    if (!_nearSharedWarned[name]) {
+      _nearSharedWarned[name] = true;
+      console.warn(`[legacy] ${name} unavailable (${relPath}); NEAR swap quotes fail explicitly`);
+    }
+    return null;
+  }
+
+  /** 只读委托表：NEAR_DCL_POOLS 的唯一实现在 Chains，这里按访问时点转发，不保留第二份池表。 */
+  function lazilyDelegatedTable(read) {
+    const empty = Object.freeze({});
+    return new Proxy({}, {
+      get: (_t, key) => (read() || empty)[key],
+      has: (_t, key) => key in (read() || empty),
+      ownKeys: () => Reflect.ownKeys(read() || empty),
+      getOwnPropertyDescriptor: (_t, key) => {
+        const table = read() || empty;
+        if (!Object.prototype.hasOwnProperty.call(table, key)) return undefined;
+        return { value: table[key], enumerable: true, configurable: true, writable: false };
       }
-      const best = valid[0];
-      const outAmt = best.outAmt;
-      const bps = Math.max(1, Math.min(5000, Number(slippageBps) || 100));
-      const minAmountOut = ((BigInt(outAmt) * BigInt(10000 - bps)) / 10000n).toString();
-      return {
-        ok: true,
-        isDcl: true,
-        dclContract: DCL_CONTRACT_ID,
-        poolIds: [best.poolId],
-        amountOut: outAmt,
-        minAmountOut,
-        serviceFeeBps: 0,
-        actions: [],
-        routeData: { isDcl: true, poolIds: [best.poolId], amount_out: outAmt, min_amount_out: minAmountOut },
-        error: null
-      };
-    } catch (err) {
+    });
+  }
+  const NEAR_DCL_POOLS = lazilyDelegatedTable(
+    () => (getSharedImplementation('nearRefDex', './chains/near/ref-dex.mjs') || {}).NEAR_DCL_POOLS
+  );
+
+  /** 注入给 Chains 的端口：RPC、文案、池表都在旧层这一侧提供，Chains 不复制实现。 */
+  function nearRefDexDeps() {
+    return {
+      rpcPost: (body, timeoutMs, signal) => nearRpcQueryWithFallback(body, timeoutMs || 5000, signal)
+        .then((resp) => (resp && resp.ok ? resp.data : null)),
+      translate: t,
+      dclContractId: DCL_CONTRACT_ID,
+      dclPools: NEAR_DCL_POOLS,
+      smartRouterUrl: REF_SMART_ROUTER_URL
+    };
+  }
+
+  function nearRefDexUnavailable() {
+    return {
+      ok: false,
+      isDcl: true,
+      dclContract: DCL_CONTRACT_ID,
+      poolIds: [],
+      amountOut: null,
+      minAmountOut: '0',
+      error: t('NEAR 兑换模块不可用，请更新应用后重试', 'NEAR swap module unavailable; please update the app')
+    };
+  }
+
+  /** Rhea / Ref CLMM（dclv2.ref-labs.near）报价：委托 Chains 的唯一实现。 */
+  async function quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null } = {}) {
+    const refDex = getSharedImplementation('nearRefDex', './chains/near/ref-dex.mjs');
+    if (!refDex) return nearRefDexUnavailable();
+    return refDex.quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps, signal, deps: nearRefDexDeps() });
+  }
+
+  /** 只查 SmartRouter 的报价（无路由退 DCL）：委托 Domain 的兑换用例。 */
+  async function quoteRefSmartRouterPath({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null } = {}) {
+    const smartRouter = getSharedImplementation('nearSmartRouter', './domain/swap/near-smart-router.mjs');
+    if (!smartRouter) {
       return {
         ok: false,
-        isDcl: true,
-        poolIds: [poolIdsList[0]],
         amountOut: null,
-        minAmountOut: '0',
-        error: err && err.message ? err.message : t('DCL 询价失败', 'DCL quote failed')
+        actions: [],
+        routeData: null,
+        error: t('Ref 流动性路由不可用', 'Ref Finance route unavailable')
       };
     }
+    return smartRouter.quoteNearSmartRouterPath({
+      tokenIn,
+      tokenOut,
+      amountRaw,
+      slippageBps,
+      signal,
+      smartRouterUrl: REF_SMART_ROUTER_URL,
+      fetchJson: fetchJsonWithTimeout,
+      quoteDcl: (req) => quoteNearDclPoolSwap(req),
+      translate: t
+    });
   }
 
   /**
@@ -203,48 +195,6 @@
     return null;
   }
 
-  async function quoteRefSmartRouterPath({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null } = {}) {
-    const slippageDec = (Math.max(1, Number(slippageBps) || 100) / 10000).toFixed(4);
-    const url = `${REF_SMART_ROUTER_URL}?amountIn=${encodeURIComponent(String(amountRaw))}&tokenIn=${encodeURIComponent(tokenIn)}&tokenOut=${encodeURIComponent(tokenOut)}&pathDeep=3&slippage=${slippageDec}`;
-    const resp = await fetchJsonWithTimeout(url, signal ? { signal } : {}, 5500).catch(() => null);
-    const data = resp && resp.ok ? resp.data : null;
-    const rData = data && Number(data.result_code) === 0 ? data.result_data : null;
-    const routes = rData && Array.isArray(rData.routes) ? rData.routes : [];
-    const amountOut = rData && rData.amount_out ? String(rData.amount_out) : '0';
-    if (!rData || routes.length === 0 || !/^\d+$/.test(amountOut) || BigInt(amountOut) <= 0n) {
-      const dclQ = await quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps, signal });
-      if (dclQ.ok) return dclQ;
-      return { ok: false, amountOut: null, actions: [], routeData: null, error: (data && data.result_message) || t('Ref 流动性路由不可用', 'Ref Finance route unavailable') };
-    }
-    const actions = [];
-    for (const route of routes) {
-      for (const p of (route.pools || [])) {
-        if (p.pool_id === undefined || !p.token_in || !p.token_out) continue;
-        const act = {
-          pool_id: Number(p.pool_id),
-          token_in: String(p.token_in),
-          token_out: String(p.token_out),
-          min_amount_out: String(p.min_amount_out || '0')
-        };
-        if (p.amount_in && String(p.amount_in) !== '0') act.amount_in = String(p.amount_in);
-        actions.push(act);
-      }
-    }
-    if (actions.length === 0) {
-      const dclQ = await quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps, signal });
-      if (dclQ.ok) return dclQ;
-    }
-    return {
-      ok: actions.length > 0,
-      amountOut,
-      minAmountOut: String(routes[0]?.min_amount_out || '0'),
-      serviceFeeBps: 0,
-      actions,
-      routeData: rData,
-      error: null
-    };
-  }
-
   function resolveOneClickAssetId(tokenOrAssetId, blockchainHint = '') {
     const isObj = tokenOrAssetId && typeof tokenOrAssetId === 'object';
     const rawId = String(isObj ? (tokenOrAssetId.assetId || '') : (tokenOrAssetId || '')).trim();
@@ -297,4 +247,3 @@
 
     return rawId;
   }
-

@@ -1,51 +1,31 @@
-  const DEFAULT_NEAR_NEP141_CONTRACTS = {
-    'prl.omft.near': 8,
-    'qtc.omft.near': 12,
-    'usdt.tether-token.near': 6,
-    '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1': 6,
-    'eth.omft.near': 18,
-    'sol.omft.near': 9,
-    'btc.omft.near': 8,
-    'token.rhealab.near': 18,
-    'lst.rhealab.near': 24,
-    'xtoken.rhealab.near': 18,
-    'otoken.rhealab.near': 18,
-    'meta-pool.near': 24,
-    'linear-protocol.near': 24,
-    'v2-nearx.stader-labs.near': 24
-  };
+// 代币目录（精度表 / Icon 回退 / 记录归一）唯一实现已下沉到 src/infra/token-catalog.mjs。
+  // 本分片只保留网络编排（RPC / FastNear / Jupiter）与旧层需要的薄 delegate；数据与纯逻辑一律引用 Infra，不再自带副本。
+  function getTokenCatalog() {
+    const infra = getInfra();
+    if (!infra || typeof infra.normalizeNep141ContractsInput !== 'function') {
+      throw new Error('NEAR token catalog unavailable (src/infra.js missing); run npm run build');
+    }
+    return infra;
+  }
+
+  // 目录数据全是 Infra 的同一份引用（Infra bundle 在 index.html 里先于本分片加载）。
+  // Infra 被局部替身/缺失时这里只降级为“没有目录”，绝不复制一份表；真正用到目录的函数会抛明确错误。
+  const _tokenCatalogAtLoad = getInfra() || {};
+  const DEFAULT_NEAR_NEP141_CONTRACTS = _tokenCatalogAtLoad.DEFAULT_NEAR_NEP141_CONTRACTS || Object.freeze({});
+  const SOL_DEXSCREENER_MINTS = _tokenCatalogAtLoad.SOL_DEXSCREENER_MINTS || Object.freeze([]);
+  const EVM_NATIVE_SENTINEL_LOWER = _tokenCatalogAtLoad.EVM_NATIVE_SENTINEL_LOWER || '';
+  const DEAD_ONECLICK_SYMBOL_REGEX = _tokenCatalogAtLoad.DEAD_ONECLICK_SYMBOL_REGEX || /(?!)/;
 
   function normalizeNep141ContractsInput(contractsMap) {
-    if (!contractsMap) return { ...DEFAULT_NEAR_NEP141_CONTRACTS };
-    if (Array.isArray(contractsMap)) {
-      const out = {};
-      for (const item of contractsMap) {
-        if (typeof item === 'string' && item.trim()) {
-          const cid = item.trim();
-          out[cid] = DEFAULT_NEAR_NEP141_CONTRACTS[cid] !== undefined
-            ? DEFAULT_NEAR_NEP141_CONTRACTS[cid]
-            : resolveTokenDecimals(`nep141:${cid}`);
-        } else if (item && item.contractId) {
-          out[String(item.contractId).trim()] = typeof item.decimals === 'number' ? item.decimals : 18;
-        }
-      }
-      return out;
-    }
-    if (typeof contractsMap === 'object') {
-      const out = {};
-      for (const [k, v] of Object.entries(contractsMap)) {
-        if (!k) continue;
-        if (typeof v === 'string' && v.trim()) {
-          const cid = v.trim();
-          const dec = DEFAULT_NEAR_NEP141_CONTRACTS[cid] !== undefined ? DEFAULT_NEAR_NEP141_CONTRACTS[cid] : resolveTokenDecimals(`nep141:${cid}`);
-          out[cid] = dec;
-        } else {
-          out[String(k).trim()] = typeof v === 'number' ? v : (Number(v) || 18);
-        }
-      }
-      return out;
-    }
-    return { ...DEFAULT_NEAR_NEP141_CONTRACTS };
+    return getTokenCatalog().normalizeNep141ContractsInput(contractsMap, resolveTokenDecimals);
+  }
+
+  function isExcludedAutoNearContract(contractId) {
+    return getTokenCatalog().isExcludedAutoNearContract(contractId);
+  }
+
+  function normalizeDefuseToken(item) {
+    return getTokenCatalog().normalizeTokenRecord(item, { networkLabels: NETWORK_LABELS });
   }
 
   const _nearFtMetaCache = new Map();
@@ -89,15 +69,6 @@
     } catch (_) {
       return null;
     }
-  }
-
-  function isExcludedAutoNearContract(contractId) {
-    const cid = String(contractId || '').trim().toLowerCase();
-    if (!cid) return true;
-    if (cid === 'aa-harvest-moon.near') return true;
-    if (/DEPRECATED|TESTNEBULA/i.test(cid)) return true;
-    if (/^(shadow|receipt|lp-|farm-|lockup)/i.test(cid)) return true;
-    return false;
   }
 
   /**
@@ -333,93 +304,19 @@
     }
   }
 
-  function normalizeDefuseToken(item) {
-    const bc = String(item.blockchain || '').toLowerCase();
-    let netLabel = NETWORK_LABELS[bc] || bc.toUpperCase();
-    if (bc === 'hypercore') {
-      if (String(item.assetId || '').includes(':hip1:')) netLabel = 'Hyperliquid (Spot)';
-      else if (String(item.assetId || '').includes(':erc20:')) netLabel = 'Hyperliquid (HyperEVM)';
-    }
-    const parsedPrice = item.price !== null && item.price !== undefined ? Number(item.price) : NaN;
-    const price = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null;
-
-    return {
-      symbol: item.symbol || 'TOKEN',
-      name: item.name || item.symbol || 'Token',
-      blockchain: bc,
-      assetId: item.assetId,
-      decimals: typeof item.decimals === 'number' ? item.decimals : (Number(item.decimals) || 18),
-      contractAddress: item.contractAddress || null,
-      coingeckoId: item.coingeckoId || null,
-      price,
-      priceUpdatedAt: item.priceUpdatedAt || null,
-      networkName: netLabel
-    };
-  }
-
-  const SOL_DEXSCREENER_MINTS = [
-    'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
-    'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn',
-    'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
-    'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
-    '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R',
-    'orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE',
-    'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3',
-    'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
-    'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So',
-    '7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr',
-    'MEW1gQWJ3nEXg2qgERiKu7FAFj79PHvQVREQUzScPP5',
-    '9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump',
-    '6p6xgHyF7AeE6TZkSmFsko444wqoP15icUSqi2jfGiPN',
-    'rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof',
-    'hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux',
-    'KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS',
-    'DriFtupJYLTosbwoN8koMbEYSx54aFAVLddWsbksjwg7',
-    'Grass7B4RdKfBCjTKgSqnXkqjwiGvQyFbuSCUJr3XXjs',
-    '85VBFQZC9TZkfaptBWjvUw7YbZjy52A6mjtPGjstQAmQ'
-  ];
-  const EVM_NATIVE_SENTINEL_LOWER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
-
-  const DEAD_ONECLICK_SYMBOL_REGEX = /^(SSC1_PIT|FOGO|TITN|INX|ADI|VVV|TLO|FMS|TMU|NZHIPU|STJACK|STRKBTC|KV-GTSOLB|GTUSDCP|SPARKUSDC|MWUSDC|LAUSDC|SUSDC|STEAKUSDC|USAD|USDCX|HEMIBTC)$/i;
   const _nearFtIconCache = new Map();
 
+  /**
+   * ft_metadata 图标回退：去重/缓存命中/占位图剔除的唯一实现在 Infra（token-catalog.mjs），
+   * 这里只负责把待查合约并发打到 NEAR RPC。
+   */
   async function fetchNearFtMetadataIcons(nearTokens, sanitizeImg) {
-    const byContract = Object.create(null);
-    const bySymbol = Object.create(null);
-    if (!Array.isArray(nearTokens) || nearTokens.length === 0) return { byContract, bySymbol };
+    const catalog = getTokenCatalog();
+    const plan = catalog.planNearFtIconLookups(nearTokens, { cachedIcons: _nearFtIconCache });
 
-    const skipContracts = new Set([
-      'wrap.near',
-      'eth.bridge.near',
-      '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
-      'usdt.tether-token.near',
-      'prl.omft.near',
-      'qtc.omft.near'
-    ]);
-
-    const pending = [];
-    const seenCids = new Set();
-    for (const tok of nearTokens) {
-      if (!tok || !tok.contractAddress) continue;
-      const cid = String(tok.contractAddress).trim();
-      const cidLower = cid.toLowerCase();
-      const symUpper = String(tok.symbol || '').trim().replace(/^\$/, '').toUpperCase();
-      if (!cid || skipContracts.has(cidLower) || seenCids.has(cidLower)) continue;
-      seenCids.add(cidLower);
-      if (_nearFtIconCache.has(cidLower)) {
-        const cachedIcon = _nearFtIconCache.get(cidLower);
-        if (cachedIcon) {
-          byContract[cidLower] = cachedIcon;
-          if (symUpper && !bySymbol[symUpper]) bySymbol[symUpper] = cachedIcon;
-        }
-        continue;
-      }
-      pending.push({ cid, cidLower, symUpper });
-    }
-
-    if (pending.length > 0) {
-      await Promise.allSettled(
-        pending.slice(0, 24).map(async ({ cid, cidLower, symUpper }) => {
+    if (plan.pending.length > 0) {
+      const settled = await Promise.allSettled(
+        plan.pending.map(async ({ cid, cidLower, symUpper }) => {
           const payload = {
             jsonrpc: '2.0',
             id: `ft_meta_${cidLower}`,
@@ -436,23 +333,23 @@
           const rawBytes = resp && resp.ok && resp.data && resp.data.result && Array.isArray(resp.data.result.result)
             ? resp.data.result.result
             : null;
-          if (!rawBytes) return;
+          if (!rawBytes) return null;
           const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(rawBytes)));
           const rawIcon = meta && typeof meta.icon === 'string' ? meta.icon.trim() : '';
-          if (!rawIcon || rawIcon.includes('R0lGODlhAQABAIAAAAAAAP') || /ref-new-1\.s3\.amazonaws\.com/i.test(rawIcon)) {
-            return;
-          }
+          if (catalog.isRejectedNearFtIcon(rawIcon)) return null;
           const safe = sanitizeImg(rawIcon);
-          if (safe) {
-            _nearFtIconCache.set(cidLower, safe);
-            byContract[cidLower] = safe;
-            if (symUpper && !bySymbol[symUpper]) bySymbol[symUpper] = safe;
-          }
+          if (!safe) return null;
+          _nearFtIconCache.set(cidLower, safe);
+          return { cidLower, symUpper, icon: safe };
         })
+      );
+      catalog.mergeNearFtIconResults(
+        plan,
+        settled.filter((r) => r.status === 'fulfilled' && r.value).map((r) => r.value)
       );
     }
 
-    return { byContract, bySymbol };
+    return { byContract: plan.byContract, bySymbol: plan.bySymbol };
   }
 
   /**
@@ -506,4 +403,3 @@
   let _livePricesCache = { ts: 0, list: null };
   let _livePricesInFlight = null;
   let _ftIconBgStarted = false;
-

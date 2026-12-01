@@ -5,6 +5,8 @@ export * from './prices.mjs';
 export * from './prices-catalog.mjs';
 export * from './prices-arc.mjs';
 export * from './oneclick.mjs';
+export * from './token-catalog.mjs';
+export * from './bridges.mjs';
 export * from './storage/index.mjs';
 export * from './vault/index.mjs';
 // 密码学原语（原 src/parts/crypto-engine/ 的唯一实现）。旧分片通过 src/crypto-engine.js 的薄 shim
