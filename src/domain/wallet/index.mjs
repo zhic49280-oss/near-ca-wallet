@@ -8,6 +8,7 @@
 // - nearAccount → chain-contracts/080（Chains 的 NEAR 账户/RPC 分类/action 编码/签名广播适配）
 import * as walletSession from './session.mjs';
 import * as walletLifecycle from './lifecycle.mjs';
+import * as walletBootPlan from './boot-plan.mjs';
 import * as nearKeysView from './near-keys.mjs';
 import * as balanceSync from './balance-sync.mjs';
 import * as nearKeysChains from '../../chains/near/keys.mjs';
@@ -19,11 +20,13 @@ export * from './secret-scan.mjs';
 export * from './receive-addresses.mjs';
 export * from './session.mjs';
 export * from './lifecycle.mjs';
+export * from './boot-plan.mjs';
 export * from './near-keys.mjs';
 export * from './balance-sync.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
+publishExecutionBridge('walletBootPlan', walletBootPlan);
 publishExecutionBridge('nearKeysView', nearKeysView);
 publishExecutionBridge('balanceSync', balanceSync);
 publishExecutionBridge('nearKeys', nearKeysChains);

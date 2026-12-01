@@ -5,4 +5,5 @@ export * from './prices.mjs';
 export * from './prices-catalog.mjs';
 export * from './prices-arc.mjs';
 export * from './oneclick.mjs';
+export * from './storage/index.mjs';
 export * from './vault/index.mjs';
