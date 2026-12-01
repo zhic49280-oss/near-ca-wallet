@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T06:58:55.368Z",
-  "totalLines": 45773,
+  "generatedAt": "2026-12-01T07:28:02.002Z",
+  "totalLines": 45719,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -212,15 +212,15 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 1055
+      "lines": 1053
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
-      "lines": 91
+      "lines": 90
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
-      "lines": 192
+      "lines": 179
     },
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
@@ -280,11 +280,11 @@
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 1254
+      "lines": 1232
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
-      "lines": 448
+      "lines": 432
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
