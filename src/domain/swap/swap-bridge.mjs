@@ -18,6 +18,9 @@ import * as execution from './execution.mjs';
 import * as orderView from './order-view.mjs';
 import * as orderFollowup from './order-followup.mjs';
 import * as followupActions from './followup-actions.mjs';
+import * as catalogController from './catalog-controller.mjs';
+import * as quoteController from './quote-controller.mjs';
+import * as orderController from './order-controller.mjs';
 
 const SWAP_DOMAIN_API = Object.assign(
   {},
@@ -36,7 +39,10 @@ const SWAP_DOMAIN_API = Object.assign(
   execution,
   buttonState,
   formState,
-  catalog
+  catalog,
+  catalogController,
+  quoteController,
+  orderController
 );
 
 publishExecutionBridge('swap', SWAP_DOMAIN_API);
