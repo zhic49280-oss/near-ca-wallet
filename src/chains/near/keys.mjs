@@ -23,10 +23,12 @@ import {
 } from './transfer.mjs';
 
 export class NearKeysError extends Error {
-  constructor(code, message) {
+  constructor(code, message, details = {}) {
     super(message || code);
     this.name = 'NearKeysError';
     this.code = code;
+    this.details = details;
+    for (const [key, value] of Object.entries(details)) this[key] = value;
   }
 }
 
@@ -448,3 +450,124 @@ export function nearKeyBelongsToWallet(publicKey, currentPublicKeys = []) {
     .filter(Boolean)
     .includes(target);
 }
+
+/**
+ * 换钥（add new key → 等新密钥上链可见 → 用**新密钥**删旧密钥）。
+ * 顺序不可交换：新密钥未确认前绝不动旧密钥，否则用户可能永久失去账户。
+ * `assertFunds` 由调用方注入（余额策略属于上层），在任何 RPC 之前执行。
+ */
+export async function rotateNearAccessKey({
+  rpcPost,
+  accountId,
+  publicKeyStr,
+  privateKeyStr,
+  newPublicKeyStr,
+  newPrivateKeyStr,
+  deleteOldKey = true,
+  assertFunds = null,
+  translate,
+  explorerBase = NEAR_EXPLORER_TX,
+  attempts = 5,
+  delayMs = 900,
+  sleep
+} = {}) {
+  if (typeof rpcPost !== 'function') throw new NearKeysError('NEAR_RPC_REQUIRED', 'rpcPost is required');
+  const account = normalizeNearAccountId(accountId);
+  const oldPub = String(publicKeyStr || '').trim();
+  const oldPriv = String(privateKeyStr || '').trim();
+  const newPub = String(newPublicKeyStr || '').trim();
+  const newPriv = String(newPrivateKeyStr || '').trim();
+  if (!account || !oldPub || !oldPriv) {
+    throw new NearKeysError('NEAR_TX_PARAMS_MISSING', 'Missing NEAR account signing parameters');
+  }
+  if (!newPub || !newPriv) {
+    throw new NearKeysError(
+      'NEAR_KEYS_NEW_KEY_REQUIRED',
+      say(translate, '缺少新密钥对', 'Missing new key pair for rotation')
+    );
+  }
+  if (newPub === oldPub) {
+    throw new NearKeysError(
+      'NEAR_KEYS_ROTATE_SAME_KEY',
+      say(translate, '新密钥与当前密钥相同，无需更换', 'New key equals the current key; rotation skipped')
+    );
+  }
+  if (typeof assertFunds === 'function') await assertFunds();
+
+  const added = await signAndBroadcastNearActions({
+    rpcPost,
+    accountId: account,
+    publicKeyStr: oldPub,
+    privateKeyStr: oldPriv,
+    receiverId: account,
+    actionsBytes: buildAddKeyAction({ newPublicKeyStr: newPub, permission: FULL_ACCESS_SENTINEL, translate }),
+    actionCount: 1,
+    explorerBase
+  });
+  const addTxHash = added.txHash;
+  if (!addTxHash) {
+    throw new NearKeysError('NEAR_TX_HASH_MISSING', 'Adding the new access key returned no transaction hash');
+  }
+
+  const verified = await waitForNearAccessKeyVisible({
+    rpcPost,
+    accountId: account,
+    publicKeyStr: newPub,
+    attempts,
+    delayMs,
+    ...(typeof sleep === 'function' ? { sleep } : {})
+  });
+  if (!verified.visible) {
+    throw new NearKeysError(
+      'NEAR_KEYS_ROTATE_UNCONFIRMED',
+      say(
+        translate,
+        '新密钥已提交但尚未在链上确认，已中止删除旧密钥以确保安全',
+        'New key not yet confirmed on-chain; aborted removing old key for safety'
+      ),
+      { addTxHash }
+    );
+  }
+
+  let deleteTxHash = '';
+  if (deleteOldKey) {
+    // 本地兜底：目标永远只能是旧公钥（newPub === oldPub 已在上方拒绝），绝不删掉刚生效的新密钥。
+    if (oldPub === newPub) {
+      throw new NearKeysError('NEAR_KEYS_SELF_DELETE_BLOCKED', 'Refusing to delete the key currently in use');
+    }
+    const sent = await signAndBroadcastNearActions({
+      rpcPost,
+      accountId: account,
+      publicKeyStr: newPub,
+      privateKeyStr: newPriv,
+      receiverId: account,
+      actionsBytes: buildDeleteKeyAction({ targetPublicKeyStr: oldPub }),
+      actionCount: 1,
+      explorerBase
+    });
+    deleteTxHash = sent.txHash;
+    if (!deleteTxHash) {
+      throw new NearKeysError('NEAR_TX_HASH_MISSING', 'Deleting the previous access key returned no transaction hash');
+    }
+  }
+
+  return {
+    addTxHash,
+    deleteTxHash,
+    rotatedPublicKey: newPub,
+    previousPublicKey: oldPub,
+    explorerUrl: `${explorerBase}${deleteTxHash || addTxHash}`
+  };
+}
+
+// 过渡期桥接面：090 的经典脚本只能通过 globalThis.NearCAExecution.nearKeys 拿到 Chains 模块，
+// 这里转发 v1.signer 载荷归一纯函数（唯一实现在 mpc.mjs；删除 src/parts 后移除本 re-export）。
+export {
+  NEAR_MPC_ECDSA_DIGEST_BYTES,
+  NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES,
+  NearMpcError,
+  buildMpcSignRequest,
+  decodeMpcSuccessValueJson,
+  normalizeMpcDigest32,
+  normalizeMpcEddsaPayload
+} from './mpc.mjs';

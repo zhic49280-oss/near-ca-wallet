@@ -1,131 +1,40 @@
-// Chains 层 · NEAR 账户：RPC 响应分类、账户/合约视图查询整形、Borsh action 编码与签名广播。
+// Chains 层 · NEAR 账户：账户/合约视图查询整形、钱包凭据整形、命名账户注册与隐式账户清理。
 // 设计要点：
-// - 字节编码/签名/广播全部复用 transfer.mjs（同一份 Borsh/Ed25519/broadcast_tx_commit），本模块不写第二套；
-// - 访问密钥 action 复用 keys.mjs 的构建器（同一份 Action 编码），仅 FunctionCall 权限的分支在本模块内编码；
-// - 网络一律走注入的 `rpcPost`；不依赖 UI / Domain / 旧全局；
-// - RPC 失败分类是本模块的**确定性契约**：账户不存在/方法不存在/合约执行错误属于确定性错误，绝不重试；
-//   只有限流/超时/节点不可用才允许换节点重试（由调用方的 RPC 池执行，冷却时间也由本模块给出）；
-// - 私钥只在本模块签名流程内出现，不写日志、不返回；用户文案由调用方注入 translate(zh, en)。
+// - 错误与 RPC 分类在 errors.mjs（leaf），Borsh action 编码与签名广播在 actions.mjs，
+//   访问密钥在 keys.mjs，质押调用构造在 staking.mjs；本模块只做「读链 + 整形 + 出口聚合」；
+// - 本模块 re-export 上述实现，是因为过渡期唯一桥接面 `globalThis.NearCAExecution.nearAccount`
+//   （旧分片是经典脚本，无法 import ESM）要拿到同一份实现；删除 src/parts 后移除这些 re-export；
+// - 网络一律走注入的 `rpcPost`；不依赖 UI / Domain / 旧全局；私钥只在签名流程内出现。
 
-import {
-  NEAR_EXPLORER_TX,
-  base58Decode,
-  base58Encode,
-  broadcastSignedNearTx,
-  bytesToBase64,
-  concatBytes,
-  encodeBorshString,
-  encodeNearPublicKey,
-  encodeU32LE,
-  encodeU64LE,
-  encodeU128LE,
-  extractEd25519Seed,
-  sha256Bytes,
-  signEd25519
-} from './transfer.mjs';
-import {
-  buildAddKeyAction,
-  buildDeleteAccountAction,
-  buildDeleteKeyAction,
-  isFullAccessPermission
-} from './keys.mjs';
+import { NEAR_EXPLORER_TX, bytesToBase64 } from './transfer.mjs';
+import { assertValidNearNamedAccount, buildDeleteAccountAction } from './keys.mjs';
+import { NearAccountError, assertRpcPost, classifyNearRpcResponse, formatNearRpcError, say } from './errors.mjs';
+import { encodeFunctionCallAction, encodeTransferAction, sendNearActions } from './actions.mjs';
 
-export class NearAccountError extends Error {
-  constructor(code, message, details = {}) {
-    super(message || code);
-    this.name = 'NearAccountError';
-    this.code = code;
-    this.details = details;
-  }
-}
+export * from './errors.mjs';
+export {
+  encodeActionList,
+  encodeFunctionCallAction,
+  encodeNearPublicKeyBorsh,
+  encodeTransferAction,
+  nearAmountToYoctoString,
+  nearSeedHex,
+  queryNearAccessKey,
+  sendNearActions
+} from './actions.mjs';
+export {
+  NEAR_LOCK_CONVERT_TARGET,
+  NEAR_STAKE_GAS,
+  NEAR_STAKE_LOCK_TIERS,
+  NearStakeError,
+  buildFtTransferCallCall,
+  buildLockConvertMsg,
+  buildNativeStakeCall,
+  buildNearDepositCall,
+  resolveStakeLockTier
+} from './staking.mjs';
 
-const defaultTranslate = (zh, en) => String(en || zh || '');
-
-function say(translate, zh, en) {
-  const fn = typeof translate === 'function' ? translate : defaultTranslate;
-  return fn(zh, en);
-}
-
-/**
- * 确定性 RPC 错误：账户/方法不存在、合约执行失败。请求重发也不会变好，
- * 所以**必须立即返回给调用方**（不换节点、不重试）。
- */
-export const NEAR_RPC_DETERMINISTIC_ERROR_RE =
-  /UNKNOWN_ACCOUNT|AccountDoesNotExist|MethodNotFound|ExecutionError|ContractExecutionError|HostError/i;
-
-/** 可重试 RPC 错误：限流/超时/节点暂时不可用，换节点重试是安全的。 */
-export const NEAR_RPC_RETRYABLE_ERROR_RE = /rate|limit|429|timeout|unavailable/i;
-
-/** 重试冷却（毫秒）：与旧层 RPC 池的既有策略逐值一致。 */
-export const NEAR_RPC_RETRY_AFTER_MS = Object.freeze({ retryable: 90_000, malformed: 30_000 });
-
-/** RPC 错误对象无法 JSON 化时兜底为空串，避免分类函数抛错。 */
-export function stringifyNearRpcError(error) {
-  if (error === undefined || error === null) return '';
-  if (typeof error === 'string') return error;
-  try {
-    return JSON.stringify(error);
-  } catch (_) {
-    return String((error && error.message) || '');
-  }
-}
-
-/**
- * 把一次 JSON-RPC 响应归类（纯函数、零网络、确定性）：
- * - result       → 成功，直接接受；
- * - deterministic→ 确定性错误，接受并把错误交给调用方（**不重试**）；
- * - retryable    → 限流/超时类，冷却 retryAfterMs 后换节点；
- * - unknown      → 其它错误，与旧层一致按“接受”处理（错误文案由调用方展示）；
- * - malformed    → 既无 result 也无 error，按短暂冷却重试。
- * 返回 { kind, accept, retryAfterMs, text }。
- */
-export function classifyNearRpcResponse(response) {
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
-    return { kind: 'malformed', accept: false, retryAfterMs: NEAR_RPC_RETRY_AFTER_MS.malformed, text: '' };
-  }
-  if (response.result !== undefined) {
-    return { kind: 'result', accept: true, retryAfterMs: null, text: '' };
-  }
-  if (response.error !== undefined) {
-    const text = stringifyNearRpcError(response.error);
-    if (NEAR_RPC_DETERMINISTIC_ERROR_RE.test(text)) {
-      return { kind: 'deterministic', accept: true, retryAfterMs: null, text };
-    }
-    if (NEAR_RPC_RETRYABLE_ERROR_RE.test(text)) {
-      return { kind: 'retryable', accept: false, retryAfterMs: NEAR_RPC_RETRY_AFTER_MS.retryable, text };
-    }
-    return { kind: 'unknown', accept: true, retryAfterMs: null, text };
-  }
-  return { kind: 'malformed', accept: false, retryAfterMs: NEAR_RPC_RETRY_AFTER_MS.malformed, text: '' };
-}
-
-/** 把 JSON-RPC error 整形为一句可展示文案（保留旧层 data/message 优先级）。 */
-export function formatNearRpcError(errObj, fallbackMsg = '') {
-  if (!errObj) return fallbackMsg;
-  const raw = errObj.data !== undefined ? errObj.data : (errObj.message !== undefined ? errObj.message : errObj);
-  if (typeof raw === 'string') return raw;
-  if (raw && typeof raw === 'object') {
-    if (typeof raw.Failure === 'string') return raw.Failure;
-    if (raw.TxExecutionError) return stringifyNearRpcError(raw.TxExecutionError);
-    try {
-      return JSON.stringify(raw);
-    } catch (_) {
-      return fallbackMsg;
-    }
-  }
-  return fallbackMsg;
-}
-
-function assertRpcPost(rpcPost, translate) {
-  if (typeof rpcPost !== 'function') {
-    throw new NearAccountError(
-      'NEAR_RPC_REQUIRED',
-      say(translate, 'NEAR 节点请求不可用', 'NEAR RPC is required')
-    );
-  }
-}
-
-// ==================== 视图查询（call_function / view_account / view_access_key） ====================
+// ==================== 视图查询（call_function / view_account） ====================
 
 /**
  * 合约只读调用：解码 `result.result` 的 JSON。查询失败返回 null（与旧层一致，由调用方决定回退）。
@@ -176,62 +85,6 @@ async function viewNearContractCallSnapshot({
 }
 
 /**
- * 访问密钥查询：返回签名所需的 nonce / block_hash 与权限事实。
- * 确定性错误（账户未激活、密钥不存在）直接抛 NearAccountError，绝不重试。
- */
-export async function queryNearAccessKey({
-  rpcPost,
-  accountId,
-  publicKeyStr,
-  timeoutMs = 8000,
-  translate
-} = {}) {
-  assertRpcPost(rpcPost, translate);
-  const acct = String(accountId || '').trim();
-  const pub = String(publicKeyStr || '').trim();
-  if (!acct || !pub) {
-    throw new NearAccountError(
-      'NEAR_ACCOUNT_PARAMS_MISSING',
-      say(translate, '缺少 NEAR 账户签名参数', 'Missing NEAR account signing parameters')
-    );
-  }
-  const res = await rpcPost(
-    {
-      jsonrpc: '2.0',
-      id: 'ak',
-      method: 'query',
-      params: {
-        request_type: 'view_access_key',
-        finality: 'final',
-        account_id: acct,
-        public_key: pub
-      }
-    },
-    timeoutMs
-  );
-  const classification = classifyNearRpcResponse(res);
-  const key = res && res.result;
-  if (!key || typeof key.nonce !== 'number' || typeof key.block_hash !== 'string') {
-    throw new NearAccountError(
-      'NEAR_ACCESS_KEY_MISSING',
-      formatNearRpcError(
-        res && res.error,
-        say(translate, 'NEAR 账户未激活或访问密钥不存在', 'NEAR account not activated or access key missing')
-      ),
-      { kind: classification.kind, rpcError: res && res.error !== undefined ? res.error : null }
-    );
-  }
-  return {
-    nonce: key.nonce,
-    blockHash: key.block_hash,
-    permission: key.permission === undefined ? null : key.permission,
-    isFullAccess: isFullAccessPermission(key.permission),
-    // 账户不存在等确定性错误即便带了 result 也不会出现在这里；此处仅记录分类结果供调用方诊断。
-    responseKind: classification.kind
-  };
-}
-
-/**
  * 账户信息查询与整形：把链上 `view_account` 结果转成结构事实（金额、存储、代码哈希）。
  * 账户不存在（确定性错误）返回 null，调用方据此走“未激活”分支；其它失败照常抛出。
  */
@@ -239,10 +92,7 @@ export async function queryNearAccount({ rpcPost, accountId, timeoutMs = 8000, t
   assertRpcPost(rpcPost, translate);
   const acct = String(accountId || '').trim();
   if (!acct) {
-    throw new NearAccountError(
-      'NEAR_ACCOUNT_ID_REQUIRED',
-      say(translate, '缺少 NEAR 账户 ID', 'Missing NEAR account ID')
-    );
+    throw new NearAccountError('NEAR_ACCOUNT_ID_REQUIRED', say(translate, '缺少 NEAR 账户 ID', 'Missing NEAR account ID'));
   }
   const res = await rpcPost(
     {
@@ -259,10 +109,7 @@ export async function queryNearAccount({ rpcPost, accountId, timeoutMs = 8000, t
     if (classification.kind === 'deterministic') return null;
     throw new NearAccountError(
       'NEAR_ACCOUNT_QUERY_FAILED',
-      formatNearRpcError(
-        res && res.error,
-        say(translate, 'NEAR 账户信息查询失败', 'NEAR account query failed')
-      ),
+      formatNearRpcError(res && res.error, say(translate, 'NEAR 账户信息查询失败', 'NEAR account query failed')),
       { kind: classification.kind }
     );
   }
@@ -348,241 +195,181 @@ export function shapeNearSignerCredentials(wallet) {
   };
 }
 
-/** 私钥（hex 或 base58，可带 ed25519: 前缀）→ 32 字节种子十六进制。 */
-export function nearSeedHex(privateKeyStr, { translate } = {}) {
-  const raw = String(privateKeyStr || '').trim();
-  if (/^[0-9a-fA-F]{64}$/.test(raw)) return raw.toLowerCase();
-  let bytes;
+// ==================== 命名账户注册与隐式账户清理（sweep） ====================
+// 归属：`create_account`（0.05 NEAR / 30 TGas）、DeleteAccount 全额回收、Transfer 保留 FT 两种清理动作、
+// 64 位十六进制隐式账户判定，以及“确认 0 FT 才可 DeleteAccount”的链上安全规则。
+// 安全：HTTP 404 / 超时 / 解析失败一律**不算**“确认无资产”，宁可不 sweep 也不误删账户。
+
+/** 注册命名账户固定成本：0.05 NEAR 账户押金 + 30 TGas。 */
+export const NEAR_NAMED_ACCOUNT_DEPOSIT_YOCTO = '50000000000000000000000';
+export const NEAR_NAMED_ACCOUNT_GAS = '30000000000000';
+/** sweep 时给隐式账户留存的手续费余量（NEAR）。 */
+export const NEAR_IMPLICIT_SWEEP_RESERVE_NEAR = 0.005;
+/** 低于该余额不做转账 sweep（保留隐式账户，避免转到一半）。 */
+export const NEAR_IMPLICIT_SWEEP_MIN_NEAR = 0.015;
+
+export function isImplicitNearAccountId(accountId) {
+  return /^[0-9a-f]{64}$/i.test(String(accountId || '').trim());
+}
+
+/** 本地已知 FT 余额（钱包缓存快路径，零网络）。 */
+export function hasLocalFtBalance(ftMap) {
+  const map = ftMap && typeof ftMap === 'object' ? ftMap : {};
+  return Object.values(map).some((entry) => {
+    if (!entry) return false;
+    try {
+      if (entry.raw && BigInt(String(entry.raw)) > 0n) return true;
+    } catch (_) {}
+    return Number(entry.formatted || 0) > 0;
+  });
+}
+
+/**
+ * 远端 FT 余额是否**确认**为 0：只有拿到 tokens 数组才 confirmed；
+ * 404 / 超时 / 无数据一律 false（防止误判后 DeleteAccount 烧掉用户的 FT）。
+ */
+export async function confirmRemoteFtZero({ fetchAccountFtTokens, accountId } = {}) {
+  if (typeof fetchAccountFtTokens !== 'function') return { confirmed: false, reason: 'unavailable' };
+  let tokens = null;
+  let status = 0;
   try {
-    bytes = base58Decode(raw.replace(/^ed25519:/, ''));
-  } catch (_) {
-    bytes = null;
+    const resp = await fetchAccountFtTokens(accountId, 4000);
+    if (resp && Array.isArray(resp.tokens)) tokens = resp.tokens;
+    else if (resp && resp.data && Array.isArray(resp.data.tokens)) tokens = resp.data.tokens;
+    else if (resp && resp.status === 404) status = 404;
+  } catch (err) {
+    status = Number((err && err.status) || 0);
   }
-  if (!bytes || bytes.length < 32) {
-    throw new NearAccountError(
-      'NEAR_PRIVATE_KEY_INVALID',
-      say(translate, 'NEAR 私钥格式无效', 'Invalid NEAR private key')
-    );
-  }
-  let hex = '';
-  for (const b of bytes.slice(0, 32)) hex += b.toString(16).padStart(2, '0');
-  return hex;
+  if (!Array.isArray(tokens)) return { confirmed: false, reason: status ? `http_${status}` : 'no_data' };
+  const anyFt = tokens.some((tok) => {
+    if (!tok) return false;
+    try { return BigInt(String(tok.balance || '0')) > 0n; } catch (_) { return true; }
+  });
+  return { confirmed: !anyFt, reason: 'tokens' };
 }
 
-/** 公钥 → Borsh `PublicKey`（复用 transfer.mjs 的编码，含 secp256k1 分支）。 */
-export function encodeNearPublicKeyBorsh(publicKeyStr) {
-  return encodeNearPublicKey(publicKeyStr);
-}
-
-// ==================== Action 编码 ====================
-
-/** Action::FunctionCall */
-export function encodeFunctionCallAction({
-  methodName,
-  argsJson = '{}',
-  gas = '50000000000000',
-  depositYocto = '0',
-  translate
-} = {}) {
-  if (!methodName) {
-    throw new NearAccountError(
-      'NEAR_METHOD_REQUIRED',
-      say(translate, '缺少合约调用方法名', 'Missing contract method name')
-    );
-  }
-  const argsVal = argsJson === undefined || argsJson === null ? {} : argsJson;
-  const argsBytes = new TextEncoder().encode(typeof argsVal === 'string' ? argsVal : JSON.stringify(argsVal));
-  return concatBytes(
-    new Uint8Array([2]), // Action::FunctionCall
-    encodeBorshString(String(methodName)),
-    encodeU32LE(argsBytes.length),
-    argsBytes,
-    encodeU64LE(gas),
-    encodeU128LE(depositYocto)
-  );
-}
-
-/** Action::AddKey（FunctionCall 权限分支；FullAccess 交给 keys.mjs） */
-function encodeFunctionCallPermissionAddKey({ body, receiverId, newPublicKeyStr }) {
-  const perm = (body.accessKey && body.accessKey.permission) || body.permission || {};
-  const fnPerm = perm.FunctionCall || perm.functionCall || perm;
-  const allowanceStr = fnPerm.allowance !== undefined && fnPerm.allowance !== null ? String(fnPerm.allowance) : null;
-  const allowanceBytes = allowanceStr !== null && BigInt(allowanceStr) > 0n
-    ? concatBytes(new Uint8Array([1]), encodeU128LE(allowanceStr))
-    : new Uint8Array([0]);
-  const recvBytes = encodeBorshString(String(fnPerm.receiverId || fnPerm.receiver_id || receiverId));
-  const methodNames = Array.isArray(fnPerm.methodNames || fnPerm.method_names)
-    ? (fnPerm.methodNames || fnPerm.method_names)
-    : [];
-  const nameChunks = [encodeU32LE(methodNames.length)];
-  for (const name of methodNames) nameChunks.push(encodeBorshString(String(name)));
-  return concatBytes(
-    new Uint8Array([5]), // Action::AddKey
-    encodeNearPublicKey(newPublicKeyStr),
-    encodeU64LE(0n),
-    new Uint8Array([0]), // AccessKeyPermission::FunctionCall
-    allowanceBytes,
-    recvBytes,
-    concatBytes(...nameChunks)
-  );
-}
-
-function resolveActionKind(act) {
-  const explicit = act && (act.type || act.kind);
-  if (explicit) return String(explicit).toLowerCase();
-  const flags = act || {};
-  if (flags.functionCall) return 'functioncall';
-  if (flags.transfer) return 'transfer';
-  if (flags.addKey) return 'addkey';
-  if (flags.deleteKey) return 'deletekey';
-  if (flags.deleteAccount) return 'deleteaccount';
-  if (flags.stake) return 'stake';
-  return '';
-}
-
-/** NEAR 金额字符串 → yocto 字符串（24 位小数，超精度截断；非法输入按 0 处理与旧层一致）。 */
-export function nearAmountToYoctoString(value) {
-  const text = String(value === undefined || value === null ? '0' : value).trim();
-  if (!/^\d+(\.\d+)?$/.test(text)) return '0';
-  const [whole, fraction = ''] = text.split('.');
-  return (BigInt(whole) * 10n ** 24n + BigInt((fraction + '0'.repeat(24)).slice(0, 24))).toString();
+async function viewAccountAmountYocto({ rpcPost, accountId, timeoutMs = 8000 } = {}) {
+  const res = await rpcPost(
+    {
+      jsonrpc: '2.0',
+      id: `view-account-${accountId}`,
+      method: 'query',
+      params: { request_type: 'view_account', finality: 'final', account_id: accountId }
+    },
+    timeoutMs
+  ).catch(() => null);
+  const amount = res && res.result && res.result.amount !== undefined ? String(res.result.amount) : null;
+  return amount;
 }
 
 /**
- * 批量 TransactionAction 编码（顺序即链上执行顺序）。
- * 与旧层逐分支一致：transfer / addkey / deletekey / deleteaccount / stake / createaccount / functionCall。
+ * 注册 `.near` 命名账户，并在发送方是隐式账户时清理余额：
+ * - 确认 0 FT → DeleteAccount（连同 FT 存储押金全额回收）；
+ * - 存在 FT → 只转 NEAR（保留隐式账户与 FT）；
+ * - NEAR 太少 → 原样保留（kept_ft_low_near）。
+ * `assertFunds` 由调用方注入，必须在任何 RPC 之前执行。
  */
-export function encodeActionList(actions, { receiverId, defaultPublicKeyStr, translate } = {}) {
-  const list = Array.isArray(actions) ? actions : [];
-  if (list.length === 0) {
-    throw new NearAccountError(
-      'NEAR_ACTIONS_REQUIRED',
-      say(translate, 'NEAR 交易至少需要一个操作', 'NEAR transaction requires at least one operation')
-    );
-  }
-  const encoded = [];
-  for (const act of list) {
-    const kind = resolveActionKind(act);
-    const body = (act && (act.params || act.functionCall || act.transfer || act.addKey || act.deleteKey || act.deleteAccount || act.stake || act.createAccount || act)) || {};
-    if (kind === 'transfer') {
-      const yocto = body.deposit !== undefined || body.amountYocto !== undefined
-        ? String(body.deposit === undefined ? body.amountYocto : body.deposit)
-        : nearAmountToYoctoString(body.amountNear);
-      encoded.push(concatBytes(new Uint8Array([3]), encodeU128LE(yocto)));
-    } else if (kind === 'addkey') {
-      const newPublicKeyStr = String(body.publicKey || body.newPublicKeyStr || '');
-      const accessKey = body.accessKey || {};
-      const perm = accessKey.permission === undefined ? body.permission : accessKey.permission;
-      if (!perm || perm === 'FullAccess' || perm.FullAccess !== undefined || perm.fullAccess !== undefined) {
-        encoded.push(buildAddKeyAction({ newPublicKeyStr, permission: 'FullAccess', translate }));
-      } else {
-        encoded.push(encodeFunctionCallPermissionAddKey({ body, receiverId, newPublicKeyStr }));
-      }
-    } else if (kind === 'deletekey') {
-      encoded.push(buildDeleteKeyAction({ targetPublicKeyStr: String(body.publicKey || body.targetPublicKeyStr || '') }));
-    } else if (kind === 'deleteaccount') {
-      encoded.push(buildDeleteAccountAction({ beneficiaryId: body.beneficiaryId || body.beneficiary_id, translate }));
-    } else if (kind === 'stake') {
-      const stakeYocto = String(body.stake === undefined ? (body.deposit === undefined ? '0' : body.deposit) : body.stake);
-      const stakePub = String(body.publicKey || defaultPublicKeyStr || '');
-      encoded.push(concatBytes(
-        new Uint8Array([4]), // Action::Stake
-        encodeU128LE(stakeYocto),
-        encodeNearPublicKey(stakePub)
-      ));
-    } else if (kind === 'createaccount') {
-      encoded.push(new Uint8Array([0])); // Action::CreateAccount
-    } else {
-      const methodName = String(body.methodName || '');
-      if (!methodName) {
-        throw new NearAccountError(
-          'NEAR_ACTION_UNSUPPORTED',
-          say(translate, '不支持的交易操作类型', 'Unsupported transaction operation')
-        );
-      }
-      const argsVal = body.args !== undefined ? body.args : (body.argsJson || '{}');
-      const argsBytes = argsVal instanceof Uint8Array
-        ? argsVal
-        : new TextEncoder().encode(typeof argsVal === 'string' ? argsVal : JSON.stringify(argsVal || {}));
-      encoded.push(concatBytes(
-        new Uint8Array([2]), // Action::FunctionCall
-        encodeBorshString(methodName),
-        encodeU32LE(argsBytes.length),
-        argsBytes,
-        encodeU64LE(String(body.gas || '50000000000000')),
-        encodeU128LE(String(body.deposit || '0'))
-      ));
-    }
-  }
-  return { bytes: concatBytes(...encoded), count: encoded.length };
-}
-
-// ==================== 签名与广播（复用 transfer.mjs 的广播实现） ====================
-
-/**
- * 构造并签名一个多 action 的 NEAR Transaction，然后交给 `broadcastSignedNearTx` 广播。
- * `signDigest(digestBytes, seedHex)` 是调用方注入的签名端口（钱包签名引擎）；缺省用 WebCrypto Ed25519。
- * 返回 { txHash, explorerUrl, successValueB64, result }；失败一律抛带 code 的错误。
- */
-export async function sendNearActions({
+export async function registerNearNamedAccount({
   rpcPost,
-  accountId,
+  sender,
   publicKeyStr,
   privateKeyStr,
-  receiverId,
-  actionsBytes,
-  actionCount = 1,
+  newAccountId,
+  sweepImplicitToNamed = true,
+  localFtBalances = null,
+  fetchAccountFtTokens = null,
+  assertFunds = null,
   signDigest = null,
-  timeoutMs = 18000,
+  translate,
   explorerBase = NEAR_EXPLORER_TX,
-  translate
+  domainVerifyAttempts = 3,
+  domainVerifyDelayMs = 50,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 } = {}) {
   assertRpcPost(rpcPost, translate);
-  if (!accountId || !publicKeyStr || !privateKeyStr || !receiverId) {
-    throw new NearAccountError(
-      'NEAR_TX_PARAMS_MISSING',
-      say(translate, '缺少 NEAR 交易签名参数', 'Missing NEAR transaction signing parameters')
-    );
+  const domain = assertValidNearNamedAccount(newAccountId, { translate });
+  const from = String(sender || '').trim().toLowerCase();
+  const pub = String(publicKeyStr || '').trim();
+  const priv = String(privateKeyStr || '').trim();
+  if (!from || !pub || !priv) {
+    throw new NearAccountError('NEAR_TX_PARAMS_MISSING', say(translate, '缺少 NEAR 账户签名凭据', 'Missing NEAR account signing credentials'));
   }
-  if (!actionsBytes) {
-    throw new NearAccountError(
-      'NEAR_ACTIONS_REQUIRED',
-      say(translate, 'NEAR 交易至少需要一个操作', 'NEAR transaction requires at least one operation')
-    );
+  if (typeof assertFunds === 'function') await assertFunds();
+
+  const send = (receiverId, actionsBytes) => sendNearActions({
+    rpcPost,
+    accountId: from,
+    publicKeyStr: pub,
+    privateKeyStr: priv,
+    receiverId,
+    actionsBytes,
+    actionCount: 1,
+    explorerBase,
+    signDigest,
+    translate
+  });
+
+  const created = await send('near', encodeFunctionCallAction({
+    methodName: 'create_account',
+    argsJson: JSON.stringify({ new_account_id: domain, new_public_key: pub }),
+    gas: NEAR_NAMED_ACCOUNT_GAS,
+    depositYocto: NEAR_NAMED_ACCOUNT_DEPOSIT_YOCTO,
+    translate
+  }));
+  const txHash = created && created.txHash;
+  if (!txHash) {
+    throw new NearAccountError('NEAR_TX_HASH_MISSING', 'create_account did not return a transaction hash');
   }
 
-  const accessKey = await queryNearAccessKey({ rpcPost, accountId, publicKeyStr, translate });
-  const blockHashBytes = base58Decode(accessKey.blockHash);
-  if (blockHashBytes.length !== 32) {
-    throw new NearAccountError(
-      'NEAR_BLOCK_HASH_INVALID',
-      say(translate, 'NEAR 区块哈希无效', 'Invalid NEAR block hash length')
-    );
+  let sweepTxHash = null;
+  let sweptMode = 'create_only';
+  let sweepError = '';
+
+  if (sweepImplicitToNamed !== false && isImplicitNearAccountId(from) && from !== domain) {
+    try {
+      let domainExists = false;
+      const attempts = Math.max(1, Number(domainVerifyAttempts) || 1);
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const amount = await viewAccountAmountYocto({ rpcPost, accountId: domain, timeoutMs: 5000 });
+        if (amount !== null) {
+          domainExists = true;
+          break;
+        }
+        if (attempt < attempts - 1) await sleep(domainVerifyDelayMs);
+      }
+
+      if (domainExists) {
+        const noLocalFt = !hasLocalFtBalance(localFtBalances);
+        const remote = noLocalFt ? await confirmRemoteFtZero({ fetchAccountFtTokens, accountId: from }) : { confirmed: false };
+        if (noLocalFt && remote.confirmed) {
+          const swept = await send(from, buildDeleteAccountAction({ beneficiaryId: domain, translate }));
+          if (!swept || !swept.txHash) {
+            throw new NearAccountError('NEAR_TX_HASH_MISSING', 'DeleteAccount sweep did not return a transaction hash');
+          }
+          sweepTxHash = swept.txHash;
+          sweptMode = 'delete_account_full_sweep';
+        } else {
+          const remainingYocto = await viewAccountAmountYocto({ rpcPost, accountId: from, timeoutMs: 6000 });
+          const remainingNear = remainingYocto === null ? 0 : Number(remainingYocto) / 1e24;
+          const sendable = Number((remainingNear - NEAR_IMPLICIT_SWEEP_RESERVE_NEAR).toFixed(5));
+          if (remainingNear > NEAR_IMPLICIT_SWEEP_MIN_NEAR && sendable > 0) {
+            const amountYocto = BigInt(Math.round(sendable * 1e6)) * 10n ** 18n;
+            const swept = await send(domain, encodeTransferAction(amountYocto));
+            if (!swept || !swept.txHash) {
+              throw new NearAccountError('NEAR_TX_HASH_MISSING', 'Transfer sweep did not return a transaction hash');
+            }
+            sweepTxHash = swept.txHash;
+            sweptMode = 'transfer_kept_ft';
+          } else {
+            sweptMode = 'kept_ft_low_near';
+          }
+        }
+      }
+    } catch (err) {
+      sweptMode = 'sweep_skipped';
+      sweepError = err && err.message ? err.message : String(err || 'sweep failed');
+    }
   }
 
-  const txBytes = concatBytes(
-    encodeBorshString(String(accountId)),
-    encodeNearPublicKey(publicKeyStr),
-    encodeU64LE(BigInt(accessKey.nonce) + 1n),
-    encodeBorshString(String(receiverId)),
-    blockHashBytes,
-    encodeU32LE(actionCount),
-    actionsBytes
-  );
-  const txHashBytes = await sha256Bytes(txBytes);
-  const signature = typeof signDigest === 'function'
-    ? await signDigest(txHashBytes, nearSeedHex(privateKeyStr, { translate }))
-    : await signEd25519(extractEd25519Seed(privateKeyStr), txHashBytes);
-  const txHash = base58Encode(txHashBytes);
-  const signedTxBase64 = bytesToBase64(concatBytes(txBytes, new Uint8Array([0]), signature));
-
-  const result = await broadcastSignedNearTx({ rpcPost, signedTxBase64, txHash, signerId: accountId, timeoutMs });
-  const status = result && result.status;
-  const finalHash = (result && result.transaction && result.transaction.hash) || txHash;
-  return {
-    txHash: finalHash,
-    explorerUrl: finalHash ? `${explorerBase}${finalHash}` : '',
-    successValueB64: status && typeof status.SuccessValue === 'string' ? status.SuccessValue : null,
-    result
-  };
+  return { txHash, sweepTxHash, sweptMode, sweepError, accountId: domain, explorerUrl: `${explorerBase}${sweepTxHash || txHash}` };
 }
