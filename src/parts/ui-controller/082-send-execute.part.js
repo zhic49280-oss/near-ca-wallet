@@ -51,7 +51,7 @@ let _sendCrossQuoteTimer = null;
     const addr = ($('send-recipient-input')?.value || '').trim();
     const hidePreview = () => {
       previewEl.classList.add('hidden');
-      renderSendRouteSummary(previewEl, { visible: false }, '');
+      showSendRouteSummary({ visible: false }, '');
     };
     if (!asset || !addr) return hidePreview();
     const net = crypto.detectAddressNetwork(addr);
@@ -69,7 +69,7 @@ let _sendCrossQuoteTimer = null;
     if (route.isSameChain) return hidePreview();
     const showWarn = (msg) => {
       previewEl.classList.remove('hidden');
-      renderSendRouteSummary(previewEl, { visible: true, errorText: msg, isEn: st.lang === 'en' }, msg);
+      showSendRouteSummary({ visible: true, errorText: msg, isEn: st.lang === 'en' }, msg);
     };
     const oneClickOk = domain && typeof domain.isOneClickSendAsset === 'function'
       ? domain.isOneClickSendAsset(asset, asset.blockchain, {
@@ -111,8 +111,7 @@ let _sendCrossQuoteTimer = null;
     const fromChain = String(asset.blockchain || '').toUpperCase();
     const toChain = String(destAsset.blockchain || route.targetChain).toUpperCase();
     previewEl.classList.remove('hidden');
-    renderSendRouteSummary(
-      previewEl,
+    showSendRouteSummary(
       {
         visible: true,
         fromChain,
@@ -173,19 +172,7 @@ let _sendCrossQuoteTimer = null;
     return hit || null;
   }
 
-  async function dispatchOnChainSend({ contracts, wallet, asset, isEvmOrigin, isNativeGas, toAddress, exactAmt, avail, gasBuf, gasMeta }) {
+  async function dispatchOnChainSend(args) {
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (!fw || typeof fw.dispatchSendOnChain !== 'function') return null;
-    return fw.dispatchSendOnChain({
-      contracts,
-      wallet,
-      asset,
-      isEvmOrigin,
-      isNativeGas,
-      toAddress,
-      exactAmt,
-      avail,
-      gasBuf,
-      gasMeta
-    });
+    return fw && typeof fw.dispatchSendOnChain === 'function' ? fw.dispatchSendOnChain(args) : null;
   }

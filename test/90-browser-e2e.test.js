@@ -2353,4 +2353,223 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-perp-back');
     await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview');
   });
+
+  test('E2E 29: 发送 sheet 由 Preact 独占渲染（字段 id 基线、切币种清空金额、余额不足本地拦截、关闭重开无残留、零第二份表单）', async () => {
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="wallet"]');
+    await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 2000, 'wallet view visible for E2E 29');
+    await cdp.clickReal('#view-wallet .quick-action-btn:nth-child(1)');
+    await cdp.waitFor(`document.getElementById('sheet-send')?.classList.contains('open')`, 3000, 'send sheet open for E2E 29');
+
+    // 1) 字段 id 集合与迁移前基线一致，且每个 id 只存在一个节点（旧分片不再插第二份表单）
+    const baselineIds = [
+      'sheet-send', 'send-asset-select', 'send-source-select', 'send-recipient-input',
+      'send-detected-net', 'send-evm-chain-row', 'send-evm-chain-pills', 'send-amount-input',
+      'send-available-bal', 'send-gas-fix-banner', 'send-gas-fix-text', 'btn-send-gas-fix',
+      'btn-send-max', 'send-route-preview', 'send-tx-receipt', 'btn-confirm-send'
+    ];
+    const structure = await cdp.evalJs(`(() => {
+      const ids = ${JSON.stringify(baselineIds)};
+      const counts = {};
+      ids.forEach((id) => { counts[id] = document.querySelectorAll('#' + id).length; });
+      const slots = ['send-detected-net', 'send-evm-chain-pills', 'send-available-bal', 'send-gas-fix-text', 'send-tx-receipt'];
+      const fw = window.NearCAFramework || {};
+      const canCheck = typeof fw.isPanelSlotRegistered === 'function';
+      return {
+        counts,
+        sheets: document.querySelectorAll('#sheet-send').length,
+        bodies: document.querySelectorAll('#sheet-send .sheet-body').length,
+        amountInputs: document.querySelectorAll('#send-amount-input').length,
+        sourceSelects: document.querySelectorAll('#send-source-select').length,
+        forms: document.querySelectorAll('#sheet-send form').length,
+        unregistered: canCheck ? slots.filter((id) => !fw.isPanelSlotRegistered(id)) : ['isPanelSlotRegistered missing'],
+        sourceOptions: Array.from(document.getElementById('send-source-select')?.options || []).map((o) => o.value),
+        sourceValue: document.getElementById('send-source-select')?.value || '',
+        availableBal: (document.getElementById('send-available-bal')?.textContent || '').trim()
+      };
+    })()`);
+    for (const id of baselineIds) {
+      assert.equal(structure.counts[id], 1, `#${id} must exist exactly once after the Preact migration, got ${structure.counts[id]}`);
+    }
+    assert.equal(structure.sheets, 1, `only one #sheet-send may exist, got ${structure.sheets}`);
+    assert.equal(structure.bodies, 1, `send sheet must keep a single .sheet-body, got ${structure.bodies}`);
+    assert.equal(structure.amountInputs, 1, `only one #send-amount-input may exist, got ${structure.amountInputs}`);
+    assert.equal(structure.sourceSelects, 1, `only one #send-source-select may exist, got ${structure.sourceSelects}`);
+    assert.equal(structure.forms, 0, 'send sheet must not gain a duplicated <form> wrapper');
+    assert.deepEqual(structure.unregistered, [], `send panels must be Preact PanelSlots, unregistered: ${structure.unregistered.join(',')}`);
+    assert.ok(structure.sourceOptions.length > 0 && structure.sourceValue.length > 0, 'source select must still be populated synchronously by the shard');
+    assert.ok(structure.availableBal.length > 0, `可用余额 must be rendered by SendAvailableBalPanel, got "${structure.availableBal}"`);
+
+    // 2) 0x 收款人：EVM 目标网络 pill 行由 Preact 渲染（10 条、无 wrapper、单一 active），识别文案带 EVM
+    await cdp.typeReal('#send-recipient-input', '0x2222222222222222222222222222222222222222');
+    await cdp.waitFor(`document.querySelectorAll('#send-evm-chain-pills > button.filter-pill').length === 10`, 3000, 'EVM chain pills rendered for E2E 29');
+    const pills = await cdp.evalJs(`(() => {
+      const row = document.getElementById('send-evm-chain-row');
+      const host = document.getElementById('send-evm-chain-pills');
+      const btns = Array.from(host.children);
+      const label = document.getElementById('send-detected-net');
+      const span = label ? label.querySelector('span') : null;
+      return {
+        rowHidden: row ? row.classList.contains('hidden') : true,
+        children: host.childElementCount,
+        nonButton: btns.filter((b) => b.tagName !== 'BUTTON').length,
+        actions: Array.from(new Set(btns.map((b) => b.getAttribute('data-action')))),
+        chains: btns.map((b) => b.getAttribute('data-chain')),
+        classes: Array.from(new Set(btns.map((b) => b.className))),
+        active: btns.filter((b) => b.classList.contains('active')).length,
+        labelText: (label?.textContent || '').trim(),
+        labelColor: span ? span.style.color : ''
+      };
+    })()`);
+    assert.equal(pills.rowHidden, false, 'target EVM network row must be visible for an 0x recipient');
+    assert.equal(pills.children, 10, `EVM pills must be exactly 10 direct children (no wrapper/second copy), got ${pills.children}`);
+    assert.equal(pills.nonButton, 0, `EVM pills must be direct <button> children, got ${pills.nonButton} non-button`);
+    assert.deepEqual(pills.actions, ['set-send-evm-chain'], `pills must keep data-action=set-send-evm-chain, got ${JSON.stringify(pills.actions)}`);
+    assert.equal(new Set(pills.chains).size, 10, `pill data-chain keys must stay unique, got ${JSON.stringify(pills.chains)}`);
+    assert.equal(pills.active, 1, `exactly one EVM pill may be active, got ${pills.active}`);
+    assert.equal(pills.classes.every((c) => c === 'filter-pill' || c === 'filter-pill ' || c === 'filter-pill active'), true, `pill class must stay "filter-pill[ active]", got ${JSON.stringify(pills.classes)}`);
+    assert.match(pills.labelText, /\(EVM\)$/, `detected-network label must end with (EVM), got "${pills.labelText}"`);
+    assert.equal(pills.labelColor, 'var(--cyan-glow)', `detected-network label must keep cyan tone, got "${pills.labelColor}"`);
+
+    // 3) 余额不足：本地拦截（先校验余额再发请求），文案与迁移前一致且零广播
+    const rpcBefore29 = sendRpcAttempts;
+    await cdp.typeReal('#send-amount-input', '999999');
+    await cdp.clickReal('#btn-confirm-send');
+    await cdp.waitFor(`/余额不足|balance insufficient/i.test(document.getElementById('toast')?.textContent || '')`, 3000, 'send insufficient balance toast for E2E 29');
+    const insufToast = await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`);
+    assert.match(insufToast, /余额不足|balance insufficient/i, `insufficient-balance toast must stay positive copy, got "${insufToast}"`);
+    assert.equal(sendRpcAttempts, rpcBefore29, 'insufficient-balance send must be blocked locally before any broadcast');
+
+    // 4) 切币种：金额（DOM）清空、收款人保留（与迁移前一致）、state 金额不得被持久化
+    const switched = await cdp.evalJs(`(() => {
+      const sel = document.getElementById('send-asset-select');
+      const options = Array.from(sel.options).map((o) => o.value);
+      const current = sel.value;
+      const next = options.find((v) => v !== current) || '';
+      const amt = document.getElementById('send-amount-input');
+      const rec = document.getElementById('send-recipient-input');
+      if (!next) return { ok: false, options, current, next: '', amount: amt.value, recipient: rec.value };
+      // 真实交互：点开下拉时焦点已离开金额输入框（旧分片的清空逻辑按 activeElement 保护正在输入的框）
+      amt.blur();
+      sel.focus();
+      sel.value = next;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return {
+        ok: true, options, current, next,
+        amount: amt.value,
+        amountValue: amt.value,
+        recipient: rec.value,
+        stateAmount: String(window.NearCAState.send.amount ?? ''),
+        stateRecipient: String(window.NearCAState.send.recipient ?? '')
+      };
+    })()`);
+    assert.equal(switched.ok, true, `wallet must expose >= 2 send symbols to test the asset switch, got ${JSON.stringify(switched.options)}`);
+    assert.equal(switched.amount, '', `switching asset must clear the amount input (double-clear red line), got "${switched.amount}"`);
+    assert.equal(switched.stateAmount, '', `switching asset must not leave a persisted amount in state, got "${switched.stateAmount}"`);
+    assert.equal(switched.recipient, '0x2222222222222222222222222222222222222222', `recipient must be preserved across asset switch, got "${switched.recipient}"`);
+
+    // 5) 关闭 → 重开：DOM 与 state 双清、回执/识别文案无残留、pills 不累积（旧分片零第二份 DOM）
+    await cdp.clickReal('#send-amount-input');
+    await cdp.typeReal('#send-amount-input', '1');
+    await cdp.clickReal('#sheet-backdrop');
+    await cdp.waitFor(`!document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet closed for E2E 29');
+    const closedState = await cdp.evalJs(`(() => ({
+      amount: document.getElementById('send-amount-input')?.value || '',
+      recipient: document.getElementById('send-recipient-input')?.value || '',
+      stateAmount: String(window.NearCAState.send.amount ?? ''),
+      stateRecipient: String(window.NearCAState.send.recipient ?? ''),
+      receiptHidden: Boolean(document.getElementById('send-tx-receipt')?.classList.contains('hidden')),
+      receiptText: (document.getElementById('send-tx-receipt')?.textContent || '').trim(),
+      detected: (document.getElementById('send-detected-net')?.textContent || '').trim(),
+      evmRowHidden: Boolean(document.getElementById('send-evm-chain-row')?.classList.contains('hidden'))
+    }))()`);
+    assert.equal(closedState.amount, '', 'closing send sheet must clear the amount input');
+    assert.equal(closedState.recipient, '', 'closing send sheet must clear the recipient input');
+    assert.equal(closedState.stateAmount, '', 'closing send sheet must clear NearCAState.send.amount');
+    assert.equal(closedState.stateRecipient, '', 'closing send sheet must clear NearCAState.send.recipient');
+    assert.equal(closedState.receiptHidden, true, 'receipt must stay hidden after close');
+    assert.equal(closedState.detected, '', `detected-network label must be cleared on close, got "${closedState.detected}"`);
+    assert.equal(closedState.evmRowHidden, true, 'EVM chain row must be hidden after close');
+
+    await cdp.clickReal('#view-wallet .quick-action-btn:nth-child(1)');
+    await cdp.waitFor(`document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet reopened for E2E 29');
+    const reopened = await cdp.evalJs(`(() => ({
+      amount: document.getElementById('send-amount-input')?.value || '',
+      recipient: document.getElementById('send-recipient-input')?.value || '',
+      receipt: (document.getElementById('send-tx-receipt')?.textContent || '').trim(),
+      detected: (document.getElementById('send-detected-net')?.textContent || '').trim(),
+      pills: document.querySelectorAll('#send-evm-chain-pills > button').length,
+      evmRowHidden: Boolean(document.getElementById('send-evm-chain-row')?.classList.contains('hidden')),
+      sheets: document.querySelectorAll('#sheet-send').length,
+      bodies: document.querySelectorAll('#sheet-send .sheet-body').length,
+      amountInputs: document.querySelectorAll('#send-amount-input').length,
+      receiptNodes: document.querySelectorAll('#send-tx-receipt').length
+    }))()`);
+    assert.equal(reopened.amount, '', `reopened sheet must not restore a stale amount, got "${reopened.amount}"`);
+    assert.equal(reopened.recipient, '', `reopened sheet must not restore a stale recipient, got "${reopened.recipient}"`);
+    assert.equal(reopened.receipt, '', `reopened sheet must not restore a stale receipt, got "${reopened.receipt}"`);
+    assert.equal(reopened.detected, '', `reopened sheet must not restore a stale detected-network label, got "${reopened.detected}"`);
+    assert.equal(reopened.pills <= 10, true, `EVM pills must never accumulate across open/close cycles, got ${reopened.pills}`);
+    assert.equal(reopened.evmRowHidden, true, 'EVM chain row must stay hidden right after reopen');
+    assert.equal(reopened.sheets, 1, 'reopening must not duplicate #sheet-send');
+    assert.equal(reopened.bodies, 1, 'reopening must not duplicate .sheet-body');
+    assert.equal(reopened.amountInputs, 1, 'reopening must not duplicate #send-amount-input');
+    assert.equal(reopened.receiptNodes, 1, 'reopening must not duplicate #send-tx-receipt');
+
+    // 6) 回执面板结构（不进链，直接推视图模型）：meta 行 + 查看详情/区块浏览器/完成 与迁移前一致
+    const receipt = await cdp.evalJs(`(async () => {
+      const fw = window.NearCAFramework;
+      fw.setPanelProps('send-tx-receipt', {
+        visible: true,
+        rows: [
+          { key: 'status', value: '✅ 已发出', mono: false, tone: 'emerald' },
+          { key: 'amount', value: '1.000000 NEAR', mono: true, tone: '' },
+          { key: 'recipient', value: '0x2222…2222', mono: true, tone: '' },
+          { key: 'txHash', value: 'abc123…def456', mono: true, tone: 'emerald' }
+        ],
+        labels: { status: '状态', amount: '数量', recipient: '收款地址', txHash: '交易哈希' },
+        explorerUrl: 'https://explorer.near.org/transactions/abc'
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      const host = document.getElementById('send-tx-receipt');
+      const rows = Array.from(host.querySelectorAll('.meta-row'));
+      const link = host.querySelector('a.btn-ghost-sm');
+      const detail = document.getElementById('btn-send-receipt-detail');
+      const done = document.getElementById('btn-send-receipt-done');
+      const snap = {
+        rows: rows.length,
+        keys: rows.map((r) => (r.querySelector('.meta-key')?.textContent || '').trim()),
+        vals: rows.map((r) => (r.querySelector('.meta-val')?.textContent || '').trim()),
+        valClasses: Array.from(new Set(rows.map((r) => r.querySelector('.meta-val')?.className || ''))),
+        emeraldVals: host.querySelectorAll('.meta-val.text-emerald').length,
+        detailText: (detail?.textContent || '').trim(),
+        doneText: (done?.textContent || '').trim(),
+        linkHref: link ? link.getAttribute('href') : '',
+        linkTarget: link ? link.getAttribute('target') : '',
+        linkRel: link ? link.getAttribute('rel') : '',
+        actionRow: host.querySelectorAll('.flex.items-center.gap-2').length,
+        hostText: (host.textContent || '').trim()
+      };
+      fw.setPanelProps('send-tx-receipt', { visible: false });
+      await new Promise((r) => setTimeout(r, 80));
+      snap.clearedRows = document.getElementById('send-tx-receipt').querySelectorAll('.meta-row').length;
+      snap.clearedText = (document.getElementById('send-tx-receipt').textContent || '').trim();
+      return snap;
+    })()`);
+    assert.equal(receipt.rows, 4, `receipt must render 4 meta rows, got ${receipt.rows}`);
+    assert.deepEqual(receipt.keys, ['状态', '数量', '收款地址', '交易哈希'], `receipt labels must match the pre-migration copy, got ${JSON.stringify(receipt.keys)}`);
+    assert.deepEqual(receipt.vals, ['✅ 已发出', '1.000000 NEAR', '0x2222…2222', 'abc123…def456'], `receipt values must keep their formatting, got ${JSON.stringify(receipt.vals)}`);
+    assert.equal(receipt.emeraldVals, 2, `status + txHash rows must keep text-emerald, got ${receipt.emeraldVals}`);
+    assert.equal(receipt.valClasses.every((c) => c === 'meta-val' || c === 'meta-val mono' || c === 'meta-val text-emerald' || c === 'meta-val mono text-emerald'), true, `meta-val class must stay "meta-val[ mono][ text-*]", got ${JSON.stringify(receipt.valClasses)}`);
+    assert.equal(receipt.detailText, '查看详情', `receipt detail button copy must not change, got "${receipt.detailText}"`);
+    assert.equal(receipt.doneText, '完成', `receipt done button copy must not change, got "${receipt.doneText}"`);
+    assert.equal(receipt.linkHref, 'https://explorer.near.org/transactions/abc', 'explorer link must keep the Domain-resolved url');
+    assert.equal(receipt.linkTarget, '_blank', 'explorer link must stay target=_blank');
+    assert.equal(receipt.linkRel, 'noopener noreferrer', 'explorer link must keep rel=noopener noreferrer');
+    assert.equal(receipt.actionRow, 1, `receipt must keep a single action row, got ${receipt.actionRow}`);
+    assert.equal(receipt.clearedRows, 0, 'clearing receipt props must remove every meta row');
+    assert.equal(receipt.clearedText, '', `cleared receipt must be empty, got "${receipt.clearedText}"`);
+
+    await cdp.clickReal('#sheet-backdrop');
+    await cdp.waitFor(`!document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet closed after E2E 29');
+  });
 });
