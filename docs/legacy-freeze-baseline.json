@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:52:21.411Z",
-  "totalLines": 35433,
+  "generatedAt": "2026-12-01T12:34:43.201Z",
+  "totalLines": 34697,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -124,11 +124,11 @@
     },
     {
       "path": "src/parts/state/010-i18n-dict.part.js",
-      "lines": 855
+      "lines": 211
     },
     {
       "path": "src/parts/state/020-i18n-render.part.js",
-      "lines": 898
+      "lines": 891
     },
     {
       "path": "src/parts/token-registry/000-core-icon-data.part.js",
@@ -144,7 +144,7 @@
     },
     {
       "path": "src/parts/ui-controller/020-navigation.part.js",
-      "lines": 465
+      "lines": 451
     },
     {
       "path": "src/parts/ui-controller/030-onboarding.part.js",
@@ -240,7 +240,7 @@
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 1178
+      "lines": 1107
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",

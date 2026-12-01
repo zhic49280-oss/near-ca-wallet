@@ -23,7 +23,7 @@
 3. `crypto-engine` 的 39 行 shim（**必须最后**，17 处旧消费者依赖）
 
 **阶段 F2 — 核心壳（风险最高，单独做）**
-4. `state/000-store` → `app/store/`（全局 `state` 对象是 43 个分片的共享作用域）
+4. `state/000-store` → `app/store/`（**注意**：`state` 对象实际定义在 `010-i18n-dict:691`，发布在 `020-i18n-render:877`；`000-store` 只有常量与钱包整形。三者必须一起搬，且需放开 `index-html` 脚本顺序 / `main.jsx`，故与 F4 一起做）
 5. `state/010-i18n-dict` → `app/i18n/dict.mjs`（ESM 导出，`data-i18n` 扫描逻辑保留）
 6. `state/020-i18n-render` 残余 → `app/`（持久化已在 `infra/storage`，剩下是渲染分发）
 7. `ui-controller/000-core`（IIFE 开头）与 `010-security`（安全壳）

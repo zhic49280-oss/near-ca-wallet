@@ -172,7 +172,10 @@ describe('缺桥时 fail-closed（不内置词典、不静默返回中文）', (
     expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/NearCAI18n bridge unavailable/);
     // 错误必须指路到唯一来源，而不是悄悄返回中文
     expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/src\/app\/i18n\/dict\.mjs/);
-    expect(() => sandbox.NearCAState.applyLanguage('en')).toThrowError(/NearCAI18n bridge unavailable/);
+    // applyLanguage 已委托 app/i18n/apply（唯一实现）：无 DOM 时只切语言与广播，不读词典、
+    // 也不伪造任何中文兜底文案；词典读取本身仍 fail-closed（上面两条断言）。
+    expect(() => sandbox.NearCAState.applyLanguage('en')).not.toThrow();
+    expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/NearCAI18n bridge unavailable/);
   });
 
   it('宿主桥存在但形状不完整（缺 t 或缺 dict）同样拒绝装配', () => {
