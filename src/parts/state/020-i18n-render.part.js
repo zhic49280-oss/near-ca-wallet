@@ -386,53 +386,46 @@
     return nowFav;
   }
 
+  // i18n 渲染分发（归一化 / <html lang> / data-i18n* 扫描 / 动态视图清单）全部在 UI 层
+  // src/app/i18n/apply.mjs；本分片只留 state 赋值、持久化、广播与监听器注册。
+  let _i18nApply = null;
+  let _i18nWarned = false;
+  function i18nApply() {
+    if (_i18nApply) return _i18nApply;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    _i18nApply = (host && host.__NEARCA_I18N_APPLY__) || requireDomainModule('./app/i18n/apply.mjs') || null;
+    return _i18nApply;
+  }
+
   function onLanguageChange(fn) {
-    if (typeof fn === 'function' && !_langListeners.includes(fn)) {
-      _langListeners.push(fn);
-    }
+    const apply = i18nApply();
+    return apply ? apply.subscribeLanguageListener(_langListeners, fn) : false;
   }
 
   function applyLanguage(lang) {
-    const normalized = String(lang || state.lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh';
+    const apply = i18nApply();
+    // 缺桥（Node vm 沙箱、只拼旧分片的宿主）：状态与广播照旧，但不复制第二套扫描实现。
+    if (!apply && !_i18nWarned) {
+      _i18nWarned = true;
+      console.warn('[i18n] apply module unavailable; data-i18n scan skipped');
+    }
+    const normalized = apply
+      ? apply.normalizeLang(lang || state.lang)
+      : (String(lang || state.lang || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh');
     state.lang = normalized;
     state.currentLang = normalized;
     safeStorageSet(LANG_STORAGE_KEY, normalized);
-
-    const dict = i18nDict[normalized] || i18nDict.zh;
-    if (typeof document !== 'undefined' && document && typeof document.querySelectorAll === 'function') {
-      document.documentElement.lang = normalized === 'en' ? 'en' : 'zh-CN';
-      const nodes = document.querySelectorAll('[data-i18n]');
-      nodes.forEach((el) => {
-        if (el.getAttribute('data-i18n-dynamic') === '1') return;
-        const hasChildElements = typeof el.childElementCount === 'number'
-          ? el.childElementCount > 0
-          : Boolean(el.children && el.children.length > 0);
-        if (hasChildElements && !el.hasAttribute('data-i18n-html')) return;
-        const key = el.getAttribute('data-i18n');
-        if (key && dict[key] !== undefined) {
-          const translated = dict[key];
-          if (el.textContent !== translated) {
-            el.textContent = translated;
-          }
-        }
+    if (apply) {
+      apply.applyI18nLanguage(typeof document === 'undefined' ? null : document, normalized, i18nDict);
+      apply.dispatchLanguageRefresh(normalized, {
+        emitTopic: emitStateTopic,
+        publishListeners: (next) => apply.publishLanguageListeners(_langListeners, next)
       });
-      const phNodes = document.querySelectorAll('[data-i18n-placeholder]');
-      phNodes.forEach((el) => {
-        const key = el.getAttribute('data-i18n-placeholder');
-        if (key && dict[key] !== undefined) {
-          const translated = dict[key];
-          if (el.getAttribute('placeholder') !== translated) {
-            el.setAttribute('placeholder', translated);
-          }
-        }
-      });
+      return normalized;
     }
-
     emitStateTopic('lang');
     for (const listener of _langListeners) {
-      try {
-        listener(normalized);
-      } catch (_) {}
+      try { listener(normalized); } catch (_) {}
     }
     return normalized;
   }

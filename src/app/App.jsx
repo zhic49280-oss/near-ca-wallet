@@ -1,5 +1,8 @@
 import { h, Fragment } from 'preact';
 import { memo } from 'preact/compat';
+// i18n 渲染分发的唯一实现（src/app/i18n/apply.mjs）：模块求值即发布 __NEARCA_I18N_APPLY__，
+// 旧分片 state/020 从这里同步取用；放在 app 根组件旁保证进入 bundle 模块图。
+import './i18n/apply.mjs';
 import {
   AppShellOverlays,
   AppHeader,
