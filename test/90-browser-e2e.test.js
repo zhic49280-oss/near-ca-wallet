@@ -1665,4 +1665,46 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(guards.noWallet, 'SOLANA_WALLET_REQUIRED', 'missing wallet must be rejected, not faked');
     assert.equal(guards.noRpc, 'SOLANA_RPC_REQUIRED', 'without injected RPC it must refuse instead of inventing a tx');
   });
+
+  test('E2E 24: swap 执行序列/订单状态 Domain 在真实 bundle 上，且顺序/重放/终态判定生效', async () => {
+    const out = await cdp.evalJs(`(() => {
+      const fw = (window.NearCAExecution && window.NearCAExecution.swapExec) || {};
+      try {
+      const res = {
+        plan: typeof fw.planSwapExecSequence,
+        journal: typeof fw.createSwapExecJournal,
+        sweep: typeof fw.planStageSweep,
+        poll: typeof fw.decideSwapOrderPolling,
+        advance: typeof fw.advanceSwapOrderStatus
+      };
+      const plan = fw.planSwapExecSequence({
+        quote: { compositeType: 'SMART_HUB_ROUTE', stages: [{ type: 'ORIGIN_DEX' }, { type: 'BRIDGE_IN' }, { type: 'NEAR_SWAP' }] }
+      });
+      res.keys = plan.stages.map((s) => s.key).join(',');
+      const j = fw.createSwapExecJournal({ stages: ['origin_deposit', 'bridge_in'] });
+      j.mark(0, 'active');
+      j.mark(0, 'done');
+      try { j.mark(0, 'active'); res.replay = 'no-throw'; } catch (e) { res.replay = e && e.code; }
+      const sweep = fw.planStageSweep({ preRaw: '1000', postRaw: '1150', expectedRaw: '200' });
+      res.sweepSend = sweep.sendRaw;
+      res.sweepRetained = sweep.retainedRaw;
+      res.pollTerminal = fw.decideSwapOrderPolling({ depositAddress: '0xabc', status: 'SUCCESS' }).poll;
+      res.pollInflight = fw.decideSwapOrderPolling({ depositAddress: '0xabc', status: 'PENDING_DEPOSIT' }).poll;
+      try { fw.advanceSwapOrderStatus({ status: 'SUCCESS', event: 'deposit_detected' }); res.illegal = 'no-throw'; } catch (e) { res.illegal = e && e.code; }
+      return res;
+      } catch (err) { return { pageError: String((err && err.stack) || err) }; }
+    })()`);
+    assert.equal(out.plan, 'function', '旧分片桥接必须能在 bundle 上取到 planSwapExecSequence');
+    assert.equal(out.journal, 'function', '旧分片桥接必须能在 bundle 上取到 createSwapExecJournal');
+    assert.equal(out.sweep, 'function', '旧分片桥接必须能在 bundle 上取到 planStageSweep');
+    assert.equal(out.poll, 'function', '旧分片桥接必须能在 bundle 上取到 decideSwapOrderPolling');
+    assert.equal(out.advance, 'function', '订单状态机必须暴露给出后续续跑分片');
+    assert.equal(out.keys, 'origin_dex,bridge_in,near_swap', '阶段顺序必须来自 Domain 计划');
+    assert.equal(out.replay, 'SWAP_STAGE_REPLAY', '已完成阶段重放必须被拒绝');
+    assert.equal(out.sweepSend, '150', '增量 150 小于预期 200 时只发送 150');
+    assert.equal(out.sweepRetained, '50', '留存 50 不得进入下一段');
+    assert.equal(out.pollTerminal, false, '终态订单停止轮询');
+    assert.equal(out.pollInflight, true, '在途订单继续轮询');
+    assert.equal(out.illegal, 'SWAP_ORDER_ILLEGAL_TRANSITION', '终态不可回退到发送中');
+  });
 });

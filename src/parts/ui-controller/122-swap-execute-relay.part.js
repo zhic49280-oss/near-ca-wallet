@@ -1,15 +1,15 @@
   // 等待源链充值的订单载荷（Domain buildSwapOrder）+ 旧对象回退。
-  function bridgeOrderOf({ wallet, fromToken, toToken, depositAddress, memo = null, originTxHash, followUp = null }) {
+  function bridgeOrderOf({ wallet, fromToken, toToken, depositAddress, memo = null, originTxHash, status = 'PENDING_DEPOSIT', followUp = null }) {
     const domain = getSwapPlanDomain();
     if (domain && typeof domain.buildSwapOrder === 'function') {
       return domain.buildSwapOrder({
-        walletId: wallet.id, depositAddress, memo, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
+        walletId: wallet.id, depositAddress, memo, status, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
         originTxHash, followUp: followUp || {}
       });
     }
     warnSwapDomainFallback('buildSwapOrder');
     return {
-      walletId: wallet.id, depositAddress, memo: memo || null, status: 'PENDING_DEPOSIT',
+      walletId: wallet.id, depositAddress, memo: memo || null, status,
       fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, originTxHash, autoBroadcasted: true,
       createdAt: Date.now(), ...(followUp || {})
     };
@@ -118,28 +118,21 @@
             gasBuffer: solGasReserve
           });
         } catch (s2Err) {
-          st.swap.activeOrder = {
-            walletId: wallet.id,
-            depositAddress: s1Tx?.txHash || `sol_bridge_${Date.now()}`,
-            status: 'SUCCESS',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash: s1Tx?.txHash || '',
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            followUpFailed: true,
-            followUpError: toUserFriendlyError(s2Err, '第一步已换出 SOL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to SOL; tap Resume for Stage 2'),
-            followUpBaseOneClick: null,
-            followUpSolBridgeOut: {
-              destinationAsset: toToken.assetId,
-              amountRaw: sendLamports.toString(),
-              recipient,
-              slippageBps: st.swap.slippageBps,
-              toSymbol: toToken.symbol
+          recordSwapFollowUpFailure({
+            st, wallet, fromToken, toToken, originTxHash: s1Tx?.txHash,
+            fallbackDepositAddress: `sol_bridge_${Date.now()}`,
+            errorText: toUserFriendlyError(s2Err, '第一步已换出 SOL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to SOL; tap Resume for Stage 2'),
+            followUp: {
+              followUpBaseOneClick: null,
+              followUpSolBridgeOut: {
+                destinationAsset: toToken.assetId,
+                amountRaw: sendLamports.toString(),
+                recipient,
+                slippageBps: st.swap.slippageBps,
+                toSymbol: toToken.symbol
+              }
             }
-          };
-          if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-          renderSwapOrderCard();
+          });
           throw s2Err;
         }
         await intents.submitExternalDepositTxHash({
@@ -161,7 +154,7 @@
           title: `${fromToken.symbol} ➔ ${toToken.symbol}`
         });
         renderSwapOrderCard();
-        startOrderStatusPolling();
+        startSwapPolling(st.swap.activeOrder);
         advanceStep(1, 'done', { txHash: sendSolTx.txHash, chain: 'sol' });
         if (flowPlan.steps.length > 2) advanceStep(2, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
@@ -222,7 +215,7 @@
         }).catch(() => {});
         renderSwapOrderCard();
         showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
-        startOrderStatusPolling();
+        startSwapPolling(st.swap.activeOrder);
         return;
       }
 
@@ -280,7 +273,7 @@
         }).catch(() => {});
         renderSwapOrderCard();
         showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
-        startOrderStatusPolling();
+        startSwapPolling(st.swap.activeOrder);
         return;
       }
 
@@ -344,27 +337,22 @@
           title: `${fromToken.symbol} ➔ ${toToken.symbol}`
         });
         if (needsArcDexSwap) {
-          st.swap.activeOrder = {
-            walletId: wallet.id,
-            depositAddress: bridgeResTx.txHash,
-            status: 'PENDING_ARC_BRIDGE',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash: bridgeResTx.txHash,
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            followUpArcDexSwap: {
-              destContract: toToken.contractAddress,
-              destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-              toSymbol: toToken.symbol,
-              expectedArcUsdcRaw: String(bQuote?.amountOut || '0'),
-              preArcUsdcRaw: String(preArcRes?.nativeRaw || '0'),
-              slippageBps: st.swap.slippageBps
+          st.swap.activeOrder = bridgeOrderOf({
+            wallet, fromToken, toToken, depositAddress: bridgeResTx.txHash, originTxHash: bridgeResTx.txHash, status: 'PENDING_ARC_BRIDGE',
+            followUp: {
+              followUpArcDexSwap: {
+                destContract: toToken.contractAddress,
+                destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
+                toSymbol: toToken.symbol,
+                expectedArcUsdcRaw: String(bQuote?.amountOut || '0'),
+                preArcUsdcRaw: String(preArcRes?.nativeRaw || '0'),
+                slippageBps: st.swap.slippageBps
+              }
             }
-          };
+          });
           if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
           renderSwapOrderCard();
-          startOrderStatusPolling();
+          startSwapPolling(st.swap.activeOrder);
           showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
           return;
         }
@@ -442,7 +430,7 @@
         }).catch(() => {});
         renderSwapOrderCard();
         showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
-        startOrderStatusPolling();
+        startSwapPolling(st.swap.activeOrder);
         return;
       }
 
@@ -587,30 +575,22 @@
           }
         } catch (arcStage2Err) {
           if (srcContract.toLowerCase() !== intents.ARC_USDC_CONTRACT.toLowerCase()) {
-            const stage1Hash = (s1Tx && s1Tx.txHash) || '';
-            st.swap.activeOrder = {
-              walletId: wallet.id,
-              depositAddress: stage1Hash || `arc_bridge_${Date.now()}`,
-              status: 'SUCCESS',
-              fromSymbol: fromToken.symbol,
-              toSymbol: toToken.symbol,
-              originTxHash: stage1Hash,
-              autoBroadcasted: true,
-              createdAt: Date.now(),
-              followUpFailed: true,
-              followUpError: toUserFriendlyError(arcStage2Err, 'Arc 第一步已换出 USDC，跨链至 Base 失败，请重发或调整金额', 'Arc Stage 1 swapped to USDC; Stage 2 bridge failed'),
-              followUpArcRelay: {
-                direction: 'arc_to_base',
-                originAsset: intents.ARC_USDC_CONTRACT,
-                destinationAsset: toToken.assetId,
-                amountRaw: arcUsdcRaw,
-                recipient: bridgeRecip,
-                toSymbol: toToken.symbol,
-                slippageBps: st.swap.slippageBps
+            recordSwapFollowUpFailure({
+              st, wallet, fromToken, toToken, originTxHash: (s1Tx && s1Tx.txHash) || '',
+              fallbackDepositAddress: `arc_bridge_${Date.now()}`,
+              errorText: toUserFriendlyError(arcStage2Err, 'Arc 第一步已换出 USDC，跨链至 Base 失败，请重发或调整金额', 'Arc Stage 1 swapped to USDC; Stage 2 bridge failed'),
+              followUp: {
+                followUpArcRelay: {
+                  direction: 'arc_to_base',
+                  originAsset: intents.ARC_USDC_CONTRACT,
+                  destinationAsset: toToken.assetId,
+                  amountRaw: arcUsdcRaw,
+                  recipient: bridgeRecip,
+                  toSymbol: toToken.symbol,
+                  slippageBps: st.swap.slippageBps
+                }
               }
-            };
-            if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-            renderSwapOrderCard();
+            });
           }
           throw arcStage2Err;
         }
@@ -627,28 +607,23 @@
           title: `${fromToken.symbol} ➔ ${toToken.symbol}`
         });
         if (hasStage3) {
-          st.swap.activeOrder = {
-            walletId: wallet.id,
-            depositAddress: rTx.txHash,
-            status: 'PENDING_BASE_BRIDGE',
-            fromSymbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            originTxHash: rTx.txHash,
-            autoBroadcasted: true,
-            createdAt: Date.now(),
-            followUpBaseOneClick: {
-              destinationAsset: toToken.assetId,
-              destBlockchain: toToken.blockchain,
-              recipient,
-              preBaseRaw: String(preBaseRes?.tokenRaw || '0'),
-              expectedBaseRaw: bridgeOutRaw,
-              slippageBps: st.swap.slippageBps,
-              toSymbol: toToken.symbol
+          st.swap.activeOrder = bridgeOrderOf({
+            wallet, fromToken, toToken, depositAddress: rTx.txHash, originTxHash: rTx.txHash, status: 'PENDING_BASE_BRIDGE',
+            followUp: {
+              followUpBaseOneClick: {
+                destinationAsset: toToken.assetId,
+                destBlockchain: toToken.blockchain,
+                recipient,
+                preBaseRaw: String(preBaseRes?.tokenRaw || '0'),
+                expectedBaseRaw: bridgeOutRaw,
+                slippageBps: st.swap.slippageBps,
+                toSymbol: toToken.symbol
+              }
             }
-          };
+          });
           if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
           renderSwapOrderCard();
-          startOrderStatusPolling();
+          startSwapPolling(st.swap.activeOrder);
           showToast(`✅ ${t('跨链处理中，预计几分钟到账', 'Cross-chain swap processing, arriving in a few minutes')}: ${shortenAddr(rTx.txHash)}`);
           return;
         }
@@ -829,11 +804,13 @@
       }).catch(() => {});
       renderSwapOrderCard();
       showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
-      startOrderStatusPolling();
+      startSwapPolling(st.swap.activeOrder);
     } catch (err) {
       _swapAbortedOrFailed = true;
       st.swap._executing = false;
       const friendly = toUserFriendlyError(err, '兑换失败，请稍后重试', 'Swap failed. Please try again.');
+      // 记录中止点（Domain 执行日志）：失败后任何后续阶段都不得继续。
+      if (execSeq) execSeq.fail(typeof _activeStepIdx === 'number' ? _activeStepIdx : 0, friendly);
       if (typeof stepper !== 'undefined' && stepper) {
         stepper.setStep(typeof _activeStepIdx === 'number' ? _activeStepIdx : 0, 'error', { error: friendly });
         stepper.finish(false, {
