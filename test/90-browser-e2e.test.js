@@ -1883,4 +1883,316 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.deepEqual(pageErrors, [], `Perps UI must not throw, got ${JSON.stringify(pageErrors)}`);
     assert.deepEqual(consoleErrors, [], `Perps UI must not log console errors, got ${JSON.stringify(consoleErrors)}`);
   });
+
+  test('E2E 26: Perps 盘口档位/持仓卡片由 Preact 独占渲染（8 档结构、点档回填价格、卡片行结构、旧分片零第二份 DOM）', async () => {
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="perp"]');
+    await cdp.waitFor(`!document.getElementById('view-perp')?.classList.contains('hidden')`, 2000, 'perp view visible for E2E 26');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length >= 30`, 4000, 'perp overview rows loaded for E2E 26');
+    await cdp.clickReal('#perp-overview-list .perp-overview-row');
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'trade panel visible for E2E 26');
+    await cdp.waitFor(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row').length === 8 && document.querySelectorAll('#perp-ob-asks > .perp-ob-row').length === 8`, 5000, '8 orderbook slots per side');
+
+    // 1) 容器结构：直接子节点就是 8 个 button（无 wrapper / 无第二份 / 旧 _obPool move-DOM 池已删除）
+    const sides = await cdp.evalJs(`(() => {
+      const read = (id) => {
+        const el = document.getElementById(id);
+        const kids = Array.from(el.children);
+        return {
+          id,
+          children: el.childElementCount,
+          nonButton: kids.filter((k) => k.tagName !== 'BUTTON').length,
+          legacyPool: Object.prototype.hasOwnProperty.call(el, '_obPool'),
+          rowClasses: kids.map((k) => k.className),
+          actions: kids.map((k) => k.getAttribute('data-action')),
+          px: kids.map((k) => k.getAttribute('data-px')),
+          tags: kids.map((k) => Array.from(k.children).map((c) => c.tagName + '.' + c.className).join('|')),
+          scales: kids.map((k) => (k.firstElementChild ? k.firstElementChild.style.transform : '')),
+          pxText: kids.map((k) => { const s = k.querySelector('.perp-ob-px'); return s ? s.textContent : ''; }),
+          szText: kids.map((k) => { const s = k.querySelector('.perp-ob-sz'); return s ? s.textContent : ''; }),
+          hidden: kids.filter((k) => k.style.display === 'none').length
+        };
+      };
+      return {
+        containers: document.querySelectorAll('#perp-ob-bids').length + document.querySelectorAll('#perp-ob-asks').length,
+        cols: document.querySelectorAll('#view-perp .perp-ob-col').length,
+        rowsTotal: document.querySelectorAll('.perp-ob-row').length,
+        fillActions: document.querySelectorAll('[data-action="fill-perp-ob-px"]').length,
+        bidSummary: (document.getElementById('perp-ob-bid-summary') || {}).textContent || '',
+        askSummary: (document.getElementById('perp-ob-ask-summary') || {}).textContent || '',
+        mid: (document.getElementById('perp-ob-mid-badge') || {}).textContent || '',
+        szHdr: (document.getElementById('perp-ob-bid-sz-hdr') || {}).textContent || '',
+        bidBar: document.getElementById('perp-ob-bid-bar') ? document.getElementById('perp-ob-bid-bar').style.transform : '',
+        bids: read('perp-ob-bids'),
+        asks: read('perp-ob-asks')
+      };
+    })()`);
+
+    assert.equal(sides.containers, 2, `#perp-ob-bids/#perp-ob-asks must exist exactly once each, got ${sides.containers}`);
+    assert.equal(sides.cols, 2, `trade view must keep exactly 2 .perp-ob-col, got ${sides.cols}`);
+    assert.equal(sides.rowsTotal, 16, `Preact must render exactly 8+8 orderbook rows (no second copy), got ${sides.rowsTotal}`);
+    assert.equal(sides.fillActions, 16, `exactly 16 fill-perp-ob-px rows expected, got ${sides.fillActions}`);
+
+    for (const s of [sides.bids, sides.asks]) {
+      const side = s.id === 'perp-ob-asks' ? 'ask' : 'bid';
+      assert.equal(s.children, 8, `${s.id} must hold exactly 8 direct row children, got ${s.children}`);
+      assert.equal(s.nonButton, 0, `${s.id} must not gain a wrapper element (breaks .perp-ob-col 2px gap), got ${s.nonButton} extra`);
+      assert.equal(s.legacyPool, false, `${s.id} must not carry the legacy _obPool marker (old shard pool deleted)`);
+      assert.equal(s.hidden, 0, `${s.id} must show all 8 filled slots, got ${s.hidden} hidden`);
+      assert.deepEqual(
+        Array.from(new Set(s.rowClasses)),
+        [`perp-ob-row ${side}`],
+        `${s.id} row classes must stay "perp-ob-row ${side}", got ${JSON.stringify(Array.from(new Set(s.rowClasses)))}`
+      );
+      assert.deepEqual(
+        Array.from(new Set(s.actions)),
+        ['fill-perp-ob-px'],
+        `${s.id} rows must keep data-action=fill-perp-ob-px`
+      );
+      assert.deepEqual(
+        Array.from(new Set(s.tags)),
+        ['DIV.perp-ob-row-depth|SPAN.perp-ob-px|SPAN.perp-ob-sz'],
+        `${s.id} row inner structure must stay depth+px+sz, got ${JSON.stringify(Array.from(new Set(s.tags)))}`
+      );
+      const prices = s.px.map((v) => Number(v));
+      assert.equal(prices.every((v) => Number.isFinite(v) && v > 0), true, `${s.id} every row must carry a numeric data-px, got ${JSON.stringify(s.px)}`);
+      assert.equal(
+        prices.every((v, i) => i === 0 || prices[i - 1] > v),
+        true,
+        `${s.id} rows must stay sorted best-first (descending price), got ${JSON.stringify(prices)}`
+      );
+      assert.equal(
+        s.scales.every((v) => /^scaleX\(\d(\.\d+)?\)$/.test(v)),
+        true,
+        `${s.id} depth bars must stay scaleX(<ratio>), got ${JSON.stringify(s.scales)}`
+      );
+      assert.equal(s.scales.every((v) => v === 'scaleX(1)'), true, `${s.id} equal-size mock book must fill every depth bar 100%, got ${JSON.stringify(s.scales)}`);
+      assert.equal(
+        new Set(s.pxText).size,
+        8,
+        `${s.id} price labels must be formatted per level (no duplicate/blank), got ${JSON.stringify(s.pxText)}`
+      );
+      assert.equal(s.pxText.every((v) => v.trim().length > 0), true, `${s.id} price labels must not be blank`);
+      assert.equal(s.szText.every((v) => /^\d+\.\d{2,5}$/.test(v)), true, `${s.id} size labels must stay decimal-formatted, got ${JSON.stringify(s.szText)}`);
+    }
+    assert.equal(sides.bids.pxText[0], '94,999.9', `best bid label must keep thousands grouping, got "${sides.bids.pxText[0]}"`);
+    assert.equal(sides.asks.pxText[0], '95,000.8', `top ask label must keep thousands grouping, got "${sides.asks.pxText[0]}"`);
+    assert.equal(sides.bids.szText[0], '10.5000', `bid size must keep szDecimals=4 formatting, got "${sides.bids.szText[0]}"`);
+    assert.equal(sides.asks.szText[0], '9.8000', `ask size must keep szDecimals=4 formatting, got "${sides.asks.szText[0]}"`);
+    assert.match(sides.bidSummary, /^B \d{1,3}%$/, `bid summary copy must stay "B n%", got "${sides.bidSummary}"`);
+    assert.match(sides.askSummary, /^\d{1,3}% S$/, `ask summary copy must stay "n% S", got "${sides.askSummary}"`);
+    assert.match(sides.mid, /^\$95,000$/, `mid badge must keep "$markPx" copy, got "${sides.mid}"`);
+    assert.match(sides.szHdr, /^数量 \(BTC\)$/, `size header must keep "数量 (BTC)", got "${sides.szHdr}"`);
+    assert.match(sides.bidBar, /^scaleX\(0?\.?\d+\)$/, `bid power bar must stay scaleX(), got "${sides.bidBar}"`);
+    const bidBarRatio = Number(sides.bidBar.replace(/[^\d.]/g, ''));
+    const bidPctNum = Number((sides.bidSummary.match(/\d+/) || [0])[0]);
+    assert.ok(Math.abs(bidBarRatio - Math.min(0.95, Math.max(0.05, bidPctNum / 100))) <= 0.006, `bid power bar ratio must follow the Domain bid ratio (${bidPctNum}%), got "${sides.bidBar}"`);
+
+    // 1b) 像素级几何：8 行 × 22px 高 + 7 × 2px 间距 = 190px（多包一层 wrapper 会把 gap 吃掉）
+    const geo = await cdp.evalJs(`(() => {
+      const el = document.getElementById('perp-ob-bids');
+      const rows = Array.from(el.children);
+      const box = el.getBoundingClientRect();
+      const first = rows[0].getBoundingClientRect();
+      const second = rows[1].getBoundingClientRect();
+      return {
+        containerH: Math.round(box.height),
+        containerW: Math.round(box.width),
+        rowH: Math.round(first.height),
+        rowW: Math.round(first.width),
+        gap: Math.round(second.top - first.top - first.height)
+      };
+    })()`);
+    assert.equal(geo.rowH, 22, `each book row must stay 22px tall, got ${geo.rowH}`);
+    assert.equal(geo.gap, 2, `rows must keep the .perp-ob-col 2px gap (no extra wrapper), got ${geo.gap}`);
+    assert.equal(geo.containerH, 190, `8 slots must keep 190px column height (zero CLS), got ${geo.containerH}`);
+    assert.equal(geo.rowW, geo.containerW, `rows must stay full-width (${geo.containerW}px), got ${geo.rowW}`);
+
+    // 2) 点档回填价格：点第 3 档买盘 → 委托价输入框 = 该档 data-px，且订单类型切成限价
+    const targetPx = await cdp.evalJs(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row')[2].getAttribute('data-px')`);
+    await cdp.clickReal('#perp-ob-bids > .perp-ob-row:nth-child(3)');
+    await cdp.waitFor(`(() => {
+      const inp = document.getElementById('perp-limit-price-input');
+      return Boolean(inp) && inp.value === ${JSON.stringify(targetPx)};
+    })()`, 3000, 'limit price filled from orderbook click');
+    const filled = await cdp.evalJs(`(() => ({
+      orderType: window.NearCAState.perp.orderType,
+      limitPriceInput: window.NearCAState.perp.limitPriceInput,
+      value: document.getElementById('perp-limit-price-input').value,
+      limitActive: document.getElementById('perp-type-limit').classList.contains('active'),
+      inputDisabled: document.getElementById('perp-limit-price-input').disabled,
+      rowsTotal: document.querySelectorAll('.perp-ob-row').length
+    }))()`);
+    assert.equal(filled.orderType, 'limit', `clicking a book row must switch order type to limit, got ${filled.orderType}`);
+    assert.equal(filled.limitPriceInput, targetPx, `state limitPriceInput must equal clicked level ${targetPx}, got ${filled.limitPriceInput}`);
+    assert.equal(filled.value, targetPx, `#perp-limit-price-input must show ${targetPx}, got ${filled.value}`);
+    assert.equal(filled.limitActive, true, 'limit order-type pill must become active after book click');
+    assert.equal(filled.inputDisabled, false, 'limit price input must be editable in limit mode');
+    assert.equal(filled.rowsTotal, 16, `re-render after click must not duplicate orderbook rows, got ${filled.rowsTotal}`);
+
+    // 3) 持仓面板：行结构 / 文案 / class / 操作按钮（账户数据 → 卡片映射在 Preact 内）
+    await cdp.evalJs(`(() => {
+      window.NearCAState.perp.account = {
+        accountValue: 1000,
+        availableMargin: 800,
+        positions: [{
+          coin: 'BTC', szi: '0.5', absSize: 0.5, isLong: true, leverageValue: 10, leverageType: 'isolated',
+          unrealizedPnl: 12.5, entryPx: 94000, liquidationPx: 85000, marginUsed: 470,
+          cumFunding: -0.35, returnOnEquity: 0.0266
+        }],
+        openOrders: [{
+          coin: 'BTC', oid: 424242, side: 'B', orderType: 'Limit', limitPx: '94250.0', sz: '0.2', isTrigger: false
+        }],
+        fills: [{ coin: 'BTC', tid: 909090, side: 'B', sz: '0.2', px: '94100.0', closedPnl: 3.25, fee: 0.0123, time: 1795400000000 }]
+      };
+      window.setPerpBottomTab('positions');
+      return true;
+    })()`);
+    await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 1`, 3000, 'positions card rendered by Preact');
+
+    const posPanel = await cdp.evalJs(`(() => {
+      const list = document.getElementById('perp-bottom-list');
+      const card = list.querySelector('.perp-pos-card');
+      const cells = Array.from(card.querySelectorAll('.perp-pos-metrics-grid > div'));
+      const actions = Array.from(card.querySelectorAll('.mini-action-btn'));
+      return {
+        wrappers: list.childElementCount,
+        wrapperClass: list.firstElementChild ? list.firstElementChild.className : '',
+        cards: list.querySelectorAll('.perp-pos-card').length,
+        cardChildren: card.children.length,
+        cardClass: card.className,
+        pair: card.querySelector('strong').textContent,
+        badge: card.querySelector('.ca-badge').textContent,
+        badgeClass: card.querySelector('.ca-badge').className,
+        pill: card.querySelector('.perp-dex-pill').textContent,
+        pnl: card.querySelector('.perp-pos-pnl-val').textContent,
+        metaKeys: cells.map((c) => (c.querySelector('.meta-key') || {}).textContent || ''),
+        metaVals: cells.map((c) => (c.lastElementChild || {}).textContent || ''),
+        sizes: card.querySelector('.perp-pos-pnl-row') ? card.querySelectorAll('.perp-pos-pnl-row > div').length : -1,
+        tpsl: (card.querySelector('.perp-pos-tpsl-summary') || {}).textContent || '',
+        actions: actions.map((b) => b.getAttribute('data-action')),
+        actionTexts: actions.map((b) => b.textContent),
+        tabPositions: (document.getElementById('perp-tab-positions') || {}).textContent || '',
+        tabOrders: (document.getElementById('perp-tab-orders') || {}).textContent || '',
+        batchHidden: document.getElementById('btn-perp-batch-action').classList.contains('hidden'),
+        batchText: document.getElementById('btn-perp-batch-action').textContent
+      };
+    })()`);
+    assert.equal(posPanel.cards, 1, `one position must render exactly one card, got ${posPanel.cards}`);
+    assert.equal(posPanel.wrappers, 1, `bottom list must render a single Preact wrapper, got ${posPanel.wrappers}`);
+    assert.equal(posPanel.wrapperClass, 'flex flex-col gap-2', `bottom list wrapper class must stay unchanged, got "${posPanel.wrapperClass}"`);
+    assert.equal(posPanel.cardClass, 'perp-pos-card', `position card class must stay perp-pos-card, got "${posPanel.cardClass}"`);
+    assert.equal(posPanel.cardChildren, 5, `position card must keep 5 structural sections, got ${posPanel.cardChildren}`);
+    assert.equal(posPanel.pair, 'BTC-USDC', `pair label must stay "BTC-USDC", got "${posPanel.pair}"`);
+    assert.equal(posPanel.badge, '做多 10x', `direction/leverage badge must stay "做多 10x", got "${posPanel.badge}"`);
+    assert.match(posPanel.badgeClass, /ca-badge badge-emerald/, `long badge classes must stay ca-badge badge-emerald, got "${posPanel.badgeClass}"`);
+    assert.equal(posPanel.pill, '逐仓', `margin mode pill must stay 逐仓, got "${posPanel.pill}"`);
+    assert.equal(posPanel.pnl, '+$12.50', `unrealized PnL must stay "+$12.50", got "${posPanel.pnl}"`);
+    assert.equal(posPanel.sizes, 2, `PnL row must keep 2 cells, got ${posPanel.sizes}`);
+    assert.deepEqual(
+      posPanel.metaKeys,
+      ['持仓数量', '保证金 (USDC)', '资金费用', '开仓均价', '标记价格', '预估强平价'],
+      `metric labels must stay identical, got ${JSON.stringify(posPanel.metaKeys)}`
+    );
+    assert.deepEqual(
+      posPanel.metaVals,
+      ['0.5', '$470.00', '-$0.35', '$94,000', '$95,000', '$85,000'],
+      `metric values must stay identical (markPx merged from live market), got ${JSON.stringify(posPanel.metaVals)}`
+    );
+    assert.equal(posPanel.tpsl, '止盈/止损: 未设置', `TP/SL summary copy must stay unchanged, got "${posPanel.tpsl}"`);
+    assert.deepEqual(
+      posPanel.actions,
+      ['reverse-perp-pos', 'open-perp-pos-tpsl', 'close-perp-pos'],
+      `position actions must keep reverse/tpsl/close order, got ${JSON.stringify(posPanel.actions)}`
+    );
+    assert.deepEqual(
+      posPanel.actionTexts,
+      ['反手', '止盈/止损', '市价平仓'],
+      `position action copy must stay unchanged, got ${JSON.stringify(posPanel.actionTexts)}`
+    );
+    assert.equal(posPanel.tabPositions, '当前持仓 (1)', `positions tab must show count, got "${posPanel.tabPositions}"`);
+    assert.equal(posPanel.tabOrders, '当前委托 (1)', `orders tab must show count, got "${posPanel.tabOrders}"`);
+    assert.equal(posPanel.batchHidden, false, 'batch action button must be visible when positions exist');
+    assert.equal(posPanel.batchText, '一键全平', `batch button copy must stay 一键全平, got "${posPanel.batchText}"`);
+
+    // 4) 委托 tab：卡片结构走同一 Preact 组件（限价委托标签 + 撤单按钮）
+    await cdp.evalJs(`window.setPerpBottomTab('orders')`);
+    await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 1 && document.querySelectorAll('#perp-bottom-list [data-action="cancel-perp-order"]').length === 1`, 3000, 'orders card rendered by Preact');
+    const ordPanel = await cdp.evalJs(`(() => {
+      const card = document.querySelector('#perp-bottom-list .perp-pos-card');
+      return {
+        cards: document.querySelectorAll('#perp-bottom-list .perp-pos-card').length,
+        pair: card.querySelector('strong').textContent,
+        badge: card.querySelector('.ca-badge').textContent,
+        pill: card.querySelector('.perp-dex-pill').textContent,
+        oid: card.querySelector('[data-action="cancel-perp-order"]').getAttribute('data-oid'),
+        cancelText: card.querySelector('[data-action="cancel-perp-order"]').textContent,
+        batchText: document.getElementById('btn-perp-batch-action').textContent,
+        batchHidden: document.getElementById('btn-perp-batch-action').classList.contains('hidden')
+      };
+    })()`);
+    assert.equal(ordPanel.cards, 1, `one open order must render exactly one card, got ${ordPanel.cards}`);
+    assert.equal(ordPanel.pair, 'BTC-USDC', `order pair label must stay "BTC-USDC", got "${ordPanel.pair}"`);
+    assert.equal(ordPanel.badge, '买入', `order side badge must stay 买入, got "${ordPanel.badge}"`);
+    assert.equal(ordPanel.pill, '限价委托', `order type pill must stay 限价委托, got "${ordPanel.pill}"`);
+    assert.equal(ordPanel.oid, '424242', `cancel button must keep data-oid, got "${ordPanel.oid}"`);
+    assert.equal(ordPanel.cancelText, '撤单', `cancel copy must stay 撤单, got "${ordPanel.cancelText}"`);
+    assert.equal(ordPanel.batchHidden, false, 'batch cancel button must be visible when open orders exist');
+    assert.equal(ordPanel.batchText, '全部撤单', `batch copy must stay 全部撤单, got "${ordPanel.batchText}"`);
+
+    // 5) 空态：账户为 null 时列表只剩单行空态文案，不再由旧分片塞 innerHTML
+    await cdp.evalJs(`(() => { window.NearCAState.perp.account = null; window.setPerpBottomTab('positions'); return true; })()`);
+    await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 0`, 3000, 'positions cleared');
+    const emptyPanel = await cdp.evalJs(`(() => {
+      const list = document.getElementById('perp-bottom-list');
+      return {
+        cards: list.querySelectorAll('.perp-pos-card').length,
+        wrappers: list.childElementCount,
+        text: (list.textContent || '').trim()
+      };
+    })()`);
+    assert.equal(emptyPanel.cards, 0, 'no position cards may remain without an account');
+    assert.equal(emptyPanel.wrappers, 1, `empty state must keep a single Preact node, got ${emptyPanel.wrappers}`);
+    assert.equal(emptyPanel.text, '--', `no-account state must keep the "--" placeholder text, got "${emptyPanel.text}"`);
+
+    // 6) 零 CLS 槽位：空盘口 / 3 档盘口都必须渲染 8 个槽位（空槽 display:none）
+    const emptySlots = await cdp.evalJs(`(() => {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      window.NearCAFramework.mountPerpOrderbookSide(el, { side: 'bid', orderbook: null });
+      const out = { children: el.childElementCount, hidden: Array.from(el.children).filter((c) => c.style.display === 'none').length };
+      el.remove();
+      return out;
+    })()`);
+    assert.equal(emptySlots.children, 8, `empty orderbook must keep 8 slots (zero CLS), got ${emptySlots.children}`);
+    assert.equal(emptySlots.hidden, 8, `empty orderbook slots must all be hidden, got ${emptySlots.hidden}`);
+
+    const shortSlots = await cdp.evalJs(`(() => {
+      const el = document.createElement('div');
+      document.body.appendChild(el);
+      window.NearCAFramework.mountPerpOrderbookSide(el, {
+        side: 'bid',
+        orderbook: { bids: [{ px: 100, sz: 2 }, { px: 99, sz: 1 }, { px: 98, sz: 3 }], asks: [] }
+      });
+      const out = {
+        children: el.childElementCount,
+        visible: Array.from(el.children).filter((c) => c.style.display !== 'none').length,
+        hidden: Array.from(el.children).filter((c) => c.style.display === 'none').length,
+        firstPx: el.children[0].getAttribute('data-px'),
+        firstSz: el.querySelector('.perp-ob-sz').textContent,
+        scales: Array.from(el.children).slice(0, 3).map((c) => c.firstElementChild.style.transform)
+      };
+      el.remove();
+      return out;
+    })()`);
+    assert.equal(shortSlots.children, 8, `short book must still occupy 8 slots, got ${shortSlots.children}`);
+    assert.equal(shortSlots.visible, 3, `short book must show exactly 3 filled slots, got ${shortSlots.visible}`);
+    assert.equal(shortSlots.hidden, 5, `short book must hide the remaining 5 slots, got ${shortSlots.hidden}`);
+    assert.equal(shortSlots.firstPx, '100', `first filled slot must keep data-px, got "${shortSlots.firstPx}"`);
+    assert.equal(shortSlots.firstSz, '2.000', `short book size formatting must stay szDecimals fallback (3), got "${shortSlots.firstSz}"`);
+    assert.deepEqual(shortSlots.scales, ['scaleX(0.667)', 'scaleX(0.333)', 'scaleX(1)'], `depth bar must stay sz/maxSz (min 6%), got ${JSON.stringify(shortSlots.scales)}`);
+
+    // 7) 全程无未捕获异常 / 控制台错误
+    assert.deepEqual(pageErrors, [], `Perps orderbook/positions must not throw, got ${JSON.stringify(pageErrors)}`);
+    assert.deepEqual(consoleErrors, [], `Perps orderbook/positions must not log console errors, got ${JSON.stringify(consoleErrors)}`);
+  });
 });
