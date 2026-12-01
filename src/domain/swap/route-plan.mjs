@@ -118,3 +118,22 @@ export function planSwapLiveGasPrefetch({
   const fromGas = Boolean(isNative && (fromBc === 'near' || fromBc === 'sol') && !hasFreshFromGas);
   return { fromGas, destGas: Boolean(destShowSelector) };
 }
+
+const EVM_RECIPIENT_CHAINS = ['eth', 'base', 'arb', 'bsc', 'hype', 'hood', 'arc', 'op', 'pol', 'avax'];
+
+/**
+ * 钱包在各目标链的默认收款地址（旧层 if-chain 的唯一实现）。
+ * deps: { resolveEvmAddress?: (wallet) => string }，由调用方注入（MPC/本地私钥地址解析在 Chains 侧）。
+ */
+export function resolveDefaultRecipientForChain(wallet, blockchain, deps = {}) {
+  if (!wallet) return '';
+  const bc = String(blockchain || '').toLowerCase();
+  if (bc === 'near') return wallet.nearNamedAccount || wallet.nearAddress || '';
+  if (bc === 'sol') return wallet.solAddress || '';
+  if (bc === 'btc' || bc === 'bitcoin') return wallet.btcAddress || '';
+  if (bc === 'prl') return wallet.address || '';
+  if (EVM_RECIPIENT_CHAINS.includes(bc)) {
+    return typeof deps.resolveEvmAddress === 'function' ? (deps.resolveEvmAddress(wallet) || '') : '';
+  }
+  return '';
+}

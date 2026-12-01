@@ -51,3 +51,54 @@ export function fromBaseUnits(baseStr, decimals) {
   const frac = padded.slice(splitIdx).replace(/0+$/, '');
   return frac ? `${whole}.${frac}` : whole;
 }
+
+export const ARC_NATIVE_GAS_CONTRACT = '0x3600000000000000000000000000000000000000';
+const ARC_GAS_UNIT_SCALE = 1000000000000n;
+
+/**
+ * 实时 Gas 的最小单位修正：Arc 原生 USDC 报 18 位 Gas 单位但代币只有 6 位，
+ * 余额向下取整、手续费向上取整，避免把 1e12 倍的费率当成真实值。
+ * 非 Arc 代币原样透传；非法字符串不伪造数值（保持原值，交由调用方判定）。
+ */
+export function scaleLiveGasUnits(token, liveBalanceRaw, feeRaw) {
+  const isArc6Dec = Boolean(
+    token &&
+    String(token.blockchain || '').toLowerCase() === 'arc' &&
+    String(token.contractAddress || '').toLowerCase() === ARC_NATIVE_GAS_CONTRACT &&
+    Number(token.decimals) === 6
+  );
+  let balanceUnits = liveBalanceRaw ? String(liveBalanceRaw) : null;
+  let feeUnits = feeRaw;
+  if (isArc6Dec) {
+    if (balanceUnits && /^\d+$/.test(balanceUnits)) {
+      balanceUnits = (BigInt(balanceUnits) / ARC_GAS_UNIT_SCALE).toString();
+    }
+    if (feeUnits && /^\d+$/.test(String(feeUnits))) {
+      feeUnits = ((BigInt(String(feeUnits)) + ARC_GAS_UNIT_SCALE - 1n) / ARC_GAS_UNIT_SCALE).toString();
+    }
+  }
+  return { balanceUnits, feeUnits };
+}
+
+/**
+ * 实时余额与钱包缓存余额取小：实时值只在「可信且在缓存范围内」时采用，
+ * 否则丢弃原始单位（rawBaseUnits=null），保证后续校验退回缓存余额而不是凭空放大。
+ * deps 的 fromBaseUnits 由调用方注入（与金额换算同一实现）。
+ */
+export function resolveEffectiveAvailableBalance({
+  available = 0,
+  rawBaseUnits = null,
+  decimals = 6,
+  fromBaseUnits: fromBase = null
+} = {}) {
+  const availNum = Number(available);
+  const avail = Number.isFinite(availNum) ? availNum : 0;
+  if (!rawBaseUnits || typeof fromBase !== 'function') {
+    return { available: avail, rawBaseUnits: null };
+  }
+  const liveNum = Number(fromBase(String(rawBaseUnits), decimals));
+  if (Number.isFinite(liveNum) && liveNum > 0 && liveNum <= avail + 1e-12) {
+    return { available: liveNum, rawBaseUnits: String(rawBaseUnits) };
+  }
+  return { available: avail, rawBaseUnits: null };
+}

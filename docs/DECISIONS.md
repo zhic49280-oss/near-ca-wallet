@@ -445,3 +445,11 @@
 - 决定四（测试跟着契约走，不放宽断言）：Node 单测无 DOM/Preact，`03/05/07/13/21` 原先的 innerHTML/textContent 断言改为「视图模型契约」——截获推到桥里的 vm，断言余额/USD/价格文案、链胶囊顺序、分块条目、历史 items 与 `resolveTxDisplayParts` 输出，并额外断言旧节点 `innerHTML === ''`（证明旧层不再写 DOM）。像素与写入者交给新增 E2E 93（真实 Chrome 375×812，零 innerHTML 写入 + 行宽/字号基线 + 语言跟随 + 重复推 props 不长第二份 DOM）。
 - 后果：`061` 821→729、`060` 555→509（合计 -138，legacy 冻结只减不增），`renderTokenDetailSheet` 267→176 行；新增 E2E 93。3 组变异（旧层回写 innerHTML / 链胶囊写死中文 / 余额写死 0）均变红并还原。
 - 剩余风险：① `sheet-tx-history` 与 `sheet-tx-detail` 的 legacy innerHTML 兜底未动（另一张卡）；② `_lastTokenDetailMergedItems` 仍由旧层维护（`240-lifecycle` 的 tx 详情回退要用）；③ 缓存版本 `?v=` 未在本地递增（`sw.js`/`index-html`/`AppShellViews.jsx` 在禁改清单，需发布卡统一升版）。
+## 2026-12-01 · C3-SWAP-STATE-01：swap 状态/目录/报价进 Domain，并用 NearCAExecution.swap 发布
+
+- 背景：`100-swap-state`/`101-swap-catalog`/`110-swap-quote` 三片 1,784 行里混着目录去重、翻币对/重置、余额与 Gas 前置校验、报价防抖/过期/路由选择；同时有一个隐蔽的浏览器陷阱：`window.NearCAFramework` 只带 `src/app/main.jsx` 显式暴露的**裁剪版** named export（`getTargetChainGasReserveInfo` 等旧集合），新 Domain 符号不在里面，直接依赖会在真实页面 `TypeError`，而 Node 单测因 `safeRequire` 可用完全发现不了。
+- 决定一（纯逻辑进 Domain，DOM/缓存留旧层）：目录与链兼容、表单补丁（含「翻币对必须清金额/旧报价/Max 标记」）、按钮状态机、NEAR Gas 计划、价差闸门、报价编排决策都成纯函数；合约校验、余额读取、i18n、格式化、计时器与 DOM 写入仍由旧分片注入。`evaluateSwapButtonState` 保留原有分支顺序（执行中→源链→空金额→余额/Gas→报价中→报价错误→价差），只把外部能力换成 deps。
+- 决定二（浏览器同步桥接必须独立于 framework 全局）：新增 `src/domain/swap/swap-bridge.mjs`，用既有 `publishExecutionBridge('swap', …)` 把同一份函数引用挂到 `globalThis.NearCAExecution.swap`；旧分片解析顺序 = `NearCAExecution.swap` → 完整 `NearCAFramework` → `safeRequire`（Node 测试）→ 空对象（调用处显式失败）。这不是第二份实现，桥接测试逐项断言引用相等。
+- 决定三（阈值与文案只有一套）：价格影响 5%/15% 与横幅文案、`余额不足 (当前可用: …)`、NEAR Gas 0.02/0.03/0.005 与 MPC 叠加 0.01 全部收敛到 Domain 常量/函数，旧层不再复制字符串或数字。
+- 后果：三片 1,784→1,480 行（-304），legacy 冻结只减不增；新增 6 个 Vitest 文件 71 例（切币清金额、余额不足文案、4%/5%/15%/22% 价差、NEAR Gas 已知答案、Arc 取整、桥接符号齐全），5 组变异全部变红并还原；`npm run build` + `npm run check` 全绿（Vitest 1,867 例、`node --test` 327 例）。
+- 剩余风险：① `140-token-picker` 的换币选择（`selectSwapToken`）不在本卡白名单，仍由旧层 `resetFormFields` 清金额；换币选择的状态补丁尚未下沉（Domain 目前只覆盖翻币对/金额/重置），需在 140 迁移时统一收敛。② `110` 的 `buildSwapQuoteView`/路由徽标仍走 `getSwapPlanDomain()`（framework 优先、缺失时旧表达式兜底 + `console.warn`），因为 `test/35` 明确要求该回退留痕；浏览器里 framework 无此符号时继续走兜底。③ 6 处 `?v=` 缓存版本未在本卡递增（相关文件在禁改清单内），集成提交时必须一起升版。

@@ -76,18 +76,13 @@
       : { mode: 'extra', effectiveAmount: 0, totalInputAmount: 0, gasReserve: 0, maxSpendable: 0, maxSpendableStr: '0', avail: 0 };
   }
 
-  // Arc native USDC reports 18-dec gas units but the token uses 6 decimals: floor balance, ceil fee.
+  // Arc 18 位 Gas → 6 位代币的取整规则在 Domain（src/domain/swap/amounts.mjs）；这里保留同名薄 delegate。
   function scaleSwapLiveGasUnits(token, liveBalanceRaw, feeRaw) {
-    const isArc6Dec = token && String(token.blockchain || '').toLowerCase() === 'arc' &&
-      String(token.contractAddress || '').toLowerCase() === '0x3600000000000000000000000000000000000000' &&
-      Number(token.decimals) === 6;
-    let balanceUnits = liveBalanceRaw ? String(liveBalanceRaw) : null;
-    let feeUnits = feeRaw;
-    if (isArc6Dec) {
-      if (balanceUnits && /^\d+$/.test(balanceUnits)) balanceUnits = (BigInt(balanceUnits) / 1000000000000n).toString();
-      if (feeUnits && /^\d+$/.test(String(feeUnits))) feeUnits = ((BigInt(String(feeUnits)) + 999999999999n) / 1000000000000n).toString();
-    }
-    return { balanceUnits, feeUnits };
+    return getSwapDomain().scaleLiveGasUnits(token, liveBalanceRaw, feeRaw);
+  }
+
+  function resolveChainGasSymbol(chain) {
+    return getSwapDomain().resolveChainGasSymbol(chain);
   }
 
   function resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode = 'auto', quoteData = null) {
@@ -182,10 +177,7 @@
   }
 
   function isSwapMaxSweepActive(st, fromToken, amtStr) {
-    if (!st || !st.swap || !st.swap._isMaxSweep || !fromToken) return false;
-    const idMatch = String(st.swap._maxSweepAssetId || '').toLowerCase() === String(fromToken.assetId || '').toLowerCase();
-    const valMatch = String(st.swap._maxSweepAmount || '').trim() === String(amtStr ?? st.swap.amountIn ?? '').trim();
-    return idMatch && valMatch;
+    return getSwapDomain().isSwapMaxSweepActive(st && st.swap ? st.swap : st, fromToken, amtStr);
   }
 
   async function reconcileSwapLiveGasBeforeSignAsync({ wallet, fromToken, toToken, amtStr, quoteData = null, forceRefresh = false } = {}) {
@@ -254,8 +246,7 @@
     }
 
     const newGas = Number(newPlan.gasBuffer || nearReq.requiredNear || 0);
-    const gasMap = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' };
-    const gasSym = gasMap[chain] || 'ETH';
+    const gasSym = resolveChainGasSymbol(chain);
     if (!isMax) {
       updateSwapPrimaryButtonState();
       return {
@@ -308,191 +299,62 @@
     };
   }
 
-  function evaluateSwapButtonState({
-    wallet,
-    fromToken,
-    toToken,
-    amountIn,
-    quoteData = null,
-    quoteError = '',
-    isQuoting = false,
-    isExecuting = false,
-    gasReserveMode = 'auto',
-    priceImpact = null
-  } = {}) {
-    if (isExecuting) {
-      return { disabled: true, isError: false, isWarning: false, text: t('执行中...', 'Executing...'), reason: 'executing' };
+  // 实时余额取小 / 主体校验顺序在 Domain；这里只补旧分片作用域的钱包与合约能力。
+  function resolveSwapLiveBalance({ wallet, fromToken, gasPlan, isNative, avail }) {
+    const domain = getSwapDomain();
+    const activeWallet = wallet || getState().getActiveWallet();
+    if (!isNative) {
+      return { available: avail, rawBaseUnits: getWalletTokenRawBaseUnits(activeWallet, fromToken.blockchain, fromToken.contractAddress) || null };
     }
-    if (fromToken && !isSwapOriginSupported(fromToken)) {
-      return {
-        disabled: true,
-        isError: true,
-        isWarning: false,
-        text: t(
-          `暂不支持从 ${String(fromToken.blockchain || '').toUpperCase()} 发起闪兑`,
-          `Swaps from ${String(fromToken.blockchain || '').toUpperCase()} are not supported yet`
-        ),
-        reason: 'unsupported_origin'
-      };
-    }
-    const amt = Number(amountIn);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      return { disabled: false, isError: false, isWarning: false, text: t('确认闪兑', 'Execute Swap'), reason: 'empty' };
-    }
-    if (wallet && fromToken && toToken) {
-      const contracts = getContracts();
-      const avail = getWalletNativeBalanceForToken(wallet, fromToken.blockchain, fromToken.symbol, fromToken.contractAddress);
-      const isNative = isSwapTokenNative(fromToken);
-      const gasPlan = resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode || 'auto', quoteData);
-      const customGasBuf = isNative ? gasPlan.gasBuffer : null;
-      const arcScaled = isNative ? scaleSwapLiveGasUnits(fromToken, gasPlan.liveGas && gasPlan.liveGas.liveBalanceBaseUnits, gasPlan.exactFeeBaseUnits) : null;
-      const rawUnits = isNative
-        ? (arcScaled && arcScaled.balanceUnits ? arcScaled.balanceUnits : null)
-        : getWalletTokenRawBaseUnits(wallet, fromToken.blockchain, fromToken.contractAddress);
-      let effectiveAvail = avail !== null ? avail : 0;
-      let checkedRawUnits = rawUnits;
-      if (isNative && rawUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-        const liveNum = Number(contracts.fromBaseUnits(rawUnits, fromToken.decimals || 18));
-        if (Number.isFinite(liveNum) && liveNum > 0 && liveNum <= effectiveAvail + 1e-12) {
-          effectiveAvail = liveNum;
-        } else {
-          checkedRawUnits = null;
+    const contracts = getContracts();
+    const arcScaled = domain.scaleLiveGasUnits(
+      fromToken,
+      gasPlan && gasPlan.liveGas ? gasPlan.liveGas.liveBalanceBaseUnits : null,
+      gasPlan ? gasPlan.exactFeeBaseUnits : null
+    );
+    const rawUnits = arcScaled && arcScaled.balanceUnits ? arcScaled.balanceUnits : null;
+    const clamped = domain.resolveEffectiveAvailableBalance({
+      available: avail,
+      rawBaseUnits: rawUnits,
+      decimals: fromToken.decimals || 18,
+      fromBaseUnits: contracts && typeof contracts.fromBaseUnits === 'function'
+        ? (raw, dec) => contracts.fromBaseUnits(raw, dec)
+        : null
+    });
+    return Object.assign(clamped, { feeBaseUnits: arcScaled ? arcScaled.feeUnits : (gasPlan ? gasPlan.exactFeeBaseUnits : null) });
+  }
+
+  function getSwapButtonDeps() {
+    const contracts = getContracts();
+    return {
+      t,
+      evmChainKeys: EVM_CHAIN_KEYS,
+      formatAmount: (val, decimals) => formatBal(val, decimals == null ? 6 : decimals),
+      getAvailable: (token, walletArg) => {
+        const wallet = walletArg || getState().getActiveWallet();
+        if (!wallet || !token) return null;
+        return getWalletNativeBalanceForToken(wallet, token.blockchain, token.symbol, token.contractAddress);
+      },
+      resolveGasPlan: ({ wallet, fromToken, toToken, gasReserveMode, quoteData }) => resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode || 'auto', quoteData),
+      resolveLiveBalance: (args) => resolveSwapLiveBalance(args),
+      resolveFeePlan: (args) => resolveNativeFeeDeductPlan(args),
+      getMinNativeGas: (chainKey) => (contracts && typeof contracts.getNativeGasReserve === 'function'
+        ? contracts.getNativeGasReserve(chainKey)
+        : Number((contracts && contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[chainKey]) || 0)),
+      getNativeBalance: (wallet, chainKey) => Number((wallet && wallet.nativeBalances && wallet.nativeBalances[chainKey]) ?? 0),
+      validateChainBalance: (args) => {
+        if (contracts && typeof contracts.validateSufficientChainBalance === 'function') {
+          contracts.validateSufficientChainBalance(args);
         }
-      }
-      const activeFeePlan = resolveNativeFeeDeductPlan({
-        wallet,
-        chain: fromToken.blockchain,
-        amount: amt,
-        avail: effectiveAvail,
-        isNative,
-        gasBuffer: customGasBuf,
-        decimals: fromToken.decimals || 6,
-        rawBaseUnits: checkedRawUnits,
-        exactFeeBaseUnits: isNative ? (arcScaled ? arcScaled.feeUnits : gasPlan.exactFeeBaseUnits) : null
-      });
-      const gasMap = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' };
-      const gasSym = gasMap[String(fromToken.blockchain || '').toLowerCase()] || 'ETH';
-      if (activeFeePlan.mode === 'insufficient_balance') {
-        return {
-          disabled: true,
-          isError: true,
-          isWarning: false,
-          text: t(`${fromToken.symbol} 余额不足`, `Insufficient ${fromToken.symbol}`),
-          reason: 'insufficient_balance'
-        };
-      }
-      if (activeFeePlan.mode === 'insufficient_gas') {
-        return {
-          disabled: true,
-          isError: true,
-          isWarning: false,
-          text: t(`${gasSym} Gas 余额不足`, `Insufficient ${gasSym} for gas`),
-          reason: 'insufficient_gas',
-          maxSpendable: activeFeePlan.maxSpendable,
-          maxSpendableStr: activeFeePlan.maxSpendableStr,
-          gasReserve: activeFeePlan.gasReserve,
-          gasSymbol: gasSym,
-          tokenSymbol: fromToken.symbol
-        };
-      }
-      if (contracts && typeof contracts.validateSufficientChainBalance === 'function') {
-        try {
-          contracts.validateSufficientChainBalance({
-            wallet,
-            chain: fromToken.blockchain,
-            tokenSymbol: fromToken.symbol,
-            amount: amt,
-            isNative,
-            tokenBalance: effectiveAvail,
-            gasBuffer: customGasBuf
-          });
-        } catch (_) {
-          if (amt > effectiveAvail) {
-            return {
-              disabled: true,
-              isError: true,
-              isWarning: false,
-              text: t(`${fromToken.symbol} 余额不足`, `Insufficient ${fromToken.symbol}`),
-              reason: 'insufficient_balance'
-            };
-          }
-          return {
-            disabled: true,
-            isError: true,
-            isWarning: false,
-            text: t(`${gasSym} Gas 余额不足`, `Insufficient ${gasSym} for gas`),
-            reason: 'insufficient_gas',
-            maxSpendable: activeFeePlan.maxSpendable,
-            maxSpendableStr: activeFeePlan.maxSpendableStr,
-            gasReserve: activeFeePlan.gasReserve,
-            gasSymbol: gasSym,
-            tokenSymbol: fromToken.symbol
-          };
-        }
-      }
-      if (!isNative && contracts && (typeof contracts.getNativeGasReserve === 'function' || contracts.DEFAULT_GAS_BUFFERS)) {
-        const ck = String(fromToken.blockchain || '').toLowerCase();
-        const minNative = typeof contracts.getNativeGasReserve === 'function'
-          ? contracts.getNativeGasReserve(ck)
-          : Number((contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[ck]) || 0);
-        const nativeBal = Number((wallet.nativeBalances && wallet.nativeBalances[ck]) ?? 0);
-        if (minNative > 0 && nativeBal + 1e-12 < minNative) {
-          return {
-            disabled: true,
-            isError: true,
-            isWarning: false,
-            text: t(`${gasSym} Gas 余额不足`, `Insufficient ${gasSym} for gas`),
-            reason: 'insufficient_gas',
-            gasSymbol: gasSym,
-            tokenSymbol: fromToken.symbol
-          };
-        }
-      }
-      if (!isQuoting || quoteData) {
-        try {
-          validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData, amountIn: amt });
-        } catch (_) {
-          return {
-            disabled: true,
-            isError: true,
-            isWarning: false,
-            text: t('NEAR Gas 余额不足', 'Insufficient NEAR for gas'),
-            reason: 'insufficient_near_gas'
-          };
-        }
-      }
-      if (quoteData && !isQuoting) {
-        const gInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, gasReserveMode || 'auto', quoteData);
-        if (gInfo && gInfo.selectedReserve > 0) {
-          const { netOutNum } = computeNetSwapOutput(quoteData, toToken, gInfo, Number(quoteData.amountOutFormatted || 0));
-          if (Number.isFinite(netOutNum) && netOutNum <= 0) {
-            return {
-              disabled: true,
-              isError: true,
-              isWarning: false,
-              text: t('兑换金额过小（扣除目标链 Gas 预留后为 0）', 'Amount too small after target gas reserve'),
-              reason: 'net_out_zero'
-            };
-          }
-        }
-      }
-    }
-    if (isQuoting) {
-      return { disabled: true, isError: false, isWarning: false, text: t('报价获取中...', 'Fetching quote...'), reason: 'quoting' };
-    }
-    if (quoteError) {
-      return { disabled: true, isError: true, isWarning: false, text: String(quoteError), reason: 'quote_error' };
-    }
-    if (priceImpact && priceImpact.level === 'critical' && Number.isFinite(priceImpact.pct)) {
-      return {
-        disabled: false,
-        isError: false,
-        isWarning: true,
-        text: t(`高价差 (-${priceImpact.pct.toFixed(1)}%) · 仍要闪兑`, `High Impact (-${priceImpact.pct.toFixed(1)}%) · Swap Anyway`),
-        reason: 'ready_high_impact'
-      };
-    }
-    return { disabled: false, isError: false, isWarning: false, text: t('确认闪兑', 'Execute Swap'), reason: 'ready' };
+      },
+      validateNearGas: (args) => validateSwapNearGasRequirement(args),
+      getGasReserveInfo: (wallet, fromToken, toToken, mode, quoteData) => getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode || 'auto', quoteData),
+      computeNetOut: (quoteData, toToken, gasReserveInfo, grossOutNumOverride) => computeNetSwapOutput(quoteData, toToken, gasReserveInfo, grossOutNumOverride)
+    };
+  }
+
+  function evaluateSwapButtonState(opts = {}) {
+    return getSwapDomain().evaluateSwapButtonState(opts, getSwapButtonDeps());
   }
 
   function updateSwapPrimaryButtonState() {
@@ -621,4 +483,3 @@
     const toToken = resolveSwapToken(st.swap.toAssetId, 1);
     renderSwapRateDisplay(fromToken, toToken);
   }
-
