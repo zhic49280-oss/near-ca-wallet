@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:13:55.646Z",
-  "totalLines": 36691,
+  "generatedAt": "2026-12-01T11:37:42.930Z",
+  "totalLines": 36569,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -208,11 +208,11 @@
     },
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
-      "lines": 512
+      "lines": 498
     },
     {
       "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
-      "lines": 833
+      "lines": 725
     },
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",

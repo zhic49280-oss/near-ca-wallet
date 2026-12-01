@@ -1,18 +1,9 @@
-  // 等待源链充值的订单载荷（Domain buildSwapOrder）+ 旧对象回退。
+  // 等待源链充值的订单载荷（Domain recovery.buildSwapOrder）：唯一实现在 Domain，缺桥直接抛错。
   function bridgeOrderOf({ wallet, fromToken, toToken, depositAddress, memo = null, originTxHash, status = 'PENDING_DEPOSIT', followUp = null }) {
-    const domain = getSwapPlanDomain();
-    if (domain && typeof domain.buildSwapOrder === 'function') {
-      return domain.buildSwapOrder({
-        walletId: wallet.id, depositAddress, memo, status, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
-        originTxHash, followUp: followUp || {}
-      });
-    }
-    warnSwapDomainFallback('buildSwapOrder');
-    return {
-      walletId: wallet.id, depositAddress, memo: memo || null, status,
-      fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, originTxHash, autoBroadcasted: true,
-      createdAt: Date.now(), ...(followUp || {})
-    };
+    return requireSwapRelayDomain().buildSwapOrder({
+      walletId: wallet.id, depositAddress, memo, status, fromSymbol: fromToken.symbol, toSymbol: toToken.symbol,
+      originTxHash, followUp: followUp || {}
+    });
   }
 
       // Super-Aggregator Route 1: SOL DEX Token (e.g. NVDAx / TSLAx / JUP) -> SOL (Jupiter/Raydium) -> 1Click External Token
@@ -51,12 +42,7 @@
 
         if (s1Tx?.txHash && typeof contracts.waitForSolanaTxConfirmation === 'function') {
           const s1Confirmed = await contracts.waitForSolanaTxConfirmation(s1Tx.txHash, 45000);
-          if (!s1Confirmed) {
-            throw new Error(t(
-              `第一阶段交易尚未确认，已暂停第二阶段以保护既有余额 (Tx: ${s1Tx.txHash})`,
-              `Stage 1 tx not yet confirmed on-chain; Stage 2 paused to protect existing balance (Tx: ${s1Tx.txHash})`
-            ));
-          }
+          if (!s1Confirmed) throw new Error(requireSwapRelayDomain().describeStageUnconfirmedError({ txHash: s1Tx.txHash }, t));
         }
         const postSolRes = await contracts.fetchSolanaNativeAndSplBalances(solAddr, []).catch(() => null);
         const postLamports = BigInt(postSolRes?.nativeLamports || '0');
@@ -107,9 +93,7 @@
             recipientType: 'DESTINATION_CHAIN',
             dry: false
           });
-          if (!stage2Live.ok || !stage2Live.depositAddress) {
-            throw new Error(stage2Live.error || t('第二阶段跨链下单失败', 'Stage 2 cross-chain order failed'));
-          }
+          requireBridgeDepositOf(stage2Live, 'sol_bridge_out', '第二阶段跨链下单失败', 'Stage 2 cross-chain order failed');
           const sendSolNum = Number(contracts.fromBaseUnits(sendLamports.toString(), 9));
           sendSolTx = await contracts.executeSolanaNativeTransfer({
             wallet,
@@ -179,14 +163,10 @@
           recipientType: 'DESTINATION_CHAIN',
           dry: false
         });
-        if (!liveQuote.ok || !liveQuote.depositAddress) {
-          throw new Error(liveQuote.error || t('创建第一阶段跨链订单失败', 'Failed to create Stage 1 SOL order'));
-        }
+        requireBridgeDepositOf(liveQuote, 'origin_deposit', '创建第一阶段跨链订单失败', 'Failed to create Stage 1 SOL order');
         advanceStep(0, 'active');
         const txRes = await broadcastOriginDepositTx({ wallet, fromToken, amt: amtStr, avail, depositAddress: liveQuote.depositAddress, gasOverride: originGasOverride });
-        if (!txRes || !txRes.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(txRes, 'origin_deposit');
         advanceStep(0, 'done', { txHash: txRes.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
@@ -237,14 +217,10 @@
           recipientType: 'DESTINATION_CHAIN',
           dry: false
         });
-        if (!liveQuote.ok || !liveQuote.depositAddress) {
-          throw new Error(liveQuote.error || t('创建 EVM 第一阶段跨链订单失败', 'Failed to create Stage 1 EVM order'));
-        }
+        requireBridgeDepositOf(liveQuote, 'origin_deposit', '创建 EVM 第一阶段跨链订单失败', 'Failed to create Stage 1 EVM order');
         advanceStep(0, 'active');
         const txRes = await broadcastOriginDepositTx({ wallet, fromToken, amt: amtStr, avail, depositAddress: liveQuote.depositAddress, gasOverride: originGasOverride });
-        if (!txRes || !txRes.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(txRes, 'origin_deposit');
         advanceStep(0, 'done', { txHash: txRes.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
@@ -285,8 +261,7 @@
         const origChain = String(fromToken.blockchain || '').toLowerCase();
         const cfgOrig = contracts.EVM_CHAINS && contracts.EVM_CHAINS[origChain];
         const bQuote = activeQuote.bridgeQuote;
-        const arcDestLower = String(toToken.contractAddress || intents.ARC_USDC_CONTRACT).toLowerCase();
-        const needsArcDexSwap = Boolean(toToken.contractAddress && arcDestLower !== intents.ARC_USDC_CONTRACT.toLowerCase() && arcDestLower !== '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee');
+        const needsArcDexSwap = requireSwapRelayDomain().planArcDestSwap({ destContract: toToken.contractAddress, arcUsdcContract: intents.ARC_USDC_CONTRACT }).needsDexSwap;
         const preArcRes = needsArcDexSwap
           ? await contracts.fetchEvmNativeAndErc20Balance('arc', evmAddr).catch(() => null)
           : null;
@@ -311,7 +286,7 @@
           });
           bridgeResTx = lRes;
         } else {
-          const relayRecip = (needsArcDexSwap || !recipient || !/^0x[0-9a-fA-F]{40}$/.test(recipient)) ? evmAddr : recipient;
+          const relayRecip = requireSwapRelayDomain().resolveRelayRecipient({ recipient, selfAddress: evmAddr, needsSelfRecipient: needsArcDexSwap }).recipient;
           const liveRelay = await intents.quoteRelayBridge({
             user: evmAddr,
             recipient: relayRecip,
@@ -324,7 +299,7 @@
           if (!liveRelay.ok || !liveRelay.steps?.length) throw new Error(liveRelay.error || t('跨链服务暂时不可用，请稍后重试', 'Cross-chain service temporarily unavailable'));
           bridgeResTx = await contracts.executeEvmRawSteps({ wallet, chainKey: origChain, steps: liveRelay.steps });
         }
-        advanceStep(0, 'done', { txHash: bridgeResTx.txHash, chain: origChain });
+        advanceStep(0, 'done', { txHash: requireSwapTxHashOf(bridgeResTx, 'evm_bridge'), chain: origChain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
         recordWalletActivity(wallet, {
@@ -378,26 +353,15 @@
           recipientType: 'DESTINATION_CHAIN',
           dry: false
         });
-        if (!liveQuote.ok || !liveQuote.depositAddress) {
-          throw new Error(liveQuote.error || t('创建 Base USDC 中转订单失败', 'Failed to create Base USDC stage 1 order'));
-        }
+        requireBridgeDepositOf(liveQuote, 'origin_deposit', '创建 Base USDC 中转订单失败', 'Failed to create Base USDC stage 1 order');
         advanceStep(0, 'active');
         const txRes = await broadcastOriginDepositTx({ wallet, fromToken, amt: amtStr, avail, depositAddress: liveQuote.depositAddress, gasOverride: originGasOverride });
-        if (!txRes || !txRes.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(txRes, 'origin_deposit');
         advanceStep(0, 'done', { txHash: txRes.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
-        const arcDestLower = String(toToken.contractAddress || intents.ARC_USDC_CONTRACT).toLowerCase();
-        const needsArcDexSwap = Boolean(
-          toToken.contractAddress &&
-          arcDestLower !== intents.ARC_USDC_CONTRACT.toLowerCase() &&
-          arcDestLower !== '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
-        );
-        const arcRelayRecipient = (!needsArcDexSwap && recipient && /^0x[0-9a-fA-F]{40}$/.test(recipient))
-          ? recipient
-          : evmRecip;
+        const needsArcDexSwap = requireSwapRelayDomain().planArcDestSwap({ destContract: toToken.contractAddress, arcUsdcContract: intents.ARC_USDC_CONTRACT }).needsDexSwap;
+        const arcRelayRecipient = requireSwapRelayDomain().resolveRelayRecipient({ recipient, selfAddress: evmRecip, needsSelfRecipient: needsArcDexSwap }).recipient;
         st.swap.activeOrder = bridgeOrderOf({
           wallet, fromToken, toToken, depositAddress: liveQuote.depositAddress, memo: liveQuote.memo, originTxHash: txRes.txHash,
           followUp: {
@@ -444,7 +408,7 @@
           : fromToken.contractAddress;
         const isArcSwapStage1 = srcContract.toLowerCase() !== intents.ARC_USDC_CONTRACT.toLowerCase();
         let arcUsdcRaw = (!isArcSwapStage1 && Number(fromToken.decimals) === 18)
-          ? (BigInt(amountRaw) / 1000000000000n).toString()
+          ? requireSwapRelayDomain().shiftArcNativeToUsdc6(amountRaw)
           : amountRaw;
         let arcStep = 0;
         let s1Tx = null;
@@ -478,6 +442,7 @@
             tokenBalance: avail,
             gasBuffer: isNative ? gasBuf : null
           });
+          requireSwapTxHashOf(s1Tx, 'arc_dex_swap');
           recordWalletActivity(wallet, {
             type: 'swap',
             symbol: fromToken.symbol,
@@ -490,12 +455,7 @@
           showToast(`✅ ${t('跨链处理中，预计几分钟到账', 'Cross-chain swap processing, arriving in a few minutes')}: ${shortenAddr(s1Tx.txHash)}`);
           if (s1Tx?.txHash && typeof contracts.waitForEvmTxConfirmation === 'function') {
             const s1Confirmed = await contracts.waitForEvmTxConfirmation('arc', s1Tx.txHash, 45000);
-            if (!s1Confirmed) {
-              throw new Error(t(
-                `第一阶段交易尚未确认，已暂停第二阶段以保护既有余额 (Tx: ${s1Tx.txHash})`,
-                `Stage 1 tx not yet confirmed on-chain; Stage 2 paused to protect existing balance (Tx: ${s1Tx.txHash})`
-              ));
-            }
+            if (!s1Confirmed) throw new Error(requireSwapRelayDomain().describeStageUnconfirmedError({ txHash: s1Tx.txHash }, t));
           }
           const postArcRes = await contracts.fetchEvmNativeAndErc20Balance('arc', evmAddr).catch(() => null);
           const postArcWei = BigInt(postArcRes?.nativeRaw || '0');
@@ -533,8 +493,7 @@
           arcStep += 1;
         }
         const hasStage3 = Boolean(activeQuote.stage3Quote);
-        const validRecipEvm = recipient && /^0x[0-9a-fA-F]{40}$/.test(recipient) ? recipient : evmAddr;
-        const bridgeRecip = hasStage3 ? evmAddr : validRecipEvm;
+        const bridgeRecip = requireSwapRelayDomain().resolveRelayRecipient({ recipient, selfAddress: evmAddr, needsSelfRecipient: hasStage3 }).recipient;
         const preBaseRes = hasStage3
           ? await contracts.fetchEvmNativeAndErc20Balance('base', evmAddr, intents.BASE_USDC_EVM, 6).catch(() => null)
           : null;
@@ -594,7 +553,7 @@
           }
           throw arcStage2Err;
         }
-        advanceStep(arcStep, 'done', { txHash: rTx.txHash, chain: 'arc' });
+        advanceStep(arcStep, 'done', { txHash: requireSwapTxHashOf(rTx, 'arc_relay'), chain: 'arc' });
         if (hasStage3 && arcStep + 1 < flowPlan.steps.length) advanceStep(arcStep + 1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
         recordWalletActivity(wallet, {
@@ -633,13 +592,16 @@
       }
 
       // Cross-Chain 1Click Route (ORIGIN_CHAIN -> DESTINATION_CHAIN direct L1 to L1, including Pearl PRL multi-stage closure)
-      const isPearlOriginFollowUp = originIsPrl && !destIsPrl && fromToken.blockchain === 'prl' && !isDirect1ClickPrl;
-      const isPearlToNearDcl = isPearlOriginFollowUp && toToken.blockchain === 'near' && toToken.assetId === intents.QTC_NEAR_ASSET_ID;
-      const isPearlToNearRef = isPearlOriginFollowUp && toToken.blockchain === 'near' && Boolean(toToken.contractAddress) && toToken.contractAddress !== intents.PRL_NEAR_CONTRACT && !isPearlToNearDcl;
-      const isPearlToExternal = isPearlOriginFollowUp && toToken.blockchain !== 'near';
-
-      const effectiveDestAsset = isPearlOriginFollowUp ? intents.PRL_NEAR_ASSET_ID : toToken.assetId;
-      const effectiveRecipient = isPearlOriginFollowUp ? nearId : recipient;
+      // PRL 源链后续段分类在 Domain（classifyPearlOriginFollowUp）：DCL / Ref / 外部链三种收口与中转资产口径唯一。
+      const pearl = requireSwapRelayDomain().classifyPearlOriginFollowUp({
+        originIsPrl, destIsPrl, fromBlockchain: fromToken.blockchain, toBlockchain: toToken.blockchain,
+        toAssetId: toToken.assetId, toContractAddress: toToken.contractAddress,
+        qtcNearAssetId: intents.QTC_NEAR_ASSET_ID, prlNearContract: intents.PRL_NEAR_CONTRACT, isDirect1Click: isDirect1ClickPrl
+      });
+      const isPearlOriginFollowUp = pearl.followUp;
+      const isPearlToExternal = pearl.external;
+      const effectiveDestAsset = pearl.destAssetMode === 'prl_near' ? intents.PRL_NEAR_ASSET_ID : toToken.assetId;
+      const effectiveRecipient = pearl.recipientMode === 'near' ? nearId : recipient;
 
       const liveQuote = await intents.quoteIntentSwapOrWithdraw({
         originAsset: fromToken.assetId,
@@ -654,9 +616,7 @@
         deadlineIso: fromToken.blockchain === 'btc' ? new Date(Date.now() + 90 * 60 * 1000).toISOString() : undefined,
         dry: false
       });
-      if (!liveQuote.ok || !liveQuote.depositAddress) {
-        throw new Error(liveQuote.error || t('创建跨链订单失败', 'Failed to create cross-chain order'));
-      }
+      requireBridgeDepositOf(liveQuote, 'origin_deposit', '创建跨链订单失败', 'Failed to create cross-chain order');
 
       if (
         !isPearlOriginFollowUp &&
@@ -692,100 +652,32 @@
         depositAddress: liveQuote.depositAddress,
         gasOverride: originGasOverride
       });
-      if (!txRes || !txRes.txHash) {
-        throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-      }
+      requireSwapTxHashOf(txRes, 'origin_deposit');
       advanceStep(0, 'done', { txHash: txRes.txHash, chain: fromToken.blockchain });
       if (flowPlan.steps.length > 1) advanceStep(1, 'active');
       stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
 
-      let followUpRefSwap = null;
-      if (isPearlToNearRef) {
-        followUpRefSwap = {
-          tokenIn: intents.PRL_NEAR_CONTRACT,
-          tokenOut: toToken.contractAddress,
-          amountUsdcRaw: liveQuote.amountOut,
-          slippageBps: st.swap.slippageBps,
-          inputDecimals: 8,
-          tokenSymbol: 'PRL'
-        };
-      } else if (isPearlToNearDcl) {
-        followUpRefSwap = {
-          tokenIn: intents.PRL_NEAR_CONTRACT,
-          tokenOut: intents.NEAR_USDC_CONTRACT,
-          amountUsdcRaw: liveQuote.amountOut,
-          slippageBps: st.swap.slippageBps,
-          inputDecimals: 8,
-          tokenSymbol: 'PRL',
-          followUpDclSwap: {
-            tokenIn: intents.NEAR_USDC_CONTRACT,
-            tokenOut: intents.QTC_NEAR_CONTRACT,
-            toSymbol: 'QTC',
-            slippageBps: st.swap.slippageBps
-          }
-        };
-      } else if (isPearlToExternal) {
-        const isRelaySolDex = activeQuote?.compositeType === 'CROSS_CHAIN_TO_SOL_DEX';
-        const isRelayEvmDex = activeQuote?.compositeType === 'CROSS_CHAIN_TO_EVM_DEX';
-        const outDestAsset = (isRelaySolDex || isRelayEvmDex) ? activeQuote.intermediaryAssetId : toToken.assetId;
-        const outRecip = isRelaySolDex
-          ? wallet.solAddress
-          : (isRelayEvmDex ? resolveWalletEvmAddress(wallet) : recipient);
-        const targetReserve = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve;
-        followUpRefSwap = {
-          tokenIn: intents.PRL_NEAR_CONTRACT,
-          tokenOut: intents.NEAR_USDC_CONTRACT,
-          amountUsdcRaw: liveQuote.amountOut,
-          slippageBps: st.swap.slippageBps,
-          inputDecimals: 8,
-          tokenSymbol: 'PRL',
-          followUpBridgeOut: {
-            originAsset: intents.NEAR_USDC_ASSET_ID,
-            destinationAsset: outDestAsset,
-            hubContract: intents.NEAR_USDC_CONTRACT,
-            hubDecimals: 6,
-            hubSymbol: 'USDC',
-            recipient: outRecip,
-            expectedInRaw: String(activeQuote?.intermediaryRaw || liveQuote.amountOut || '0'),
-            ...(isRelaySolDex ? {
-              followUpSolDexSwap: {
-                outputMint: toToken.contractAddress,
-                outputDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 6,
-                toSymbol: toToken.symbol,
-                preSolLamports: preRelaySolSnapshot?.nativeLamports != null ? String(preRelaySolSnapshot.nativeLamports) : undefined,
-                expectedSolRaw: String(activeQuote?.intermediaryRaw || '0'),
-                reserveSol: targetReserve,
-                slippageBps: st.swap.slippageBps
-              }
-            } : {}),
-            ...(isRelayEvmDex ? {
-              followUpEvmDexSwap: {
-                chainKey: String(toToken.blockchain || '').toLowerCase(),
-                destToken: toToken.contractAddress,
-                destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-                toSymbol: toToken.symbol,
-                preNativeWei: preRelayEvmSnapshot?.nativeRaw != null ? String(preRelayEvmSnapshot.nativeRaw) : undefined,
-                expectedInRaw: String(activeQuote?.intermediaryRaw || '0'),
-                reserveNative: targetReserve,
-                slippageBps: st.swap.slippageBps
-              }
-            } : {})
-          }
-        };
-      }
+      // PRL 后续段订单载荷在 Domain（buildPearlCrossChainFollowUp）：near_ref / near_dcl / external 三种形状唯一。
+      const followUpRefSwap = pearl.followUp
+        ? requireSwapRelayDomain().buildPearlCrossChainFollowUp({
+            kind: pearl.kind,
+            prlNearContract: intents.PRL_NEAR_CONTRACT, nearUsdcContract: intents.NEAR_USDC_CONTRACT,
+            nearUsdcAssetId: intents.NEAR_USDC_ASSET_ID, qtcNearContract: intents.QTC_NEAR_CONTRACT,
+            toToken, amountOut: liveQuote.amountOut, slippageBps: st.swap.slippageBps,
+            recipient, solAddress: wallet.solAddress, evmAddress: resolveWalletEvmAddress(wallet),
+            isRelaySolDex: activeQuote?.compositeType === 'CROSS_CHAIN_TO_SOL_DEX',
+            isRelayEvmDex: activeQuote?.compositeType === 'CROSS_CHAIN_TO_EVM_DEX',
+            intermediaryAssetId: activeQuote?.intermediaryAssetId,
+            reserve: pearl.external ? getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuote).selectedReserve : 0,
+            preSolLamports: preRelaySolSnapshot?.nativeLamports, preNativeWei: preRelayEvmSnapshot?.nativeRaw,
+            intermediaryRaw: activeQuote?.intermediaryRaw || liveQuote.amountOut || '0'
+          })
+        : null;
 
-      st.swap.activeOrder = {
-        walletId: wallet.id,
-        depositAddress: liveQuote.depositAddress,
-        memo: liveQuote.memo || null,
-        status: 'PENDING_DEPOSIT',
-        fromSymbol: fromToken.symbol,
-        toSymbol: toToken.symbol,
-        originTxHash: txRes.txHash,
-        autoBroadcasted: true,
-        createdAt: Date.now(),
-        ...(followUpRefSwap ? { followUpRefSwap } : {})
-      };
+      st.swap.activeOrder = bridgeOrderOf({
+        wallet, fromToken, toToken, depositAddress: liveQuote.depositAddress, memo: liveQuote.memo || null, originTxHash: txRes.txHash,
+        followUp: followUpRefSwap ? { followUpRefSwap } : {}
+      });
       if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
 
       recordWalletActivity(wallet, {

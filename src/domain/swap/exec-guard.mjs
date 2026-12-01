@@ -44,12 +44,14 @@ export function requireSwapTxHash(result, { t = null, stageKey = '', operation =
 }
 
 /**
- * 桥订单创建结果校验：必须拿到充值地址才能发源链交易，否则不能往下走。
- * 返回 { depositAddress, memo }；缺失时抛 SWAP_BRIDGE_DEPOSIT_MISSING（优先透出上游 error 文案）。
+ * 桥订单创建结果校验：必须拿到充值地址、且报价没被判失败，才能发源链交易。
+ * 返回 { depositAddress, memo }；缺失/上游 ok:false 时抛 SWAP_BRIDGE_DEPOSIT_MISSING（优先透出上游 error 文案）。
  */
 export function requireBridgeDeposit(result, { t = null, stageKey = '', zhMessage = '', enMessage = '' } = {}) {
   const depositAddress = result && result.depositAddress ? String(result.depositAddress).trim() : '';
-  if (depositAddress) return { depositAddress, memo: (result && result.memo) || null };
+  // 上游明确失败（ok:false）时即使带了地址也不放行：宁可停下，也不把失败的报价当成可充值订单。
+  const upstreamFailed = Boolean(result && result.ok === false);
+  if (depositAddress && !upstreamFailed) return { depositAddress, memo: (result && result.memo) || null };
   const tr = typeof t === 'function' ? t : (zh) => zh;
   const fallback = zhMessage || enMessage
     ? tr(zhMessage || '创建第一阶段跨链订单失败', enMessage || 'Failed to create Stage 1 cross-chain order')

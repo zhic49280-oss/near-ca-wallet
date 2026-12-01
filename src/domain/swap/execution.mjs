@@ -1,6 +1,7 @@
 // Domain 层 · Swap 执行计划与订单视图（纯函数）
 // 依赖规则：不得依赖 UI / Chains / Infra。
 // 外部能力（状态缓存、合约常量、i18n、base-unit 换算）一律通过 deps 注入，便于单测与后续替换。
+import { fromBaseUnits } from '../amounts/base-units.mjs';
 
 export const SWAP_EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 export const SWAP_DEST_GAS_TTL_MS = 15_000;
@@ -444,6 +445,65 @@ export function buildSwapActivityRecord({
     txHash: String(txHash || '').trim(),
     title: `${from} ➔ ${to}${label ? ` (${label})` : ''}`
   };
+}
+
+/* ==================== 中继 / PRL 源链后续段（121/122 共用口径） ==================== */
+
+/** EVM 原生币哨兵地址（聚合器与桥对「原生币」的统一表示）。 */
+export const EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+/** 是否为合法 EVM 收款地址（0x + 40 位十六进制）。 */
+export function isEvmRecipientAddress(value) {
+  return EVM_ADDRESS_RE.test(String(value === undefined || value === null ? '' : value).trim());
+}
+
+/**
+ * Arc 目标代币是否需要链内 DEX 换出（目标不是 Arc USDC、也不是原生哨兵）。
+ * 已知答案：Arc USDC → false；原生哨兵 → false；空合约 → false；其他代币 → true。
+ */
+export function planArcDestSwap({ destContract = '', arcUsdcContract = '', nativeSentinel = EVM_NATIVE_SENTINEL } = {}) {
+  const usdc = String(arcUsdcContract || '').trim().toLowerCase();
+  const dest = String(destContract || '').trim().toLowerCase();
+  const sentinel = String(nativeSentinel || '').trim().toLowerCase();
+  const needsDexSwap = Boolean(dest) && dest !== usdc && dest !== sentinel;
+  return { needsDexSwap, destContract: dest || usdc, arcUsdcContract: usdc };
+}
+
+/**
+ * 中继/桥的收款地址：还要在本链做 DEX 后续段时必须收进自己的地址；
+ * 只有「一步直达本人/第三方地址」时才允许用用户填的地址。
+ * 已知答案：需要自持 → 自己地址；不需要自持但用户地址非法/为空 → 自己地址；否则用用户地址。
+ */
+export function resolveRelayRecipient({ recipient = '', selfAddress = '', needsSelfRecipient = false } = {}) {
+  const candidate = String(recipient === undefined || recipient === null ? '' : recipient).trim();
+  const self = String(selfAddress === undefined || selfAddress === null ? '' : selfAddress).trim();
+  const validRecipient = isEvmRecipientAddress(candidate);
+  if (!needsSelfRecipient && validRecipient) return { recipient: candidate, selfUsed: false, validRecipient };
+  return { recipient: self, selfUsed: true, validRecipient };
+}
+
+/**
+ * NEP-141 转入桥充值地址前的金额校验（PRL 段与 NEAR USDC 段共用）。
+ * - amountRaw 缺失/为 0 → SWAP_DEPOSIT_AMOUNT_MISSING（不拿 0 当金额发出去）；
+ * - availableHuman 已知且小于转账金额 → SWAP_DEPOSIT_BALANCE_SHORT（发网络前拦下）；
+ * - availableHuman 未知（null）→ 放行，由链层做最终校验，不伪造余额。
+ */
+export function planNep141DepositAmount({ amountRaw = '', decimals = 8, availableHuman = null } = {}) {
+  const raw = String(amountRaw === undefined || amountRaw === null ? '' : amountRaw).trim();
+  const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : 0;
+  if (!/^\d+$/.test(raw) || /^0+$/.test(raw)) {
+    return { ok: false, code: 'SWAP_DEPOSIT_AMOUNT_MISSING', amountRaw: '0', amountHuman: '0', availableHuman: null };
+  }
+  const amountHuman = fromBaseUnits(raw, dec);
+  const available = availableHuman === null || availableHuman === undefined || availableHuman === ''
+    ? null
+    : Number(availableHuman);
+  if (available !== null && Number.isFinite(available) && Number(amountHuman) > available + 1e-12) {
+    return { ok: false, code: 'SWAP_DEPOSIT_BALANCE_SHORT', amountRaw: raw, amountHuman, availableHuman: available };
+  }
+  return { ok: true, code: null, amountRaw: raw, amountHuman, availableHuman: available };
 }
 
 /**
