@@ -56,6 +56,71 @@ export function computePerpPositionMetrics({
   return { pnl, roePct, notional, maintenanceMargin, marginRatioPct, liqPx };
 }
 
+/** 按币种取唯一持仓；找不到返回 null（不构造空持仓冒充有仓）。 */
+export function findPerpPosition(positions, coin) {
+  const list = Array.isArray(positions) ? positions : [];
+  const target = String(coin === null || coin === undefined ? '' : coin);
+  if (!target) return null;
+  for (const p of list) {
+    if (p && String(p.coin === null || p.coin === undefined ? '' : p.coin) === target) return p;
+  }
+  return null;
+}
+
+/**
+ * 平仓 / 反手计划：交易所 szi 空头为负，这里统一取绝对值交给 UI 展示；
+ * szi 非数值时 size 为 null（UI 显示 --），绝不回落成 0 伪造成交量。
+ */
+export function planPerpPositionExit({ position = null, reverse = false } = {}) {
+  if (!position) return null;
+  const szi = Number(position.szi);
+  const isLong = Boolean(position.isLong);
+  const pnl = Number(position.unrealizedPnl);
+  const doReverse = Boolean(reverse);
+  return {
+    coin: String(position.coin === null || position.coin === undefined ? '' : position.coin),
+    size: Number.isFinite(szi) ? Math.abs(szi) : null,
+    isLong,
+    nextIsLong: doReverse ? !isLong : isLong,
+    direction: doReverse
+      ? (isLong ? 'long_to_short' : 'short_to_long')
+      : (isLong ? 'close_long' : 'close_short'),
+    pnl: Number.isFinite(pnl) ? pnl : null
+  };
+}
+
+/** 一键批量操作摘要：tab=orders 为撤单、否则全平；count 是目标数量。 */
+export function summarizePerpBatchAction({ tab = 'positions', positions = [], openOrders = [] } = {}) {
+  const kind = tab === 'orders' ? 'orders' : 'positions';
+  const list = kind === 'orders' ? openOrders : positions;
+  const count = Array.isArray(list) ? list.length : 0;
+  return { kind, count, empty: count === 0 };
+}
+
+/** 下单杠杆口径：与当前持仓一致时不下发杠杆更新（leverage=null 表示无需改）。 */
+export function resolvePerpLeverageUpdate({ positions = [], coin = '', leverage = null, marginMode = 'cross' } = {}) {
+  const pos = findPerpPosition(positions, coin);
+  const lev = Number(leverage);
+  const unchanged = Boolean(pos) && Number(pos.leverageValue) === lev && pos.leverageType === marginMode;
+  return {
+    openPosition: pos,
+    currentLeverage: pos ? (Number(pos.leverageValue) || null) : null,
+    leverage: unchanged ? null : (Number.isFinite(lev) && lev > 0 ? lev : null),
+    isCross: marginMode === 'cross'
+  };
+}
+
+/** 切换币种时沿用已有仓位的保证金模式与杠杆；缺失字段为 null（调用方保留原值）。 */
+export function resolvePerpPositionLeveragePrefs(position = null) {
+  if (!position) return null;
+  const type = position.leverageType;
+  const levRaw = Number(position.leverageValue);
+  return {
+    marginMode: type === 'cross' || type === 'isolated' ? type : null,
+    leverage: Number.isFinite(levRaw) && levRaw >= 1 ? Math.round(levRaw) : null
+  };
+}
+
 /** 账户未实现盈亏合计（交易所逐仓字段求和）。 */
 export function sumPerpUnrealizedPnl(positions) {
   const list = Array.isArray(positions) ? positions : [];

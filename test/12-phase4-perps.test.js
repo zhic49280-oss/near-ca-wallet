@@ -32,7 +32,10 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   assert.ok(tradeCode.includes('function startPerpLiveFeed()'));
   assert.ok(tradeCode.includes('wss://api.hyperliquid.xyz/ws'));
   assert.ok(tradeCode.includes('_perpTradeActionBusy'));
-  assert.ok(tradeCode.includes('isLimitOrder ? (Number(st.perp.limitPriceInput) || Number(market.markPx) || 0) : (Number(market.markPx) || 0)'));
+  // TP/SL 参考价口径已下沉 Domain：直接断言真实函数结果，不再匹配源码字符串。
+  const { resolvePerpTpSlRefPx } = require('../src/domain/perps/tpsl.mjs');
+  assert.equal(resolvePerpTpSlRefPx({ isLimitLike: true, limitPrice: '59000', markPx: 60000 }), 59000, '限价单用用户限价作为 TP/SL 参考价');
+  assert.equal(resolvePerpTpSlRefPx({ isLimitLike: false, limitPrice: '59000', markPx: 60000 }), 60000, '市价单用最新价作为 TP/SL 参考价');
 
   const chartCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
   assert.ok(chartCode.includes('if (rafId) return;'), 'scheduleChartRedraw must throttle instead of redrawing synchronously when rafId is set');

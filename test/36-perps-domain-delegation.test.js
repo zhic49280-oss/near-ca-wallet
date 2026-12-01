@@ -28,6 +28,20 @@ function withBridge(perps, fn) {
   }
 }
 
+// 异步流程（await 内部步骤）必须等 fn 结束再还原桥接，否则 spy 在 await 期间就被摘掉了。
+async function withBridgeAsync(perps, fn) {
+  const prevExec = globalThis.NearCAExecution;
+  const prevFw = globalThis.NearCAFramework;
+  if (prevFw && prevFw.computePerpOrderQuote) delete prevFw.computePerpOrderQuote;
+  globalThis.NearCAExecution = Object.assign({}, prevExec, { perps });
+  try {
+    return await fn();
+  } finally {
+    globalThis.NearCAExecution = prevExec;
+    if (prevFw) globalThis.NearCAFramework = prevFw;
+  }
+}
+
 test('C4-PERPS: Domain 出口把纯函数发布到 NearCAExecution.perps（同一函数对象）', () => {
   const bridge = globalThis.NearCAExecution && globalThis.NearCAExecution.perps;
   assert.ok(bridge, 'NearCAExecution.perps must be published by src/domain/perps/index.mjs');
@@ -109,4 +123,188 @@ test('C4-PERPS: 资金费率倒计时走 Domain 结算周期（8h 口径下文�
   assert.equal(perpsDomain.formatFundingCountdown(7 * 3_600_000 + 40 * 60_000 + 11_000), '7:40:11');
   assert.equal(perpsDomain.formatFundingCountdown(40 * 60_000 + 11_000), '40:11');
   assert.equal(perpsDomain.formatFundingCountdown(0), '00:00');
+});
+
+test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，绝不发交易所请求）', async () => {
+  const hlPerps = require('./helpers.js').hlPerps;
+  const prevDoc = globalThis.document;
+  const prevPerp = { ...state.perp };
+  const prevWallet = state.getActiveWallet;
+  const prevClose = hlPerps.closeHlPositionMarket;
+  const closed = [];
+  const calls = [];
+  hlPerps.closeHlPositionMarket = async (args) => { closed.push(args); return { txHash: '0xclose' }; };
+  state.getActiveWallet = () => ({ id: 'w_perp_close' });
+  globalThis.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
+  state.perp.account = {
+    availableMargin: 500,
+    positions: [{ coin: 'BTC', szi: '-0.5', isLong: false, unrealizedPnl: '12.5', entryPx: 60000, leverageValue: 20 }],
+    openOrders: []
+  };
+  state.perp.markets = [{ name: 'BTC', markPx: 60000 }];
+  state.perp.selectedCoin = 'BTC';
+  state.perp.submitting = false;
+  try {
+    await withBridgeAsync({
+      computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      planPerpPositionExit: (args) => { calls.push(args); return perpsDomain.planPerpPositionExit(args); }
+    }, async () => {
+      await uiController.closePerpPositionUI('BTC');
+    });
+  } finally {
+    hlPerps.closeHlPositionMarket = prevClose;
+    state.getActiveWallet = prevWallet;
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(calls.length, 1, 'close preview must ask Domain for the exit plan');
+  assert.equal(calls[0].position.coin, 'BTC');
+  assert.equal(calls[0].reverse, undefined, 'close is not a reverse');
+  const plan = perpsDomain.planPerpPositionExit({ position: { coin: 'BTC', szi: '-0.5', isLong: false, unrealizedPnl: '12.5' } });
+  assert.equal(plan.size, 0.5, 'short szi -0.5 must render as size 0.5');
+  assert.equal(plan.direction, 'close_short');
+  assert.equal(closed.length, 0, 'no exchange close call is allowed in this wiring test');
+});
+
+test('C4-PERPS-163: 批量操作摘要来自 Domain，空目标直接返回', async () => {
+  const prevDoc = globalThis.document;
+  const prevPerp = { ...state.perp };
+  const prevWallet = state.getActiveWallet;
+  const calls = [];
+  state.getActiveWallet = () => ({ id: 'w_perp_batch' });
+  globalThis.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
+  state.perp.account = { positions: [], openOrders: [] };
+  state.perp.bottomTab = 'positions';
+  state.perp.submitting = false;
+  try {
+    await withBridgeAsync({
+      computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      summarizePerpBatchAction: (args) => { calls.push(args); return perpsDomain.summarizePerpBatchAction(args); }
+    }, async () => {
+      await uiController.executePerpBatchAction();
+    });
+  } finally {
+    state.getActiveWallet = prevWallet;
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tab, 'positions');
+  assert.deepEqual(calls[0].positions, []);
+  assert.equal(perpsDomain.summarizePerpBatchAction({ tab: 'positions', positions: [] }).empty, true);
+});
+
+test('C4-PERPS-163: 持仓卡 TP/SL 校验走 Domain（含最新价→开仓价参考价回落）', async () => {
+  const prevDoc = globalThis.document;
+  const prevPerp = { ...state.perp };
+  const prevWallet = state.getActiveWallet;
+  const seen = [];
+  const mkInput = (value) => ({ value, classList: { add() {}, remove() {}, toggle() {} } });
+  const inputs = {
+    'perp-pos-tp-input': mkInput('59000'),
+    'perp-pos-sl-input': mkInput('58000')
+  };
+  state.getActiveWallet = () => ({ id: 'w_perp_tpsl_card' });
+  globalThis.document = { getElementById: (id) => inputs[id] || null, querySelector: () => null, querySelectorAll: () => [] };
+  state.perp.account = {
+    positions: [{ coin: 'BTC', szi: '0.1', isLong: true, entryPx: 60000, leverageValue: 10 }],
+    openOrders: []
+  };
+  state.perp.markets = [{ name: 'BTC', markPx: 0 }];   // 最新价缺失 → 必须回落开仓价
+  state.perp.editingTpslCoin = 'BTC';
+  state.perp.submitting = false;
+  try {
+    await withBridgeAsync({
+      computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      validatePerpPositionTpSl: (args) => { seen.push(args); return perpsDomain.validatePerpPositionTpSl(args); }
+    }, async () => {
+      await uiController.submitPerpPositionTpSlUI(false);
+    });
+  } finally {
+    state.getActiveWallet = prevWallet;
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(seen.length, 1, 'position TP/SL must delegate to Domain');
+  assert.equal(seen[0].markPx, 0);
+  assert.equal(seen[0].entryPx, 60000);
+  // 多单止盈 59000 < 参考价 60000（开仓价回落）→ 方向错误，本地拦截
+  assert.equal(perpsDomain.validatePerpPositionTpSl({ tp: '59000', sl: '', markPx: 0, entryPx: 60000, isLong: true }).code, 'tp_direction');
+});
+
+test('C4-PERPS-164: 提现 Max 走 Domain 取整（向下 2 位，0 不填假余额）', () => {
+  const prevDoc = globalThis.document;
+  const prevPerp = { ...state.perp };
+  const input = { value: 'keep' };
+  const seen = [];
+  globalThis.document = { getElementById: (id) => (id === 'perp-withdraw-amount' ? input : null), querySelector: () => null, querySelectorAll: () => [] };
+  state.perp.account = { withdrawable: 50.129 };
+  try {
+    withBridge({
+      computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      floorPerpMaxAmount: (value, digits) => { seen.push([value, digits]); return perpsDomain.floorPerpMaxAmount(value, digits); }
+    }, () => uiController.setPerpWithdrawMax());
+  } finally {
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(seen.length, 1, 'Max button must floor through Domain');
+  assert.equal(seen[0][0], 50.129);
+  assert.equal(input.value, '50.12');
+
+  // 可用余额为 0 时清空输入，绝不写入 "0.00"
+  const zeroInput = { value: 'keep' };
+  const prevDoc2 = globalThis.document;
+  globalThis.document = { getElementById: (id) => (id === 'perp-withdraw-amount' ? zeroInput : null), querySelector: () => null, querySelectorAll: () => [] };
+  state.perp.account = { withdrawable: 0 };
+  try {
+    withBridge({ computePerpOrderQuote: perpsDomain.computePerpOrderQuote }, () => uiController.setPerpWithdrawMax());
+  } finally {
+    globalThis.document = prevDoc2;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(zeroInput.value, '');
+});
+
+test('C4-PERPS-164: 资金 sheet 显隐由 Domain 视图模型决定（oneclick/arbitrum/提现）', () => {
+  const prevDoc = globalThis.document;
+  const prevPerp = { ...state.perp };
+  const prevWallet = state.getActiveWallet;
+  const classes = {};
+  const mkEl = (id) => ({
+    id,
+    classList: { add() {}, remove() {}, toggle(name, on) { classes[id] = classes[id] || {}; classes[id][name] = Boolean(on); }, contains() { return false; } },
+    textContent: ''
+  });
+  const ids = ['perp-mode-deposit', 'perp-mode-withdraw', 'perp-funding-panel-oneclick', 'perp-funding-panel-arbitrum', 'perp-oc-empty-state', 'perp-oc-form', 'perp-wd-spot-banner'];
+  const dom = new Map(ids.map((id) => [id, mkEl(id)]));
+  globalThis.document = { getElementById: (id) => dom.get(id) || null, querySelector: () => null, querySelectorAll: () => [] };
+  state.getActiveWallet = () => ({ id: 'w_perp_funding' });
+  const hlPerps = require('./helpers.js').hlPerps;
+  state.perp.account = { spotUsdc: 0, withdrawable: 0 };
+  state.perp.fundingMode = 'withdraw';
+  state.perp.fundingTab = 'arbitrum';
+  const seen = [];
+  try {
+    withBridge({
+      computePerpOrderQuote: perpsDomain.computePerpOrderQuote,
+      resolvePerpFundingSheetView: (args) => { seen.push(args); return perpsDomain.resolvePerpFundingSheetView(args); },
+      evaluatePerpOneClickDeposit: perpsDomain.evaluatePerpOneClickDeposit,
+      evaluatePerpArbDeposit: perpsDomain.evaluatePerpArbDeposit,
+      evaluatePerpWithdraw: perpsDomain.evaluatePerpWithdraw
+    }, () => uiController.setPerpFundingTab('arbitrum'));
+  } finally {
+    state.getActiveWallet = prevWallet;
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
+  assert.equal(seen.length, 1, 'funding sheet visibility must come from Domain');
+  assert.equal(seen[0].mode, 'withdraw');
+  assert.equal(seen[0].tab, 'arbitrum');
+  assert.equal(classes['perp-mode-withdraw'].hidden, false);
+  assert.equal(classes['perp-mode-deposit'].hidden, true);
+  assert.equal(classes['perp-funding-panel-oneclick'].hidden, true);
+  assert.equal(classes['perp-funding-panel-arbitrum'].hidden, false);
+  assert.equal(classes['perp-wd-spot-banner'].hidden, true);   // spotUsdc 0 < 0.01
+  assert.ok(hlPerps, 'hyperliquid module is the real chain layer');
 });
