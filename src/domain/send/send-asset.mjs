@@ -78,6 +78,17 @@ export function resolveWalletNativeBalanceForToken(
   return null;
 }
 
+/** Max 扫单标记记录（纯数据，供旧层写回 state.send）。 */
+export function buildSendMaxSweepRecord({ asset = null, amountStr = '', active = true } = {}) {
+  const text = String(amountStr === undefined || amountStr === null ? '' : amountStr).trim();
+  const on = Boolean(active && asset && text && text !== '0');
+  return {
+    _isMaxSweep: on,
+    _maxSweepKey: on ? String(asset.key || '') : '',
+    _maxSweepAmount: on ? text : ''
+  };
+}
+
 /** Max sweep 只在“同一资产 + 同一金额”时保持，避免切换币种后残留。 */
 export function isSendMaxSweepActive(sendState, asset, amountStr) {
   if (!sendState || !sendState._isMaxSweep || !asset) return false;
@@ -123,4 +134,31 @@ export function resolveSendGasPlan({
     gasBuffer = Number(buffers[chain] || 0);
   }
   return { isNative: true, gasBuffer, exactFeeBaseUnits, liveGas };
+}
+
+/** 源链条目选择：显式 assetId → 显式链 → 有余额的第一条 → 第一条。 */
+export function selectSendSourceEntry(entries, { symbolKey = '', preferredAssetId = '', preferredChainKey = '' } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const sym = String(symbolKey || '').toUpperCase();
+  const matching = list.filter((e) => String(e.symbolKey || '').toUpperCase() === sym);
+  const assetId = String(preferredAssetId || '').toLowerCase();
+  const chainKey = String(preferredChainKey || '').toLowerCase();
+  let chosen = assetId ? matching.find((e) => String(e.assetId || '').toLowerCase() === assetId) : null;
+  if (!chosen && chainKey) chosen = matching.find((e) => String(e.blockchain || '').toLowerCase() === chainKey);
+  if (!chosen) chosen = matching.find((e) => typeof e.balance === 'number' && e.balance > 0) || matching[0] || null;
+  return { matching, chosen: chosen || null };
+}
+
+/** 资产下拉币种顺序：默认可见币种在前，其余按出现顺序去重。 */
+export function buildSendSymbolOptions(entries, { defaultVisibleSymbols = [] } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const seen = new Set();
+  const out = [];
+  for (const sym of Array.isArray(defaultVisibleSymbols) ? defaultVisibleSymbols : []) {
+    if (list.some((e) => e.symbolKey === sym)) { seen.add(sym); out.push(sym); }
+  }
+  for (const e of list) {
+    if (!seen.has(e.symbolKey)) { seen.add(e.symbolKey); out.push(e.symbolKey); }
+  }
+  return out;
 }
