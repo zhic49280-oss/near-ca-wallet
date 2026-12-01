@@ -118,9 +118,14 @@ describe('入口 × 出口组合剪枝', () => {
   const exits = [createHubExitOption({ pool: POOL.wnear }), createHubExitOption({ pool: POOL.usdc })];
   const pairKey = (c) => `${c.e.symbol}->${c.x.symbol}`;
 
-  it('进出资产相同（同币跨链）时同枢纽组合被剪掉，只保留跨枢纽兑换', () => {
+  it('进出资产相同（同币跨链）时同枢纽组合同样保留——它是直桥，不是 round trip', () => {
+    // 历史缺陷：旧条件 `!sameBridgeAsset` 会把这种情况剪掉，使 isDirectHubBridge 不可达。
+    // 现语义：同枢纽（同币）跨链保留为直桥候选，由排序的阶段数偏好选中。
     const combos = buildHubCombinations({ entries, exits, fromBc: 'sol', bridgeInOriginAsset: 'A', bridgeOutDestAsset: 'A' });
-    expect(combos.map(pairKey)).toEqual(['USDC->wNEAR', 'wNEAR->USDC']);
+    // 顺序由 priority(USDC 入口优先) + 稳定排序决定，这里断言集合与「直桥存在」
+    expect(combos.map(pairKey).slice().sort()).toEqual(['USDC->USDC', 'USDC->wNEAR', 'wNEAR->USDC', 'wNEAR->wNEAR'].sort());
+    expect(combos.map(pairKey)).toContain('USDC->USDC');
+    expect(combos[0].e.contract).toBe(SMART_HUB_USDC_CONTRACT);
   });
 
   it('进出资产不同时同枢纽组合保留（USDC 入口优先）', () => {

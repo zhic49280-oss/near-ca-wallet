@@ -150,10 +150,14 @@ export function resolveHubBridgeOutDestination({
 }
 
 /**
- * 入口 x 出口组合剪枝：
+ * 入口 x 出口组合生成：
  * - 终态出口（NEAR）无条件保留；
- * - 源链在 NEAR / 入口出口同一枢纽 / 进出资产相同（同币跨链）时允许同池组合（走直桥，不再 NEAR 内部兑换）；
+ * - 源链在 NEAR、或入口/出口是同一枢纽资产（同币跨链）时，走**直桥**：不插 NEAR_SWAP 阶段，
+ *   由 buildHubStages 依据 best.swapQ 缺省自动省略，isDirectHubBridge 据此打直连文案；
+ * - 完全相同 (entry, exit) 组合去重，避免重复候选挤占 maxCombos；
  * - USDC 枢纽优先，最多 maxCombos 个。
+ * 历史缺陷：旧条件 `!sameBridgeAsset` 在两侧资产 id 写法一致时会把直桥组合剪掉，
+ * 导致 isDirectHubBridge 成为不可达分支；已按上述语义修正（同币跨链保留直桥候选）。
  */
 export function buildHubCombinations({
   entries = [],
@@ -166,11 +170,15 @@ export function buildHubCombinations({
   const src = String(fromBc || '').toLowerCase();
   const sameBridgeAsset = String(bridgeInOriginAsset || '').toLowerCase() === String(bridgeOutDestAsset || '').toLowerCase();
   const combos = [];
+  const seen = new Set();
   (entries || []).forEach((e) => {
     (exits || []).forEach((x) => {
-      if (x.isFinal || src === 'near' || e.contract !== x.contract || !sameBridgeAsset) {
-        combos.push({ e, x, priority: e.contract === SMART_HUB_USDC_CONTRACT ? 0 : 1 });
-      }
+      // 同枢纽（同币）跨链也保留：这是直桥，阶段更少，交给排序偏好；
+      // 这里只去重完全相同的 (entry, exit)，避免重复候选挤占 maxCombos。
+      const key = String(e.contract) + '|' + String(x.contract);
+      if (seen.has(key)) return;
+      seen.add(key);
+      combos.push({ e, x, priority: e.contract === SMART_HUB_USDC_CONTRACT ? 0 : 1 });
     });
   });
   combos.sort((a, b) => a.priority - b.priority);
