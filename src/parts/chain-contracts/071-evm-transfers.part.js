@@ -1,24 +1,7 @@
-  function normalizeArcUsdcParams({ chainKey, chainId, srcToken, destToken, amountRaw, srcDecimals = 18, destDecimals = 18 } = {}) {
-    const key = String(chainKey || '').toLowerCase();
-    const isArcMainnet = key === 'arc' || Number(chainId) === 5042;
-    const srcLower = String(srcToken || '').trim().toLowerCase();
-    const destLower = String(destToken || '').trim().toLowerCase();
-    const arcSrcNative = isArcMainnet && (!srcToken || srcLower === NATIVE_EVM_SENTINEL || srcLower === ARC_USDC_PRECOMPILE);
-    const arcDestNative = isArcMainnet && (destLower === NATIVE_EVM_SENTINEL || destLower === ARC_USDC_PRECOMPILE);
-    const effSrc = arcSrcNative ? ARC_USDC_PRECOMPILE : String(srcToken || NATIVE_EVM_SENTINEL).trim();
-    const effDest = arcDestNative ? ARC_USDC_PRECOMPILE : String(destToken || '').trim();
-    const effSrcDec = arcSrcNative ? 6 : Number(srcDecimals);
-    const effDestDec = arcDestNative ? 6 : Number(destDecimals);
-    const rawStr = String(amountRaw === undefined || amountRaw === null ? '' : amountRaw).trim();
-    const effAmtStr = (arcSrcNative && Number(srcDecimals) === 18 && /^\d+$/.test(rawStr))
-      ? (BigInt(rawStr) / 1000000000000n).toString()
-      : rawStr;
-    const scaleArcOut = (rawOutStr) => {
-      const b = BigInt(rawOutStr);
-      if (arcDestNative && Number(destDecimals) === 18) return b * 1000000000000n;
-      return b;
-    };
-    return { isArcMainnet, arcSrcNative, arcDestNative, effSrc, effDest, effSrcDec, effDestDec, effAmtStr, scaleArcOut };
+  // Arc USDC 18/6 位精度归一（srcToken/destToken/amountRaw/scaleArcOut）的唯一实现在
+  // src/chains/evm/arc-usdc.mjs；这里只做桥接（浏览器 NearCAExecution.evm / Node safeRequire）。
+  function normalizeArcUsdcParams(params = {}) {
+    return evmChainsCall('normalizeArcUsdcParams', [params]);
   }
 
   async function quoteArcNetworkDexSwap(params = {}) {
@@ -517,17 +500,8 @@
     if (!Array.isArray(steps) || steps.length === 0) throw new Error(t('缺少链上交易步骤', 'Missing EVM execution steps'));
     await ensureWalletSigningKeysAsync(wallet);
 
-    const execQueue = [];
-    for (const step of steps) {
-      if (step && Array.isArray(step.items) && step.items.length > 0) {
-        for (const item of step.items) {
-          const itemData = item && item.data ? item.data : item;
-          if (itemData && itemData.to && itemData.data) execQueue.push(itemData);
-        }
-      } else if (step && step.to && step.data) {
-        execQueue.push(step);
-      }
-    }
+    // 步骤扁平化（step.items / step.data 两种历史形态）在 src/chains/evm/call.mjs 的 flattenEvmCallSteps。
+    const execQueue = evmChainsCall('flattenEvmCallSteps', [steps]);
     if (execQueue.length === 0) throw new Error(t('未执行任何链上交易步骤', 'No executable EVM step found'));
 
     // C2-EVM-ADAPTER-01：批量步骤交给 Domain 顺序执行（每步必须成功回执后才进入下一步）。

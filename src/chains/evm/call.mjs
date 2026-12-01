@@ -121,6 +121,27 @@ function assertCalldata(data) {
 }
 
 /**
+ * 把批量步骤扁平化成可执行调用队列（纯函数，不触网）：
+ * - step.items[] 包裹形态：取 item.data（旧聚合器返回）或 item 本身；
+ * - 直接 { to, data } 形态：原样入队；
+ * 缺少 to/data 的条目直接丢弃（旧行为：不构建交易，也不伪造步骤）。
+ */
+export function flattenEvmCallSteps(steps = []) {
+  const queue = [];
+  for (const step of Array.isArray(steps) ? steps : []) {
+    if (step && Array.isArray(step.items) && step.items.length > 0) {
+      for (const item of step.items) {
+        const itemData = item && item.data ? item.data : item;
+        if (itemData && itemData.to && itemData.data) queue.push(itemData);
+      }
+    } else if (step && step.to && step.data) {
+      queue.push(step);
+    }
+  }
+  return queue;
+}
+
+/**
  * 发送任意 EVM 合约调用（原生/ERC-20 之外的 Swap、Staking、DApp 通用路径）。
  * gasPriceWei / gasLimit / bufferBps 由调用方（Domain）按旧行为决定。
  */

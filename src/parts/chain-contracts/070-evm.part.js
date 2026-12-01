@@ -1,380 +1,171 @@
   // ==================== EVM RPC & Smart Contract Execution ====================
+  // C2-EVM-03：链配置/RPC 选择、gas 策略、回执与 revert 解码、代币元数据与 allowance 整形、
+  // Multicall3、Arc 参数归一、EIP-712 签名的唯一实现都在 src/chains/evm/（multicall/rpc/chain-config/
+  // balances/receipt/provider/gas/typed-data/arc-usdc）。旧分片是经典脚本、无法 import ESM：
+  // 浏览器取 Domain 出口发布的 globalThis.NearCAExecution.evm，Node 旧测试/构建走 safeRequire。
+  // 本分片只保留依赖注入（ethers / RPC 传输 / 节点池 / api / 助记词自愈）与 i18n 文案映射。
+  // 桥接缺失时显式告警：读路径按旧语义返回 null（UI 显示 --），绝不伪造余额或回执。
+  let _evmChainsBridge = null;
+  let _evmChainsWarned = false;
+  function getEvmChains() {
+    if (_evmChainsBridge) return _evmChainsBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
+    _evmChainsBridge = bridge || safeRequire('./chains/evm/index.mjs');
+    if (!_evmChainsBridge && !_evmChainsWarned) {
+      _evmChainsWarned = true;
+      console.warn('[legacy] EVM Chains bridge unavailable (NearCAExecution.evm / src/chains/evm/index.mjs); EVM reads degrade to null');
+    }
+    return _evmChainsBridge;
+  }
+
+  function evmChainsCall(name, args) {
+    const evm = getEvmChains();
+    const fn = evm && evm[name];
+    if (typeof fn !== 'function') {
+      const err = new Error(`EVM Chains bridge missing: ${name}`);
+      err.code = 'EVM_CHAINS_UNAVAILABLE';
+      throw err;
+    }
+    return fn(...args);
+  }
+
+  function createEvmRpcTransport(chainKey) {
+    return (payload, timeoutMs) => {
+      const evm = getEvmChains();
+      if (!evm) return Promise.resolve(null);
+      return evm
+        .callEvmJsonRpc({ pool: getEvmRpcPool(chainKey), payload, send: fetchJsonWithTimeout, timeoutMs })
+        .catch(() => null);
+    };
+  }
+
+  function createEvmChainReceiptGetter(chainKey) {
+    const evm = getEvmChains();
+    if (!evm) return null;
+    return evm.createEvmReceiptFetcher({ pool: getEvmRpcPool(chainKey), send: fetchJsonWithTimeout });
+  }
 
   function sliceEvmUint256WordHex(hexResult, wordIndex = 0) {
-    const clean = String(hexResult || '').replace(/^0x/i, '');
-    const start = wordIndex * 64;
-    if (clean.length < start + 64) return '0';
-    return BigInt('0x' + clean.slice(start, start + 64)).toString();
+    return evmChainsCall('sliceUint256Word', [hexResult, wordIndex]);
   }
 
   function encodeMulticall3Aggregate3(calls = []) {
-    const selector = '82ad56cb';
-    const count = calls.length;
-    const headWords = [
-      '0000000000000000000000000000000000000000000000000000000000000020',
-      count.toString(16).padStart(64, '0')
-    ];
-    let elemOffset = count * 32;
-    const offsetWords = [];
-    const bodyChunks = [];
-
-    for (const c of calls) {
-      offsetWords.push(elemOffset.toString(16).padStart(64, '0'));
-      const targetHex = String(c.target || '').replace(/^0x/i, '').toLowerCase().padStart(64, '0');
-      const allowHex = (c.allowFailure ? 1 : 0).toString(16).padStart(64, '0');
-      const dataRelOff = (96).toString(16).padStart(64, '0');
-      const dataClean = String(c.callData || '').replace(/^0x/i, '').toLowerCase();
-      const dataByteLen = Math.floor(dataClean.length / 2);
-      const dataLenHex = dataByteLen.toString(16).padStart(64, '0');
-      const paddedLen = Math.ceil(dataClean.length / 64) * 64;
-      const dataPadded = dataClean.padEnd(paddedLen, '0');
-      const chunk = targetHex + allowHex + dataRelOff + dataLenHex + dataPadded;
-      bodyChunks.push(chunk);
-      elemOffset += chunk.length / 2;
-    }
-
-    return '0x' + selector + headWords.join('') + offsetWords.join('') + bodyChunks.join('');
+    return evmChainsCall('encodeMulticall3Aggregate3', [calls]);
   }
 
   function decodeMulticall3Aggregate3Result(hexResult) {
-    const clean = String(hexResult || '').replace(/^0x/i, '');
-    if (clean.length < 128) return null;
-    const readWord = (byteOff) => {
-      const start = byteOff * 2;
-      if (start + 64 > clean.length) return 0n;
-      return BigInt('0x' + clean.slice(start, start + 64));
-    };
-    const arrOffset = Number(readWord(0));
-    const count = Number(readWord(arrOffset));
-    if (!Number.isFinite(count) || count < 0 || count > 2000) return null;
-    const elemsBase = arrOffset + 32;
-    const out = [];
-    for (let i = 0; i < count; i++) {
-      const rel = Number(readWord(elemsBase + i * 32));
-      const elemPos = elemsBase + rel;
-      const success = readWord(elemPos) !== 0n;
-      const dataRel = Number(readWord(elemPos + 32));
-      const dataPos = elemPos + dataRel;
-      const dataByteLen = Number(readWord(dataPos));
-      const hexStart = (dataPos + 32) * 2;
-      const hexEnd = hexStart + dataByteLen * 2;
-      const returnData = hexEnd <= clean.length ? ('0x' + clean.slice(hexStart, hexEnd)) : '0x';
-      out.push({ success: Boolean(success && dataByteLen > 0), returnData });
-    }
-    return out;
+    return evmChainsCall('decodeMulticall3Aggregate3Result', [hexResult]);
   }
 
   async function callEvmRpc(chainKey, payload, timeoutMs = 6000) {
-    const pool = getEvmRpcPool(chainKey);
-    if (!pool) return null;
-    const infra = getInfra();
-
-    const effTimeout = Math.min(timeoutMs, 5000);
-    const bodyStr = JSON.stringify(payload);
-    const isBatch = Array.isArray(payload);
-    const methodName = !isBatch && payload && payload.method ? String(payload.method) : '';
-    const isReadOnly = isBatch || !/sendRawTransaction|sendTransaction/i.test(methodName);
-
-    return pool
-      .run(
-        async (rpcUrl, signal) => {
-          const res = await fetchJsonWithTimeout(
-            rpcUrl,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: bodyStr,
-              signal
-            },
-            effTimeout
-          );
-          if (Array.isArray(res)) {
-            const allErrors = res.length > 0 && res.every((item) => item && item.error && item.result === undefined);
-            if (allErrors) {
-              return isDeterministicJsonRpcError(res[0].error) ? infra.success(null) : infra.retry(90_000);
-            }
-            return infra.success(res);
-          }
-          if (res && res.result !== undefined && !res.error) {
-            return infra.success(res);
-          }
-          if (res && res.error) {
-            return isDeterministicJsonRpcError(res.error) ? infra.success(null) : infra.retry(90_000);
-          }
-          return infra.retry(0);
-        },
-        { hedgeDelayMs: isReadOnly ? 1500 : 0 }
-      )
-      .catch(() => null);
+    const key = String(chainKey || '').toLowerCase();
+    return createEvmRpcTransport(key)(payload, timeoutMs);
   }
 
-  function isEvmReceiptSuccess(receipt) {
-    if (!receipt || typeof receipt !== 'object') return false;
-    const st = receipt.status;
-    if (st === undefined || st === null) return false;
-    if (typeof st === 'number') return st === 1;
-    if (typeof st === 'boolean') return st;
-    const norm = String(st).trim().toLowerCase();
-    return norm === '0x1' || norm === '1' || norm === '0x01';
+  // 回执/授权错误的 code → 中英文案（i18n 只留在旧层；Chains 只抛 code + txHash + revert 原因）。
+  function mapEvmReceiptError(err, txHash, zhOverride, enOverride) {
+    const code = err && err.code;
+    const tag = txHash ? ` (tx: ${txHash})` : '';
+    const reasonText = err && err.revertReason && err.revertReason.message ? `: ${err.revertReason.message}` : '';
+    if (code === 'EVM_TX_REVERTED') {
+      return new Error(zhOverride || t(`链上交易执行失败${reasonText}${tag}`, `On-chain transaction reverted${reasonText}${tag}`));
+    }
+    if (code === 'EVM_RECEIPT_TIMEOUT') {
+      return new Error(t(`链上交易确认超时，请到区块浏览器核对结果${tag}`, `On-chain transaction confirmation timed out; please check explorer${tag}`));
+    }
+    if (code === 'EVM_TX_HASH_MISSING') {
+      return new Error(t('EVM 交易广播未返回交易哈希', 'EVM transaction broadcast returned no txHash'));
+    }
+    if (code === 'EVM_CHAINS_UNAVAILABLE') {
+      return new Error(t('EVM 链能力不可用', 'EVM chain capability unavailable'));
+    }
+    return err;
   }
 
   async function waitForEvmTxConfirmation(chainKey, txHash, timeoutMs = 45000) {
     if (!txHash) return null;
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const res = await callEvmRpc(
-        chainKey,
-        { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] },
-        5000
-      ).catch(() => null);
-      const receipt = res && res.result ? res.result : null;
-      if (receipt && (receipt.blockNumber || (receipt.status !== undefined && receipt.status !== null))) {
-        if (receipt.status !== undefined && receipt.status !== null && !isEvmReceiptSuccess(receipt)) {
-          throw new Error(t(`链上交易执行失败 (tx: ${txHash})`, `On-chain transaction reverted (tx: ${txHash})`));
-        }
-        if (isEvmReceiptSuccess(receipt) || receipt.blockNumber) {
-          return receipt;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1800));
+    const getReceipt = createEvmChainReceiptGetter(chainKey);
+    if (!getReceipt) return null;
+    const evm = getEvmChains();
+    try {
+      return await evm.waitForEvmTxConfirmation({ getReceipt, txHash, timeoutMs });
+    } catch (err) {
+      throw mapEvmReceiptError(err, txHash);
     }
-    return null;
   }
 
   async function confirmEvmTxOrThrow(chainKey, txHash, timeoutMs = 45000) {
-    if (!txHash) {
-      throw new Error(t('EVM 交易广播未返回交易哈希', 'EVM transaction broadcast returned no txHash'));
+    const getReceipt = createEvmChainReceiptGetter(chainKey);
+    const evm = getEvmChains();
+    if (!evm || !getReceipt) throw mapEvmReceiptError({ code: 'EVM_CHAINS_UNAVAILABLE' }, txHash);
+    try {
+      return await evm.confirmEvmTxOrThrow({ getReceipt, txHash, timeoutMs });
+    } catch (err) {
+      throw mapEvmReceiptError(err, txHash);
     }
-    const receipt = await waitForEvmTxConfirmation(chainKey, txHash, timeoutMs);
-    if (!receipt) {
-      throw new Error(t(`链上交易确认超时，请到区块浏览器核对结果 (tx: ${txHash})`, `On-chain transaction confirmation timed out; please check explorer (tx: ${txHash})`));
-    }
-    if (!isEvmReceiptSuccess(receipt)) {
-      throw new Error(t(`链上交易执行失败 (tx: ${txHash})`, `On-chain transaction reverted (tx: ${txHash})`));
-    }
-    return receipt;
   }
 
   async function waitForApprovalReceipt(chainKey, txResp) {
-    const receipt = await txResp.wait(1).catch((err) => {
-      if (err && err.code === 'CALL_EXCEPTION') {
-        throw new Error(t(`授权交易执行失败 (tx: ${txResp.hash})`, `Approval transaction reverted (tx: ${txResp.hash})`));
+    const getReceipt = createEvmChainReceiptGetter(chainKey);
+    const evm = getEvmChains();
+    if (!evm || !getReceipt) throw mapEvmReceiptError({ code: 'EVM_CHAINS_UNAVAILABLE' }, txResp && txResp.hash);
+    try {
+      return await evm.settleEvmTxResponse({ txResponse: txResp, getReceipt, timeoutMs: 45000 });
+    } catch (err) {
+      const code = err && err.code;
+      const hash = txResp && txResp.hash;
+      if (code === 'EVM_RECEIPT_TIMEOUT') {
+        throw new Error(t('授权交易确认超时，请稍后重试', 'Approval confirmation timed out; please retry'));
       }
-      return waitForEvmTxConfirmation(chainKey, txResp.hash, 45000);
-    });
-    if (!receipt) {
-      throw new Error(t('授权交易确认超时，请稍后重试', 'Approval confirmation timed out; please retry'));
+      throw mapEvmReceiptError(
+        err,
+        hash,
+        code === 'EVM_TX_REVERTED' ? t(`授权交易执行失败 (tx: ${hash})`, `Approval transaction reverted (tx: ${hash})`) : null
+      );
     }
-    if (receipt.status !== undefined && receipt.status !== null && !isEvmReceiptSuccess(receipt)) {
-      throw new Error(t(`授权交易执行失败 (tx: ${txResp.hash})`, `Approval transaction reverted (tx: ${txResp.hash})`));
-    }
-    return receipt;
   }
 
   async function fetchEvmNativeAndErc20Balance(chainKey, evmAddress, tokenContract = null, decimals = 18) {
     const key = String(chainKey || '').toLowerCase();
     const cfg = EVM_CHAINS[key];
-    const addr = String(evmAddress || '').trim();
-    if (!cfg || !addr) return null;
-
+    const evm = getEvmChains();
+    if (!cfg || !evm) return null;
     try {
-      const nativeRes = await callEvmRpc(
-        key,
-        { jsonrpc: '2.0', id: 1, method: 'eth_getBalance', params: [addr, 'latest'] },
-        6500
-      );
-      if (!nativeRes || typeof nativeRes.result !== 'string' || !nativeRes.result.startsWith('0x')) {
-        return null;
-      }
-      const nativeRaw = BigInt(nativeRes.result === '0x' ? '0x0' : nativeRes.result).toString();
-      const nativeFormatted = Number(fromBaseUnits(nativeRaw, 18));
-
-      let tokenRaw = null;
-      let tokenFormatted = null;
-      const contract = tokenContract ? String(tokenContract).trim() : '';
-      if (contract && contract.toLowerCase() !== NATIVE_EVM_SENTINEL) {
-        const paddedAddr = addr.toLowerCase().replace(/^0x/, '').padStart(64, '0');
-        const tokenRes = await callEvmRpc(
-          key,
-          {
-            jsonrpc: '2.0',
-            id: 2,
-            method: 'eth_call',
-            params: [{ to: contract, data: '0x70a08231' + paddedAddr }, 'latest']
-          },
-          6500
-        );
-        if (tokenRes && typeof tokenRes.result === 'string' && tokenRes.result.startsWith('0x')) {
-          tokenRaw = sliceEvmUint256WordHex(tokenRes.result, 0);
-          tokenFormatted = Number(fromBaseUnits(tokenRaw, decimals));
-        }
-      }
-
-      return {
+      return await evm.fetchEvmNativeAndErc20Balance({
+        rpc: createEvmRpcTransport(key),
+        toUnits: fromBaseUnits,
         chainKey: key,
         chainId: cfg.chainId,
-        nativeRaw,
-        nativeFormatted,
-        tokenRaw,
-        tokenFormatted
-      };
+        address: evmAddress,
+        tokenContract,
+        decimals
+      });
     } catch (_) {
       return null;
     }
   }
 
   /**
-   * 批量查询单条 EVM 链的原生余额与多个 ERC20 balanceOf：
-   * 优先通过 Multicall3.aggregate3 单次 eth_call 查询（无节点 Batch 限制，最快）；
-   * 不支持 Multicall3 或失败时自动降级为 JSON-RPC Batch / 多 RPC 故障转移并发查询。
+   * 批量查询单条 EVM 链的原生余额与多个 ERC20 balanceOf。
+   * 分层顺序（Multicall3 → JSON-RPC Batch → 并发单调用）与降级条件都在 src/chains/evm/balances.mjs。
    */
   async function fetchEvmChainBalancesBatch(chainKey, evmAddress, tokenQueries = []) {
     const key = String(chainKey || '').toLowerCase();
     const cfg = EVM_CHAINS[key];
-    const addr = String(evmAddress || '').trim();
-    if (!cfg || !addr) return null;
-
-    const validTokens = (Array.isArray(tokenQueries) ? tokenQueries : [])
-      .filter((q) => q && q.contract && String(q.contract).trim().toLowerCase() !== NATIVE_EVM_SENTINEL)
-      .map((q) => ({
-        contract: String(q.contract).trim(),
-        decimals: Number.isFinite(Number(q.decimals)) ? Number(q.decimals) : 18
-      }));
-
-    const paddedAddr = addr.toLowerCase().replace(/^0x/, '').padStart(64, '0');
-    const tokens = Object.create(null);
-    const evmPool = getEvmRpcPool(key);
-    const allInCooldown = () => Boolean(evmPool && evmPool.allCooling());
-
+    const evm = getEvmChains();
+    if (!cfg || !evm) return null;
     try {
-      if (validTokens.length === 0) {
-        const natOnlyRes = await callEvmRpc(
-          key,
-          { jsonrpc: '2.0', id: 0, method: 'eth_getBalance', params: [addr, 'latest'] },
-          5500
-        );
-        if (!natOnlyRes || typeof natOnlyRes.result !== 'string' || !natOnlyRes.result.startsWith('0x')) {
-          return null;
-        }
-        const nativeRaw = BigInt(natOnlyRes.result === '0x' ? '0x0' : natOnlyRes.result).toString();
-        const nativeFormatted = Number(fromBaseUnits(nativeRaw, 18));
-        return { chainKey: key, chainId: cfg.chainId, nativeRaw, nativeFormatted, tokens };
-      }
-
-      // 1. Multicall3 aggregate3 (1 eth_call for native ETH + all ERC20 tokens)
-      if (cfg.supportsMulticall3 !== false) {
-        const allCalls = [
-          { target: MULTICALL3_ADDRESS, allowFailure: true, callData: '0x4d2301cc' + paddedAddr },
-          ...validTokens.map((q) => ({
-            target: q.contract,
-            allowFailure: true,
-            callData: '0x70a08231' + paddedAddr
-          }))
-        ];
-        const CHUNK_SIZE = 100;
-        const decodedAll = [];
-        let mcOk = true;
-        for (let off = 0; off < allCalls.length; off += CHUNK_SIZE) {
-          const chunk = allCalls.slice(off, off + CHUNK_SIZE);
-          const calldata = encodeMulticall3Aggregate3(chunk);
-          const mcRes = await callEvmRpc(
-            key,
-            {
-              jsonrpc: '2.0',
-              id: `mc3_${off}`,
-              method: 'eth_call',
-              params: [{ to: MULTICALL3_ADDRESS, data: calldata }, 'latest']
-            },
-            5500
-          );
-          const decoded = mcRes && typeof mcRes.result === 'string'
-            ? decodeMulticall3Aggregate3Result(mcRes.result)
-            : null;
-          if (!decoded || decoded.length !== chunk.length) {
-            mcOk = false;
-            break;
-          }
-          decodedAll.push(...decoded);
-        }
-        if (mcOk && decodedAll.length === allCalls.length && decodedAll[0].success) {
-          const nativeRaw = sliceEvmUint256WordHex(decodedAll[0].returnData, 0);
-          const nativeFormatted = Number(fromBaseUnits(nativeRaw, 18));
-          validTokens.forEach((q, idx) => {
-            const item = decodedAll[idx + 1];
-            if (item && item.success && item.returnData && item.returnData !== '0x') {
-              const raw = sliceEvmUint256WordHex(item.returnData, 0);
-              tokens[q.contract.toLowerCase()] = {
-                contract: q.contract,
-                raw,
-                formatted: Number(fromBaseUnits(raw, q.decimals))
-              };
-            }
-          });
-          return { chainKey: key, chainId: cfg.chainId, nativeRaw, nativeFormatted, tokens };
-        }
-        if (allInCooldown()) return null;
-      }
-
-      // 2. JSON-RPC Batch fallback
-      const batchPayload = [
-        { jsonrpc: '2.0', id: 0, method: 'eth_getBalance', params: [addr, 'latest'] },
-        ...validTokens.map((q, idx) => ({
-          jsonrpc: '2.0',
-          id: idx + 1,
-          method: 'eth_call',
-          params: [{ to: q.contract, data: '0x70a08231' + paddedAddr }, 'latest']
-        }))
-      ];
-
-      const batchRes = await callEvmRpc(key, batchPayload, 5500);
-      if (Array.isArray(batchRes) && batchRes.length > 0) {
-        const byId = new Map();
-        for (const item of batchRes) {
-          if (item && item.id !== undefined) byId.set(item.id, item);
-        }
-        const natItem = byId.get(0);
-        if (natItem && typeof natItem.result === 'string' && natItem.result.startsWith('0x')) {
-          const nativeRaw = BigInt(natItem.result === '0x' ? '0x0' : natItem.result).toString();
-          const nativeFormatted = Number(fromBaseUnits(nativeRaw, 18));
-          validTokens.forEach((q, idx) => {
-            const item = byId.get(idx + 1);
-            if (item && typeof item.result === 'string' && item.result.startsWith('0x')) {
-              const raw = sliceEvmUint256WordHex(item.result, 0);
-              tokens[q.contract.toLowerCase()] = {
-                contract: q.contract,
-                raw,
-                formatted: Number(fromBaseUnits(raw, q.decimals))
-              };
-            }
-          });
-          return { chainKey: key, chainId: cfg.chainId, nativeRaw, nativeFormatted, tokens };
-        }
-      }
-      if (allInCooldown()) return null;
-
-      // 3. Concurrent individual calls fallback
-      const [natRes, ...ercResults] = await Promise.all([
-        callEvmRpc(key, batchPayload[0], 5500),
-        ...validTokens.map((_, idx) => callEvmRpc(key, batchPayload[idx + 1], 5500))
-      ]);
-      if (!natRes || typeof natRes.result !== 'string' || !natRes.result.startsWith('0x')) {
-        return null;
-      }
-      const nativeRaw = BigInt(natRes.result === '0x' ? '0x0' : natRes.result).toString();
-      const nativeFormatted = Number(fromBaseUnits(nativeRaw, 18));
-      validTokens.forEach((q, idx) => {
-        const res = ercResults[idx];
-        if (res && typeof res.result === 'string' && res.result.startsWith('0x')) {
-          const raw = sliceEvmUint256WordHex(res.result, 0);
-          tokens[q.contract.toLowerCase()] = {
-            contract: q.contract,
-            raw,
-            formatted: Number(fromBaseUnits(raw, q.decimals))
-          };
-        }
+      const pool = getEvmRpcPool(key);
+      return await evm.fetchEvmChainBalancesBatch({
+        rpc: createEvmRpcTransport(key),
+        toUnits: fromBaseUnits,
+        chainKey: key,
+        chainId: cfg.chainId,
+        address: evmAddress,
+        tokenQueries,
+        supportsMulticall3: cfg.supportsMulticall3 !== false,
+        allCooling: () => Boolean(pool && pool.allCooling())
       });
-
-      return { chainKey: key, chainId: cfg.chainId, nativeRaw, nativeFormatted, tokens };
     } catch (_) {
       return null;
     }
@@ -383,42 +174,19 @@
   const ARC_USDC_PRECOMPILE = '0x3600000000000000000000000000000000000000';
   const LIFI_API_URL = 'https://li.quest/v1';
 
-  /**
-   * Unifies Arc Mainnet (5042) native USDC (18 decimals) vs precompile ERC-20 USDC (6 decimals).
-   */
-  function getOrderedHealthyEvmRpcs(chainKey) {
-    const pool = getEvmRpcPool(chainKey);
-    return pool ? pool.order() : [];
-  }
-
-  function createEvmStaticProvider(cfg, rpcUrl, ethersLib) {
-    const net = (ethersLib.Network && typeof ethersLib.Network.from === 'function')
-      ? ethersLib.Network.from({ name: String(cfg.name || 'evm').toLowerCase(), chainId: cfg.chainId })
-      : cfg.chainId;
-    return new ethersLib.JsonRpcProvider(rpcUrl, net, { staticNetwork: true });
-  }
-
-  async function withEvmProviderFailover(chainKey, ethersLib, taskFn) {
-    const cfg = EVM_CHAINS[String(chainKey || '').toLowerCase()];
+  // 节点级故障转移（provider 构建 + 确定性错误 fatal 判定）在 src/chains/evm/provider.mjs。
+  function withEvmProviderFailover(chainKey, ethersLib, taskFn) {
+    const key = String(chainKey || '').toLowerCase();
+    const cfg = EVM_CHAINS[key];
+    const evm = getEvmChains();
     if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
-    const pool = getEvmRpcPool(chainKey);
-    if (!pool) throw new Error(t('EVM RPC 执行失败', 'EVM RPC execution failed'));
-    const infra = getInfra();
-    return pool.run(async (rpcUrl) => {
-      const provider = createEvmStaticProvider(cfg, rpcUrl, ethersLib);
-      try {
-        return infra.success(await taskFn(provider, cfg, rpcUrl));
-      } catch (err) {
-        const msg = String((err && (err.shortMessage || err.message)) || '').toLowerCase();
-        const isRevert = Boolean(
-          err &&
-            (err.code === 'CALL_EXCEPTION' ||
-              err.code === 'INSUFFICIENT_FUNDS' ||
-              err.code === 'NONCE_EXPIRED' ||
-              /reverted|insufficient funds|already known/i.test(msg))
-        );
-        return isRevert ? infra.fatal(err) : infra.retry(90_000, err);
-      }
+    if (!evm) throw mapEvmReceiptError({ code: 'EVM_CHAINS_UNAVAILABLE' });
+    return evm.runEvmWithProviderFailover({
+      pool: getEvmRpcPool(key),
+      ethers: ethersLib,
+      chainId: cfg.chainId,
+      name: cfg.name || key,
+      task: (provider) => taskFn(provider)
     });
   }
 
@@ -452,10 +220,11 @@
 
   function createEvmSendDeps(bridge, chainKey) {
     const key = String(chainKey || '').toLowerCase();
+    const getReceipt = createEvmChainReceiptGetter(key);
     return {
       ethers: bridge.ethersLib,
       runWithProvider: (taskFn) => withEvmProviderFailover(key, bridge.ethersLib, (provider) => taskFn(provider)),
-      getReceipt: (txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null)
+      getReceipt: getReceipt || ((txHash) => callEvmRpc(key, { jsonrpc: '2.0', id: 'receipt', method: 'eth_getTransactionReceipt', params: [txHash] }, 5000).then((res) => (res && res.result) || null))
     };
   }
 
@@ -565,67 +334,39 @@
     return executeEvmSend({ mode: 'mpc', wallet, chainKey, to, data, value, approvalToken, spender, amountRaw, mpcPath: path, gasPriceWei, gasLimit });
   }
 
+  // EIP-712 签名实现（本地私钥 vs NEAR MPC + 复原地址校验）在 src/chains/evm/typed-data.mjs；
+  // 这里只注入 ethers、MPC 回调与助记词自愈，并把 code 映射成中英文案。
+  function mapEvmTypedDataError(err) {
+    const code = err && err.code;
+    if (code === 'EVM_WALLET_REQUIRED') return new Error(t('钱包对象不可用', 'Wallet is required'));
+    if (code === 'EVM_ETHERS_REQUIRED') return new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library ethers unavailable'));
+    if (code === 'EVM_FROM_INVALID') return new Error(t('MPC EVM 地址不可用', 'MPC EVM address unavailable'));
+    if (code === 'EVM_MPC_SIGNATURE_INVALID') return new Error(t('NEAR MPC 未返回有效的 Secp256k1 签名', 'NEAR MPC did not return a valid Secp256k1 signature'));
+    if (code === 'EVM_SIGNER_MISMATCH') return new Error(t('MPC 签名恢复地址与发送地址不匹配', 'MPC signature recovered address mismatch'));
+    if (code === 'EVM_CHAINS_UNAVAILABLE') return new Error(t('EVM 链能力不可用', 'EVM chain capability unavailable'));
+    return err;
+  }
+
   async function signEvmTypedDataUnified({ wallet, domain, types, value, path = 'ethereum-1' } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
     const ethersLib = getEthersLib();
     if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library ethers unavailable'));
+    const evm = getEvmChains();
+    if (!evm) throw mapEvmTypedDataError({ code: 'EVM_CHAINS_UNAVAILABLE' });
     const resolvedWallet = await ensureWalletSigningKeysAsync(wallet);
-    const cleanTypes = {};
-    for (const [k, v] of Object.entries(types || {})) {
-      if (k !== 'EIP712Domain') cleanTypes[k] = v;
+    try {
+      return await evm.signEvmTypedData({
+        ethers: ethersLib,
+        wallet: resolvedWallet,
+        domain,
+        types,
+        value,
+        path,
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature({ ...req, wallet: resolvedWallet })
+      });
+    } catch (err) {
+      throw mapEvmTypedDataError(err);
     }
-    if (resolvedWallet.evmPrivateKey) {
-      const signer = new ethersLib.Wallet(resolvedWallet.evmPrivateKey);
-      const rawSig = await signer.signTypedData(domain, cleanTypes, value);
-      const sig = ethersLib.Signature.from(rawSig);
-      return {
-        signature: sig.serialized,
-        r: sig.r,
-        s: sig.s,
-        v: sig.v,
-        yParity: sig.yParity,
-        signerAddress: signer.address,
-        mode: 'local'
-      };
-    }
-    const fromAddr = resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress;
-    if (!fromAddr) throw new Error(t('MPC EVM 地址不可用', 'MPC EVM address unavailable'));
-    const digestHex = ethersLib.TypedDataEncoder.hash(domain, cleanTypes, value);
-    const digestBytes = hexToBytes(digestHex.replace(/^0x/i, ''));
-    const mpcRes = await api.requestNearMpcChainSignature({
-      wallet: resolvedWallet,
-      payloadHash32Bytes: digestBytes,
-      path,
-      domainId: 0
-    });
-    const sigObj = mpcRes && mpcRes.mpcSignature;
-    if (!sigObj || !sigObj.big_r || !sigObj.big_r.affine_point || !sigObj.s || !sigObj.s.scalar) {
-      throw new Error(t('NEAR MPC 未返回有效的 Secp256k1 签名', 'NEAR MPC did not return a valid Secp256k1 signature'));
-    }
-    const rHex = sigObj.big_r.affine_point.slice(2, 66);
-    const sHex = sigObj.s.scalar.padStart(64, '0');
-    const yParityRaw = Number(sigObj.recovery_id || 0) & 1;
-    let sig = ethersLib.Signature.from({ r: `0x${rHex}`, s: `0x${sHex}`, yParity: yParityRaw });
-    let recovered = ethersLib.verifyTypedData(domain, cleanTypes, value, sig.serialized);
-    if (recovered.toLowerCase() !== fromAddr.toLowerCase()) {
-      const altSig = ethersLib.Signature.from({ r: `0x${rHex}`, s: `0x${sHex}`, yParity: yParityRaw ^ 1 });
-      const altRecovered = ethersLib.verifyTypedData(domain, cleanTypes, value, altSig.serialized);
-      if (altRecovered.toLowerCase() === fromAddr.toLowerCase()) {
-        sig = altSig;
-        recovered = altRecovered;
-      } else {
-        throw new Error(t('MPC 签名恢复地址与发送地址不匹配', 'MPC signature recovered address mismatch'));
-      }
-    }
-    return {
-      signature: sig.serialized,
-      r: sig.r,
-      s: sig.s,
-      v: sig.v,
-      yParity: sig.yParity,
-      signerAddress: recovered,
-      mode: 'mpc'
-    };
   }
 
   async function executeEvmTransfer({
@@ -745,4 +486,3 @@
     }
     return sendEvmMpcSignedTransaction({ wallet, chainKey: key, to: tokenContract, data, value: '0', path: 'ethereum-1' });
   }
-
