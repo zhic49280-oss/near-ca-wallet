@@ -1,6 +1,7 @@
+  // 回执面板（#send-tx-receipt）由 Preact SendReceiptPanel 独占；本分片只算视图模型与 i18n 文案。
   function resetSendTxReceipt() {
-    const recEl = $('send-tx-receipt');
-    if (recEl) { recEl.classList.add('hidden'); recEl.innerHTML = ''; }
+    pushSendPanelProps('send-tx-receipt', { visible: false });
+    $('send-tx-receipt')?.classList.add('hidden');
     $('btn-confirm-send')?.classList.remove('hidden');
   }
 
@@ -10,7 +11,7 @@
       closeAllSheets();
       return;
     }
-    // 回执行结构与区块浏览器链接是否可点由 Domain 决定，这里只做 DOM 与 i18n。
+    // 回执行结构与区块浏览器链接是否可点由 Domain 决定，这里只做视图模型与 i18n。
     const domain = getSendDomainModule();
     const rawUrl = typeof getExplorerTxUrl === 'function' ? getExplorerTxUrl(chain, txHash) : '';
     const explorerUrl = domain && typeof domain.resolveSendReceiptExplorerUrl === 'function'
@@ -23,20 +24,18 @@
         { formatAmount: (v, d) => formatBal(v, d), shortenAddress: (a, h, tl) => shortenAddr(a, h, tl) }
       ).rows
       : [{ key: 'status', value: `✅ ${statusText}`, mono: false, tone: 'emerald' }, { key: 'amount', value: `${formatBal(amount, 6)} ${symbol}`, mono: true, tone: '' }, { key: 'recipient', value: shortenAddr(recipient), mono: true, tone: '' }, { key: 'txHash', value: shortenAddr(txHash, 10, 8), mono: true, tone: 'emerald' }];
-    recEl.innerHTML = `
-      ${rows.map((row) => `<div class="meta-row"><span class="meta-key">${escapeHtml(labels[row.key] || row.key)}</span><span class="meta-val${row.mono ? ' mono' : ''}${row.tone ? ` text-${row.tone}` : ''}">${escapeHtml(String(row.value))}</span></div>`).join('')}
-      <div class="flex items-center gap-2" style="margin-top:6px;flex-wrap:wrap;">
-        <button type="button" id="btn-send-receipt-detail" class="btn-ghost-sm" style="flex:1;">${t('查看详情', 'View Details')}</button>
-        ${explorerUrl ? `<a href="${escapeHtml(explorerUrl)}" target="_blank" rel="noopener noreferrer" class="btn-ghost-sm" style="flex:1;text-align:center;text-decoration:none;color:var(--cyan-glow);">${t('区块浏览器 ↗', 'Explorer ↗')}</a>` : ''}
-        <button type="button" id="btn-send-receipt-done" class="btn-primary" style="flex:1;padding:6px 12px;font-size:12px;">${t('完成', 'Done')}</button>
-      </div>
-    `;
+    pushSendPanelProps('send-tx-receipt', {
+      visible: true,
+      rows,
+      labels,
+      explorerUrl,
+      onDetail: () => {
+        if (typeof openTxDetailSheet === 'function') openTxDetailSheet(activityItem, 'sheet-send');
+      },
+      onDone: () => closeAllSheets()
+    });
     recEl.classList.remove('hidden');
     $('btn-confirm-send')?.classList.add('hidden');
-    const detailBtn = $('btn-send-receipt-detail');
-    if (detailBtn) detailBtn.onclick = () => { if (typeof openTxDetailSheet === 'function') openTxDetailSheet(activityItem, 'sheet-send'); };
-    const doneBtn = $('btn-send-receipt-done');
-    if (doneBtn) doneBtn.onclick = () => closeAllSheets();
   }
 
   // 确认弹窗与步骤摘要的组装规则在 Domain（src/domain/send/preview.mjs），这里只注入链名/格式化能力。

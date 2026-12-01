@@ -29,6 +29,15 @@
     return null;
   }
 
+  // 发送 sheet 视图由 Preact SendSheetPanel 独占：本分片只推视图模型，不写这些节点的 DOM；select/input 的 value 仍同步读写。
+  const getSendFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  function pushSendPanelProps(slotId, props) {
+    const fw = getSendFw();
+    if (!fw || typeof fw.setPanelProps !== 'function') return false;
+    fw.setPanelProps(slotId, props);
+    return true;
+  }
+
   // 稳定错误码 → 用户文案（i18n 只在 UI 层做）。
   function describeSendDomainError(res) {
     const p = (res && res.params) || {};
@@ -65,15 +74,8 @@
   }
 
   function renderSendEvmChainPills() {
-    const row = $('send-evm-chain-row');
-    const pills = $('send-evm-chain-pills');
-    if (!row || !pills) return;
     const tokens = getTokens();
-    const choices = EVM_CHAIN_KEYS;
-    pills.innerHTML = choices.map((ck) => {
-      const meta = tokens.getChainMeta(ck);
-      return `<button type="button" class="filter-pill ${_sendTargetEvmChain === ck ? 'active' : ''}" data-action="set-send-evm-chain" data-chain="${ck}">${escapeHtml(meta.shortName)}</button>`;
-    }).join('');
+    pushSendPanelProps('send-evm-chain-pills', { choices: EVM_CHAIN_KEYS.map((ck) => ({ key: ck, label: tokens.getChainMeta(ck).shortName })), activeKey: _sendTargetEvmChain });
   }
 
   function setSendTargetEvmChain(chainKey) {
@@ -116,7 +118,7 @@
   }
 
   function getWalletNativeBalanceForToken(wallet, blockchain, symbol, contractAddress = null) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getSendFw();
     if (!wallet || !fw || typeof fw.resolveWalletNativeBalanceForToken !== 'function') return null;
     const st = getState();
     return fw.resolveWalletNativeBalanceForToken(
@@ -185,7 +187,7 @@
       amtInp.value = '';
     }
     clearSendMaxSweepState(st);
-    if ($('send-detected-net')) $('send-detected-net').textContent = '';
+    pushSendPanelProps('send-detected-net', { text: '', tone: '' });
     $('send-route-preview')?.classList.add('hidden');
     if (typeof resetSendTxReceipt === 'function') resetSendTxReceipt();
     $('send-gas-fix-banner')?.classList.add('hidden');
@@ -205,12 +207,12 @@
   }
 
   function isNativeSendAsset(asset) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getSendFw();
     return Boolean(fw && typeof fw.isNativeSendAsset === 'function' && fw.isNativeSendAsset(asset));
   }
 
   const sendDec = (a, fb = 8) => {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getSendFw();
     return fw && typeof fw.resolveSendDecimals === 'function' ? fw.resolveSendDecimals(a, fb) : (a?.decimals ?? fb);
   };
 
@@ -256,14 +258,14 @@
   }
 
   function isSendMaxSweepActive(st, asset, amtStr) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getSendFw();
     return Boolean(fw && typeof fw.isSendMaxSweepActive === 'function' && fw.isSendMaxSweepActive(st && st.send, asset, amtStr));
   }
 
   function resolveEffectiveSendGasPlan(wallet, asset) {
     const st = getState();
     const contracts = getContracts();
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = getSendFw();
     if (!fw || typeof fw.resolveSendGasPlan !== 'function') {
       return { isNative: false, gasBuffer: null, exactFeeBaseUnits: null, liveGas: null };
     }
@@ -437,14 +439,19 @@
     }
     const asset = getSelectedSendAsset();
     const bal = getSendSourceAvailable();
-    const el = $('send-available-bal');
-    if (el && asset) {
-      el.textContent = `${formatBal(bal, 6)} ${asset.symbol}`;
+    if (asset) {
+      pushSendPanelProps('send-available-bal', { text: `${formatBal(bal, 6)} ${asset.symbol}` });
     }
     if (asset && isNativeSendAsset(asset)) {
       prefetchSendLiveGasAsync(false).catch(() => {});
     }
     handleSendAmountInput();
+  }
+
+  // Gas 预留提示条：容器可见性仍由本分片切换，正文由 Preact 渲染。
+  function hideSendGasFix() {
+    $('send-gas-fix-banner')?.classList.add('hidden');
+    pushSendPanelProps('send-gas-fix-text', { text: '' });
   }
 
   function handleSendAmountInput(opts = {}) {
@@ -456,15 +463,14 @@
       clearSendMaxSweepState(st);
     }
     const fixBanner = $('send-gas-fix-banner');
-    const fixText = $('send-gas-fix-text');
     if (!fixBanner || !wallet || !asset) {
       if (fixBanner) fixBanner.classList.add('hidden');
+      pushSendPanelProps('send-gas-fix-text', { text: '' });
       return null;
     }
     const amt = Number($('send-amount-input')?.value || 0);
     if (!Number.isFinite(amt) || amt <= 0 || !isNativeSendAsset(asset)) {
-      fixBanner.classList.add('hidden');
-      if (fixText) fixText.textContent = '';
+      hideSendGasFix();
       return null;
     }
     const avail = getSendSourceAvailable();
@@ -472,8 +478,7 @@
     const { effectiveAvail, rawUnits } = resolveSendEffectiveAvail(avail, gasPlan, asset);
     const domain = requireSendDomain('evaluateSendAmountHint');
     if (!domain || typeof domain.evaluateSendAmountHint !== 'function') {
-      fixBanner.classList.add('hidden');
-      if (fixText) fixText.textContent = '';
+      hideSendGasFix();
       return null;
     }
     const { feePlan, showFix, gasReserve, gasSymbol, maxSpendableStr } = domain.evaluateSendAmountHint({
@@ -487,14 +492,14 @@
       contracts: getContracts()
     });
     fixBanner.classList.toggle('hidden', !showFix);
-    if (fixText) {
-      fixText.textContent = showFix
+    pushSendPanelProps('send-gas-fix-text', {
+      text: showFix
         ? t(
           `需预留约 ${formatBal(gasReserve, 6)} ${gasSymbol} Gas，最大可转 ${maxSpendableStr} ${asset.symbol}`,
           `Reserve ~${formatBal(gasReserve, 6)} ${gasSymbol} for gas. Max: ${maxSpendableStr} ${asset.symbol}`
         )
-        : '';
-    }
+        : ''
+    });
     return feePlan;
   }
 
@@ -585,11 +590,10 @@
     const crypto = getCrypto();
     const tokens = getTokens();
     const addr = ($('send-recipient-input')?.value || '').trim();
-    const labelEl = $('send-detected-net');
     const evmRow = $('send-evm-chain-row');
-    if (!labelEl) return;
+    const showNet = (text, tone) => pushSendPanelProps('send-detected-net', { text, tone });
     if (!addr) {
-      labelEl.textContent = '';
+      showNet('', '');
       if (evmRow) evmRow.classList.add('hidden');
       updateSendRoutePreview();
       return;
@@ -598,8 +602,7 @@
     const addrCheck = checkChainAddressValid(crypto, net, addr);
     if (net && !addrCheck.valid) {
       if (evmRow) evmRow.classList.add('hidden');
-      labelEl.style.color = 'var(--rose-alert)';
-      labelEl.textContent = addrCheck.error || t('地址校验和无效，请仔细核对大小写或字符', 'Address checksum invalid, please verify');
+      showNet(addrCheck.error || t('地址校验和无效，请仔细核对大小写或字符', 'Address checksum invalid, please verify'), 'var(--rose-alert)');
       updateSendRoutePreview();
       return;
     }
@@ -607,17 +610,14 @@
       if (evmRow) evmRow.classList.remove('hidden');
       renderSendEvmChainPills();
       const evmMeta = tokens.getChainMeta(_sendTargetEvmChain);
-      labelEl.style.color = 'var(--cyan-glow)';
-      labelEl.textContent = `${t('已识别目标网络', 'Detected Network')}: ${evmMeta.name} (EVM)`;
+      showNet(`${t('已识别目标网络', 'Detected Network')}: ${evmMeta.name} (EVM)`, 'var(--cyan-glow)');
     } else if (net) {
       if (evmRow) evmRow.classList.add('hidden');
       const meta = tokens.getChainMeta(net);
-      labelEl.style.color = 'var(--cyan-glow)';
-      labelEl.textContent = `${t('已识别目标网络', 'Detected Network')}: ${meta.name}`;
+      showNet(`${t('已识别目标网络', 'Detected Network')}: ${meta.name}`, 'var(--cyan-glow)');
     } else {
       if (evmRow) evmRow.classList.add('hidden');
-      labelEl.style.color = 'var(--rose-alert)';
-      labelEl.textContent = t('无法识别地址格式，请核对', 'Unrecognized address format');
+      showNet(t('无法识别地址格式，请核对', 'Unrecognized address format'), 'var(--rose-alert)');
     }
     updateSendRoutePreview();
   }
@@ -1042,13 +1042,11 @@
     }
   }
 
-
-  function renderSendRouteSummary(previewEl, props, fallbackText) {
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (fw && typeof fw.mountSendFeeSummaryPanel === 'function') {
-      fw.mountSendFeeSummaryPanel(previewEl, props);
-      return;
-    }
-    previewEl.textContent = fallbackText || '';
+  // 跨链路由摘要（#send-route-preview）由 Preact SendFeeSummaryPanel 独占渲染；
+  // 缺框架的宿主（旧 bundle / 未挂载 App）才写纯文本兜底，二者永不同时生效。
+  function showSendRouteSummary(props, fallbackText) {
+    if (pushSendPanelProps('send-route-preview', props)) return;
+    const previewEl = $('send-route-preview');
+    if (previewEl) previewEl.textContent = fallbackText || '';
   }
 
