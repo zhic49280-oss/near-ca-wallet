@@ -204,18 +204,20 @@ test('FW-3.3: HubToolsPanels exports NearKeysPanel, SolRentPanel, NearStoragePan
 
 test('FW-3.4: ui-controller part integrations exist, preserve fallback, and stay under 60KB', () => {
   const checks = [
-    ['061-token-detail-ui.part.js', 'mountTokenHistoryPanel'],
-    ['220-contacts.part.js', 'mountContactsPanel'],
-    ['180-near-keys.part.js', 'mountNearKeysPanel'],
-    ['200-solana-rent.part.js', 'mountSolRentPanel'],
-    ['210-near-storage.part.js', 'mountNearStoragePanel']
+    // 代币详情弹窗的渲染已整体迁入 Preact（components/TokenDetailPanel.jsx）：
+    // 061 不再按节点调 fw.mount*，而是把视图模型推到独立全局桥，由面板唯一次写入。
+    ['061-token-detail-ui.part.js', '__NEARCA_TOKEN_DETAIL_SHEET__'],
+    ['220-contacts.part.js', 'fw.mountContactsPanel'],
+    ['180-near-keys.part.js', 'fw.mountNearKeysPanel'],
+    ['200-solana-rent.part.js', 'fw.mountSolRentPanel'],
+    ['210-near-storage.part.js', 'fw.mountNearStoragePanel']
   ];
-  for (const [file, fnName] of checks) {
+  for (const [file, token] of checks) {
     const fullPath = path.join(ROOT_DIR, 'src/parts/ui-controller', file);
     const stat = fs.statSync(fullPath);
     assert.ok(stat.size <= 60 * 1024, `${file} (${stat.size} bytes) must stay <= 60KB`);
     const src = fs.readFileSync(fullPath, 'utf8');
-    assert.ok(src.includes(`fw.${fnName}`), `${file} must wire fw.${fnName}`);
+    assert.ok(src.includes(token), `${file} must wire ${token}`);
   }
 });
 

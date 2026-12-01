@@ -634,14 +634,26 @@ test('v6.3 Regression Suite: NEAR Storage Reclaim, Dynamic storage_minimum_balan
       });
       state.wallets = [w];
       state.activeWalletId = w.id;
-      await withMockedFetch(async () => jsonResponse({ txns: [] }), async () => {
-        uiController.openTokenDetailSheet('RHEA');
-        await new Promise((r) => setTimeout(r, 20));
-        const histHtml = domMap.get('token-detail-history-list').innerHTML;
-        assert.ok(histHtml.includes('-100 RHEA'));
-        assert.ok(histHtml.includes('+50 RHEA'));
-        assert.equal(histHtml.includes('挖矿') || histHtml.includes('>Mining<'), false);
-      });
+      // 渲染已迁入 Preact：旧分片只推视图模型，这里截获并断言交给 TokenHistoryPanel 的数据。
+      const pushes = [];
+      const prevBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { pushes.push(view); return true; } };
+      try {
+        await withMockedFetch(async () => jsonResponse({ txns: [] }), async () => {
+          uiController.openTokenDetailSheet('RHEA');
+          await new Promise((r) => setTimeout(r, 20));
+          const view = pushes[pushes.length - 1];
+          assert.ok(view && view.history, 'token detail must push a history view model');
+          const parts = view.history.items.map((it) => view.history.resolveTxDisplayParts(it, 'RHEA').amtText);
+          assert.ok(parts.includes('-100 RHEA'), `stake outflow must be -100 RHEA, got ${JSON.stringify(parts)}`);
+          assert.ok(parts.includes('+50 RHEA'), `unstake inflow must be +50 RHEA, got ${JSON.stringify(parts)}`);
+          assert.equal(parts.some((t) => t.includes('挖矿') || t.includes('Mining')), false, 'stake/unstake rows must not be labelled mining');
+          assert.equal(domMap.get('token-detail-history-list').innerHTML, '', 'legacy must not write the history list anymore');
+        });
+      } finally {
+        if (prevBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+        else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevBridge;
+      }
     } finally {
       globalThis.document = prevDoc;
       state.wallets = prevWallets;

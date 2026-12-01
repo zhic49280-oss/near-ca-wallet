@@ -363,3 +363,10 @@ export default {
   TxHistorySheetPanel,
   TxDetailPanel
 };
+
+// 代币详情弹窗（`#sheet-token-detail`）的唯一渲染实现在 `TokenDetailPanel.jsx`。
+// `main.jsx`（本轮改动白名单外）只 import 本 barrel，不能再加一行 import；
+// 这里 re-export 让面板模块进入应用模块图，模块加载时把落笔入口发布到
+// `globalThis.__NEARCA_TOKEN_DETAIL_SHEET__`，供经典脚本分片 061 推 props。
+export { applyTokenDetailSheet, TOKEN_DETAIL_SHEET_KEY } from './TokenDetailPanel.jsx';
+
