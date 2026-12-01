@@ -53,7 +53,7 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
   );
 });
 
-test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', () => {
+test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
     ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
     ['src/parts/ui-controller/163-perps-trade.part.js', ['executePerpOrderUI'], 'st.perp.submitting = true'],
@@ -65,8 +65,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
     ['src/parts/ui-controller/210-near-storage.part.js', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
     ['src/parts/ui-controller/151-limit-orders-ui.part.js', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/parts/ui-controller/180-near-keys.part.js', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
-    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcProposal'], '_wcApprovingProposal = true'],
-    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcRequest'], '_wcApprovingRequest = true']
+    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcProposal'], '_wcApprovingProposal = true']
   ];
   for (const [relPath, fnNames, lockAssign] of checks) {
     const src = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
@@ -82,6 +81,35 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
       }
     }
   }
+
+  // approveWcRequest 的忙态锁已迁入 Domain（wc-request-flow.mjs）+ Chains（wc-ports.mjs）：
+  // 真实行为断言 setBusy(true) 一定早于 confirmSecurity（verifySecurityAuthAsync）触发。
+  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
+  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.mjs');
+  const order = [];
+  const addr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+  const session = {
+    topic: 't_lock',
+    namespaces: { eip155: { chains: ['eip155:1'], accounts: [`eip155:1:${addr}`], methods: ['personal_sign'] } }
+  };
+  const flow = createWcRequestFlow({
+    getState: () => ({ wc: { pendingRequest: { id: 1, topic: 't_lock', params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [addr, 'hi'] } } } } }),
+    getClient: () => ({ session: { get: () => session }, respondSessionRequest: async () => {} }),
+    getWallet: () => ({ id: 'w1' }),
+    getWalletRef: () => ({ walletId: 'w1', evmAddress: addr.toLowerCase(), solAddress: '', nearAccountId: '' }),
+    getSessionWallets: () => ({ sync: () => ({ t_lock: 'w1' }) }),
+    buildPorts: (w) => ({
+      evmChains: [],
+      ports: createEvmWcPorts({
+        wallet: w,
+        chains: { evm: { signWcPersonalMessage: async () => ({ signature: '0xsig' }) } },
+        loadEthers: async () => ({}),
+        confirmSecurity: async () => { order.push('auth'); return false; }
+      })
+    })
+  });
+  await flow.approveRequest({ setBusy: (v) => order.push(`busy:${v}`) });
+  assert.deepEqual(order, ['busy:true', 'auth', 'busy:false']);
 });
 
 test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string precision, WNEAR balance & qtcDepositAddressAt', () => {

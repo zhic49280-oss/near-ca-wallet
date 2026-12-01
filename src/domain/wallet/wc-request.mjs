@@ -46,7 +46,7 @@ function isEvmAddressHex(value) {
   return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value.trim());
 }
 
-function parseHexBigInt(value) {
+export function parseHexBigInt(value) {
   const s = String(value === undefined || value === null ? '' : value).trim();
   if (!s || s === '0x' || s === '0X') return 0n;
   try {
@@ -401,4 +401,41 @@ export async function runWcRequest({
   } catch (err) {
     return { ok: false, stage: 'execute', plan, error: toErrorPayload(err), result: null };
   }
+}
+
+/**
+ * 请求审批卡视图模型（只整形，不渲染、不做 i18n、不碰私钥）。
+ * 高危判定仍由 UI（WalletConnectPanelText）基于本视图模型给出；calldata 解码不在 Domain。
+ * @param {object} opts
+ * @param {object|null} opts.event 待处理 WC 请求（{ id, topic, params }）
+ * @param {object|null} [opts.session] DApp 会话（取 peer.metadata.name）
+ * @param {boolean} [opts.approving] 审批是否在途
+ * @param {object|null} [opts.evmChains] 链配置表（chainId/symbol），用于原生币符号
+ */
+export function buildWcRequestVm({ event = null, session = null, approving = false, evmChains = null } = {}) {
+  if (!event) return { empty: true };
+  const req = (event.params && event.params.request) || {};
+  const chainId = (event.params && event.params.chainId) || 'eip155:1';
+  const peerMeta = session && session.peer && session.peer.metadata ? session.peer.metadata : null;
+  const vm = {
+    empty: false,
+    id: event.id,
+    topic: event.topic,
+    method: req.method || '',
+    params: req.params,
+    chainId,
+    dappName: (peerMeta && peerMeta.name) || '',
+    approving: Boolean(approving),
+    valueText: '',
+    symbol: '',
+    highRisk: false
+  };
+  if (req.method === 'eth_sendTransaction' && Array.isArray(req.params) && req.params[0]) {
+    const tx = req.params[0];
+    vm.valueText = fromBaseUnits(parseHexBigInt(tx.value).toString(), 18);
+    const cidNum = Number(String(chainId).split(':')[1] || 1);
+    const entry = evmChains ? Object.values(evmChains).find((c) => c && c.chainId === cidNum) : null;
+    vm.symbol = (entry && entry.symbol) || 'ETH';
+  }
+  return vm;
 }

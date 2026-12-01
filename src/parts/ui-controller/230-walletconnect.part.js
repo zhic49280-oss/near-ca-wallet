@@ -1,153 +1,17 @@
   // ==================== WalletConnect v2 Init, Pairing & 请求编排（Domain → Chains） ====================
   // 请求处理流程：Domain.authorizeRequest（本地权限裁决，不通过即本地拒绝）→ Domain.planRequest（计划对象）
-  //   → Chains wc-signer（真实签名）→ 只把签名 / txHash 回给 DApp。
-  // 本分片不读私钥：wallet 直接交给 Chains 的签名函数，返回值只有签名 / 交易哈希。
-  // 渲染与文案（含错误码文案、方法名、高危提示）全在 WalletConnectPanel*.jsx，本分片只留编排。
+  //   → Chains wc-ports（真实签名/广播）→ 只把签名 / txHash 回给 DApp。
+  // SDK 生命周期在 src/infra/walletconnect/，端口在 src/chains/*/wc-ports.mjs；本片不读私钥。
 
-  let _wcInitPromise = null;
-  let _wcInitProjectId = '';
   let _wcApprovingProposal = false;
   let _wcApprovingRequest = false;
 
+  /** SDK 生命周期（Infra 唯一实现）：本片只负责取 projectId 再交给生命周期。 */
   async function ensureWcReady() {
     const st = getState();
-    const domain = requireWcDomain('ensureWcReady');
     const projectId = (st.wc.projectId || DEFAULT_WC_PROJECT_ID).trim();
     st.wc.projectId = projectId;
-    if (!projectId) {
-      updateWcStatusPill('未配置 ID', 'No ID', false);
-      return null;
-    }
-    if (st.wc.client && st.wc.initProjectId === projectId) {
-      try {
-        await ensureWcRelayerConnected(st.wc.client, 6000);
-        updateWcStatusPill('已就绪', 'Ready', true);
-        return st.wc.client;
-      } catch (_) {
-        const deadClient = st.wc.client;
-        st.wc.client = null;
-        st.wc.initProjectId = '';
-        await teardownWcClient(deadClient);
-      }
-    }
-    if (st.wc.client && st.wc.initProjectId !== projectId) {
-      const prevClient = st.wc.client;
-      st.wc.client = null;
-      st.wc.initProjectId = '';
-      st.wc.pendingProposal = null;
-      st.wc.pendingRequest = null;
-      await teardownWcClient(prevClient);
-    }
-    if (_wcInitPromise && _wcInitProjectId === projectId) {
-      return _wcInitPromise;
-    }
-    const initTask = (async () => {
-      let sdk = (typeof window !== 'undefined' && window.PearlWalletConnect) || (typeof globalThis !== 'undefined' && globalThis.PearlWalletConnect);
-      if ((!sdk || !sdk.Core || !sdk.Web3Wallet) && typeof document !== 'undefined') {
-        updateWcStatusPill('加载组件...', 'Loading...', false);
-        await loadScriptOnce('walletconnect.umd.min.js?v=7.19', WC_TIMEOUT_MS);
-        sdk = (typeof window !== 'undefined' && window.PearlWalletConnect) || (typeof globalThis !== 'undefined' && globalThis.PearlWalletConnect);
-      }
-      if (!sdk || !sdk.Core || !sdk.Web3Wallet) {
-        throw new Error(t('WalletConnect SDK 未加载', 'WalletConnect SDK unavailable'));
-      }
-      updateWcStatusPill('连接中...', 'Connecting...', false);
-      const core = new sdk.Core({ projectId });
-      let client;
-      try {
-        client = await withTimeout(
-          sdk.Web3Wallet.init({ core, metadata: resolveWcMetadata() }),
-          WC_TIMEOUT_MS,
-          t('连接服务初始化超时，请检查网络后重试', 'Connection service timed out. Check network and retry.')
-        );
-      } catch (err) {
-        await teardownWcClient({ core });
-        updateWcStatusPill('连接超时', 'Init timeout', false);
-        throw err;
-      }
-
-      // 请求队列（纯状态机）唯一实现在 Domain：pending 永远等于队首。
-      const requestQueue = domain.createRequestQueue();
-      const onSessionProposal = (proposal) => {
-        clearWcProposalWaitTimer();
-        setWcPairHint('');
-        st.wc.pendingProposal = proposal;
-        renderWcCards();
-        openSheet('sheet-walletconnect');
-      };
-      const onSessionRequest = (event) => {
-        requestQueue.push(event);
-        st.wc.pendingRequest = requestQueue.pending;
-        renderWcCards();
-        openSheet('sheet-walletconnect');
-      };
-      const drainTopicRequests = (topic) => {
-        if (!topic) return;
-        requestQueue.drainTopic(topic);
-        st.wc.pendingRequest = requestQueue.pending;
-        renderWcCards();
-      };
-      const onSessionDelete = (ev) => {
-        if (ev && ev.topic) {
-          drainTopicRequests(ev.topic);
-          syncWcSessionWalletsCache();
-          if (_wcSessionWallets[ev.topic]) {
-            delete _wcSessionWallets[ev.topic];
-            savePersistedWcSessionWallets();
-          }
-        }
-        renderWcSessions();
-        renderHeaderAndHero();
-      };
-      client.on('session_proposal', onSessionProposal);
-      client.on('session_request', onSessionRequest);
-      client._nexusShiftNextRequest = () => {
-        requestQueue.shift();
-        st.wc.pendingRequest = requestQueue.pending;
-        renderWcCards();
-      };
-      client._nexusDrainTopicRequests = drainTopicRequests;
-      client._nexusClearAllPendingRequests = () => {
-        requestQueue.clear();
-        st.wc.pendingRequest = null;
-        st.wc.pendingProposal = null;
-        renderWcCards();
-      };
-      client._nexusListeners = {
-        proposal: onSessionProposal,
-        request: onSessionRequest,
-        delete: onSessionDelete
-      };
-      if (client.core && client.core.relayer && typeof client.core.relayer.on === 'function') {
-        const onRelayerDisconnect = () => updateWcStatusPill('连接断开', 'Disconnected', false);
-        const onRelayerConnect = () => updateWcStatusPill('已就绪', 'Ready', true);
-        client.core.relayer.on('relayer_disconnect', onRelayerDisconnect);
-        client.core.relayer.on('relayer_connect', onRelayerConnect);
-        client._nexusListeners.relayerDisconnect = onRelayerDisconnect;
-        client._nexusListeners.relayerConnect = onRelayerConnect;
-      }
-      client.on('session_delete', onSessionDelete);
-
-      st.wc.client = client;
-      st.wc.initProjectId = projectId;
-      syncWcSessionWalletsCache();
-      const liveTopics = new Set(Object.keys((typeof client.getActiveSessions === 'function' ? client.getActiveSessions() : null) || {}));
-      const pruned = domain.pruneTopicWalletMap(_wcSessionWallets, liveTopics);
-      for (const mappedTopic of pruned.removedTopics) delete _wcSessionWallets[mappedTopic];
-      if (pruned.removedTopics.length > 0) savePersistedWcSessionWallets();
-      updateWcStatusPill('已就绪', 'Ready', true);
-      renderWcSessions();
-      renderHeaderAndHero();
-      return client;
-    })();
-    _wcInitProjectId = projectId;
-    _wcInitPromise = initTask.finally(() => {
-      if (_wcInitPromise === initTask || _wcInitProjectId === projectId) {
-        _wcInitPromise = null;
-        _wcInitProjectId = '';
-      }
-    });
-    return _wcInitPromise;
+    return wcLifecycle().ensure(projectId);
   }
 
   function toggleWcAdvancedSettings() {
@@ -186,19 +50,17 @@
       saveBtn.textContent = t('连接中...', 'Saving...');
     }
     try {
-      if (!val) {
-        st.wc.projectId = DEFAULT_WC_PROJECT_ID;
-        if (typeof localStorage !== 'undefined') localStorage.removeItem('near_ca_wc_project_id');
-        await withTimeout(ensureWcReady(), 15000, t('连接超时，请重试', 'Connection timed out. Please retry.'));
-        $('wc-advanced-drawer')?.classList.add('hidden');
-        showToast(t('✅ 已恢复内置默认 Project ID', '✅ Restored built-in Project ID'));
-      } else {
-        st.wc.projectId = val;
-        if (typeof localStorage !== 'undefined') localStorage.setItem('near_ca_wc_project_id', val);
-        await withTimeout(ensureWcReady(), 15000, t('连接超时，请重试', 'Connection timed out. Please retry.'));
-        $('wc-advanced-drawer')?.classList.add('hidden');
-        showToast(t('✅ WalletConnect 已就绪', '✅ WalletConnect ready'));
+      // 恢复默认 = 清掉自定义 projectId；保存 = 落 localStorage。两条路径只差 id 与 toast 文案。
+      st.wc.projectId = val || DEFAULT_WC_PROJECT_ID;
+      if (typeof localStorage !== 'undefined') {
+        if (val) localStorage.setItem('near_ca_wc_project_id', val);
+        else localStorage.removeItem('near_ca_wc_project_id');
       }
+      await withWcTimeout(ensureWcReady(), 15000, t('连接超时，请重试', 'Connection timed out. Please retry.'));
+      $('wc-advanced-drawer')?.classList.add('hidden');
+      showToast(val
+        ? t('✅ WalletConnect 已就绪', '✅ WalletConnect ready')
+        : t('✅ 已恢复内置默认 Project ID', '✅ Restored built-in Project ID'));
     } catch (e) {
       showToast(wcErrorText(e, '连接失败', 'Connection failed'));
     } finally {
@@ -233,7 +95,7 @@
     }
     if ($('wc-uri-input')) $('wc-uri-input').value = uri;
     if (!st.wc.projectId) st.wc.projectId = DEFAULT_WC_PROJECT_ID;
-    clearWcProposalWaitTimer();
+    wcLifecycle().clearProposalTimer();
     const btn = $('btn-wc-pair');
     const prevTxt = btn ? btn.textContent : '';
     if (btn) {
@@ -242,21 +104,21 @@
     }
     setWcPairHint('正在连接配对通道...', 'Connecting pairing channel...', 'pending');
     try {
-      const client = await withTimeout(ensureWcReady(), 15000, t('连接服务初始化超时，请重试', 'Connection service timed out. Please retry.'));
+      const client = await withWcTimeout(ensureWcReady(), 15000, t('连接服务初始化超时，请重试', 'Connection service timed out. Please retry.'));
       if (!client) throw new Error(t('WalletConnect 服务未就绪', 'WalletConnect service unavailable'));
-      await withTimeout(
+      await withWcTimeout(
         client.core.pairing.pair({ uri }),
         WC_TIMEOUT_MS,
         t('配对请求超时，请检查网络或刷新二维码重试', 'Pairing request timed out. Check network or refresh QR code.')
       );
       if (!st.wc.pendingProposal) {
-        startWcProposalWaitTimer();
+        wcLifecycle().startProposalTimer();
         setWcPairHint('已发起配对，正在等待 DApp 授权请求...', 'Pairing sent, waiting for DApp approval request...', 'pending');
       }
       showToast(t('已发起配对，等待 DApp 请求...', 'Pairing sent...'));
       return true;
     } catch (e) {
-      clearWcProposalWaitTimer();
+      wcLifecycle().clearProposalTimer();
       setWcPairHintError(e, '配对失败，请刷新二维码重试', 'Pairing failed. Refresh QR code and retry.');
       showToast(wcErrorText(e, '配对失败，请刷新二维码重试', 'Pairing failed. Refresh QR code and retry.'));
       return false;
@@ -289,12 +151,10 @@
     const st = getState();
     if (!st || !st.wc || !st.wc._returnToDAppOnProposalDone) return;
     st.wc._returnToDAppOnProposalDone = false;
-    if (typeof _dappSession !== 'undefined' && _dappSession && _dappSession.nativeOpen && !st.wc.pendingRequest) {
-      if (typeof closeAllSheets === 'function') closeAllSheets();
-      if (typeof setNativeBrowserOverlayVisible === 'function') {
-        setNativeBrowserOverlayVisible(true).catch(() => {});
-      }
-    }
+    const nativeDappOpen = typeof _dappSession !== 'undefined' && _dappSession && _dappSession.nativeOpen;
+    if (!nativeDappOpen || st.wc.pendingRequest) return;
+    if (typeof closeAllSheets === 'function') closeAllSheets();
+    if (typeof setNativeBrowserOverlayVisible === 'function') setNativeBrowserOverlayVisible(true).catch(() => {});
   }
 
   async function approveWcProposal() {
@@ -305,7 +165,7 @@
     const client = st.wc.client;
     const wallet = st.getActiveWallet();
     if (!p || !client || !wallet) return;
-    clearWcProposalWaitTimer();
+    wcLifecycle().clearProposalTimer();
     setWcPairHint('');
     _wcApprovingProposal = true;
     // 按钮禁用/loading 由 Preact 读视图模型的 approving 字段，旧层不再碰 DOM。
@@ -321,16 +181,12 @@
         supportedEvmChainIds
       });
 
-      const approvedSess = await withTimeout(
+      const approvedSess = await withWcTimeout(
         client.approveSession({ id: p.id, namespaces }),
         WC_TIMEOUT_MS,
         t('批准连接超时，请重试', 'Session approval timed out. Please retry.')
       );
-      if (approvedSess && approvedSess.topic) {
-        syncWcSessionWalletsCache();
-        _wcSessionWallets[approvedSess.topic] = wallet.id;
-        savePersistedWcSessionWallets();
-      }
+      if (approvedSess && approvedSess.topic) wcSessionOps().bindSessionWallet(approvedSess.topic, wallet.id);
       st.wc.pendingProposal = null;
       renderWcCards();
       renderWcSessions();
@@ -347,7 +203,7 @@
 
   async function rejectWcProposal() {
     if (_wcApprovingProposal) return;
-    clearWcProposalWaitTimer();
+    wcLifecycle().clearProposalTimer();
     setWcPairHint('');
     const st = getState();
     const p = st.wc.pendingProposal;
@@ -360,265 +216,109 @@
   }
 
   /**
-   * 组合根：把 Domain 计划对象接到 Chains 签名器上。
-   * 端口里只把 wallet 直接交给 Chains，返回给 Domain 的只有签名 / 交易哈希。
+   * 组合根：把 Domain 计划对象接到 Chains 端口上。
+   * 端口里只把 wallet 直接交给 Chains，返回给 Domain 的只有签名 / 交易哈希；旧层只注入设备验证、确认弹窗与活动记录。
+   * 端口工厂唯一实现在各链 wc-ports.mjs（浏览器走 NearCAExecution.wcChainPorts，Node 走 safeRequire）。
    */
   function buildWcPorts(wallet) {
     const contracts = getContracts();
     const chains = requireWcChains('approveWcRequest');
-    const evmChains = Object.entries(contracts.EVM_CHAINS || {}).map(([key, cfg]) => ({
-      key,
-      chainId: cfg && cfg.chainId,
-      symbol: cfg && cfg.symbol
-    }));
-    const nearCreds = () => (typeof contracts.getWalletNearSignerCredentials === 'function'
-      ? contracts.getWalletNearSignerCredentials(wallet)
-      : {});
-    const requestMpc = (args) => contracts.requestNearMpcChainSignature({ wallet, ...args });
-    const loadEthers = async () => {
-      const ethersLib = await ensureEthersLoaded();
-      if (!ethersLib) throw new Error(t('EVM 签名库不可用', 'EVM signer unavailable'));
-      return ethersLib;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridged = (host && host.NearCAExecution && host.NearCAExecution.wcChainPorts) || {};
+    const factories = {
+      evm: bridged.evm || safeRequire('./chains/evm/wc-ports.mjs'),
+      solana: bridged.solana || safeRequire('./chains/solana/wc-ports.mjs'),
+      near: bridged.near || safeRequire('./chains/near/wc-ports.mjs')
+    };
+    if (!factories.evm || !factories.solana || !factories.near) {
+      const err = new Error(t('WalletConnect 签名端口不可用，请更新应用后重试', 'WalletConnect signer ports unavailable; please update the app'));
+      err.code = 'WC_CHAINS_UNAVAILABLE';
+      throw err;
+    }
+    const evmChains = Object.entries(contracts.EVM_CHAINS || {}).map(([key, cfg]) => ({ key, chainId: cfg && cfg.chainId, symbol: cfg && cfg.symbol }));
+    const deps = {
+      wallet,
+      chains,
+      contracts,
+      translate: t,
+      loadEthers: async () => {
+        const lib = await ensureEthersLoaded();
+        if (!lib) throw new Error(t('EVM 签名库不可用', 'EVM signer unavailable'));
+        return lib;
+      },
+      ensureSigningKeys: (w) => contracts.ensureWalletSigningKeysAsync(w),
+      confirmSecurity: (w, reason) => verifySecurityAuthAsync(w, reason),
+      confirmBlind: (message, opts) => showConfirmDialogAsync(message, opts),
+      recordActivity: (w, entry) => recordWalletActivity(w, entry),
+      requestMpc: (args) => contracts.requestNearMpcChainSignature({ wallet, ...args }),
+      runSolanaRpc: (method, params, timeoutMs) => callSolanaRpc(method, params, timeoutMs),
+      rpcPost: (payload, timeoutMs) => contracts.nearRpcPostAsync(payload, timeoutMs)
     };
     return {
       evmChains,
       ports: {
-        validateBalance: (plan) => {
-          if (typeof contracts.validateSufficientChainBalance !== 'function') return;
-          contracts.validateSufficientChainBalance({
-            wallet,
-            chain: plan.chainKey,
-            tokenSymbol: plan.symbol || 'ETH',
-            amount: Number(plan.valueNative),
-            isNative: true,
-            allowZeroAmount: true
-          });
-        },
-        confirmRequest: async () => {
-          if (!(await verifySecurityAuthAsync(wallet, t('批准 WalletConnect DApp 请求', 'Approve WalletConnect request')))) return false;
-          await contracts.ensureWalletSigningKeysAsync(wallet);
-          return true;
-        },
-        confirm: (plan) => showConfirmDialogAsync(
-          t(
-            `此请求要求对原始十六进制摘要进行盲签（eth_sign），可能导致资产被盗：\n${String(plan.message || '')}\n\n仅在完全信任该应用时继续。`,
-            `This request asks for raw blind signing (eth_sign), which can drain your assets:\n${String(plan.message || '')}\n\nContinue only if you fully trust this DApp.`
-          ),
-          {
-            danger: true,
-            title: t('⚠️ 高危盲签确认', '⚠️ High-Risk Blind Sign'),
-            confirmText: t('确认盲签', 'Confirm Blind Sign'),
-            cancelText: t('拒绝', 'Reject')
-          }
-        ),
-        signEvmMessage: async (plan) => (await chains.evm.signWcPersonalMessage({
-          ethers: await loadEthers(),
-          wallet,
-          message: plan.message,
-          requestMpcSignature: requestMpc
-        })).signature,
-        signEvmTypedData: async (plan) => (await chains.evm.signWcTypedData({
-          ethers: await loadEthers(),
-          wallet,
-          domain: plan.domain,
-          types: plan.types,
-          value: plan.value,
-          requestMpcSignature: requestMpc
-        })).signature,
-        sendEvmTransaction: async (plan) => {
-          const txRes = await contracts.sendEvmContractCall({
-            wallet,
-            mode: 'mpc',
-            chainKey: plan.chainKey,
-            to: plan.to,
-            data: plan.data,
-            value: plan.valueWei,
-            gasLimit: plan.gasLimit
-          });
-          return txRes.txHash;
-        },
-        recordActivity: (plan, txHash) => {
-          if (!txHash || typeof recordWalletActivity !== 'function') return;
-          const sym = plan.symbol || 'ETH';
-          recordWalletActivity(wallet, {
-            type: 'send', symbol: sym, chain: plan.chainKey, amount: Number(plan.valueNative),
-            to: plan.to || '', txHash, title: `WalletConnect · ${sym}`
-          });
-        },
-        switchEvmChain: (plan) => {
-          const supported = Object.values(contracts.EVM_CHAINS || {}).some((c) => c && c.chainId === plan.targetChainIdNum);
-          if (!supported) {
-            const err = new Error(t(`不支持切换到网络 chainId: ${plan.targetChainId}`, `Unsupported target chainId: ${plan.targetChainId}`));
-            err.code = 4902;
-            throw err;
-          }
-          return null;
-        },
-        signSolanaMessage: (plan) => chains.solana.signWcSolanaMessage({
-          wallet,
-          message: plan.message,
-          requestMpcSignature: requestMpc
-        }),
-        signSolanaTransaction: (plan) => chains.solana.signWcSolanaTransaction({
-          wallet,
-          base64Tx: plan.base64Tx,
-          requestMpcSignature: requestMpc
-        }),
-        sendSolanaTransaction: (plan) => chains.solana.sendWcSolanaTransaction({
-          wallet,
-          base64Tx: plan.base64Tx,
-          requestMpcSignature: requestMpc,
-          runRpc: (method, params, timeoutMs) => callSolanaRpc(method, params, timeoutMs)
-        }),
-        signSolanaTransactions: (plan) => chains.solana.signWcSolanaTransactions({
-          wallet,
-          base64Txs: plan.base64Txs,
-          requestMpcSignature: requestMpc
-        }),
-        signNearMessage: (plan) => chains.near.signWcNearMessage({
-          wallet,
-          message: plan.message,
-          recipient: plan.recipient,
-          nonce: plan.nonce,
-          callbackUrl: plan.callbackUrl,
-          signerCredentials: nearCreds()
-        }),
-        sendNearTransactions: async (plan) => {
-          const creds = nearCreds();
-          const outcomes = [];
-          for (const txItem of plan.txs) {
-            const batchRes = await contracts.signAndSendNearActionsBatch({
-              accountId: creds.accountId,
-              publicKeyStr: creds.publicKeyStr,
-              privateKeyStr: creds.privateKeyStr,
-              receiverId: String((txItem && txItem.receiverId) || ''),
-              actions: Array.isArray(txItem && txItem.actions) ? txItem.actions : [],
-              wallet
-            });
-            outcomes.push((batchRes && (batchRes.outcome || batchRes.result)) || batchRes);
-          }
-          return plan.single ? outcomes[0] : outcomes;
-        }
+        ...factories.evm.createEvmWcPorts(deps),
+        ...factories.solana.createSolanaWcPorts(deps),
+        ...factories.near.createNearWcPorts(deps)
       }
     };
   }
 
+  /** 请求生命周期唯一实现在 Domain（wc-request-flow.mjs）：本片只注入 Chains 端口工厂、文案与忙碌态。 */
+  let _wcRequestFlow = null;
+  function wcRequestFlow() {
+    if (!_wcRequestFlow) {
+      _wcRequestFlow = requireWcDomain('wcRequestFlow').createWcRequestFlow({
+        getState,
+        getClient: () => {
+          const st = getState();
+          return st && st.wc ? st.wc.client : null;
+        },
+        getWallet: () => getState().getActiveWallet(),
+        getWalletRef: getWcWalletRef,
+        getSessionWallets: wcSessionStore,
+        buildPorts: (wallet) => buildWcPorts(wallet),
+        timeout: withWcTimeout,
+        timeoutMs: WC_TIMEOUT_MS,
+        lang: wcLang,
+        messages: {
+          cancelled: ['安全验证未通过，可重试批准或点击拒绝', 'Security verification cancelled. Retry approval or reject.'],
+          signed: ['✅ 签名已完成', '✅ Signed'],
+          respondTimeout: ['响应签名结果超时，请重试', 'Response timed out. Please retry.']
+        },
+        ui: {
+          renderCards: renderWcCards,
+          toastText: (pair) => showToast(t(pair.zh, pair.en)),
+          toastCode: (error) => showToast(wcCodeErrorText(error)),
+          toastError: (err) => showToast(wcErrorText(err, '签名失败', 'Sign failed'))
+        }
+      });
+    }
+    return _wcRequestFlow;
+  }
+
+  /** 两个按钮的禁用与「处理中...」由 Preact 读视图模型 approving 字段，旧层不再碰 DOM。 */
+  function setWcRequestBusy(busy) {
+    _wcApprovingRequest = Boolean(busy);
+    renderWcCards();
+  }
+
   async function approveWcRequest() {
     if (_wcApprovingRequest) return;
-    const st = getState();
-    const domain = requireWcDomain('approveWcRequest');
-    const ev = st.wc.pendingRequest;
-    const client = st.wc.client;
-    const wallet = st.getActiveWallet();
-    if (!ev || !client || !wallet) return;
-
-    const mapping = syncWcSessionWalletsCache();
-    const session = ev.topic && client.session && typeof client.session.get === 'function'
-      ? client.session.get(ev.topic)
-      : null;
-    const walletRef = getWcWalletRef(wallet);
-    const mappedWalletId = ev.topic ? (mapping[ev.topic] || '') : '';
-
-    // 本地权限裁决：未授权会话 / 未批准链 / 未授权账户 / 不支持方法 → 直接回错误码，0 次签名调用。
-    const authorized = domain.authorizeRequest({ session, event: ev, walletRef, mappedWalletId });
-    if (!authorized.ok) {
-      showToast(wcCodeErrorText(authorized.error));
-      await withTimeout(client.respondSessionRequest({
-        topic: ev.topic,
-        response: { id: ev.id, jsonrpc: '2.0', error: { code: authorized.error.code, message: authorized.error.message } }
-      }), WC_TIMEOUT_MS, 'Timeout').catch(() => {});
-      if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
-      else { st.wc.pendingRequest = null; renderWcCards(); }
-      return;
-    }
-
-    _wcApprovingRequest = true;
-    // 两个按钮的禁用与「处理中...」由 Preact 读视图模型 approving 字段，旧层不再碰 DOM。
-    renderWcCards();
-    try {
-      const { evmChains, ports } = buildWcPorts(wallet);
-      const outcome = await domain.runWcRequest({ event: ev, session, walletRef, mappedWalletId, evmChains, ports });
-      if (outcome.cancelled) {
-        // 设备原生验证被取消：不发响应，请求保持待处理（可重试批准或拒绝）。
-        showToast(t('安全验证未通过，可重试批准或点击拒绝', 'Security verification cancelled. Retry approval or reject.'));
-        return;
-      }
-      if (outcome.ok) {
-        await withTimeout(
-          client.respondSessionRequest({ topic: ev.topic, response: { id: ev.id, jsonrpc: '2.0', result: outcome.result } }),
-          WC_TIMEOUT_MS,
-          t('响应签名结果超时，请重试', 'Response timed out. Please retry.')
-        );
-        showToast(t('✅ 签名已完成', '✅ Signed'));
-      } else {
-        await withTimeout(client.respondSessionRequest({
-          topic: ev.topic,
-          response: { id: ev.id, jsonrpc: '2.0', error: { code: outcome.error.code, message: outcome.error.message } }
-        }), 5000, 'Timeout').catch(() => {});
-        showToast(wcCodeErrorText(outcome.error));
-      }
-      if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
-      else { st.wc.pendingRequest = null; renderWcCards(); }
-    } catch (e) {
-      if (client && ev && ev.topic) {
-        await withTimeout(client.respondSessionRequest({
-          topic: ev.topic,
-          response: { id: ev.id, jsonrpc: '2.0', error: { code: Number(e && e.code) || 4001, message: (e && e.message) || 'Execution failed' } }
-        }), 5000, 'Timeout').catch(() => {});
-      }
-      if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
-      else { st.wc.pendingRequest = null; renderWcCards(); }
-      showToast(wcErrorText(e, '签名失败', 'Sign failed'));
-    } finally {
-      _wcApprovingRequest = false;
-      renderWcCards();
-    }
+    return wcRequestFlow().approveRequest({ setBusy: setWcRequestBusy });
   }
 
   async function rejectWcRequest() {
     if (_wcApprovingRequest) return;
-    const st = getState();
-    const ev = st.wc.pendingRequest;
-    const client = st.wc.client;
-    if (ev && client) {
-      try {
-        await client.respondSessionRequest({
-          topic: ev.topic,
-          response: { id: ev.id, jsonrpc: '2.0', error: { code: 4001, message: 'User rejected' } }
-        });
-      } catch (_) {}
-    }
-    if (client && typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
-    else { st.wc.pendingRequest = null; renderWcCards(); }
+    return wcRequestFlow().rejectRequest();
   }
 
+  /** 会话断开（Domain 唯一实现）：断开会话 + 清映射 + 排空排队请求 + toast。 */
   async function disconnectWcSession(topic) {
-    const st = getState();
-    const client = st.wc.client;
-    if (!client) return;
-    try { await client.disconnectSession({ topic, reason: { code: 6000, message: 'Disconnected' } }); } catch (_) {}
-    syncWcSessionWalletsCache();
-    if (topic && _wcSessionWallets[topic]) {
-      delete _wcSessionWallets[topic];
-      savePersistedWcSessionWallets();
-    }
-    if (typeof client._nexusDrainTopicRequests === 'function') {
-      client._nexusDrainTopicRequests(topic);
-    } else if (st.wc.pendingRequest && st.wc.pendingRequest.topic === topic) {
-      st.wc.pendingRequest = null;
-      renderWcCards();
-    }
-    renderWcSessions();
-    renderHeaderAndHero();
-    showToast(t('已断开 DApp 连接', 'Disconnected'));
+    return wcSessionOps().disconnectSession(topic);
   }
 
+  /** 二维码解码库懒加载（Infra 唯一实现）。 */
   async function ensureJsQrLoaded() {
-    const existing = (typeof window !== 'undefined' && window.jsQR) || (typeof globalThis !== 'undefined' && globalThis.jsQR);
-    if (existing) return existing;
-    if (typeof document !== 'undefined' && typeof loadScriptOnce === 'function') {
-      await loadScriptOnce('src/jsqr-lazy.js?v=7.19').catch(() => false);
-      return (typeof window !== 'undefined' && window.jsQR) || (typeof globalThis !== 'undefined' && globalThis.jsQR) || null;
-    }
-    return null;
+    return getWcInfra().loadWcQrModule({ scriptUrl: 'src/jsqr-lazy.js?v=7.19', loadScript: loadScriptOnce, globalObj: WC_HOST });
   }

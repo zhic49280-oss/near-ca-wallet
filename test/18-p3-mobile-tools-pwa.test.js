@@ -86,11 +86,17 @@ test('P3.3: Unqueried WETH/DAI/WBTC stay null (--) & SW/WC boot hardening in pla
     assert.equal(wethGroup.totalBalance, null, 'Unqueried WETH must stay null (--) instead of 0');
   }
 
-  const wcSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/229-walletconnect-core.part.js'), 'utf8');
+  const { parseHexBigInt, buildWcRequestVm } = require('../src/domain/wallet/wc-request.mjs');
+  assert.equal(parseHexBigInt('0x'), 0n, 'parseHexBigInt must treat "0x" safely as 0n');
+  assert.equal(parseHexBigInt('0x0de0b6b3a7640000'), 1000000000000000000n);
+  const vm0x = buildWcRequestVm({
+    event: { id: 1, topic: 't', params: { chainId: 'eip155:1', request: { method: 'eth_sendTransaction', params: [{ value: '0x' }] } } }
+  });
+  assert.equal(vm0x.valueText, '0');
   const wcTextSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
   assert.ok(
-    wcSrc.includes('function wcToBigInt(') && wcTextSrc.includes('function bigFromHex('),
-    'WalletConnect must keep "0x"-safe big-int parsing on both the wiring shard and the UI text module'
+    wcTextSrc.includes('function bigFromHex('),
+    'WalletConnect must keep "0x"-safe big-int parsing on the UI text module'
   );
   const lifeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
   assert.ok(lifeSrc.includes("postMessage({ type: 'SKIP_WAITING' })"), 'Frontend SW registration must send SKIP_WAITING');

@@ -21,9 +21,15 @@ import * as nearAccountChains from '../../chains/near/account.mjs';
 import * as wcPairing from './wc-pairing.mjs';
 import * as wcSession from './wc-session.mjs';
 import * as wcRequest from './wc-request.mjs';
+import * as wcRequestFlow from './wc-request-flow.mjs';
 import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
 import * as wcSolanaSigner from '../../chains/solana/wc-signer.mjs';
 import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
+// WalletConnect 端口工厂（Domain↔Chains 组合根的唯一实现）：由本出口转发给旧分片 230，
+// 与 wcChains 同一模式，Domain 用例模块本身不 import src/chains。
+import * as wcEvmPorts from '../../chains/evm/wc-ports.mjs';
+import * as wcSolanaPorts from '../../chains/solana/wc-ports.mjs';
+import * as wcNearPorts from '../../chains/near/wc-ports.mjs';
 import * as onboarding from './onboarding.mjs';
 import * as txFlow from './tx-flow.mjs';
 import * as txFlowPlan from './tx-flow-plan.mjs';
@@ -72,8 +78,10 @@ publishExecutionBridge('nearKeys', nearKeysChains);
 // NEAR 账户 Chains 唯一实现（080 的薄 delegate 用；删除 src/parts 后一并删除）。
 publishExecutionBridge('nearAccount', nearAccountChains);
 // WalletConnect：Domain 纯函数 + Chains 签名能力（229/230/231 的薄 delegate 用；删除 src/parts 后一并删除）。
-publishExecutionBridge('wcDomain', { ...wcPairing, ...wcSession, ...wcRequest });
+publishExecutionBridge('wcDomain', { ...wcPairing, ...wcSession, ...wcRequest, ...wcRequestFlow });
 publishExecutionBridge('wcChains', { evm: wcEvmSigner, solana: wcSolanaSigner, near: wcNearSigner });
+// WalletConnect 端口工厂（Domain 计划对象 → Chains 签名/广播）；230 的 buildWcPorts 只做组合。
+publishExecutionBridge('wcChainPorts', { evm: wcEvmPorts, solana: wcSolanaPorts, near: wcNearPorts });
 // 首屏创建/导入钱包到 Domain 的过渡桥（030 的薄 delegate 用；删除 src/parts 后一并删除）。
 // 只发布纯函数引用：助记词/私钥不经过这里，Domain 也不保存任何输入。
 publishExecutionBridge('onboarding', onboarding);

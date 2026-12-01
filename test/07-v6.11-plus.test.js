@@ -2575,11 +2575,15 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
       {},
       require('../src/domain/wallet/wc-pairing.mjs'),
       require('../src/domain/wallet/wc-session.mjs'),
-      require('../src/domain/wallet/wc-request.mjs')
+      require('../src/domain/wallet/wc-request.mjs'),
+      require('../src/domain/wallet/wc-request-flow.mjs')
     );
     const sandbox = {
       globalThis: null,
       NearCAExecution: { wcDomain: wcDomainForVm },
+      // Infra 出口（SDK 生命周期/超时/元数据/会话钱包缓存）：浏览器由 src/infra.js 先于 ui-controller 装载，
+      // VM 沙箱没有 ESM loader，按同样方式注入同一份 bundle。
+      NearCAInfra: require('../src/infra.js'),
       window: globalThis.window,
       document: globalThis.document,
       location: { origin: 'capacitor://localhost', protocol: 'capacitor:' },

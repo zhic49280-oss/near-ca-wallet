@@ -214,3 +214,107 @@ export function planProposalNamespaces({
 
   return namespaces;
 }
+
+// ==================== 会话运维（断开 / 删除钱包时的会话与待处理请求清理） ====================
+// 只通过注入的 client / store / state / ui 钩子动作：不碰私钥、不发网络请求（DApp 连接动作由 SDK client 提供）、
+// 不读 localStorage（持久化由 Infra 的会话钱包 store 完成）。
+export function createWcSessionOps({
+  getState = () => null,
+  getClient = () => null,
+  getWalletRef = () => ({}),
+  store = null,
+  ui = {},
+  messages = {}
+} = {}) {
+  const call = (name, ...args) => { if (typeof ui[name] === 'function') return ui[name](...args); return undefined; };
+  const pairOf = (key) => (Array.isArray(messages[key])
+    ? { zh: String(messages[key][0] || ''), en: String(messages[key][1] || '') }
+    : { zh: '', en: '' });
+
+  function drainPending(st, client, topics) {
+    if (!st || !st.wc) return;
+    if (client) {
+      for (const topic of topics) {
+        if (typeof client._nexusDrainTopicRequests === 'function') client._nexusDrainTopicRequests(topic);
+        else if (st.wc.pendingRequest && st.wc.pendingRequest.topic === topic) st.wc.pendingRequest = null;
+      }
+    } else if (st.wc.pendingRequest && topics.has(st.wc.pendingRequest.topic)) {
+      st.wc.pendingRequest = null;
+    }
+  }
+
+  /** 记录「会话 topic → walletId」映射（批准会话后调用）：写缓存并落盘。 */
+  function bindSessionWallet(topic, walletId) {
+    if (!store || !topic || !walletId) return;
+    store.sync();
+    store.set(topic, walletId);
+    store.save();
+  }
+
+  /** 内置 DApp 断开单个会话：断链 + 清缓存 + 排空该会话排队请求 + toast。 */
+  async function disconnectSession(topic) {
+    const st = getState();
+    const client = getClient();
+    if (!client) return;
+    try { await client.disconnectSession({ topic, reason: { code: 6000, message: 'Disconnected' } }); } catch (_) {}
+    if (store) {
+      store.sync();
+      if (store.remove(topic)) store.save();
+    }
+    if (typeof client._nexusDrainTopicRequests === 'function') {
+      client._nexusDrainTopicRequests(topic);
+    } else if (st && st.wc && st.wc.pendingRequest && st.wc.pendingRequest.topic === topic) {
+      st.wc.pendingRequest = null;
+      call('renderCards');
+    }
+    call('renderSessions');
+    call('renderHeaderAndHero');
+    call('toast', pairOf('disconnected'));
+  }
+
+  /** 删除钱包前清理：映射记录 + 账户归属两路并集，断开会话并排空待处理请求。 */
+  async function cleanupForDeletedWallet(wallet, { deletedActive = false } = {}) {
+    if (!wallet || !wallet.id) return;
+    const walletId = String(wallet.id);
+    const st = getState();
+    const client = getClient();
+    const mapping = store ? store.sync() : {};
+    const topics = new Set(collectWalletTopics({
+      mapping,
+      sessions: client && typeof client.getActiveSessions === 'function' ? (client.getActiveSessions() || {}) : {},
+      walletRef: getWalletRef(wallet),
+      walletId
+    }));
+
+    if (store) {
+      for (const topic of topics) store.remove(topic);
+      store.save();
+    }
+
+    if (st && st.wc) {
+      if (deletedActive && st.wc.pendingProposal) {
+        const pendingProposal = st.wc.pendingProposal;
+        st.wc.pendingProposal = null;
+        if (client && typeof client.rejectSession === 'function') {
+          await client.rejectSession({ id: pendingProposal.id, reason: { code: 5000, message: 'Wallet removed' } }).catch(() => {});
+        }
+      }
+      drainPending(st, client, topics);
+    }
+
+    if (client && typeof client.disconnectSession === 'function' && topics.size > 0) {
+      const tasks = Array.from(topics).map((topic) =>
+        client.disconnectSession({ topic, reason: { code: 6000, message: 'Wallet removed' } }).catch(() => {})
+      );
+      await Promise.race([
+        Promise.allSettled(tasks),
+        new Promise((resolve) => setTimeout(resolve, 400))
+      ]);
+    }
+
+    call('renderCards');
+    call('renderSessions');
+  }
+
+  return { bindSessionWallet, disconnectSession, cleanupForDeletedWallet };
+}

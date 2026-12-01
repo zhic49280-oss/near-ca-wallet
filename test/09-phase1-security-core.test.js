@@ -119,18 +119,63 @@ test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey an
   assert.ok(nearKeysUi.includes('if (savedOk === false)'), 'Must alert user if saveWallets fails after rotation');
 });
 
-test('Phase 1.5: WalletConnect enforces session wallet match, advances request queue on reject/error, and validates chain switch', () => {
-  const wcPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
-  // 4100「账户不一致」等码→文案已迁到 UI 文案层（真实行为见 test/unit/walletconnect-request-text.spec.mjs）。
+test('Phase 1.5: WalletConnect enforces session wallet match, advances request queue on reject/error, and validates chain switch', async () => {
+  // 会话归属、队列推进、4902 链切换校验已迁入 Domain / Chains（真实行为验证，不读旧分片源码）。
+  const { authorizeRequest, buildWcRequestVm, createRequestQueue } = require('../src/domain/wallet/wc-request.mjs');
+  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
+  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.mjs');
   const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
-  assert.ok(wcPart.includes('_wcSessionWallets'));
-  assert.ok(wcPart.includes('_wcApprovingRequest'));
   assert.ok(wcText.includes('Active wallet account mismatch'));
-  assert.ok(wcPart.includes('err.code = 4902'));
-  assert.ok(!wcPart.includes('ETH\\n'), 'Must not hardcode ETH symbol for non-ETH chains');
-  // _nexusShiftNextRequest should be called in approve success, approve catch, and rejectWcRequest
-  const shiftCalls = wcPart.match(/_nexusShiftNextRequest\(\)/g) || [];
-  assert.ok(shiftCalls.length >= 4, `Expected >= 4 _nexusShiftNextRequest calls, found ${shiftCalls.length}`);
+
+  const evmAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+  const session = {
+    topic: 't_phase1',
+    namespaces: { eip155: { chains: ['eip155:1'], accounts: [`eip155:1:${evmAddr}`], methods: ['personal_sign'] } }
+  };
+  const walletRef = { walletId: 'w1', evmAddress: evmAddr.toLowerCase(), solAddress: '', nearAccountId: '' };
+  const reqEv = { id: 1, topic: 't_phase1', params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [evmAddr, 'hi'] } } };
+  const mismatch = authorizeRequest({ session, event: reqEv, walletRef, mappedWalletId: 'w_other' });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.error.code, 4100);
+
+  const vmPol = buildWcRequestVm({
+    event: { id: 2, topic: 't_phase1', params: { chainId: 'eip155:137', request: { method: 'eth_sendTransaction', params: [{ value: '0x0de0b6b3a7640000' }] } } },
+    session,
+    evmChains: { polygon: { chainId: 137, symbol: 'POL' } }
+  });
+  assert.equal(vmPol.symbol, 'POL');
+
+  const evmPorts = createEvmWcPorts({
+    wallet: { mpcEvmAddress: evmAddr },
+    chains: { evm: { signWcPersonalMessage: async () => ({}) } },
+    contracts: { EVM_CHAINS: { ethereum: { chainId: 1, symbol: 'ETH' } } }
+  });
+  assert.throws(() => evmPorts.switchEvmChain({ targetChainId: '0x999', targetChainIdNum: 0x999 }), (e) => e && e.code === 4902);
+
+  const q = createRequestQueue();
+  const ev2 = { ...reqEv, id: 2 };
+  q.push(reqEv);
+  q.push(ev2);
+  const st = { wc: { pendingRequest: q.pending } };
+  const responded = [];
+  const client = {
+    session: { get: () => session },
+    respondSessionRequest: async (r) => { responded.push(r); },
+    _nexusShiftNextRequest: () => { q.shift(); st.wc.pendingRequest = q.pending; }
+  };
+  const flow = createWcRequestFlow({
+    getState: () => st,
+    getClient: () => client,
+    getWallet: () => ({ id: 'w1' }),
+    getWalletRef: () => walletRef,
+    getSessionWallets: () => ({ sync: () => ({ t_phase1: 'w1' }) }),
+    buildPorts: () => ({ evmChains: [], ports: { confirmRequest: async () => true, signEvmMessage: async () => { throw new Error('boom'); } } })
+  });
+  await flow.approveRequest();
+  assert.equal(st.wc.pendingRequest.id, 2, 'Error path must advance queue to next request');
+  await flow.rejectRequest();
+  assert.equal(st.wc.pendingRequest, null, 'Reject path must advance queue');
+  assert.equal(responded.length, 2);
 });
 
 test('Phase 1.6: Balance sync uses _pendingPostRefresh so .near discovery refresh is not dropped', () => {

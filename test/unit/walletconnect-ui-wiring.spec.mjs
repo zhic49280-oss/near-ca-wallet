@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const wcPairing = require('../../src/domain/wallet/wc-pairing.mjs');
 const wcSession = require('../../src/domain/wallet/wc-session.mjs');
 const wcRequest = require('../../src/domain/wallet/wc-request.mjs');
+const wcRequestFlow = require('../../src/domain/wallet/wc-request-flow.mjs');
 const evmSigner = require('../../src/chains/evm/wc-signer.mjs');
 const solanaSigner = require('../../src/chains/solana/wc-signer.mjs');
 const nearSigner = require('../../src/chains/near/wc-signer.mjs');
@@ -38,7 +39,7 @@ function makeDom() {
 function loadUi({ signerSpy }) {
   delete require.cache[UI_PATH];
   globalThis.NearCAExecution = {
-    wcDomain: { ...wcPairing, ...wcSession, ...wcRequest },
+    wcDomain: { ...wcPairing, ...wcSession, ...wcRequest, ...wcRequestFlow },
     wcChains: {
       evm: { ...evmSigner, signWcPersonalMessage: signerSpy },
       solana: solanaSigner,
