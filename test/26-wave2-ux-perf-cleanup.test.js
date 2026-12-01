@@ -53,9 +53,27 @@ test('Item 11-15: toUserFriendlyError mappings, jargon sanitization, and unified
 });
 
 test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibility poll, CSS & sheet-handle drag', () => {
+  // 均线缓存/十字线布局已下沉 Domain（src/domain/perps/chart*.mjs）：改为真实调用断言，
+  // 不再依赖源码字符串（且旧分片已不含这些实现）。
+  const chartDomain = require('../src/domain/perps/index.mjs');
   const chartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.ok(chartSrc.includes('getCachedPerpMa'));
-  assert.ok(chartSrc.includes('updatePerpCrosshairOverlay'));
+  assert.ok(chartSrc.includes('updatePerpCrosshairOverlay'), 'SVG 兜底模式的十字线增量更新仍留在旧层');
+
+  const rows = [
+    { t: 1, o: 1, h: 2, l: 1, c: 1, v: 1 },
+    { t: 2, o: 1, h: 2, l: 1, c: 2, v: 1 }
+  ];
+  const maFirst = chartDomain.computePerpMaCached(rows);
+  const maSecond = chartDomain.computePerpMaCached(rows);
+  assert.equal(maFirst, maSecond, 'MA cache must reuse the same object while the list key is unchanged');
+  assert.deepEqual(maFirst.ma5, [1, 1.5]);
+  assert.deepEqual(maFirst.ma20, [1, 1.5]);
+  const layout = chartDomain.buildPerpCrosshairLayout({ candles: rows, visibleCount: 48, offsetFromEnd: 0, selectedIdx: 1 });
+  assert.equal(layout.visible, true);
+  assert.equal(layout.vLine.y1, 18);
+  assert.equal(layout.vLine.y2, 196);
+  assert.ok(layout.vLine.x1 > 6 && layout.vLine.x1 < 354, 'crosshair X must land inside the plot area');
+  assert.equal(layout.priceText, '2.0000');
 
   const tradeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/163-perps-trade.part.js'), 'utf8');
   assert.ok(tradeSrc.includes('scheduleThrottledAllMidsRender'));

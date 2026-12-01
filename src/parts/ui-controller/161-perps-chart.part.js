@@ -21,8 +21,6 @@
     return getPerpChartWindow(candles).list;
   }
 
-  const PERP_DATE_ONLY_INTERVALS = new Set(perpDomainFn('PERP_DATE_ONLY_INTERVALS') || ['1d', '3d', '1w', '1M']);
-
   // 绘图区几何：viewBox 360x216，价格区 18~152，量区 160~196（与 Domain CANDLE_GEOMETRY 同源）。
   const PERP_CHART_GEOM = { W: 360, H: 216, plotL: 6, plotR: 354, candleTop: 18, candleBottom: 152, volTop: 160, volBottom: 196 };
 
@@ -37,6 +35,41 @@
     const fn = perpDomainFn('formatPerpAxisTime');
     if (fn) return fn(ts, interval, showYear);
     return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
+  }
+
+  // 常量与手势数学全部在 Domain；常量不是函数，直接读 Domain 命名空间（缺桥时用旧值）。
+  function perpDomainConst(name, fallback) {
+    const domain = typeof getPerpsDomain === 'function' ? getPerpsDomain() : null;
+    const value = domain ? domain[name] : undefined;
+    return value === undefined ? fallback : value;
+  }
+
+  // 可见根数写回状态前的统一收敛（Domain 缺桥时退化为旧表达式）。
+  function normalizePerpVisibleCount(value) {
+    const raw = Number(value) || 48;
+    const fn = perpDomainFn('clampPerpVisibleCountRounded');
+    return fn ? fn(raw) : Math.max(20, Math.min(140, Math.round(raw)));
+  }
+
+  // 单根 K 线像素（平移/惯性位移换算的基准）。
+  function perpPxPerCandle(hostWidth, visibleCount) {
+    const fn = perpDomainFn('computePerpPlotMetrics');
+    if (fn) return fn({ hostWidth, visibleCount }).pxPerCandle;
+    const width = Number(hostWidth) > 0 ? Number(hostWidth) : 320;
+    return Math.max(60, width * (348 / 360)) / normalizePerpVisibleCount(visibleCount);
+  }
+
+  // 抬手速度与惯性启动阈值（Domain PERP_INERTIA / PERP_GESTURE）。
+  function perpReleaseVelocity(idleMs, velocity) {
+    const fn = perpDomainFn('resolvePerpReleaseVelocity');
+    const gesture = perpDomainConst('PERP_GESTURE', { releaseVelocityMaxAgeMs: 90 });
+    return fn ? fn({ idleMs, velocity }) : (idleMs <= (gesture.releaseVelocityMaxAgeMs || 90) ? velocity : 0);
+  }
+
+  function perpShouldStartInertia(velocity) {
+    const fn = perpDomainFn('shouldStartPerpInertia');
+    const inertia = perpDomainConst('PERP_INERTIA', { minStartV: 0.12 });
+    return fn ? fn(velocity) : Math.abs(velocity) >= (inertia.minStartV || 0.12);
   }
 
   // Preact 桥：K 线画布容器（<canvas class="perp-chart-canvas">）由 Preact 独家渲染（PerpChartPanel.jsx），
@@ -126,66 +159,40 @@
       ).join('') + `</div>`;
   }
 
-  // 均线缓存：只在「根数/首尾时间/末收」变化时重算，避免每帧重复三遍 MA。
-  let _perpMaCache = { ref: null, key: '', ma5: [], ma10: [], ma20: [] };
-
-  // 均线在 Domain（computeMaSeries）；缺桥时返回空序列，图例显示 --，不绘制假曲线。
-  function computeMaSeriesFast(fullList, period) {
-    const fn = perpDomainFn('computeMaSeries');
-    return fn ? fn(fullList, period) : new Array(fullList.length).fill(NaN);
-  }
-
-  function getCachedPerpMa(fullList) {
-    const len = fullList.length;
-    const last = len > 0 ? fullList[len - 1] : null;
-    const key = `${len}|${len > 0 ? Number(fullList[0].t || 0) : 0}|${last ? Number(last.t || 0) : 0}|${last ? Number(last.c || 0) : 0}`;
-    if (_perpMaCache.ref === fullList && _perpMaCache.key === key) return _perpMaCache;
-    _perpMaCache = {
-      ref: fullList,
-      key,
-      ma5: computeMaSeriesFast(fullList, 5),
-      ma10: computeMaSeriesFast(fullList, 10),
-      ma20: computeMaSeriesFast(fullList, 20)
-    };
-    return _perpMaCache;
-  }
-
   function setSvgAttrs(el, attrs) {
     if (!el || typeof el.setAttribute !== 'function') return;
     for (const k in attrs) el.setAttribute(k, String(attrs[k]));
   }
 
+  // 坐标统一保留 1 位小数，保证与旧版 SVG 字符串逐字节一致。
+  function fix1(v) {
+    return Number(v).toFixed(1);
+  }
+
   // SVG 兜底模式下的十字线增量更新（Canvas 模式改由 drawPerpCandleCanvas 落笔）。
+  // 十字线/气泡几何由 Domain buildPerpCrosshairLayout 计算，这里只写 SVG 属性。
   function updatePerpCrosshairOverlay(host, candles, selectedIdx) {
     if (!host || typeof host.querySelector !== 'function') return false;
     const chGroup = host.querySelector('#perp-chart-crosshair');
     if (!chGroup) return false;
-    const { fullList, list } = getPerpChartWindow(candles);
     const hideGroup = () => {
       if (chGroup.style) chGroup.style.display = 'none';
       if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'none');
       return true;
     };
-    if (
-      fullList.length < 2
-      || list.length < 2
-      || !Number.isInteger(selectedIdx)
-      || selectedIdx < 0
-      || selectedIdx >= list.length
-    ) {
-      return hideGroup();
-    }
-    const { plotL, plotR, candleTop, candleBottom, volBottom } = PERP_CHART_GEOM;
-    const buildScale = perpDomainFn('createCandleScale');
-    if (!buildScale) return false;
-    const scale = buildScale({ candles: list, step: (plotR - plotL) / list.length });
-    const step = scale.step;
-    const yOf = scale.yOf;
-    const selC = list[selectedIdx];
-    const cxNum = plotL + selectedIdx * step + step / 2;
-    const cyNum = yOf(selC.c);
-    const cx = cxNum.toFixed(1);
-    const cy = cyNum.toFixed(1);
+    const stCh = getState();
+    const chIv = (stCh && stCh.perp && stCh.perp.chartInterval) || '15m';
+    const buildLayout = perpDomainFn('buildPerpCrosshairLayout');
+    const layout = buildLayout
+      ? buildLayout({
+        candles,
+        visibleCount: stCh && stCh.perp && stCh.perp.chartVisibleCount,
+        offsetFromEnd: stCh && stCh.perp && stCh.perp.chartOffsetFromEnd,
+        selectedIdx,
+        interval: chIv
+      })
+      : { visible: false };
+    if (!layout.visible) return hideGroup();
 
     const vLine = chGroup.querySelector('[data-ch="v"]');
     const hLine = chGroup.querySelector('[data-ch="h"]');
@@ -196,23 +203,15 @@
     const yPillTxt = chGroup.querySelector('[data-ch="ypill-txt"]');
     if (!vLine || !hLine || !dot || !xPillBg || !xPillTxt || !yPillBg || !yPillTxt) return false;
 
-    setSvgAttrs(vLine, { x1: cx, x2: cx, y1: candleTop, y2: volBottom });
-    setSvgAttrs(hLine, { x1: plotL, x2: plotR, y1: cy, y2: cy });
-    setSvgAttrs(dot, { cx, cy });
-
-    const stCh = getState();
-    const chIv = (stCh && stCh.perp && stCh.perp.chartInterval) || '15m';
-    const chTimeText = formatPerpCandleTime(selC.t, chIv) || `#${selectedIdx + 1}`;
-    const xPillW = chTimeText.length > 11 ? 86 : 58;
-    const xPillX = Math.max(plotL, Math.min(plotR - xPillW, cxNum - xPillW / 2));
-    setSvgAttrs(xPillBg, { x: xPillX.toFixed(1), y: volBottom + 2, width: xPillW });
-    setSvgAttrs(xPillTxt, { x: (xPillX + xPillW / 2).toFixed(1), y: volBottom + 12 });
-    xPillTxt.textContent = chTimeText;
-
-    const yPillY = Math.max(candleTop, Math.min(candleBottom - 14, cyNum - 7));
-    setSvgAttrs(yPillBg, { y: yPillY.toFixed(1) });
-    setSvgAttrs(yPillTxt, { y: (yPillY + 10).toFixed(1) });
-    yPillTxt.textContent = formatPerpPx(selC.c);
+    setSvgAttrs(vLine, { x1: fix1(layout.vLine.x1), x2: fix1(layout.vLine.x2), y1: layout.vLine.y1, y2: layout.vLine.y2 });
+    setSvgAttrs(hLine, { x1: layout.hLine.x1, x2: layout.hLine.x2, y1: fix1(layout.hLine.y1), y2: fix1(layout.hLine.y2) });
+    setSvgAttrs(dot, { cx: fix1(layout.dot.cx), cy: fix1(layout.dot.cy) });
+    setSvgAttrs(xPillBg, { x: fix1(layout.xPillBg.x), y: layout.xPillBg.y, width: layout.xPillBg.width });
+    setSvgAttrs(xPillTxt, { x: fix1(layout.xPillText.x), y: layout.xPillText.y });
+    xPillTxt.textContent = layout.timeText;
+    setSvgAttrs(yPillBg, { y: fix1(layout.yPillBg.y) });
+    setSvgAttrs(yPillTxt, { y: fix1(layout.yPillText.y) });
+    yPillTxt.textContent = layout.priceText;
 
     if (chGroup.style) chGroup.style.display = '';
     if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'inline');
@@ -306,184 +305,99 @@
     document.addEventListener('click', dismissIfOutside, { capture: true });
   }
 
-  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) {
-    const isInteractivePan = Boolean(renderOpts && renderOpts.interactive);
-    const reqOverscan = (renderOpts && Number(renderOpts.overscan) > 0)
-      ? Math.min(32, Math.round(Number(renderOpts.overscan)))
-      : 0;
-    const { fullList, start, end, list } = getPerpChartWindow(candles);
-    if (fullList.length < 2 || list.length < 2) {
-      return `<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>`;
-    }
-    const bufStart = reqOverscan > 0 ? Math.max(0, start - reqOverscan) : start;
-    const bufEnd = reqOverscan > 0 ? Math.min(fullList.length, end + reqOverscan) : end;
-    const leftPad = start - bufStart;
-    const bufList = (bufStart === start && bufEnd === end) ? list : fullList.slice(bufStart, bufEnd);
+  /**
+   * SVG 序列化：K 线/均线/网格/轴标签/极值/现价/十字线/命中区的几何与配色全部由
+   * Domain buildPerpSvgScene 计算，本函数只按固定模板拼字符串，像素与旧版逐字节一致。
+   */
+  function serializePerpCandleSvg(scene) {
+    const { plotL, plotR, candleTop, volTop, volBottom } = PERP_CHART_GEOM;
 
-    const cachedMa = getCachedPerpMa(fullList);
-    const ma5All = cachedMa.ma5;
-    const ma10All = cachedMa.ma10;
-    const ma20All = cachedMa.ma20;
+    const legendSvg = scene.legend.map((item) =>
+      `<text x="${item.x}" y="${item.y}" fill="${item.color}" font-size="8.2" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(item.text)}</text>`
+    ).join('');
 
-    const ma5Vis = ma5All.slice(bufStart, bufEnd);
-    const ma10Vis = ma10All.slice(bufStart, bufEnd);
-    const ma20Vis = ma20All.slice(bufStart, bufEnd);
+    const gridSvg = scene.grid.map((g) =>
+      `<line x1="${g.x1}" y1="${fix1(g.y)}" x2="${fix1(g.x2)}" y2="${fix1(g.y)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 3" stroke-width="0.7" />`
+    ).join('');
 
-    const { W, H, plotL, plotR, candleTop, candleBottom, volTop, volBottom } = PERP_CHART_GEOM;
-    const plotW = plotR - plotL;
-
-    const buildScale = perpDomainFn('createCandleScale');
-    const scale = buildScale ? buildScale({ candles: bufList, step: plotW / list.length }) : null;
-    if (!scale) return `<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>`;
-    const { minLow, maxHigh, minLowIdx, maxHighIdx, maxVol, step, bw, yOf } = scale;
-    const bufW = reqOverscan > 0 ? W + (bufList.length - list.length) * step : W;
-    const bufPlotR = plotL + bufList.length * step;
-
-    // OKX MA Legend Header (hidden in overscan pan mode so text doesn't slide off-screen)
-    const lastMa5 = ma5Vis[ma5Vis.length - 1];
-    const lastMa10 = ma10Vis[ma10Vis.length - 1];
-    const lastMa20 = ma20Vis[ma20Vis.length - 1];
-    const legendSvg = reqOverscan > 0
-      ? ''
-      : `<text x="6" y="11" fill="#f59e0b" font-size="8.2" font-weight="600" font-family="ui-monospace, monospace">MA5:${escapeHtml(formatPerpPx(lastMa5))}</text>` +
-        `<text x="118" y="11" fill="#38bdf8" font-size="8.2" font-weight="600" font-family="ui-monospace, monospace">MA10:${escapeHtml(formatPerpPx(lastMa10))}</text>` +
-        `<text x="232" y="11" fill="#c084fc" font-size="8.2" font-weight="600" font-family="ui-monospace, monospace">MA20:${escapeHtml(formatPerpPx(lastMa20))}</text>`;
-
-    // 4 Horizontal Price Grid Lines (full width, no right price axis)
-    const gridSvg = [0, 1 / 3, 2 / 3, 1].map((frac) => {
-      const y = candleTop + frac * (candleBottom - candleTop);
-      return `<line x1="${plotL}" y1="${y.toFixed(1)}" x2="${bufPlotR.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 3" stroke-width="0.7" />`;
+    const timeGridSvg = scene.axisTicks.map((tick) => {
+      const line = `<line x1="${fix1(tick.x)}" y1="${candleTop}" x2="${fix1(tick.x)}" y2="${volBottom}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3" stroke-width="0.7" />`;
+      const label = tick.label
+        ? `<text x="${fix1(tick.x)}" y="209" text-anchor="${tick.align}" fill="rgba(148,163,184,0.75)" font-size="8.0" font-family="ui-monospace, monospace">${escapeHtml(tick.label)}</text>`
+        : '';
+      return line + label;
     }).join('');
 
-    // Vertical Dashed Time Grid Lines + Bottom Time Labels (show year on >=1d or cross-year/historical window)
-    const stSvg = getState();
-    const svgIv = (stSvg && stSvg.perp && stSvg.perp.chartInterval) || '15m';
-    const visFirst = bufList[0];
-    const visLast = bufList[bufList.length - 1];
-    const axisYearOf = perpDomainFn('shouldShowAxisYear');
-    const showAxisYr = axisYearOf
-      ? axisYearOf({ firstT: visFirst && visFirst.t, lastT: visLast && visLast.t, nowYear: new Date().getFullYear(), interval: svgIv })
-      : PERP_DATE_ONLY_INTERVALS.has(svgIv);
-    let timeGridSvg = '';
-    if (reqOverscan > 0) {
-      const tickStep = Math.max(8, Math.round(list.length / 3));
-      for (let idx = tickStep; idx < bufList.length; idx += tickStep) {
-        const x = plotL + idx * step + step / 2;
-        const lbl = formatPerpAxisTime(bufList[idx].t, svgIv, showAxisYr);
-        const labelEl = lbl
-          ? `<text x="${x.toFixed(1)}" y="209" text-anchor="middle" fill="rgba(148,163,184,0.75)" font-size="8.0" font-family="ui-monospace, monospace">${escapeHtml(lbl)}</text>`
-          : '';
-        timeGridSvg += `<line x1="${x.toFixed(1)}" y1="${candleTop}" x2="${x.toFixed(1)}" y2="${volBottom}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3" stroke-width="0.7" />` + labelEl;
-      }
-    } else {
-      const timeIndices = [Math.floor(list.length * 0.16), Math.floor(list.length * 0.5), Math.max(0, list.length - 1)];
-      const seenT = new Set();
-      timeGridSvg = timeIndices.map((idx) => {
-        if (seenT.has(idx) || !list[idx]) return '';
-        seenT.add(idx);
-        const x = plotL + idx * step + step / 2;
-        const lbl = formatPerpAxisTime(list[idx].t, svgIv, showAxisYr);
-        const anchor = idx >= list.length - 2 ? 'end' : (idx <= 2 ? 'start' : 'middle');
-        const labelEl = lbl
-          ? `<text x="${x.toFixed(1)}" y="209" text-anchor="${anchor}" fill="rgba(148,163,184,0.75)" font-size="8.0" font-family="ui-monospace, monospace">${escapeHtml(lbl)}</text>`
-          : '';
-        return `<line x1="${x.toFixed(1)}" y1="${candleTop}" x2="${x.toFixed(1)}" y2="${volBottom}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3" stroke-width="0.7" />` + labelEl;
-      }).join('');
-    }
-
-    // Candlesticks + Volume Histogram
-    const candleSvg = bufList.map((c, idx) => {
-      const xCenter = plotL + idx * step + step / 2;
-      const isUp = c.c >= c.o;
-      const color = isUp ? '#00ec97' : '#fb7185';
-      const yH = yOf(c.h);
-      const yL = yOf(c.l);
-      const yO = yOf(c.o);
-      const yC = yOf(c.c);
-      const bodyTop = Math.min(yO, yC);
-      const bodyH = Math.max(1.5, Math.abs(yO - yC));
-      const xLeft = xCenter - bw / 2;
-      let volRect = '';
-      if (maxVol > 0 && Number.isFinite(c.v) && c.v > 0) {
-        const vh = Math.max(1.5, (c.v / maxVol) * (volBottom - volTop));
-        volRect = `<rect x="${xLeft.toFixed(1)}" y="${(volBottom - vh).toFixed(1)}" width="${bw.toFixed(1)}" height="${vh.toFixed(1)}" fill="${color}" fill-opacity="0.45" rx="0.6" />`;
-      }
-      return `<line x1="${xCenter.toFixed(1)}" y1="${yH.toFixed(1)}" x2="${xCenter.toFixed(1)}" y2="${yL.toFixed(1)}" stroke="${color}" stroke-width="1" />` +
-        `<rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${bw.toFixed(1)}" height="${bodyH.toFixed(1)}" fill="${color}" rx="0.8" />` +
+    const candleSvg = scene.bars.map((bar) => {
+      const volRect = bar.volume
+        ? `<rect x="${fix1(bar.xLeft)}" y="${fix1(bar.volume.y)}" width="${fix1(bar.width)}" height="${fix1(bar.volume.height)}" fill="${bar.color}" fill-opacity="0.45" rx="0.6" />`
+        : '';
+      return `<line x1="${fix1(bar.xCenter)}" y1="${fix1(bar.yHigh)}" x2="${fix1(bar.xCenter)}" y2="${fix1(bar.yLow)}" stroke="${bar.color}" stroke-width="1" />` +
+        `<rect x="${fix1(bar.xLeft)}" y="${fix1(bar.bodyTop)}" width="${fix1(bar.width)}" height="${fix1(bar.bodyHeight)}" fill="${bar.color}" rx="0.8" />` +
         volRect;
     }).join('');
 
-    // MA5 / MA10 / MA20 Polylines
-    const buildMaPolyline = (vals, color) => {
-      const pts = vals.map((v, idx) => {
-        const x = plotL + idx * step + step / 2;
-        return `${x.toFixed(1)},${yOf(v).toFixed(1)}`;
-      }).join(' ');
-      return `<polyline fill="none" stroke="${color}" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
-    };
-    const maSvg = buildMaPolyline(ma5Vis, '#f59e0b') + buildMaPolyline(ma10Vis, '#38bdf8') + buildMaPolyline(ma20Vis, '#c084fc');
+    const maSvg = scene.maLines.map((line) =>
+      `<polyline fill="none" stroke="${line.color}" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round" points="${line.points.map((p) => `${fix1(p.x)},${fix1(p.y)}`).join(' ')}" />`
+    ).join('');
 
-    // In-Chart High / Low Callout Pins
-    const hiX = plotL + maxHighIdx * step + step / 2;
-    const hiY = yOf(maxHigh);
-    const hiRight = maxHighIdx > bufList.length * 0.55;
-    const hiPin = hiRight
-      ? `<text x="${(hiX - 4).toFixed(1)}" y="${Math.max(candleTop + 8, hiY + 2).toFixed(1)}" text-anchor="end" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(formatPerpPx(maxHigh))} →</text>`
-      : `<text x="${(hiX + 4).toFixed(1)}" y="${Math.max(candleTop + 8, hiY + 2).toFixed(1)}" text-anchor="start" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">← ${escapeHtml(formatPerpPx(maxHigh))}</text>`;
-    const loX = plotL + minLowIdx * step + step / 2;
-    const loY = yOf(minLow);
-    const loRight = minLowIdx > bufList.length * 0.55;
-    const loPin = loRight
-      ? `<text x="${(loX - 4).toFixed(1)}" y="${Math.min(candleBottom - 2, loY + 3).toFixed(1)}" text-anchor="end" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(formatPerpPx(minLow))} →</text>`
-      : `<text x="${(loX + 4).toFixed(1)}" y="${Math.min(candleBottom - 2, loY + 3).toFixed(1)}" text-anchor="start" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">← ${escapeHtml(formatPerpPx(minLow))}</text>`;
+    const hiPin = `<text x="${fix1(scene.highPin.x)}" y="${fix1(scene.highPin.y)}" text-anchor="${scene.highPin.align}" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(scene.highPin.text)}</text>`;
+    const loPin = `<text x="${fix1(scene.lowPin.x)}" y="${fix1(scene.lowPin.y)}" text-anchor="${scene.lowPin.align}" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(scene.lowPin.text)}</text>`;
 
     // Separator between candle and volume zones + lightweight live mark price dashed line
     // (no right-side price/countdown pill: it covered the newest candles; price is already shown in header & orderbook)
-    let markSvg = `<line x1="${plotL}" y1="${volTop - 4}" x2="${bufPlotR.toFixed(1)}" y2="${volTop - 4}" stroke="rgba(255,255,255,0.06)" stroke-width="0.8" />`;
-    const livePx = (market && Number(market.markPx)) || bufList[bufList.length - 1].c;
-    if (Number.isFinite(livePx) && livePx > 0) {
-      const ym = yOf(livePx);
-      markSvg += `<line x1="${plotL}" y1="${ym.toFixed(1)}" x2="${bufPlotR.toFixed(1)}" y2="${ym.toFixed(1)}" stroke="#00ec97" stroke-dasharray="3 2" stroke-width="0.95" stroke-opacity="0.85" />`;
+    let markSvg = `<line x1="${plotL}" y1="${volTop - 4}" x2="${fix1(scene.zoneSeparator.x2)}" y2="${volTop - 4}" stroke="rgba(255,255,255,0.06)" stroke-width="0.8" />`;
+    if (scene.markLine) {
+      markSvg += `<line x1="${plotL}" y1="${fix1(scene.markLine.y)}" x2="${fix1(scene.markLine.x2)}" y2="${fix1(scene.markLine.y)}" stroke="#00ec97" stroke-dasharray="3 2" stroke-width="0.95" stroke-opacity="0.85" />`;
     }
 
     // Active Crosshair Overlay (always present so scrub updates coordinates without rebuilding SVG)
-    const hasSel = reqOverscan === 0 && Number.isInteger(selectedIdx) && selectedIdx >= 0 && selectedIdx < list.length;
-    const chIdx = hasSel ? selectedIdx : 0;
-    const selC = list[chIdx];
-    const cx = plotL + chIdx * step + step / 2;
-    const cy = yOf(selC.c);
-    const chDisplay = hasSel ? 'inline' : 'none';
-    const chTimeStr = formatPerpCandleTime(selC.t, svgIv) || `#${chIdx + 1}`;
-    const xPillW = chTimeStr.length > 11 ? 86 : 58;
-    const xPillX = Math.max(plotL, Math.min(plotR - xPillW, cx - xPillW / 2));
-    const yPillY = Math.max(candleTop, Math.min(candleBottom - 14, cy - 7));
-    const chPxStr = formatPerpPx(selC.c);
-    const crosshairSvg = reqOverscan > 0
-      ? ''
-      : `<g id="perp-chart-crosshair" class="perp-chart-crosshair" display="${chDisplay}" style="display:${chDisplay};">` +
-        `<line data-ch="v" x1="${cx.toFixed(1)}" y1="${candleTop}" x2="${cx.toFixed(1)}" y2="${volBottom}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="1" stroke-opacity="0.9" />` +
-        `<line data-ch="h" x1="${plotL}" y1="${cy.toFixed(1)}" x2="${plotR}" y2="${cy.toFixed(1)}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="0.85" stroke-opacity="0.75" />` +
-        `<circle data-ch="dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3" fill="#38bdf8" stroke="#06080f" stroke-width="1" />` +
-        `<rect data-ch="xpill-bg" x="${xPillX.toFixed(1)}" y="${volBottom + 2}" width="${xPillW}" height="14" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
-        `<text data-ch="xpill-txt" x="${(xPillX + xPillW / 2).toFixed(1)}" y="${volBottom + 12}" text-anchor="middle" fill="#f8fafc" font-size="7.8" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(chTimeStr)}</text>` +
-        `<rect data-ch="ypill-bg" x="292" y="${yPillY.toFixed(1)}" width="62" height="14" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
-        `<text data-ch="ypill-txt" x="323" y="${(yPillY + 10).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="8.0" font-weight="700" font-family="ui-monospace, monospace">${escapeHtml(chPxStr)}</text>` +
+    let crosshairSvg = '';
+    if (!scene.overscanStyle) {
+      const ch = scene.crosshair;
+      const chDisplay = ch.visible ? 'inline' : 'none';
+      crosshairSvg = `<g id="perp-chart-crosshair" class="perp-chart-crosshair" display="${chDisplay}" style="display:${chDisplay};">` +
+        `<line data-ch="v" x1="${fix1(ch.x)}" y1="${ch.yTop}" x2="${fix1(ch.x)}" y2="${ch.yBottom}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="1" stroke-opacity="0.9" />` +
+        `<line data-ch="h" x1="${plotL}" y1="${fix1(ch.y)}" x2="${plotR}" y2="${fix1(ch.y)}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="0.85" stroke-opacity="0.75" />` +
+        `<circle data-ch="dot" cx="${fix1(ch.x)}" cy="${fix1(ch.y)}" r="3" fill="#38bdf8" stroke="#06080f" stroke-width="1" />` +
+        `<rect data-ch="xpill-bg" x="${fix1(ch.xPill.x)}" y="${ch.xPill.y}" width="${ch.xPill.width}" height="${ch.xPill.height}" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
+        `<text data-ch="xpill-txt" x="${fix1(ch.xPill.textX)}" y="${ch.xPill.textY}" text-anchor="middle" fill="#f8fafc" font-size="7.8" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(ch.timeText)}</text>` +
+        `<rect data-ch="ypill-bg" x="${ch.yPill.x}" y="${fix1(ch.yPill.y)}" width="${ch.yPill.width}" height="${ch.yPill.height}" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
+        `<text data-ch="ypill-txt" x="${ch.yPill.textX}" y="${fix1(ch.yPill.textY)}" text-anchor="middle" fill="#f8fafc" font-size="8.0" font-weight="700" font-family="ui-monospace, monospace">${escapeHtml(ch.priceText)}</text>` +
         `</g>`;
+    }
 
     // Transparent Interactive Hit Targets per Candle (omitted during active pan/inertia to reduce SVG DOM parse cost)
-    const hitTargetsSvg = (isInteractivePan || reqOverscan > 0)
-      ? ''
-      : list.map((_, idx) => {
-        const hx = plotL + idx * step;
-        return `<rect x="${hx.toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${H}" fill="transparent" pointer-events="all" class="perp-candle-hit" data-action="inspect-perp-candle" data-candle-idx="${idx}" />`;
-      }).join('');
+    const hitSvg = scene.hitTargets.map((hit) =>
+      `<rect x="${fix1(hit.x)}" y="0" width="${fix1(hit.width)}" height="${hit.height}" fill="transparent" pointer-events="all" class="perp-candle-hit" data-action="inspect-perp-candle" data-candle-idx="${hit.idx}" />`
+    ).join('');
 
-    const svgStyleAttr = reqOverscan > 0
-      ? ` style="width:${((bufW / W) * 100).toFixed(4)}%;max-width:none;height:100%;margin-left:-${((leftPad * step / W) * 100).toFixed(4)}%;"`
+    const svgStyleAttr = scene.overscanStyle
+      ? ` style="width:${scene.overscanStyle.widthPct.toFixed(4)}%;max-width:none;height:100%;margin-left:-${scene.overscanStyle.marginLeftPct.toFixed(4)}%;"`
       : '';
+    const vbW = scene.overscanStyle ? fix1(scene.viewBoxWidth) : scene.width;
+    return `<svg viewBox="0 0 ${vbW} ${scene.height}" preserveAspectRatio="xMidYMin meet" class="perp-chart-svg"${svgStyleAttr}>${legendSvg}${gridSvg}${timeGridSvg}${candleSvg}${maSvg}${hiPin}${loPin}${markSvg}${crosshairSvg}${hitSvg}</svg>`;
+  }
 
-    const vbW = reqOverscan > 0 ? bufW.toFixed(1) : W;
-    return `<svg viewBox="0 0 ${vbW} ${H}" preserveAspectRatio="xMidYMin meet" class="perp-chart-svg"${svgStyleAttr}>${legendSvg}${gridSvg}${timeGridSvg}${candleSvg}${maSvg}${hiPin}${loPin}${markSvg}${crosshairSvg}${hitTargetsSvg}</svg>`;
+  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) {
+    const st = getState();
+    const buildScene = perpDomainFn('buildPerpSvgScene');
+    const scene = buildScene
+      ? buildScene({
+        candles,
+        market,
+        selectedIdx,
+        renderOpts,
+        visibleCount: st && st.perp && st.perp.chartVisibleCount,
+        offsetFromEnd: st && st.perp && st.perp.chartOffsetFromEnd,
+        interval: (st && st.perp && st.perp.chartInterval) || '15m',
+        nowYear: new Date().getFullYear()
+      })
+      : null;
+    if (!scene || scene.empty) {
+      return `<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>`;
+    }
+    return serializePerpCandleSvg(scene);
   }
 
   function stopPerpChartMotion() {
@@ -526,12 +440,10 @@
     };
     refreshHostRect();
 
-    const PAN_OVERSCAN_CANDLES = 24;
-    const PAN_REDRAW_THROTTLE_MS = 90;
-    const INERTIA_MIN_START_V = 0.12; // px/ms
-    const INERTIA_STOP_V = 0.02;      // px/ms
-    const INERTIA_MAX_V = 3.2;        // px/ms
-    const INERTIA_FRICTION = 0.935;   // per 16.67ms frame
+    const PAN_OVERSCAN_CANDLES = perpDomainConst('PERP_PAN_OVERSCAN_CANDLES', 24);
+    const PAN_REDRAW_THROTTLE_MS = perpDomainConst('PERP_PAN_REDRAW_THROTTLE_MS', 90);
+    const INERTIA = perpDomainConst('PERP_INERTIA', { minStartV: 0.12, stopV: 0.02, maxV: 3.2, friction: 0.935 });
+    const GESTURE = perpDomainConst('PERP_GESTURE', { deadzonePx: 6, mouseDragPx: 5, tapMaxMovePx: 8, tapMaxMs: 260, longPressMs: 260 });
 
     let mode = null; // 'pan' | 'scrub' | 'pinch' | 'pinch-end' | 'scroll'
     let startX = 0;
@@ -586,7 +498,7 @@
               const isInteracting = Boolean(host.dataset && host.dataset.interacting === '1');
               if (!isInteracting) {
                 const syncOff = Number(stR.perp.chartOffsetFromEnd || 0);
-                const syncVis = Math.max(20, Math.min(140, Math.round(Number(stR.perp.chartVisibleCount || 48))));
+                const syncVis = normalizePerpVisibleCount(stR.perp.chartVisibleCount);
                 renderedOffset = syncOff;
                 floatOffset = syncOff;
                 floatVisibleCount = syncVis;
@@ -604,12 +516,10 @@
       } catch (_) {}
     }
 
-    const getPxPerCandle = (st) => {
-      const width = cachedRect.width || 320;
-      const plotPx = Math.max(60, width * (348 / 360));
-      const visCount = Math.max(20, Math.min(140, Number(floatVisibleCount || (st && st.perp && st.perp.chartVisibleCount) || 48)));
-      return plotPx / visCount;
-    };
+    const getPxPerCandle = () => perpPxPerCandle(
+      cachedRect.width,
+      floatVisibleCount || (getState().perp && getState().perp.chartVisibleCount) || 48
+    );
 
     const setChartPanTransform = (px) => {
       if (useCanvasMode()) return;
@@ -711,8 +621,7 @@
       }
       lastRedrawAt = nowMs();
       if (interactive) {
-        const pxPerCandle = getPxPerCandle(st);
-        const residualPx = (floatOffset - renderedOffset) * pxPerCandle;
+        const residualPx = (floatOffset - renderedOffset) * getPxPerCandle();
         pendingPanPx = residualPx;
         setChartPanTransform(residualPx);
       } else {
@@ -743,9 +652,11 @@
     };
 
     const maybeBackfillOlderCandles = (total, visCount, offsetVal) => {
-      const winEnd = total - Math.round(offsetVal);
-      const winStart = winEnd - Math.round(visCount);
-      if (total >= visCount && winStart <= 12 && typeof loadOlderPerpCandlesAsync === 'function') {
+      const shouldBackfill = perpDomainFn('shouldBackfillPerpOlderCandles');
+      const trigger = shouldBackfill
+        ? shouldBackfill({ total, visibleCount: visCount, offset: offsetVal })
+        : (total >= visCount && (total - Math.round(offsetVal) - Math.round(visCount)) <= 12);
+      if (trigger && typeof loadOlderPerpCandlesAsync === 'function') {
         loadOlderPerpCandlesAsync().catch(() => {});
       }
     };
@@ -753,9 +664,12 @@
     const applyContinuousOffset = (nextFloatOffset, interactive = true) => {
       const st = getState();
       const total = Array.isArray(st.perp && st.perp.candles) ? st.perp.candles.length : 0;
-      const visCount = Math.max(20, Math.min(140, Math.round(Number((st.perp && st.perp.chartVisibleCount) || 48))));
-      const maxOff = Math.max(0, total - Math.min(total, visCount));
-      const clamped = Math.max(0, Math.min(maxOff, nextFloatOffset));
+      const visCount = normalizePerpVisibleCount(st.perp && st.perp.chartVisibleCount);
+      const clampOff = perpDomainFn('clampPerpOffset');
+      const bounded = clampOff
+        ? clampOff({ total, visibleCount: visCount, offset: nextFloatOffset })
+        : { offset: Math.max(0, Math.min(Math.max(0, total - Math.min(total, visCount)), nextFloatOffset)), maxOff: 0 };
+      const clamped = bounded.offset;
       floatOffset = clamped;
       const targetInt = Math.round(clamped);
 
@@ -770,10 +684,10 @@
 
       if (useCanvasMode()) {
         scheduleChartRedraw(interactive);
-        return { clamped, hitBound: clamped !== nextFloatOffset, maxOff };
+        return { clamped, hitBound: clamped !== nextFloatOffset, maxOff: bounded.maxOff };
       }
 
-      const pxPerCandle = getPxPerCandle(st);
+      const pxPerCandle = getPxPerCandle();
       const visualShiftPx = (floatOffset - renderedOffset) * pxPerCandle;
       schedulePanTransform(visualShiftPx);
 
@@ -796,13 +710,19 @@
           }
         }
       }
-      return { clamped, hitBound: clamped !== nextFloatOffset, maxOff };
+      return { clamped, hitBound: clamped !== nextFloatOffset, maxOff: bounded.maxOff };
     };
 
     const applyPanDelta = (dx, baseOffset) => {
       const st = getState();
-      const pxPerCandle = getPxPerCandle(st);
-      return applyContinuousOffset(baseOffset + dx / pxPerCandle, true);
+      const total = Array.isArray(st.perp && st.perp.candles) ? st.perp.candles.length : 0;
+      const visCount = normalizePerpVisibleCount(st.perp && st.perp.chartVisibleCount);
+      const pxPerCandle = getPxPerCandle();
+      const computePan = perpDomainFn('computePerpPanOffset');
+      const next = computePan
+        ? computePan({ total, visibleCount: visCount, baseOffset, deltaPx: dx, pxPerCandle }).offset
+        : baseOffset + dx / pxPerCandle;
+      return applyContinuousOffset(next, true);
     };
 
     const recordPanVelocity = (clientX) => {
@@ -826,9 +746,11 @@
       if (host.dataset) host.dataset.interacting = '';
       const st = getState();
       const total = Array.isArray(st.perp && st.perp.candles) ? st.perp.candles.length : 0;
-      const visCount = Math.max(20, Math.min(140, Math.round(Number((st.perp && st.perp.chartVisibleCount) || 48))));
-      const maxOff = Math.max(0, total - Math.min(total, visCount));
-      const finalOff = Math.max(0, Math.min(maxOff, Math.round(floatOffset)));
+      const visCount = normalizePerpVisibleCount(st.perp && st.perp.chartVisibleCount);
+      const clampOff = perpDomainFn('clampPerpOffset');
+      const finalOff = clampOff
+        ? clampOff({ total, visibleCount: visCount, offset: floatOffset, round: true }).offset
+        : Math.max(0, Math.min(Math.max(0, total - Math.min(total, visCount)), Math.round(floatOffset)));
       st.perp.chartOffsetFromEnd = finalOff;
       floatOffset = finalOff;
       floatVisibleCount = visCount;
@@ -842,20 +764,25 @@
         settlePanToInteger();
         return;
       }
+      const clampV = perpDomainFn('clampPerpInertiaVelocity');
+      const frameDelta = perpDomainFn('clampPerpFrameDelta');
+      const inertiaDelta = perpDomainFn('computePerpInertiaDelta');
+      const decayV = perpDomainFn('decayPerpInertiaVelocity');
+      const shouldStop = perpDomainFn('shouldStopPerpInertia');
       if (host.dataset) host.dataset.interacting = '1';
-      let vx = Math.max(-INERTIA_MAX_V, Math.min(INERTIA_MAX_V, initialV));
+      let vx = clampV ? clampV(initialV) : Math.max(-INERTIA.maxV, Math.min(INERTIA.maxV, initialV));
       let prevTs = nowMs();
       const step = () => {
         inertiaRafId = 0;
         const tNow = nowMs();
-        const dt = Math.min(34, Math.max(4, tNow - prevTs));
+        const dt = frameDelta ? frameDelta(tNow - prevTs) : Math.min(34, Math.max(4, tNow - prevTs));
         prevTs = tNow;
-        const st = getState();
-        const pxPerCandle = getPxPerCandle(st);
-        const nextFloat = floatOffset + (vx * dt) / pxPerCandle;
-        const { hitBound } = applyContinuousOffset(nextFloat, true);
-        vx *= Math.pow(INERTIA_FRICTION, dt / 16.67);
-        if (hitBound || Math.abs(vx) < INERTIA_STOP_V) {
+        const pxPerCandle = getPxPerCandle();
+        const delta = inertiaDelta ? inertiaDelta({ velocity: vx, dtMs: dt, pxPerCandle }) : (vx * dt) / pxPerCandle;
+        const { hitBound } = applyContinuousOffset(floatOffset + delta, true);
+        vx = decayV ? decayV(vx, dt) : vx * Math.pow(INERTIA.friction, dt / 16.67);
+        const stop = shouldStop ? shouldStop({ velocity: vx, hitBound }) : (hitBound || Math.abs(vx) < INERTIA.stopV);
+        if (stop) {
           settlePanToInteger();
           return;
         }
@@ -868,6 +795,8 @@
       const rect = cachedRect.width > 0 ? cachedRect : refreshHostRect();
       const list = getVisiblePerpCandles(getState().perp && getState().perp.candles);
       if (!rect || !rect.width || list.length === 0) return null;
+      const resolveIdx = perpDomainFn('resolvePerpCandleIndexAtClientX');
+      if (resolveIdx) return resolveIdx({ clientX, rect, listLength: list.length });
       const plotLeftPx = rect.left + rect.width * (6 / 360);
       const plotWidthPx = Math.max(1, rect.width * (348 / 360));
       const rel = Math.max(0, Math.min(0.9999, (clientX - plotLeftPx) / plotWidthPx));
@@ -929,7 +858,7 @@
       if (host.style) host.style.cursor = 'grab';
       const stSync = getState();
       const curOff = Number((stSync && stSync.perp && stSync.perp.chartOffsetFromEnd) || 0);
-      const curVis = Math.max(20, Math.min(140, Math.round(Number((stSync && stSync.perp && stSync.perp.chartVisibleCount) || 48))));
+      const curVis = normalizePerpVisibleCount(stSync && stSync.perp && stSync.perp.chartVisibleCount);
       renderedOffset = curOff;
       floatOffset = curOff;
       floatVisibleCount = curVis;
@@ -940,7 +869,7 @@
     const syncOffsetFromState = (wasCoasting) => {
       const st = getState();
       const curStateOff = Number((st.perp && st.perp.chartOffsetFromEnd) || 0);
-      const curVis = Math.max(20, Math.min(140, Math.round(Number((st.perp && st.perp.chartVisibleCount) || 48))));
+      const curVis = normalizePerpVisibleCount(st.perp && st.perp.chartVisibleCount);
       floatVisibleCount = curVis;
       if (!wasCoasting || Math.abs(Math.round(floatOffset) - curStateOff) > 1) {
         renderedOffset = curStateOff;
@@ -983,7 +912,7 @@
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
-        startVisibleCount = Math.max(20, Math.min(140, Math.round(Number(st.perp.chartVisibleCount || 48))));
+        startVisibleCount = normalizePerpVisibleCount(st.perp.chartVisibleCount);
         floatVisibleCount = startVisibleCount;
         return;
       }
@@ -1009,7 +938,7 @@
             st.perp.inspectedCandleIdx = idx;
             scheduleCrosshairUpdate();
           }
-        }, 260);
+        }, GESTURE.longPressMs);
       }
     }, { passive: true });
 
@@ -1022,18 +951,30 @@
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
-        const scale = startPinchDist / Math.max(10, dist);
+        // 缩放根数完全由 Domain 计算：Canvas 保留小数做连续过渡，SVG 按整数根重绘。
+        const pinchVisible = perpDomainFn('computePerpPinchVisible');
+        const shouldApplyPinch = perpDomainFn('shouldApplyPerpPinchStep');
         if (useCanvasMode()) {
-          const nextFloatVis = Math.max(20, Math.min(140, startVisibleCount * scale));
-          if (Math.abs(nextFloatVis - floatVisibleCount) >= 0.08) {
+          const nextFloatVis = pinchVisible
+            ? pinchVisible({ startVisibleCount, startDistance: startPinchDist, distance: dist, fractional: true })
+            : Math.max(20, Math.min(140, startVisibleCount * (startPinchDist / Math.max(10, dist))));
+          const changed = shouldApplyPinch
+            ? shouldApplyPinch({ previous: floatVisibleCount, next: nextFloatVis, fractional: true })
+            : Math.abs(nextFloatVis - floatVisibleCount) >= 0.08;
+          if (changed) {
             floatVisibleCount = nextFloatVis;
             st.perp.chartVisibleCount = Math.round(nextFloatVis);
             scheduleChartRedraw(true);
           }
         } else {
-          const prevVisibleCount = Math.max(20, Math.min(140, Math.round(Number(st.perp.chartVisibleCount || 48))));
-          const nextVisibleCount = Math.max(20, Math.min(140, Math.round(startVisibleCount * scale)));
-          if (nextVisibleCount !== prevVisibleCount) {
+          const prevVisibleCount = normalizePerpVisibleCount(st.perp.chartVisibleCount);
+          const nextVisibleCount = pinchVisible
+            ? pinchVisible({ startVisibleCount, startDistance: startPinchDist, distance: dist, fractional: false })
+            : Math.max(20, Math.min(140, Math.round(startVisibleCount * (startPinchDist / Math.max(10, dist)))));
+          const changed = shouldApplyPinch
+            ? shouldApplyPinch({ previous: prevVisibleCount, next: nextVisibleCount, fractional: false })
+            : nextVisibleCount !== prevVisibleCount;
+          if (changed) {
             st.perp.chartVisibleCount = nextVisibleCount;
             floatVisibleCount = nextVisibleCount;
             scheduleChartRedraw(false);
@@ -1052,7 +993,7 @@
         const moveDist = Math.hypot(dx, dy);
         if (moveDist > maxTouchMoveDist) maxTouchMoveDist = moveDist;
         // Unified 6px gesture deadzone: immediately lock pan or yield to native vertical scroll
-        if (!mode && moveDist >= 6) {
+        if (!mode && moveDist >= GESTURE.deadzonePx) {
           if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
           if (Math.abs(dx) >= Math.abs(dy)) {
             mode = 'pan';
@@ -1094,7 +1035,7 @@
       activeTouchId = null;
       if (mode === 'pinch' || mode === 'pinch-end') {
         const stP = getState();
-        const roundedVis = Math.max(20, Math.min(140, Math.round(floatVisibleCount || (stP.perp && stP.perp.chartVisibleCount) || 48)));
+        const roundedVis = normalizePerpVisibleCount(floatVisibleCount || (stP.perp && stP.perp.chartVisibleCount));
         if (stP && stP.perp) stP.perp.chartVisibleCount = roundedVis;
         floatVisibleCount = roundedVis;
         mode = null;
@@ -1108,10 +1049,9 @@
         return;
       }
       if (mode === 'pan') {
-        const age = nowMs() - lastMoveAt;
-        const releaseV = age <= 90 ? panVelocityPxPerMs : 0;
+        const releaseV = perpReleaseVelocity(nowMs() - lastMoveAt, panVelocityPxPerMs);
         mode = null;
-        if (Math.abs(releaseV) >= INERTIA_MIN_START_V) {
+        if (perpShouldStartInertia(releaseV)) {
           startPanInertia(releaseV);
         } else {
           settlePanToInteger();
@@ -1119,7 +1059,7 @@
         return;
       }
       if (host.dataset) host.dataset.interacting = '';
-      if (mode === null && maxTouchMoveDist <= 8 && (nowMs() - touchStartTime) < 260) {
+      if (mode === null && maxTouchMoveDist <= GESTURE.tapMaxMovePx && (nowMs() - touchStartTime) < GESTURE.tapMaxMs) {
         const tapTouch = (e && e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
         const tapX = tapTouch ? tapTouch.clientX : startX;
         const idx = clientXToCandleIdx(tapX);
@@ -1168,7 +1108,7 @@
       window.addEventListener('mousemove', (e) => {
         if (!mouseDown || !e) return;
         const dx = e.clientX - mouseStartX;
-        if (!mouseDragged && Math.abs(dx) >= 5) {
+        if (!mouseDragged && Math.abs(dx) >= GESTURE.mouseDragPx) {
           mouseDragged = true;
           mouseStartX = e.clientX;
           mouseStartOffset = floatOffset;
@@ -1187,10 +1127,9 @@
         if (host.style) host.style.cursor = 'grab';
         if (mouseDragged) {
           _lastLongPressAt = Date.now();
-          const age = nowMs() - lastMoveAt;
-          const releaseV = age <= 90 ? panVelocityPxPerMs : 0;
+          const releaseV = perpReleaseVelocity(nowMs() - lastMoveAt, panVelocityPxPerMs);
           mouseDragged = false;
-          if (Math.abs(releaseV) >= INERTIA_MIN_START_V) {
+          if (perpShouldStartInertia(releaseV)) {
             startPanInertia(releaseV);
           } else {
             settlePanToInteger();
@@ -1217,15 +1156,22 @@
       stopPanInertia();
       clearRedrawThrottle();
       const st = getState();
-      const cur = Number(st.perp.chartVisibleCount || 48);
-      const step = e.deltaY > 0 ? 6 : -6;
-      const next = Math.max(20, Math.min(140, cur + step));
-      if (next !== cur) {
+      const computeWheel = perpDomainFn('computePerpWheelVisibleCount');
+      const wheel = computeWheel
+        ? computeWheel({ current: st.perp.chartVisibleCount, deltaY: e.deltaY })
+        : legacyPerpWheelVisible(st.perp.chartVisibleCount, e.deltaY);
+      if (wheel.changed) {
         e.preventDefault();
-        st.perp.chartVisibleCount = next;
-        floatVisibleCount = next;
+        st.perp.chartVisibleCount = wheel.next;
+        floatVisibleCount = wheel.next;
         scheduleChartRedraw(false);
       }
     }, { passive: false });
   }
 
+  // 滚轮缩放的旧表达式（Domain 缺桥时兜底，行为与原实现一致）。
+  function legacyPerpWheelVisible(current, deltaY) {
+    const cur = Number(current || 48);
+    const next = Math.max(20, Math.min(140, cur + (deltaY > 0 ? 6 : -6)));
+    return { current: cur, next, changed: next !== cur };
+  }

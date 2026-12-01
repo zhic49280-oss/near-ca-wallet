@@ -473,3 +473,12 @@
 - 决定四（质押前置与预览只有一套）：`assertStakePreconditions`（最低质押量 + wrap-supply 原生缺口 + 链级 Gas buffer）落在 `domain/earn/execute.mjs`，错误码文案落 `errors.mjs`；`buildStakePreviewView` 落 `domain/earn/pools.mjs`。169 的 6 个 `fw.*` 直读包装改为复用 170 已声明的 `earnUiFn`（同一解析链：`NearCAExecution.earnUi` → `NearCAFramework` → `safeRequire`），不再各写一份 `window.NearCAFramework` 探测。
 - 后果：四片 900→829 行（`190` 236→232、`200` 244→235、`220` 121→118、`169` 299→244），legacy 37,671→37,600。新增 4 个 Vitest 文件 45 例真调用断言（EIP-55 官方向量、Solana 31/32 字节反例、租金选中/销毁已知答案、挖矿时间戳 1795184040、质押 8+0.12 缺口）。5 组变异全部变红并还原。`npm run check` 全绿。
 - 剩余风险：① `220-contacts` 只减 3 行——地址校验的真实实现搬到 Domain 后需要一层「Domain + crypto 原语」适配器，行数被抵掉，后续随 Preact `ContactsPanel` 接管校验可整段删除；② 挖矿的 RPC 抓取仍在 `mining-pro.js`（白名单外，属 Chains/Infra 范围的下一张卡）；③ `npm run check` 里 `test/93` 的 USD 断言存在**既有**竞态（后台刷新用空响应覆盖行情），本卡在空闲机器上全绿、基线 HEAD `f6b2b62` 在同样负载下也能复现 327/1，非本卡引入，需另开卡把该断言改为等待终态。
+
+## 2026-12-01 · Perps 图表：几何/配色/文案全部由 Domain 计算，旧层只做序列化与落笔（像素逐字节不变）
+
+- 背景：`161-perps-chart`(1,231) 与 `161b-perps-chart-canvas`(431) 共 1,662 行里，K 线槽宽、价格→Y、区间高低、网格/轴刻度、均线折线点、极值标注左右、十字线气泡夹取、触摸落点→下标、平移/惯性/缩放/滚轮的数学全部写在旧分片；SVG 与 Canvas 两条渲染路径各写一遍同样的几何。用户的硬要求是“像素级不变”，所以不能顺手改任何 0.1px。
+- 决定一（几何进 Domain，格式留在旧层）：新增 `domain/perps/chart-svg-scene.mjs`（`buildPerpSvgScene` / `buildPerpCrosshairLayout`）、`chart-canvas-scene.mjs`（`buildPerpCanvasScene` / `computePerpCanvasBitmap` / `computePerpCanvasPillLayout` / `buildPerpChartSignature`）、`chart-interaction.mjs`（平移/缩放/惯性/落点/回补的纯数学 + 冻结常量），并在 `chart.mjs` 增 `clampPerpVisibleCount(Rounded)`、`clampPerpOffset`、`computePerpMaCached`。Domain 只返回**数字与颜色**；`toFixed(1)`、SVG 属性模板与 `ctx` 调用顺序留在旧层 —— 这样旧层仍是“表现层”，而 Domain 可单测、可复用到将来的 Preact 画布。均线缓存原本是旧闭包里的一份 memo，搬家后成为 Domain 模块级 memo（同一数组 + 同样 key 才复用），SVG 与 Canvas 共享同一份。
+- 决定二（像素证据优先于代码气味）：重构前后用同一临时探针导出 9 组 SVG 字符串、SVG 增量十字线属性、6 组 Canvas 逐步 `ctx` 调用日志（含 base 层 322/552/762 条调用、dataset、位图尺寸）并逐字节 diff，必须 0 差异才算完成；探针不进仓库。这条比“看起来等价”更可靠：颜色、属性顺序、`NaN` 边界都会被抓出来（本次就抓到漏传 `bar.width` 导致想当然的 `NaN`）。
+- 决定三（缺桥仍走同值旧公式）：旧分片保留 8 处 `perpDomainFn(...) ? ... : 旧表达式` 兜底，与既有 160/162/163 的委托方式一致；缺桥时不伪造绘制、不静默吞错，沿用原公式产出同样结果。
+- 后果：`161` 1,231→1,179、`161b` 431→366（1,662→1,545，-117），legacy 36,983→36,866（冻结基线重锚）；新增 `test/unit/perps-chart-scene.spec.mjs` 23 例真调用断言（含“区间 [100,200] / 高 300px → y(150)=150”的已知答案），5 组变异全部变红并还原；`test/26` 的读源码断言改为 Domain 行为断言（MA 缓存同对象 + 十字线坐标）。`npm run build` + `npm run check` 全绿。
+- 剩余风险：① SVG/Canvas 模板本身仍在旧层（属表现层，随 Preact 画布接管再删）；② `PERP_CHART_GEOM`（360x216 的 DOM 尺寸常量）仍在旧层与 Domain `CANDLE_GEOMETRY` 双份存在，值必须保持同源，改一处需同步；③ 触摸手势的时序（节流、长按、惯性 rAF）仍由旧层掌控，Domain 只提供每一帧的数学。
