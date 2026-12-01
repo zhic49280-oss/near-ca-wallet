@@ -31,7 +31,8 @@
 
   // C4-EARN-01：NEAR 质押的真实执行编排已迁到 Domain（src/domain/earn/execute.mjs）。
   // 旧分片只做 Chains 边界接线：端口里持有 wallet/私钥并完成签名广播，Domain 拿到的是纯能力。
-  // 桥接缺失（旧 bundle / Node 旧单测）时显式回退下方旧实现并 console.warn 留痕，绝不静默。
+  // 链上调用构造：NEAR 质押/包装/存储押金在 src/chains/near/{staking,account}.mjs；Solana Jupiter DAO 锁仓在
+  // src/chains/solana/staking.mjs。桥接缺失（旧 bundle / Node 旧单测）时显式回退下方旧实现并 console.warn 留痕，绝不静默。
   function getEarnExecutionBridge() {
     const bridge = typeof globalThis !== 'undefined' ? globalThis.NearCAExecution : null;
     return bridge && bridge.earn && typeof bridge.earn.executeEarnStake === 'function' ? bridge.earn : null;
@@ -85,31 +86,24 @@
     return legacyExecuteOnChainStaking(request);
   }
 
-  // 只在 storage_balance_of 明确为 null（RPC 成功返回）时补注册，离线失败绝不瞎扣押金。
+  // 只在 storage_balance_of 明确返回「未注册」（查询成功且 total 为 0/缺失）时补押金；
+  // 查询失败（fetched=false）或已注册一律不动，绝不因为网络抖动扣押金。查询整形在 Chains（near/account.mjs）。
   async function ensureNearStorageIfExplicitlyNull(wallet, acctId, contractId, depositYoctoStr) {
-    const res = await nearRpcPostAsync(
-      {
-        jsonrpc: '2.0',
-        id: `${contractId}-storage_balance_of`,
-        method: 'query',
-        params: {
-          request_type: 'call_function',
-          finality: 'final',
-          account_id: contractId,
-          method_name: 'storage_balance_of',
-          args_base64: bytesToBase64(new TextEncoder().encode(JSON.stringify({ account_id: acctId })))
-        }
-      },
-      4000
-    ).catch(() => null);
-    const bytes = res && res.result && res.result.result;
-    if (!Array.isArray(bytes)) return;
-    const parsed = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
-    if (parsed !== null) return;
+    const chains = requireNearAccountChains('ensureNearStorage');
+    const state = await chains.queryNearStorageBalance({
+      rpcPost: nearRpcPostAsync,
+      contractId,
+      accountId: acctId,
+      timeoutMs: 4000
+    });
+    if (!state.fetched || state.registered) return;
     let finalDeposit = depositYoctoStr;
     try {
-      const bounds = await viewNearContractCall(contractId, 'storage_balance_bounds', {}).catch(() => null);
-      const minStr = bounds && typeof bounds === 'object' ? (bounds.min ?? bounds.minimum ?? null) : null;
+      const minStr = await chains.queryNearStorageMinimum({
+        rpcPost: nearRpcPostAsync,
+        contractId,
+        methodName: 'storage_balance_bounds'
+      });
       if (minStr !== null && minStr !== undefined && /^\d+$/.test(String(minStr))) {
         const minBig = BigInt(String(minStr));
         const maxCap = 200_000_000_000_000_000_000_000n; // 0.2 NEAR safety cap
@@ -194,6 +188,36 @@
       if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
         throw new Error(t('NEAR 私钥不可用', 'NEAR private key unavailable'));
       }
+      const nearStake = (() => {
+        const bridge = typeof globalThis !== 'undefined' && globalThis.NearCAExecution ? globalThis.NearCAExecution.nearAccount : null;
+        const mod = bridge && typeof bridge.resolveStakeLockTier === 'function'
+          ? bridge
+          : safeRequire('./chains/near/staking.mjs');
+        if (mod && typeof mod.buildFtTransferCallCall === 'function') return mod;
+        const err = new Error(t('NEAR 质押模块不可用，请更新应用后重试', 'NEAR staking module unavailable; please update the app'));
+        err.code = 'NEAR_STAKE_CHAINS_UNAVAILABLE';
+        throw err;
+      })();
+      const nearCall = (call) => api.signAndSendNearFunctionCall({
+        accountId,
+        publicKeyStr: wallet.nearPublicKey,
+        privateKeyStr: wallet.nearPrivateKey,
+        ...call
+      });
+      // 锁仓档位：Chains 负责档位规则，旧层负责双语文案（已知答案一致：15/45/91/181）。
+      const nearLockTier = (tiersOverride = null) => {
+        if (!pool.isLockConvert) return null;
+        try {
+          return nearStake.resolveStakeLockTier({ lockTiers: tiersOverride || pool.lockTiers, lockDays });
+        } catch (err) {
+          if (err && err.code === 'NEAR_STAKE_LOCK_TIER_UNSUPPORTED') {
+            const allowed = Array.isArray(err.allowed) && err.allowed.length > 0 ? err.allowed : [15, 45, 91, 181];
+            throw new Error(t(`不支持的锁仓周期: ${lockDays} 天 (可选: ${allowed.join(' / ')} 天)`, `Unsupported lock period: ${lockDays} days (allowed: ${allowed.join(', ')})`));
+          }
+          throw err;
+        }
+      };
+
       if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
         const nearGasAvail = resolveWalletChainBalance(wallet, 'near');
         if (nearGasAvail < 0.12) {
@@ -217,28 +241,16 @@
             throw new Error(t(`NEAR 余额不足以完成 Wrap 与合约存储押金 (需 >= ${(shortfallNear + 0.12).toFixed(4)} NEAR，当前: ${nearGasAvail.toFixed(4)})`, `Insufficient NEAR for wrap + storage deposit (need >= ${(shortfallNear + 0.12).toFixed(4)}, available: ${nearGasAvail.toFixed(4)})`));
           }
           await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.tokenContract, '1250000000000000000000');
-          await api.signAndSendNearFunctionCall({
-            accountId,
-            publicKeyStr: wallet.nearPublicKey,
-            privateKeyStr: wallet.nearPrivateKey,
-            receiverId: pool.tokenContract,
-            methodName: 'near_deposit',
-            argsJson: '{}',
-            gas: '30000000000000',
-            depositYocto: shortfall
-          });
+          await nearCall(nearStake.buildNearDepositCall({ tokenContract: pool.tokenContract, shortfallYocto: shortfall }));
         }
         await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '100000000000000000000000');
-        const txHash = await api.signAndSendNearFunctionCall({
-          accountId,
-          publicKeyStr: wallet.nearPublicKey,
-          privateKeyStr: wallet.nearPrivateKey,
-          receiverId: pool.tokenContract,
-          methodName: 'ft_transfer_call',
-          argsJson: JSON.stringify({ receiver_id: pool.contract, amount: rawAmt, msg: '' }),
-          gas: '100000000000000',
-          depositYocto: '1'
-        });
+        const txHash = await nearCall(nearStake.buildFtTransferCallCall({
+          tokenContract: pool.tokenContract,
+          receiverId: pool.contract,
+          amountRaw: rawAmt,
+          msg: '',
+          gas: '100000000000000'
+        }));
         return stakeExecutionResult(pool, amount, txHash);
       }
       if (pool.isTokenStake && pool.tokenContract) {
@@ -254,44 +266,26 @@
         } else if (pool.isLockConvert) {
           await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '3000000000000000000000');
         }
-        let validatedLockDays = null;
-        if (pool.isLockConvert) {
-          const allowedDays = Array.isArray(pool.lockTiers) && pool.lockTiers.length > 0
-            ? pool.lockTiers.map((tier) => Number(tier && tier.days)).filter((d) => Number.isInteger(d) && d > 0)
-            : [15, 45, 91, 181];
-          const validTiers = allowedDays.length > 0 ? allowedDays : [15, 45, 91, 181];
-          const parsedLockDays = Number(lockDays);
-          if (!Number.isInteger(parsedLockDays) || !validTiers.includes(parsedLockDays)) {
-            throw new Error(t(`不支持的锁仓周期: ${lockDays} 天 (可选: ${validTiers.join(' / ')} 天)`, `Unsupported lock period: ${lockDays} days (allowed: ${validTiers.join(', ')})`));
-          }
-          validatedLockDays = parsedLockDays;
-        }
+        const tier = nearLockTier();
         const rawAmt = toBaseUnits(amount, pool.decimals || 18);
-        const msg = pool.isLockConvert ? JSON.stringify({ Oneshot: { lock_period_days: validatedLockDays, source_token_id: pool.tokenContract, target_token_id: 'token.rhealab.near' } }) : '';
-        const txHash = await api.signAndSendNearFunctionCall({
-          accountId,
-          publicKeyStr: wallet.nearPublicKey,
-          privateKeyStr: wallet.nearPrivateKey,
-          receiverId: pool.tokenContract,
-          methodName: 'ft_transfer_call',
-          argsJson: JSON.stringify({ receiver_id: pool.contract, amount: rawAmt, msg }),
-          gas: (pool.isLockConvert || pool.isBurrowSupply) ? '100000000000000' : '80000000000000',
-          depositYocto: '1'
-        });
+        const msg = pool.isLockConvert
+          ? nearStake.buildLockConvertMsg({ tokenContract: pool.tokenContract, days: tier.days })
+          : '';
+        const txHash = await nearCall(nearStake.buildFtTransferCallCall({
+          tokenContract: pool.tokenContract,
+          receiverId: pool.contract,
+          amountRaw: rawAmt,
+          msg,
+          gas: (pool.isLockConvert || pool.isBurrowSupply) ? '100000000000000' : '80000000000000'
+        }));
         return stakeExecutionResult(pool, amount, txHash);
       }
 
-      const yocto = toBaseUnits(amount, pool.decimals || 24);
-      const txHash = await api.signAndSendNearFunctionCall({
-        accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        receiverId: pool.contract,
-        methodName: pool.method || 'deposit_and_stake',
-        argsJson: '{}',
-        gas: '80000000000000',
-        depositYocto: yocto
-      });
+      const txHash = await nearCall(nearStake.buildNativeStakeCall({
+        contract: pool.contract,
+        method: pool.method || 'deposit_and_stake',
+        amountYocto: toBaseUnits(amount, pool.decimals || 24)
+      }));
       return stakeExecutionResult(pool, amount, txHash);
     }
 
@@ -308,69 +302,22 @@
         }
       }
       if (pool.isJupiterDao) {
-        const ownerStr = wallet.solAddress;
-        const voterProgId = pool.contract || 'voTpe3tHQ7AjQHMapgSue2HJFAh2cGsdokqN3XqmVSj';
-        const lockerStr = pool.lockerAddress || 'CVMdMd79no569tjc5Sq7kzz8isbfCcFyBS5TLGsrZ5dN';
-        const jupMintStr = pool.tokenContract || pool.inputMint || 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
-        const tokProg = SPL_TOKEN_PROGRAM_ID;
-        const ataProg = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-        const sysProg = '11111111111111111111111111111111';
-        const rawAmt = toBaseUnits(amount, pool.decimals || 6);
-
-        const escrowPda = await findSolanaPdaAsync([[new TextEncoder().encode('Escrow'), base58Decode(lockerStr), base58Decode(ownerStr)]], base58Decode(voterProgId));
-        const escrowTokensPda = await findSolanaPdaAsync([[escrowPda.bytes, base58Decode(tokProg), base58Decode(jupMintStr)]], base58Decode(ataProg));
-        const sourceTokensPda = await findSolanaPdaAsync([[base58Decode(ownerStr), base58Decode(tokProg), base58Decode(jupMintStr)]], base58Decode(ataProg));
-
-        const escrowInfo = await callSolanaRpc('getAccountInfo', [escrowPda.address, { encoding: 'base64' }]).catch(() => null);
-        const instructions = [];
-        if (!escrowInfo || !escrowInfo.value) {
-          instructions.push({
-            programId: voterProgId,
-            keys: [
-              { pubkey: lockerStr, isSigner: false, isWritable: true },
-              { pubkey: escrowPda.address, isSigner: false, isWritable: true },
-              { pubkey: ownerStr, isSigner: true, isWritable: true },
-              { pubkey: ownerStr, isSigner: true, isWritable: true },
-              { pubkey: sysProg, isSigner: false, isWritable: false }
-            ],
-            data: hexToBytes('d8b68f0bdc2656b9') // Anchor global:new_escrow
-          });
-          instructions.push({
-            programId: voterProgId,
-            keys: [
-              { pubkey: lockerStr, isSigner: false, isWritable: true },
-              { pubkey: escrowPda.address, isSigner: false, isWritable: true },
-              { pubkey: ownerStr, isSigner: true, isWritable: false }
-            ],
-            data: hexToBytes('a39da184b36b7f8f01') // Anchor global:toggle_max_lock(true)
-          });
+        // Jupiter DAO 锁仓指令（escrow/locker/Anchor discriminator/PDA）唯一实现在 Chains（solana/staking.mjs）。
+        const solChains = requireSolanaChains('buildJupiterDaoLockInstructions');
+        const plan = await solChains.buildJupiterDaoLockInstructions({
+          owner: wallet.solAddress,
+          voterProgramId: pool.contract || undefined,
+          lockerAddress: pool.lockerAddress || undefined,
+          jupMint: pool.tokenContract || pool.inputMint || undefined,
+          amountRaw: toBaseUnits(amount, pool.decimals || 6),
+          runRpc: callSolanaRpc
+        });
+        const res = await buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions: plan.instructions });
+        if (!res || !res.txHash) {
+          const err = new Error(t('Solana 交易未返回签名，未确认成功', 'Solana transaction returned no signature'));
+          err.code = 'SOLANA_TX_HASH_MISSING';
+          throw err;
         }
-        instructions.push({
-          programId: ataProg,
-          keys: [
-            { pubkey: ownerStr, isSigner: true, isWritable: true },
-            { pubkey: escrowTokensPda.address, isSigner: false, isWritable: true },
-            { pubkey: escrowPda.address, isSigner: false, isWritable: false },
-            { pubkey: jupMintStr, isSigner: false, isWritable: false },
-            { pubkey: sysProg, isSigner: false, isWritable: false },
-            { pubkey: tokProg, isSigner: false, isWritable: false }
-          ],
-          data: new Uint8Array([1]) // AssociatedTokenAccount::CreateIdempotent
-        });
-        instructions.push({
-          programId: voterProgId,
-          keys: [
-            { pubkey: lockerStr, isSigner: false, isWritable: true },
-            { pubkey: escrowPda.address, isSigner: false, isWritable: true },
-            { pubkey: escrowTokensPda.address, isSigner: false, isWritable: true },
-            { pubkey: ownerStr, isSigner: true, isWritable: false },
-            { pubkey: sourceTokensPda.address, isSigner: false, isWritable: true },
-            { pubkey: tokProg, isSigner: false, isWritable: false }
-          ],
-          data: concatUint8Arrays([hexToBytes('05a87635482ecb92'), encodeU64LE(rawAmt)]) // Anchor global:increase_locked_amount
-        });
-
-        const res = await buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions });
         return { ...res, poolId: pool.id, inSymbol: pool.inSymbol, outSymbol: pool.outSymbol, amount: Number(amount) };
       }
 

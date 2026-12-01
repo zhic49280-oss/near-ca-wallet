@@ -1,8 +1,11 @@
   // ==================== Solana RPC & Contract Execution ====================
-  // C2-SOL-02：本分片只保留依赖注入（RPC 传输、余额校验、MPC 回调）、批处理编排与 i18n 错误映射。
+  // C2-SOL-02：本分片只保留依赖注入（RPC 传输、余额校验、MPC 回调）、缓存/去重与 i18n 错误映射。
   // 已迁到 Chains（src/chains/solana/）：
-  //   rpc.mjs      节点池接线 / 读写方法对冲 / 「确定性错误 vs 换节点」判定 / 签名状态解释
+  //   rpc.mjs      节点池接线 / 读写方法对冲 / 「确定性错误 vs 换节点」判定 / 签名状态解释 / 广播+确认轮询
   //   accounts.mjs 代币账户整形、ATA 检测、租金回收候选与指令、Jupiter escrow、原生质押账户、质押指令、交易签名位解析
+  //   rent.mjs     租金回收扫描（SPL / Token-2022）、分批计划与结果汇总
+  //   jupiter.mjs  Jupiter V1 / Raydium V1 报价竞速与比价、两条 DEX 的交易构建请求
+  //   staking.mjs  Jupiter DAO 锁仓（escrow/locker/Anchor 指令）与原生质押撤资 lamports 解析
   //   sign-raw.mjs 外部构建交易（Jupiter / Raydium）的签名位填充
   //   pda.mjs      PDA 派生 + Ed25519 曲线判定
   //   transfer.mjs 指令构建 / 消息编译 / 签名器 / 广播确认
@@ -50,20 +53,21 @@
     return getSolanaRpcCaller().call(method, params, timeoutMs);
   }
 
+  /** 轮询签名状态：解释与轮询在 Chains（rpc.mjs），这里只把稳定 code 映射成双语文案。 */
   async function waitForSolanaTxConfirmation(txSig, timeoutMs = 45000) {
     if (!txSig) return null;
     const chains = requireSolanaChains('waitForSolanaTxConfirmation');
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const res = await callSolanaRpc('getSignatureStatuses', [[txSig], { searchTransactionHistory: true }], 5000).catch(() => null);
-      const verdict = chains.interpretSignatureStatuses(res);
-      if (verdict.state === 'failed') {
-        throw new Error(t(`Solana 链上交易执行失败 (tx: ${txSig})`, `Solana transaction failed (tx: ${txSig})`));
-      }
-      if (verdict.state === 'confirmed') return verdict.status;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+    try {
+      const verdict = await chains.awaitSolanaSignatureStatus({
+        runRpc: callSolanaRpc,
+        signature: txSig,
+        timeoutMs,
+        interpret: chains.interpretSignatureStatuses
+      });
+      return verdict ? verdict.status : null;
+    } catch (err) {
+      throw mapSolanaChainsError(err);
     }
-    return null;
   }
 
   /** 竞速聚合器：唯一实现在 Infra（src/infra/rpc-pool.mjs）。 */
@@ -138,6 +142,10 @@
     }
   }
 
+  /**
+   * Jupiter V1 / Raydium V1 双源比价：竞速、outAmount 裁定与原始响应整形都在 Chains（solana/jupiter.mjs）。
+   * 这里只做入参校验、报价缓存/去重（通用设施）与 i18n routeLabel 拼装。
+   */
   async function quoteSolanaJupiterSwap({
     inputMint,
     outputMint,
@@ -158,108 +166,36 @@
     const cacheKey = `sol:${inputMint}:${outputMint}:${amtStr}:${slip}:${solFeeBps}`;
 
     return withQuoteCacheAndDedup(cacheKey, 10_000, async () => {
-      const feeParam = solFeeBps > 0 ? `&platformFeeBps=${solFeeBps}` : '';
-      const jupPath = `/quote?inputMint=${encodeURIComponent(inputMint)}&outputMint=${encodeURIComponent(outputMint)}&amount=${encodeURIComponent(amtStr)}&slippageBps=${slip}${feeParam}`;
-      const fetchJupWithFallback = async (sig) => {
-        const bases = Array.isArray(JUPITER_API_FALLBACK_URLS) && JUPITER_API_FALLBACK_URLS.length > 0 ? JUPITER_API_FALLBACK_URLS : [JUPITER_API_URL];
-        let lastErr = null;
-        for (const base of bases) {
-          try {
-            const res = await fetchJsonWithTimeout(`${base}${jupPath}`, { signal: sig }, 4500);
-            if (res && res.outAmount) return res;
-          } catch (e) {
-            lastErr = e;
-            if (sig && sig.aborted) throw e;
-          }
-        }
-        if (lastErr) throw lastErr;
-        return null;
-      };
-      const rayUrl = `${RAYDIUM_API_URL}/compute/swap-base-in?inputMint=${encodeURIComponent(inputMint)}&outputMint=${encodeURIComponent(outputMint)}&amount=${encodeURIComponent(amtStr)}&slippageBps=${slip}&txVersion=V0`;
-
-      const localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const mergedSig = (localCtrl && signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function')
-        ? AbortSignal.any([signal, localCtrl.signal])
-        : (localCtrl ? localCtrl.signal : signal);
-      let onExtAbort = null;
-      if (localCtrl && signal && (!mergedSig || mergedSig === localCtrl.signal)) {
-        if (signal.aborted) localCtrl.abort();
-        else {
-          onExtAbort = () => localCtrl.abort();
-          signal.addEventListener('abort', onExtAbort, { once: true });
-        }
-      }
-
+      const chains = requireSolanaChains('quoteSolanaJupiterSwap');
+      let quote;
       try {
-        const [jRes, rRes] = await raceWithGraceWindow(
-          [
-            fetchJupWithFallback(mergedSig),
-            fetchJsonWithTimeout(rayUrl, { signal: mergedSig }, 4500).catch(() => null)
-          ],
-          (v) => Boolean(v && (v.outAmount || (v.success && v.data && v.data.outputAmount))),
-          1000,
-          5000,
-          localCtrl
-        );
-
-        const jQuote = jRes && jRes.status === 'fulfilled' && jRes.value && jRes.value.outAmount ? jRes.value : null;
-        const rResp = rRes && rRes.status === 'fulfilled' && rRes.value && rRes.value.success && rRes.value.data && rRes.value.data.outputAmount
-          ? rRes.value
-          : null;
-
-        const candidates = [];
-        if (jQuote && /^\d+$/.test(String(jQuote.outAmount)) && BigInt(jQuote.outAmount) > 0n) {
-          candidates.push({ source: 'Jupiter V1', outBig: BigInt(jQuote.outAmount), data: jQuote });
-        }
-        if (rResp && /^\d+$/.test(String(rResp.data.outputAmount)) && BigInt(rResp.data.outputAmount) > 0n) {
-          candidates.push({ source: 'Raydium V1', outBig: BigInt(rResp.data.outputAmount), data: rResp });
-        }
-
-        if (candidates.length === 0) {
-          const jErr = jRes && jRes.status === 'rejected'
-            ? jRes.reason?.message
-            : (jRes && jRes.status === 'fulfilled' && jRes.value && jRes.value.error);
-          throw new Error(jErr || t('Jupiter / Raydium 暂无报价', 'Solana DEX quote unavailable'));
-        }
-
-        candidates.sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-        const best = candidates[0];
-        const comparedPools = candidates.length;
-        const routeLabel = comparedPools > 1
-          ? `⚡ ${t('最优', 'Best')}: ${best.source} (${t(`比价 ${comparedPools} 池`, `${comparedPools} pools`)})`
-          : best.source;
-
-        if (best.source === 'Jupiter V1') {
-          return {
-            ...jQuote,
-            bestSource: 'Jupiter V1',
-            comparedPools,
-            routeLabel,
-            serviceFeeBps: solFeeBps,
-            _jupiterQuote: jQuote,
-            _raydiumRawResponse: rResp
-          };
-        }
-
-        return {
-          ...(jQuote || {}),
+        quote = await chains.quoteSolanaSwap({
           inputMint,
           outputMint,
-          inAmount: amtStr,
-          outAmount: best.outBig.toString(),
+          amountRaw: amtStr,
           slippageBps: slip,
-          bestSource: 'Raydium V1',
-          comparedPools,
-          routeLabel,
-          serviceFeeBps: 0,
-          _jupiterQuote: jQuote,
-          _raydiumRawResponse: rResp
-        };
-      } finally {
-        if (signal && onExtAbort) {
-          try { signal.removeEventListener('abort', onExtAbort); } catch (_) {}
+          platformFeeBps: solFeeBps,
+          jupiterBases: JUPITER_API_FALLBACK_URLS,
+          raydiumApi: RAYDIUM_API_URL,
+          fetchJson: fetchJsonWithTimeout,
+          signal
+        });
+      } catch (err) {
+        if (err && err.code === 'SOLANA_DEX_MINT_REQUIRED') {
+          throw new Error(t('缺少 Solana 代币 Mint 地址', 'Missing Solana inputMint or outputMint'));
         }
+        if (err && err.code === 'SOLANA_DEX_AMOUNT_INVALID') {
+          throw new Error(t('兑换数量必须大于 0', 'amountRaw must be a positive integer string'));
+        }
+        if (err && err.code === 'SOLANA_DEX_QUOTE_UNAVAILABLE') {
+          throw new Error(err.detail || t('Jupiter / Raydium 暂无报价', 'Solana DEX quote unavailable'));
+        }
+        throw err;
       }
+      const routeLabel = quote.comparedPools > 1
+        ? `⚡ ${t('最优', 'Best')}: ${quote.bestSource} (${t(`比价 ${quote.comparedPools} 池`, `${quote.comparedPools} pools`)})`
+        : quote.bestSource;
+      return { ...quote, routeLabel };
     });
   }
 
@@ -326,25 +262,18 @@
     }
   }
 
+  /** 广播 + 确认的唯一实现在 Chains（solana/rpc.mjs）；这里把稳定 code 映射为用户文案。 */
   async function broadcastAndConfirmSolanaTx(signedBase64) {
-    const txHash = await callSolanaRpc(
-      'sendTransaction',
-      [signedBase64, { encoding: 'base64', skipPreflight: false, maxRetries: 3 }],
-      15000
-    );
-    const status = await waitForSolanaTxConfirmation(txHash, 45000);
-    const txErr = status && (status.err ?? (status.meta && status.meta.err) ?? null);
-    if (!status || txErr !== null) {
-      throw new Error(
-        !status
-          ? t(`Solana 交易确认超时，请到区块浏览器核对结果 (tx: ${txHash})`, `Solana transaction confirmation timed out; please check explorer (tx: ${txHash})`)
-          : t(`Solana 链上交易执行失败 (tx: ${txHash})`, `Solana transaction failed (tx: ${txHash})`)
-      );
+    const chains = requireSolanaChains('broadcastAndConfirmSolanaTx');
+    try {
+      return await chains.broadcastAndConfirmSolanaTransaction({
+        runRpc: callSolanaRpc,
+        signedBase64,
+        explorerBase: SOLSCAN_TX
+      });
+    } catch (err) {
+      throw mapSolanaChainsError(err);
     }
-    return {
-      txHash,
-      explorerUrl: `${SOLSCAN_TX}${txHash}`
-    };
   }
 
   async function signAndBroadcastSolanaBase64Tx(base64Tx, solSeedHex, mpcWallet = null, mpcPath = 'solana-1') {
@@ -459,46 +388,22 @@
 
     let activeQuote = quoteResponse;
     if (activeQuote.bestSource === 'Raydium V1' && activeQuote._raydiumRawResponse) {
+      // Raydium 交易构建（ATA 目标账户派生 + swap-base-in）在 Chains；失败才回退 Jupiter 报价。
+      let rayTx = null;
       try {
-        const ataProg = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
-        const deriveAtaForMint = async (mintAddr) => {
-          if (!mintAddr || mintAddr === WSOL_MINT) return undefined;
-          const mInfo = await callSolanaRpc('getAccountInfo', [mintAddr, { encoding: 'jsonParsed' }], 4000).catch(() => null);
-          const progId = mInfo?.value?.owner === SPL_TOKEN_2022_PROGRAM_ID ? SPL_TOKEN_2022_PROGRAM_ID : SPL_TOKEN_PROGRAM_ID;
-          const pda = await findSolanaPdaAsync(
-            [base58Decode(wallet.solAddress), base58Decode(progId), base58Decode(mintAddr)],
-            base58Decode(ataProg)
-          );
-          return pda.address;
-        };
-        const [inputAccount, outputAccount] = await Promise.all([
-          deriveAtaForMint(inputMint),
-          deriveAtaForMint(activeQuote.outputMint)
-        ]);
-        const rayBody = {
-          computeUnitPriceMicroLamports: '100000',
-          swapResponse: activeQuote._raydiumRawResponse,
-          txVersion: 'V0',
-          wallet: wallet.solAddress,
-          wrapSol: inputMint === WSOL_MINT,
-          unwrapSol: activeQuote.outputMint === WSOL_MINT
-        };
-        if (inputAccount) rayBody.inputAccount = inputAccount;
-        if (outputAccount) rayBody.outputAccount = outputAccount;
-        const rayBuild = await fetchJsonWithTimeout(
-          `${RAYDIUM_API_URL}/transaction/swap-base-in`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(rayBody)
-          },
-          12000
-        );
-        const rayTx = rayBuild && rayBuild.success && Array.isArray(rayBuild.data) && rayBuild.data[0]?.transaction;
-        if (rayTx) {
-          return signAndBroadcastSolanaBase64Tx(rayTx, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
-        }
-      } catch (_) {}
+        rayTx = await requireSolanaChains('executeSolanaJupiterSwap').buildRaydiumSwapTransaction({
+          quote: activeQuote,
+          owner: wallet.solAddress,
+          runRpc: callSolanaRpc,
+          apiBase: RAYDIUM_API_URL,
+          fetchJson: fetchJsonWithTimeout
+        });
+      } catch (_) {
+        rayTx = null;
+      }
+      if (rayTx) {
+        return signAndBroadcastSolanaBase64Tx(rayTx, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
+      }
       if (activeQuote._jupiterQuote) {
         activeQuote = activeQuote._jupiterQuote;
       } else {
@@ -523,24 +428,14 @@
       }
     }
 
-    const swapBody = {
-      quoteResponse: activeQuote,
-      userPublicKey: wallet.solAddress,
-      wrapAndUnwrapSol: Boolean(wrapAndUnwrapSol)
-    };
-    if (resolvedFeeAccount) {
-      swapBody.feeAccount = resolvedFeeAccount;
-    }
-
-    const swapRes = await fetchJsonWithTimeout(
-      `${JUPITER_API_URL}/swap`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(swapBody)
-      },
-      12000
-    );
+    const swapRes = await requireSolanaChains('executeSolanaJupiterSwap').buildJupiterSwapTransaction({
+      quote: activeQuote,
+      owner: wallet.solAddress,
+      wrapAndUnwrapSol: Boolean(wrapAndUnwrapSol),
+      feeAccount: resolvedFeeAccount,
+      apiBase: JUPITER_API_URL,
+      fetchJson: fetchJsonWithTimeout
+    });
 
     if (!swapRes || !swapRes.swapTransaction) {
       throw new Error(toUserFriendlyError(swapRes && swapRes.error, '兑换交易构建失败，请稍后重试', 'Swap transaction build failed. Please try again.'));
@@ -684,77 +579,65 @@
   }
 
   /**
-   * 扫描 SPL / Token-2022 账户，找出空账户与粉尘（<$0.01）账户；判定与排序在 Chains，价格由调用方注入。
+   * 扫描 SPL / Token-2022 账户，找出空账户与粉尘账户：分类、排序与汇总在 Chains（solana/rent.mjs），价格由调用方注入。
    */
   async function scanSolanaReclaimableAccounts(solAddress, options = {}) {
     const addr = String(solAddress || '').trim();
     if (!addr) throw new Error(t('当前钱包未绑定 Solana 地址', 'Solana address unavailable'));
     const chains = requireSolanaChains('scanSolanaReclaimableAccounts');
     const priceResolver = typeof options.priceResolver === 'function' ? options.priceResolver : null;
-
-    const [splRes, t22Res] = await Promise.all([
-      callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_PROGRAM_ID }, { encoding: 'jsonParsed' }], 6500).catch(() => null),
-      callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_2022_PROGRAM_ID }, { encoding: 'jsonParsed' }], 6500).catch(() => null)
-    ]);
-
-    if (!splRes && !t22Res) {
-      throw new Error(t('Solana 网络扫描失败，请稍后重试', 'Solana network scan failed, please retry'));
+    try {
+      const summary = await chains.scanReclaimableTokenAccounts({
+        runRpc: callSolanaRpc,
+        owner: addr,
+        priceResolver,
+        toUiAmount: (raw, decimals) => Number(fromBaseUnits(raw, decimals)),
+        parseAccounts: chains.parseOwnedTokenAccounts,
+        classifyAccount: chains.classifyReclaimableAccount,
+        summarizeAccounts: chains.summarizeReclaimableAccounts
+      });
+      return {
+        ok: true,
+        accounts: summary.accounts,
+        emptyCount: summary.emptyCount,
+        dustCount: summary.dustCount,
+        totalReclaimableSol: summary.totalReclaimableSol
+      };
+    } catch (err) {
+      if (err && err.code === 'SOLANA_RENT_SCAN_FAILED') {
+        throw new Error(t('Solana 网络扫描失败，请稍后重试', 'Solana network scan failed, please retry'));
+      }
+      throw err;
     }
-
-    const classify = (result, fallbackProgramId) =>
-      chains
-        .parseOwnedTokenAccounts(result)
-        .map((account) =>
-          chains.classifyReclaimableAccount({
-            account,
-            fallbackProgramId,
-            priceResolver,
-            toUiAmount: (raw, decimals) => Number(fromBaseUnits(raw, decimals))
-          })
-        )
-        .filter(Boolean);
-
-    const summary = chains.summarizeReclaimableAccounts([
-      ...classify(splRes, SPL_TOKEN_PROGRAM_ID),
-      ...classify(t22Res, SPL_TOKEN_2022_PROGRAM_ID)
-    ]);
-
-    return {
-      ok: true,
-      accounts: summary.accounts,
-      emptyCount: summary.emptyCount,
-      dustCount: summary.dustCount,
-      totalReclaimableSol: summary.totalReclaimableSol
-    };
   }
 
   /**
    * Reclaim SOL rent by closing empty ATAs and optionally burning dust tokens first.
+   * 分批切分与结果汇总在 Chains（solana/rent.mjs）；这里只做地址/余额前置校验与逐批广播。
    */
   async function executeSolanaRentReclaim({ wallet, accounts = [] } = {}) {
     if (!wallet || !wallet.solAddress) {
       throw new Error(t('Solana 地址不可用', 'Solana address unavailable'));
     }
-    const list = Array.isArray(accounts) ? accounts.filter((a) => a && a.ataAddress && a.mint) : [];
+    const chains = requireSolanaChains('executeSolanaRentReclaim');
+    const plan = chains.planReclaimBatches(accounts);
+    const list = plan.list;
     if (list.length === 0) {
       throw new Error(t('请选择至少一个可回收账户', 'Select at least one account to reclaim'));
     }
 
     await ensureWalletSigningKeysAsync(wallet);
-    const batchSize = 8;
-    const batchCount = Math.max(1, Math.ceil(list.length / batchSize));
     validateSufficientChainBalance({
       wallet,
       chain: 'sol',
       tokenSymbol: 'SOL',
-      amount: 0.00001 * batchCount,
+      amount: chains.SOLANA_RENT_FEE_PER_BATCH_SOL * plan.batchCount,
       isNative: false,
       tokenBalance: resolveWalletChainBalance(wallet, 'sol')
     });
 
     const txHashes = [];
-    for (let i = 0; i < list.length; i += batchSize) {
-      const chunk = list.slice(i, i + batchSize);
+    for (const chunk of plan.batches) {
       const instructions = buildSolanaCloseOrBurnInstructions({
         ownerAddress: wallet.solAddress,
         accounts: chunk
@@ -764,10 +647,14 @@
       if (res && res.txHash) txHashes.push(res.txHash);
     }
 
-    const closedCount = list.length;
-    const burnedCount = list.filter((a) => BigInt(String(a.rawAmount || '0')) > 0n).length;
-    const reclaimedSol = list.reduce((s, a) => s + Number(a.rentSol || 0), 0);
-    return { ok: true, txHashes, closedCount, burnedCount, reclaimedSol };
+    const summary = chains.summarizeReclaimResult({ accounts: list, txHashes });
+    return {
+      ok: true,
+      txHashes: summary.txHashes,
+      closedCount: summary.closedCount,
+      burnedCount: summary.burnedCount,
+      reclaimedSol: summary.reclaimedSol
+    };
   }
 
   function buildSolanaStakeDeactivateInstruction(args = {}) {
@@ -801,13 +688,16 @@
       throw new Error(t('缺少 Solana 质押账户地址', 'Missing Solana stake account address'));
     }
     await ensureWalletSigningKeysAsync(wallet);
-    let withdrawLamports = lamports ? BigInt(lamports) : 0n;
-    if (withdrawLamports <= 0n) {
-      const info = await callSolanaRpc('getAccountInfo', [stakeAccount, { encoding: 'base64' }], 5000).catch(() => null);
-      withdrawLamports = BigInt(info?.value?.lamports || 0);
-    }
-    if (withdrawLamports <= 0n) {
-      throw new Error(t('该质押账户可提取 SOL 为 0', 'Stake account has 0 withdrawable lamports'));
+    const chains = requireSolanaChains('withdrawSolanaStakeAccount');
+    let withdrawLamports;
+    try {
+      // 可提取 lamports 的解析（显式值优先 / 读账户余额 / 0 则拒绝）在 Chains。
+      withdrawLamports = await chains.resolveStakeWithdrawLamports({ runRpc: callSolanaRpc, stakeAccount, lamports });
+    } catch (err) {
+      if (err && err.code === 'SOLANA_STAKE_EMPTY') {
+        throw new Error(t('该质押账户可提取 SOL 为 0', 'Stake account has 0 withdrawable lamports'));
+      }
+      throw err;
     }
     validateSufficientChainBalance({
       wallet,

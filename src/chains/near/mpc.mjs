@@ -99,3 +99,146 @@ export function deriveNearMpcChainAddress(chain, accountId, { network = 'mainnet
       throw new NearMpcError('NEAR_MPC_CHAIN_UNSUPPORTED', `Unsupported MPC chain: ${chain}`);
   }
 }
+
+// ==================== v1.signer 签名载荷归一（链语义，不触网） ====================
+
+/** Ed25519 域单次签名载荷上限（Solana 交易消息 1232 字节）。 */
+export const NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES = 1232;
+/** secp256k1 域摘要固定 32 字节。 */
+export const NEAR_MPC_ECDSA_DIGEST_BYTES = 32;
+
+const HEX_RE = /^[0-9a-fA-F]*$/;
+
+function hexToByteArray(hex) {
+  const clean = String(hex || '');
+  if (!HEX_RE.test(clean) || clean.length % 2 !== 0) return null;
+  const out = new Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+function bytesToHexString(bytes) {
+  return bytes.map((b) => Number(b).toString(16).padStart(2, '0')).join('');
+}
+
+/**
+ * 归一到 32 字节摘要（hex 字符串 / Uint8Array / number[]）。
+ * 长度或格式不对一律抛稳定 code：绝不 padding、绝不截断成“看起来对”的载荷。
+ */
+export function normalizeMpcDigest32(payloadHash32Bytes) {
+  if (typeof payloadHash32Bytes === 'string') {
+    const bytes = hexToByteArray(payloadHash32Bytes);
+    if (!bytes || bytes.length !== NEAR_MPC_ECDSA_DIGEST_BYTES) {
+      throw new NearMpcError('NEAR_MPC_PAYLOAD_LENGTH_INVALID', 'payloadHash32Bytes must be exactly 32 bytes');
+    }
+    return bytes;
+  }
+  if (payloadHash32Bytes instanceof Uint8Array || Array.isArray(payloadHash32Bytes)) {
+    if (payloadHash32Bytes.length !== NEAR_MPC_ECDSA_DIGEST_BYTES) {
+      throw new NearMpcError('NEAR_MPC_PAYLOAD_LENGTH_INVALID', 'payloadHash32Bytes must be exactly 32 bytes');
+    }
+    return Array.from(payloadHash32Bytes, (b) => Number(b) & 0xff);
+  }
+  throw new NearMpcError('NEAR_MPC_PAYLOAD_FORMAT_INVALID', 'Invalid payloadHash32Bytes format');
+}
+
+/** 归一到 EdDSA 载荷 hex（≤1232 字节）：返回不带 0x 的小写十六进制。 */
+export function normalizeMpcEddsaPayload(payloadInput) {
+  let bytes = null;
+  if (typeof payloadInput === 'string') {
+    bytes = hexToByteArray(payloadInput);
+    if (!bytes) throw new NearMpcError('NEAR_MPC_PAYLOAD_FORMAT_INVALID', 'Invalid EdDSA payload format');
+  } else if (payloadInput instanceof Uint8Array || Array.isArray(payloadInput)) {
+    bytes = Array.from(payloadInput, (b) => Number(b) & 0xff);
+  } else {
+    throw new NearMpcError('NEAR_MPC_PAYLOAD_FORMAT_INVALID', 'Invalid EdDSA payload format');
+  }
+  if (bytes.length === 0) {
+    throw new NearMpcError('NEAR_MPC_PAYLOAD_FORMAT_INVALID', 'Invalid EdDSA payload format');
+  }
+  if (bytes.length > NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES) {
+    throw new NearMpcError(
+      'NEAR_MPC_EDDSA_PAYLOAD_TOO_LARGE',
+      `EdDSA payload must not exceed ${NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES} bytes`
+    );
+  }
+  return bytesToHexString(bytes);
+}
+
+/**
+ * 组装 v1.signer `sign` 调用的 requestBody（唯一实现）。
+ * - domainId = 1（Ed25519/Solana）：payload_v2.Eddsa（hex，hex 字符串原样规范化）
+ * - domainId = 0（secp256k1）：payload_v2.Ecdsa（32 字节 hex）
+ * - domainId 省略：历史格式 { payload: [..bytes], path, key_version }（主网兼容）
+ */
+export function buildMpcSignRequest({ payloadHash32Bytes, payloadBytes = null, path = 'ethereum-1', domainId = null, keyVersion = 0 } = {}) {
+  const numericalDomain = domainId === null || domainId === undefined ? null : Number(domainId);
+  if (numericalDomain === NEAR_MPC_DOMAINS.ed25519) {
+    const raw = payloadBytes !== null && payloadBytes !== undefined ? payloadBytes : payloadHash32Bytes;
+    return {
+      isEddsa: true,
+      domainId: NEAR_MPC_DOMAINS.ed25519,
+      path: path || NEAR_MPC_SOLANA_PATH,
+      keyVersion,
+      requestBody: {
+        request: {
+          path: path || NEAR_MPC_SOLANA_PATH,
+          domain_id: NEAR_MPC_DOMAINS.ed25519,
+          payload_v2: { Eddsa: normalizeMpcEddsaPayload(raw) }
+        }
+      }
+    };
+  }
+  if (numericalDomain === NEAR_MPC_DOMAINS.secp256k1) {
+    const digest = normalizeMpcDigest32(payloadHash32Bytes);
+    return {
+      isEddsa: false,
+      domainId: NEAR_MPC_DOMAINS.secp256k1,
+      path: path || NEAR_MPC_EVM_PATH,
+      keyVersion,
+      requestBody: {
+        request: {
+          path: path || NEAR_MPC_EVM_PATH,
+          domain_id: NEAR_MPC_DOMAINS.secp256k1,
+          payload_v2: { Ecdsa: bytesToHexString(digest) }
+        }
+      }
+    };
+  }
+  if (numericalDomain !== null) {
+    throw new NearMpcError('NEAR_MPC_DOMAIN_UNSUPPORTED', `Unsupported MPC domain id: ${domainId}`);
+  }
+  const digest = normalizeMpcDigest32(payloadHash32Bytes);
+  return {
+    isEddsa: false,
+    domainId: NEAR_MPC_DOMAINS.secp256k1,
+    path: path || NEAR_MPC_EVM_PATH,
+    keyVersion,
+    requestBody: {
+      request: {
+        payload: digest,
+        path: path || NEAR_MPC_EVM_PATH,
+        key_version: keyVersion
+      }
+    }
+  };
+}
+
+/** v1.signer 回执 SuccessValue(base64) → JSON（非 JSON/空值返回 null，绝不猜测签名内容）。 */
+export function decodeMpcSuccessValueJson(successValueB64, { decodeBase64 = null, decodeText = null } = {}) {
+  if (!successValueB64 || typeof successValueB64 !== 'string') return null;
+  try {
+    const toBytes = typeof decodeBase64 === 'function'
+      ? decodeBase64
+      : (b64) => {
+          const binary = atob(b64);
+          const out = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+          return out;
+        };
+    const toText = typeof decodeText === 'function' ? decodeText : (bytes) => new TextDecoder().decode(bytes);
+    return JSON.parse(toText(toBytes(successValueB64)));
+  } catch (_) {
+    return null;
+  }
+}

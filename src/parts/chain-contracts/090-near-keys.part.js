@@ -1,5 +1,6 @@
   // ======================== NEAR Access Keys Management & Key Rotation ========================
-  // 唯一实现：src/chains/near/keys.mjs（查询 / 权限与所有权判定 / Borsh 构建 / 签名广播）。
+  // 唯一实现：src/chains/near/keys.mjs（查询 / 权限与所有权判定 / Borsh 构建 / 签名广播 / 换钥顺序），
+  // src/chains/near/account.mjs（命名账户注册与隐式账户 sweep），src/chains/near/mpc.mjs（v1.signer 载荷归一）。
   // 旧分片只保留钱包凭据解析、余额预检注入与 i18n 文案；桥接缺失时 console.warn 一次并明确失败，
   // 绝不在旧层重新实现一份（Node 旧测试走 safeRequire 直接加载同一模块）。
 
@@ -24,6 +25,37 @@
     const mod = getNearKeysChains();
     if (mod) return mod;
     const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));
+    err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  /** 命名账户注册 / MPC 载荷归一的 Chains 出口（浏览器走 NearCAExecution，Node 旧测试 safeRequire）。 */
+  function requireNearChainsModule(bridgeName, relPath, feature, unavailableMessage) {
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeName]) || null;
+    const mod = bridge || safeRequire(relPath);
+    if (mod) return mod;
+    const [zh, en] = unavailableMessage;
+    const err = new Error(t(zh, en));
+    err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  function getNearNamedAccountChains(feature = 'registerNearNamedAccount') {
+    return requireNearChainsModule(
+      'nearAccount',
+      './chains/near/account.mjs',
+      feature,
+      ['NEAR 账户模块不可用，请更新应用后重试', 'NEAR account module unavailable; please update the app']
+    );
+  }
+
+  function getNearMpcChains(feature = 'mpc') {
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
+    const mod = (bridge && (bridge.nearMpc || bridge.nearKeys)) || safeRequire('./chains/near/mpc.mjs');
+    if (mod && typeof mod.buildMpcSignRequest === 'function') return mod;
+    const err = new Error(t('NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app'));
     err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
     err.feature = feature;
     throw err;
@@ -113,55 +145,32 @@
       throw new Error(t('当前 NEAR 账户缺少签名密钥', 'Missing NEAR signing credentials'));
     }
 
-    validateSufficientChainBalance({
-      wallet: resolved,
-      chain: 'near',
-      tokenSymbol: 'NEAR',
-      amount: 0.005,
-      isNative: true
-    });
-
+    // 新助记词派生在旧层（凭据解析），换钥顺序与签名广播在 Chains（keys.mjs）。
     const newDerived = await cryptoEngine.deriveNearFromSeedAsync(newMnemonic, 0);
-    const newPubKey = newDerived.nearPublicKey;
-
-    const addAction = buildAddKeyActionBytes({ newPublicKeyStr: newPubKey, permission: 'FullAccess' });
-    const addTxHash = await buildSignAndBroadcastNearActions({
+    const rotated = await requireNearKeysChains('rotateNearAccessKey').rotateNearAccessKey({
+      rpcPost: nearRpcPostAsync,
       accountId: creds.accountId,
       publicKeyStr: creds.publicKeyStr,
       privateKeyStr: creds.privateKeyStr,
-      receiverId: creds.accountId,
-      actionsBytes: addAction
+      newPublicKeyStr: newDerived.nearPublicKey,
+      newPrivateKeyStr: newDerived.nearPrivateKey,
+      deleteOldKey,
+      translate: t,
+      explorerBase: NEAR_EXPLORER_TX,
+      // 本地余额预检先行：不足时零 RPC、零广播。
+      assertFunds: () => validateSufficientChainBalance({ wallet: resolved, chain: 'near', tokenSymbol: 'NEAR', amount: 0.005, isNative: true })
+    }).catch((err) => {
+      if (err && err.code === 'NEAR_KEYS_ROTATE_UNCONFIRMED') {
+        throw new Error(t('新密钥已提交但尚未在链上确认，已中止删除旧密钥以确保安全', 'New key not yet confirmed on-chain; aborted removing old key for safety'));
+      }
+      throw err;
     });
-
-    // Verify new key is visible on-chain before deleting the old key
-    const verified = await requireNearKeysChains('waitForNearAccessKeyVisible').waitForNearAccessKeyVisible({
-      rpcPost: nearRpcPostAsync,
-      accountId: creds.accountId,
-      publicKeyStr: newPubKey,
-      attempts: 5,
-      delayMs: 900
-    });
-    if (!verified.visible) {
-      throw new Error(t('新密钥已提交但尚未在链上确认，已中止删除旧密钥以确保安全', 'New key not yet confirmed on-chain; aborted removing old key for safety'));
-    }
-
-    let deleteTxHash = '';
-    if (deleteOldKey && creds.publicKeyStr !== newPubKey) {
-      const delAction = buildDeleteKeyActionBytes({ targetPublicKeyStr: creds.publicKeyStr });
-      deleteTxHash = await buildSignAndBroadcastNearActions({
-        accountId: creds.accountId,
-        publicKeyStr: newPubKey,
-        privateKeyStr: newDerived.nearPrivateKey,
-        receiverId: creds.accountId,
-        actionsBytes: delAction
-      });
-    }
 
     return {
-      addTxHash,
-      deleteTxHash,
+      addTxHash: rotated.addTxHash,
+      deleteTxHash: rotated.deleteTxHash,
       newDerived,
-      explorerUrl: `${NEAR_EXPLORER_TX}${deleteTxHash || addTxHash}`
+      explorerUrl: rotated.explorerUrl
     };
   }
 
@@ -187,222 +196,105 @@
       throw new Error(t('缺少 NEAR 账户签名凭据', 'Missing NEAR account signing credentials'));
     }
 
+    const chains = getNearNamedAccountChains('registerNearNamedAccount');
+    // 余额预检（本地先行）：缓存余额不足时零 RPC；无缓存才查一次 view_account。
     let knownBal = availableBalanceNear;
     if (knownBal === null || knownBal === undefined) {
-      if (resolvedWallet && typeof resolvedWallet.nearBalance === 'number') {
-        knownBal = resolvedWallet.nearBalance;
-      }
+      if (resolvedWallet && typeof resolvedWallet.nearBalance === 'number') knownBal = resolvedWallet.nearBalance;
     }
-
-    if (knownBal !== null && knownBal !== undefined) {
-      validateSufficientChainBalance({
-        wallet: { nearBalance: knownBal },
-        chain: 'near',
-        tokenSymbol: 'NEAR',
-        amount: 0.05,
-        isNative: true,
-        gasBuffer: 0.005
-      });
-    } else {
+    if (knownBal === null || knownBal === undefined) {
       const balRes = await nearRpcPostAsync(
-        {
-          jsonrpc: '2.0',
-          id: 'reg-bal',
-          method: 'query',
-          params: { request_type: 'view_account', finality: 'final', account_id: sender }
-        },
+        { jsonrpc: '2.0', id: 'reg-bal', method: 'query', params: { request_type: 'view_account', finality: 'final', account_id: sender } },
         8000
       );
-      const liveNearBal =
-        balRes && balRes.result && balRes.result.amount !== undefined
-          ? Number(fromBaseUnits(String(balRes.result.amount), 24))
-          : 0;
-      validateSufficientChainBalance({
-        wallet: { nearBalance: liveNearBal },
-        chain: 'near',
-        tokenSymbol: 'NEAR',
-        amount: 0.05,
-        isNative: true,
-        gasBuffer: 0.005
-      });
+      knownBal = balRes && balRes.result && balRes.result.amount !== undefined
+        ? Number(fromBaseUnits(String(balRes.result.amount), 24))
+        : 0;
     }
-
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId: sender,
-      publicKeyStr: pub,
-      privateKeyStr: priv,
-      receiverId: 'near',
-      methodName: 'create_account',
-      argsJson: JSON.stringify({
-        new_account_id: domain,
-        new_public_key: pub
-      }),
-      gas: '30000000000000',
-      depositYocto: '50000000000000000000000' // 0.05 NEAR
+    validateSufficientChainBalance({
+      wallet: { nearBalance: knownBal },
+      chain: 'near',
+      tokenSymbol: 'NEAR',
+      amount: 0.05,
+      isNative: true,
+      gasBuffer: 0.005
     });
 
-    let sweepTxHash = null;
-    let sweptMode = 'create_only';
-    let sweepError = '';
-    const isImplicitSender = /^[0-9a-f]{64}$/i.test(String(sender || '').trim()) && sender.toLowerCase() !== domain;
-
-    if (sweepImplicitToNamed !== false && isImplicitSender) {
-      try {
-        let domainExists = false;
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const chk = await nearRpcPostAsync({
-            jsonrpc: '2.0',
-            id: `verify-dom-${attempt}`,
-            method: 'query',
-            params: { request_type: 'view_account', finality: 'final', account_id: domain }
-          }, 5000).catch(() => null);
-          if (chk && chk.result && chk.result.amount !== undefined) {
-            domainExists = true;
-            break;
-          }
-          if (attempt < 2) await new Promise((r) => setTimeout(r, 50));
-        }
-
-        if (domainExists) {
-          const localFtMap = (resolvedWallet && resolvedWallet.nearNep141Balances) || {};
-          const hasLocalFt = Object.values(localFtMap).some((entry) => {
-            if (!entry) return false;
-            try {
-              if (entry.raw && BigInt(String(entry.raw)) > 0n) return true;
-            } catch (_) {}
-            return Number(entry.formatted || 0) > 0;
-          });
-
-          let fastNearConfirmedZero = false;
-          if (!hasLocalFt) {
-            let fnTokens = null;
-            let fnStatus = 0;
-            try {
-              const fnResp = await fetchFastNearAccountFt(sender, 4000);
-              if (fnResp && Array.isArray(fnResp.tokens)) {
-                fnTokens = fnResp.tokens;
-              } else if (fnResp && fnResp.data && Array.isArray(fnResp.data.tokens)) {
-                fnTokens = fnResp.data.tokens;
-              } else if (fnResp && fnResp.status === 404) {
-                fnStatus = 404;
-              }
-            } catch (fnErr) {
-              fnStatus = Number((fnErr && fnErr.status) || 0);
-            }
-            if (Array.isArray(fnTokens)) {
-              const anyFt = fnTokens.some((tok) => {
-                if (!tok) return false;
-                try { return BigInt(String(tok.balance || '0')) > 0n; } catch (_) { return true; }
-              });
-              fastNearConfirmedZero = !anyFt;
-            }
-            // Do not treat HTTP 404 or timeout as confirmed zero assets (prevents accidental DeleteAccount)
-          }
-
-          if (!hasLocalFt && fastNearConfirmedZero) {
-            const delAction = buildDeleteAccountActionBytes({ beneficiaryId: domain });
-            sweepTxHash = await buildSignAndBroadcastNearActions({
-              accountId: sender,
-              publicKeyStr: pub,
-              privateKeyStr: priv,
-              receiverId: sender,
-              actionsBytes: delAction
-            });
-            sweptMode = 'delete_account_full_sweep';
-          } else {
-            const remRes = await nearRpcPostAsync({
-              jsonrpc: '2.0',
-              id: 'sweep-rem',
-              method: 'query',
-              params: { request_type: 'view_account', finality: 'final', account_id: sender }
-            }, 6000).catch(() => null);
-            const remNear = remRes && remRes.result && remRes.result.amount !== undefined
-              ? Number(fromBaseUnits(String(remRes.result.amount), 24))
-              : 0;
-            const sendable = Number((remNear - 0.005).toFixed(5));
-            if (remNear > 0.015 && sendable > 0) {
-              const txRes = await api.signAndSendNearTransfer({
-                accountId: sender,
-                publicKeyStr: pub,
-                privateKeyStr: priv,
-                receiverId: domain,
-                amountNear: sendable,
-                availableBalanceNear: remNear
-              });
-              sweepTxHash = txRes.txHash;
-              sweptMode = 'transfer_kept_ft';
-            } else {
-              sweptMode = 'kept_ft_low_near';
-            }
-          }
-        }
-      } catch (err) {
-        sweptMode = 'sweep_skipped';
-        sweepError = err && err.message ? err.message : String(err || 'sweep failed');
+    try {
+      return await chains.registerNearNamedAccount({
+        rpcPost: nearRpcPostAsync,
+        sender,
+        publicKeyStr: pub,
+        privateKeyStr: priv,
+        newAccountId: domain,
+        sweepImplicitToNamed,
+        localFtBalances: (resolvedWallet && resolvedWallet.nearNep141Balances) || {},
+        fetchAccountFtTokens: fetchFastNearAccountFt,
+        signDigest: (() => {
+          const engine = getCryptoEngine();
+          return engine && typeof engine.ed25519SignAsync === 'function'
+            ? (digest, seedHex) => engine.ed25519SignAsync(digest, seedHex)
+            : null;
+        })(),
+        translate: t,
+        explorerBase: NEAR_EXPLORER_TX,
+        assertFunds: () => validateSufficientChainBalance({
+          wallet: { nearBalance: knownBal },
+          chain: 'near',
+          tokenSymbol: 'NEAR',
+          amount: 0.05,
+          isNative: true,
+          gasBuffer: 0.005
+        })
+      });
+    } catch (err) {
+      if (err && err.code === 'NEAR_ACCOUNT_ID_INVALID') {
+        throw new Error(t('请输入有效的 .near 域名（如 alice.near）', 'Enter a valid .near account ID (e.g. alice.near)'));
       }
+      throw err;
     }
-
-    return {
-      txHash,
-      sweepTxHash,
-      sweptMode,
-      sweepError,
-      accountId: domain,
-      explorerUrl: `${NEAR_EXPLORER_TX}${sweepTxHash || txHash}`
-    };
   }
 
+  /** MPC 载荷归一（32 字节摘要 / EdDSA ≤1232 字节）与请求体组装在 Chains（near/mpc.mjs），这里只做文案映射。 */
   function normalizePayload32Bytes(payloadHash32Bytes) {
-    if (typeof payloadHash32Bytes === 'string') {
-      const bytes = hexToBytes(payloadHash32Bytes);
-      if (bytes.length !== 32) {
+    try {
+      return getNearMpcChains('normalizeMpcDigest32').normalizeMpcDigest32(payloadHash32Bytes);
+    } catch (err) {
+      if (err && err.code === 'NEAR_MPC_PAYLOAD_LENGTH_INVALID') {
         throw new Error(t('MPC 签名载荷必须是 32 字节哈希', 'payloadHash32Bytes must be exactly 32 bytes'));
       }
-      return Array.from(bytes);
-    }
-    if (payloadHash32Bytes instanceof Uint8Array || Array.isArray(payloadHash32Bytes)) {
-      if (payloadHash32Bytes.length !== 32) {
-        throw new Error(t('MPC 签名载荷必须是 32 字节', 'payloadHash32Bytes must be exactly 32 bytes'));
+      if (err && err.code === 'NEAR_MPC_PAYLOAD_FORMAT_INVALID') {
+        throw new Error(t('无效的 MPC 32 字节载荷格式', 'Invalid payloadHash32Bytes format'));
       }
-      return Array.from(payloadHash32Bytes, (b) => Number(b) & 0xff);
+      throw err;
     }
-    throw new Error(t('无效的 MPC 32 字节载荷格式', 'Invalid payloadHash32Bytes format'));
   }
 
   function normalizeMpcEddsaBytes(payloadInput) {
-    if (typeof payloadInput === 'string') {
-      const bytes = hexToBytes(payloadInput);
-      if (bytes.length > 1232) {
+    try {
+      return getNearMpcChains('normalizeMpcEddsaPayload').normalizeMpcEddsaPayload(payloadInput);
+    } catch (err) {
+      if (err && err.code === 'NEAR_MPC_EDDSA_PAYLOAD_TOO_LARGE') {
         throw new Error(t('EdDSA MPC 签名载荷不能超过 1232 字节', 'EdDSA payload must not exceed 1232 bytes'));
       }
-      return bytesToHex(bytes);
-    }
-    if (payloadInput instanceof Uint8Array || Array.isArray(payloadInput)) {
-      const bytes = payloadInput instanceof Uint8Array
-        ? payloadInput
-        : Uint8Array.from(payloadInput, (b) => Number(b) & 0xff);
-      if (bytes.length > 1232) {
-        throw new Error(t('EdDSA MPC 签名载荷不能超过 1232 字节', 'EdDSA payload must not exceed 1232 bytes'));
+      if (err && err.code === 'NEAR_MPC_PAYLOAD_FORMAT_INVALID') {
+        throw new Error(t('无效的 EdDSA MPC 载荷格式', 'Invalid EdDSA payload format'));
       }
-      return bytesToHex(bytes);
+      throw err;
     }
-    throw new Error(t('无效的 EdDSA MPC 载荷格式', 'Invalid EdDSA payload format'));
   }
 
   function decodeSuccessValueJson(b64) {
-    if (!b64 || typeof b64 !== 'string') return null;
-    try {
-      const bytes = base64ToBytes(b64);
-      const txt = new TextDecoder().decode(bytes);
-      return JSON.parse(txt);
-    } catch (_) {
-      return null;
-    }
+    return getNearMpcChains('decodeMpcSuccessValueJson').decodeMpcSuccessValueJson(b64, {
+      decodeBase64: base64ToBytes,
+      decodeText: (bytes) => new TextDecoder().decode(bytes)
+    });
   }
 
   /**
    * Calls v1.signer on NEAR Mainnet (`sign`) so the user's NEAR master account can authorize
    * cross-chain MPC signatures across both domain_id: 0 (Secp256k1 EVM/BTC/Pearl) and domain_id: 1 (Ed25519 Solana).
+   * 请求体（payload/payload_v2、path、key_version）由 Chains 组装；签名广播与钱包凭据解析留在这里。
    */
   async function requestNearMpcChainSignature({
     wallet,
@@ -414,38 +306,23 @@
     depositYocto = '1'
   } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const isEddsa = Number(domainId) === 1;
-    let requestBody;
-
-    if (isEddsa) {
-      const rawInput = payloadBytes !== null && payloadBytes !== undefined ? payloadBytes : payloadHash32Bytes;
-      const eddsaHex = normalizeMpcEddsaBytes(rawInput);
-      requestBody = {
-        request: {
-          path: path || 'solana-1',
-          domain_id: 1,
-          payload_v2: { Eddsa: eddsaHex }
-        }
-      };
-    } else if (domainId !== null && domainId !== undefined && Number(domainId) === 0) {
-      const payloadArray = normalizePayload32Bytes(payloadHash32Bytes);
-      requestBody = {
-        request: {
-          path: path || 'ethereum-1',
-          domain_id: 0,
-          payload_v2: { Ecdsa: bytesToHex(Uint8Array.from(payloadArray)) }
-        }
-      };
-    } else {
-      const payloadArray = normalizePayload32Bytes(payloadHash32Bytes);
-      requestBody = {
-        request: {
-          payload: payloadArray,
-          path,
-          key_version: keyVersion
-        }
-      };
+    let prepared;
+    try {
+      prepared = getNearMpcChains('buildMpcSignRequest').buildMpcSignRequest({
+        payloadHash32Bytes,
+        payloadBytes,
+        path,
+        domainId,
+        keyVersion
+      });
+    } catch (err) {
+      if (err && err.code === 'NEAR_MPC_DOMAIN_UNSUPPORTED') {
+        throw new Error(t('不支持的 MPC 签名域', 'Unsupported MPC signing domain'));
+      }
+      throw err;
     }
+    const requestBody = prepared.requestBody;
+    const isEddsa = prepared.isEddsa;
 
     const depositNear = Number(fromBaseUnits(String(depositYocto || '1'), 24));
     validateSufficientChainBalance({
@@ -467,30 +344,22 @@
     const useDirectOutcome = api.signAndSendNearFunctionCall === signAndSendNearFunctionCall;
     let txHash;
     let outcomeObj = null;
+    const callParams = {
+      accountId,
+      publicKeyStr: wallet.nearPublicKey,
+      privateKeyStr: wallet.nearPrivateKey,
+      receiverId: V1_SIGNER_CONTRACT,
+      methodName: 'sign',
+      argsJson: JSON.stringify(requestBody),
+      gas: '250000000000000',
+      depositYocto: String(depositYocto)
+    };
     if (useDirectOutcome) {
-      outcomeObj = await _signAndSendNearFunctionCallWithOutcome({
-        accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        receiverId: V1_SIGNER_CONTRACT,
-        methodName: 'sign',
-        argsJson: JSON.stringify(requestBody),
-        gas: '250000000000000',
-        depositYocto: String(depositYocto)
-      });
+      outcomeObj = await _signAndSendNearFunctionCallWithOutcome(callParams);
       txHash = outcomeObj.txHash;
     } else {
       api._lastNearOutcome = null;
-      txHash = await api.signAndSendNearFunctionCall({
-        accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        receiverId: V1_SIGNER_CONTRACT,
-        methodName: 'sign',
-        argsJson: JSON.stringify(requestBody),
-        gas: '250000000000000',
-        depositYocto: String(depositYocto)
-      });
+      txHash = await api.signAndSendNearFunctionCall(callParams);
       outcomeObj = api._lastNearOutcome && api._lastNearOutcome.txHash === txHash ? api._lastNearOutcome : null;
     }
 
