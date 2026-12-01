@@ -404,49 +404,37 @@ test('v5.4 True Net Swap Output & Source Gating & Active Order Persistence / UX'
     assert.equal(state.swap.activeOrder?.originTxHash, 'abc123def4567890');
     assert.equal(state.swap.activeOrder?.autoBroadcasted, true);
 
-    // Mock DOM to verify manual QR box hidden when autoBroadcasted=true, and resume button shown when followUpFailed=true
-    const makeEl = () => {
-      const classes = new Set();
-      return {
-        textContent: '',
-        innerHTML: '',
-        value: '',
-        disabled: false,
-        classList: {
-          add: (...xs) => xs.forEach((x) => classes.add(x)),
-          remove: (...xs) => xs.forEach((x) => classes.delete(x)),
-          toggle: (x, force) => (force === undefined ? (classes.has(x) ? classes.delete(x) : classes.add(x)) : (force ? classes.add(x) : classes.delete(x))),
-          contains: (x) => classes.has(x)
-        }
-      };
-    };
-    const domMap = {
-      'swap-order-card': makeEl(),
-      'swap-order-deposit-addr': makeEl(),
-      'swap-order-status': makeEl(),
-      'swap-order-tx-row': makeEl(),
-      'swap-order-origin-tx': makeEl(),
-      'swap-order-manual-box': makeEl(),
-      'swap-order-qr': makeEl(),
-      'btn-resume-swap-stage': makeEl()
-    };
-    const prevDoc = globalThis.document;
+    // 卡片渲染已迁 Preact（src/app/components/SwapOrdersPanel.jsx）；旧层只推 State。
+    // 这里断言 Domain 视图模型给出同样的可见性判定（autoBroadcasted 隐藏手动充值盒/二维码，失败时显示继续按钮）。
+    const orderViewModule = require('../src/domain/swap/order-view.mjs');
+    const cardView = orderViewModule.buildSwapActiveOrderView({
+      order: state.swap.activeOrder,
+      t: (zh) => zh
+    });
+    assert.equal(cardView.visible, true);
+    assert.equal(cardView.isAuto, true);
+    assert.equal(cardView.showManualBox, false, 'Auto-broadcasted swaps must hide manual QR/paste box');
+    assert.equal(cardView.showQr, false);
+    assert.equal(cardView.originTxHash, 'abc123def4567890');
+    assert.equal(cardView.showResume, true, 'followUpFailed=true must show the resume button');
+
+    // 旧层不再写卡片 DOM：renderSwapOrderCard 只把「订单已变」推给 Preact。
+    const touchedIds = [];
+    const prevDoc2 = globalThis.document;
     globalThis.document = {
-      getElementById: (id) => domMap[id] || null,
+      getElementById: (id) => { touchedIds.push(id); return null; },
       querySelectorAll: () => [],
       querySelector: () => null
     };
     try {
       uiController.renderSwapOrderCard();
-      assert.equal(domMap['swap-order-card'].classList.contains('hidden'), false);
-      assert.equal(domMap['swap-order-manual-box'].classList.contains('hidden'), true, 'Auto-broadcasted swaps must hide manual QR/paste box');
-      assert.equal(domMap['swap-order-qr'].classList.contains('hidden'), true);
-      assert.equal(domMap['swap-order-tx-row'].classList.contains('hidden'), false);
-      assert.equal(domMap['btn-resume-swap-stage'].classList.contains('hidden'), false);
     } finally {
-      if (prevDoc === undefined) delete globalThis.document;
-      else globalThis.document = prevDoc;
+      if (prevDoc2 === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc2;
     }
+    const cardIdsTouched = touchedIds.filter((id) => String(id).startsWith('swap-order-') || id === 'btn-resume-swap-stage' || id === 'btn-refresh-swap-order');
+    assert.deepEqual(cardIdsTouched, [], 'renderSwapOrderCard must not read/write card DOM (Preact owns it)');
+
 
     state.clearSavedSwapOrder();
     state.swap.activeOrder = null;

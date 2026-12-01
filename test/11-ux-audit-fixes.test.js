@@ -226,7 +226,15 @@ test('v6.39 UX Audit Fixes: Confidential Intents refresh does not fall through t
     };
 
     uiController.renderSwapOrderCard();
-    assert.ok(getOrMake('swap-history-list').innerHTML.includes('USDC ➔ PRL'), 'Swap history card must render swap entries');
+    // 闪兑历史与订单卡都由 Preact 面板独占渲染（SwapHistoryPanel / SwapOrdersPanel）：
+    // 旧层不再写 innerHTML，这里断言 Domain 行模型给出同样的内容。
+    const historyRow = require('../src/domain/swap/order-view.mjs').buildSwapHistoryRow(
+      { item: state.getActiveWallet().activityHistory[0], activeOrder: state.swap.activeOrder, t: (zh) => zh },
+      { shortNameOf: (bc) => String(bc).toUpperCase(), formatAmount: (n) => String(n), shorten: (h) => String(h), relTime: '刚刚' }
+    );
+    assert.equal(historyRow.pairLabel, 'USDC ➔ PRL', 'Swap history row must keep the pair label');
+    assert.equal(historyRow.amountText, '10 USDC');
+    assert.equal(getOrMake('swap-history-list').innerHTML, '', 'legacy must not write swap history innerHTML');
 
     await withMockedFetch(async (url) => {
       calledUrls.push(String(url));

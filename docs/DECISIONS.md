@@ -1549,3 +1549,14 @@
 - 决定四（语言跟随）：浏览器里 `NearCAFramework` 未导出 `notifyFrameworkState`，Preact 的 `lang` topic 今日无在线接收者；`080` 用 `state.onLanguageChange` 重推同一份 props 让按钮文案跟随，主入口导出后自动升级。
 - 后果：`080` 924→922 行（legacy 34,697→34,695），新增 `SendFormPanel.jsx` 171 行 + `SendFormPanelModel.jsx` 39 行；新增 8 例单测 + E2E 96（零 innerHTML / 双清 / 余额拦截 / 中英跟随）；4 组变异全部变红并还原。**卡片"降到 400 行以下"的目标未达成**：剩余 286 行的 `executeUnifiedSend` 与约 250 行 Gas 校准/最大可花/跨链报价 glue 是"请求留旧层"的执行路径，`081/082` 禁改且 freeze 门禁禁止新增 `.part.js`，只能由后续卡把它们搬进 082 或 `src/domain/send/`。
 - 剩余风险：① 输入值仍由旧层同步（见决定三），"Preact 拥有输入值"要等 082/220 一起迁移；② `#btn-confirm-send`/`send-tx-receipt`/`send-route-preview` 的 `hidden` 仍由 081/`closeAllSheets` 切 class，Preact 只拥有 disabled/文案（class prop 不变 → Preact 不重写，双 owner 靠此规避）；③ `?v=` 未递增（`sw.js`/index-html 在禁改清单）。
+
+## 2026-12-01 · C5-SWAP-ORDERS-UI-01：闪兑订单卡渲染搬 Preact（130 只推 State）
+
+- 背景：`130-swap-orders` 用 `renderSwapOrderCard()` 逐个把 `#swap-order-card/-status/-deposit-addr/-tx-row/-origin-tx/-manual-box/-qr/btn-resume-swap-stage` 写成 `textContent`/`classList`，并留了一条 `listEl.innerHTML = …` 的历史列表兜底（与 `SwapHistoryPanel` 并存，等于两套渲染）。状态文案的判定早已在 `domain/swap/order-view.mjs`（`buildSwapActiveOrderView`），旧层只是把结果抄进 DOM。
+- 决定一（面板是唯一写入者）：新增 `src/app/components/SwapOrdersPanel.jsx`，按 `NearCAState.swap.activeOrder` → `buildSwapActiveOrderView` 输出整卡；`SwapLimitView.jsx` 的静态卡片换成 `<SwapOrdersPanel />`，节点 id/class/结构逐个对齐，无订单时整卡不渲染（等价原 `hidden`）。旧层不再有卡片 DOM 接线，历史列表的 innerHTML 兜底删除（`swap-history-list` 只剩 `SwapHistoryPanel` 一棵子树）。
+- 决定二（按钮 loading/关闭确认进 State）：刷新中 → `st.swap.orderRefreshing`、「提交凭证」中 → `st.swap.orderTxSubmitPending`、关闭二次确认提示 → `st.swap.orderDismissHint`。三者都是瞬时 UI 状态，只活在 `st.swap`，不落盘（`saveActiveSwapOrder` 只存订单字段）。
+- 决定三（State 推送走事件契约，不改框架）：`main.jsx` 在禁改清单，而 IIFE 产物里 `window.NearCAFramework` 被命名空间覆盖、`notifyFrameworkState` 恒为 undefined（所以 `000-store.emitStateTopic` 的守卫一直是静默 no-op，E2E 95 的日志也能看到）。`renderSwapOrderCard()` 因此直接派发 `nexus:state-updated { detail: { topics: ['swap'] } }`——与 `useWalletStore` 的订阅格式完全一致，只推 State、不碰 DOM。
+- 决定四（二维码画布仍是共享组件）：`#swap-order-qr` 归 Preact，绘制仍走 `000-core` 的 `renderQrInto`（与 090 收款同源）：旧层在模块求值期挂 `globalThis.__NEARCA_SWAP_QR__`，面板在 `useEffect` 里回调，保证画布节点已存在。因此 E2E 统计 innerHTML 时把该容器单独排除（它是共享画布的合法写入点）。
+- 决定五（链上编排不动）：`131-swap-orders-followup` 625 行是 10 个 `followUp*` 分支的签名广播参数装配，零 DOM；按卡片「轮询与链上调用留旧层」的要求一行未改，行数持平。要把它压到动作描述符表（`earn/actions.mjs` 模式）需要新增 Domain 文件，超出本卡白名单。
+- 后果：`130` 482→407，两片合计 1,107→1,032，legacy 34,697→34,622；新增 `test/unit/swap-orders-panel.spec.mjs` 8 例与 `test/96-swap-orders-preact-e2e.test.js`（Preact 独占 / innerHTML 0 / 阶段文案逐字同源 / 关闭确认 / 前台续查 spy）；`test/04/09/11` 的 DOM 断言改成 Domain 视图模型契约；`vitest.config.mjs` 加 `plugins: [preact()]` 让 Node 单测能 import `.jsx` 纯函数。4 组变异（列表 innerHTML 兜底、不推 State、stage2 判反、关闭提示丢字段）全部变红并还原。
+- 剩余风险：① `SwapActiveOrderPanel` 与 `mountSwapActiveOrderPanel` 不再被视图使用（`main.jsx` 禁改，留待清理卡）；② 事件桥 + QR 全局是两个过渡约定；③ 关闭确认提示出现时卡片多一行；④ `?v=` 未递增（禁改清单）。
