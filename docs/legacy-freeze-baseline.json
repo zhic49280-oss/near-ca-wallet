@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T10:35:25.627Z",
-  "totalLines": 37154,
+  "generatedAt": "2026-12-01T10:49:42.704Z",
+  "totalLines": 36983,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -260,7 +260,7 @@
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
-      "lines": 300
+      "lines": 245
     },
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
@@ -272,11 +272,11 @@
     },
     {
       "path": "src/parts/ui-controller/190-mining.part.js",
-      "lines": 237
+      "lines": 233
     },
     {
       "path": "src/parts/ui-controller/200-solana-rent.part.js",
-      "lines": 245
+      "lines": 236
     },
     {
       "path": "src/parts/ui-controller/210-near-storage.part.js",
@@ -284,7 +284,7 @@
     },
     {
       "path": "src/parts/ui-controller/220-contacts.part.js",
-      "lines": 122
+      "lines": 119
     },
     {
       "path": "src/parts/ui-controller/229-walletconnect-core.part.js",
@@ -292,11 +292,11 @@
     },
     {
       "path": "src/parts/ui-controller/230-walletconnect.part.js",
-      "lines": 795
+      "lines": 705
     },
     {
       "path": "src/parts/ui-controller/231-qr-scanner.part.js",
-      "lines": 254
+      "lines": 244
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",
