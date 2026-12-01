@@ -16,6 +16,15 @@
     _swapDomainWarned[feature] = true;
     console.warn(`[swap] Domain ${feature} unavailable; using legacy fallback`);
   }
+  // 报价请求前置判定/缓存复用规则在 Domain（quote-select）；浏览器从 NearCAExecution.swap 取，Node 直连模块。
+  let _swapQuoteDomainCache;
+  function getSwapQuoteDomain() {
+    if (_swapQuoteDomainCache) return _swapQuoteDomainCache;
+    const exec = typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.swap;
+    if (exec && typeof exec.planSwapQuoteRequest === 'function') return (_swapQuoteDomainCache = exec);
+    const mod = safeRequire('./domain/swap/quote-select.mjs');
+    return (_swapQuoteDomainCache = mod && typeof mod.planSwapQuoteRequest === 'function' ? mod : null);
+  }
 
   function renderSwapView() {
     const st = getState();
@@ -316,62 +325,46 @@
     if (!wallet) return;
     st.swap._quotePending = false;
 
-    const amtRaw = Number(st.swap.amountIn);
-    if (!Number.isFinite(amtRaw) || amtRaw <= 0) {
-      st.swap._quoting = false;
-      setSwapError('');
-      return;
-    }
-
     const fromToken = resolveSwapToken(st.swap.fromAssetId, 0);
     const toToken = resolveSwapToken(st.swap.toAssetId, 1);
-    if (!fromToken || !toToken || fromToken.assetId === toToken.assetId) return;
-
+    const sameChainDex = isSameChainContractSwap(fromToken, toToken);
     updateSwapUsdEstimates();
-
-    if (!isSwapOriginSupported(fromToken)) {
+    const request = getSwapQuoteDomain().planSwapQuoteRequest({
+      swapState: st.swap, fromToken, toToken, sameChainDex, walletId: wallet.id || '',
+      originSupported: Boolean(fromToken && isSwapOriginSupported(fromToken)),
+      toBaseUnits: intents.toBaseUnits
+    });
+    if (!request.ok) {
       st.swap._quoting = false;
-      resetSwapQuoteDisplay();
-      setSwapError(swapDomain.describeUnsupportedSwapOrigin({ chain: fromToken.blockchain }, t));
+      if (request.code === 'SWAP_ORIGIN_UNSUPPORTED') {
+        resetSwapQuoteDisplay();
+        setSwapError(swapDomain.describeUnsupportedSwapOrigin({ chain: fromToken.blockchain }, t));
+      } else if (request.code === 'SWAP_AMOUNT_TOO_SMALL') {
+        setSwapError(t('输入金额过小', 'Amount too small'));
+      } else if (request.code === 'SWAP_AMOUNT_REQUIRED') {
+        setSwapError('');
+      }
       return;
     }
-
-    const amt = amtRaw;
-    const amtInputStr = String(st.swap.amountIn);
-
-    const sameChainDex = isSameChainContractSwap(fromToken, toToken);
-    const routeKind = swapDomain.resolveSwapQuoteRouteKind({ fromToken, toToken, sameChainDex }).kind;
+    const { amt, amountRaw, routeKind } = request;
     // Domain 判定源链/目标链实时 Gas 预取；桥接缺失时用旧表达式回退并留痕。
     const triggerPostQuoteGasSync = (activeQuoteData) => {
       const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
       const kind = sameChainDex ? 'dex_swap' : 'transfer';
       const qKey = buildSwapLiveGasCacheKey(wallet, fromBc, kind, fromToken, toToken, activeQuoteData);
       const destInfo = getTargetChainGasReserveInfo(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', activeQuoteData);
-      let plan;
-      if (domain && typeof domain.planSwapLiveGasPrefetch === 'function') {
-        plan = domain.planSwapLiveGasPrefetch({
-          fromToken,
-          isNative: isSwapTokenNative(fromToken),
-          hasFreshFromGas: Boolean(getFreshSwapLiveGas(qKey)),
-          destShowSelector: Boolean(destInfo && destInfo.showSelector)
-        });
-      } else {
-        warnSwapDomainFallback('planSwapLiveGasPrefetch');
-        plan = {
-          fromGas: isSwapTokenNative(fromToken) && (fromBc === 'near' || fromBc === 'sol') && !getFreshSwapLiveGas(qKey),
-          destGas: Boolean(destInfo && destInfo.showSelector)
-        };
-      }
+      const gasArgs = {
+        fromToken, isNative: isSwapTokenNative(fromToken),
+        hasFreshFromGas: Boolean(getFreshSwapLiveGas(qKey)), destShowSelector: Boolean(destInfo && destInfo.showSelector)
+      };
+      const hasGasPlanner = Boolean(domain && typeof domain.planSwapLiveGasPrefetch === 'function');
+      if (!hasGasPlanner) warnSwapDomainFallback('planSwapLiveGasPrefetch');
+      const plan = hasGasPlanner
+        ? domain.planSwapLiveGasPrefetch(gasArgs)
+        : { fromGas: gasArgs.isNative && (fromBc === 'near' || fromBc === 'sol') && !gasArgs.hasFreshFromGas, destGas: gasArgs.destShowSelector };
       if (plan.fromGas && typeof prefetchSwapLiveGasAsync === 'function') prefetchSwapLiveGasAsync(false).catch(() => {});
       if (plan.destGas && typeof prefetchDestDexLiveGasAsync === 'function') prefetchDestDexLiveGasAsync(false).catch(() => {});
     };
-    const amountRaw = intents.toBaseUnits(amtInputStr, fromToken.decimals);
-    if (amountRaw === '0') {
-      st.swap._quoting = false;
-      setSwapError(t('输入金额过小', 'Amount too small'));
-      return;
-    }
-
     st.swap._quoteReqSeq = (st.swap._quoteReqSeq || 0) + 1;
     const reqSnapshot = swapDomain.createSwapQuoteRequestSnapshot(st.swap);
     const isStaleReq = () => swapDomain.isSwapQuoteRequestStale(reqSnapshot, st.swap);
@@ -413,21 +406,14 @@
       return view;
     };
 
-    const cacheKey = swapDomain.buildSwapQuoteCacheKey({
-      walletId: wallet.id || '',
-      fromToken,
-      toToken,
-      amountRaw,
-      slippageBps: st.swap.slippageBps,
-      recipientAddress: st.swap.recipientAddress || '',
-      gasReserveMode: st.swap.gasReserveMode
-    });
+    const cacheKey = request.cacheKey;
     const cached = _swapQuoteCache.get(cacheKey);
-    if (swapDomain.isSwapQuoteCacheFresh(cached)) {
+    const cacheUse = getSwapQuoteDomain().planSwapQuoteCacheUse({ cached, nowMs: Date.now() });
+    if (cacheUse.use) {
       st.swap._quoting = false;
       st.swap._lastError = '';
       setSwapError('');
-      st.swap.quoteData = cached.quoteData ? { ...cached.quoteData, quotedAt: cached.ts } : null;
+      st.swap.quoteData = cacheUse.quoteData;
       st.swap.quoteSource = cached.quoteSource;
       const view = renderQuoteView(cached.quoteData, cached.quoteSource, cached.grossOutNum, cached.usdInRaw, cached.usdOutRaw, cached.rateOutPerIn, cached.feeBps);
       if (view.usdOut === null && cached.usdOut && cached.usdOut !== '--' && $('swap-usd-out')) $('swap-usd-out').textContent = cached.usdOut;
@@ -507,24 +493,15 @@
       const nearId = wallet.nearNamedAccount || wallet.nearAddress;
       const isThirdParty = isCustomThirdPartySwapRecipient(wallet, toToken);
       const defaultSelf = getWalletDefaultRecipientForChain(wallet, toToken.blockchain);
-      const recipients = domain && typeof domain.resolveCrossChainRecipients === 'function'
-        ? domain.resolveCrossChainRecipients({
-          nearId,
-          defaultTo: defaultSelf,
-          defaultFrom: getWalletDefaultRecipientForChain(wallet, fromToken.blockchain),
-          custom: st.swap.recipientAddress || '',
-          isThirdParty,
-          selfRequired: doesSwapRouteRequireSelfRecipient(fromToken, toToken, null)
-        })
+      const selfRequired = doesSwapRouteRequireSelfRecipient(fromToken, toToken, null);
+      const defaultFrom = getWalletDefaultRecipientForChain(wallet, fromToken.blockchain);
+      const custom = st.swap.recipientAddress || '';
+      const { recipient, refundTo } = domain && typeof domain.resolveCrossChainRecipients === 'function'
+        ? domain.resolveCrossChainRecipients({ nearId, defaultTo: defaultSelf, defaultFrom, custom, isThirdParty, selfRequired })
         : {
-          recipient: isThirdParty
-            ? st.swap.recipientAddress
-            : (doesSwapRouteRequireSelfRecipient(fromToken, toToken, null)
-              ? (defaultSelf || nearId)
-              : (st.swap.recipientAddress || defaultSelf || nearId)),
-          refundTo: getWalletDefaultRecipientForChain(wallet, fromToken.blockchain) || nearId
+          recipient: isThirdParty ? custom : (selfRequired ? (defaultSelf || nearId) : (custom || defaultSelf || nearId)),
+          refundTo: defaultFrom || nearId
         };
-      const { recipient, refundTo } = recipients;
 
       const q = await intents.quoteCrossChainWithDexRelay({
         fromToken,
@@ -553,9 +530,9 @@
       const outHuman = q.amountOutFormatted || intents.fromBaseUnits(q.amountOut || '0', toToken.decimals);
       const routeText = domain && typeof domain.resolveCompositeRouteLabel === 'function'
         ? domain.resolveCompositeRouteLabel(q, t)
-        : (q.routeLabel || (q.compositeType === 'PRL_TO_NEAR_DCL' || q.compositeType === 'PRL_TO_NEAR_REF' || q.compositeType === 'NEAR_TO_PRL_REF'
+        : (q.routeLabel || (['PRL_TO_NEAR_DCL', 'PRL_TO_NEAR_REF', 'NEAR_TO_PRL_REF'].includes(q.compositeType)
             ? (q.bridgeQuote ? t('跨链聚合 + 链上流动性池', 'Cross-Chain + Liquidity Pool') : t('链上流动性池', 'On-Chain Liquidity Pool'))
-            : (q.compositeType === 'PRL_TO_EXTERNAL' || q.compositeType === 'EXTERNAL_TO_PRL' ? t('链上流动性 + 跨链聚合路由', 'Liquidity + Cross-Chain Route') : t('跨链聚合路由', 'Cross-Chain Route'))));
+            : (['PRL_TO_EXTERNAL', 'EXTERNAL_TO_PRL'].includes(q.compositeType) ? t('链上流动性 + 跨链聚合路由', 'Liquidity + Cross-Chain Route') : t('跨链聚合路由', 'Cross-Chain Route'))));
       applyAndCacheQuote(q, routeText, Number(outHuman), q.amountInUsd, q.amountOutUsd);
     } catch (e) {
       if (isCancelledOrStale()) return;
