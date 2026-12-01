@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T04:37:18.296Z",
-  "totalLines": 48433,
+  "generatedAt": "2026-12-01T04:50:50.176Z",
+  "totalLines": 48375,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -268,11 +268,11 @@
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 769
+      "lines": 747
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 945
+      "lines": 913
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
@@ -304,7 +304,7 @@
     },
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
-      "lines": 957
+      "lines": 953
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",

@@ -1,5 +1,36 @@
   // ==================== Earn / Liquid Staking Controller ====================
 
+  // 池筛选/APY 口径/金额分区/Max 可花上限都是 Domain 纯函数（src/domain/earn/{pools,available}.mjs）；
+  // 旧分片只留 DOM 与中英文案：浏览器读 NearCAExecution.earnUi（或 NearCAFramework 平铺），
+  // Node 单测 safeRequire 真实模块；都缺失时显式回退并一次性 console.warn，绝不静默吞掉。
+  let _earnUiDomain;
+  const _earnUiWarned = new Set();
+  function earnUiFn(name) {
+    if (_earnUiDomain === undefined) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      _earnUiDomain = [host?.NearCAExecution?.earnUi, host?.NearCAFramework, safeRequire('./domain/earn/pools.mjs')]
+        .find((candidate) => candidate && typeof candidate.mergeStakingPoolSnapshot === 'function') || null;
+    }
+    if (_earnUiDomain && typeof _earnUiDomain[name] === 'function') return _earnUiDomain[name];
+    if (!_earnUiWarned.has(name)) { _earnUiWarned.add(name); console.warn(`[earn] Domain ${name} unavailable; using legacy fallback`); }
+    return null;
+  }
+
+  // 薄 wrapper：保留旧函数名/返回形状，真实判定在 Domain；桥接缺失时显式兜底（金额类宁缺勿造）。
+  function partitionEarnPosition(position) {
+    const fn = earnUiFn('partitionStakingPositionAmounts');
+    if (fn) return fn(position);
+    const staked = Number(position?.stakedNear) || 0;
+    const unstaked = Number(position?.unstakedNear) || 0;
+    const total = Number(position?.totalNear) || 0;
+    const ready = Boolean(position?.canWithdraw && unstaked > 0);
+    return { staked, unstaking: ready ? 0 : unstaked, withdrawable: ready ? unstaked : 0, total, ready, mode: staked > 0 ? 'staked' : 'unstaking', hasPosition: total > 0 };
+  }
+  const resolveEarnUnitRate = (pool) => earnUiFn('resolvePoolUnitRate')?.(pool, getState().staking.lockDays || 181) ?? null;
+  const getEarnPoolMinStake = (pool) => earnUiFn('resolveEarnPoolMinStake')?.(pool) ?? 0;
+  const resolveEarnMaxAmount = (pool, available) => earnUiFn('resolveEarnMaxSpend')?.({ pool, available }) ?? { ok: false };
+  const computeEarnOutputValue = (amount, rate) => earnUiFn('computeEarnOutputAmount')?.({ amount, rate }) ?? null;
+
   let _lastEarnSwrRef = null;
   function syncEarnPoolsSwr(st, contracts) {
     if (!st || !st.staking) return;
@@ -8,15 +39,12 @@
     }
     if (!st.staking.pools && typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
       try {
-        const parsed = JSON.parse(localStorage.getItem('near_ca_earn_pools_swr_v1') || 'null');
-        const snap = parsed && (!parsed.updatedAt || Date.now() - parsed.updatedAt <= 86400000) ? parsed.pools : null;
-        if (snap && Array.isArray(contracts?.STAKING_POOLS)) {
-          for (const p of contracts.STAKING_POOLS) {
-            const c = p && snap[p.id];
-            if (c) Object.keys(c).forEach((k) => { if (p[k] == null && c[k] != null) p[k] = c[k]; });
-          }
-          st.staking.pools = contracts.STAKING_POOLS;
-        }
+        const snap = JSON.parse(localStorage.getItem('near_ca_earn_pools_swr_v1') || 'null');
+        const merge = earnUiFn('mergeStakingPoolSnapshot');
+        const merged = merge && Array.isArray(contracts?.STAKING_POOLS)
+          ? merge({ pools: contracts.STAKING_POOLS, snapshot: snap, now: () => Date.now() })
+          : null;
+        if (merged) st.staking.pools = merged;
       } catch (_) {}
     }
     if (Array.isArray(st.staking.pools) && st.staking.pools.length > 0 && st.staking.pools !== _lastEarnSwrRef) {
@@ -24,11 +52,8 @@
       if (typeof st.saveCachedStakingMetrics === 'function') {
         try { st.saveCachedStakingMetrics(st.staking.pools); } catch (_) {}
       } else if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-        try {
-          const map = {};
-          for (const p of st.staking.pools) if (p?.id) map[p.id] = { apy: p.apy ?? null, rate: p.rate ?? null, tvlText: p.tvlText || null, tvlUsd: p.tvlUsd ?? null };
-          localStorage.setItem('near_ca_earn_pools_swr_v1', JSON.stringify({ updatedAt: Date.now(), pools: map }));
-        } catch (_) {}
+        const snapshot = earnUiFn('buildStakingPoolSnapshot');
+        try { if (snapshot) localStorage.setItem('near_ca_earn_pools_swr_v1', JSON.stringify(snapshot({ pools: st.staking.pools }))); } catch (_) {}
       }
     }
   }
@@ -123,22 +148,26 @@
           });
           continue;
         }
-        if (!(vp.totalNear > 0)) continue;
-        const canWithdrawReady = Boolean(vp.canWithdraw && vp.unstakedNear > 0);
-        const statusText = vp.stakedNear > 0 && vp.unstakedNear > 0
-          ? `${t('质押中', 'Staked')}: ${formatBal(vp.stakedNear, 4)} · ${canWithdrawReady ? t('可提现', 'Withdrawable') : t('解质押冷却中', 'Unstaking')}: ${formatBal(vp.unstakedNear, 4)}`
-          : (vp.stakedNear > 0
-              ? `${t('验证节点质押中', 'Validator Staked')}`
-              : (canWithdrawReady ? t('已解质押 · 可提取', 'Unstaked · Ready') : t('解质押冷却中 (4 Epochs)', 'Unstaking (Cooldown)')));
+        const buckets = partitionEarnPosition(vp);
+        if (!buckets.hasPosition) continue;
+        const unlocked = buckets.unstaking + buckets.withdrawable;
+        let statusText;
+        if (buckets.mode === 'mixed') {
+          statusText = `${t('质押中', 'Staked')}: ${formatBal(buckets.staked, 4)} · ${buckets.ready ? t('可提现', 'Withdrawable') : t('解质押冷却中', 'Unstaking')}: ${formatBal(unlocked, 4)}`;
+        } else if (buckets.mode === 'staked') {
+          statusText = t('验证节点质押中', 'Validator Staked');
+        } else {
+          statusText = buckets.ready ? t('已解质押 · 可提取', 'Unstaked · Ready') : t('解质押冷却中 (4 Epochs)', 'Unstaking (Cooldown)');
+        }
         posItems.push({
           symbol: 'NEAR',
           chain: 'near',
           title: vp.poolId,
           subtitle: statusText,
-          amountText: `${formatBal(vp.totalNear, 4)} NEAR`,
-          actionType: canWithdrawReady ? 'near_withdraw' : (vp.stakedNear > 0 ? 'near_unstake' : ''),
+          amountText: `${formatBal(buckets.total, 4)} NEAR`,
+          actionType: buckets.ready ? 'near_withdraw' : (buckets.staked > 0 ? 'near_unstake' : ''),
           actionTarget: vp.poolId,
-          actionLabel: canWithdrawReady ? t('提取', 'Withdraw') : (vp.stakedNear > 0 ? t('解质押', 'Unstake') : '')
+          actionLabel: buckets.ready ? t('提取', 'Withdraw') : (buckets.staked > 0 ? t('解质押', 'Unstake') : '')
         });
       }
       const nepMap = wallet.nearNep141Balances || {};
@@ -459,23 +488,13 @@
       }
     }
 
-    const effectiveRate = getEffectivePoolRate(activePool);
+    const unitRate = resolveEarnUnitRate(activePool);
     if ($('earn-live-rate')) {
-      $('earn-live-rate').textContent = typeof effectiveRate === 'number' && Number.isFinite(effectiveRate)
-        ? `1 ${activePool.inSymbol} = ${effectiveRate.toFixed(4)} ${activePool.outSymbol}`
+      $('earn-live-rate').textContent = unitRate !== null
+        ? `1 ${activePool.inSymbol} = ${unitRate.toFixed(4)} ${activePool.outSymbol}`
         : '--';
     }
-    const noticeEl = $('earn-lockup-notice');
-    if (noticeEl) {
-      const msg = getEarnPoolLockupNotice(activePool);
-      if (msg) {
-        noticeEl.textContent = msg;
-        noticeEl.classList.remove('hidden');
-      } else {
-        noticeEl.textContent = '';
-        noticeEl.classList.add('hidden');
-      }
-    }
+    renderEarnLockupNotice(activePool);
     updateEarnEstimatedOut();
   }
 
@@ -516,28 +535,29 @@
   }
 
   function getEarnPoolLockupNotice(pool) {
-    if (!pool) return '';
-    if (pool.id === 'jupiter_jup') {
+    const kindFn = earnUiFn('getEarnPoolLockupKind');
+    const kind = kindFn ? kindFn(pool) : '';
+    if (kind === 'jupiter_lock') {
       return t('⚠️ 注意：Jupiter DAO 质押将开启永久锁仓，解锁需 30 天冷却期，且需参与治理投票才有 ASR 奖励。', '⚠️ Note: Jupiter DAO staking enables max lock (30-day unlock cooldown) and requires governance voting for ASR rewards.');
     }
-    if (pool.id === 'ethena_susde') {
+    if (kind === 'susde_cooldown') {
       return t('⚠️ 注意：sUSDe 赎回需 7 天冷却期，期间资金不可提前提取。', '⚠️ Note: sUSDe unstaking requires a 7-day cooldown before withdrawal.');
     }
-    if (pool.chain === 'near' && !pool.isBurrowSupply && pool.id !== 'rhea_orhea_convert') {
+    if (kind === 'near_lst_cooldown') {
       return t('⚠️ 注意：NEAR 流动性质押常规解押需 2~3 天（4 Epochs）冷却期。', '⚠️ Note: NEAR liquid staking unstake requires ~2-3 days (4 epochs) cooldown.');
     }
-    if (pool.id === 'rhea_orhea_convert') {
+    if (kind === 'orhea_lock') {
       return t('⚠️ 注意：oRHEA 转换按所选锁仓天数（15~181 天）到期后方可领取。', '⚠️ Note: oRHEA conversion is locked for the selected period (15–181 days) until maturity.');
     }
     return '';
   }
 
-  function getEarnPoolMinStake(pool) {
-    if (!pool) return 0;
-    if (pool.chain === 'near' && (pool.inSymbol === 'NEAR' || pool.id === 'rhea_rnear' || pool.id === 'metapool_stnear' || pool.id === 'linear_near' || pool.id === 'stader_nearx')) {
-      return pool.isBurrowSupply ? 0.05 : 1;
-    }
-    return 0;
+  function renderEarnLockupNotice(pool) {
+    const el = $('earn-lockup-notice');
+    if (!el) return;
+    const msg = getEarnPoolLockupNotice(pool);
+    el.textContent = msg;
+    el.classList.toggle('hidden', !msg);
   }
 
   function selectStakingPool(poolId) {
@@ -558,17 +578,7 @@
     }
     const contracts = getContracts();
     const pool = contracts?.findStakingPool?.(poolId) || (st.staking.pools || []).find((p) => p.id === poolId);
-    const noticeEl = $('earn-lockup-notice');
-    if (noticeEl) {
-      const msg = getEarnPoolLockupNotice(pool);
-      if (msg) {
-        noticeEl.textContent = msg;
-        noticeEl.classList.remove('hidden');
-      } else {
-        noticeEl.textContent = '';
-        noticeEl.classList.add('hidden');
-      }
-    }
+    renderEarnLockupNotice(pool);
     renderEarnView();
     openSheet('sheet-earn-stake');
   }
@@ -579,19 +589,11 @@
     const wallet = st.getActiveWallet();
     if (!wallet) return;
     const pools = st.staking.pools || contracts.STAKING_POOLS;
-    const activePool = (contracts.findStakingPool && contracts.findStakingPool(st.staking.selectedPoolId))
-      || pools.find((p) => p.id === st.staking.selectedPoolId)
-      || pools[0];
+    const activePool = contracts.findStakingPool?.(st.staking.selectedPoolId) || pools.find((p) => p.id === st.staking.selectedPoolId) || pools[0];
     if (!activePool) return;
-    const avail = getEarnPoolAvailableBalance(wallet, activePool);
-    if (avail === null || avail <= 0) return;
-    const needsGasReserve = !activePool.isTokenStake || Boolean(activePool.isNativeWrapSupply);
-    const reserve = needsGasReserve
-      ? (activePool.isBurrowSupply ? 0.12 : (activePool.chain === 'near' ? 0.05 : activePool.chain === 'sol' ? 0.002 : activePool.chain === 'arc' ? 0.02 : (activePool.chain === 'eth' ? 0.005 : 0.002)))
-      : 0;
-    const maxAmt = Math.max(0, avail - reserve);
-    const floored = maxAmt > 0 ? Math.floor(maxAmt * 1e6) / 1e6 : 0;
-    if ($('earn-amount-in')) $('earn-amount-in').value = floored > 0 ? String(floored) : '0';
+    const spend = resolveEarnMaxAmount(activePool, getEarnPoolAvailableBalance(wallet, activePool));
+    if (!spend.ok) return;
+    if ($('earn-amount-in')) $('earn-amount-in').value = spend.value;
     updateEarnEstimatedOut();
   }
 
@@ -599,19 +601,13 @@
     const st = getState();
     const contracts = getContracts();
     const pools = st.staking.pools || contracts.STAKING_POOLS;
-    const activePool = (contracts.findStakingPool && contracts.findStakingPool(st.staking.selectedPoolId))
-      || pools.find((p) => p.id === st.staking.selectedPoolId)
-      || pools[0];
+    const activePool = contracts.findStakingPool?.(st.staking.selectedPoolId) || pools.find((p) => p.id === st.staking.selectedPoolId) || pools[0];
     const amt = Number($('earn-amount-in')?.value || 0);
     st.staking.amountIn = $('earn-amount-in')?.value || '';
     const outEl = $('earn-est-out');
     if (!outEl || !activePool) return;
-    const effectiveRate = getEffectivePoolRate(activePool);
-    if (Number.isFinite(amt) && amt > 0 && typeof effectiveRate === 'number' && Number.isFinite(effectiveRate)) {
-      outEl.textContent = `${formatBal(amt * effectiveRate, 5)} ${activePool.outSymbol}`;
-    } else {
-      outEl.textContent = '--';
-    }
+    const estimate = computeEarnOutputValue(amt, resolveEarnUnitRate(activePool));
+    outEl.textContent = estimate !== null ? `${formatBal(estimate, 5)} ${activePool.outSymbol}` : '--';
   }
 
   let _earnStakeInFlight = false;

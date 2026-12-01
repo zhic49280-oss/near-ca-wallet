@@ -40,9 +40,14 @@ test('Phase 3.1: Limit order flip clears amountIn and targetRate & evaluates sol
 });
 
 test('Phase 3.2: Limit UI parses wNEAR object balance & uses exact BigInt buyRaw', () => {
+  // buyRaw 用 BigInt/十进制串精确相乘（0.1 × 0.29 = 0.029 在浮点下会丢精度）。
+  // wNEAR { formatted, raw } 对象解包由 test/07 的自动封装断言（wNEAR=1 → 自动封装 2 NEAR）覆盖真实行为。
+  const { computeExactBuyRaw } = require('../src/domain/limit/amounts.mjs');
+  assert.equal(computeExactBuyRaw({ amount: '3', rate: '4.5', outDecimals: 8 }).raw, '1350000000');
+  assert.equal(computeExactBuyRaw({ amount: '0.1', rate: '0.29', outDecimals: 6 }).raw, '29000');
+  assert.equal(computeExactBuyRaw({ amount: 'abc', rate: '1', outDecimals: 6 }).ok, false);
+
   const limitUi = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
-  assert.ok(limitUi.includes("typeof wnearEntry === 'object'"), 'Must unwrap wNEAR { formatted, raw } object');
-  assert.ok(limitUi.includes('computeExactBuyRaw'), 'Must use exact BigInt multiplication for buyRaw');
   assert.ok(limitUi.includes('_limitOrderActionInFlight'), 'Claim and cancel buttons must have re-entry lock');
 
   const limitMod = fs.readFileSync(path.join(ROOT_DIR, 'src/limit-orders.js'), 'utf8');
