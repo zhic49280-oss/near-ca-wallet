@@ -580,3 +580,7 @@ export function PerpIntervalsSheetPanel() {
     </div>
   );
 }
+
+// 资金 sheet 面板（PerpFundingPanel.jsx）进入模块图：本文件已由 main.jsx 与 ToolsAndChainSheets.jsx 引用，
+// 这里只做 re-export（面板自身在 window 上发布 __NEARCA_PERP_FUNDING_PANEL__ 供旧分片 164 推视图模型）。
+export { applyPerpFundingPanel, PERP_FUNDING_PANEL_KEY } from './PerpFundingPanel.jsx';
