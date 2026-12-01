@@ -4,6 +4,11 @@
   let _lockedScrollY = 0;
   let _sheetScrollBound = false;
   let _sheetScrollPositions = Object.create(null);
+  let _navTabStack = [];
+
+  const NAV_TABS = ['wallet', 'swap', 'perp', 'earn', 'hub'];
+  const SHEET_RESET_FIELDS_FALLBACK = ['earn-amount-in', 'send-amount-input', 'send-recipient-input', 'token-picker-search', 'perp-market-search', 'perp-oc-amount', 'perp-arb-amount', 'perp-withdraw-amount', 'perp-pos-tp-input', 'perp-pos-sl-input', 'contact-name-input', 'contact-addr-input', 'prl-bind-mnemonic-input', 'near-keys-rotate-mnemonic', 'hub-near-domain-input', 'hub-near-bind-auth-input', 'wc-uri-input', 'dapp-url-input'];
+  const SHEET_STATE_CLEAR_FALLBACK = { limitPickerSide: null, stakingAmountIn: '', send: { recipient: '', amount: '', detectedNetwork: null, quote: null }, perp: { fundingAmount: '', fundingQuote: null, fundingQuoteError: '', fundingQuoting: false, editingTpslCoin: '', marketSearch: '' } };
 
   const _sheetScrollResetTargets = {
     'sheet-token-detail': ['#sheet-token-detail .sheet-body'],
@@ -13,24 +18,56 @@
     'sheet-perp-markets': ['#perp-market-list', '#sheet-perp-markets .sheet-body']
   };
 
+  // 纯状态机全部在 Domain（src/domain/ui/navigation.mjs）：Tab 显隐计划、返回栈、滚动锁定/恢复阈值、
+  // 下拉手势数学、关闭面板双清清单。本分片只读 DOM/State、执行计划并调用渲染；
+  // 浏览器读 NearCAExecution.uiNav、Node 单测 safeRequire 真实模块，缺桥时按同值旧表达式执行。
+  let _navDomain = null;
+  let _navDomainWarned = false;
+  function navUiFn(name) {
+    if (!_navDomain) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      _navDomain = (host && host.NearCAExecution && host.NearCAExecution.uiNav) || safeRequire('./domain/ui/navigation.mjs') || {};
+      if (!Object.keys(_navDomain).length && !_navDomainWarned) { _navDomainWarned = true; console.warn('[nav] Domain src/domain/ui/navigation.mjs unavailable; using legacy fallback'); }
+    }
+    const fn = _navDomain[name];
+    return typeof fn === 'function' ? fn : null;
+  }
+  function navCall(name, args, fallback) {
+    const fn = navUiFn(name);
+    return fn ? fn(args) : fallback;
+  }
+
+  const NAV_FALLBACK_PLANS = NAV_TABS.reduce((plans, tab) => {
+    const visibility = {};
+    for (const view of NAV_TABS) visibility[view] = view === tab;
+    plans[tab] = { ok: true, activeTab: tab, navTarget: tab === 'earn' ? 'wallet' : tab, scrollToTop: true, stopPerp: tab !== 'perp', visibility };
+    return plans;
+  }, {});
+  const dampDragFallback = (dy) => (dy <= 0 ? 0 : (dy <= 160 ? dy : 160 + (dy - 160) * 0.35));
+  const dragFallback = (dx, dy, dragging) => {
+    if (!dragging && Math.hypot(dx, dy) < 7) return { action: 'ignore', offsetPx: 0 };
+    if (!dragging && (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.2)) return { action: 'cancel', offsetPx: 0 };
+    return { action: dragging ? 'move' : 'start', offsetPx: dampDragFallback(dy) };
+  };
+  const restoreFallback = (sheetId, opts) => {
+    if (opts && opts.restoreScroll && Object.prototype.hasOwnProperty.call(_sheetScrollPositions, sheetId)) {
+      return { action: 'restore', top: Math.max(0, Number(_sheetScrollPositions[sheetId]) || 0), clearSaved: true };
+    }
+    return _sheetScrollResetTargets[sheetId] ? { action: 'reset', top: 0, clearSaved: true } : { action: 'none', top: 0, clearSaved: false };
+  };
+
   function getSheetScrollTargets(sheetId) {
     const targets = [];
     const sheet = $(sheetId);
     if (sheet) {
       targets.push(sheet);
-      if (typeof sheet.querySelector === 'function') {
-        const body = sheet.querySelector('.sheet-body');
-        if (body && !targets.includes(body)) targets.push(body);
-      }
+      const body = typeof sheet.querySelector === 'function' ? sheet.querySelector('.sheet-body') : null;
+      if (body && !targets.includes(body)) targets.push(body);
     }
-    const extra = _sheetScrollResetTargets[sheetId] || [];
-    for (const sel of extra) {
-      let el = null;
-      if (sel.startsWith('#') && !sel.includes(' ')) {
-        el = $(sel.slice(1));
-      } else if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
-        el = document.querySelector(sel);
-      }
+    for (const sel of _sheetScrollResetTargets[sheetId] || []) {
+      const el = sel.startsWith('#') && !sel.includes(' ')
+        ? $(sel.slice(1))
+        : (typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document.querySelector(sel) : null);
       if (el && !targets.includes(el)) targets.push(el);
     }
     return targets;
@@ -38,20 +75,14 @@
 
   function saveSheetScrollPosition(sheetId) {
     if (!sheetId) return 0;
-    let top = 0;
-    for (const el of getSheetScrollTargets(sheetId)) {
-      const stTop = Number(el && el.scrollTop);
-      if (Number.isFinite(stTop) && stTop > 0) {
-        top = stTop;
-        break;
-      }
-    }
+    const tops = getSheetScrollTargets(sheetId).map((el) => Number(el && el.scrollTop));
+    const top = navCall('pickSheetScrollTop', tops, tops.find((n) => Number.isFinite(n) && n > 0) || 0);
     _sheetScrollPositions[sheetId] = top;
     return top;
   }
 
   function applySheetScrollPosition(sheetId, top = 0) {
-    const val = Math.max(0, Number(top) || 0);
+    const val = navCall('clampSheetScrollTop', top, Math.max(0, Number(top) || 0));
     for (const el of getSheetScrollTargets(sheetId)) {
       if (el && ('scrollTop' in el || typeof el.scrollTop === 'number')) {
         el.scrollTop = val;
@@ -88,16 +119,11 @@
     let rafId = 0;
 
     const cancelFrame = () => {
-      if (rafId && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(rafId);
-      }
+      if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
       rafId = 0;
     };
-
     const applySheetOffset = (dyPx) => {
-      if (sheet.style) {
-        sheet.style.transform = `translate(-50%, ${dyPx.toFixed(1)}px)`;
-      }
+      if (sheet.style) sheet.style.transform = `translate(-50%, ${dyPx.toFixed(1)}px)`;
     };
 
     handle.addEventListener('touchstart', (ev) => {
@@ -114,23 +140,16 @@
       if (!active || !ev.touches || ev.touches.length !== 1) return;
       const dx = ev.touches[0].clientX - startX;
       const dy = ev.touches[0].clientY - startY;
-      const dist = Math.hypot(dx, dy);
-      // 7px deadzone so initial tap jitter does not trigger drag
+      // 7px 死区 / 横向取消 / 阻尼由 Domain planSheetDragStep 判定，这里只执行。
+      const step = navCall('planSheetDragStep', { dx, dy, dragging }, dragFallback(dx, dy, dragging));
+      if (step.action === 'ignore') return;
+      if (step.action === 'cancel') { active = false; return; }
       if (!dragging) {
-        if (dist < 7) return;
-        if (dy <= 0 || Math.abs(dx) > Math.abs(dy) * 1.2) {
-          active = false;
-          return;
-        }
         dragging = true;
         if (sheet.style) sheet.style.transition = 'none';
       }
-      if (ev.cancelable && typeof ev.preventDefault === 'function') {
-        ev.preventDefault();
-      }
-      // Damped downward drag
-      const dampedDy = dy <= 0 ? 0 : (dy <= 160 ? dy : 160 + (dy - 160) * 0.35);
-      lastDy = dampedDy;
+      if (ev.cancelable && typeof ev.preventDefault === 'function') ev.preventDefault();
+      lastDy = step.offsetPx;
       if (typeof requestAnimationFrame === 'function') {
         if (!rafId) {
           rafId = requestAnimationFrame(() => {
@@ -139,7 +158,7 @@
           });
         }
       } else {
-        applySheetOffset(dampedDy);
+        applySheetOffset(step.offsetPx);
       }
     }, { passive: false });
 
@@ -150,21 +169,17 @@
       if (!dragging) return;
       dragging = false;
       if (sheet.style) sheet.style.transition = '';
-      const sheetH = sheet.offsetHeight || 360;
-      const dismissThreshold = Math.min(120, Math.max(72, sheetH * 0.25));
-      if (lastDy >= dismissThreshold) {
-        if (sheet.style) {
-          sheet.style.transform = 'translate(-50%, 100%)';
-        }
+      const threshold = navCall('resolveSheetDismissThreshold', sheet.offsetHeight || 360, Math.min(120, Math.max(72, (sheet.offsetHeight || 360) * 0.25)));
+      const dismiss = navCall('shouldDismissSheet', { lastDy, threshold }, lastDy >= threshold);
+      if (dismiss) {
+        if (sheet.style) sheet.style.transform = 'translate(-50%, 100%)';
         if (sheet.id === 'sheet-confirm-dialog' && typeof dismissConfirmDialog === 'function') {
           dismissConfirmDialog(false);
         } else {
           closeAllSheets();
         }
         setTimeout(() => {
-          if (sheet.style && !sheet.classList.contains('open')) {
-            sheet.style.transform = '';
-          }
+          if (sheet.style && !sheet.classList.contains('open')) sheet.style.transform = '';
         }, 300);
       } else if (sheet.style) {
         sheet.style.transform = '';
@@ -208,36 +223,40 @@
 
   function syncSheetScrollLock() {
     if (typeof document === 'undefined') return;
-    const hasOpen = typeof document.querySelectorAll === 'function'
-      ? document.querySelectorAll('.bottom-sheet.open').length > 0
-      : false;
+    const hasOpen = typeof document.querySelectorAll === 'function' ? document.querySelectorAll('.bottom-sheet.open').length > 0 : false;
     const html = document.documentElement;
     const body = document.body;
-    const hasBodyClassList = Boolean(body && body.classList && typeof body.classList.contains === 'function');
-    const hasHtmlClassList = Boolean(html && html.classList && typeof html.classList.add === 'function');
+    const bodyLocks = Boolean(body && body.classList && typeof body.classList.contains === 'function');
+    const htmlLocks = Boolean(html && html.classList && typeof html.classList.add === 'function');
     if (hasOpen) {
-      if (hasBodyClassList && !body.classList.contains('sheet-scroll-locked')) {
+      if (bodyLocks && !body.classList.contains('sheet-scroll-locked')) {
         const winY = typeof window !== 'undefined' ? Number(window.scrollY ?? window.pageYOffset ?? 0) : 0;
-        _lockedScrollY = (Number.isFinite(winY) && winY > 0)
-          ? winY
-          : Number((html && html.scrollTop) || (body && body.scrollTop) || 0) || 0;
+        const plan = navCall('planSheetScrollLock', {
+          hasOpenSheet: true,
+          scrollY: winY,
+          htmlScrollTop: Number((html && html.scrollTop) || 0),
+          bodyScrollTop: Number((body && body.scrollTop) || 0)
+        }, { lockedScrollY: winY > 0 ? winY : Number((html && html.scrollTop) || (body && body.scrollTop) || 0) || 0 });
+        _lockedScrollY = Number(plan.lockedScrollY) || 0;
         body.classList.add('sheet-scroll-locked');
-        if (hasHtmlClassList) html.classList.add('sheet-scroll-locked');
+        if (htmlLocks) html.classList.add('sheet-scroll-locked');
       }
       updateVisualViewportVars();
-    } else {
-      const wasLocked = Boolean(hasBodyClassList && body.classList.contains('sheet-scroll-locked'));
-      if (hasBodyClassList) body.classList.remove('sheet-scroll-locked');
-      if (hasHtmlClassList) html.classList.remove('sheet-scroll-locked');
-      if (wasLocked && _lockedScrollY > 0) {
-        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-          try { window.scrollTo(0, _lockedScrollY); } catch (_) {}
-        }
-        if (html && typeof html.scrollTop === 'number') html.scrollTop = _lockedScrollY;
-        if (body && typeof body.scrollTop === 'number') body.scrollTop = _lockedScrollY;
-      }
-      _lockedScrollY = 0;
+      return;
     }
+    const wasLocked = Boolean(bodyLocks && body.classList.contains('sheet-scroll-locked'));
+    if (bodyLocks) body.classList.remove('sheet-scroll-locked');
+    if (htmlLocks) html.classList.remove('sheet-scroll-locked');
+    const plan = navCall('planSheetScrollLock', { hasOpenSheet: false, lockedScrollY: _lockedScrollY },
+      { restoreY: _lockedScrollY > 0 ? _lockedScrollY : 0 });
+    if (wasLocked && plan.restoreY > 0) {
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        try { window.scrollTo(0, plan.restoreY); } catch (_) {}
+      }
+      if (html && typeof html.scrollTop === 'number') html.scrollTop = plan.restoreY;
+      if (body && typeof body.scrollTop === 'number') body.scrollTop = plan.restoreY;
+    }
+    _lockedScrollY = 0;
   }
 
   function openSheet(sheetId, opts = {}) {
@@ -251,20 +270,14 @@
             dismissConfirmDialog(false);
             return;
           }
-          if (s.id === 'sheet-dapp-approve' && typeof rejectDAppApproval === 'function') {
-            rejectDAppApproval();
-          }
-          if (s.id === 'sheet-qr-scanner' && typeof stopQrScannerStream === 'function') {
-            stopQrScannerStream();
-          }
+          if (s.id === 'sheet-dapp-approve' && typeof rejectDAppApproval === 'function') rejectDAppApproval();
+          if (s.id === 'sheet-qr-scanner' && typeof stopQrScannerStream === 'function') stopQrScannerStream();
           s.classList.remove('open');
           s.setAttribute('aria-hidden', 'true');
         }
       });
     }
-    if (backdrop) {
-      backdrop.classList.add('open');
-    }
+    if (backdrop) backdrop.classList.add('open');
     if (sheet) {
       if (sheet.style) {
         sheet.style.transition = '';
@@ -273,20 +286,22 @@
       bindSheetHandleDrag(sheet);
       sheet.classList.add('open');
       sheet.setAttribute('aria-hidden', 'false');
-      const shouldRestore = Boolean(opts && opts.restoreScroll && Object.prototype.hasOwnProperty.call(_sheetScrollPositions, sheetId));
-      if (shouldRestore) {
-        const savedTop = _sheetScrollPositions[sheetId];
-        delete _sheetScrollPositions[sheetId];
+      const restore = navCall('planSheetScrollRestore', {
+        restoreScroll: Boolean(opts && opts.restoreScroll),
+        hasSaved: Object.prototype.hasOwnProperty.call(_sheetScrollPositions, sheetId),
+        savedTop: _sheetScrollPositions[sheetId],
+        isResetTarget: Boolean(_sheetScrollResetTargets[sheetId])
+      }, restoreFallback(sheetId, opts));
+      if (restore.clearSaved) delete _sheetScrollPositions[sheetId];
+      if (restore.action === 'restore') {
+        const savedTop = restore.top;
         applySheetScrollPosition(sheetId, savedTop);
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => {
-            if (sheet.classList && sheet.classList.contains('open')) {
-              applySheetScrollPosition(sheetId, savedTop);
-            }
+            if (sheet.classList && sheet.classList.contains('open')) applySheetScrollPosition(sheetId, savedTop);
           });
         }
-      } else if (_sheetScrollResetTargets[sheetId]) {
-        delete _sheetScrollPositions[sheetId];
+      } else if (restore.action === 'reset') {
         applySheetScrollPosition(sheetId, 0);
       }
     }
@@ -295,14 +310,16 @@
 
   function closeAllSheets() {
     if (typeof dismissConfirmDialog === 'function') dismissConfirmDialog(false);
-    if (typeof closeTxFlowModal === 'function' && (typeof isTxFlowBusy !== 'function' || !isTxFlowBusy())) {
-      closeTxFlowModal();
-    }
+    if (typeof closeTxFlowModal === 'function' && (typeof isTxFlowBusy !== 'function' || !isTxFlowBusy())) closeTxFlowModal();
     if (typeof stopQrScannerStream === 'function') stopQrScannerStream();
     _contactsPickerTarget = null;
     _sheetScrollPositions = Object.create(null);
     const st = getState();
-    if (st && st.limit) st.limit.pickerSide = null;
+    const clear = navCall('resolveSheetStateClear', null, SHEET_STATE_CLEAR_FALLBACK);
+    if (st && st.limit) st.limit.pickerSide = clear.limitPickerSide;
+    if (st && st.staking) st.staking.amountIn = clear.stakingAmountIn;
+    if (st && st.send && typeof st.send === 'object') Object.assign(st.send, clear.send);
+    if (st && st.perp && typeof st.perp === 'object') Object.assign(st.perp, clear.perp);
     if (typeof _dappSession !== 'undefined' && _dappSession && _dappSession.pendingApproval && typeof _dappSession.pendingApproval.resolve === 'function') {
       if (typeof rejectDAppApproval === 'function') {
         rejectDAppApproval();
@@ -320,16 +337,7 @@
     _lastBackupRows = null;
     if (typeof clearBackupAutoHideTimer === 'function') clearBackupAutoHideTimer();
     const backupContent = $('backup-keys-content');
-    if (backupContent) {
-      unmountPreactContainer(backupContent);
-    }
-    if (st && st.staking) st.staking.amountIn = '';
-    if (st && st.send && typeof st.send === 'object') {
-      st.send.recipient = '';
-      st.send.amount = '';
-      st.send.detectedNetwork = null;
-      st.send.quote = null;
-    }
+    if (backupContent) unmountPreactContainer(backupContent);
     const sendRec = $('send-tx-receipt');
     if (sendRec) {
       sendRec.classList.add('hidden');
@@ -340,35 +348,8 @@
       clearTimeout(_sendCrossQuoteTimer);
       _sendCrossQuoteTimer = null;
     }
-    if (st && st.perp && typeof st.perp === 'object') {
-      st.perp.fundingAmount = '';
-      st.perp.fundingQuote = null;
-      st.perp.fundingQuoteError = '';
-      st.perp.fundingQuoting = false;
-      st.perp.editingTpslCoin = '';
-      st.perp.marketSearch = '';
-    }
     if (typeof resetFormFields === 'function') {
-      resetFormFields([
-        'earn-amount-in',
-        'send-amount-input',
-        'send-recipient-input',
-        'token-picker-search',
-        'perp-market-search',
-        'perp-oc-amount',
-        'perp-arb-amount',
-        'perp-withdraw-amount',
-        'perp-pos-tp-input',
-        'perp-pos-sl-input',
-        'contact-name-input',
-        'contact-addr-input',
-        'prl-bind-mnemonic-input',
-        'near-keys-rotate-mnemonic',
-        'hub-near-domain-input',
-        'hub-near-bind-auth-input',
-        'wc-uri-input',
-        'dapp-url-input'
-      ]);
+      resetFormFields(navCall('resolveSheetResetFields', null, SHEET_RESET_FIELDS_FALLBACK));
     }
     if ($('send-detected-net')) $('send-detected-net').textContent = '';
     const sendPreviewEl = $('send-route-preview');
@@ -396,9 +377,7 @@
         s.classList.remove('auth-top');
         s.setAttribute('aria-hidden', 'true');
       });
-      document.querySelectorAll('.bottom-sheet.auth-top').forEach((s) => {
-        s.classList.remove('auth-top');
-      });
+      document.querySelectorAll('.bottom-sheet.auth-top').forEach((s) => s.classList.remove('auth-top'));
     }
     syncSheetScrollLock();
   }
@@ -407,33 +386,31 @@
     syncSheetScrollLock();
     const st = getState();
     const wallet = st.getActiveWallet();
-    if (!wallet) {
+    const plan = navCall('planNavTransition', { tab, hasWallet: Boolean(wallet), activeTab: st.activeTab },
+      wallet ? (NAV_FALLBACK_PLANS[tab] || NAV_FALLBACK_PLANS.wallet) : { ok: false, activeTab: null, navTarget: null, scrollToTop: false, stopPerp: false, visibility: null });
+    if (!plan.ok) {
       renderOnboardingVisibility();
       return;
     }
-    st.activeTab = ['wallet', 'swap', 'perp', 'earn', 'hub'].includes(tab) ? tab : 'wallet';
-    if (st.activeTab !== 'perp') {
+    st.activeTab = plan.activeTab;
+    _navTabStack = navCall('recordNavVisit', { stack: _navTabStack, tab: plan.activeTab }, _navTabStack.concat(plan.activeTab).slice(-50));
+    if (plan.stopPerp) {
       if (st.perp) st.perp.inspectedCandleIdx = null;
       if (typeof stopPerpChartMotion === 'function') stopPerpChartMotion();
       if (typeof stopPerpLiveFeed === 'function') stopPerpLiveFeed();
     }
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    if (plan.scrollToTop && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
       try { window.scrollTo(0, 0); } catch (_) {}
     }
-
-    const views = ['wallet', 'swap', 'perp', 'earn', 'hub'];
-    for (const v of views) {
+    for (const v of NAV_TABS) {
       const el = $(`view-${v}`);
-      if (el) el.classList.toggle('hidden', v !== st.activeTab);
+      if (el) el.classList.toggle('hidden', !(plan.visibility ? plan.visibility[v] : v === st.activeTab));
     }
-
     if (typeof document !== 'undefined') {
-      const navTarget = st.activeTab === 'earn' ? 'wallet' : st.activeTab;
       document.querySelectorAll('.nav-item').forEach((btn) => {
-        btn.classList.toggle('active', btn.getAttribute('data-tab') === navTarget);
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === plan.navTarget);
       });
     }
-
     if (st.activeTab === 'swap') {
       setSwapPanelMode(st.swap.panelMode || 'market');
       if (st.swap.panelMode !== 'limit' && !st.swap.quoteData && st.swap.amountIn) scheduleSwapQuote();
@@ -452,13 +429,22 @@
     }
   }
 
+  // 返回栈执行器：退到哪个 Tab 由 Domain planBackStack 决定，这里只执行切换。
+  function goBackTab() {
+    const st = getState();
+    const plan = navCall('planBackStack', { stack: _navTabStack, currentTab: st.activeTab }, { ok: false, stack: _navTabStack, target: null });
+    _navTabStack = plan.stack;
+    if (!plan.ok || !plan.target) return false;
+    switchTab(plan.target);
+    return true;
+  }
+  // 供宿主返回键 / Preact 导航调用（240-lifecycle 的 globalHandlers 在禁改清单内，先挂 window）。
+  if (typeof window !== 'undefined') window.goBackTab = goBackTab;
+
   function toggleLanguage() {
     const st = getState();
     const next = st.lang === 'en' ? 'zh' : 'en';
     st.setLanguage(next);
-    if (typeof renderAll === 'function' && typeof _langRenderBound !== 'undefined' && !_langRenderBound) {
-      renderAll();
-    }
+    if (typeof renderAll === 'function' && typeof _langRenderBound !== 'undefined' && !_langRenderBound) renderAll();
     showToast(next === 'en' ? 'Switched to English' : '已切换为中文');
   }
-
