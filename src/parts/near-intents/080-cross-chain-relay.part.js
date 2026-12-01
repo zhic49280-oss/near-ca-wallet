@@ -1,18 +1,17 @@
-  // 跨链中继（薄 delegate）：阶段判定 / 候选比较 / 金额对账 / 超时恢复 / 发布决策 / 幂等去重
-  // 全部在 src/domain/swap/relay.mjs。这里只保留网络编排、签名端口与 i18n。
-  // 缺 Domain 桥时显式告警并回落旧的直连报价路径（不做假报价）。
+  // 跨链中继薄 delegate（决策在 src/domain/swap/relay.mjs & relay-exec.mjs，编排在 intents-relay-client.mjs）。
   let _relayDomainCache;
   const _relayDomainWarned = {};
-  let _relayDeduper = null;
+  const _relayCooldownState = { until: 0 };
+  const _relayDeduperState = { deduper: null };
 
   function getRelayDomain() {
-    if (_relayDomainCache !== undefined) return _relayDomainCache;
+    if (_relayDomainCache) return _relayDomainCache;
     const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
     if (bridge && typeof bridge.selectRelayQuote === 'function') return (_relayDomainCache = bridge);
     const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
     if (fw && typeof fw.selectRelayQuote === 'function') return (_relayDomainCache = fw);
     const mod = safeRequire('./domain/swap/relay.mjs');
-    return (_relayDomainCache = mod && typeof mod.selectRelayQuote === 'function' ? mod : null);
+    return mod && typeof mod.selectRelayQuote === 'function' ? (_relayDomainCache = mod) : null;
   }
 
   function warnRelayDomainFallback(feature) {
@@ -21,733 +20,76 @@
     console.warn(`[relay] Domain ${feature} unavailable; using legacy path`);
   }
 
-  // 正数成交额判定：Domain 唯一实现（isPositiveQuoteAmount），缺桥时同值兜底（0/小数/非数字一律 false）。
-  function relayAmountOk(domain, value) {
-    if (domain && typeof domain.isPositiveQuoteAmount === 'function') return domain.isPositiveQuoteAmount(value);
-    const text = String(value === null || value === undefined ? '' : value);
-    return /^\d+$/.test(text) && !/^0+$/.test(text);
-  }
-
-  // 组合路由的分支判定/候选比较/费用拆分/报价拼装唯一实现：src/domain/swap/relay-exec.mjs。
-  // 与 getRelayDomain 同一桥（relay.mjs 已 re-export relay-exec），缺桥时显式失败，不伪造报价。
   function getRelayExecDomain() {
     const domain = getRelayDomain();
     if (domain && typeof domain.classifyLegacyRelayRoute === 'function' && typeof domain.normalizeArcAssetContract === 'function') return domain;
+    const mod = safeRequire('./domain/swap/relay-exec.mjs');
+    if (mod && typeof mod.classifyLegacyRelayRoute === 'function') return mod;
     warnRelayDomainFallback('relayExec');
     return null;
   }
 
-  let _solverRelay403Until = 0;
-
-  async function _execQuoteCrossChainWithDexRelay(params = {}) {
-    const { fromToken, toToken, signal = null } = params;
-    if (!fromToken || !toToken) return quoteCrossChainWithDexRelayLegacy(params);
-    const fromBc = String(fromToken.blockchain || '').toLowerCase();
-    const toBc = String(toToken.blockchain || '').toLowerCase();
-    if ((fromBc === 'near' && toBc === 'near') || fromBc === 'arc' || toBc === 'arc') {
-      return quoteCrossChainWithDexRelayLegacy(params);
-    }
-
-    const domain = getRelayDomain();
-    if (!domain) {
-      warnRelayDomainFallback('selectRelayQuote');
-      return quoteCrossChainWithDexRelayLegacy(params);
-    }
-    const context = domain.analyzeRelayQuoteContext({
-      fromToken,
-      toToken,
-      availNearBalance: params.availNearBalance,
-      requireThirdPartyRecipient: Boolean(params.requireThirdPartyRecipient),
-      hasConfidentialCreds: Boolean(params.nearPrivateSeedHex && params.nearPublicKey && (params.nearImplicitAddress || params.nearAddress)),
-      resolveAssetId: (token, hint) => resolveOneClickAssetId(token, hint),
-      isPrlAssetId,
-      solNativeMint: SOL_NATIVE_WSOL
+  function _execQuoteCrossChainWithDexRelay(params = {}) {
+    return requireNearIntentsClient('execQuoteCrossChainWithDexRelayClient', './domain/swap/intents-relay-client.mjs').execQuoteCrossChainWithDexRelayClient(params, {
+      relayDomain: getRelayDomain(),
+      warnFallback: warnRelayDomainFallback,
+      legacyQuote: quoteCrossChainWithDexRelayLegacy,
+      quoteSmartHubRoute,
+      quoteNearcomConfidentialSwap,
+      resolveOneClickAssetId,
+      translate: t
     });
-    if (!context) return quoteCrossChainWithDexRelayLegacy(params);
-
-    // 扇出参数（fast path / 机密报价 3.5s 封顶 / Smart Hub 2s 宽限）由 Domain 决定，缺桥同值兜底。
-    const fanout = typeof domain.planRelayQuoteFanout === 'function'
-      ? domain.planRelayQuoteFanout({ fastDirectPair: context.fastDirectPair, hasConfidentialCreds: context.tryConfidential })
-      : { mode: context.fastDirectPair ? 'fast_direct' : 'parallel', confidentialTimeoutMs: context.tryConfidential ? 3500 : 0, smartGraceAfterLegacyMs: 2000 };
-
-    // Fast path：1Click 直连对（如 NEAR -> SOL/ETH/USDC）单请求 ~1s 完成；失败才回落 Smart Hub。
-    if (fanout.mode === 'fast_direct') {
-      const legacyDirect = await quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
-      if ((signal && signal.aborted) || (legacyDirect && legacyDirect.ok && relayAmountOk(domain, legacyDirect.amountOut))) return legacyDirect;
-      const smartFallback = await quoteSmartHubRoute(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'smart route failed' }));
-      return (smartFallback && smartFallback.ok) ? smartFallback : legacyDirect;
-    }
-
-    const smartPromise = quoteSmartHubRoute(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'smart route failed' }));
-    const legacyPromise = quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
-    const confPromise = fanout.confidentialTimeoutMs > 0
-      ? Promise.race([
-          quoteNearcomConfidentialSwap({ ...params, dry: true }).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'confidential quote failed' })),
-          new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'confidential quote timeout' }), fanout.confidentialTimeoutMs))
-        ])
-      : Promise.resolve({ ok: false, error: 'skipped' });
-
-    // legacy 一旦成功，多段 Smart Hub 最多再等 fanout.smartGraceAfterLegacyMs，避免拖住整页报价。
-    const cappedSmartPromise = new Promise((resolve) => {
-      let settled = false;
-      let timer = null;
-      const finish = (val) => {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        resolve(val);
-      };
-      smartPromise.then(finish);
-      legacyPromise.then((leg) => {
-        if (!settled && leg && leg.ok && relayAmountOk(domain, leg.amountOut)) {
-          timer = setTimeout(() => finish({ ok: false, error: 'smart route timeout' }), fanout.smartGraceAfterLegacyMs);
-        }
-      });
-    });
-
-    const [smart, legacy, conf] = await Promise.all([cappedSmartPromise, legacyPromise, confPromise]);
-    const selected = domain.selectRelayQuote({
-      smart,
-      legacy,
-      conf,
-      prlInvolved: context.prlInvolved,
-      lowNearGas: context.lowNearGas,
-      requireThirdPartyRecipient: Boolean(params.requireThirdPartyRecipient)
-    });
-    if (selected && selected.quote) return selected.quote;
-    return { ok: false, error: t('暂无跨链报价', 'No cross-chain quote available') };
   }
 
-  async function quoteCrossChainWithDexRelayLegacy({
-    fromToken,
-    toToken,
-    amountRaw,
-    slippageBps = 100,
-    recipient,
-    refundTo,
-    nearAccountId,
-    solAddress,
-    evmAddress,
-    requireThirdPartyRecipient = false,
-    signal = null
-  } = {}) {
-    if (!fromToken || !toToken) {
-      return { ok: false, error: t('缺少代币参数', 'Missing fromToken or toToken') };
-    }
-    const fromBc = String(fromToken.blockchain || '').toLowerCase();
-    const toBc = String(toToken.blockchain || '').toLowerCase();
-    const amtStr = String(amountRaw || '0').trim();
-    const contracts = getContractsHelper();
-
-    if (fromBc === 'near' && toBc === 'near') {
-      return quoteBestNearPairSwap({ fromToken, toToken, amountRaw: amtStr, slippageBps, recipient, nearAccountId, requireThirdPartyRecipient, signal });
-    }
-
-    const originIsPrl = isPrlAssetId(fromToken.assetId);
-    const destIsPrl = isPrlAssetId(toToken.assetId);
-    const resolvedOriginAsset = resolveOneClickAssetId(fromToken, fromBc);
-    const resolvedDestAsset = resolveOneClickAssetId(toToken, toBc);
-    const exec = getRelayExecDomain();
-    if (!exec) {
-      return { ok: false, error: t('跨链路由模块不可用，请更新应用后重试', 'Cross-chain route module unavailable; please update the app') };
-    }
-    const route = exec.classifyLegacyRelayRoute({
-      fromToken,
-      toToken,
-      resolvedOriginAsset,
-      resolvedDestAsset,
-      originIsPrl,
-      destIsPrl,
-      solNativeMint: SOL_NATIVE_WSOL,
-      evmNativeSentinel: EVM_NATIVE_SENTINEL,
-      evmChainKeys: ['eth', 'base', 'arb', 'bsc', 'hood']
+  function quoteCrossChainWithDexRelayLegacy(params = {}) {
+    return requireNearIntentsClient('quoteCrossChainWithDexRelayLegacyClient', './domain/swap/intents-relay-client.mjs').quoteCrossChainWithDexRelayLegacyClient(params, {
+      execDomain: getRelayExecDomain(),
+      contracts: getContractsHelper(),
+      resolveOneClickAssetId,
+      resolveTokenDecimals,
+      fromBaseUnits,
+      quoteBestNearPairSwap,
+      quoteIntentSwapOrWithdraw,
+      quoteCompositePrlSwap,
+      quoteRelayBridge,
+      quoteLifiBridge,
+      arcBridgeEvmChains: ARC_BRIDGE_EVM_CHAINS,
+      arcUsdcContract: ARC_USDC_CONTRACT,
+      baseUsdc1ClickId: BASE_USDC_1CLICK_ID,
+      baseUsdcEvm: BASE_USDC_EVM,
+      translate: t
     });
-    if (!route) return { ok: false, error: t('缺少代币参数', 'Missing fromToken or toToken') };
-    const isOriginSolDex = route.originSolDex;
-    const isTargetEvmToken = route.targetEvmToken;
-
-    // 1. PRL pairs with 1Click-reachable tokens (not DEX-only target tokens or Arc)
-    if (route.branch === 'PRL_PAIR') {
-      const prlRes = await quoteIntentSwapOrWithdraw({
-        originAsset: resolvedOriginAsset,
-        destinationAsset: resolvedDestAsset,
-        amountRaw: amtStr,
-        slippageBps,
-        recipient,
-        refundTo,
-        nearAccountId,
-        depositType: 'ORIGIN_CHAIN',
-        recipientType: 'DESTINATION_CHAIN',
-        dry: true,
-        signal
-      });
-      return exec.labelPrlCompositeRoute(prlRes);
-    }
-
-    // Helper: Stage 1 bridge quote from `fromToken` to an intermediate L1 native/hub asset (e.g. SOL, ETH, or Base USDC)
-    const quoteBridgeToIntermediate = async (interAssetId, interRecipient) => {
-      if (originIsPrl) {
-        return quoteCompositePrlSwap({
-          originAsset: resolvedOriginAsset,
-          destinationAsset: interAssetId,
-          amountRaw: amtStr,
-          slippageBps,
-          recipient: interRecipient,
-          refundTo,
-          nearAccountId,
-          signal
-        });
-      }
-      if (isOriginSolDex && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
-        const solS1 = await contracts.quoteSolanaJupiterSwap({
-          inputMint: fromToken.contractAddress,
-          outputMint: SOL_NATIVE_WSOL,
-          amountRaw: amtStr,
-          slippageBps,
-          signal
-        });
-        return quoteIntentSwapOrWithdraw({
-          originAsset: SOL_1CLICK_ASSET_ID,
-          destinationAsset: interAssetId,
-          amountRaw: solS1.outAmount,
-          slippageBps,
-          recipient: interRecipient,
-          refundTo: solAddress || refundTo,
-          nearAccountId,
-          depositType: 'ORIGIN_CHAIN',
-          recipientType: 'DESTINATION_CHAIN',
-          dry: true,
-          signal
-        });
-      }
-      if (resolvedOriginAsset.toLowerCase() === interAssetId.toLowerCase()) {
-        return { ok: true, amountOut: amtStr, amountInUsd: null, serviceFeeBps: 0 };
-      }
-      return quoteIntentSwapOrWithdraw({
-        originAsset: resolvedOriginAsset,
-        destinationAsset: interAssetId,
-        amountRaw: amtStr,
-        slippageBps,
-        recipient: interRecipient,
-        refundTo,
-        nearAccountId,
-        depositType: 'ORIGIN_CHAIN',
-        recipientType: 'DESTINATION_CHAIN',
-        dry: true,
-        signal
-      });
-    };
-
-    // Relay 与 LI.FI 双桥询价：候选比较/取优由 Domain（pickBestBridgeQuote），全失败回第一个错误对象。
-    const compareEvmBridges = async ({ user, recipient: bridgeRecipient, originChainId, destinationChainId, originCurrency, destinationCurrency, amount }) => {
-      const [relayQ, lifiQ] = await Promise.all([
-        quoteRelayBridge({ user, recipient: bridgeRecipient, originChainId, destinationChainId, originCurrency, destinationCurrency, amount, signal }),
-        quoteLifiBridge({
-          fromChain: originChainId, toChain: destinationChainId, fromToken: originCurrency, toToken: destinationCurrency,
-          fromAmount: amount, fromAddress: user, toAddress: bridgeRecipient, slippageBps, signal
-        })
-      ]);
-      const picked = exec.pickBestBridgeQuote([relayQ, lifiQ]);
-      if (!picked.quote) return relayQ && relayQ.error ? relayQ : lifiQ;
-      return { ...picked.quote, comparedBridgeCount: picked.comparedCount };
-    };
-
-    // Case D: Any Chain -> Arc Mainnet (5042)
-    if (route.branch === 'TO_ARC') {
-      const evmUser = exec.firstEvmAddress([evmAddress, recipient]);
-      if (!evmUser) {
-        return { ok: false, error: t('请先初始化或提供有效的 EVM 钱包地址', 'Valid EVM address required for Arc bridge quote') };
-      }
-      const arcRecip = exec.isEvmAddress(recipient) ? recipient : evmUser;
-      const arcDestContract = exec.normalizeArcAssetContract(toToken.contractAddress, { sentinel: EVM_NATIVE_SENTINEL, arcUsdc: ARC_USDC_CONTRACT });
-      const destIsArcUsdc = arcDestContract.toLowerCase() === ARC_USDC_CONTRACT;
-      const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : (destIsArcUsdc ? 6 : 18);
-
-      const directOriginChainId = ARC_BRIDGE_EVM_CHAINS[fromBc];
-      const arcBridgeRecip = destIsArcUsdc ? arcRecip : evmUser;
-      let stage1 = null;
-      let bridge = null;
-      if (directOriginChainId && directOriginChainId !== 5042) {
-        bridge = await compareEvmBridges({
-          user: evmUser, recipient: arcBridgeRecip, originChainId: directOriginChainId, destinationChainId: 5042,
-          originCurrency: fromToken.contractAddress || EVM_NATIVE_SENTINEL, destinationCurrency: ARC_USDC_CONTRACT, amount: amtStr
-        });
-      } else {
-        stage1 = await quoteBridgeToIntermediate(BASE_USDC_1CLICK_ID, evmUser);
-        if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) {
-          return stage1 || { ok: false, error: t('跨链至 Base USDC 询价失败', 'Stage 1 Base USDC quote failed') };
-        }
-        bridge = await compareEvmBridges({
-          user: evmUser, recipient: arcBridgeRecip, originChainId: 8453, destinationChainId: 5042,
-          originCurrency: BASE_USDC_EVM, destinationCurrency: ARC_USDC_CONTRACT, amount: stage1.amountOut
-        });
-      }
-
-      if (!bridge || !bridge.ok) {
-        return bridge || { ok: false, error: t('Relay/LI.FI 至 Arc 跨链询价失败', 'Bridge quote to Arc Mainnet failed') };
-      }
-
-      const arcUsdcOut = bridge.amountOut;
-      let dexQuote = null;
-      if (!destIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
-        dexQuote = await contracts.quoteEvmDexSwap({
-          chainKey: 'arc',
-          srcToken: ARC_USDC_CONTRACT,
-          destToken: arcDestContract,
-          amountRaw: arcUsdcOut,
-          srcDecimals: 6,
-          destDecimals: toDec,
-          slippageBps,
-          feeBps: 0,
-          fromAddress: evmUser,
-          signal
-        });
-        if (!dexQuote || !dexQuote.ok || !dexQuote.amountOut) {
-          return dexQuote || { ok: false, error: t('Arc 链内 DEX 兑换询价失败', 'Arc DEX swap quote failed') };
-        }
-      }
-
-      return exec.buildRelayToArcQuote({
-        fromChain: fromBc,
-        stage1,
-        bridge,
-        dexQuote,
-        toDecimals: toDec,
-        directOrigin: Boolean(directOriginChainId),
-        baseUsdcAssetId: BASE_USDC_1CLICK_ID,
-        arcUsdcContract: ARC_USDC_CONTRACT,
-        formatAmount: fromBaseUnits
-      });
-    }
-
-    // Case E: Arc Mainnet (5042) -> Any Chain
-    if (route.branch === 'FROM_ARC') {
-      const evmUser = exec.firstEvmAddress([evmAddress, refundTo]);
-      if (!evmUser) {
-        return { ok: false, error: t('请先初始化或提供有效的 EVM 钱包地址', 'Valid EVM address required for Arc bridge quote') };
-      }
-      const arcSrcContract = exec.normalizeArcAssetContract(fromToken.contractAddress, { sentinel: EVM_NATIVE_SENTINEL, arcUsdc: ARC_USDC_CONTRACT });
-      const srcIsArcUsdc = arcSrcContract.toLowerCase() === ARC_USDC_CONTRACT;
-
-      let arcUsdcAmt = srcIsArcUsdc && Number(fromToken.decimals) === 18
-        ? exec.scaleArcNativeToUsdc6(amtStr)
-        : amtStr;
-      let stage1Dex = null;
-      if (!srcIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
-        stage1Dex = await contracts.quoteEvmDexSwap({
-          chainKey: 'arc',
-          srcToken: arcSrcContract,
-          destToken: ARC_USDC_CONTRACT,
-          amountRaw: amtStr,
-          srcDecimals: typeof fromToken.decimals === 'number' ? fromToken.decimals : 18,
-          destDecimals: 6,
-          slippageBps,
-          feeBps: 0,
-          fromAddress: evmUser,
-          signal
-        });
-        if (!stage1Dex || !stage1Dex.ok || !stage1Dex.amountOut) {
-          return stage1Dex || { ok: false, error: t('Arc 链内换出 USDC 失败', 'Arc DEX stage 1 quote failed') };
-        }
-        arcUsdcAmt = stage1Dex.amountOut;
-      }
-
-      const baseRecip = toBc === 'base' && exec.isEvmAddress(recipient) ? recipient : evmUser;
-      const bestBridge = await compareEvmBridges({
-        user: evmUser, recipient: baseRecip, originChainId: 5042, destinationChainId: 8453,
-        originCurrency: ARC_USDC_CONTRACT, destinationCurrency: BASE_USDC_EVM, amount: arcUsdcAmt
-      });
-      if (!bestBridge || !bestBridge.ok) {
-        return bestBridge || { ok: false, error: t('Relay/LI.FI 至 Base 跨链询价失败', 'Bridge quote to Base failed') };
-      }
-
-      const destIsBaseUsdc = toBc === 'base' && String(toToken.contractAddress || '').toLowerCase() === BASE_USDC_EVM.toLowerCase();
-      if (destIsBaseUsdc) {
-        return exec.buildRelayFromArcQuote({
-          stage1Dex,
-          bridge: bestBridge,
-          destIsBaseUsdc: true,
-          arcUsdcRaw: arcUsdcAmt,
-          comparedBridgeCount: bestBridge.comparedBridgeCount,
-          formatAmount: fromBaseUnits
-        });
-      }
-
-      const stage3 = destIsPrl
-        ? await quoteCompositePrlSwap({
-            originAsset: BASE_USDC_1CLICK_ID,
-            destinationAsset: resolvedDestAsset,
-            amountRaw: bestBridge.amountOut,
-            slippageBps,
-            recipient,
-            refundTo: evmUser,
-            nearAccountId,
-            signal
-          })
-        : await quoteIntentSwapOrWithdraw({
-            originAsset: BASE_USDC_1CLICK_ID,
-            destinationAsset: resolvedDestAsset,
-            amountRaw: bestBridge.amountOut,
-            slippageBps,
-            recipient,
-            refundTo: evmUser,
-            nearAccountId,
-            depositType: 'ORIGIN_CHAIN',
-            recipientType: 'DESTINATION_CHAIN',
-            dry: true,
-            signal
-          });
-      if (!stage3 || !stage3.ok) {
-        return stage3 || { ok: false, error: t('Base USDC 转目标链询价失败', 'Stage 3 cross-chain quote failed') };
-      }
-      const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : resolveTokenDecimals(resolvedDestAsset);
-      return exec.buildRelayFromArcQuote({
-        stage1Dex,
-        bridge: bestBridge,
-        stage3,
-        arcUsdcRaw: arcUsdcAmt,
-        toDecimals: toDec,
-        comparedBridgeCount: bestBridge.comparedBridgeCount,
-        formatAmount: fromBaseUnits
-      });
-    }
-
-    // 2. Target is Solana Token (e.g. 100 NEAR -> NVDAx, TSLAx, JUP, BONK): compare Direct 1Click vs Cross-Chain -> SOL -> Jupiter+Raydium
-    if (route.branch === 'TO_SOL' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
-      const canTryDirect = exec.isOneClickDirectAsset(resolvedDestAsset);
-      const solRecip = solAddress || recipient;
-      const directPromise = canTryDirect
-        ? quoteIntentSwapOrWithdraw({
-            originAsset: resolvedOriginAsset,
-            destinationAsset: resolvedDestAsset,
-            amountRaw: amtStr,
-            slippageBps,
-            recipient: solRecip,
-            refundTo,
-            nearAccountId,
-            depositType: 'ORIGIN_CHAIN',
-            recipientType: 'DESTINATION_CHAIN',
-            dry: true,
-            signal
-          }).catch(() => null)
-        : Promise.resolve(null);
-
-      const relayPromise = (async () => {
-        if (!toToken.contractAddress || toToken.contractAddress === SOL_NATIVE_WSOL) return null;
-        const stage1 = await quoteBridgeToIntermediate(SOL_1CLICK_ASSET_ID, solRecip);
-        if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) return stage1;
-        const stage2 = await contracts.quoteSolanaJupiterSwap({
-          inputMint: SOL_NATIVE_WSOL,
-          outputMint: toToken.contractAddress,
-          amountRaw: stage1.amountOut,
-          slippageBps,
-          signal
-        });
-        const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : 6;
-        return exec.buildRelayToSolQuote({
-          stage1,
-          stage2,
-          solAssetId: SOL_1CLICK_ASSET_ID,
-          toDecimals: toDec,
-          formatAmount: fromBaseUnits
-        });
-      })().catch((err) => ({ ok: false, error: err && err.message ? err.message : 'SOL DEX relay failed' }));
-
-      const [dirRes, relRes] = await Promise.allSettled([directPromise, relayPromise]);
-      const dirVal = dirRes.status === 'fulfilled' ? dirRes.value : null;
-      const relVal = relRes.status === 'fulfilled' ? relRes.value : null;
-      const directPayload = dirVal && dirVal.ok && relayAmountOk(exec, dirVal.amountOut)
-        ? { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Solver' }
-        : null;
-      const picked = exec.pickBestBridgeQuote([directPayload, relVal]);
-      if (picked.quote) return picked.quote;
-      return relVal || dirVal || { ok: false, error: t('暂无跨链至 Solana DEX 报价', 'No Solana DEX relay quote available') };
-    }
-
-    // 3. Origin is Solana DEX Token (e.g. NVDAx / TSLAx / JUP -> NEAR / ETH / PRL / QTC)
-    if (route.branch === 'FROM_SOL' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
-      try {
-        const stage1 = await contracts.quoteSolanaJupiterSwap({
-          inputMint: fromToken.contractAddress,
-          outputMint: SOL_NATIVE_WSOL,
-          amountRaw: amtStr,
-          slippageBps,
-          signal
-        });
-        const solRefund = solAddress || refundTo;
-        const stage2 = await quoteIntentSwapOrWithdraw({
-          originAsset: SOL_1CLICK_ASSET_ID,
-          destinationAsset: resolvedDestAsset,
-          amountRaw: stage1.outAmount,
-          slippageBps,
-          recipient,
-          refundTo: solRefund,
-          nearAccountId,
-          depositType: 'ORIGIN_CHAIN',
-          recipientType: 'DESTINATION_CHAIN',
-          dry: true,
-          signal
-        });
-        if (!stage2 || !stage2.ok) return stage2 || { ok: false, error: t('第二阶段跨链询价失败', 'Stage 2 cross-chain quote failed') };
-        return exec.buildRelayFromSolQuote({
-          stage1,
-          stage2,
-          solAssetId: SOL_1CLICK_ASSET_ID
-        });
-      } catch (err) {
-        return { ok: false, error: err && err.message ? err.message : t('Solana DEX 跨链询价失败', 'SOL DEX cross-chain quote failed') };
-      }
-    }
-
-    // 4. Direct 1Click (1-request fast path) -> Automatic EVM DEX Relay fallback (e.g. NEAR -> PONS on Robinhood)
-    const canTryDirectCross = route.originDirect && route.destDirect;
-    const evmInterAsset = EVM_NATIVE_1CLICK_MAP[toBc];
-    const canTryEvmRelay = Boolean(isTargetEvmToken && evmInterAsset && contracts && typeof contracts.quoteEvmDexSwap === 'function');
-
-    const runEvmRelay = async () => {
-      const targetEvmRecip = evmAddress || recipient;
-      const stage1 = await quoteBridgeToIntermediate(evmInterAsset, targetEvmRecip);
-      if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) {
-        return stage1 || { ok: false, error: 'Stage 1 EVM bridge failed' };
-      }
-      const stage2 = await contracts.quoteEvmDexSwap({
-        chainKey: toBc,
-        srcToken: EVM_NATIVE_SENTINEL,
-        destToken: toToken.contractAddress,
-        amountRaw: stage1.amountOut,
-        srcDecimals: 18,
-        destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
-        slippageBps,
-        fromAddress: exec.isEvmAddress(targetEvmRecip) ? targetEvmRecip : undefined,
-        signal
-      });
-      if (!stage2 || !stage2.ok || !stage2.amountOut) {
-        return stage2 || { ok: false, error: 'Stage 2 EVM DEX quote failed' };
-      }
-      return exec.buildRelayToEvmDexQuote({
-        toChain: toBc,
-        intermediateAssetId: evmInterAsset,
-        stage1,
-        stage2
-      });
-    };
-
-    let dirVal = null;
-    if (canTryDirectCross) {
-      dirVal = await quoteIntentSwapOrWithdraw({
-        originAsset: resolvedOriginAsset,
-        destinationAsset: resolvedDestAsset,
-        amountRaw: amtStr,
-        slippageBps,
-        recipient,
-        refundTo,
-        nearAccountId,
-        depositType: 'ORIGIN_CHAIN',
-        recipientType: 'DESTINATION_CHAIN',
-        dry: true,
-        signal
-      }).catch((err) => ({ ok: false, error: err && err.message ? err.message : 'Direct 1Click quote failed' }));
-      if (dirVal && dirVal.ok && relayAmountOk(exec, dirVal.amountOut)) {
-        return { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Cross-Chain' };
-      }
-    }
-
-    if (canTryEvmRelay) {
-      const relVal = await runEvmRelay().catch((err) => ({ ok: false, error: err && err.message ? err.message : 'EVM DEX relay failed' }));
-      if (relVal && relVal.ok && relayAmountOk(exec, relVal.amountOut)) {
-        return relVal;
-      }
-      return dirVal || relVal;
-    }
-
-    return dirVal || { ok: false, error: t('暂无跨链报价', 'No cross-chain quote available') };
   }
 
-  /**
-   * 签名 intents.near NEP-413 载荷并发布：签名/广播端口在本层注入，发布决策（冷却回落）在 Domain。
-   */
-  async function signAndPublishNep413Intent(params = {}) {
-    const {
-      nearAccountId,
-      nearPrivateSeedHex,
-      nearPublicKey,
-      nearPrivateKey,
-      intentActions,
-      deadlineIso,
-      quoteHashes = [],
-      executionMode = nearPrivateKey ? 'onchain' : 'relay',
-      fallbackOnChain = Boolean(nearPrivateKey)
-    } = params;
-
-    if (!nearAccountId || !nearPrivateSeedHex || !nearPublicKey) {
-      throw new Error(t('缺少 NEAR 账户或签名私钥', 'Missing NEAR account credentials for NEP-413 signing'));
-    }
-    if (!Array.isArray(intentActions) || intentActions.length === 0) {
-      throw new Error(t('缺少 intents 操作列表', 'intentActions must be a non-empty array'));
-    }
-
-    const cryptoEngine = getCryptoEngine();
-    if (!cryptoEngine || typeof cryptoEngine.signNep413IntentMessageAsync !== 'function') {
-      throw new Error(t('NEP-413 签名引擎不可用', 'NearCACrypto.signNep413IntentMessageAsync unavailable'));
-    }
-
-    const domain = getRelayDomain();
-    if (!domain) warnRelayDomainFallback('publishIntentWithFallback');
-    const message = domain
-      ? domain.buildIntentMessage({ nearAccountId, intentActions, deadlineIso, now: Date.now() })
-      : JSON.stringify({
-        signer_id: nearAccountId,
-        deadline: deadlineIso || new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-        intents: intentActions
-      });
-
-    const signed = await cryptoEngine.signNep413IntentMessageAsync({
-      message,
-      recipient: INTENTS_CONTRACT_ID,
-      nearPrivateSeedHex,
-      nearPublicKey
+  function signAndPublishNep413Intent(params = {}) {
+    return requireNearIntentsClient('signAndPublishNep413IntentClient', './domain/swap/intents-relay-publish.mjs').signAndPublishNep413IntentClient(params, {
+      relayDomain: getRelayDomain(),
+      warnFallback: warnRelayDomainFallback,
+      getCryptoEngine,
+      getContractsEngine,
+      fetchJson: fetchJsonWithTimeout,
+      solverRelayUrl: SOLVER_RELAY_URL,
+      intentsContractId: INTENTS_CONTRACT_ID,
+      cooldownState: _relayCooldownState,
+      translate: t
     });
-
-    const signedData = domain
-      ? domain.buildNep413SignedData({
-        message,
-        signed,
-        publicKey: nearPublicKey,
-        recipient: INTENTS_CONTRACT_ID,
-        toBase64: bytesToBase64
-      })
-      : {
-        payload: {
-          message,
-          nonce: signed.nonceBase64 || (typeof signed.nonce === 'string' ? signed.nonce : (signed.nonce ? bytesToBase64(signed.nonce) : '')),
-          recipient: INTENTS_CONTRACT_ID
-        },
-        standard: 'nep413',
-        signature: typeof signed.signature === 'string' && signed.signature.startsWith('ed25519:')
-          ? signed.signature
-          : `ed25519:${signed.signature}`,
-        public_key: nearPublicKey
-      };
-
-    const executeOnChain = async () => {
-      const contracts = getContractsEngine();
-      if (!contracts || typeof contracts.signAndSendNearFunctionCall !== 'function') {
-        throw new Error(t('链上合约引擎不可用', 'NearCAContracts.signAndSendNearFunctionCall unavailable'));
-      }
-      if (!nearPrivateKey) {
-        throw new Error(t('链上执行需要 nearPrivateKey', 'nearPrivateKey required for on-chain execute_intents'));
-      }
-      const txHash = await contracts.signAndSendNearFunctionCall({
-        accountId: nearAccountId,
-        publicKeyStr: nearPublicKey,
-        privateKeyStr: nearPrivateKey,
-        receiverId: INTENTS_CONTRACT_ID,
-        methodName: 'execute_intents',
-        argsJson: JSON.stringify({ signed: [signedData] }),
-        gas: '100000000000000',
-        depositYocto: '0'
-      });
-      return { status: 'ONCHAIN_EXECUTED', txHash };
-    };
-
-    const publishIntent = ({ signedData: payload, quoteHashes: hashes }) => fetchJsonWithTimeout(
-      SOLVER_RELAY_URL,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: `publish_intent_${Date.now()}`,
-          method: 'publish_intent',
-          params: [{ signed_data: payload, quote_hashes: hashes }]
-        })
-      },
-      12000
-    );
-
-    if (domain && typeof domain.publishIntentWithFallback === 'function') {
-      const outcome = await domain.publishIntentWithFallback({
-        signedData,
-        quoteHashes,
-        executionMode,
-        hasPrivateKey: Boolean(nearPrivateKey),
-        fallbackOnChain,
-        cooldownUntil: _solverRelay403Until,
-        now: () => Date.now(),
-        ports: { publishIntent, executeOnChain }
-      });
-      _solverRelay403Until = Number(outcome.cooldownUntil) || 0;
-      if (!outcome.ok) throw new Error(outcome.error || 'Solver relay failed');
-      return { signedPayload: signed, relayResult: outcome.relayResult };
-    }
-
-    // 缺 Domain 桥：显式告警后走旧的最小发布路径（无冷却判断，失败如实抛出，不假成功）。
-    if (executionMode === 'onchain') {
-      return { signedPayload: signed, relayResult: await executeOnChain() };
-    }
-    const resp = await publishIntent({
-      signedData,
-      quoteHashes: Array.isArray(quoteHashes) ? quoteHashes : []
-    });
-    if (resp.status === 403) _solverRelay403Until = Date.now() + 10 * 60 * 1000;
-    if (!resp.ok || !resp.data) throw new Error(`HTTP ${resp.status}: ${resp.statusText || 'Solver relay failed'}`);
-    if (resp.data.error) throw new Error(resp.data.error.message || JSON.stringify(resp.data.error));
-    return { signedPayload: signed, relayResult: resp.data.result !== undefined ? resp.data.result : resp.data };
   }
 
-  /**
-   * 按充值地址轮询 1Click 订单状态（HTTP 在 Infra，终态/轮询策略在 Domain）。
-   */
-  async function fetchSwapOrderStatus(depositAddress) {
-    const addr = String(depositAddress || '').trim();
-    const service = getOneClickService();
-    if (!service) {
-      warnOneClickInfraFallback();
-      return { ok: false, status: null, depositAddress: addr, data: null, error: t('状态查询服务不可用', 'Status service unavailable') };
-    }
-    const result = await service.fetchStatus(addr);
-    if (!result.ok) {
-      if (result.errorCode === 'ONECLICK_MISSING_PARAM') {
-        return { ...result, error: t('缺少充值地址', 'Missing depositAddress') };
-      }
-      return result;
-    }
-    const domain = getRelayDomain();
-    const poll = domain
-      ? domain.decideRelayOrderPoll({ status: result.status, elapsedMs: 0 })
-      : { status: result.status, terminal: false, shouldPoll: true, nextDelayMs: 3000, reason: 'legacy' };
-    return { ...result, status: poll.status, poll };
+  function fetchSwapOrderStatus(depositAddress) {
+    return requireNearIntentsClient('fetchSwapOrderStatusClient', './domain/swap/intents-relay-publish.mjs').fetchSwapOrderStatusClient(depositAddress, {
+      getOneClickService,
+      warnUnavailable: warnOneClickInfraFallback,
+      relayDomain: getRelayDomain(),
+      translate: t
+    });
   }
 
-  /**
-   * 提交外部链充值 txHash 加速 1Click 履约（同地址+同哈希在窗口内只提交一次）。
-   */
-  async function submitExternalDepositTxHash({ depositAddress, txHash, nearSenderAccount } = {}) {
-    const depAddr = String(depositAddress || '').trim();
-    const hash = String(txHash || '').trim();
-    if (!depAddr || !hash) {
-      return { ok: false, data: null, error: t('缺少充值地址或交易哈希', 'Missing depositAddress or txHash') };
-    }
-
-    const domain = getRelayDomain();
-    let dedupeKey = '';
-    if (domain && typeof domain.createRelayDeduper === 'function' && typeof domain.buildRelayIdempotencyKey === 'function') {
-      if (!_relayDeduper) _relayDeduper = domain.createRelayDeduper();
-      dedupeKey = domain.buildRelayIdempotencyKey({ depositAddress: depAddr, txHash: hash, stage: 'DEPOSIT_SUBMIT' });
-      if (dedupeKey && !_relayDeduper.shouldProcess(dedupeKey)) {
-        return { ok: true, data: null, error: null, deduped: true };
-      }
-    }
-
-    const service = getOneClickService();
-    if (!service) {
-      warnOneClickInfraFallback();
-      return { ok: false, data: null, error: t('充值凭证提交服务不可用', 'Deposit submit service unavailable') };
-    }
-    const result = await service.submitDeposit({ depositAddress: depAddr, txHash: hash, nearSenderAccount });
-    if (result.ok && dedupeKey && _relayDeduper) _relayDeduper.remember(dedupeKey);
-    if (!result.ok && result.errorCode === 'ONECLICK_MISSING_PARAM') {
-      return { ...result, error: t('缺少充值地址或交易哈希', 'Missing depositAddress or txHash') };
-    }
-    return result;
+  function submitExternalDepositTxHash(params = {}) {
+    return requireNearIntentsClient('submitExternalDepositTxHashClient', './domain/swap/intents-relay-publish.mjs').submitExternalDepositTxHashClient(params, {
+      getOneClickService,
+      warnUnavailable: warnOneClickInfraFallback,
+      relayDomain: getRelayDomain(),
+      deduperState: _relayDeduperState,
+      translate: t
+    });
   }

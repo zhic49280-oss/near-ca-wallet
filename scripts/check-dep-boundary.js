@@ -51,11 +51,6 @@ const APPROVED_LEGACY_EDGES = Object.freeze([]);
  */
 const APPROVED_PARTS_UNRESOLVED = Object.freeze([
   {
-    file: 'src/parts/near-intents/050-near-pair-swap.part.js',
-    specifier: './chain-contracts.js',
-    reason: '拼接后指向 src/chain-contracts.js 构建产物；分片单独巡航不可解析，历史遗留。'
-  },
-  {
     file: 'src/parts/state/000-store.part.js',
     specifier: './crypto-engine.js',
     reason: '拼接后指向 src/crypto-engine.js 构建产物；分片单独巡航不可解析，历史遗留。'
