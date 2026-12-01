@@ -13,6 +13,8 @@ import * as chartInteraction from './chart-interaction.mjs';
 import * as funding from './funding.mjs';
 import * as transfer from './transfer.mjs';
 import * as markets from './markets.mjs';
+import * as favorites from './favorites.mjs';
+import * as fills from './fills.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './format.mjs';
@@ -27,5 +29,7 @@ export * from './chart-interaction.mjs';
 export * from './funding.mjs';
 export * from './transfer.mjs';
 export * from './markets.mjs';
+export * from './favorites.mjs';
+export * from './fills.mjs';
 
-publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets });
+publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets, ...favorites, ...fills });

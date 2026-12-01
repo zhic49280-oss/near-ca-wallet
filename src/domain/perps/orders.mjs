@@ -143,3 +143,22 @@ export function computePerpPercentMargin({ percent, availableMargin, leverage = 
   const marginUsd = Math.max(0, avail * safeRatio);
   return { safeRatio, marginUsd, coinSize: marginUsd * lev };
 }
+
+/**
+ * 百分比按钮在「币本位输入」下的数量换算：plan.coinSize 是名义 USD，除以参考价得到币数，
+ * 再按交易所 szDecimals 向下取整。formatSize 由调用方注入（如 hl.formatHlSize）。
+ * 取整后 <=0 返回 null（调用方清空输入，不写 0）。
+ */
+export function computePerpPercentCoinSize({ coinSize = null, refPx = null, szDecimals = 4, formatSize = null } = {}) {
+  const notional = Number(coinSize);
+  const px = Number(refPx);
+  if (!(notional > 0) || !(px > 0)) return null;
+  const decRaw = Number(szDecimals);
+  const dec = Number.isFinite(decRaw) ? Math.max(0, Math.min(8, Math.floor(decRaw))) : 4;
+  const raw = notional / px;
+  const text = typeof formatSize === 'function'
+    ? String(formatSize(raw, dec))
+    : (Math.floor(raw * Math.pow(10, dec) + 1e-12) / Math.pow(10, dec)).toFixed(dec);
+  const amount = Number(text);
+  return amount > 0 ? { raw, amount, text } : null;
+}

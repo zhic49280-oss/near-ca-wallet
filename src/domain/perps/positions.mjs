@@ -78,3 +78,134 @@ export function clampPerpLeverage(value, maxLev) {
   if (!Number.isFinite(n)) return Math.min(max, 1);
   return Math.max(1, Math.min(max, n));
 }
+
+/** 强平价距离 / 风险档：距离 <5% 高、<15% 中、其余低；缺价格返回 unknown。 */
+export function resolvePerpPositionRisk({ markPx = null, liqPx = null } = {}) {
+  const mark = Number(markPx);
+  const liq = Number(liqPx);
+  if (!(mark > 0) || !(liq > 0)) return { liqDistancePct: null, riskLevel: 'unknown' };
+  const distance = (Math.abs(mark - liq) / mark) * 100;
+  return {
+    liqDistancePct: distance,
+    riskLevel: distance < 5 ? 'high' : (distance < 15 ? 'medium' : 'low')
+  };
+}
+
+/**
+ * 单条持仓归一（交易所原始字段 → UI 可用数字）：
+ * szi 带符号决定方向；交易所已返回的 unrealizedPnl / positionValue / liquidationPx 优先，
+ * 缺失时才用 entryPx/markPx/size 计算（null 表示不可得，绝不写 0）。
+ */
+export function normalizePerpPosition(position = null, market = null) {
+  const p = position && typeof position === 'object' ? position : null;
+  if (!p) return null;
+  const rawSize = p.szi !== undefined && p.szi !== null
+    ? p.szi
+    : (p.size !== undefined ? p.size : p.absSize);
+  const signedSize = Number(rawSize);
+  if (!Number.isFinite(signedSize) || signedSize === 0) return null;
+  const isLong = p.isLong !== undefined ? Boolean(p.isLong) : signedSize > 0;
+  const absSize = Math.abs(signedSize);
+  const entryRaw = Number(p.entryPx);
+  const entryPx = Number.isFinite(entryRaw) && entryRaw > 0 ? entryRaw : null;
+  const mktMark = Number(market && market.markPx);
+  const rawMark = Number.isFinite(mktMark) && mktMark > 0 ? mktMark : Number(p.markPx);
+  const markPx = Number.isFinite(rawMark) && rawMark > 0 ? rawMark : null;
+  const levRaw = p.leverageValue !== undefined && p.leverageValue !== null
+    ? p.leverageValue
+    : (p.leverage && p.leverage.value);
+  const levNum = Number(levRaw);
+  const leverage = Number.isFinite(levNum) && levNum >= 1 ? levNum : null;
+  const mktMaxLev = Number(market && market.maxLeverage);
+  const maxLeverage = Number.isFinite(mktMaxLev) && mktMaxLev > 0 ? mktMaxLev : 100;
+  const marginRaw = Number(p.marginUsed);
+  const marginUsed = Number.isFinite(marginRaw) && marginRaw > 0 ? marginRaw : null;
+
+  const metrics = computePerpPositionMetrics({
+    entryPx,
+    markPx,
+    size: absSize,
+    isLong,
+    leverage,
+    marginUsed,
+    maxLeverage
+  });
+  const exchangePnl = Number(p.unrealizedPnl);
+  const pnl = Number.isFinite(exchangePnl) ? exchangePnl : metrics.pnl;
+  const exchangeNotional = Math.abs(Number(p.positionValue));
+  const notional = Number.isFinite(exchangeNotional) && exchangeNotional > 0 ? exchangeNotional : metrics.notional;
+  const exchangeLiq = Number(p.liquidationPx);
+  const liqPx = Number.isFinite(exchangeLiq) && exchangeLiq > 0 ? exchangeLiq : metrics.liqPx;
+  const risk = resolvePerpPositionRisk({ markPx, liqPx });
+  const exchangeRoe = Number(p.returnOnEquity);
+  const roePct = Number.isFinite(exchangeRoe) ? exchangeRoe * 100 : metrics.roePct;
+
+  return {
+    coin: String(p.coin || ''),
+    isLong,
+    absSize,
+    entryPx,
+    markPx,
+    leverage,
+    marginUsed,
+    pnl,
+    notional,
+    liqPx,
+    roePct,
+    marginRatioPct: metrics.marginRatioPct,
+    liqDistancePct: risk.liqDistancePct,
+    riskLevel: risk.riskLevel
+  };
+}
+
+/**
+ * 持仓列表现状：归一 + 按名义降序（同名义按币名）排序 + 按币种分组 + 组合计。
+ * 合计只在所有条目都有该字段时才求和，任一条缺失即返回 null（避免把未知当 0）。
+ */
+export function summarizePerpPositions({ positions = [], markets = null } = {}) {
+  const marketByCoin = new Map(
+    (Array.isArray(markets) ? markets : []).filter(Boolean).map((m) => [m.name, m])
+  );
+  const list = (Array.isArray(positions) ? positions : [])
+    .map((p) => normalizePerpPosition(p, marketByCoin.get(p && p.coin) || null))
+    .filter(Boolean);
+  list.sort((a, b) => ((b.notional || 0) - (a.notional || 0)) || a.coin.localeCompare(b.coin));
+
+  const sumField = (items, key) => (
+    items.length === 0
+      ? 0
+      : (items.every((x) => x[key] !== null && x[key] !== undefined)
+        ? items.reduce((sum, x) => sum + x[key], 0)
+        : null)
+  );
+  const groupsByCoin = new Map();
+  for (const item of list) {
+    const group = groupsByCoin.get(item.coin) || { coin: item.coin, positions: [] };
+    group.positions.push(item);
+    groupsByCoin.set(item.coin, group);
+  }
+  const groups = Array.from(groupsByCoin.values()).map((group) => ({
+    coin: group.coin,
+    count: group.positions.length,
+    positions: group.positions,
+    totalNotional: sumField(group.positions, 'notional'),
+    totalPnl: sumField(group.positions, 'pnl')
+  }));
+  const RISK_ORDER = { high: 3, medium: 2, low: 1, unknown: 0 };
+  const worstRisk = list.reduce((worst, item) => (
+    RISK_ORDER[item.riskLevel] > RISK_ORDER[worst] ? item.riskLevel : worst
+  ), 'unknown');
+
+  return {
+    positions: list,
+    groups,
+    totals: {
+      count: list.length,
+      longCount: list.filter((p) => p.isLong).length,
+      shortCount: list.filter((p) => !p.isLong).length,
+      totalNotional: sumField(list, 'notional'),
+      totalPnl: sumField(list, 'pnl'),
+      worstRisk
+    }
+  };
+}

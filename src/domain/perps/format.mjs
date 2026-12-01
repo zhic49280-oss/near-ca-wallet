@@ -69,6 +69,17 @@ export function formatPerpPx(value) {
   return n.toPrecision(4);
 }
 
+/**
+ * 24h 涨跌幅展示（盘口头部与交易页共用）：返回文案 + 色调，未知一律 '--'/muted，不写 0。
+ * tone: up / down / muted（调用方决定具体色值，Domain 不持有主题变量）。
+ */
+export function formatPerpChangePct(value) {
+  if (value === null || value === undefined || value === '') return { text: '--', tone: 'muted' };
+  const n = Number(value);
+  if (!Number.isFinite(n)) return { text: '--', tone: 'muted' };
+  return { text: `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`, tone: n >= 0 ? 'up' : 'down' };
+}
+
 export function formatCompactUsd(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return '--';
