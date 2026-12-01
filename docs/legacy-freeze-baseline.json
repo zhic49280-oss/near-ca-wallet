@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T13:13:12.639Z",
-  "totalLines": 33536,
+  "generatedAt": "2026-12-01T15:14:41.977Z",
+  "totalLines": 32132,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -120,7 +120,7 @@
     },
     {
       "path": "src/parts/state/000-store.part.js",
-      "lines": 496
+      "lines": 493
     },
     {
       "path": "src/parts/state/010-i18n-dict.part.js",
@@ -248,7 +248,7 @@
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 914
+      "lines": 393
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
@@ -256,7 +256,7 @@
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 801
+      "lines": 396
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
@@ -288,11 +288,11 @@
     },
     {
       "path": "src/parts/ui-controller/229-walletconnect-core.part.js",
-      "lines": 449
+      "lines": 274
     },
     {
       "path": "src/parts/ui-controller/230-walletconnect.part.js",
-      "lines": 625
+      "lines": 325
     },
     {
       "path": "src/parts/ui-controller/231-qr-scanner.part.js",

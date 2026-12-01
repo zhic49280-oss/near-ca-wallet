@@ -1,6 +1,6 @@
   // ==================== WalletConnect v2 Init, Pairing & 请求编排（Domain → Chains） ====================
   // 请求处理流程：Domain.authorizeRequest（本地权限裁决，不通过即本地拒绝）→ Domain.planRequest（计划对象）
-  //   → Chains wc-ports（真实签名/广播）→ 只把签名 / txHash 回给 DApp。
+  //   → Chains wc-ports（真实签名/提交）→ 只把签名 / txHash 回给 DApp。
   // SDK 生命周期在 src/infra/walletconnect/，端口在 src/chains/*/wc-ports.mjs；本片不读私钥。
 
   let _wcApprovingProposal = false;
@@ -320,5 +320,5 @@
 
   /** 二维码解码库懒加载（Infra 唯一实现）。 */
   async function ensureJsQrLoaded() {
-    return getWcInfra().loadWcQrModule({ scriptUrl: 'src/jsqr-lazy.js?v=7.19', loadScript: loadScriptOnce, globalObj: WC_HOST });
+    return getWcInfra().loadWcQrModule({ scriptUrl: 'src/jsqr-lazy.js?v=7.20', loadScript: loadScriptOnce, globalObj: WC_HOST });
   }

@@ -408,7 +408,7 @@ export function ToolsAndChainSheets() {
       <div id="sheet-perp-funding" class="bottom-sheet" aria-hidden="true">
         <div class="sheet-handle" />
         <div class="sheet-header">
-          <h3 id="perp-funding-sheet-title" class="sheet-title" data-i18n="perp.depositSheetTitle">{tr('perp.depositSheetTitle', '合约充值')}</h3>
+          <h3 id="perp-funding-sheet-title" class="sheet-title" />
           <button type="button" class="btn-ghost-sm" onClick={() => callWin('closeAllSheets')} data-i18n="common.close">{tr('common.close', '关闭')}</button>
         </div>
         <div class="sheet-body">
@@ -453,7 +453,7 @@ export function ToolsAndChainSheets() {
                 </div>
                 <div id="perp-oc-fee-warn" class="hidden" style={{ fontSize: '11px', color: '#fbbf24', lineHeight: 1.45, background: 'rgba(251,191,36,0.08)', border: '1px solid rgba(251,191,36,0.22)', borderRadius: '8px', padding: '6px 8px' }} />
                 <div id="perp-oc-error" class="swap-error-banner hidden" />
-                <button type="button" id="btn-perp-oc-deposit" class="btn-primary" onClick={() => callWin('executePerpOneClickDepositUI')} data-i18n="perp.ocDepositBtn">{tr('perp.ocDepositBtn', '确认跨链充值')}</button>
+                <button type="button" id="btn-perp-oc-deposit" class="btn-primary" onClick={() => callWin('executePerpOneClickDepositUI')} />
               </div>
             </div>
 
@@ -477,7 +477,7 @@ export function ToolsAndChainSheets() {
                 <input id="perp-arb-amount" type="number" step="any" min="5" class="amount-input-lg" placeholder="5.00" onInput={() => callWin('evaluatePerpArbDepositUI')} />
               </div>
               <div id="perp-arb-error" class="swap-error-banner hidden" />
-              <button type="button" id="btn-perp-arb-deposit" class="btn-primary" onClick={() => callWin('executePerpArbBridgeDepositUI')} data-i18n="perp.arbDepositBtn">{tr('perp.arbDepositBtn', '确认 Arbitrum 充值')}</button>
+              <button type="button" id="btn-perp-arb-deposit" class="btn-primary" onClick={() => callWin('executePerpArbBridgeDepositUI')} />
             </div>
           </div>
 
@@ -519,7 +519,7 @@ export function ToolsAndChainSheets() {
             </div>
 
             <div id="perp-wd-error" class="swap-error-banner hidden" />
-            <button type="button" id="btn-perp-withdraw" class="btn-primary" onClick={() => callWin('executePerpWithdrawUI')} data-i18n="perp.withdrawConfirmBtn">{tr('perp.withdrawConfirmBtn', '安全验证并提现')}</button>
+            <button type="button" id="btn-perp-withdraw" class="btn-primary" onClick={() => callWin('executePerpWithdrawUI')} />
           </div>
         </div>
       </div>

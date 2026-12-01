@@ -1560,3 +1560,11 @@
 - 决定五（链上编排不动）：`131-swap-orders-followup` 625 行是 10 个 `followUp*` 分支的签名广播参数装配，零 DOM；按卡片「轮询与链上调用留旧层」的要求一行未改，行数持平。要把它压到动作描述符表（`earn/actions.mjs` 模式）需要新增 Domain 文件，超出本卡白名单。
 - 后果：`130` 482→407，两片合计 1,107→1,032，legacy 34,697→34,622；新增 `test/unit/swap-orders-panel.spec.mjs` 8 例与 `test/96-swap-orders-preact-e2e.test.js`（Preact 独占 / innerHTML 0 / 阶段文案逐字同源 / 关闭确认 / 前台续查 spy）；`test/04/09/11` 的 DOM 断言改成 Domain 视图模型契约；`vitest.config.mjs` 加 `plugins: [preact()]` 让 Node 单测能 import `.jsx` 纯函数。4 组变异（列表 innerHTML 兜底、不推 State、stage2 判反、关闭提示丢字段）全部变红并还原。
 - 剩余风险：① `SwapActiveOrderPanel` 与 `mountSwapActiveOrderPanel` 不再被视图使用（`main.jsx` 禁改，留待清理卡）；② 事件桥 + QR 全局是两个过渡约定；③ 关闭确认提示出现时卡片多一行；④ `?v=` 未递增（禁改清单）。
+
+## 2026-12-01 · Swarm Batch 1：修复 `notifyFrameworkState` 根因并抢救 164 / WC / 162 三片半成品
+
+- **决定一（`notifyFrameworkState` 显式导出 + 双源话题桥）**：`src/app/main.jsx` 命名导出 `notifyFrameworkState` 使其出现在 Vite IIFE 命名空间 `window.NearCAFramework` 上；`useWalletStore.js` 同时发布 `globalThis.__NEARCA_FRAMEWORK_TOPICS__`；`state/000-store.part.js` 的 `emitStateTopic` 在两处桥均缺失时记录带主题名的 `console.warn`，结束此前静默 no-op 的 P2 根因。
+- **决定二（`162-perps-orderbook` 在 F4 前保留薄 IIFE 适配层）**：实测整片删除 `162` 会导致 `240-lifecycle` 导出的 25 个符号及 `010/020/030/160/163/164` 同作用域调用全部抛 `ReferenceError: renderPerpView is not defined`。因此按 HANDOFF §4.4 #2 与 §5.2 保留 `162` 为 392 行薄 IIFE 适配层，将盘口状态/视图模型迁入 `domain/perps/{ui-state,view-model}.mjs`、快照刷新迁入 `infra/hyperliquid/perp-refresh.mjs`、盘口徽标/倒计时迁入 `PerpOrderbookPanels.jsx`，留待 F4 统一拆 IIFE 时一并移除。
+- **决定三（WalletConnect 私钥零越界）**：将 WC SDK 生命周期/超时/元数据/会话缓存迁入 `src/infra/walletconnect/*`，链签名适配器迁入 `src/chains/{evm,near,solana}/wc-ports.mjs`，请求流程迁入 `src/domain/wallet/wc-request-flow.mjs`，移除 `229/230` 向旧 `contracts` 透传 `privateKeyStr` 的 P0 隐患，并将 `test/09`、`test/18`、`test/25` 中旧 WC 源码 grep 断言转为真实行为断言。
+- **决定四（`164-perps-funding` 下沉 Domain）**：将 164 的报价调度、划转与执行编排迁入 `src/domain/perps/funding-{view,transfer,exec}.mjs`，补齐 `perpFundingFlowCtx` 缺失端口与 HL L1 `{ ok: true }` 提现结果判定。
+- **后果**：4 项抢救全部落地并同步发布缓存 `7.20`（7 处 `?v=` 全更新），legacy 总行数从 33,536 降至 **32,132**（−1,404 行）。合入联调时 `notifyFrameworkState` 恢复了 `lang` 主题分发，顺带暴露并修复了 `ToolsAndChainSheets.jsx` 对 `#perp-funding-sheet-title` / `#btn-perp-oc-deposit` / `#btn-perp-arb-deposit` / `#btn-perp-withdraw` 残留 `{tr(...)}` 与 `PerpFundingPanel.jsx` 抢双主人的问题。

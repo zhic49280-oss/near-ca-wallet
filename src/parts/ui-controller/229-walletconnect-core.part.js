@@ -107,7 +107,7 @@
     if (!_wcLifecycle) {
       _wcLifecycle = getWcInfra().createWcClientLifecycle({
         timeoutMs: WC_TIMEOUT_MS,
-        sdk: { host: WC_HOST, url: 'walletconnect.umd.min.js?v=7.19', loadScript: loadScriptOnce },
+        sdk: { host: WC_HOST, url: 'walletconnect.umd.min.js?v=7.20', loadScript: loadScriptOnce },
         getState,
         domain: requireWcDomain('wcLifecycle'),
         sessionWallets: wcSessionStore,
