@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T15:55:15.369Z",
-  "totalLines": 49066,
+  "generatedAt": "2026-12-01T04:37:18.296Z",
+  "totalLines": 48433,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -12,15 +12,15 @@
     },
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
-      "lines": 749
+      "lines": 638
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
-      "lines": 615
+      "lines": 579
     },
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
-      "lines": 1095
+      "lines": 829
     },
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
@@ -48,7 +48,7 @@
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
-      "lines": 911
+      "lines": 871
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
@@ -212,15 +212,15 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 1069
+      "lines": 1055
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
-      "lines": 94
+      "lines": 91
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
-      "lines": 220
+      "lines": 192
     },
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
@@ -276,27 +276,27 @@
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
-      "lines": 386
+      "lines": 377
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 1294
+      "lines": 1254
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
-      "lines": 462
+      "lines": 448
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 1047
+      "lines": 1017
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 1202
+      "lines": 1188
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 920
+      "lines": 892
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
