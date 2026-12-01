@@ -15,10 +15,6 @@
     if (!_limitUiWarned.has(name)) { _limitUiWarned.add(name); console.warn(`[limit] Domain ${name} unavailable; using legacy fallback`); }
     return null;
   }
-  const limitProgress = (input) => limitUiFn('computeLimitOrderProgress')?.(input) ?? 0;
-  const limitStatusLabel = (item, isHistory) => limitUiFn('formatLimitOrderStatusLabel')?.(item && item.status, { isHistory, t }) ?? String((item && item.status) || '--');
-  const limitCanCancel = (input) => limitUiFn('canCancelLimitOrder')?.(input) ?? Boolean(!input.isHistory && !input.inFlight && input.orderId && input.hasRemaining !== false);
-  const limitCanClaim = (input) => limitUiFn('canClaimLimitOrder')?.(input) ?? Boolean(!input.isHistory && !input.inFlight && input.orderId && Number(input.claimableAmount) > 0);
   const limitExpiry = (days) => limitUiFn('resolveLimitExpiry')?.({ days }) ?? { days: Number(days) || 7, expiresAt: Math.floor(Date.now() / 1000) + (Number(days) || 7) * 86400 };
   const limitPlainRate = (value) => limitUiFn('formatPlainRate')?.(value) ?? '';
   const limitExactBuyRaw = (input) => limitUiFn('computeExactBuyRaw')?.(input) ?? { ok: false, raw: null };
@@ -427,20 +423,14 @@
     const st = getState();
     const normalize = limitUiFn('normalizeLimitExpiryDays');
     st.limit.expiryDays = normalize ? normalize(days) : (Number(days) || 7);
-    if (typeof document !== 'undefined') {
-      document.querySelectorAll('#limit-expiry-pills [data-exp-days]').forEach((b) => {
-        b.classList.toggle('active', Number(b.getAttribute('data-exp-days')) === st.limit.expiryDays);
-      });
-    }
+    // 有效期胶囊的 active 态由 Preact（LimitOrderFormPanel）按视图模型渲染，旧分片不再二次切 class。
+    renderLimitOrderCalculations();
   }
 
   function setLimitOrdersTab(tab) {
     const st = getState();
     st.limit.ordersTab = tab === 'history' ? 'history' : 'active';
-    const actBtn = $('limit-tab-active');
-    const histBtn = $('limit-tab-history');
-    if (actBtn) actBtn.classList.toggle('active', st.limit.ordersTab === 'active');
-    if (histBtn) histBtn.classList.toggle('active', st.limit.ordersTab === 'history');
+    // 标签页 active 态同样由 Preact 按视图模型渲染。
     renderLimitOrdersList();
   }
 
@@ -539,208 +529,195 @@
     return ((dclMktRate - rate) / dclMktRate) * 100;
   }
 
-  function renderLimitOrderCalculations() {
+  // 挂单列表与下单表单派生读面在浏览器里由 Preact 独占（LimitOrdersPanel / LimitOrderFormPanel）：
+  // 本分片只算一次视图模型推给框架（fw.setPanelProps），不再逐节点写 textContent / innerHTML / className。
+  // 阈值与可用性判定仍走 Domain（src/domain/limit/*），这里只做取数、格式化与中英文案。
+  let _limitPanelBridgeWarned = false;
+
+  function getLimitFrameworkBridge() {
+    return (typeof window !== 'undefined' && window.NearCAFramework)
+      || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  }
+
+  function buildLimitFormViewModel() {
     const st = getState();
     const lo = getLimitOrders();
     const wallet = st.getActiveWallet();
     const chain = st.limit.chain || 'near';
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
-
+    const { inverted, baseSymbol, quoteSymbol } = resolveLimitPriceOrientation(sellToken, buyToken);
     const amt = Number(st.limit.amountIn);
     let rate = Number(st.limit.targetRate);
     let snappedPt = st.limit.snappedPoint;
+    const nearPoolId = (chain === 'near' && lo && sellToken && buyToken)
+      ? ((st.limit.poolInfo && st.limit.poolInfo.poolId) || lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress))
+      : null;
+    const tickCtx = nearPoolId ? {
+      sellToken: sellToken.contractAddress,
+      buyToken: buyToken.contractAddress,
+      poolId: nearPoolId,
+      poolInfo: st.limit.poolInfo,
+      sellDecimals: sellToken.decimals,
+      buyDecimals: buyToken.decimals
+    } : null;
+    const pointToPrice = (point) => lo.dclPointToPrice({ point, ...tickCtx });
+    const priceToPoint = (rateOutPerIn) => lo.priceToDclPoint({ rateOutPerIn, ...tickCtx });
+    const evmCfg = lo && lo.COW_CHAINS ? lo.COW_CHAINS[chain] : null;
 
-    let splitHtml = '';
-    if (chain === 'near' && lo && sellToken && buyToken && Number.isFinite(rate) && rate > 0) {
-      const poolId = (st.limit.poolInfo && st.limit.poolInfo.poolId) || lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress);
-      if (poolId) {
-        try {
-          if (snappedPt === null || snappedPt === undefined) {
-            snappedPt = lo.priceToDclPoint({
-              rateOutPerIn: rate,
-              sellToken: sellToken.contractAddress,
-              buyToken: buyToken.contractAddress,
-              poolId,
-              poolInfo: st.limit.poolInfo,
-              sellDecimals: sellToken.decimals,
-              buyDecimals: buyToken.decimals
-            });
-            st.limit.snappedPoint = snappedPt;
-          }
-          const exactRate = lo.dclPointToPrice({
-            point: snappedPt,
-            sellToken: sellToken.contractAddress,
-            poolId,
-            poolInfo: st.limit.poolInfo,
-            sellDecimals: sellToken.decimals,
-            buyDecimals: buyToken.decimals
-          });
-          if ($('limit-snapped-tick-label')) {
-            const { inverted, baseSymbol, quoteSymbol } = resolveLimitPriceOrientation(sellToken, buyToken);
-            const dispExact = (inverted && exactRate > 0) ? (1 / exactRate) : exactRate;
-            $('limit-snapped-tick-label').textContent = `1 ${baseSymbol} = ${formatBal(dispExact, 4)} ${quoteSymbol}`;
-          }
-          if (st.limit.splitTwoTicks && typeof lo.resolveSplitTwoTickPoints === 'function') {
-            const pts = lo.resolveSplitTwoTickPoints({
-              rateOutPerIn: rate,
-              sellToken: sellToken.contractAddress,
-              buyToken: buyToken.contractAddress,
-              poolId,
-              poolInfo: st.limit.poolInfo,
-              sellDecimals: sellToken.decimals,
-              buyDecimals: buyToken.decimals
-            });
-            const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-            const r0 = lo.dclPointToPrice({ point: pts[0], sellToken: sellToken.contractAddress, poolId, poolInfo: st.limit.poolInfo, sellDecimals: sellToken.decimals, buyDecimals: buyToken.decimals });
-            const r1 = lo.dclPointToPrice({ point: pts[1], sellToken: sellToken.contractAddress, poolId, poolInfo: st.limit.poolInfo, sellDecimals: sellToken.decimals, buyDecimals: buyToken.decimals });
-            rate = (r0 + r1) / 2;
-            const d0 = inverted && r0 > 0 ? (1 / r0) : r0;
-            const d1 = inverted && r1 > 0 ? (1 / r1) : r1;
-            const priceUnit = inverted ? sellToken.symbol : buyToken.symbol;
-            const legText = Number.isFinite(amt) && amt > 0
-              ? `${formatBal(amt / 2, 4)} ${sellToken.symbol} @ ${formatBal(d0, 4)} ${priceUnit}  +  ${formatBal(amt / 2, 4)} ${sellToken.symbol} @ ${formatBal(d1, 4)} ${priceUnit}`
-              : `50% @ ${formatBal(d0, 4)} ${priceUnit}  +  50% @ ${formatBal(d1, 4)} ${priceUnit}`;
-            splitHtml = escapeHtml(`${t('将拆分为', 'Splits into')}: ${legText}`);
-          } else {
-            rate = exactRate;
-          }
-        } catch (_) {
-          if ($('limit-snapped-tick-label')) $('limit-snapped-tick-label').textContent = '--';
+    let snappedTick = '--';
+    let splitPreview = '';
+    if (chain === 'near' && tickCtx && Number.isFinite(rate) && rate > 0) {
+      try {
+        if (snappedPt === null || snappedPt === undefined) st.limit.snappedPoint = snappedPt = priceToPoint(rate);
+        const exactRate = pointToPrice(snappedPt);
+        snappedTick = `1 ${baseSymbol} = ${formatBal((inverted && exactRate > 0) ? (1 / exactRate) : exactRate, 4)} ${quoteSymbol}`;
+        if (st.limit.splitTwoTicks && typeof lo.resolveSplitTwoTickPoints === 'function') {
+          const pts = lo.resolveSplitTwoTickPoints({ rateOutPerIn: rate, ...tickCtx });
+          const r0 = pointToPrice(pts[0]);
+          const r1 = pointToPrice(pts[1]);
+          rate = (r0 + r1) / 2;
+          const unit = inverted ? sellToken.symbol : buyToken.symbol;
+          const d0 = inverted && r0 > 0 ? (1 / r0) : r0;
+          const d1 = inverted && r1 > 0 ? (1 / r1) : r1;
+          const legs = Number.isFinite(amt) && amt > 0
+            ? `${formatBal(amt / 2, 4)} ${sellToken.symbol} @ ${formatBal(d0, 4)} ${unit}  +  ${formatBal(amt / 2, 4)} ${sellToken.symbol} @ ${formatBal(d1, 4)} ${unit}`
+            : `50% @ ${formatBal(d0, 4)} ${unit}  +  50% @ ${formatBal(d1, 4)} ${unit}`;
+          splitPreview = `${t('将拆分为', 'Splits into')}: ${legs}`;
+        } else {
+          rate = exactRate;
         }
+      } catch (_) {
+        snappedTick = '--';
       }
-    } else if ($('limit-snapped-tick-label')) {
-      $('limit-snapped-tick-label').textContent = '--';
-    }
-    const splitPreviewEl = $('limit-split-preview');
-    if (splitPreviewEl) {
-      splitPreviewEl.classList.toggle('hidden', !splitHtml);
-      splitPreviewEl.innerHTML = splitHtml;
     }
 
     const estOut = (Number.isFinite(amt) && amt > 0 && Number.isFinite(rate) && rate > 0) ? (amt * rate) : null;
-    if ($('limit-amount-out')) {
-      $('limit-amount-out').value = estOut !== null ? formatBal(estOut, 6) : '';
-    }
-    if ($('limit-meta-est-out')) {
-      $('limit-meta-est-out').textContent = estOut !== null && buyToken ? `${formatBal(estOut, 6)} ${buyToken.symbol}` : '--';
-    }
-    const feeRowEl = $('limit-meta-fee-row');
-    const feeValEl = $('limit-meta-pool-fee');
-    const activeNearPoolId = (chain === 'near' && lo && sellToken && buyToken)
-      ? ((st.limit.poolInfo && st.limit.poolInfo.poolId) || lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress))
-      : null;
-    if (feeRowEl && feeValEl) {
-      const feeRaw = activeNearPoolId
-        ? Number((st.limit.poolInfo && st.limit.poolInfo.fee) || String(activeNearPoolId).split('|')[2] || 0)
-        : 0;
-      if (chain === 'near' && Number.isFinite(feeRaw) && feeRaw > 0) {
-        feeRowEl.classList.remove('hidden');
-        feeValEl.textContent = `${Number((feeRaw / 10000).toFixed(4))}%`;
-      } else {
-        feeRowEl.classList.add('hidden');
-        feeValEl.textContent = '--';
-      }
-    }
-    const warnBanner = $('limit-price-warning-banner');
-    if (warnBanner) {
-      let worsePct = 0;
-      if (chain === 'near') {
-        worsePct = computeNearLimitWorseMarketPct({ sellToken, buyToken, rate, poolId: activeNearPoolId });
-      } else if (Number.isFinite(rate) && rate > 0 && Number.isFinite(Number(st.limit.liveMarketRate)) && Number(st.limit.liveMarketRate) > 0) {
-        const mkt = Number(st.limit.liveMarketRate);
-        if (rate < mkt) worsePct = ((mkt - rate) / mkt) * 100;
-      }
-      if (worsePct >= 0.5) {
-        warnBanner.classList.remove('hidden');
-        warnBanner.classList.toggle('is-critical', worsePct >= 5);
-        warnBanner.classList.toggle('is-high', worsePct < 5);
-        warnBanner.textContent = t(
-          `⚠️ 挂单价劣于当前市场价 -${worsePct.toFixed(1)}%，可能按更差价格立即成交，请核对目标价`,
-          `⚠️ Target price is -${worsePct.toFixed(1)}% worse than market price and may fill immediately at an unfavorable rate`
-        );
-      } else {
-        warnBanner.classList.add('hidden');
-        warnBanner.classList.remove('is-high', 'is-critical');
-        warnBanner.textContent = '';
-      }
-    }
+    const feeRaw = nearPoolId ? Number((st.limit.poolInfo && st.limit.poolInfo.fee) || String(nearPoolId).split('|')[2] || 0) : 0;
+    const showPoolFee = chain === 'near' && Number.isFinite(feeRaw) && feeRaw > 0;
+
+    const mkt = Number(st.limit.liveMarketRate);
+    let worsePct = 0;
+    if (chain === 'near') worsePct = computeNearLimitWorseMarketPct({ sellToken, buyToken, rate, poolId: nearPoolId });
+    else if (Number.isFinite(rate) && rate > 0 && Number.isFinite(mkt) && mkt > 0 && rate < mkt) worsePct = ((mkt - rate) / mkt) * 100;
+    const hasWarning = worsePct >= 0.5;
 
     const sellPrice = sellToken ? ((typeof sellToken.price === 'number' && sellToken.price > 0) ? sellToken.price : getSymbolPrice(sellToken.symbol === 'wNEAR' ? 'NEAR' : sellToken.symbol)) : null;
     const buyPrice = buyToken ? ((typeof buyToken.price === 'number' && buyToken.price > 0) ? buyToken.price : getSymbolPrice(buyToken.symbol === 'wNEAR' ? 'NEAR' : buyToken.symbol)) : null;
-    if ($('limit-usd-in')) $('limit-usd-in').textContent = (Number.isFinite(amt) && amt > 0 && sellPrice) ? formatUsd(amt * sellPrice) : '--';
-    if ($('limit-usd-out')) $('limit-usd-out').textContent = (estOut !== null && buyPrice) ? formatUsd(estOut * buyPrice) : '--';
 
-    if ($('limit-meta-gas')) {
-      if (chain === 'near') $('limit-meta-gas').textContent = '~0.005 NEAR';
-      else if (chain === 'sol') $('limit-meta-gas').textContent = '~0.0001 SOL';
-      else $('limit-meta-gas').textContent = t('0 Gas (离线签名)', '0 Gas (Off-chain)');
-    }
-    if ($('limit-meta-deposit')) {
-      if (chain === 'near') {
-        if (st.limit.dclStorageRegistered === true) $('limit-meta-deposit').textContent = '0 NEAR';
-        else if (st.limit.dclStorageRegistered === false) $('limit-meta-deposit').textContent = t('0.5 NEAR (首次可退)', '0.5 NEAR (Refundable)');
-        else $('limit-meta-deposit').textContent = t('首次 0.5 NEAR / 已注册 0', '0.5 NEAR once / 0');
-      } else if (chain === 'sol') {
-        $('limit-meta-deposit').textContent = t('~0.0025 SOL (退回)', '~0.0025 SOL (Refundable)');
-      } else {
-        $('limit-meta-deposit').textContent = '0';
-      }
-    }
-    if ($('limit-meta-min')) {
-      if (chain === 'near') $('limit-meta-min').textContent = t('无限制', 'None');
-      else if (chain === 'sol') $('limit-meta-min').textContent = `$${lo ? lo.SOL_LIMIT_MIN_USD : 5}`;
-      else {
-        const cfg = lo && lo.COW_CHAINS ? lo.COW_CHAINS[chain] : null;
-        $('limit-meta-min').textContent = cfg ? `$${cfg.minUsd}` : '--';
-      }
+    const dispRate = (inverted && Number(st.limit.targetRate) > 0) ? (1 / Number(st.limit.targetRate)) : Number(st.limit.targetRate);
+    const quoteUnitUsd = inverted ? sellPrice : buyPrice;
+    const equivUsd = (sellToken && buyToken && Number.isFinite(dispRate) && dispRate > 0 && quoteUnitUsd && quoteUnitUsd > 0)
+      ? formatTokenPrice(dispRate * quoteUnitUsd) : '--';
+
+    const sellBal = sellToken ? getLimitTokenBalance(wallet, sellToken) : null;
+    const buyBal = buyToken ? getLimitTokenBalance(wallet, buyToken) : null;
+    const netLabelOf = (tok) => {
+      if (!tok) return '--';
+      const net = tok.networkName || chain.toUpperCase();
+      const pxStr = formatTokenPrice(getTokenUnitPrice(tok));
+      return pxStr !== '--' ? `${net} · ${pxStr}` : net;
+    };
+
+    let showWrapBtn = false;
+    if (wallet && sellToken) {
+      if (chain === 'near' && sellToken.contractAddress === 'wrap.near' && Number(wallet.nativeBalances?.near || 0) > 0.1) showWrapBtn = true;
+      else if (evmCfg && String(sellToken.contractAddress || '').toLowerCase() === evmCfg.wrappedNative.toLowerCase()
+        && Number(wallet.nativeBalances?.[chain] || 0) > evmCfg.gasReserve) showWrapBtn = true;
     }
 
     const btnState = evaluateLimitOrderState();
-    const btn = $('btn-execute-limit');
-    if (btn) {
-      btn.disabled = Boolean(btnState.disabled);
-      btn.textContent = btnState.text;
-    }
-    const errBanner = $('limit-error-banner');
-    if (errBanner) {
-      errBanner.classList.toggle('hidden', !st.limit.errorMsg);
-      errBanner.textContent = st.limit.errorMsg || '';
-    }
-
-    const { inverted, baseSymbol, quoteSymbol } = resolveLimitPriceOrientation(sellToken, buyToken);
-    if ($('limit-market-rate')) {
-      const mktCanonical = Number(st.limit.liveMarketRate);
-      if (Number.isFinite(mktCanonical) && mktCanonical > 0 && sellToken && buyToken) {
-        const dispMkt = inverted ? (1 / mktCanonical) : mktCanonical;
-        $('limit-market-rate').textContent = `1 ${baseSymbol} = ${formatBal(dispMkt, 5)} ${quoteSymbol}`;
-      } else {
-        $('limit-market-rate').textContent = '--';
-      }
-    }
-    const usdHintEl = $('limit-target-usd-hint');
-    if (usdHintEl) {
-      const dispRate = (inverted && Number(st.limit.targetRate) > 0) ? (1 / Number(st.limit.targetRate)) : Number(st.limit.targetRate);
-      const quoteUnitUsd = inverted ? sellPrice : buyPrice;
-      if (sellToken && buyToken && Number.isFinite(dispRate) && dispRate > 0 && quoteUnitUsd && quoteUnitUsd > 0) {
-        const equivUsd = formatTokenPrice(dispRate * quoteUnitUsd);
-        usdHintEl.textContent = equivUsd !== '--' ? `1 ${baseSymbol} ≈ ${equivUsd}` : '';
-      } else {
-        usdHintEl.textContent = '';
-      }
-    }
-    if ($('btn-limit-wrap')) {
-      let showWrap = false;
-      if (wallet && sellToken) {
-        if (chain === 'near' && sellToken.contractAddress === 'wrap.near' && Number(wallet.nativeBalances?.near || 0) > 0.1) {
-          showWrap = true;
-        } else if (lo && lo.COW_CHAINS && lo.COW_CHAINS[chain]) {
-          const cfg = lo.COW_CHAINS[chain];
-          if (String(sellToken.contractAddress || '').toLowerCase() === cfg.wrappedNative.toLowerCase() && Number(wallet.nativeBalances?.[chain] || 0) > cfg.gasReserve) {
-            showWrap = true;
-          }
-        }
-      }
-      $('btn-limit-wrap').classList.toggle('hidden', !showWrap);
-    }
+    return {
+      chain,
+      isEn: st.lang === 'en',
+      expiryDays: st.limit.expiryDays || 7,
+      ordersTab: st.limit.ordersTab === 'history' ? 'history' : 'active',
+      offsetLabels: inverted ? ['-2%', '-5%', '-10%'] : ['+2%', '+5%', '+10%'],
+      sellBalance: sellToken ? `${formatBal(sellBal, 6)} ${sellToken.symbol}` : '--',
+      buyBalance: buyToken ? `${formatBal(buyBal, 6)} ${buyToken.symbol}` : '--',
+      sellNet: netLabelOf(sellToken),
+      buyNet: netLabelOf(buyToken),
+      ratePrefix: sellToken && buyToken ? `1 ${baseSymbol} =` : '1 -- =',
+      rateSuffix: sellToken && buyToken ? quoteSymbol : '--',
+      marketRate: (Number.isFinite(mkt) && mkt > 0 && sellToken && buyToken)
+        ? `1 ${baseSymbol} = ${formatBal(inverted ? (1 / mkt) : mkt, 5)} ${quoteSymbol}` : '--',
+      targetUsdHint: equivUsd !== '--' ? `1 ${baseSymbol} ≈ ${equivUsd}` : '',
+      snappedTick,
+      splitPreview,
+      estOut: estOut !== null && buyToken ? `${formatBal(estOut, 6)} ${buyToken.symbol}` : '--',
+      estOutValue: estOut !== null ? formatBal(estOut, 6) : '',
+      poolFee: showPoolFee ? `${Number((feeRaw / 10000).toFixed(4))}%` : '--',
+      gas: chain === 'near' ? '~0.005 NEAR' : (chain === 'sol' ? '~0.0001 SOL' : t('0 Gas (离线签名)', '0 Gas (Off-chain)')),
+      deposit: chain === 'near'
+        ? (st.limit.dclStorageRegistered === true ? '0 NEAR'
+          : (st.limit.dclStorageRegistered === false ? t('0.5 NEAR (首次可退)', '0.5 NEAR (Refundable)') : t('首次 0.5 NEAR / 已注册 0', '0.5 NEAR once / 0')))
+        : (chain === 'sol' ? t('~0.0025 SOL (退回)', '~0.0025 SOL (Refundable)') : '0'),
+      minOrder: chain === 'near' ? t('无限制', 'None')
+        : (chain === 'sol' ? `$${lo ? lo.SOL_LIMIT_MIN_USD : 5}` : (evmCfg ? `$${evmCfg.minUsd}` : '--')),
+      usdIn: (Number.isFinite(amt) && amt > 0 && sellPrice) ? formatUsd(amt * sellPrice) : '--',
+      usdOut: (estOut !== null && buyPrice) ? formatUsd(estOut * buyPrice) : '--',
+      warning: hasWarning
+        ? t(
+          `⚠️ 挂单价劣于当前市场价 -${worsePct.toFixed(1)}%，可能按更差价格立即成交，请核对目标价`,
+          `⚠️ Target price is -${worsePct.toFixed(1)}% worse than market price and may fill immediately at an unfavorable rate`
+        )
+        : '',
+      warningTone: hasWarning ? (worsePct >= 5 ? 'critical' : 'high') : '',
+      error: st.limit.errorMsg || '',
+      submitText: btnState.text,
+      submitDisabled: Boolean(btnState.disabled),
+      showNearTickControls: chain === 'near',
+      showSplitRow: chain === 'near',
+      showExpiryRow: chain !== 'near',
+      showWrapBtn,
+      showPoolFee
+    };
   }
 
+  /**
+   * 把「挂单列表 + 表单读面」一次性推给 Preact 岛（#limit-orders-list 的 PanelSlot）。
+   * 桥接缺失（旧 bundle / 未加载框架）时显式留痕，且不再回退到旧分片自绘列表，杜绝第二份 DOM。
+   */
+  function pushLimitPanelProps(formVm = null) {
+    const st = getState();
+    const lo = getLimitOrders();
+    const contracts = getContracts();
+    const fw = getLimitFrameworkBridge();
+    if (!lo || !contracts || !fw || typeof fw.setPanelProps !== 'function') {
+      if (!_limitPanelBridgeWarned) {
+        _limitPanelBridgeWarned = true;
+        console.warn('[limit] Preact panel bridge unavailable; order list/form readouts are not rendered');
+      }
+      return false;
+    }
+    const chain = st.limit.chain || 'near';
+    const selectView = limitUiFn('selectLimitOrdersView');
+    const ordersView = selectView
+      ? selectView({ active: st.limit.ordersActive, history: st.limit.ordersHistory, tab: st.limit.ordersTab })
+      : {
+        isHistory: st.limit.ordersTab === 'history',
+        items: ((st.limit.ordersTab === 'history' ? st.limit.ordersHistory : st.limit.ordersActive) || []).slice(0, 20)
+      };
+    fw.setPanelProps('limit-orders-list', {
+      chain,
+      isHistory: ordersView.isHistory,
+      items: ordersView.items,
+      tokenList: getLimitTokenListForChain(chain),
+      rateLimited: Boolean(st.limit.rateLimited),
+      ordersLoading: Boolean(st.limit.ordersLoading),
+      cancellingOrderId: st.limit.cancellingOrderId || '',
+      claimingOrderId: st.limit.claimingOrderId || '',
+      isEn: st.lang === 'en',
+      formatBal,
+      fromBaseUnits: contracts.fromBaseUnits,
+      dclPointToPrice: lo.dclPointToPrice,
+      form: formVm || buildLimitFormViewModel()
+    });
+    return true;
+  }
+
+  function renderLimitOrderCalculations() {
+    const vm = buildLimitFormViewModel();
+    const amountOutEl = $('limit-amount-out');
+    if (amountOutEl && amountOutEl.value !== vm.estOutValue) amountOutEl.value = vm.estOutValue;
+    pushLimitPanelProps(vm);
+  }

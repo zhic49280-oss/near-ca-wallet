@@ -48,12 +48,15 @@ test('FW-2.2: EarnPoolsPanel.jsx exists, exports EarnPoolsPanel, enforces zero f
   assert.ok(src.includes('data-action="select-staking-pool"'));
 });
 
-test('FW-2.3: 151-limit-orders-ui and 170-earn wire mountLimitOrdersPanel and mountEarnPoolsPanel with fallback intact', () => {
+test('FW-2.3: 151-limit-orders-ui and 170-earn wire their Preact panels without a second DOM copy', () => {
   const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
+  const coreSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/150-limit-orders-core.part.js'), 'utf8');
   const earnSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/170-earn.part.js'), 'utf8');
 
-  assert.ok(limitSrc.includes('fw.mountLimitOrdersPanel(listEl,'), '151-limit-orders-ui must wire fw.mountLimitOrdersPanel');
-  assert.ok(limitSrc.includes('setHtmlIfChanged(listEl,'), '151-limit-orders-ui must preserve innerHTML fallback for Node tests');
+  // 限价挂单列表/表单读面：旧分片只推视图模型给 #limit-orders-list 的 Preact 岛
+  assert.ok(coreSrc.includes("setPanelProps('limit-orders-list',"), '150-limit-orders-core must push props to the limit-orders-list slot');
+  assert.ok(limitSrc.includes('pushLimitPanelProps('), '151-limit-orders-ui must delegate list rendering to the framework bridge');
+  assert.equal(limitSrc.includes('setHtmlIfChanged(listEl,'), false, '151-limit-orders-ui must not keep a second HTML list copy');
 
   assert.ok(earnSrc.includes('fw.mountEarnPoolsPanel(listEl,'), '170-earn must wire fw.mountEarnPoolsPanel');
   assert.ok(earnSrc.includes('setHtmlIfChanged(listEl,'), '170-earn must preserve innerHTML fallback for Node tests');

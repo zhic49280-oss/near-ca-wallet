@@ -349,6 +349,12 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       querySelector: () => null,
       querySelectorAll: (sel) => (sel.includes('#limit-offset-pills') ? [pill0, pill1, pill2, pill3] : [])
     };
+    // 限价列表/表单读面已由 Preact 岛独占，旧分片通过 setPanelProps 推视图模型；这里捕获真实推送内容。
+    const prevFw = globalThis.NearCAFramework;
+    let limitVm = null;
+    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
+      setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    });
 
     try {
       // 1. Swap unit price display + clickable rate orientation toggle
@@ -371,11 +377,13 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       state.limit.targetRate = (1 / 71.54).toPrecision(6);
       uiController.renderLimitOrderView();
 
-      assert.equal(getOrMake('limit-rate-prefix').textContent, '1 SOL =');
-      assert.equal(getOrMake('limit-rate-suffix').textContent, 'USDC');
-      assert.ok(getOrMake('limit-market-rate').textContent.includes('1 SOL = 71.54 USDC'));
-      assert.equal(pill2.textContent, '-5%');
-      assert.ok(getOrMake('limit-target-usd-hint').textContent.includes('1 SOL ≈ $71.54'));
+      // 限价读面（价格前缀/后缀/参考价/偏移胶囊/美元提示）已归 Preact LimitOrderFormPanel，
+      // 旧分片只推视图模型，这里校验视图模型的真实取值。
+      assert.equal(limitVm.form.ratePrefix, '1 SOL =');
+      assert.equal(limitVm.form.rateSuffix, 'USDC');
+      assert.ok(limitVm.form.marketRate.includes('1 SOL = 71.54 USDC'));
+      assert.equal(limitVm.form.offsetLabels[1], '-5%');
+      assert.ok(limitVm.form.targetUsdHint.includes('1 SOL ≈ $71.54'));
 
       // Clicking -5% pill reduces display price by 5% while storing canonical rateOutPerIn
       uiController.applyLimitRateOffsetByIndex(2);
@@ -386,14 +394,15 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
 
       // Manual flip switches back to 1 USDC = SOL and flips offset pill labels to +5%
       uiController.toggleLimitPriceOrientation();
-      assert.equal(getOrMake('limit-rate-prefix').textContent, '1 USDC =');
-      assert.equal(pill2.textContent, '+5%');
+      assert.equal(limitVm.form.ratePrefix, '1 USDC =');
+      assert.equal(limitVm.form.offsetLabels[1], '+5%');
 
       // 3. Deprecated Binance Global Account L/S Ratio removed in OKX Perps overhaul
       assert.equal(hlPerps.fetchGlobalLongShortAccountRatio, undefined, 'fetchGlobalLongShortAccountRatio must be removed');
       assert.equal(uiController.refreshPerpLongShortAsync, undefined, 'refreshPerpLongShortAsync must be removed');
       assert.equal(uiController.renderPerpLongShortBar, undefined, 'renderPerpLongShortBar must be removed');
     } finally {
+      globalThis.NearCAFramework = prevFw;
       globalThis.document = prevDoc;
     }
   });
@@ -741,6 +750,8 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
   const prevActiveId = state.activeWalletId;
   const prevLimit = { ...state.limit };
   const prevDoc = globalThis.document;
+  const prevFw = globalThis.NearCAFramework;
+  let limitVm = null;
 
   const domMap = new Map();
   const getOrMake = (id) => {
@@ -777,6 +788,10 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
     state.limit.liveMarketRate = null;
     state.limit.poolInfo = null;
     state.limit.priceInverted = null;
+    // 表单读面（池子费率/劣于市价提示）已由 Preact LimitOrderFormPanel 渲染，旧分片只推视图模型。
+    globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, {
+      setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    });
 
     await withMockedFetch(async (url, opts) => {
       if (url.includes('smartrouter.ref.finance')) {
@@ -811,23 +826,22 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
         Math.abs(state.limit.liveMarketRate - 1.934728) < 0.002,
         `DCL market ref must come from current_point (-6600 -> ~1.9347), got ${state.limit.liveMarketRate}`
       );
-      assert.equal(getOrMake('limit-meta-fee-row').classList.contains('hidden'), false);
-      assert.equal(getOrMake('limit-meta-pool-fee').textContent, '1%');
-      assert.equal(getOrMake('limit-price-warning-banner').classList.contains('hidden'), true);
+      assert.equal(limitVm.form.showPoolFee, true, 'pool fee row visible (view model)');
+      assert.equal(limitVm.form.poolFee, '1%');
+      assert.equal(limitVm.form.warning, '', 'no worse-than-market warning yet');
 
       // Worse-than-market price (1.44 vs 1.9347 -> ~25.6% worse) triggers critical warning
       state.limit.targetRate = '1.44';
       state.limit.snappedPoint = null;
       uiController.renderLimitOrderView();
-      const banner = getOrMake('limit-price-warning-banner');
-      assert.equal(banner.classList.contains('hidden'), false);
-      assert.equal(banner.classList.contains('is-critical'), true);
-      assert.ok(banner.textContent.includes('-'));
+      assert.equal(limitVm.form.warningTone, 'critical', 'worse-than-market price raises the critical tone');
+      assert.ok(limitVm.form.warning.includes('-'), 'warning text carries the negative deviation');
     });
   } finally {
     state.wallets = prevWallets;
     state.activeWalletId = prevActiveId;
     Object.assign(state.limit, prevLimit);
+    globalThis.NearCAFramework = prevFw;
     globalThis.document = prevDoc;
   }
 });
