@@ -491,3 +491,107 @@ export function createNearcomSessionManager({
 
   return { authenticate, invalidate, sessions };
 }
+
+// ===== 网络编排参数与响应读取（原 045 旧分片里的超时/重试 if 链） =====
+/** 各 near.com 端点请求超时预算（唯一实现；旧分片按 kind 取值，不在分片里散落魔法数）。 */
+export const NEARCOM_REQUEST_TIMEOUT_MS = Object.freeze({
+  default: 15_000,
+  quoteDry: 7_000,
+  quoteLive: 12_000,
+  balances: 8_000,
+  depositQuote: 12_000,
+  depositStatus: 8_000,
+  swapStatus: 8_000,
+  withdrawQuote: 12_000,
+  feeQuote: 8_000,
+  intent: 12_000,
+  submit: 15_000,
+  feeIntent: 8_000,
+  feeSubmit: 10_000
+});
+
+/** kind → 超时毫秒；未知 kind 用 default（不返回 0，避免“无超时”的意外挂死）。 */
+export function resolveNearcomRequestTimeout(kind) {
+  return NEARCOM_REQUEST_TIMEOUT_MS[kind] || NEARCOM_REQUEST_TIMEOUT_MS.default;
+}
+/** 机密兑换状态轮询节奏：最多追 45s，每 1.5s 一次。 */
+export const CONFIDENTIAL_SWAP_POLL_DEADLINE_MS = 45_000;
+export const CONFIDENTIAL_SWAP_POLL_INTERVAL_MS = 1_500;
+/** 轮询步进：到点即 timeout（交回用户），否则下一次延迟固定 interval。 */
+export function planConfidentialSwapPollStep({ now = Date.now(), deadline = 0 } = {}) {
+  if (Number(now) >= Number(deadline)) return { action: 'timeout', delayMs: 0 };
+  return { action: 'poll', delayMs: CONFIDENTIAL_SWAP_POLL_INTERVAL_MS };
+}
+/** 401 失效重建决策：只有 401 才作废会话并原样重试一次（403/5xx 不重试）。 */
+export function planNearcomAuthRetry(res) {
+  const status = Number(res && res.status) || 0;
+  const retry = status === 401;
+  return { invalidate: retry, retry };
+}
+/** 机密接口响应 → { ok, error }：只认 res.ok && data.ok；error 原文交调用方本地化兜底。 */
+export function readConfidentialPayload(res) {
+  const ok = res && res.ok && res.data && res.data.ok ? res.data.ok : null;
+  const error = String((res && res.data && (res.data.err || res.data.error || res.data.message)) || '');
+  return { ok, error };
+}
+/**
+ * 签名者身份解析（唯一实现）：signerId 优先级 signerId → nearImplicitAddress → nearAddress →
+ * nearAccountId → nearNamedAccount，统一小写去空白；私钥/公钥只做 trim，不做任何推断。
+ */
+export function resolveNearcomSignerIdentity(params = {}) {
+  const source = params || {};
+  const signerId = String(
+    source.signerId
+      || source.nearImplicitAddress
+      || source.nearAddress
+      || source.nearAccountId
+      || source.nearNamedAccount
+      || ''
+  ).trim().toLowerCase();
+  return {
+    signerId,
+    nearPrivateSeedHex: String(source.nearPrivateSeedHex || '').trim(),
+    nearPublicKey: String(source.nearPublicKey || '').trim()
+  };
+}
+/**
+ * 机密报价结果拼装（净额/费用/文案唯一实现；十进制格式化由调用方注入 formatAmount）。
+ * 毛额缺失或非正数直接 ok:false，绝不给出 0 成交的“成功”报价。
+ */
+export function buildConfidentialQuoteResult({
+  raw = null,
+  feeBps = 0,
+  destDecimals = 0,
+  formatAmount = null,
+  originAsset = '',
+  destinationAsset = '',
+  originChain = '',
+  destinationChain = '',
+  feeRecipient = ''
+} = {}) {
+  const quote = raw && raw.quote ? raw.quote : null;
+  if (!quote) return { ok: false, error: 'invalid-quote' };
+  const split = computeConfidentialQuoteSplit({ grossOutRaw: quote.amountOut, feeBps });
+  if (!split.ok) return { ok: false, error: split.error };
+  const netOutStr = split.netOut.toString();
+  return {
+    ok: true,
+    compositeType: CONFIDENTIAL_SWAP_COMPOSITE,
+    routeSource: 'NEARCOM_CONFIDENTIAL_1CS',
+    bestSource: 'near.com 1CS',
+    routeLabel: '⚡ Confidential Intents',
+    depositAddress: null,
+    memo: null,
+    amountOut: netOutStr,
+    grossAmountOut: split.grossOut.toString(),
+    feeAmountOut: split.feeRaw.toString(),
+    feeRecipient,
+    amountOutFormatted: typeof formatAmount === 'function' ? formatAmount(netOutStr, destDecimals) : null,
+    amountInUsd: quote.amountInUsd || null,
+    amountOutUsd: computeConfidentialNetUsd({ grossOutUsd: quote.amountOutUsd, feeBps }),
+    serviceFeeBps: split.feeBps,
+    confidentialQuote: raw,
+    originAsset, destinationAsset, originChain, destinationChain,
+    error: null
+  };
+}

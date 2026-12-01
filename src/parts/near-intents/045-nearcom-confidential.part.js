@@ -60,10 +60,6 @@
     return requireNearcomConfidentialChains('toConfidentialRoutingAsset').toConfidentialRoutingAsset(confAssetId, chainName);
   }
 
-  function toNearcomWithdrawDestinationAsset(confAssetId, chainName) {
-    return toNearcomDepositRoutingAsset(confAssetId, chainName);
-  }
-
   function generateNearcomUuidV4() {
     return requireNearcomConfidentialChains('generateConfidentialUuidV4').generateConfidentialUuidV4();
   }
@@ -75,15 +71,17 @@
     return t('机密路由询价失败', 'Confidential quote failed');
   }
 
-  function nearcomOkPayload(res) {
-    return res && res.ok && res.data && res.data.ok ? res.data.ok : null;
+  // 响应读取与超时预算的唯一实现都在 src/domain/swap/confidential.mjs。
+  function readNearcomPayload(res) {
+    return requireNearcomConfidentialDomain('readConfidentialPayload').readConfidentialPayload(res);
   }
 
-  function nearcomErrText(res) {
-    return (res && res.data && (res.data.err || res.data.error || res.data.message)) || '';
+  function nearcomTimeout(kind) {
+    return requireNearcomConfidentialDomain('resolveNearcomRequestTimeout').resolveNearcomRequestTimeout(kind);
   }
 
-  async function nearcomApiRequest(apiPath, { method = 'POST', body = undefined, accessToken = '', signal = null, timeoutMs = 15000 } = {}) {
+  async function nearcomApiRequest(apiPath, { method = 'POST', body = undefined, accessToken = '', signal = null, timeoutMs = 0 } = {}) {
+    const budget = timeoutMs > 0 ? timeoutMs : nearcomTimeout('default');
     const isGet = String(method || 'GET').toUpperCase() === 'GET';
     const headers = {
       'Accept': 'application/json',
@@ -112,8 +110,8 @@
         method: isGet ? 'GET' : 'POST',
         headers,
         data: !isGet && body !== undefined ? body : undefined,
-        connectTimeout: timeoutMs,
-        readTimeout: timeoutMs
+        connectTimeout: budget,
+        readTimeout: budget
       });
       const parsed = typeof capRes.data === 'string' ? (() => { try { return JSON.parse(capRes.data); } catch (_) { return null; } })() : capRes.data;
       return {
@@ -138,21 +136,15 @@
     if (!isGet && body !== undefined) {
       reqOpts.body = typeof body === 'string' ? body : JSON.stringify(body);
     }
-    return fetchJsonWithTimeout(url, reqOpts, timeoutMs);
+    return fetchJsonWithTimeout(url, reqOpts, budget);
   }
 
   function resolveNearcomSignerCredentials(walletOrParams = {}) {
-    const signerId = String(
-      walletOrParams.signerId ||
-      walletOrParams.nearImplicitAddress ||
-      walletOrParams.nearAddress ||
-      walletOrParams.nearAccountId ||
-      walletOrParams.nearNamedAccount ||
-      ''
-    ).trim().toLowerCase();
-    const nearPrivateSeedHex = String(walletOrParams.nearPrivateSeedHex || '').trim();
-    const nearPublicKey = String(walletOrParams.nearPublicKey || '').trim();
-    return { signerId, nearPrivateSeedHex, nearPublicKey };
+    const domain = getNearcomConfidentialDomain();
+    if (domain && typeof domain.resolveNearcomSignerIdentity === 'function') return domain.resolveNearcomSignerIdentity(walletOrParams);
+    const p = walletOrParams || {};
+    const signerId = String(p.signerId || p.nearImplicitAddress || p.nearAddress || p.nearAccountId || p.nearNamedAccount || '').trim().toLowerCase();
+    return { signerId, nearPrivateSeedHex: String(p.nearPrivateSeedHex || '').trim(), nearPublicKey: String(p.nearPublicKey || '').trim() };
   }
 
   let _nearcomSessionManager = null;
@@ -189,20 +181,23 @@
     );
   }
 
-  async function nearcomAuthedRequest(walletOrParams, apiPath, { method = 'POST', body = undefined, signal = null, timeoutMs = 15000 } = {}) {
+  async function nearcomAuthedRequest(walletOrParams, apiPath, { method = 'POST', body = undefined, signal = null, timeoutMs = 0 } = {}) {
+    const domain = requireNearcomConfidentialDomain('planNearcomAuthRetry');
+    const budget = timeoutMs > 0 ? timeoutMs : nearcomTimeout('default');
     let sess = await authenticateNearcomConfidentialSession(walletOrParams, { signal });
-    let res = await nearcomApiRequest(apiPath, { method, body, accessToken: sess.accessToken, signal, timeoutMs });
-    if (res && res.status === 401) {
+    let res = await nearcomApiRequest(apiPath, { method, body, accessToken: sess.accessToken, signal, timeoutMs: budget });
+    // 401 才作废会话（Domain 判定），随后强制刷新并原样重试一次。
+    if (domain.planNearcomAuthRetry(res).retry) {
       getNearcomSessionManager().invalidate(sess.signerId);
       sess = await authenticateNearcomConfidentialSession(walletOrParams, { forceRefresh: true, signal });
-      res = await nearcomApiRequest(apiPath, { method, body, accessToken: sess.accessToken, signal, timeoutMs });
+      res = await nearcomApiRequest(apiPath, { method, body, accessToken: sess.accessToken, signal, timeoutMs: budget });
     }
     return { res, session: sess };
   }
 
   async function fetchNearcomConfidentialBalances(wallet) {
     const domain = getNearcomConfidentialDomain();
-    const { res } = await nearcomAuthedRequest(wallet, '/api/account/balances', { method: 'GET', timeoutMs: 8000 });
+    const { res } = await nearcomAuthedRequest(wallet, '/api/account/balances', { method: 'GET', timeoutMs: nearcomTimeout('balances') });
     if (!domain) {
       warnNearcomConfidentialFallback('parseConfidentialBalancesResponse');
       return { ok: false, balances: [], error: 'Failed to fetch confidential balances' };
@@ -266,40 +261,27 @@
         method: 'POST',
         body,
         signal,
-        timeoutMs: dry ? 7000 : 12000
+        timeoutMs: nearcomTimeout(dry ? 'quoteDry' : 'quoteLive')
       });
       const parsed = domain.parseConfidentialQuoteResponse(res);
       if (!parsed.ok) {
         return { ok: false, error: parsed.error || `Confidential quote HTTP ${res ? res.status : 'ERR'}` };
       }
-      const quoteObj = parsed.raw;
-      const split = domain.computeConfidentialQuoteSplit({ grossOutRaw: quoteObj.quote.amountOut, feeBps });
-      if (!split.ok) return { ok: false, error: t('机密路由暂无有效报价', 'No valid confidential quote') };
-
       const destDecimals = typeof toToken.decimals === 'number' ? toToken.decimals : resolveTokenDecimals(confDestAsset, toBc);
-      return {
-        ok: true,
-        compositeType: domain.CONFIDENTIAL_SWAP_COMPOSITE,
-        routeSource: 'NEARCOM_CONFIDENTIAL_1CS',
-        bestSource: 'near.com 1CS',
-        routeLabel: '⚡ Confidential Intents',
-        depositAddress: null,
-        memo: null,
-        amountOut: split.netOut.toString(),
-        grossAmountOut: split.grossOut.toString(),
-        feeAmountOut: split.feeRaw.toString(),
-        feeRecipient: DEFAULT_REFERRAL_ACCOUNT,
-        amountOutFormatted: fromBaseUnits(split.netOut.toString(), destDecimals),
-        amountInUsd: quoteObj.quote.amountInUsd || null,
-        amountOutUsd: domain.computeConfidentialNetUsd({ grossOutUsd: quoteObj.quote.amountOutUsd, feeBps }),
-        serviceFeeBps: split.feeBps,
-        confidentialQuote: quoteObj,
+      // 净额/手续费/文案拼装唯一实现：Domain buildConfidentialQuoteResult（格式化注入 fromBaseUnits）。
+      const result = domain.buildConfidentialQuoteResult({
+        raw: parsed.raw,
+        feeBps,
+        destDecimals,
+        formatAmount: fromBaseUnits,
         originAsset: confOriginAsset,
         destinationAsset: confDestAsset,
         originChain: toNearcomChainName(fromBc),
         destinationChain: toNearcomChainName(toBc),
-        error: null
-      };
+        feeRecipient: DEFAULT_REFERRAL_ACCOUNT
+      });
+      if (result.ok) return result;
+      return { ok: false, error: t('机密路由暂无有效报价', 'No valid confidential quote') };
     } catch (err) {
       return { ok: false, error: err && err.message ? err.message : t('机密路由询价失败', 'Confidential quote failed') };
     }
@@ -320,7 +302,7 @@
         accountId: creds.signerId,
         amountRaw
       }),
-      timeoutMs: 12000
+      timeoutMs: nearcomTimeout('depositQuote')
     });
     const parsed = domain.parseConfidentialDepositQuoteResponse(res);
     if (!parsed.ok) {
@@ -341,14 +323,14 @@
     const { res } = await nearcomAuthedRequest(wallet, '/api/deposit/status', {
       method: 'POST',
       body: { proof },
-      timeoutMs: 8000
+      timeoutMs: nearcomTimeout('depositStatus')
     });
     const parsed = domain.parseConfidentialDepositStatusResponse(res);
     if (!parsed.ok) return { ok: false, status: null, error: parsed.error || 'Deposit status check failed' };
     return { ok: true, status: parsed.status };
   }
 
-  // intent → NEP-413 签名 → submit 是重复三次的网络编排，抽成一个编排函数（判定仍在 Domain）。
+  // intent → NEP-413 签名 → submit 是重复三次的网络编排，抽成一个编排函数（判定/超时预算仍在 Domain）。
   async function nearcomSignAndSubmitIntent({
     wallet,
     creds,
@@ -357,8 +339,8 @@
     depositAddress,
     quote = null,
     includeDepositInSubmit = false,
-    intentTimeoutMs = 12000,
-    submitTimeoutMs = 15000,
+    intentKind = 'intent',
+    submitKind = 'submit',
     intentZh,
     intentEn,
     submitZh,
@@ -368,27 +350,27 @@
     const { res: intentRes } = await nearcomAuthedRequest(creds, intentPath, {
       method: 'POST',
       body: domain.buildConfidentialIntentBody({ depositAddress, signerId: creds.signerId, quote }),
-      timeoutMs: intentTimeoutMs
+      timeoutMs: nearcomTimeout(intentKind)
     });
-    const intentOk = nearcomOkPayload(intentRes);
-    if (!intentOk || !intentOk.intent) {
-      throw new Error(nearcomErrText(intentRes) || t(intentZh, intentEn));
+    const intentRead = readNearcomPayload(intentRes);
+    if (!intentRead.ok || !intentRead.ok.intent) {
+      throw new Error(intentRead.error || t(intentZh, intentEn));
     }
     const signedIntent = await signConfidentialNep413Intent({
       wallet,
-      generatedIntent: intentOk.intent,
+      generatedIntent: intentRead.ok.intent,
       expectedRecipient: depositAddress
     });
     const { res: submitRes } = await nearcomAuthedRequest(creds, submitPath, {
       method: 'POST',
       body: includeDepositInSubmit ? { depositAddress, signedIntent } : { signedIntent },
-      timeoutMs: submitTimeoutMs
+      timeoutMs: nearcomTimeout(submitKind)
     });
-    const submitOk = nearcomOkPayload(submitRes);
-    if (!submitOk || !submitOk.intentHash) {
-      throw new Error(nearcomErrText(submitRes) || t(submitZh, submitEn));
+    const submitRead = readNearcomPayload(submitRes);
+    if (!submitRead.ok || !submitRead.ok.intentHash) {
+      throw new Error(submitRead.error || t(submitZh, submitEn));
     }
-    return submitOk.intentHash;
+    return submitRead.ok.intentHash;
   }
 
   async function signConfidentialNep413Intent({ wallet, generatedIntent, expectedRecipient = '', expectedContract = CONFIDENTIAL_VERIFYING_CONTRACT } = {}) {
@@ -467,7 +449,7 @@
             userAddress: creds.signerId,
             idempotencyKey: generateNearcomUuidV4()
           }),
-          timeoutMs: 12000
+          timeoutMs: nearcomTimeout('quoteLive')
         });
         const parsedQ = domain.parseConfidentialQuoteResponse(swapQRes);
         if (!parsedQ.ok) {
@@ -492,19 +474,21 @@
         settledOutStr = String(swapQuoteOk.quote.amountOut || '0');
       }
 
-      // 轮询 /api/swap/status 直到终态（终态判定在 Domain）
-      const pollDeadline = Date.now() + 45_000;
-      while (Date.now() < pollDeadline) {
+      // 轮询 /api/swap/status 直到终态（截止 45s / 间隔 1.5s / 终态判定全部在 Domain）
+      const pollDeadline = Date.now() + domain.CONFIDENTIAL_SWAP_POLL_DEADLINE_MS;
+      while (true) {
+        const step = domain.planConfidentialSwapPollStep({ now: Date.now(), deadline: pollDeadline });
+        if (step.action === 'timeout') break;
         const { res: stRes } = await nearcomAuthedRequest(creds, '/api/swap/status', {
           method: 'POST',
           body: { depositAddress: swapDepositAddr },
-          timeoutMs: 8000
+          timeoutMs: nearcomTimeout('swapStatus')
         }).catch(() => ({ res: null }));
-        const stOk = nearcomOkPayload(stRes);
+        const stOk = readNearcomPayload(stRes).ok;
         if (stOk) {
           const decision = domain.decideConfidentialSwapPoll({ status: stOk.status });
           if (decision.action === 'settled') {
-            if (stOk.amountOut && /^\d+$/.test(String(stOk.amountOut))) {
+            if (domain.isValidConfidentialRawAmount(stOk.amountOut)) {
               settledOutStr = String(stOk.amountOut);
             }
             swapSettled = true;
@@ -514,7 +498,7 @@
             throw new Error(t(`机密兑换未成交 (${decision.kind})`, `Confidential swap ${decision.kind}`));
           }
         }
-        await new Promise((r) => setTimeout(r, 1500));
+        await new Promise((r) => setTimeout(r, step.delayMs));
       }
 
       if (!swapSettled) {
@@ -563,9 +547,9 @@
             userAddress: creds.signerId,
             feeRecipient
           }),
-          timeoutMs: 8000
+          timeoutMs: nearcomTimeout('feeQuote')
         });
-        const feeQuoteOk = nearcomOkPayload(feeQRes);
+        const feeQuoteOk = readNearcomPayload(feeQRes).ok;
         if (feeQuoteOk && feeQuoteOk.quote && feeQuoteOk.quote.depositAddress) {
           await nearcomSignAndSubmitIntent({
             wallet,
@@ -573,8 +557,8 @@
             intentPath: '/api/withdraw/intent',
             submitPath: '/api/withdraw/submit',
             depositAddress: feeQuoteOk.quote.depositAddress,
-            intentTimeoutMs: 8000,
-            submitTimeoutMs: 10000,
+            intentKind: 'feeIntent',
+            submitKind: 'feeSubmit',
             intentZh: '生成机密手续费签名失败',
             intentEn: 'Failed to generate confidential fee intent',
             submitZh: '提交机密手续费失败',
@@ -593,7 +577,7 @@
     if (!withdrawPlan.ok) {
       throw new Error(t('机密兑换输出金额无效', 'Invalid confidential swap settled output'));
     }
-    const withdrawDestAsset = toNearcomWithdrawDestinationAsset(destinationAsset, destinationChain);
+    const withdrawDestAsset = toNearcomDepositRoutingAsset(destinationAsset, destinationChain);
     const { res: wdQRes } = await nearcomAuthedRequest(creds, '/api/withdraw/quote', {
       method: 'POST',
       body: domain.buildConfidentialWithdrawQuoteBody({
@@ -605,11 +589,11 @@
         recipient,
         destinationChainName: destinationChain
       }),
-      timeoutMs: 12000
+      timeoutMs: nearcomTimeout('withdrawQuote')
     });
-    const wdQuoteOk = nearcomOkPayload(wdQRes);
+    const wdQuoteOk = readNearcomPayload(wdQRes).ok;
     if (!wdQuoteOk || !wdQuoteOk.quote || !wdQuoteOk.quote.depositAddress) {
-      throw new Error(nearcomErrText(wdQRes) || t('创建机密提现订单失败', 'Failed to create confidential withdrawal quote'));
+      throw new Error(readNearcomPayload(wdQRes).error || t('创建机密提现订单失败', 'Failed to create confidential withdrawal quote'));
     }
     const wdDepositAddr = wdQuoteOk.quote.depositAddress;
 

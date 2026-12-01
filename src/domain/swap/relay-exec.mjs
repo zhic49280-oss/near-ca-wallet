@@ -368,3 +368,133 @@ export function buildRelayToEvmDexQuote({
     error: null
   };
 }
+
+// ===== 报价扇出编排参数与结果挑选（原 080/040 旧分片里的超时/降级 if 链） =====
+
+/** 1Click 直连对：1 个请求即可成交的资产前缀（旧 080 的 canTryDirect 正则）。 */
+export const ONE_CLICK_DIRECT_PREFIX_RE = ONE_CLICK_DIRECT_RE;
+
+/** 机密 dry 报价在并行扇出里的封顶时间（超过就按“无报价”参与比价，不拖住整页）。 */
+export const RELAY_CONFIDENTIAL_QUOTE_TIMEOUT_MS = 3_500;
+/** 直连 legacy 已经成功后，Smart Hub 多段路由最多再等的时间。 */
+export const RELAY_SMART_GRACE_AFTER_LEGACY_MS = 2_000;
+
+/** 金额是否为可成交的正整数（0/负数/小数/空/非数字一律 false）。 */
+export function isPositiveQuoteAmount(value) {
+  return positiveBig(value) !== null;
+}
+
+/** 资产 ID 是否可直接走 1Click（nep141:/1cs_v1: 前缀）。 */
+export function isOneClickDirectAsset(assetId) {
+  return ONE_CLICK_DIRECT_RE.test(String(assetId || ''));
+}
+
+/**
+ * 跨链报价扇出计划：fast path 单请求优先；并行模式下机密报价封顶 3.5s、Smart Hub 成功后宽限 2s。
+ * 无机密凭据时机密分支根本不会发起（timeoutMs=0）。
+ */
+export function planRelayQuoteFanout({ fastDirectPair = false, hasConfidentialCreds = false } = {}) {
+  if (fastDirectPair) {
+    return { mode: 'fast_direct', confidentialTimeoutMs: 0, smartGraceAfterLegacyMs: 0 };
+  }
+  return {
+    mode: 'parallel',
+    confidentialTimeoutMs: hasConfidentialCreds ? RELAY_CONFIDENTIAL_QUOTE_TIMEOUT_MS : 0,
+    smartGraceAfterLegacyMs: RELAY_SMART_GRACE_AFTER_LEGACY_MS
+  };
+}
+
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+/** 是否合法 EVM 地址（0x + 40 hex，大小写不限）。 */
+export function isEvmAddress(value) {
+  return EVM_ADDRESS_RE.test(String(value || ''));
+}
+
+/** 按优先级取第一个合法 EVM 地址（候选数组）；都没有返回 ''（绝不编造地址）。 */
+export function firstEvmAddress(candidates = []) {
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    if (isEvmAddress(candidate)) return String(candidate).trim();
+  }
+  return '';
+}
+
+/** Arc 资产地址归一：原生代币哨兵地址映射成 USDC 合约，其余原样保留；全空时回落到 USDC 合约。 */
+export function normalizeArcAssetContract(raw, { sentinel = '', arcUsdc = '' } = {}) {
+  const rawText = String(raw || '').trim();
+  const addr = rawText || String(arcUsdc || '');
+  const sentinelText = String(sentinel || '').toLowerCase();
+  if (sentinelText && addr.toLowerCase() === sentinelText) return String(arcUsdc || '');
+  return addr;
+}
+
+/** Arc 原生 USDC 的 18 位 Gas 单位 → 6 位代币单位（向下取整）；非法输入原样返回，不编造金额。 */
+export function scaleArcNativeToUsdc6(raw) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!/^\d+$/.test(text)) return text;
+  return (BigInt(text) / 1000000000000n).toString();
+}
+
+/** PRL 组合报价补齐路由文案（已带 routeLabel 或非成功结果原样返回，不改金额）。 */
+export function labelPrlCompositeRoute(quote) {
+  if (!quote || !quote.ok || quote.routeLabel || !quote.compositeType) return quote;
+  let routeLabel = 'Ref Finance (v2.ref-finance.near)';
+  if (quote.bridgeQuote && quote.compositeType === 'PRL_TO_NEAR_REF') {
+    routeLabel = quote.refQuote && quote.refQuote.isDcl
+      ? '1Click (Pearl➔NEAR) + Rhea DCL'
+      : '1Click (Pearl➔NEAR) + Ref Finance';
+  } else if (quote.compositeType === 'PRL_TO_EXTERNAL' || quote.compositeType === 'EXTERNAL_TO_PRL') {
+    routeLabel = 'Ref Finance (#9010) + 1Click';
+  }
+  return { ...quote, routeLabel };
+}
+
+/**
+ * 池/候选比价：只承认正输出，取最高者（同额保留先出现者）。
+ * getAmountOut 默认读 candidate.outBig（旧 040 的候选结构）。
+ */
+export function pickBestPoolQuote(candidates = [], { getAmountOut = (candidate) => candidate && candidate.outBig } = {}) {
+  const valid = [];
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    const out = positiveBig(getAmountOut(candidate));
+    if (out === null) continue;
+    valid.push({ candidate, out });
+  }
+  if (valid.length === 0) return { best: null, comparedCount: 0 };
+  let best = valid[0];
+  for (let i = 1; i < valid.length; i += 1) {
+    if (valid[i].out > best.out) best = valid[i];
+  }
+  return { best: best.candidate, comparedCount: valid.length };
+}
+
+/** 比价文案：只有一个候选时就是来源名；多候选时加「⚡ 最优: 来源 (N 池)」（文案由调用方传入）。 */
+export function buildPoolRouteLabel({
+  bestSource = '',
+  comparedCount = 1,
+  bestLabel = 'Best',
+  poolsLabel = null
+} = {}) {
+  const count = Number(comparedCount) || 1;
+  const source = String(bestSource || '');
+  if (count <= 1) return source;
+  const pools = typeof poolsLabel === 'function' ? poolsLabel(count) : `${count} pools`;
+  return `⚡ ${bestLabel}: ${source} (${pools})`;
+}
+
+/**
+ * 1Click 报价请求前置校验（顺序与旧实现一致）：资产对 → 正整数金额 → 收款地址。
+ * 只返回错误码，不返回文案（本地化在旧分片/UI）。
+ */
+export function classifyOneClickQuoteRequest({
+  originAsset = '',
+  destinationAsset = '',
+  amountRaw = '',
+  recipient = ''
+} = {}) {
+  if (!originAsset || !destinationAsset) return { ok: false, code: 'missing_assets' };
+  const amount = String(amountRaw === null || amountRaw === undefined ? '' : amountRaw).trim();
+  if (!/^\d+$/.test(amount) || BigInt(amount) <= 0n) return { ok: false, code: 'invalid_amount' };
+  if (!recipient) return { ok: false, code: 'missing_recipient' };
+  return { ok: true, amountRaw: amount };
+}

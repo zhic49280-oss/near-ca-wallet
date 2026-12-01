@@ -21,11 +21,18 @@
     console.warn(`[relay] Domain ${feature} unavailable; using legacy path`);
   }
 
+  // 正数成交额判定：Domain 唯一实现（isPositiveQuoteAmount），缺桥时同值兜底（0/小数/非数字一律 false）。
+  function relayAmountOk(domain, value) {
+    if (domain && typeof domain.isPositiveQuoteAmount === 'function') return domain.isPositiveQuoteAmount(value);
+    const text = String(value === null || value === undefined ? '' : value);
+    return /^\d+$/.test(text) && !/^0+$/.test(text);
+  }
+
   // 组合路由的分支判定/候选比较/费用拆分/报价拼装唯一实现：src/domain/swap/relay-exec.mjs。
   // 与 getRelayDomain 同一桥（relay.mjs 已 re-export relay-exec），缺桥时显式失败，不伪造报价。
   function getRelayExecDomain() {
     const domain = getRelayDomain();
-    if (domain && typeof domain.classifyLegacyRelayRoute === 'function') return domain;
+    if (domain && typeof domain.classifyLegacyRelayRoute === 'function' && typeof domain.normalizeArcAssetContract === 'function') return domain;
     warnRelayDomainFallback('relayExec');
     return null;
   }
@@ -37,8 +44,9 @@
     if (!fromToken || !toToken) return quoteCrossChainWithDexRelayLegacy(params);
     const fromBc = String(fromToken.blockchain || '').toLowerCase();
     const toBc = String(toToken.blockchain || '').toLowerCase();
-    if (fromBc === 'near' && toBc === 'near') return quoteCrossChainWithDexRelayLegacy(params);
-    if (fromBc === 'arc' || toBc === 'arc') return quoteCrossChainWithDexRelayLegacy(params);
+    if ((fromBc === 'near' && toBc === 'near') || fromBc === 'arc' || toBc === 'arc') {
+      return quoteCrossChainWithDexRelayLegacy(params);
+    }
 
     const domain = getRelayDomain();
     if (!domain) {
@@ -57,26 +65,29 @@
     });
     if (!context) return quoteCrossChainWithDexRelayLegacy(params);
 
+    // 扇出参数（fast path / 机密报价 3.5s 封顶 / Smart Hub 2s 宽限）由 Domain 决定，缺桥同值兜底。
+    const fanout = typeof domain.planRelayQuoteFanout === 'function'
+      ? domain.planRelayQuoteFanout({ fastDirectPair: context.fastDirectPair, hasConfidentialCreds: context.tryConfidential })
+      : { mode: context.fastDirectPair ? 'fast_direct' : 'parallel', confidentialTimeoutMs: context.tryConfidential ? 3500 : 0, smartGraceAfterLegacyMs: 2000 };
+
     // Fast path：1Click 直连对（如 NEAR -> SOL/ETH/USDC）单请求 ~1s 完成；失败才回落 Smart Hub。
-    if (context.fastDirectPair) {
+    if (fanout.mode === 'fast_direct') {
       const legacyDirect = await quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
-      if ((signal && signal.aborted) || (legacyDirect && legacyDirect.ok && /^\d+$/.test(String(legacyDirect.amountOut || '')) && BigInt(legacyDirect.amountOut) > 0n)) {
-        return legacyDirect;
-      }
+      if ((signal && signal.aborted) || (legacyDirect && legacyDirect.ok && relayAmountOk(domain, legacyDirect.amountOut))) return legacyDirect;
       const smartFallback = await quoteSmartHubRoute(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'smart route failed' }));
       return (smartFallback && smartFallback.ok) ? smartFallback : legacyDirect;
     }
 
     const smartPromise = quoteSmartHubRoute(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'smart route failed' }));
     const legacyPromise = quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
-    const confPromise = context.tryConfidential
+    const confPromise = fanout.confidentialTimeoutMs > 0
       ? Promise.race([
           quoteNearcomConfidentialSwap({ ...params, dry: true }).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'confidential quote failed' })),
-          new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'confidential quote timeout' }), 3500))
+          new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'confidential quote timeout' }), fanout.confidentialTimeoutMs))
         ])
       : Promise.resolve({ ok: false, error: 'skipped' });
 
-    // legacy 一旦成功，多段 Smart Hub 最多再等 2s，避免拖住整页报价。
+    // legacy 一旦成功，多段 Smart Hub 最多再等 fanout.smartGraceAfterLegacyMs，避免拖住整页报价。
     const cappedSmartPromise = new Promise((resolve) => {
       let settled = false;
       let timer = null;
@@ -88,9 +99,8 @@
       };
       smartPromise.then(finish);
       legacyPromise.then((leg) => {
-        const legOk = leg && leg.ok && /^\d+$/.test(String(leg.amountOut || '')) && BigInt(leg.amountOut) > 0n;
-        if (legOk && !settled) {
-          timer = setTimeout(() => finish({ ok: false, error: 'smart route timeout' }), 2000);
+        if (!settled && leg && leg.ok && relayAmountOk(domain, leg.amountOut)) {
+          timer = setTimeout(() => finish({ ok: false, error: 'smart route timeout' }), fanout.smartGraceAfterLegacyMs);
         }
       });
     });
@@ -171,18 +181,7 @@
         dry: true,
         signal
       });
-      if (prlRes && prlRes.ok && prlRes.compositeType && !prlRes.routeLabel) {
-        if (prlRes.bridgeQuote && prlRes.compositeType === 'PRL_TO_NEAR_REF') {
-          prlRes.routeLabel = prlRes.refQuote && prlRes.refQuote.isDcl
-            ? '1Click (Pearl➔NEAR) + Rhea DCL'
-            : '1Click (Pearl➔NEAR) + Ref Finance';
-        } else {
-          prlRes.routeLabel = prlRes.compositeType === 'PRL_TO_EXTERNAL' || prlRes.compositeType === 'EXTERNAL_TO_PRL'
-            ? 'Ref Finance (#9010) + 1Click'
-            : 'Ref Finance (v2.ref-finance.near)';
-        }
-      }
-      return prlRes;
+      return exec.labelPrlCompositeRoute(prlRes);
     }
 
     // Helper: Stage 1 bridge quote from `fromToken` to an intermediate L1 native/hub asset (e.g. SOL, ETH, or Base USDC)
@@ -239,61 +238,49 @@
       });
     };
 
+    // Relay 与 LI.FI 双桥询价：候选比较/取优由 Domain（pickBestBridgeQuote），全失败回第一个错误对象。
+    const compareEvmBridges = async ({ user, recipient: bridgeRecipient, originChainId, destinationChainId, originCurrency, destinationCurrency, amount }) => {
+      const [relayQ, lifiQ] = await Promise.all([
+        quoteRelayBridge({ user, recipient: bridgeRecipient, originChainId, destinationChainId, originCurrency, destinationCurrency, amount, signal }),
+        quoteLifiBridge({
+          fromChain: originChainId, toChain: destinationChainId, fromToken: originCurrency, toToken: destinationCurrency,
+          fromAmount: amount, fromAddress: user, toAddress: bridgeRecipient, slippageBps, signal
+        })
+      ]);
+      const picked = exec.pickBestBridgeQuote([relayQ, lifiQ]);
+      if (!picked.quote) return relayQ && relayQ.error ? relayQ : lifiQ;
+      return { ...picked.quote, comparedBridgeCount: picked.comparedCount };
+    };
+
     // Case D: Any Chain -> Arc Mainnet (5042)
     if (route.branch === 'TO_ARC') {
-      const evmUser = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
-        ? evmAddress
-        : (/^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : '');
+      const evmUser = exec.firstEvmAddress([evmAddress, recipient]);
       if (!evmUser) {
         return { ok: false, error: t('请先初始化或提供有效的 EVM 钱包地址', 'Valid EVM address required for Arc bridge quote') };
       }
-      const arcRecip = /^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : evmUser;
-      const rawDestAddr = String(toToken.contractAddress || ARC_USDC_CONTRACT).trim();
-      const arcDestContract = rawDestAddr.toLowerCase() === EVM_NATIVE_SENTINEL ? ARC_USDC_CONTRACT : rawDestAddr;
+      const arcRecip = exec.isEvmAddress(recipient) ? recipient : evmUser;
+      const arcDestContract = exec.normalizeArcAssetContract(toToken.contractAddress, { sentinel: EVM_NATIVE_SENTINEL, arcUsdc: ARC_USDC_CONTRACT });
       const destIsArcUsdc = arcDestContract.toLowerCase() === ARC_USDC_CONTRACT;
       const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : (destIsArcUsdc ? 6 : 18);
 
-      const pickBestEvmBridge = async (origChainId, origCurrency, bridgeAmt) => {
-        const [rQ, lQ] = await Promise.all([
-          quoteRelayBridge({
-            user: evmUser,
-            recipient: destIsArcUsdc ? arcRecip : evmUser,
-            originChainId: origChainId,
-            destinationChainId: 5042,
-            originCurrency: origCurrency,
-            destinationCurrency: ARC_USDC_CONTRACT,
-            amount: bridgeAmt,
-            signal
-          }),
-          quoteLifiBridge({
-            fromChain: origChainId,
-            toChain: 5042,
-            fromToken: origCurrency,
-            toToken: ARC_USDC_CONTRACT,
-            fromAmount: bridgeAmt,
-            fromAddress: evmUser,
-            toAddress: destIsArcUsdc ? arcRecip : evmUser,
-            slippageBps,
-            signal
-          })
-        ]);
-        const pickedBridge = exec.pickBestBridgeQuote([rQ, lQ]);
-        if (!pickedBridge.quote) return rQ && rQ.error ? rQ : lQ;
-        return { ...pickedBridge.quote, comparedBridgeCount: pickedBridge.comparedCount };
-      };
-
       const directOriginChainId = ARC_BRIDGE_EVM_CHAINS[fromBc];
+      const arcBridgeRecip = destIsArcUsdc ? arcRecip : evmUser;
       let stage1 = null;
       let bridge = null;
       if (directOriginChainId && directOriginChainId !== 5042) {
-        const origCurrency = fromToken.contractAddress || EVM_NATIVE_SENTINEL;
-        bridge = await pickBestEvmBridge(directOriginChainId, origCurrency, amtStr);
+        bridge = await compareEvmBridges({
+          user: evmUser, recipient: arcBridgeRecip, originChainId: directOriginChainId, destinationChainId: 5042,
+          originCurrency: fromToken.contractAddress || EVM_NATIVE_SENTINEL, destinationCurrency: ARC_USDC_CONTRACT, amount: amtStr
+        });
       } else {
         stage1 = await quoteBridgeToIntermediate(BASE_USDC_1CLICK_ID, evmUser);
-        if (!stage1 || !stage1.ok || !stage1.amountOut || BigInt(stage1.amountOut) <= 0n) {
+        if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) {
           return stage1 || { ok: false, error: t('跨链至 Base USDC 询价失败', 'Stage 1 Base USDC quote failed') };
         }
-        bridge = await pickBestEvmBridge(8453, BASE_USDC_EVM, stage1.amountOut);
+        bridge = await compareEvmBridges({
+          user: evmUser, recipient: arcBridgeRecip, originChainId: 8453, destinationChainId: 5042,
+          originCurrency: BASE_USDC_EVM, destinationCurrency: ARC_USDC_CONTRACT, amount: stage1.amountOut
+        });
       }
 
       if (!bridge || !bridge.ok) {
@@ -335,18 +322,15 @@
 
     // Case E: Arc Mainnet (5042) -> Any Chain
     if (route.branch === 'FROM_ARC') {
-      const evmUser = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
-        ? evmAddress
-        : (/^0x[0-9a-fA-F]{40}$/.test(String(refundTo || '')) ? refundTo : '');
+      const evmUser = exec.firstEvmAddress([evmAddress, refundTo]);
       if (!evmUser) {
         return { ok: false, error: t('请先初始化或提供有效的 EVM 钱包地址', 'Valid EVM address required for Arc bridge quote') };
       }
-      const rawSrcAddr = String(fromToken.contractAddress || ARC_USDC_CONTRACT).trim();
-      const arcSrcContract = rawSrcAddr.toLowerCase() === EVM_NATIVE_SENTINEL ? ARC_USDC_CONTRACT : rawSrcAddr;
+      const arcSrcContract = exec.normalizeArcAssetContract(fromToken.contractAddress, { sentinel: EVM_NATIVE_SENTINEL, arcUsdc: ARC_USDC_CONTRACT });
       const srcIsArcUsdc = arcSrcContract.toLowerCase() === ARC_USDC_CONTRACT;
 
       let arcUsdcAmt = srcIsArcUsdc && Number(fromToken.decimals) === 18
-        ? (BigInt(amtStr) / 1000000000000n).toString()
+        ? exec.scaleArcNativeToUsdc6(amtStr)
         : amtStr;
       let stage1Dex = null;
       if (!srcIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
@@ -368,34 +352,14 @@
         arcUsdcAmt = stage1Dex.amountOut;
       }
 
-      const [rOut, lOut] = await Promise.all([
-        quoteRelayBridge({
-          user: evmUser,
-          recipient: toBc === 'base' && /^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : evmUser,
-          originChainId: 5042,
-          destinationChainId: 8453,
-          originCurrency: ARC_USDC_CONTRACT,
-          destinationCurrency: BASE_USDC_EVM,
-          amount: arcUsdcAmt,
-          signal
-        }),
-        quoteLifiBridge({
-          fromChain: 5042,
-          toChain: 8453,
-          fromToken: ARC_USDC_CONTRACT,
-          toToken: BASE_USDC_EVM,
-          fromAmount: arcUsdcAmt,
-          fromAddress: evmUser,
-          toAddress: toBc === 'base' && /^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : evmUser,
-          slippageBps,
-          signal
-        })
-      ]);
-      const pickedBridge = exec.pickBestBridgeQuote([rOut, lOut]);
-      if (!pickedBridge.quote) {
-        return rOut && rOut.error ? rOut : lOut;
+      const baseRecip = toBc === 'base' && exec.isEvmAddress(recipient) ? recipient : evmUser;
+      const bestBridge = await compareEvmBridges({
+        user: evmUser, recipient: baseRecip, originChainId: 5042, destinationChainId: 8453,
+        originCurrency: ARC_USDC_CONTRACT, destinationCurrency: BASE_USDC_EVM, amount: arcUsdcAmt
+      });
+      if (!bestBridge || !bestBridge.ok) {
+        return bestBridge || { ok: false, error: t('Relay/LI.FI 至 Base 跨链询价失败', 'Bridge quote to Base failed') };
       }
-      const bestBridge = pickedBridge.quote;
 
       const destIsBaseUsdc = toBc === 'base' && String(toToken.contractAddress || '').toLowerCase() === BASE_USDC_EVM.toLowerCase();
       if (destIsBaseUsdc) {
@@ -404,7 +368,7 @@
           bridge: bestBridge,
           destIsBaseUsdc: true,
           arcUsdcRaw: arcUsdcAmt,
-          comparedBridgeCount: pickedBridge.comparedCount,
+          comparedBridgeCount: bestBridge.comparedBridgeCount,
           formatAmount: fromBaseUnits
         });
       }
@@ -443,14 +407,14 @@
         stage3,
         arcUsdcRaw: arcUsdcAmt,
         toDecimals: toDec,
-        comparedBridgeCount: pickedBridge.comparedCount,
+        comparedBridgeCount: bestBridge.comparedBridgeCount,
         formatAmount: fromBaseUnits
       });
     }
 
     // 2. Target is Solana Token (e.g. 100 NEAR -> NVDAx, TSLAx, JUP, BONK): compare Direct 1Click vs Cross-Chain -> SOL -> Jupiter+Raydium
     if (route.branch === 'TO_SOL' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
-      const canTryDirect = /^(nep141:|1cs_v1:)/i.test(resolvedDestAsset);
+      const canTryDirect = exec.isOneClickDirectAsset(resolvedDestAsset);
       const solRecip = solAddress || recipient;
       const directPromise = canTryDirect
         ? quoteIntentSwapOrWithdraw({
@@ -471,7 +435,7 @@
       const relayPromise = (async () => {
         if (!toToken.contractAddress || toToken.contractAddress === SOL_NATIVE_WSOL) return null;
         const stage1 = await quoteBridgeToIntermediate(SOL_1CLICK_ASSET_ID, solRecip);
-        if (!stage1 || !stage1.ok || !stage1.amountOut || BigInt(stage1.amountOut) <= 0n) return stage1;
+        if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) return stage1;
         const stage2 = await contracts.quoteSolanaJupiterSwap({
           inputMint: SOL_NATIVE_WSOL,
           outputMint: toToken.contractAddress,
@@ -492,7 +456,7 @@
       const [dirRes, relRes] = await Promise.allSettled([directPromise, relayPromise]);
       const dirVal = dirRes.status === 'fulfilled' ? dirRes.value : null;
       const relVal = relRes.status === 'fulfilled' ? relRes.value : null;
-      const directPayload = dirVal && dirVal.ok && dirVal.amountOut && BigInt(dirVal.amountOut) > 0n
+      const directPayload = dirVal && dirVal.ok && relayAmountOk(exec, dirVal.amountOut)
         ? { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Solver' }
         : null;
       const picked = exec.pickBestBridgeQuote([directPayload, relVal]);
@@ -543,7 +507,7 @@
     const runEvmRelay = async () => {
       const targetEvmRecip = evmAddress || recipient;
       const stage1 = await quoteBridgeToIntermediate(evmInterAsset, targetEvmRecip);
-      if (!stage1 || !stage1.ok || !stage1.amountOut || BigInt(stage1.amountOut) <= 0n) {
+      if (!stage1 || !stage1.ok || !relayAmountOk(exec, stage1.amountOut)) {
         return stage1 || { ok: false, error: 'Stage 1 EVM bridge failed' };
       }
       const stage2 = await contracts.quoteEvmDexSwap({
@@ -554,7 +518,7 @@
         srcDecimals: 18,
         destDecimals: typeof toToken.decimals === 'number' ? toToken.decimals : 18,
         slippageBps,
-        fromAddress: /^0x[0-9a-fA-F]{40}$/.test(String(targetEvmRecip || '')) ? targetEvmRecip : undefined,
+        fromAddress: exec.isEvmAddress(targetEvmRecip) ? targetEvmRecip : undefined,
         signal
       });
       if (!stage2 || !stage2.ok || !stage2.amountOut) {
@@ -583,14 +547,14 @@
         dry: true,
         signal
       }).catch((err) => ({ ok: false, error: err && err.message ? err.message : 'Direct 1Click quote failed' }));
-      if (dirVal && dirVal.ok && dirVal.amountOut && BigInt(dirVal.amountOut) > 0n) {
+      if (dirVal && dirVal.ok && relayAmountOk(exec, dirVal.amountOut)) {
         return { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Cross-Chain' };
       }
     }
 
     if (canTryEvmRelay) {
       const relVal = await runEvmRelay().catch((err) => ({ ok: false, error: err && err.message ? err.message : 'EVM DEX relay failed' }));
-      if (relVal && relVal.ok && relVal.amountOut && BigInt(relVal.amountOut) > 0n) {
+      if (relVal && relVal.ok && relayAmountOk(exec, relVal.amountOut)) {
         return relVal;
       }
       return dirVal || relVal;

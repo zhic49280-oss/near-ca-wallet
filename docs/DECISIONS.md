@@ -1448,3 +1448,13 @@
 - 决定四（活动记录载荷归 Domain）：`execution.mjs` 增 `buildSwapActivityRecord`，symbol/toSymbol 大写、chain 小写、标题 `FROM ➔ TO`（分段附 `(Stage N)`）、缺金额给 `null`——`recordWalletActivity` 仍负责 id/时间戳/去重，Domain 只整形。
 - 后果：120 从 1064 → 1036 行（legacy 36,983 → 36,955），`npm run build` + `npm run check` 全绿；新增 16 例真调用测试 + 5 组变异。重试/回滚决策**不新增第二套**：仍由 `exec-order.mjs`（failed→refund/retried）、`exec-sequence` journal（中止后禁后续段）、`recovery.mjs`（followUp 续跑）承担。121/122 是同一函数体的续片，里面同样的手写 txHash 抛错留待后续卡替换。
 
+
+## 2026-12-01 · C3-NEAR-INTENTS-ORCH-01：near-intents 四片（080/045/040/000）的「重试/降级/超时/缓存 + 错误分类」进 Domain
+
+- 背景：080(789)/045(636)/040(537)/000(415) 上一轮已经把纯函数搬到 `domain/swap/{relay,confidential,amounts}.mjs`，但网络编排的「决策常量」还留在分片里：`3500`/`2000` 两个扇出魔法数、`timeoutMs: 7000/12000/8000`、`/^\d+$/ && BigInt(x)>0n` 正数断言散落 8 处、Arc 原生哨兵地址手写三元、18→6 位 Gas 换算手写 `/1000000000000n`、PRL 组合四分支文案 if 链、DCL vs 1Click 手写 sort + 比价文案、401 会话重建 if、45s/1.5s 轮询常量、以及资产精度 44 行 if 链。
+- 决定一（决策进 Domain，传输留旧层）：新增 `planRelayQuoteFanout`（返回 `mode`/`confidentialTimeoutMs`/`smartGraceAfterLegacyMs`）、`planNearcomAuthRetry`、`planConfidentialSwapPollStep`、`resolveNearcomRequestTimeout`（13 端点预算表）、`resolveAssetDecimals`（lookup→集合→目录缓存→兜底表→默认 18）。旧层只拿参数、发请求、做 i18n；不动 HTTP 客户端、不动签名/广播端口。
+- 决定二（唯一实现，缺桥显式失败）：`isPositiveQuoteAmount`/`pickBestPoolQuote`/`buildPoolRouteLabel`/`normalizeArcAssetContract`/`scaleArcNativeToUsdc6`/`classifyOneClickQuoteRequest`/`readConfidentialPayload`/`buildConfidentialQuoteResult` 都只有一个实现。040 缺 Domain 桥时不再保留第二份 0.3% 容差（`pickPreferredCompositeQuote` 缺失即显式失败），`getOneClickRelayExecDomain` 在 Node 单测里用 `Object.assign({}, module, host)` 把旧桥函数与模块合并（桥优先，浏览器仍只有 bundle 一份）。
+- 决定三（错误分类 vs 文案）：Domain 只回错误码（`missing_assets`/`invalid_amount`/`missing_recipient`、`invalid-quote`、`inconclusive` 等）与响应读取 `{ ok, error }`；中文兜底文案仍由旧层 `t()` 映射（AGENTS §3 双语文案不离开 UI 附近）。
+- 决定四（测试口径）：先写已知答案测试再改代码——3.5s/2s/0、45s/1.5s、13 个超时预算、401 表、精度兜底表 14 条、池比价同额保序、PRL 四分支文案；接线测试加载真实 `src/near-intents.js`，用 950000 > 900000 断言 LI.FI 被选中、relay 请求体 `destinationCurrency` 是 Arc USDC、0 额度零网络请求、dry 报价向 infra 传 7000ms。禁止源码字符串断言。
+- 后果：四片 2,377→2,290 行（080 789→753、045 636→620、040 537→531、000 415→386），legacy 36,691→36,604；新增 102 例 Vitest，5 组变异（3500→3000、池比价取最小、quoteDry 7000→9000、PRL 精度 8→18、放行 0 额度）全部变红并还原。`npm run build` + `npm run check` 全绿。
+- 剩余风险：① `080` 缺 Domain 时仍保留 NEP-413 兼容构造（~20 行，属发布端口）；② 45s 轮询节拍由旧层 `setTimeout` 执行（Domain 只给步进，不持定时器/abort）；③ `confidential.mjs` 已到 597 行（硬上限 600），下一次再加能力必须先拆模块；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。

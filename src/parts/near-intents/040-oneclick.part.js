@@ -41,42 +41,41 @@
     };
   }
 
-  // 组合路由比较/费用拆分的唯一实现：src/domain/swap/relay-exec.mjs（relay.mjs 已 re-export）。
-  // 浏览器走 NearCAFramework，Node 单测走 safeRequire；缺桥时保留最小等价判定（仍是真实报价，不伪造结果）。
+  // 组合路由比较/费用拆分/池比价/请求校验的唯一实现：src/domain/swap/relay-exec.mjs（relay.mjs 已 re-export）。
+  // 浏览器走 NearCAFramework / NearCAExecution.nearIntents；Node 单测把旧桥与模块合并（同一份实现，桥优先）。
   let _oneClickRelayExecCache;
   let _relayExecWarned = false;
   function getOneClickRelayExecDomain() {
     if (_oneClickRelayExecCache !== undefined) return _oneClickRelayExecCache;
-    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-    if (bridge && typeof bridge.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = bridge);
-    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-    if (fw && typeof fw.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = fw);
     const mod = safeRequire('./domain/swap/relay-exec.mjs');
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    const host = [bridge, fw].find((m) => m && typeof m.pickPreferredCompositeQuote === 'function') || null;
+    if (host) return (_oneClickRelayExecCache = mod ? Object.assign({}, mod, host) : host);
     if (mod && typeof mod.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = mod);
     if (!_relayExecWarned) {
       _relayExecWarned = true;
-      console.warn('[oneclick] Domain relay-exec unavailable; using minimal local comparison');
+      console.warn('[oneclick] Domain relay-exec unavailable; quote path fails explicitly');
     }
     return null;
   }
 
-  function preferDirectOneClickQuote(directRes, compRes) {
+  function requireOneClickRelayExec() {
     const domain = getOneClickRelayExecDomain();
-    if (domain) return domain.pickPreferredCompositeQuote({ primary: directRes, alternative: compRes });
-    const directOut = BigInt(directRes.amountOut);
-    const compOut = BigInt(compRes.amountOut);
-    return compOut * 1000n <= directOut * 1003n
-      ? { choice: 'primary', quote: directRes, reason: 'within_tolerance' }
-      : { choice: 'alternative', quote: compRes, reason: 'alternative_better' };
+    if (!domain) throw new Error(t('跨链路由模块不可用，请更新应用后重试', 'Cross-chain route module unavailable; please update the app'));
+    return domain;
   }
 
-  function resolvePrlRouteFees(bridgeFeeBps) {
+  // 比价文案：Domain 决定格式，文案（最优/N 池）仍由本层本地化。
+  function buildPoolComparisonLabel(bestSource, comparedCount) {
+    const domain = requireOneClickRelayExec();
+    return domain.buildPoolRouteLabel({ bestSource, comparedCount, bestLabel: t('最优', 'Best'), poolsLabel: (n) => t(`比价 ${n} 池`, `${n} pools`) });
+  }
+
+  // 报价请求前置校验：Domain 决定错误码，文案只在这里映射。
+  function classifyQuoteRequest(params) {
     const domain = getOneClickRelayExecDomain();
-    if (domain) return domain.splitCompositeFeeBps({ bridgeFeeBps, appFeeBps: 25 });
-    const bridge = Number(bridgeFeeBps) > 0 ? Number(bridgeFeeBps) : 0;
-    return bridge > 0
-      ? { bridgeFeeBps: bridge, exitFeeBps: 0, totalFeeBps: bridge }
-      : { bridgeFeeBps: 0, exitFeeBps: 25, totalFeeBps: 25 };
+    return domain ? domain.classifyOneClickQuoteRequest(params) : { ok: false, code: 'module_unavailable' };
   }
 
   async function quoteRawOneClick(params = {}) {
@@ -112,6 +111,7 @@
     signal = null
   } = {}) {
     try {
+      const exec = requireOneClickRelayExec();
       const originIsPrl = isPrlAssetId(originAsset);
       const destIsPrl = isPrlAssetId(destinationAsset);
       const amtStr = String(amountRaw || '0').trim();
@@ -217,7 +217,7 @@
         if (!refToUsdc.ok) {
           return { ok: false, quote: null, depositAddress: null, memo: null, amountOut: null, amountOutFormatted: null, amountInUsd: null, amountOutUsd: null, error: refToUsdc.error };
         }
-        const { exitFeeBps, totalFeeBps } = resolvePrlRouteFees(bridgeFeeCharged);
+        const { exitFeeBps, totalFeeBps } = exec.splitCompositeFeeBps({ bridgeFeeBps: bridgeFeeCharged, appFeeBps: 25 });
         // When buying NEAR-side QTC, concurrently compare Rhea CLMM (dclv2) vs 1Click Solver and pick the highest output
         if (String(destinationAsset).toLowerCase() === QTC_NEAR_ASSET_ID) {
           const [dclRes, oneClickRes] = await Promise.allSettled([
@@ -243,9 +243,15 @@
               signal
             }).catch(() => null)
           ]);
-          const candidates = [];
           const dclStep2 = dclRes.status === 'fulfilled' ? dclRes.value : null;
-          if (dclStep2 && dclStep2.ok && /^\d+$/.test(String(dclStep2.amountOut || '0')) && BigInt(dclStep2.amountOut) > 0n) {
+          const oneClickStep2 = oneClickRes.status === 'fulfilled' ? oneClickRes.value : null;
+          const usdcMeta = {
+            intermediaryUsdcAssetId: NEAR_USDC_ASSET_ID,
+            intermediaryUsdcContract: NEAR_USDC_CONTRACT,
+            intermediaryUsdcRaw: refToUsdc.amountOut
+          };
+          const candidates = [];
+          if (dclStep2 && dclStep2.ok && exec.isPositiveQuoteAmount(dclStep2.amountOut)) {
             candidates.push({
               source: 'Ref #9010 + Rhea CLMM (dclv2)',
               outBig: BigInt(dclStep2.amountOut),
@@ -255,9 +261,7 @@
                 refQuote: refToUsdc,
                 dclQuote: dclStep2,
                 bridgeQuote,
-                intermediaryUsdcAssetId: NEAR_USDC_ASSET_ID,
-                intermediaryUsdcContract: NEAR_USDC_CONTRACT,
-                intermediaryUsdcRaw: refToUsdc.amountOut,
+                ...usdcMeta,
                 depositAddress: null,
                 memo: null,
                 amountOut: dclStep2.amountOut,
@@ -269,8 +273,7 @@
               }
             });
           }
-          const oneClickStep2 = oneClickRes.status === 'fulfilled' ? oneClickRes.value : null;
-          if (oneClickStep2 && oneClickStep2.ok && /^\d+$/.test(String(oneClickStep2.amountOut || '0')) && BigInt(oneClickStep2.amountOut) > 0n) {
+          if (oneClickStep2 && oneClickStep2.ok && exec.isPositiveQuoteAmount(oneClickStep2.amountOut)) {
             candidates.push({
               source: 'Ref #9010 + 1Click Solver',
               outBig: BigInt(oneClickStep2.amountOut),
@@ -280,23 +283,18 @@
                 refQuote: refToUsdc,
                 oneClickQuote: oneClickStep2,
                 bridgeQuote,
-                intermediaryUsdcAssetId: NEAR_USDC_ASSET_ID,
-                intermediaryUsdcContract: NEAR_USDC_CONTRACT,
-                intermediaryUsdcRaw: refToUsdc.amountOut,
+                ...usdcMeta,
                 serviceFeeBps: totalFeeBps
               }
             });
           }
-          if (candidates.length > 0) {
-            candidates.sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-            const best = candidates[0];
+          const compared = exec.pickBestPoolQuote(candidates);
+          if (compared.best) {
             return {
-              ...best.payload,
-              comparedPools: candidates.length,
-              bestSource: best.source,
-              routeLabel: candidates.length > 1
-                ? `⚡ ${t('最优', 'Best')}: ${best.source} (${t(`比价 ${candidates.length} 池`, `${candidates.length} pools`)})`
-                : best.source
+              ...compared.best.payload,
+              comparedPools: compared.comparedCount,
+              bestSource: compared.best.source,
+              routeLabel: buildPoolComparisonLabel(compared.best.source, compared.comparedCount)
             };
           }
         }
@@ -477,18 +475,14 @@
       signal = null
     } = params;
 
-    if (!originAsset || !destinationAsset) {
-      return emptyOneClickQuote(t('缺少源资产或目标资产标识', 'Missing originAsset or destinationAsset'));
-    }
-
-    const amountStr = String(amountRaw === undefined || amountRaw === null ? '' : amountRaw).trim();
-    if (!/^\d+$/.test(amountStr) || BigInt(amountStr) <= 0n) {
-      return emptyOneClickQuote(t('兑换数量必须大于 0', 'Quote amountRaw must be a positive integer string'));
-    }
-
-    if (!recipient) {
-      return emptyOneClickQuote(t('缺少目标收款地址', 'Missing recipient address'));
-    }
+    // 参数校验（资产对 → 正整数金额 → 收款地址）由 Domain 决策，文案只在这里本地化。
+    const requestCheck = classifyQuoteRequest({ originAsset, destinationAsset, amountRaw, recipient });
+    if (requestCheck.code === 'missing_assets') return emptyOneClickQuote(t('缺少源资产或目标资产标识', 'Missing originAsset or destinationAsset'));
+    if (requestCheck.code === 'invalid_amount') return emptyOneClickQuote(t('兑换数量必须大于 0', 'Quote amountRaw must be a positive integer string'));
+    if (requestCheck.code === 'module_unavailable') return emptyOneClickQuote(t('跨链路由模块不可用，请更新应用后重试', 'Cross-chain route module unavailable; please update the app'));
+    if (!requestCheck.ok) return emptyOneClickQuote(t('缺少目标收款地址', 'Missing recipient address'));
+    const exec = requireOneClickRelayExec();
+    const amountStr = requestCheck.amountRaw;
 
     const originIsPrl = isPrlAssetId(originAsset);
     const destIsPrl = isPrlAssetId(destinationAsset);
@@ -508,8 +502,8 @@
       ]);
       const directRes = directSettled.status === 'fulfilled' ? directSettled.value : null;
       const compRes = compSettled.status === 'fulfilled' ? compSettled.value : null;
-      const directOk = Boolean(directRes && directRes.ok && /^\d+$/.test(String(directRes.amountOut || '')) && BigInt(directRes.amountOut) > 0n);
-      const compOk = Boolean(compRes && compRes.ok && /^\d+$/.test(String(compRes.amountOut || '')) && BigInt(compRes.amountOut) > 0n);
+      const directOk = Boolean(directRes && directRes.ok && exec.isPositiveQuoteAmount(directRes.amountOut));
+      const compOk = Boolean(compRes && compRes.ok && exec.isPositiveQuoteAmount(compRes.amountOut));
       if (directOk) {
         const directOut = {
           ...directRes,
@@ -518,7 +512,7 @@
           routeLabel: directRes.routeLabel || '⚡ 1Click Direct'
         };
         if (!compOk) return directOut;
-        const picked = preferDirectOneClickQuote(directRes, compRes);
+        const picked = exec.pickPreferredCompositeQuote({ primary: directRes, alternative: compRes });
         if (picked.choice !== 'alternative') return directOut;
         return compRes;
       }

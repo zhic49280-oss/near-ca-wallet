@@ -52,6 +52,67 @@ export function fromBaseUnits(baseStr, decimals) {
   return frac ? `${whole}.${frac}` : whole;
 }
 
+const NEAR_USDC_DEFAULT_ASSET_ID = 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
+
+/**
+ * 资产精度兜底表（已知答案，唯一实现；原 000-core-utils 的分散 if 链）：
+ * wNEAR/NEAR 24、PRL 8、QTC 12、BTC 8、SOL 9、ETH 18、USDT/USDC 系 6；未知返回 null（由调用方给默认值）。
+ * 顺序即优先级（先精确 ID，再社区代币后缀）。
+ */
+export function resolveKnownAssetDecimals(assetId, { nearUsdcAssetId = NEAR_USDC_DEFAULT_ASSET_ID } = {}) {
+  const idLower = String(assetId || '').toLowerCase();
+  const usdcId = String(nearUsdcAssetId || '').toLowerCase();
+  if (idLower === 'nep141:wrap.near' || idLower === 'near') return 24;
+  if (idLower.includes('prl.omft.near')) return 8;
+  if (idLower.includes('qtc.omft.near')) return 12;
+  if (idLower.includes('btc.omft.near')) return 8;
+  if (idLower.includes('sol.omft.near')) return 9;
+  if (idLower.includes('eth.omft.near') || idLower.includes('eth.bridge.near')) return 18;
+  const nearUsdc = Boolean(usdcId) && idLower === usdcId;
+  if (idLower.includes('tron-') || idLower === 'nep141:usdt.tether-token.near' || nearUsdc
+    || (idLower.startsWith('nep141:') && (idLower.includes('usdt') || idLower.includes('usdc')))) {
+    return 6;
+  }
+  return null;
+}
+
+/**
+ * 资产 ID → 精度（查表顺序 = 注册表查找函数 → 各注册表集合 → 已缓存目录 → 已知兜底表 → 默认值）。
+ * deps 由调用方注入（token registry / 目录缓存都是外部数据源，Domain 不直接读全局）：
+ * { lookup(assetId, hint?), collections[], cachedTokens[], nearUsdcAssetId, defaultDecimals }
+ */
+export function resolveAssetDecimals(assetId, blockchainHint = '', {
+  lookup = null,
+  collections = [],
+  cachedTokens = [],
+  nearUsdcAssetId = NEAR_USDC_DEFAULT_ASSET_ID,
+  defaultDecimals = 18
+} = {}) {
+  const idStr = String(assetId || '');
+  const idLower = idStr.toLowerCase();
+  const hint = String(blockchainHint || '').toLowerCase();
+
+  if (typeof lookup === 'function') {
+    const found = hint ? lookup(idStr, blockchainHint) : lookup(idStr);
+    if (found && typeof found.decimals === 'number') return found.decimals;
+  }
+  for (const collection of Array.isArray(collections) ? collections : []) {
+    if (!Array.isArray(collection)) continue;
+    const hit = collection.find((item) => {
+      if (!item || String(item.assetId || '').toLowerCase() !== idLower) return false;
+      if (hint && item.blockchain) return String(item.blockchain).toLowerCase() === hint;
+      return true;
+    });
+    if (hit && typeof hit.decimals === 'number') return hit.decimals;
+  }
+  const cachedHit = (Array.isArray(cachedTokens) ? cachedTokens : [])
+    .find((item) => item && String(item.assetId || '').toLowerCase() === idLower);
+  if (cachedHit && typeof cachedHit.decimals === 'number') return cachedHit.decimals;
+
+  const known = resolveKnownAssetDecimals(idStr, { nearUsdcAssetId });
+  return known === null ? defaultDecimals : known;
+}
+
 export const ARC_NATIVE_GAS_CONTRACT = '0x3600000000000000000000000000000000000000';
 const ARC_GAS_UNIT_SCALE = 1000000000000n;
 
