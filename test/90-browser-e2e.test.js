@@ -1707,4 +1707,180 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(out.pollInflight, true, '在途订单继续轮询');
     assert.equal(out.illegal, 'SWAP_ORDER_ILLEGAL_TRANSITION', '终态不可回退到发送中');
   });
+
+  test('E2E 25: Perps 首页合约列表由 Preact 独占渲染（class/列头/数量/筛选/自选/进详情），旧分片不再重复插入列表 DOM', async () => {
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="perp"]');
+    await cdp.waitFor(`!document.getElementById('view-perp')?.classList.contains('hidden')`, 2000, 'perp view visible');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length >= 30`, 4000, 'perp overview rows loaded');
+
+    // 1) 列表容器唯一：旧分片没有在旁边再插一份列表 DOM
+    const containers = await cdp.evalJs(`document.querySelectorAll('#perp-overview-list').length`);
+    assert.equal(containers, 1, `#perp-overview-list must exist exactly once, got ${containers}`);
+
+    // 2) 行结构与 class：单层 wrapper + 每行 class/role/tabindex/data-* 一一对应
+    const shape = await cdp.evalJs(`(() => {
+      const list = document.getElementById('perp-overview-list');
+      const rows = Array.from(list.querySelectorAll('.perp-overview-row'));
+      const wrappers = Array.from(list.children);
+      const coins = rows.map((r) => r.getAttribute('data-coin'));
+      const first = rows[0];
+      const badRows = rows.filter((r) => {
+        const star = r.querySelector('.perp-fav-btn');
+        return !(r.getAttribute('role') === 'button'
+          && r.getAttribute('tabindex') === '0'
+          && r.getAttribute('data-action') === 'open-perp-trade'
+          && r.getAttribute('data-coin')
+          && r.querySelectorAll('.perp-chg-pill').length === 1
+          && r.querySelectorAll('.ca-badge').length === 1
+          && star && star.getAttribute('data-action') === 'toggle-perp-fav' && star.getAttribute('data-stop') === '1'
+          && /★|☆/.test(star.textContent || ''));
+      }).length;
+      return {
+        rowCount: rows.length,
+        wrapperCount: wrappers.length,
+        wrapperClass: wrappers[0] ? wrappers[0].className : '',
+        uniqueCoins: new Set(coins).size,
+        badRows,
+        firstPair: (first.textContent || '').trim().slice(0, 0),
+        firstBadge: first.querySelector('.ca-badge')?.textContent || '',
+        firstStar: first.querySelector('.perp-fav-btn')?.textContent || '',
+        firstPill: first.querySelector('.perp-chg-pill')?.className || '',
+        nestedLists: list.querySelectorAll('#perp-overview-list').length
+      };
+    })()`);
+    assert.ok(shape.rowCount >= 30, `Perps list must render all mock markets, got ${shape.rowCount}`);
+    assert.equal(shape.wrapperCount, 1, `Preact list must render a single wrapper node, got ${shape.wrapperCount} (duplicate insert?)`);
+    assert.equal(shape.wrapperClass, 'flex flex-col gap-2', `wrapper class must stay unchanged, got "${shape.wrapperClass}"`);
+    assert.equal(shape.uniqueCoins, shape.rowCount, 'Perps list must not contain duplicated coins (double render)');
+    assert.equal(shape.badRows, 0, 'every Perps row must keep role/tabindex/data-action/star/badge/chg-pill markup');
+    assert.match(shape.firstBadge, /^\d+x$/, `leverage badge must stay "<n>x", got "${shape.firstBadge}"`);
+    assert.match(shape.firstPill, /perp-chg-pill\s+(up|down|flat)\s+mono$/, `change pill classes must stay unchanged, got "${shape.firstPill}"`);
+    assert.match(shape.firstStar, /^[★☆]$/, `favorite star glyph must stay ★/☆, got "${shape.firstStar}"`);
+    assert.equal(shape.nestedLists, 0, 'no nested/duplicated #perp-overview-list must be injected inside the list');
+
+    // 3) 列头文案（Preact 渲染，未改动）
+    const header = await cdp.evalJs(`(() => {
+      const hdr = document.querySelector('#perp-overview-panel .perp-mkt-col-hdr');
+      if (!hdr) return null;
+      return {
+        vol: (hdr.querySelector('[data-sort="vol"]')?.textContent || '').trim(),
+        px: (hdr.querySelector('[data-sort="px"]')?.textContent || '').trim(),
+        chg: (hdr.querySelector('[data-sort="chg"]')?.textContent || '').trim(),
+        indVol: (document.getElementById('perp-sort-ind-vol')?.textContent || '').trim(),
+        cats: Array.from(document.querySelectorAll('#perp-overview-cats .filter-pill')).map((b) => b.textContent.trim())
+      };
+    })()`);
+    assert.ok(header, '.perp-mkt-col-hdr must still be rendered');
+    assert.match(header.vol, /合约 \/ 成交额/, `vol header copy must stay 合约 / 成交额, got "${header.vol}"`);
+    assert.match(header.px, /最新价/, `price header copy must stay 最新价, got "${header.px}"`);
+    assert.match(header.chg, /24h 涨跌/, `change header copy must stay 24h 涨跌, got "${header.chg}"`);
+    assert.match(header.indVol, /[↓↑⇅]/, `sort indicator must exist, got "${header.indVol}"`);
+    assert.equal(header.cats.length, 4, `4 category pills must stay, got ${header.cats.length}`);
+    assert.match(header.cats[0], /^⭐ 自选 \(\d+\)$/, `favorites pill must keep "⭐ 自选 (n)", got "${header.cats[0]}"`);
+
+    // 4) 自选筛选：切到 favorites 只剩自选币，且数量与 star 一致
+    const favCoins = await cdp.evalJs(`JSON.parse(localStorage.getItem('near_ca_perp_favorites_v1') || 'null') || window.NearCAState.perp.favoriteCoins`);
+    const visibleCoins = await cdp.evalJs(`Array.from(document.querySelectorAll('#perp-overview-list .perp-overview-row')).map((r) => r.getAttribute('data-coin'))`);
+    const expectedFavRows = favCoins.filter((c) => visibleCoins.includes(c)).length;
+    assert.ok(expectedFavRows > 0, `need watchlist coins present in mock markets, got ${JSON.stringify(favCoins)}`);
+    await cdp.clickReal('#perp-overview-cats [data-cat="favorites"]');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length === ${expectedFavRows}`, 3000, 'favorites filter applied');
+    const favState = await cdp.evalJs(`(() => {
+      const rows = Array.from(document.querySelectorAll('#perp-overview-list .perp-overview-row'));
+      return {
+        coins: rows.map((r) => r.getAttribute('data-coin')),
+        stars: rows.map((r) => (r.querySelector('.perp-fav-btn')?.textContent || '').trim()),
+        activeCat: document.querySelector('#perp-overview-cats [data-cat="favorites"]')?.classList.contains('active')
+      };
+    })()`);
+    assert.equal(favState.activeCat, true, 'favorites pill must become active after click');
+    assert.ok(favState.coins.every((c) => favCoins.includes(c)), `favorites filter must only show watchlist coins, got ${favState.coins.join(',')}`);
+    assert.ok(favState.stars.every((s) => s === '★'), `all rows in favorites filter must be starred, got ${favState.stars.join('')}`);
+
+    // 5) 搜索过滤：输入 BTC 只剩一条，清空后恢复
+    await cdp.clickReal('#perp-overview-cats [data-cat="crypto"]');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length >= 30`, 3000, 'crypto filter restored');
+    await cdp.typeReal('#perp-overview-search', 'BTC');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length === 1`, 3000, 'search filter applied');
+    const searched = await cdp.evalJs(`document.querySelector('#perp-overview-list .perp-overview-row')?.getAttribute('data-coin')`);
+    assert.equal(searched, 'BTC', `search "BTC" must leave only BTC row, got ${searched}`);
+    await cdp.clickReal('#perp-overview-search-clear');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length >= 30`, 3000, 'search cleared');
+
+    // 6) 自选切换：点星即刻反映（Preact 单源），数量/持久化同步
+    const before = await cdp.evalJs(`(() => {
+      const api = window.NearCAFramework && window.NearCAFramework.perpFavorites;
+      const rows = Array.from(document.querySelectorAll('#perp-overview-list .perp-overview-row'));
+      const target = rows.find((r) => !/★/.test(r.querySelector('.perp-fav-btn')?.textContent || ''));
+      return {
+        coin: target ? target.getAttribute('data-coin') : null,
+        favCount: api ? api.read().length : -1,
+        apiType: typeof api
+      };
+    })()`);
+    assert.equal(before.apiType, 'object', `old shard must delegate favorites to the Preact/Domain store, got ${before.apiType}`);
+    assert.ok(before.coin, `need an unstarred coin to toggle: ${JSON.stringify(before)}`);
+    await cdp.evalJs(`(() => {
+      const row = document.querySelector('#perp-overview-list .perp-overview-row[data-coin="${before.coin}"]');
+      row.querySelector('.perp-fav-btn').click();
+      return true;
+    })()`);
+    await cdp.waitFor(`(() => {
+      const row = document.querySelector('#perp-overview-list .perp-overview-row[data-coin="${before.coin}"]');
+      if (!row) return false;
+      const star = (row.querySelector('.perp-fav-btn')?.textContent || '').trim();
+      const list = window.NearCAFramework.perpFavorites.read();
+      const pill = (document.querySelector('#perp-overview-cats [data-cat="favorites"]')?.textContent || '').trim();
+      return star === '★' && list.includes('${before.coin}') && pill.endsWith('(' + list.length + ')');
+    })()`, 3000, 'favorite toggle reflects in Preact list, store and pill count');
+    const afterFav = await cdp.evalJs(`(() => ({
+      stored: JSON.parse(localStorage.getItem('near_ca_perp_favorites_v1') || '[]')
+    }))()`);
+    assert.ok(afterFav.stored.includes(before.coin), `toggle must persist to localStorage, got ${JSON.stringify(afterFav.stored)}`);
+
+    // 还原自选，避免影响后续用例
+    await cdp.evalJs(`(() => {
+      const row = document.querySelector('#perp-overview-list .perp-overview-row[data-coin="${before.coin}"]');
+      if (row && /★/.test(row.querySelector('.perp-fav-btn')?.textContent || '')) row.querySelector('.perp-fav-btn').click();
+      return true;
+    })()`);
+    await cdp.waitFor(`(window.NearCAFramework.perpFavorites.read() || []).length === ${before.favCount}`, 3000, 'watchlist restored');
+
+    // 7) 点击行进入 trade 详情（行为不变）
+    const entry = await cdp.evalJs(`document.querySelectorAll('#perp-overview-list .perp-overview-row')[0].getAttribute('data-coin')`);
+    await cdp.clickReal('#perp-overview-list .perp-overview-row');
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible after row click');
+    const trade = await cdp.evalJs(`(() => ({
+      coin: window.NearCAState.perp.selectedCoin,
+      title: (document.getElementById('perp-coin-name')?.textContent || '').trim(),
+      overviewHidden: document.getElementById('perp-overview-panel')?.classList.contains('hidden')
+    }))()`);
+    assert.equal(trade.coin, entry, `row click must select that market, expected ${entry}, got ${trade.coin}`);
+    assert.ok(trade.title.includes(entry), `trade header must show ${entry}, got "${trade.title}"`);
+    assert.equal(trade.overviewHidden, true, 'overview panel must be hidden in trade view');
+
+    // 8) 市场弹窗走 Preact：不得出现旧分片的 perp-mkt-row 兜底 HTML
+    await cdp.clickReal('#perp-coin-btn');
+    await cdp.waitFor(`document.getElementById('sheet-perp-markets')?.classList.contains('open')`, 2000, 'markets sheet open');
+    await cdp.waitFor(`document.querySelectorAll('#perp-market-list .perp-market-item').length > 0`, 3000, 'markets sheet rows rendered by Preact');
+    const sheet = await cdp.evalJs(`(() => ({
+      containers: document.querySelectorAll('#perp-market-list').length,
+      preactRows: document.querySelectorAll('#perp-market-list .perp-market-item').length,
+      legacyRows: document.querySelectorAll('#perp-market-list .perp-mkt-row').length,
+      wrappers: document.getElementById('perp-market-list') ? document.getElementById('perp-market-list').children.length : -1
+    }))()`);
+    assert.equal(sheet.containers, 1, '#perp-market-list must exist exactly once');
+    assert.equal(sheet.legacyRows, 0, `old shard must not inject legacy .perp-mkt-row markup, got ${sheet.legacyRows}`);
+    assert.equal(sheet.wrappers, 1, `markets sheet must render a single Preact wrapper, got ${sheet.wrappers}`);
+    assert.ok(sheet.preactRows > 0, 'markets sheet list must be rendered by the Preact panel');
+
+    await cdp.clickReal('#sheet-backdrop');
+    await cdp.waitFor(`!document.getElementById('sheet-perp-markets')?.classList.contains('open')`, 2000, 'markets sheet closed');
+    await cdp.clickReal('#btn-perp-back');
+    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to overview');
+
+    // 9) 全程无未捕获异常 / 控制台错误
+    assert.deepEqual(pageErrors, [], `Perps UI must not throw, got ${JSON.stringify(pageErrors)}`);
+    assert.deepEqual(consoleErrors, [], `Perps UI must not log console errors, got ${JSON.stringify(consoleErrors)}`);
+  });
 });
