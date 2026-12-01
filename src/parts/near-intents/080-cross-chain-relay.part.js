@@ -1,3 +1,24 @@
+  // 跨链中继（薄 delegate）：阶段判定 / 候选比较 / 金额对账 / 超时恢复 / 发布决策 / 幂等去重
+  // 全部在 src/domain/swap/relay.mjs。这里只保留网络编排、签名端口与 i18n。
+  // 缺 Domain 桥时显式告警并回落旧的直连报价路径（不做假报价）。
+  let _relayDomainCache;
+  const _relayDomainWarned = {};
+  let _relayDeduper = null;
+
+  function getRelayDomain() {
+    if (_relayDomainCache !== undefined) return _relayDomainCache;
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && typeof fw.selectRelayQuote === 'function') return (_relayDomainCache = fw);
+    const mod = safeRequire('./domain/swap/relay.mjs');
+    return (_relayDomainCache = mod && typeof mod.selectRelayQuote === 'function' ? mod : null);
+  }
+
+  function warnRelayDomainFallback(feature) {
+    if (_relayDomainWarned[feature]) return;
+    _relayDomainWarned[feature] = true;
+    console.warn(`[relay] Domain ${feature} unavailable; using legacy path`);
+  }
+
   let _solverRelay403Until = 0;
 
   async function _execQuoteCrossChainWithDexRelay(params = {}) {
@@ -8,28 +29,25 @@
     if (fromBc === 'near' && toBc === 'near') return quoteCrossChainWithDexRelayLegacy(params);
     if (fromBc === 'arc' || toBc === 'arc') return quoteCrossChainWithDexRelayLegacy(params);
 
-    const prlInvolved = isPrlAssetId(fromToken.assetId) || isPrlAssetId(toToken.assetId);
-    const isQtcAsset = (tok) => /qtc\.omft\.near/i.test(String(tok && tok.assetId || '')) || String(tok && tok.blockchain || '').toLowerCase() === 'qtc';
-    const qtcInvolved = isQtcAsset(fromToken) || isQtcAsset(toToken);
-    const hasConfCreds = Boolean(params.nearPrivateSeedHex && params.nearPublicKey && (params.nearImplicitAddress || params.nearAddress));
-    const isOneClickDirectAsset = (tok) => /^(nep141:|nep245:|1cs_v1:)/i.test(String(resolveOneClickAssetId(tok, tok.blockchain) || ''));
-    const isDexOnlySol = toBc === 'sol' && Boolean(toToken.contractAddress) && toToken.contractAddress !== SOL_NATIVE_WSOL && !isOneClickDirectAsset(toToken);
-    const isDexOnlyEvm = ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'].includes(toBc) && Boolean(toToken.contractAddress) && toToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL && !isOneClickDirectAsset(toToken);
-    const isOriginDexOnly = (fromBc === 'sol' && Boolean(fromToken.contractAddress) && fromToken.contractAddress !== SOL_NATIVE_WSOL && !isOneClickDirectAsset(fromToken))
-      || (['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'].includes(fromBc) && Boolean(fromToken.contractAddress) && fromToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL && !isOneClickDirectAsset(fromToken));
-    const lowNearGas = params.availNearBalance !== undefined && Number(params.availNearBalance) < 0.02;
-    const tryConfidential = Boolean(
-      hasConfCreds &&
-      !isDexOnlySol &&
-      !isDexOnlyEvm &&
-      !isOriginDexOnly &&
-      !(isPrlAssetId(fromToken.assetId) && isPrlAssetId(toToken.assetId)) &&
-      (prlInvolved || qtcInvolved || params.requireThirdPartyRecipient || lowNearGas)
-    );
+    const domain = getRelayDomain();
+    if (!domain) {
+      warnRelayDomainFallback('selectRelayQuote');
+      return quoteCrossChainWithDexRelayLegacy(params);
+    }
+    const context = domain.analyzeRelayQuoteContext({
+      fromToken,
+      toToken,
+      availNearBalance: params.availNearBalance,
+      requireThirdPartyRecipient: Boolean(params.requireThirdPartyRecipient),
+      hasConfidentialCreds: Boolean(params.nearPrivateSeedHex && params.nearPublicKey && (params.nearImplicitAddress || params.nearAddress)),
+      resolveAssetId: (token, hint) => resolveOneClickAssetId(token, hint),
+      isPrlAssetId,
+      solNativeMint: SOL_NATIVE_WSOL
+    });
+    if (!context) return quoteCrossChainWithDexRelayLegacy(params);
 
-    // Fast path: direct 1Click-to-1Click pair (e.g. NEAR -> SOL/ETH/USDC) runs in 1 single request (~1s);
-    // only falls back to multi-hub Smart Hub Router when direct quote fails.
-    if (!prlInvolved && !qtcInvolved && !isDexOnlySol && !isDexOnlyEvm && !isOriginDexOnly && isOneClickDirectAsset(fromToken) && isOneClickDirectAsset(toToken)) {
+    // Fast path：1Click 直连对（如 NEAR -> SOL/ETH/USDC）单请求 ~1s 完成；失败才回落 Smart Hub。
+    if (context.fastDirectPair) {
       const legacyDirect = await quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
       if ((signal && signal.aborted) || (legacyDirect && legacyDirect.ok && /^\d+$/.test(String(legacyDirect.amountOut || '')) && BigInt(legacyDirect.amountOut) > 0n)) {
         return legacyDirect;
@@ -40,14 +58,14 @@
 
     const smartPromise = quoteSmartHubRoute(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'smart route failed' }));
     const legacyPromise = quoteCrossChainWithDexRelayLegacy(params).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'legacy failed' }));
-    const confPromise = tryConfidential
+    const confPromise = context.tryConfidential
       ? Promise.race([
           quoteNearcomConfidentialSwap({ ...params, dry: true }).catch((e) => ({ ok: false, error: e && e.message ? e.message : 'confidential quote failed' })),
           new Promise((resolve) => setTimeout(() => resolve({ ok: false, error: 'confidential quote timeout' }), 3500))
         ])
       : Promise.resolve({ ok: false, error: 'skipped' });
 
-    // Never let multi-stage Smart Hub route block swap quote > 2000ms after a direct/legacy route has succeeded
+    // legacy 一旦成功，多段 Smart Hub 最多再等 2s，避免拖住整页报价。
     const cappedSmartPromise = new Promise((resolve) => {
       let settled = false;
       let timer = null;
@@ -67,62 +85,18 @@
     });
 
     const [smart, legacy, conf] = await Promise.all([cappedSmartPromise, legacyPromise, confPromise]);
-    const smartOk = smart && smart.ok;
-    const legacyOk = legacy && legacy.ok && /^\d+$/.test(String(legacy.amountOut || '')) && BigInt(legacy.amountOut) > 0n;
-    const confOk = conf && conf.ok && /^\d+$/.test(String(conf.amountOut || '')) && BigInt(conf.amountOut) > 0n;
-
-    let bestLegacyOrSmart = null;
-    if (smartOk && legacyOk) {
-      if (prlInvolved && legacy.compositeType) bestLegacyOrSmart = smart;
-      else {
-        const sBig = BigInt(smart.amountOut);
-        const lBig = BigInt(legacy.amountOut);
-        const sStages = Array.isArray(smart.stages) ? smart.stages.length : 2;
-        const lStages = Array.isArray(legacy.stages) ? legacy.stages.length : (legacy.compositeType ? 2 : 1);
-        if (lStages < sStages && sBig * 1000n <= lBig * 1003n) bestLegacyOrSmart = legacy;
-        else if (sStages < lStages && lBig * 1000n <= sBig * 1003n) bestLegacyOrSmart = smart;
-        else bestLegacyOrSmart = sBig > lBig ? smart : legacy;
-      }
-    } else if (smartOk) {
-      bestLegacyOrSmart = smart;
-    } else if (legacyOk) {
-      bestLegacyOrSmart = legacy;
-    }
-
-    const isSelfOnlyRoute = (r) => {
-      if (!r || !r.compositeType) return false;
-      if (['PRL_TO_NEAR_REF', 'PRL_TO_NEAR_DCL', 'NEAR_TO_PRL_REF', 'CROSS_CHAIN_TO_SOL_DEX', 'CROSS_CHAIN_TO_EVM_DEX'].includes(r.compositeType)) return true;
-      if (r.compositeType === 'SMART_HUB_ROUTE' && Array.isArray(r.stages) && r.stages.length > 0) {
-        const last = r.stages[r.stages.length - 1]?.type;
-        return last === 'DEST_DEX' || last === 'NEAR_SWAP';
-      }
-      return false;
-    };
-    const isNearGasRoute = (r) => {
-      if (!r || !r.compositeType || r.compositeType === 'NEARCOM_CONFIDENTIAL_SWAP') return false;
-      if (['PRL_TO_EXTERNAL', 'EXTERNAL_TO_PRL', 'PRL_TO_NEAR_REF', 'PRL_TO_NEAR_DCL', 'NEAR_TO_PRL_REF'].includes(r.compositeType)) return true;
-      if (r.compositeType === 'SMART_HUB_ROUTE' && Array.isArray(r.stages)) {
-        return r.stages.some((s) => s && (s.type === 'NEAR_SWAP' || s.type === 'BRIDGE_OUT'));
-      }
-      return false;
-    };
-
-    if (params.requireThirdPartyRecipient && bestLegacyOrSmart && isSelfOnlyRoute(bestLegacyOrSmart)) {
-      bestLegacyOrSmart = null;
-    }
-
-    if (confOk && bestLegacyOrSmart) {
-      if (lowNearGas && isNearGasRoute(bestLegacyOrSmart)) return conf;
-      const cBig = BigInt(conf.amountOut);
-      const oBig = BigInt(bestLegacyOrSmart.amountOut);
-      // Prefer Confidential 1CS (0 NEAR gas, 1-step solver) unless legacy/smart beats it by > 0.3%
-      if (oBig * 1000n <= cBig * 1003n) return conf;
-      return bestLegacyOrSmart;
-    }
-    if (confOk) return conf;
-    if (bestLegacyOrSmart) return bestLegacyOrSmart;
-    return (smart && smart.error && smart.error !== 'same-chain') ? smart : legacy;
+    const selected = domain.selectRelayQuote({
+      smart,
+      legacy,
+      conf,
+      prlInvolved: context.prlInvolved,
+      lowNearGas: context.lowNearGas,
+      requireThirdPartyRecipient: Boolean(params.requireThirdPartyRecipient)
+    });
+    if (selected && selected.quote) return selected.quote;
+    return { ok: false, error: t('暂无跨链报价', 'No cross-chain quote available') };
   }
+
   async function quoteCrossChainWithDexRelayLegacy({
     fromToken,
     toToken,
@@ -678,8 +652,7 @@
   }
 
   /**
-   * Signs an intents.near NEP-413 intent payload and publishes it to the Solver Relay
-   * or executes execute_intents on-chain via NearCAContracts.
+   * 签名 intents.near NEP-413 载荷并发布：签名/广播端口在本层注入，发布决策（冷却回落）在 Domain。
    */
   async function signAndPublishNep413Intent(params = {}) {
     const {
@@ -706,11 +679,15 @@
       throw new Error(t('NEP-413 签名引擎不可用', 'NearCACrypto.signNep413IntentMessageAsync unavailable'));
     }
 
-    const message = JSON.stringify({
-      signer_id: nearAccountId,
-      deadline: deadlineIso || new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-      intents: intentActions
-    });
+    const domain = getRelayDomain();
+    if (!domain) warnRelayDomainFallback('publishIntentWithFallback');
+    const message = domain
+      ? domain.buildIntentMessage({ nearAccountId, intentActions, deadlineIso, now: Date.now() })
+      : JSON.stringify({
+        signer_id: nearAccountId,
+        deadline: deadlineIso || new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        intents: intentActions
+      });
 
     const signed = await cryptoEngine.signNep413IntentMessageAsync({
       message,
@@ -719,30 +696,28 @@
       nearPublicKey
     });
 
-    const nonceBase64 =
-      signed.nonceBase64 ||
-      (typeof signed.nonce === 'string'
-        ? signed.nonce
-        : signed.nonce
-          ? bytesToBase64(signed.nonce)
-          : '');
-    const signatureStr =
-      typeof signed.signature === 'string' && signed.signature.startsWith('ed25519:')
-        ? signed.signature
-        : `ed25519:${signed.signature}`;
-
-    const signedData = {
-      payload: {
+    const signedData = domain
+      ? domain.buildNep413SignedData({
         message,
-        nonce: nonceBase64,
-        recipient: INTENTS_CONTRACT_ID
-      },
-      standard: 'nep413',
-      signature: signatureStr,
-      public_key: nearPublicKey
-    };
+        signed,
+        publicKey: nearPublicKey,
+        recipient: INTENTS_CONTRACT_ID,
+        toBase64: bytesToBase64
+      })
+      : {
+        payload: {
+          message,
+          nonce: signed.nonceBase64 || (typeof signed.nonce === 'string' ? signed.nonce : (signed.nonce ? bytesToBase64(signed.nonce) : '')),
+          recipient: INTENTS_CONTRACT_ID
+        },
+        standard: 'nep413',
+        signature: typeof signed.signature === 'string' && signed.signature.startsWith('ed25519:')
+          ? signed.signature
+          : `ed25519:${signed.signature}`,
+        public_key: nearPublicKey
+      };
 
-    async function executeOnChain() {
+    const executeOnChain = async () => {
       const contracts = getContractsEngine();
       if (!contracts || typeof contracts.signAndSendNearFunctionCall !== 'function') {
         throw new Error(t('链上合约引擎不可用', 'NearCAContracts.signAndSendNearFunctionCall unavailable'));
@@ -760,105 +735,80 @@
         gas: '100000000000000',
         depositYocto: '0'
       });
-      return {
-        signedPayload: signed,
-        relayResult: { status: 'ONCHAIN_EXECUTED', txHash }
-      };
+      return { status: 'ONCHAIN_EXECUTED', txHash };
+    };
+
+    const publishIntent = ({ signedData: payload, quoteHashes: hashes }) => fetchJsonWithTimeout(
+      SOLVER_RELAY_URL,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: `publish_intent_${Date.now()}`,
+          method: 'publish_intent',
+          params: [{ signed_data: payload, quote_hashes: hashes }]
+        })
+      },
+      12000
+    );
+
+    if (domain && typeof domain.publishIntentWithFallback === 'function') {
+      const outcome = await domain.publishIntentWithFallback({
+        signedData,
+        quoteHashes,
+        executionMode,
+        hasPrivateKey: Boolean(nearPrivateKey),
+        fallbackOnChain,
+        cooldownUntil: _solverRelay403Until,
+        now: () => Date.now(),
+        ports: { publishIntent, executeOnChain }
+      });
+      _solverRelay403Until = Number(outcome.cooldownUntil) || 0;
+      if (!outcome.ok) throw new Error(outcome.error || 'Solver relay failed');
+      return { signedPayload: signed, relayResult: outcome.relayResult };
     }
 
+    // 缺 Domain 桥：显式告警后走旧的最小发布路径（无冷却判断，失败如实抛出，不假成功）。
     if (executionMode === 'onchain') {
-      return executeOnChain();
+      return { signedPayload: signed, relayResult: await executeOnChain() };
     }
-
-    if (Date.now() < _solverRelay403Until) {
-      if (fallbackOnChain && nearPrivateKey) {
-        return executeOnChain();
-      }
-      throw new Error('HTTP 403: Solver relay cooldown active');
-    }
-
-    try {
-      const resp = await fetchJsonWithTimeout(
-        SOLVER_RELAY_URL,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: `publish_intent_${Date.now()}`,
-            method: 'publish_intent',
-            params: [
-              {
-                signed_data: signedData,
-                quote_hashes: Array.isArray(quoteHashes) ? quoteHashes : []
-              }
-            ]
-          })
-        },
-        12000
-      );
-
-      if (resp.status === 403) {
-        _solverRelay403Until = Date.now() + 10 * 60 * 1000;
-      }
-      if (!resp.ok || !resp.data) {
-        throw new Error(`HTTP ${resp.status}: ${resp.statusText || 'Solver relay failed'}`);
-      }
-      if (resp.data.error) {
-        throw new Error(resp.data.error.message || JSON.stringify(resp.data.error));
-      }
-
-      return {
-        signedPayload: signed,
-        relayResult: resp.data.result !== undefined ? resp.data.result : resp.data
-      };
-    } catch (err) {
-      if (fallbackOnChain && nearPrivateKey) {
-        return executeOnChain();
-      }
-      throw err;
-    }
+    const resp = await publishIntent({
+      signedData,
+      quoteHashes: Array.isArray(quoteHashes) ? quoteHashes : []
+    });
+    if (resp.status === 403) _solverRelay403Until = Date.now() + 10 * 60 * 1000;
+    if (!resp.ok || !resp.data) throw new Error(`HTTP ${resp.status}: ${resp.statusText || 'Solver relay failed'}`);
+    if (resp.data.error) throw new Error(resp.data.error.message || JSON.stringify(resp.data.error));
+    return { signedPayload: signed, relayResult: resp.data.result !== undefined ? resp.data.result : resp.data };
   }
 
   /**
-   * Polls 1Click swap/withdraw order status by depositAddress.
+   * 按充值地址轮询 1Click 订单状态（HTTP 在 Infra，终态/轮询策略在 Domain）。
    */
   async function fetchSwapOrderStatus(depositAddress) {
     const addr = String(depositAddress || '').trim();
-    if (!addr) {
-      return { ok: false, status: null, depositAddress: '', data: null, error: t('缺少充值地址', 'Missing depositAddress') };
+    const service = getOneClickService();
+    if (!service) {
+      warnOneClickInfraFallback();
+      return { ok: false, status: null, depositAddress: addr, data: null, error: t('状态查询服务不可用', 'Status service unavailable') };
     }
-    try {
-      const resp = await fetchJsonWithTimeout(
-        `${ONECLICK_API_URL}/status?depositAddress=${encodeURIComponent(addr)}`,
-        {},
-        DEFAULT_TIMEOUT_MS
-      );
-      if (!resp.ok || !resp.data) {
-        const errMsg = (resp.data && (resp.data.message || resp.data.error)) || `HTTP ${resp.status}`;
-        return { ok: false, status: null, depositAddress: addr, data: resp.data, error: String(errMsg) };
+    const result = await service.fetchStatus(addr);
+    if (!result.ok) {
+      if (result.errorCode === 'ONECLICK_MISSING_PARAM') {
+        return { ...result, error: t('缺少充值地址', 'Missing depositAddress') };
       }
-      const status = resp.data.status || resp.data.state || 'PENDING';
-      return {
-        ok: true,
-        status,
-        depositAddress: addr,
-        data: resp.data,
-        error: null
-      };
-    } catch (err) {
-      return {
-        ok: false,
-        status: null,
-        depositAddress: addr,
-        data: null,
-        error: err && err.message ? err.message : t('状态查询失败', 'Status fetch failed')
-      };
+      return result;
     }
+    const domain = getRelayDomain();
+    const poll = domain
+      ? domain.decideRelayOrderPoll({ status: result.status, elapsedMs: 0 })
+      : { status: result.status, terminal: false, shouldPoll: true, nextDelayMs: 3000, reason: 'legacy' };
+    return { ...result, status: poll.status, poll };
   }
 
   /**
-   * Submits an external chain deposit transaction hash to speed up 1Click intent fulfillment.
+   * 提交外部链充值 txHash 加速 1Click 履约（同地址+同哈希在窗口内只提交一次）。
    */
   async function submitExternalDepositTxHash({ depositAddress, txHash, nearSenderAccount } = {}) {
     const depAddr = String(depositAddress || '').trim();
@@ -867,32 +817,25 @@
       return { ok: false, data: null, error: t('缺少充值地址或交易哈希', 'Missing depositAddress or txHash') };
     }
 
-    const payload = { depositAddress: depAddr, txHash: hash };
-    if (nearSenderAccount) {
-      payload.nearSenderAccount = String(nearSenderAccount).trim();
-    }
-
-    try {
-      const resp = await fetchJsonWithTimeout(
-        `${ONECLICK_API_URL}/deposit/submit`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        },
-        DEFAULT_TIMEOUT_MS
-      );
-      if (!resp.ok) {
-        const errMsg = (resp.data && (resp.data.message || resp.data.error)) || `HTTP ${resp.status}`;
-        return { ok: false, data: resp.data, error: String(errMsg) };
+    const domain = getRelayDomain();
+    let dedupeKey = '';
+    if (domain && typeof domain.createRelayDeduper === 'function' && typeof domain.buildRelayIdempotencyKey === 'function') {
+      if (!_relayDeduper) _relayDeduper = domain.createRelayDeduper();
+      dedupeKey = domain.buildRelayIdempotencyKey({ depositAddress: depAddr, txHash: hash, stage: 'DEPOSIT_SUBMIT' });
+      if (dedupeKey && !_relayDeduper.shouldProcess(dedupeKey)) {
+        return { ok: true, data: null, error: null, deduped: true };
       }
-      return { ok: true, data: resp.data, error: null };
-    } catch (err) {
-      return {
-        ok: false,
-        data: null,
-        error: err && err.message ? err.message : t('提交充值凭证失败', 'Deposit submit failed')
-      };
     }
-  }
 
+    const service = getOneClickService();
+    if (!service) {
+      warnOneClickInfraFallback();
+      return { ok: false, data: null, error: t('充值凭证提交服务不可用', 'Deposit submit service unavailable') };
+    }
+    const result = await service.submitDeposit({ depositAddress: depAddr, txHash: hash, nearSenderAccount });
+    if (result.ok && dedupeKey && _relayDeduper) _relayDeduper.remember(dedupeKey);
+    if (!result.ok && result.errorCode === 'ONECLICK_MISSING_PARAM') {
+      return { ...result, error: t('缺少充值地址或交易哈希', 'Missing depositAddress or txHash') };
+    }
+    return result;
+  }

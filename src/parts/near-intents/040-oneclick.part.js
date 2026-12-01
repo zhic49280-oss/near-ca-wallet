@@ -1,186 +1,63 @@
-  async function quoteRawOneClick(params = {}) {
-    const {
-      originAsset,
-      destinationAsset,
-      amountRaw,
-      slippageBps = 100,
-      recipient,
-      refundTo,
-      depositType = 'ORIGIN_CHAIN',
-      recipientType = 'DESTINATION_CHAIN',
-      refundType,
-      dry = true,
-      appFeeBps = 25,
-      referral = DEFAULT_REFERRAL_ACCOUNT,
-      deadlineIso,
-      signal = null
-    } = params;
+  // 1Click 报价（薄 delegate）：参数归一 / dry·real 请求 / 错误码分类 / 轮询判定在 src/infra/oneclick.mjs。
+  // 依赖方向：旧分片 → Infra。缺 Infra 时显式告警并返回失败结果（绝不给假报价）。
+  let _oneClickServiceCache = null;
+  let _oneClickInfraWarned = false;
 
-    if (signal && signal.aborted) {
-      return { ok: false, quote: null, depositAddress: null, memo: null, amountOut: null, amountOutFormatted: null, amountInUsd: null, amountOutUsd: null, serviceFeeBps: 0, error: t('请求已取消', 'Request aborted') };
-    }
+  function warnOneClickInfraFallback() {
+    if (_oneClickInfraWarned) return;
+    _oneClickInfraWarned = true;
+    console.warn('[oneclick] Infra 1Click service unavailable; quotes disabled');
+  }
 
-    const resolvedOriginAsset = resolveOneClickAssetId(originAsset, params.originBlockchain || '');
-    const resolvedDestAsset = resolveOneClickAssetId(destinationAsset, params.destinationBlockchain || '');
-    const resolvedDepositType = depositType === 'INTENTS' ? 'INTENTS' : 'ORIGIN_CHAIN';
-    const resolvedRefundType = refundType || (resolvedDepositType === 'INTENTS' ? 'INTENTS' : 'ORIGIN_CHAIN');
-    const resolvedRefundTo = refundTo || recipient;
-    const resolvedReferral = referral || DEFAULT_REFERRAL_ACCOUNT;
-    const feeBps = Number.isFinite(Number(appFeeBps)) ? Math.max(0, Math.round(Number(appFeeBps))) : 25;
-    const isDry = Boolean(dry);
-    const curFetch = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
-    const ocKey = isDry
-      ? `oc:${resolvedOriginAsset}|${resolvedDestAsset}|${amountRaw}|${slippageBps}|${resolvedDepositType}|${recipientType}|${recipient}|${resolvedRefundTo}|${feeBps}`
-      : '';
-    if (isDry) {
-      const hit = _oneClickQuoteCache.get(ocKey);
-      if (hit && hit.fetchRef === curFetch && Date.now() - hit.ts < 10_000) {
-        return { ...hit.val };
-      }
-      const inflight = _oneClickQuoteInFlight.get(ocKey);
-      if (inflight && inflight.fetchRef === curFetch) {
-        const res = await (signal
-          ? Promise.race([
-              inflight.promise,
-              new Promise((r) => {
-                const onA = () => r({ ok: false, aborted: true, error: t('请求已取消', 'Request aborted') });
-                if (signal.aborted) onA();
-                else signal.addEventListener('abort', onA, { once: true });
-              })
-            ])
-          : inflight.promise);
-        return res && typeof res === 'object' ? { ...res } : res;
-      }
-    }
-
-    const body = {
-      dry: isDry,
-      swapType: 'EXACT_INPUT',
-      slippageTolerance: Number(slippageBps) || 100,
-      originAsset: resolvedOriginAsset,
-      depositType: resolvedDepositType,
-      destinationAsset: resolvedDestAsset,
-      amount: String(amountRaw),
-      refundTo: resolvedRefundTo,
-      refundType: resolvedRefundType,
-      recipient,
-      recipientType: recipientType || 'DESTINATION_CHAIN',
-      deadline: deadlineIso || new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-      referral: resolvedReferral
-    };
-    if (feeBps > 0 && resolvedReferral) {
-      body.appFees = [{ recipient: resolvedReferral, fee: feeBps }];
-    }
-
-    const postQuote = async (reqBody) => {
-      if (signal && signal.aborted) {
-        return { ok: false, status: 0, aborted: true, error: t('请求已取消', 'Request aborted') };
-      }
-      const resp = await fetchJsonWithTimeout(
-        `${ONECLICK_API_URL}/quote`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(reqBody),
-          signal: isDry ? undefined : signal
-        },
-        dry ? 7000 : DEFAULT_TIMEOUT_MS
-      );
-      const json = resp.data;
-      if (resp.ok && json && json.quote) {
-        const q = json.quote;
-        return {
-          ok: true,
-          quote: q,
-          depositAddress: json.depositAddress || q.depositAddress || null,
-          memo: json.memo || q.depositMemo || null,
-          amountOut: q.amountOut !== undefined ? String(q.amountOut) : null,
-          amountOutFormatted: q.amountOutFormatted !== undefined ? String(q.amountOutFormatted) : null,
-          amountInUsd: q.amountInUsd !== undefined ? String(q.amountInUsd) : null,
-          amountOutUsd: q.amountOutUsd !== undefined ? String(q.amountOutUsd) : null,
-          serviceFeeBps: feeBps,
-          error: null
-        };
-      }
-      const errMsg =
-        (json && (json.message || json.error)) ||
-        (resp.status ? `HTTP ${resp.status}: ${resp.statusText || 'Quote failed'}` : 'Quote unavailable');
-      return { ok: false, status: resp.status, error: String(errMsg) };
-    };
-
-    const runOneClick = async () => {
-      const firstTry = await postQuote(body);
-      if (firstTry.ok || firstTry.aborted || (signal && signal.aborted)) return firstTry;
-
-      const isNearAddr = (s) => /\.near$/i.test(String(s || '').trim()) || /^[0-9a-f]{64}$/i.test(String(s || '').trim());
-      const nearAcct = params.nearAccountId
-        || (isNearAddr(recipient) ? recipient : '')
-        || (isNearAddr(resolvedRefundTo) ? resolvedRefundTo : '');
-
-      if (
-        isDry &&
-        firstTry.status === 400 &&
-        nearAcct &&
-        String(destinationAsset).startsWith('nep141:') &&
-        !String(destinationAsset).startsWith('1cs_v1:near:') &&
-        /recipient is not valid|refundTo is not valid|No liquidity available/i.test(firstTry.error || '')
-      ) {
-        const retryNear = await postQuote({
-          ...body,
-          destinationAsset: `1cs_v1:near:${destinationAsset}`,
-          recipient: nearAcct,
-          recipientType: 'DESTINATION_CHAIN'
-        });
-        if (retryNear.ok || (signal && signal.aborted)) return retryNear;
-      }
-
-      let finalError = firstTry.error;
-      const minMatch = String(finalError || '').match(/Amount is too low for bridge,\s*try at least\s*(\d+)/i);
-      if (minMatch) {
-        const dec = resolveTokenDecimals(resolvedOriginAsset);
-        const rawStr = fromBaseUnits(minMatch[1], dec);
-        const rawNum = Number(rawStr);
-        const minHuman = Number.isFinite(rawNum) && rawNum > 0
-          ? (rawNum >= 1e-6 && rawNum < 1e12 ? String(Number(rawNum.toPrecision(6))) : rawStr)
-          : rawStr;
-        finalError = t(`跨链金额过低，最低需约 ${minHuman}`, `Amount too low for bridge (min ~${minHuman})`);
-      }
-
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        serviceFeeBps: feeBps,
-        error: finalError
-      };
-    };
-
-    if (!isDry) return runOneClick();
-    const ocPromise = runOneClick().then((result) => {
-      if (result && result.ok) {
-        _oneClickQuoteCache.set(ocKey, { ts: Date.now(), fetchRef: curFetch, val: result });
-        if (_oneClickQuoteCache.size > 100) _oneClickQuoteCache.delete(_oneClickQuoteCache.keys().next().value);
-      }
-      return result;
-    }).finally(() => {
-      const cur = _oneClickQuoteInFlight.get(ocKey);
-      if (cur && cur.promise === ocPromise) _oneClickQuoteInFlight.delete(ocKey);
+  function getOneClickService() {
+    if (_oneClickServiceCache) return _oneClickServiceCache;
+    const infra = getInfra();
+    if (!infra || typeof infra.createOneClickService !== 'function') return null;
+    _oneClickServiceCache = infra.createOneClickService({
+      requestJson: (url, options, timeoutMs) => fetchJsonWithTimeout(url, options, timeoutMs),
+      apiBaseUrl: ONECLICK_API_URL,
+      resolveAssetId: (tokenOrAssetId, blockchainHint) => resolveOneClickAssetId(tokenOrAssetId, blockchainHint),
+      defaultReferral: DEFAULT_REFERRAL_ACCOUNT,
+      fromBaseUnits: (raw, decimals) => fromBaseUnits(raw, decimals),
+      resolveTokenDecimals: (assetId) => resolveTokenDecimals(assetId),
+      fetchRef: () => (typeof globalThis !== 'undefined' && globalThis.fetch) || null,
+      now: () => Date.now()
     });
-    _oneClickQuoteInFlight.set(ocKey, { fetchRef: curFetch, promise: ocPromise });
-    if (!signal) return ocPromise;
-    return Promise.race([
-      ocPromise,
-      new Promise((r) => {
-        const onA = () => r({ ok: false, status: 0, aborted: true, error: t('请求已取消', 'Request aborted') });
-        if (signal.aborted) onA();
-        else signal.addEventListener('abort', onA, { once: true });
-      })
-    ]);
+    return _oneClickServiceCache;
+  }
+
+  function emptyOneClickQuote(error) {
+    return {
+      ok: false,
+      quote: null,
+      depositAddress: null,
+      memo: null,
+      amountOut: null,
+      amountOutFormatted: null,
+      amountInUsd: null,
+      amountOutUsd: null,
+      serviceFeeBps: 0,
+      error
+    };
+  }
+
+  async function quoteRawOneClick(params = {}) {
+    const service = getOneClickService();
+    if (!service) {
+      warnOneClickInfraFallback();
+      return emptyOneClickQuote(t('1Click 报价服务不可用', '1Click quote service unavailable'));
+    }
+    const result = await service.quote(params);
+    if (result && result.errorCode === 'ONECLICK_AMOUNT_TOO_LOW' && result.minAmountHuman) {
+      return {
+        ...result,
+        error: t(
+          `跨链金额过低，最低需约 ${result.minAmountHuman}`,
+          `Amount too low for bridge (min ~${result.minAmountHuman})`
+        )
+      };
+    }
+    return result;
   }
 
   /**

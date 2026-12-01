@@ -10,4 +10,5 @@ export * from './recovery.mjs';
 export * from './origin-deposit.mjs';
 export * from './exec-sequence.mjs';
 export * from './exec-order.mjs';
+export * from './relay.mjs';
 import './exec-bridge.mjs';
