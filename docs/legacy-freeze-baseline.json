@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T09:29:35.514Z",
-  "totalLines": 38175,
+  "generatedAt": "2026-12-01T09:47:26.042Z",
+  "totalLines": 38113,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -152,7 +152,7 @@
     },
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
-      "lines": 855
+      "lines": 793
     },
     {
       "path": "src/parts/ui-controller/050-token-list.part.js",
