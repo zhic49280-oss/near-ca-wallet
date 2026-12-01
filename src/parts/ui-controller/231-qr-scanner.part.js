@@ -1,4 +1,6 @@
   // ==================== QR Code Camera & Image Scanner ====================
+  // 本分片只保留摄像头 / 画布 / 文件选择等 DOM 生命周期；扫码结果归一（wc: 配对 vs 收款地址）
+  // 唯一实现在 Domain（src/domain/wallet/wc-pairing.mjs 的 parseScannedPayload）。
 
   let _qrScanTarget = 'wc';
   let _qrMediaStream = null;
@@ -29,21 +31,9 @@
     }
   }
 
+  /** 扫码原文归一：唯一实现在 Domain（wc-pairing.mjs 的 parseScannedPayload）。 */
   function parseScannedAddressPayload(rawText) {
-    const text = String(rawText || '').trim();
-    if (!text) return { type: 'empty', value: '' };
-    const wcUri = extractWcPairingUri(text);
-    if (wcUri) {
-      return { type: 'wc', value: wcUri };
-    }
-    let addr = text;
-    const schemeMatch = addr.match(/^(?:ethereum|solana|bitcoin|pearl|near):(?:pay-)?([^?@]+)/i);
-    if (schemeMatch && schemeMatch[1]) {
-      addr = schemeMatch[1].trim();
-    } else if (addr.includes('?')) {
-      addr = addr.split('?')[0].trim();
-    }
-    return { type: 'address', value: addr };
+    return requireWcDomain('parseScannedAddressPayload').parseScannedPayload(rawText);
   }
 
   async function handleQrScanResultAsync(rawText) {

@@ -2552,8 +2552,16 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   try {
     // Assemble fresh uiController in VM to test loadScriptOnce & ensureWcReady init/pair/relayer paths cleanly
     const assembledUi = buildParts.assemble('ui-controller');
+    // VM 沙箱没有 require/ESM loader：按浏览器同款方式注入 Domain 出口发布的 WalletConnect 纯函数桥。
+    const wcDomainForVm = Object.assign(
+      {},
+      require('../src/domain/wallet/wc-pairing.mjs'),
+      require('../src/domain/wallet/wc-session.mjs'),
+      require('../src/domain/wallet/wc-request.mjs')
+    );
     const sandbox = {
       globalThis: null,
+      NearCAExecution: { wcDomain: wcDomainForVm },
       window: globalThis.window,
       document: globalThis.document,
       location: { origin: 'capacitor://localhost', protocol: 'capacitor:' },
