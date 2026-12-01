@@ -61,10 +61,11 @@ test('P3.2: QTC deposit address expires after 20 min & copyReceiveAddress blocks
     };
 
     try {
-      globalThis.selectReceiveNetwork('qtc');
-      const valEl = elements.get('receive-addr-value');
-      assert.equal(valEl.dataset.error, '1', 'Expired QTC address without active fetch must mark error state');
-      assert.notEqual(valEl.textContent, 'qz_old_expired', 'Expired QTC address must not be displayed');
+      // 收款弹窗渲染归 Preact（applyReceiveSheet）；旧层产出视图模型：QTC 过期且无在途拉取 → 错误态。
+      const vm = globalThis.selectReceiveNetwork('qtc');
+      assert.equal(vm.mode, 'qtc-error', 'Expired QTC address without active fetch must mark error state');
+      assert.notEqual(vm.addrText, 'qz_old_expired', 'Expired QTC address must not be displayed');
+      assert.equal(vm.qrText, '', 'Expired QTC address must not produce a payable QR payload');
     } finally {
       if (prevDoc === undefined) delete globalThis.document;
       else globalThis.document = prevDoc;

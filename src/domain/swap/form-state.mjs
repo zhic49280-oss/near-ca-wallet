@@ -55,6 +55,64 @@ export function buildSwapFlipPatch(swapState = {}) {
 }
 
 /**
+ * 换币（选择器）补丁：把「切源币/切目标币」的全部状态影响收敛到 Domain。
+ *
+ * 规则（与旧 `selectSwapToken` 行为逐字一致）：
+ * - 切源币：若选的正是当前目标币 → 目标币回退为旧源币；随后源币=所选；**必清金额与旧报价**；
+ * - 切目标币：若选的正是当前源币 → 源币回退为旧目标币，且**清金额与旧报价**；否则只清收款地址；
+ * - 两端都清汇率翻转、Max 快照、请求态与错误，旧报价一律作废（禁止跨币种残留）。
+ *
+ * DOM 输入框清空由调用方用返回的 `domIds` 走既有 `resetFormFields`（Domain 不碰 DOM）。
+ *
+ * @returns {{ok:boolean, code:string, nextFromAssetId:string, nextToAssetId:string,
+ *            amountCleared:boolean, domIds:string[], patch:object}}
+ */
+export function planSwapTokenSelect({ side = 'from', assetId = '', swapState = {} } = {}) {
+  const st = swapState || {};
+  const nextId = String(assetId === undefined || assetId === null ? '' : assetId);
+  const base = {
+    ok: false,
+    code: 'SWAP_TOKEN_SELECT_EMPTY',
+    nextFromAssetId: st.fromAssetId || '',
+    nextToAssetId: st.toAssetId || '',
+    amountCleared: false,
+    domIds: [],
+    patch: {}
+  };
+  if (!nextId) return base;
+
+  const quoteCleared = Object.assign(
+    { rateInverted: false, _lastError: '', _quoting: false },
+    buildSwapMaxSweepClearedPatch(),
+    buildSwapQuoteClearedPatch()
+  );
+
+  if (side === 'to') {
+    const flip = nextId === st.fromAssetId;
+    return {
+      ok: true,
+      code: 'SWAP_TOKEN_SELECT_TO',
+      nextFromAssetId: flip ? (st.toAssetId || '') : (st.fromAssetId || ''),
+      nextToAssetId: nextId,
+      amountCleared: flip,
+      domIds: flip ? ['swap-amount-in'] : [],
+      patch: Object.assign({ recipientAddress: '' }, quoteCleared, flip ? { amountIn: '' } : {})
+    };
+  }
+
+  const flip = nextId === st.toAssetId;
+  return {
+    ok: true,
+    code: 'SWAP_TOKEN_SELECT_FROM',
+    nextFromAssetId: nextId,
+    nextToAssetId: flip ? (st.fromAssetId || '') : (st.toAssetId || ''),
+    amountCleared: true,
+    domIds: ['swap-amount-in'],
+    patch: Object.assign({ amountIn: '' }, quoteCleared)
+  };
+}
+
+/**
  * 金额输入补丁：写入用户输入并清掉旧报价；非 Max 路径还要清掉 Max 标记，
  * 避免“输入 3 但标记仍是 Max”导致签名前被误判为全部兑换。
  */

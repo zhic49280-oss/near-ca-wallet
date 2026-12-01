@@ -1,5 +1,10 @@
   // ==================== Unified Receive Sheet ====================
 
+  // 这一片只剩「收款视图模型 + QTC 地址编排 + 复制/切网事件」：
+  // - 网络选项/QTC 过期判定 → src/domain/wallet/receive-addresses.mjs（经框架出口）；
+  // - 渲染唯一实现是 src/app/components/SendReceivePanels.jsx 的 applyReceiveSheet
+  //   （`#receive-network-pills`、`#receive-addr-value` 是 PanelSlot；`#receive-addr-label` 由面板渲染；
+  //   二维码画布由本片注入 `renderQrInto`，是 130 也在用的共享画布组件，不是文本页内容）。
   function normalizeReceiveNetworkKey(rawKey = 'near') {
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     return fw && typeof fw.normalizeReceiveNetwork === 'function'
@@ -29,8 +34,9 @@
     if (st.receive.selectedNetwork === 'qtc' && wallet && isQtcDepositExpired(wallet)) {
       ensureQtcReceiveDepositAddressAsync(wallet);
     }
-    renderReceiveSheet();
+    const vm = renderReceiveSheet();
     openSheet('sheet-receive');
+    return vm;
   }
 
   let _qtcDepositPromiseKey = '';
@@ -91,75 +97,45 @@
     }
   }
 
+  function receivePanelBridge() {
+    return (typeof globalThis !== 'undefined' && globalThis.__NEARCA_RECEIVE_PANEL__) || null;
+  }
+
+  /**
+   * 收款弹窗渲染：只产出视图模型并推给 Preact 面板（唯一写入者）。
+   * @returns {object|null} 视图模型；缺面板桥时返回模型但不写 DOM（绝不回退 innerHTML 双渲染）。
+   */
   function renderReceiveSheet() {
     const st = getState();
     const wallet = st.getActiveWallet();
-    if (!wallet) return;
+    if (!wallet) return null;
 
     const options = resolveReceiveNetworkOptions(wallet);
-
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const pillsEl = $('receive-network-pills');
-    if (pillsEl) {
-      if (fw && typeof fw.mountReceiveAddressListPanel === 'function') {
-        fw.mountReceiveAddressListPanel(pillsEl, {
-          options,
-          selectedNetwork: st.receive.selectedNetwork,
-          mode: 'pills',
-          isEn: st.lang === 'en'
-        });
-      } else {
-        pillsEl.innerHTML = options.map((o) => `
-          <button type="button" class="filter-pill ${st.receive.selectedNetwork === o.key ? 'active' : ''}" data-action="select-receive-network" data-net="${escapeHtml(o.key)}">${escapeHtml(o.label)}</button>
-        `).join('');
-      }
-    }
-
     const active = activeReceiveOption(options);
-    const lblEl = $('receive-addr-label');
-    const valEl = $('receive-addr-value');
-    if (lblEl) lblEl.textContent = active.label;
+    if (!active) return null;
 
-    const hasFrameworkMount = Boolean(fw && typeof fw.mountReceiveAddressListPanel === 'function');
-    if (active.key === 'qtc' && !active.addr) {
-      const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-      const isFetching = Boolean(nearId && _qtcDepositPromiseKey === `${wallet.id}:${nearId}`);
-      if (valEl) {
-        if (valEl.dataset) {
-          valEl.dataset.loading = isFetching ? '1' : '';
-          valEl.dataset.error = isFetching ? '' : '1';
-        }
-        if (hasFrameworkMount) {
-          fw.mountReceiveAddressListPanel(valEl, {
-            mode: isFetching ? 'qtc-loading' : 'qtc-error',
-            isEn: st.lang === 'en'
-          });
-        } else {
-          valEl.textContent = isFetching
-            ? t('正在获取 QTC 收款地址...', 'Fetching QTC deposit address...')
-            : t('获取 QTC 收款地址失败', 'Failed to fetch QTC deposit address');
-        }
-      }
-      renderQrInto('receive-qr-container', '', 172);
-      return;
-    }
+    const nearId = wallet.nearNamedAccount || wallet.nearAddress;
+    const isFetching = Boolean(nearId && _qtcDepositPromiseKey === `${wallet.id}:${nearId}`);
+    const hasAddress = Boolean(active.addr) && !(active.key === 'qtc' && !active.addr);
+    const vm = {
+      options,
+      selectedNetwork: st.receive.selectedNetwork,
+      isEn: st.lang === 'en',
+      addrLabel: active.label,
+      mode: hasAddress ? 'address' : (isFetching ? 'qtc-loading' : 'qtc-error'),
+      addrText: hasAddress ? (active.addr || '--') : '',
+      qrText: hasAddress ? (active.addr || '') : '',
+      qrSize: 172,
+      drawQr: (text, size) => renderQrInto('receive-qr-container', text, size)
+    };
 
-    if (valEl) {
-      if (valEl.dataset) {
-        valEl.dataset.loading = '';
-        valEl.dataset.error = '';
-      }
-      if (hasFrameworkMount) {
-        fw.mountReceiveAddressListPanel(valEl, {
-          mode: 'address',
-          address: active.addr || '--',
-          isEn: st.lang === 'en'
-        });
-      } else {
-        valEl.textContent = active.addr || '--';
-      }
+    const api = receivePanelBridge();
+    if (api && typeof api.apply === 'function') {
+      api.apply(vm);
+    } else {
+      console.warn('[legacy] receive panel bridge unavailable (src/app/components/SendReceivePanels.jsx); receive sheet stays at --');
     }
-    renderQrInto('receive-qr-container', active.addr || '', 172);
+    return vm;
   }
 
   function selectReceiveNetwork(key) {
@@ -170,7 +146,7 @@
     if (key === 'qtc' && wallet && isQtcDepositExpired(wallet)) {
       ensureQtcReceiveDepositAddressAsync(wallet);
     }
-    renderReceiveSheet();
+    return renderReceiveSheet();
   }
 
   function copyReceiveAddress() {
@@ -187,4 +163,3 @@
     if (!copyable) return;
     copyText(String(active.addr).trim(), active.label || $('receive-addr-label')?.textContent || '');
   }
-

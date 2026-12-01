@@ -1,6 +1,61 @@
   // ==================== Token Picker Modal ====================
 
+  // 这一片只剩「取数注入 + 事件 + 选币动作」：
+  // - 搜索/筛选/排序/链胶囊顺序/自选列表 → src/domain/wallet/token-picker.mjs（唯一实现）；
+  // - 列表渲染 → src/app/components/TokenPickerPanel.jsx（`#token-picker-list` 是 PanelSlot），
+  //   平板/自选/更多网络胶囊 → TokenPickerPillsPanel（`mountTokenPickerPills` 只推 props）；
+  //   旧层不再写 innerHTML（禁止双渲染）；
+  // - 换币清金额与旧报价 → Domain（swap/form-state.planSwapTokenSelect、limit/token-select.planLimitTokenSelect）。
   const PICKER_CHAIN_STORAGE_KEY = 'near_ca_swap_picker_chain';
+
+  let _pickerDomain = null;
+  let _pickerDomainMissing = false;
+  let _pickerWarned = false;
+  function requirePickerDomain(feature) {
+    if (!_pickerDomain && !_pickerDomainMissing) {
+      _pickerDomain = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.tokenPicker)
+        || safeRequire('./domain/wallet/token-picker.mjs')
+        || null;
+      if (!_pickerDomain) {
+        _pickerDomainMissing = true;
+        if (!_pickerWarned) {
+          _pickerWarned = true;
+          console.warn('[legacy] token-picker domain bridge unavailable (NearCAExecution.tokenPicker / src/domain/wallet/token-picker.mjs); picker will render empty');
+        }
+      }
+    }
+    if (_pickerDomain) return _pickerDomain;
+    const err = new Error(t('代币选择器模块不可用，请更新应用后重试', 'Token picker module unavailable; please update the app'));
+    err.code = 'TOKEN_PICKER_DOMAIN_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  function pickerFramework() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  }
+
+  function mountPickerPills(el, props) {
+    const fw = pickerFramework();
+    if (!el || !fw || typeof fw.mountTokenPickerPills !== 'function') return false;
+    fw.mountTokenPickerPills(el, props);
+    return true;
+  }
+
+  /** 收起胶囊区：只隐藏并释放 Preact 子树，绝不写 innerHTML。 */
+  function hidePickerContainer(el) {
+    if (!el) return;
+    el.classList.add('hidden');
+    const fw = pickerFramework();
+    if (fw && typeof fw.render === 'function') {
+      try { fw.render(null, el); } catch (_) {}
+    }
+  }
+
+  function pickerSearchQuery() {
+    const el = $('token-picker-search');
+    return requirePickerDomain('search').normalizePickerQuery(el ? el.value : '');
+  }
 
   function loadSavedPickerChain() {
     try {
@@ -58,376 +113,214 @@
 
   let _jupSearchTimer = null;
   let _lastJupSearchQuery = '';
-  const PINNED_PICKER_CHAINS = ['near', 'sol', 'eth', 'hood', 'arc'];
-  const PREFERRED_PICKER_CHAINS = ['near', 'sol', 'eth', 'hood', 'arc', 'hype', 'prl', 'qtc', 'base', 'arb', 'bsc', 'btc', 'op', 'pol', 'avax'];
 
-  function clearPickerContainerSafely(el) {
-    if (!el) return;
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || (typeof getFramework === 'function' ? getFramework() : null);
-    if (fw && typeof fw.render === 'function') {
-      try { fw.render(null, el); } catch (_) {}
-      return;
-    }
-    el.innerHTML = '';
-  }
-
+  /**
+   * 换币/限价选择器渲染：唯一产物是视图模型（Node 旧测试直接断言它），
+   * DOM 由 Preact 面板渲染；缺框架挂载能力时只返回模型、保持空白（绝不回退 innerHTML 双渲染）。
+   */
   function renderTokenPickerList() {
+    const domain = requirePickerDomain('render');
     const st = getState();
     const tokens = getTokens();
     const intents = getIntents();
     const wallet = st.getActiveWallet();
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = pickerFramework();
+    const search = pickerSearchQuery();
+    const listEl = $('token-picker-list');
+    const chainBar = $('token-picker-chains');
     const limitPickerSide = st.limit && st.limit.pickerSide;
+
     if (limitPickerSide) {
-      const limitCatalog = getLimitPickerCatalog(limitPickerSide);
-      const search = ($('token-picker-search')?.value || '').trim().toLowerCase();
-      const favBar = $('token-picker-favorites');
-      if (favBar) {
-        favBar.classList.add('hidden');
-        clearPickerContainerSafely(favBar);
-      }
-      const moreEl = $('token-picker-more-chains');
-      if (moreEl) {
-        moreEl.classList.add('hidden');
-        clearPickerContainerSafely(moreEl);
-      }
-      const chainBar = $('token-picker-chains');
-      if (chainBar) {
-        const meta = tokens.getChainMeta(st.limit.chain);
-        if (fw && typeof fw.mountTokenPickerPills === 'function') {
-          fw.mountTokenPickerPills(chainBar, {
-            kind: 'single',
-            items: [{ chain: st.limit.chain, label: meta.shortName }],
-            isEn: st.lang === 'en'
-          });
-        } else {
-          chainBar.innerHTML = `<button type="button" class="filter-pill active">${escapeHtml(meta.shortName)}</button>`;
-        }
-      }
-      const rows = limitCatalog
-        .filter((tok) => {
-          if (!search) return true;
-          const hay = `${tok.symbol} ${tok.name} ${tok.contractAddress || ''}`.toLowerCase();
-          return hay.includes(search);
-        })
-        .map((tok) => ({
-          tok,
-          bal: wallet ? getLimitTokenBalance(wallet, tok) : null
-        }))
-        .sort((a, b) => {
-          const posA = typeof a.bal === 'number' && a.bal > 0;
-          const posB = typeof b.bal === 'number' && b.bal > 0;
-          if (posA !== posB) return posA ? -1 : 1;
-          return (b.bal || 0) - (a.bal || 0);
-        });
-      const listEl = $('token-picker-list');
-      if (!listEl) return;
-      if (fw && typeof fw.mountTokenPicker === 'function') {
+      const catalog = getLimitPickerCatalog(limitPickerSide);
+      const rows = domain.buildLimitPickerRows({
+        catalog,
+        query: search,
+        balanceFor: (tok) => (wallet ? getLimitTokenBalance(wallet, tok) : null)
+      });
+      hidePickerContainer($('token-picker-favorites'));
+      hidePickerContainer($('token-picker-more-chains'));
+      const meta = tokens.getChainMeta(st.limit.chain);
+      mountPickerPills(chainBar, {
+        kind: 'single',
+        items: [{ chain: st.limit.chain, label: meta.shortName }],
+        isEn: st.lang === 'en'
+      });
+      const emptyText = t('未找到匹配的代币', 'No matching tokens found');
+      if (listEl && fw && typeof fw.mountTokenPicker === 'function') {
         fw.mountTokenPicker(listEl, {
           rows,
-          emptyText: t('未找到匹配的代币', 'No matching tokens found'),
+          emptyText,
           showFavoriteBtn: false,
           useContractAsAssetId: true,
           formatBal,
           formatTokenPrice,
           getSymbolPrice
         });
-        return;
       }
-      listEl.innerHTML = rows.map(({ tok, bal }) => {
-        const liveP = (typeof tok.price === 'number' && tok.price > 0) ? tok.price : getSymbolPrice(tok.symbol);
-        return `
-          <div class="asset-sub-row" role="button" tabindex="0" style="width:100%;cursor:pointer;text-align:left;" data-action="select-swap-token" data-asset-id="${escapeHtml(tok.contractAddress || tok.assetId)}">
-            <div class="asset-sub-info">
-              ${tokens.renderTokenIconWithBadge(tok, 32, true)}
-              <div class="asset-sub-meta">
-                <span class="asset-sub-name">${escapeHtml(tok.symbol)} · ${escapeHtml(tok.networkName || tok.blockchain)}</span>
-                <span class="asset-sub-tag">${escapeHtml(tok.name || '')}</span>
-              </div>
-            </div>
-            <div class="asset-sub-right">
-              <span class="asset-sub-bal">${escapeHtml(formatBal(bal, 5))}</span>
-              <span class="asset-sub-tag">${escapeHtml(formatTokenPrice(liveP))}</span>
-            </div>
-          </div>
-        `;
-      }).join('');
-      return;
+      return { kind: 'limit', rows, emptyText };
     }
 
-    const catalog = getSwapTokenCatalog();
     const isFromPicker = st.swap.pickerSide === 'from';
-    const pickerCatalog = isFromPicker ? catalog.filter(isSwapOriginSupported) : catalog;
-
-    const search = ($('token-picker-search')?.value || '').trim().toLowerCase();
-    const uniqueChains = Array.from(new Set(pickerCatalog.map((x) => x.blockchain).filter(Boolean)));
-    const orderedChains = [
-      ...PREFERRED_PICKER_CHAINS.filter((ck) => (!isFromPicker || isSwapOriginSupported({ blockchain: ck })) && (ck === 'arc' || uniqueChains.includes(ck))),
-      ...uniqueChains.filter((ck) => !PREFERRED_PICKER_CHAINS.includes(ck))
-    ];
-
-    const favIds = Array.isArray(st.favoriteTokenIds) ? st.favoriteTokenIds : [];
-    const favSet = new Set(favIds.map((id) => String(id || '').toLowerCase()));
-    const catalogById = new Map();
-    for (const item of pickerCatalog) {
-      if (item && item.assetId) catalogById.set(String(item.assetId).toLowerCase(), item);
-    }
+    const originSupported = (tok) => isSwapOriginSupported(tok);
+    const pickerCatalog = domain.buildPickerCatalogForSide({
+      catalog: getSwapTokenCatalog(),
+      isFromPicker,
+      isOriginSupported: originSupported
+    });
+    const { orderedChains, availableChainSet } = domain.buildPickerChainOrdering({ pickerCatalog, isFromPicker, isOriginSupported: originSupported });
+    const { favSet, favTokens } = domain.buildFavoritePickerTokens({
+      favoriteTokenIds: st.favoriteTokenIds,
+      pickerCatalog
+    });
 
     const favBar = $('token-picker-favorites');
     if (favBar) {
-      const favTokens = favIds
-        .map((id) => catalogById.get(String(id || '').toLowerCase()))
-        .filter(Boolean);
       if (favTokens.length > 0) {
         favBar.classList.remove('hidden');
-        if (fw && typeof fw.mountTokenPickerPills === 'function') {
-          fw.mountTokenPickerPills(favBar, {
-            kind: 'favorites',
-            items: favTokens,
-            isEn: st.lang === 'en'
-          });
-        } else {
-          favBar.innerHTML = favTokens.map((tok) => `
-            <button type="button" class="filter-pill flex items-center gap-1" style="display:inline-flex;align-items:center;gap:5px;" data-action="select-swap-token" data-asset-id="${escapeHtml(tok.assetId)}">
-              ${tokens.renderTokenIconWithBadge(tok, 18, true)}
-              <span>${escapeHtml(tok.symbol)}</span>
-            </button>
-          `).join('');
-        }
+        mountPickerPills(favBar, { kind: 'favorites', items: favTokens, isEn: st.lang === 'en' });
       } else {
-        favBar.classList.add('hidden');
-        clearPickerContainerSafely(favBar);
+        hidePickerContainer(favBar);
       }
     }
 
-    const availableChainSet = new Set(orderedChains);
-    if (st.swap.pickerChainFilter && st.swap.pickerChainFilter !== 'all') {
-      const cf = st.swap.pickerChainFilter;
-      const validForSide = availableChainSet.has(cf) && (!isFromPicker || isSwapOriginSupported({ blockchain: cf }));
-      if (!validForSide) st.swap.pickerChainFilter = 'all';
-    }
-    const activeChain = st.swap.pickerChainFilter || 'all';
-    const pinnedVisible = PINNED_PICKER_CHAINS.filter((ck) => (!isFromPicker || isSwapOriginSupported({ blockchain: ck })) && (ck === 'arc' || availableChainSet.has(ck)));
-    const tempExtraChain = (activeChain !== 'all' && !PINNED_PICKER_CHAINS.includes(activeChain) && availableChainSet.has(activeChain))
-      ? activeChain
-      : '';
+    const activeChain = domain.resolvePickerChainFilter({
+      chainFilter: st.swap.pickerChainFilter,
+      isFromPicker,
+      availableChainSet,
+      isOriginSupported: originSupported
+    });
+    st.swap.pickerChainFilter = activeChain;
     const showMoreChains = Boolean(st.swap.pickerShowMoreChains);
+    const { pinnedVisible, tempExtraChain, moreOrder } = domain.buildPickerChainBar({
+      activeChain,
+      isFromPicker,
+      availableChainSet,
+      isOriginSupported: originSupported
+    });
 
-    const chainBar = $('token-picker-chains');
     if (chainBar) {
       const nextChainSig = `${activeChain}|${isFromPicker ? '1' : '0'}|${showMoreChains ? '1' : '0'}|${pinnedVisible.join(',')}|${tempExtraChain}|${st.lang}`;
       if (!chainBar.dataset || chainBar.dataset.renderedSig !== nextChainSig) {
         if (chainBar.dataset) chainBar.dataset.renderedSig = nextChainSig;
-        if (fw && typeof fw.mountTokenPickerPills === 'function') {
-          const chainItems = [
-            { chain: 'all', label: t('全部网络', 'All') },
-            ...pinnedVisible.map((ck) => {
-              const meta = tokens.getChainMeta(ck);
-              return { chain: ck, label: meta.shortName };
-            }),
-            ...(tempExtraChain ? [(() => {
-              const meta = tokens.getChainMeta(tempExtraChain);
-              return { chain: tempExtraChain, label: meta.shortName };
-            })()] : []),
-            { isMoreToggle: true }
-          ];
-          fw.mountTokenPickerPills(chainBar, {
-            kind: 'chains',
-            items: chainItems,
-            activeChain,
-            showMoreChains,
-            isEn: st.lang === 'en'
-          });
-        } else {
-          chainBar.innerHTML = [
-            `<button type="button" class="filter-pill ${activeChain === 'all' ? 'active' : ''}" data-action="set-picker-chain" data-chain="all">${t('全部网络', 'All')}</button>`,
-            ...pinnedVisible.map((ck) => {
-              const meta = tokens.getChainMeta(ck);
-              return `<button type="button" class="filter-pill ${activeChain === ck ? 'active' : ''}" data-action="set-picker-chain" data-chain="${escapeHtml(ck)}">${escapeHtml(meta.shortName)}</button>`;
-            }),
-            ...(tempExtraChain ? [(() => {
-              const meta = tokens.getChainMeta(tempExtraChain);
-              return `<button type="button" class="filter-pill active" data-action="set-picker-chain" data-chain="${escapeHtml(tempExtraChain)}">${escapeHtml(meta.shortName)}</button>`;
-            })()] : []),
-            `<button type="button" class="filter-pill ${showMoreChains ? 'active' : ''}" data-action="toggle-picker-more-chains">${escapeHtml(showMoreChains ? t('收起网络 ▲', 'Less ▲') : t('更多网络 ▾', 'More ▾'))}</button>`
-          ].join('');
-        }
+        const chainItems = [
+          { chain: 'all', label: t('全部网络', 'All') },
+          ...pinnedVisible.map((ck) => ({ chain: ck, label: tokens.getChainMeta(ck).shortName })),
+          ...(tempExtraChain ? [{ chain: tempExtraChain, label: tokens.getChainMeta(tempExtraChain).shortName }] : []),
+          { isMoreToggle: true }
+        ];
+        mountPickerPills(chainBar, {
+          kind: 'chains',
+          items: chainItems,
+          activeChain,
+          showMoreChains,
+          isEn: st.lang === 'en'
+        });
       }
     }
 
-    const moreChainsEl = $('token-picker-more-chains');
-    if (moreChainsEl) {
+    const moreEl = $('token-picker-more-chains');
+    if (moreEl) {
       if (showMoreChains) {
-        moreChainsEl.classList.remove('hidden');
-        const allMoreOrder = Array.from(new Set([
-          ...PREFERRED_PICKER_CHAINS.filter((ck) => !isFromPicker || isSwapOriginSupported({ blockchain: ck })),
-          ...orderedChains
-        ])).filter((ck) => availableChainSet.has(ck) || ck === 'arc');
-        if (fw && typeof fw.mountTokenPickerPills === 'function') {
-          fw.mountTokenPickerPills(moreChainsEl, {
-            kind: 'chains',
-            items: allMoreOrder.map((ck) => {
-              const meta = tokens.getChainMeta(ck);
-              return { chain: ck, label: meta.shortName };
-            }),
-            activeChain,
-            isEn: st.lang === 'en'
-          });
-        } else {
-          moreChainsEl.innerHTML = allMoreOrder.map((ck) => {
-            const meta = tokens.getChainMeta(ck);
-            return `<button type="button" class="filter-pill ${activeChain === ck ? 'active' : ''}" data-action="set-picker-chain" data-chain="${escapeHtml(ck)}">${escapeHtml(meta.shortName)}</button>`;
-          }).join('');
-        }
+        moreEl.classList.remove('hidden');
+        mountPickerPills(moreEl, {
+          kind: 'chains',
+          items: moreOrder.map((ck) => ({ chain: ck, label: tokens.getChainMeta(ck).shortName })),
+          activeChain,
+          isEn: st.lang === 'en'
+        });
       } else {
-        moreChainsEl.classList.add('hidden');
-        clearPickerContainerSafely(moreChainsEl);
+        hidePickerContainer(moreEl);
       }
     }
 
-    if ((activeChain === 'all' || activeChain === 'sol') && search.length >= 2 && search !== _lastJupSearchQuery && intents && typeof intents.searchJupiterTokensV2 === 'function') {
+    // Solana 搜索联想：只补目录（Domain 去重/截断），渲染仍走同一条 Preact 路径。
+    if (domain.shouldSearchDynamicSolTokens({ activeChain, query: search }) && search !== _lastJupSearchQuery && intents && typeof intents.searchJupiterTokensV2 === 'function') {
       if (_jupSearchTimer) clearTimeout(_jupSearchTimer);
       const querySnapshot = search;
       _jupSearchTimer = setTimeout(async () => {
         _lastJupSearchQuery = querySnapshot;
         const hits = await intents.searchJupiterTokensV2(querySnapshot).catch(() => []);
         if (!Array.isArray(hits) || hits.length === 0) return;
-        const existing = new Set((st.dynamicSolTokens || []).map((x) => String(x.assetId || '').toLowerCase()));
-        const merged = [...(st.dynamicSolTokens || [])];
-        for (const h of hits) {
-          if (h && h.assetId && !existing.has(String(h.assetId).toLowerCase())) {
-            existing.add(String(h.assetId).toLowerCase());
-            merged.push(h);
-          }
-        }
-        st.dynamicSolTokens = merged.slice(-120);
-        const currentSearch = ($('token-picker-search')?.value || '').trim().toLowerCase();
-        if (currentSearch === querySnapshot) renderTokenPickerList();
+        st.dynamicSolTokens = domain.mergeDynamicSolTokens({ current: st.dynamicSolTokens || [], hits });
+        if (pickerSearchQuery() === querySnapshot) renderTokenPickerList();
       }, 250);
     }
 
-    const filteredWithMeta = pickerCatalog
-      .map((tok, catalogIdx) => ({ tok, catalogIdx }))
-      .filter(({ tok }) => {
-        if (st.swap.pickerChainFilter !== 'all' && tok.blockchain !== st.swap.pickerChainFilter) {
-          return false;
-        }
-        if (search) {
-          const hay = `${tok.symbol} ${tok.name} ${tok.networkName} ${tok.contractAddress || ''}`.toLowerCase();
-          if (!hay.includes(search)) return false;
-        }
-        return true;
-      })
-      .map(({ tok, catalogIdx }) => ({
-        tok,
-        catalogIdx,
-        bal: wallet ? getSwapTokenAvailableBalance(tok, st.swap.pickerSide === 'from') : null
-      }))
-      .sort((a, b) => {
-        const posA = typeof a.bal === 'number' && a.bal > 0;
-        const posB = typeof b.bal === 'number' && b.bal > 0;
-        if (posA !== posB) return posA ? -1 : 1;
-        if (posA && posB) {
-          const usdA = a.bal * (typeof a.tok.price === 'number' && a.tok.price > 0 ? a.tok.price : 0);
-          const usdB = b.bal * (typeof b.tok.price === 'number' && b.tok.price > 0 ? b.tok.price : 0);
-          if (usdB !== usdA) return usdB - usdA;
-          if (b.bal !== a.bal) return b.bal - a.bal;
-        }
-        return a.catalogIdx - b.catalogIdx;
-      })
-      .slice(0, 80);
-
-    const listEl = $('token-picker-list');
-    if (!listEl) return;
-    if (fw && typeof fw.mountTokenPicker === 'function') {
+    const emptyText = t('未找到匹配的代币', 'No matching tokens found');
+    const rows = domain.buildPickerRows({
+      pickerCatalog,
+      query: search,
+      chainFilter: activeChain,
+      balanceFor: (tok) => (wallet ? getSwapTokenAvailableBalance(tok, st.swap.pickerSide === 'from') : null)
+    });
+    if (listEl && fw && typeof fw.mountTokenPicker === 'function') {
       fw.mountTokenPicker(listEl, {
-        rows: filteredWithMeta,
-        emptyText: t('未找到匹配的代币', 'No matching tokens found'),
+        rows,
+        emptyText,
         favSet,
         formatBal,
         formatTokenPrice,
         getSymbolPrice
       });
-      return;
     }
-    if (filteredWithMeta.length === 0) {
-      listEl.innerHTML = `<div class="text-muted" style="text-align:center;padding:24px 12px;">${escapeHtml(t('未找到匹配的代币', 'No matching tokens found'))}</div>`;
-      return;
-    }
-    const renderPickerRowHtml = ({ tok, bal }) => {
-      const liveP = (typeof tok.price === 'number' && tok.price > 0) ? tok.price : getSymbolPrice(tok.symbol);
-      const priceText = formatTokenPrice(liveP);
-      const isFav = favSet.has(String(tok.assetId || '').toLowerCase());
-      const starStyle = isFav
-        ? 'color:#F59E0B;font-size:16px;padding:4px 6px;background:transparent;border:none;cursor:pointer;line-height:1;'
-        : 'color:var(--text-muted);font-size:16px;padding:4px 6px;background:transparent;border:none;cursor:pointer;line-height:1;';
-      return `
-        <div class="asset-sub-row" role="button" tabindex="0" style="width:100%;cursor:pointer;text-align:left;" data-action="select-swap-token" data-asset-id="${escapeHtml(tok.assetId)}">
-          <div class="asset-sub-info">
-            ${tokens.renderTokenIconWithBadge(tok, 32, true)}
-            <div class="asset-sub-meta">
-              <span class="asset-sub-name">${escapeHtml(tok.symbol)} · ${escapeHtml(tok.networkName || tok.blockchain)}</span>
-              <span class="asset-sub-tag">${escapeHtml(tok.name || '')}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="asset-sub-right">
-              <span class="asset-sub-bal">${escapeHtml(formatBal(bal, 5))}</span>
-              <span class="asset-sub-tag">${escapeHtml(priceText)}</span>
-            </div>
-            <button type="button" style="${starStyle}" data-action="toggle-fav-token" data-stop="1" data-asset-id="${escapeHtml(tok.assetId)}" aria-label="Favorite">${isFav ? '★' : '☆'}</button>
-          </div>
-        </div>
-      `;
+    return {
+      kind: 'swap',
+      isFromPicker,
+      activeChain,
+      showMoreChains,
+      orderedChains,
+      pinnedVisible,
+      tempExtraChain,
+      moreOrder,
+      favTokens,
+      rows,
+      emptyText
     };
-    listEl.innerHTML = filteredWithMeta.map(renderPickerRowHtml).join('');
+  }
+
+  function limitTokenSelectDomain() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.limitUi)
+      || safeRequire('./domain/limit/token-select.mjs')
+      || null;
   }
 
   function selectSwapToken(assetId) {
     const st = getState();
+
     if (st.limit && st.limit.pickerSide) {
       const side = st.limit.pickerSide;
       st.limit.pickerSide = null;
-      if (side === 'from') {
-        if (assetId === st.limit.buyContract) st.limit.buyContract = st.limit.sellContract;
-        st.limit.sellContract = assetId;
-        resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit, { amountIn: '', targetRate: '' });
-      } else {
-        if (assetId === st.limit.sellContract) {
-          st.limit.sellContract = st.limit.buyContract;
-          resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit, { amountIn: '', targetRate: '' });
-        } else {
-          resetFormFields(['limit-target-rate'], st.limit, { targetRate: '' });
-        }
-        st.limit.buyContract = assetId;
+      const limitDomain = limitTokenSelectDomain();
+      if (!limitDomain || typeof limitDomain.planLimitTokenSelect !== 'function') {
+        console.warn('[legacy] limit token-select domain unavailable; token switch aborted');
+        closeAllSheets();
+        return;
       }
-      st.limit.priceInverted = null;
-      st.limit.snappedPoint = null;
-      st.limit.liveMarketRate = null;
-      st.limit.poolInfo = null;
-      st.limit.evmAllowanceRaw = null;
-      st.limit.evmAllowanceFailed = false;
-      st.limit.solUnavailable = false;
-      st.limit.errorMsg = '';
+      const plan = limitDomain.planLimitTokenSelect({ side, assetId, limitState: st.limit });
+      if (!plan.ok) {
+        closeAllSheets();
+        renderLimitOrderView();
+        return;
+      }
+      st.limit.sellContract = plan.sellContract;
+      st.limit.buyContract = plan.buyContract;
+      resetFormFields(plan.domIds, st.limit, plan.defaults);
       closeAllSheets();
       renderLimitOrderView();
       refreshLimitMarketContextAsync().catch(() => {});
       return;
     }
+
     if (typeof cancelPendingSwapQuote === 'function') cancelPendingSwapQuote();
-    if (st.swap.pickerSide === 'from') {
-      if (assetId === st.swap.toAssetId) st.swap.toAssetId = st.swap.fromAssetId;
-      st.swap.fromAssetId = assetId;
-      resetFormFields(['swap-amount-in'], st.swap, { amountIn: '' });
-    } else {
-      if (assetId === st.swap.fromAssetId) {
-        st.swap.fromAssetId = st.swap.toAssetId;
-        resetFormFields(['swap-amount-in'], st.swap, { amountIn: '' });
-      }
-      st.swap.toAssetId = assetId;
-      st.swap.recipientAddress = '';
+    const plan = getSwapDomain().planSwapTokenSelect({ side: st.swap.pickerSide, assetId, swapState: st.swap });
+    if (!plan || plan.ok !== true) {
+      closeAllSheets();
+      return;
     }
-    st.swap.rateInverted = false;
+    st.swap.fromAssetId = plan.nextFromAssetId;
+    st.swap.toAssetId = plan.nextToAssetId;
+    Object.assign(st.swap, plan.patch);
+    resetFormFields(plan.domIds, st.swap, plan.amountCleared ? { amountIn: '' } : null);
     resetSwapQuoteDisplay();
     if (typeof st.saveSwapPair === 'function') st.saveSwapPair();
     setSwapError('');
@@ -435,4 +328,3 @@
     renderSwapView();
     if (st.swap.amountIn) scheduleSwapQuote();
   }
-

@@ -1677,6 +1677,8 @@ test('Module 7: Parent-token aggregation filters zero-balance spam, keeps core t
     assert.equal(bySym.USDC, undefined);
 
     // Verify Home Unified Asset List renders parent rows that open Token Detail sheet directly (no legacy intents.near or home sub-drawer)
+    // 首页资产列表渲染已归 Preact 面板（src/app/components/TokenListPanel.jsx），旧层只产出视图模型：
+    // 这里断言模型契约（DOM 结构与像素由 E2E 94 在真实 Chrome 里断言）。
     const prevDoc = globalThis.document;
     const domNodes = {
       'home-unified-asset-list': { innerHTML: '' },
@@ -1688,14 +1690,12 @@ test('Module 7: Parent-token aggregation filters zero-balance spam, keeps core t
       }
     };
     try {
-      uiController.renderUnifiedAssetList();
-      const html = domNodes['home-unified-asset-list'].innerHTML;
-      assert.ok(html.includes('asset-group-card'));
-      assert.ok(html.includes('data-action="open-token-detail"'));
-      assert.ok(html.includes('data-symbol="PRL"'));
-      assert.equal(html.includes('intents.near'), false, 'Home asset list must NEVER display intents.near');
-      assert.equal(html.includes('存入 Intents'), false, 'Home asset list must NEVER display Deposit to Intents');
-      assert.equal(html.includes('asset-drawer'), false, 'Home asset list must open token detail directly instead of legacy drawer');
+      const vm = uiController.renderUnifiedAssetList();
+      assert.ok(vm && Array.isArray(vm.mainGroups), 'renderUnifiedAssetList must return the asset-list view model');
+      assert.equal(vm.mainGroups.some((g) => g.symbolKey === 'PRL'), true, 'PRL must be listed as a parent group');
+      assert.equal(vm.mainGroups.some((g) => g.symbolKey === 'INTENTS'), false, 'Home asset list must NEVER display intents.near');
+      assert.equal(vm.mainGroups.some((g) => String(g.symbolKey).includes('INTENT')), false, 'Home asset list must NEVER display Deposit to Intents');
+      assert.equal(domNodes['home-unified-asset-list'].innerHTML, '', 'legacy 050 must not write innerHTML anymore (Preact owns the list)');
     } finally {
       if (prevDoc === undefined) {
         delete globalThis.document;
