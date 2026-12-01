@@ -4,7 +4,8 @@
   // - price.mjs：价格方向/有效期/订单状态码/进度/排序/撤单领取判定；
   // - selection.mjs：币种目录、选择器过滤、默认币对、wrap.near 可卖余额、Max 计划；
   // - form-model.mjs：档位预览、劣于市价提示、封装数量、动作闸门、表单清理补丁。
-  // 本分片只留 DOM 与中英文案：浏览器读 NearCAExecution.limitUi，Node 单测 safeRequire 真实模块；
+  // 本分片只留取数 / 编排 / 中英文案与链上调用：表单与挂单列表的 DOM 落笔归 Preact
+  // （src/app/components/LimitOrder*.jsx），浏览器读 NearCAExecution.limitUi，Node 单测 safeRequire 真实模块；
   // 都缺失时显式回退（留空态 / 不提示），并一次性 console.warn，绝不伪造价格或余额。
   let _limitDomainModules = null;
   const _limitUiWarned = new Set();
@@ -30,7 +31,6 @@
   const limitCall = (name, args, fallback) => { const fn = limitUiFn(name); return fn ? fn(args) : fallback; };
 
   const limitExpiry = (days) => limitCall('resolveLimitExpiry', { days }, { days: Number(days) || 7, expiresAt: Math.floor(Date.now() / 1000) + (Number(days) || 7) * 86400 });
-  const limitPlainRate = (value) => limitCall('formatPlainRate', value, '');
   const limitExactBuyRaw = (input) => limitCall('computeExactBuyRaw', input, { ok: false, raw: null });
 
   function limitSymbolPrice(symbol) {
@@ -132,14 +132,8 @@
     const next = mode === 'limit' ? 'limit' : 'market';
     const leavingLimit = st.swap.panelMode === 'limit' && next !== 'limit';
     st.swap.panelMode = next;
-    const marketPanel = $('swap-market-panel');
-    const limitPanel = $('swap-limit-panel');
-    const marketBtn = $('swap-mode-market-btn');
-    const limitBtn = $('swap-mode-limit-btn');
-    if (marketPanel) marketPanel.classList.toggle('hidden', next !== 'market');
-    if (limitPanel) limitPanel.classList.toggle('hidden', next !== 'limit');
-    if (marketBtn) marketBtn.classList.toggle('active', next === 'market');
-    if (limitBtn) limitBtn.classList.toggle('active', next === 'limit');
+    [['swap-market-panel', next !== 'market'], ['swap-limit-panel', next !== 'limit']].forEach(([id, hidden]) => $(id)?.classList.toggle('hidden', hidden));
+    [['swap-mode-market-btn', next === 'market'], ['swap-mode-limit-btn', next === 'limit']].forEach(([id, active]) => $(id)?.classList.toggle('active', active));
     if (next === 'limit') {
       renderLimitOrderView();
       refreshLimitMarketContextAsync().catch(() => {});
@@ -184,12 +178,8 @@
     const st = getState();
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const nextInverted = !inverted;
-    st.limit.priceInverted = nextInverted;
-    const rateEl = $('limit-target-rate');
-    if (rateEl && (typeof document === 'undefined' || document.activeElement !== rateEl)) {
-      rateEl.value = toLimitDisplayPrice(st.limit.targetRate, nextInverted);
-    }
+    // 委托价的显示方向由 Preact（LimitOrderFormPanel）按视图模型重写 value，旧层不再直写输入框。
+    st.limit.priceInverted = !inverted;
     renderLimitOrderView();
   }
 
@@ -234,7 +224,6 @@
     const rawUnits = plan.preferRawUnits ? getWalletTokenRawBaseUnits(wallet, st.limit.chain, sellToken.contractAddress) : null;
     st.limit.amountIn = plan.amount > 0 ? formatMaxDecimalString(plan.amount, sellToken.decimals || 6, rawUnits) : '0';
     st.limit.errorMsg = '';
-    if ($('limit-amount-in')) $('limit-amount-in').value = st.limit.amountIn;
     renderLimitOrderCalculations();
   }
 
@@ -362,9 +351,6 @@
     const nextRate = tick.pointToPrice(nextPt);
     st.limit.snappedPoint = nextPt;
     st.limit.targetRate = Number(nextRate.toPrecision(6)).toString();
-    if ($('limit-target-rate')) {
-      $('limit-target-rate').value = toLimitDisplayPrice(nextRate, inverted);
-    }
     renderLimitOrderCalculations();
   }
 
@@ -542,9 +528,16 @@
     }, false);
 
     const btnState = evaluateLimitOrderState();
+    // 币种按钮 / 输入框内容也属于表单读面：旧层只给数据，DOM 落笔归 Preact（含清空后的空串）。
+    const tokenMetaOf = (tok) => (tok && { symbol: tok.symbol, blockchain: tok.blockchain || chain, logoURI: tok.logoURI || '', contractAddress: tok.contractAddress || '' });
     return {
       chain,
       isEn: st.lang === 'en',
+      sellTokenMeta: tokenMetaOf(sellToken) || null,
+      buyTokenMeta: tokenMetaOf(buyToken) || null,
+      amountInText: String(st.limit.amountIn || ''),
+      targetRateText: st.limit.targetRate ? toLimitDisplayPrice(st.limit.targetRate, inverted) : '',
+      splitTwoTicks: Boolean(st.limit.splitTwoTicks),
       expiryDays: st.limit.expiryDays || 7,
       ordersTab: st.limit.ordersTab === 'history' ? 'history' : 'active',
       offsetLabels: inverted ? ['-2%', '-5%', '-10%'] : ['+2%', '+5%', '+10%'],
@@ -634,8 +627,6 @@
   }
 
   function renderLimitOrderCalculations() {
-    const vm = buildLimitFormViewModel();
-    const amountOutEl = $('limit-amount-out');
-    if (amountOutEl && amountOutEl.value !== vm.estOutValue) amountOutEl.value = vm.estOutValue;
-    pushLimitPanelProps(vm);
+    // 预计获得的输入框（#limit-amount-out）、金额与目标价都由 Preact 按视图模型落笔。
+    pushLimitPanelProps(buildLimitFormViewModel());
   }
