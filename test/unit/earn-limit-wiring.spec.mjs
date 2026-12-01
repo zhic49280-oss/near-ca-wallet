@@ -104,22 +104,22 @@ describe('legacy shard delegates · limit / DCL', () => {
     expect(signals).toEqual([]);
   });
 
-  it('falls back to the legacy DCL executor with a warning when the bridge is missing', async () => {
+  it('runs the same Domain executor when no browser bridge is present (no second legacy implementation)', async () => {
+    // 桥接缺失时不再回退旧执行器：改为 safeRequire 同一份 Domain 模块，因此入参校验与文案完全一致。
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(contracts.executeNearDclPoolSwap({ wallet: null, tokenIn: 'usdc.near', tokenOut: 'near', amountRaw: '1000' }))
       .rejects.toThrowError(/钱包对象不可用|Wallet is required/);
-    expect(warn.mock.calls.some((args) => String(args[0]).includes('falling back to legacy DCL swap executor'))).toBe(true);
-    const refWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(contracts.executeNearRefFinanceSwap({ wallet: null, tokenIn: 'wrap.near', tokenOut: 'usdc.near', amountRaw: '10' }))
       .rejects.toThrowError(/钱包对象不可用|Wallet is required/);
-    expect(refWarn.mock.calls.some((args) => String(args[0]).includes('falling back to legacy Ref swap executor'))).toBe(true);
+    expect(warn.mock.calls.some((args) => String(args[0]).includes('falling back to legacy'))).toBe(false);
   });
 
-  it('keeps legacy argument validation alive on the fallback path', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('rejects a non-positive swap amount before any signing (Domain validation, localized)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(contracts.executeNearDclPoolSwap({
       wallet: WALLET_WITHOUT_KEYS, tokenIn: 'usdc.near', tokenOut: 'near', amountRaw: '0'
     })).rejects.toThrowError(/兑换数量必须大于 0|Swap amount must be positive/);
+    expect(warn.mock.calls.some((args) => String(args[0]).includes('falling back to legacy'))).toBe(false);
   });
 });
 

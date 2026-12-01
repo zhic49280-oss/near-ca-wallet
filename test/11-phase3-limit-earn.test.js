@@ -54,7 +54,7 @@ test('Phase 3.2: Limit UI parses wNEAR object balance & uses exact BigInt buyRaw
   assert.ok(limitMod.includes('partialTxHashes'), 'Two-tick split must report partial leg success');
 });
 
-test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions, removes hardcoded Jupiter APY, and fixes Burrow combo check', () => {
+test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions, removes hardcoded Jupiter APY, and fixes Burrow combo check', async () => {
   const deactIx = chainContracts.buildSolanaStakeDeactivateInstruction({
     stakeAccount: '11111111111111111111111111111111',
     authority: '11111111111111111111111111111111'
@@ -73,7 +73,38 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
 
   const metricsPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/100-staking-metrics.part.js'), 'utf8');
   assert.ok(!metricsPart.includes('200_000_000'), 'Must not hardcode 200M JUP ASR APY constant');
-  assert.ok(metricsPart.includes('runTasksWithLimit'), 'Metrics fetch must bound concurrency');
+
+  // 指标抓取必须限流：真实调用 Domain 编排，统计 39 个上游读取的并发峰值（≤ 6 且确实并行）。
+  const { collectStakingMetrics } = require('../src/domain/earn/metrics-pools.mjs');
+  let running = 0;
+  let peak = 0;
+  let taskCalls = 0;
+  // 只统计「任务侧」的链上/HTTP 读取（DeFiLlama 是刻意并行的独立首屏请求，不计入任务池）。
+  const trackedTask = async () => {
+    taskCalls += 1;
+    running += 1;
+    peak = Math.max(peak, running);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    running -= 1;
+    return null;
+  };
+  await collectStakingMetrics({
+    ports: {
+      pools: [],
+      findPool: () => null,
+      lang: 'en',
+      fetchJson: async () => null,
+      viewCall: trackedTask,
+      ethCall: trackedTask,
+      solanaCall: trackedTask,
+      fromBaseUnits: (raw) => raw,
+      readJupiterLockerLocked: () => null,
+      resolveNearPriceUsd: () => null
+    }
+  });
+  assert.ok(taskCalls >= 15, `Metrics tasks must actually run (calls=${taskCalls})`);
+  assert.ok(peak <= 6, `Metrics fetch must bound concurrency (peak=${peak})`);
+  assert.ok(peak > 1, `Metrics fetch must still run in parallel (peak=${peak})`);
 
   const execPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/110-staking-execute.part.js'), 'utf8');
   assert.ok(execPart.includes('pool.isAaveV3 || pool.isBurrowSupply'), 'Burrow must support combined wNEAR + NEAR balance');

@@ -122,7 +122,8 @@
   const EARN_DOMAIN_PATHS = {
     earnRedeem: './domain/earn/redeem.mjs',
     earnExit: './domain/earn/exit.mjs',
-    earnPositions: './domain/earn/positions.mjs'
+    earnPositions: './domain/earn/positions.mjs',
+    earnErrors: './domain/earn/errors.mjs'
   };
   function getEarnDomain(name) {
     if (_earnDomainCache[name]) return _earnDomainCache[name];
@@ -146,127 +147,62 @@
     err.code = 'EARN_DOMAIN_UNAVAILABLE';
     throw err;
   }
-  /** Domain 只抛稳定 code，用户可见文案与数字格式在旧层统一映射。 */
+  /**
+   * Domain 只抛稳定 code + details；code→用户文案的唯一实现在 src/domain/earn/errors.mjs（describeEarnError）。
+   * 桥接缺失时保留原始错误（不吞错、不改写成假成功）。
+   */
   function localizeEarnError(err, ctx = {}) {
-    const code = err && err.code;
-    if (!code) return err;
-    const d = (err && err.details) || {};
-    const num = Number(d.available);
-    const available = Number.isFinite(num) ? num : 0;
-    switch (code) {
-      case 'EARN_GAS_INSUFFICIENT':
-        return ctx.evm
-          ? new Error(t(`${ctx.chainLabel} 原生 Gas 不足 (当前: ${available.toFixed(5)})`, `Insufficient native gas on ${ctx.chainLabel} (Available: ${available.toFixed(5)})`))
-          : new Error(t(`NEAR 余额不足以支付 Gas (当前: ${available.toFixed(4)} NEAR)`, `Insufficient NEAR for gas (Available: ${available.toFixed(4)} NEAR)`));
-      case 'EARN_VALIDATOR_REQUIRED':
-        return new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
-      case 'EARN_TOKEN_REQUIRED':
-        return new Error(t('缺少 Burrow 代币合约地址', 'Missing Burrow token contract'));
-      case 'EARN_AMOUNT_INVALID':
-        return new Error(ctx.amountMessage || t('数量必须大于 0', 'Amount must be positive'));
-      case 'EARN_COOLDOWN_ACTIVE': {
-        const hours = Math.max(1, Number(d.remainHours) || 1);
-        return new Error(t(`sUSDe 仍在冷却期中，预计约 ${hours} 小时后可领取 USDe`, `sUSDe cooldown active (~${hours}h remaining)`));
-      }
-      case 'EARN_NO_MATURED_COOLDOWN':
-        return new Error(t('当前暂无已到期可领取的 USDe', 'No matured USDe cooldown to unstake'));
-      case 'EARN_NO_SUSDE_POSITION':
-        return new Error(t('无可赎回或待领取的 sUSDe 持仓', 'No sUSDe balance or matured cooldown to claim'));
-      case 'EARN_NO_REDEEMABLE_SHARES':
-        return new Error(t('金库可赎回份额为 0', 'No vault shares available to redeem'));
-      case 'EARN_LST_UNSUPPORTED':
-        return new Error(t(`不支持的 NEAR 质押合约: ${d.contractId || ''}`, `Unsupported NEAR LST contract: ${d.contractId || ''}`));
-      case 'EARN_LST_ACTION_UNSUPPORTED':
-        return new Error(t(`不支持的操作类型: ${d.action || ''}`, `Unsupported action: ${d.action || ''}`));
-      case 'EARN_LST_LIQUID_UNSUPPORTED':
-        return new Error(t('仅 Meta Pool 支持 liquid_unstake', 'Only Meta Pool supports liquid_unstake'));
-      case 'EARN_LST_REQUEST_ID_REQUIRED':
-        return new Error(t('缺少 xRHEA 解质押请求 ID', 'Missing xRHEA unstake request ID'));
-      case 'EARN_RHEA_NOTHING_TO_CLAIM':
-        return new Error(t('暂无已到期可领取的 oRHEA 兑换记录', 'No matured oRHEA conversions ready to claim'));
-      case 'EARN_UNSTAKE_UNSUPPORTED':
-        return new Error(ctx.unsupportedMessage || t('该质押池不支持此退出方式', 'Exit not supported for this pool'));
-      case 'EARN_JUP_EMPTY':
-        return new Error(t('Jupiter DAO 当前可提取 JUP 数量为 0', 'No locked JUP in Jupiter DAO escrow'));
-      case 'EARN_JUP_MAX_LOCK_OFF':
-        return new Error(t('当前已处于解锁倒计时状态，无需重复关闭永久锁仓', 'Max lock is already disabled'));
-      case 'EARN_JUP_COOLDOWN': {
-        const days = Math.max(1, Number(d.remainDays) || 1);
-        return new Error(t(`JUP 正在 30 天解锁冷却期中，还剩约 ${days} 天可提取`, `JUP unstaking cooldown active (~${days} days remaining)`));
-      }
-      default:
-        return err;
-    }
+    if (!err || !err.code) return err;
+    const mod = getEarnDomain('earnErrors');
+    const mapped = mod && typeof mod.describeEarnError === 'function'
+      ? mod.describeEarnError(err, t, ctx)
+      : null;
+    return mapped ? new Error(mapped) : err;
   }
 
   /**
-   * NEAR 验证节点全额解质押 (unstake_all)
+   * NEAR 原生质押退出（unstake_all / withdraw_all）：计划在 Domain（earnRedeem），本层只校验凭据与广播。
    */
+  async function runNearValidatorAction(planFn, wallet, validatorId) {
+    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
+    const vid = String(validatorId || '').trim();
+    if (!vid) throw new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
+    await ensureWalletSigningKeysAsync(wallet);
+    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
+    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
+      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
+    }
+    let plan;
+    try {
+      plan = requireEarnDomain('earnRedeem')[planFn]({
+        validatorId: vid,
+        nearBalance: resolveWalletChainBalance(wallet, 'near')
+      });
+    } catch (err) {
+      throw localizeEarnError(err);
+    }
+    const step = plan.steps[0];
+    const txHash = await api.signAndSendNearFunctionCall({
+      accountId,
+      publicKeyStr: wallet.nearPublicKey,
+      privateKeyStr: wallet.nearPrivateKey,
+      receiverId: step.receiverId,
+      methodName: step.methodName,
+      argsJson: step.argsJson,
+      gas: step.gas,
+      depositYocto: step.depositYocto
+    });
+    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
+  }
+
+  /** NEAR 验证节点全额解质押 (unstake_all) */
   async function unstakeFromNearValidator({ wallet, validatorId } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const vid = String(validatorId || '').trim();
-    if (!vid) throw new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
-    let plan;
-    try {
-      plan = requireEarnDomain('earnRedeem').planValidatorUnstake({
-        validatorId: vid,
-        nearBalance: resolveWalletChainBalance(wallet, 'near')
-      });
-    } catch (err) {
-      throw localizeEarnError(err);
-    }
-    const step = plan.steps[0];
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
-      receiverId: step.receiverId,
-      methodName: step.methodName,
-      argsJson: step.argsJson,
-      gas: step.gas,
-      depositYocto: step.depositYocto
-    });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
+    return runNearValidatorAction('planValidatorUnstake', wallet, validatorId);
   }
 
-  /**
-   * NEAR 验证节点提取已冷却余额 (withdraw_all)
-   */
+  /** NEAR 验证节点提取已冷却余额 (withdraw_all) */
   async function withdrawFromNearValidator({ wallet, validatorId } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const vid = String(validatorId || '').trim();
-    if (!vid) throw new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
-    let plan;
-    try {
-      plan = requireEarnDomain('earnRedeem').planValidatorWithdraw({
-        validatorId: vid,
-        nearBalance: resolveWalletChainBalance(wallet, 'near')
-      });
-    } catch (err) {
-      throw localizeEarnError(err);
-    }
-    const step = plan.steps[0];
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
-      receiverId: step.receiverId,
-      methodName: step.methodName,
-      argsJson: step.argsJson,
-      gas: step.gas,
-      depositYocto: step.depositYocto
-    });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
+    return runNearValidatorAction('planValidatorWithdraw', wallet, validatorId);
   }
 
   /**

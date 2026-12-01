@@ -168,46 +168,66 @@
     });
   }
 
-  async function ensureNearNep141StorageRegistered({ resolvedWallet, accountId, tokenContract } = {}) {
-    const acct = String(accountId || '').trim();
-    const cid = String(tokenContract || '').trim();
-    if (!resolvedWallet || !acct || !cid || cid.toLowerCase() === 'near') return false;
-    const accountChains = requireNearAccountChains('ensureNearNep141StorageRegistered');
-    try {
-      const storage = await accountChains.queryNearStorageBalance({
-        rpcPost: nearRpcPostAsync,
-        contractId: cid,
-        accountId: acct
-      });
-      if (storage.registered) return true;
-    } catch (_) {}
-
-    let depositYocto = '1250000000000000000000';
-    try {
-      const minStr = await accountChains.queryNearStorageMinimum({
-        rpcPost: nearRpcPostAsync,
-        contractId: cid
-      });
-      if (minStr !== null) {
-        const minBig = BigInt(minStr);
-        const maxCap = 50_000_000_000_000_000_000_000n; // 0.05 NEAR safety cap
-        if (minBig > 0n) {
-          depositYocto = (minBig <= maxCap ? minBig : maxCap).toString();
-        }
+  // NEP-141 存储押金 / wNEAR 充值准备的唯一实现在 Chains：src/chains/near/swap-funding.mjs
+  // （纯计划 planNearSwapFunding + resolveStorageDepositYocto 可单测，RPC/签名端口由这里注入）。
+  // 浏览器走 globalThis.NearCAExecution.nearSwapFunding，Node 旧测试 safeRequire 同一模块；缺桥显式失败。
+  let _nearSwapFundingBridge = null;
+  let _nearSwapFundingWarned = false;
+  function getNearSwapFunding() {
+    if (_nearSwapFundingBridge) return _nearSwapFundingBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearSwapFunding) || null;
+    const mod = bridge || safeRequire('./chains/near/swap-funding.mjs');
+    if (!mod) {
+      if (!_nearSwapFundingWarned) {
+        _nearSwapFundingWarned = true;
+        console.warn('[legacy] NEAR swap funding Chains bridge unavailable (NearCAExecution.nearSwapFunding / src/chains/near/swap-funding.mjs); funding and storage prep will fail explicitly');
       }
-    } catch (_) {}
+      return null;
+    }
+    _nearSwapFundingBridge = mod;
+    return mod;
+  }
+  function requireNearSwapFunding(feature) {
+    const mod = getNearSwapFunding();
+    if (mod) return mod;
+    const err = new Error(t('NEAR 兑换模块不可用，请更新应用后重试', 'NEAR swap module unavailable; please update the app'));
+    err.code = 'NEAR_SWAP_FUNDING_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
 
-    await api.signAndSendNearFunctionCall({
-      accountId: acct,
-      publicKeyStr: resolvedWallet.nearPublicKey,
-      privateKeyStr: resolvedWallet.nearPrivateKey,
-      receiverId: cid,
-      methodName: 'storage_deposit',
-      argsJson: JSON.stringify({ account_id: acct, registration_only: true }),
-      gas: '30000000000000',
-      depositYocto
+  /** 端口：RPC 只读（账户模块唯一实现）+ 签名广播（私钥只在本层）。 */
+  function nearSwapFundingPorts(resolvedWallet) {
+    const accountChains = requireNearAccountChains('nearSwapFunding');
+    return {
+      queryStorageBalance: (contractId, accountId) => accountChains.queryNearStorageBalance({
+        rpcPost: nearRpcPostAsync, contractId, accountId
+      }),
+      queryStorageMinimum: (contractId) => accountChains.queryNearStorageMinimum({
+        rpcPost: nearRpcPostAsync, contractId
+      }),
+      queryFtBalance: (contractId, accountId) => accountChains.queryNearFtBalance({
+        rpcPost: nearRpcPostAsync, contractId, accountId
+      }),
+      sendFunctionCall: (params) => api.signAndSendNearFunctionCall({
+        accountId: params.accountId,
+        publicKeyStr: resolvedWallet.nearPublicKey,
+        privateKeyStr: resolvedWallet.nearPrivateKey,
+        receiverId: params.receiverId,
+        methodName: params.methodName,
+        argsJson: params.argsJson,
+        gas: params.gas,
+        depositYocto: params.depositYocto
+      })
+    };
+  }
+
+  async function ensureNearNep141StorageRegistered({ resolvedWallet, accountId, tokenContract } = {}) {
+    return requireNearSwapFunding('ensureNearNep141StorageRegistered').ensureNep141StorageRegistered({
+      accountId,
+      tokenContract,
+      ports: nearSwapFundingPorts(resolvedWallet)
     });
-    return true;
   }
 
   async function unwrapNearToNativeAsync({ resolvedWallet, accountId, amountYocto } = {}) {
@@ -227,52 +247,11 @@
   }
 
   async function prepareNearSwapFundingAndStorage({ resolvedWallet, sender, inId, outId, amtStr }) {
-    let wrappedShortfallYocto = '0';
-    if (inId === WRAP_NEAR_CONTRACT) {
-      let wrappedBal = 0n;
-      try {
-        const wStr = await requireNearAccountChains('prepareNearSwapFunding').queryNearFtBalance({
-          rpcPost: nearRpcPostAsync,
-          contractId: WRAP_NEAR_CONTRACT,
-          accountId: sender
-        });
-        if (wStr !== null) wrappedBal = BigInt(wStr);
-      } catch (_) {}
-      const needed = BigInt(amtStr);
-      if (wrappedBal < needed) {
-        const shortfall = needed - wrappedBal;
-        await ensureNearNep141StorageRegistered({
-          resolvedWallet,
-          accountId: sender,
-          tokenContract: WRAP_NEAR_CONTRACT
-        });
-        await api.signAndSendNearFunctionCall({
-          accountId: sender,
-          publicKeyStr: resolvedWallet.nearPublicKey,
-          privateKeyStr: resolvedWallet.nearPrivateKey,
-          receiverId: WRAP_NEAR_CONTRACT,
-          methodName: 'near_deposit',
-          argsJson: '{}',
-          gas: '30000000000000',
-          depositYocto: shortfall.toString()
-        });
-        wrappedShortfallYocto = shortfall.toString();
-      }
-    }
-
-    if (outId && outId !== WRAP_NEAR_CONTRACT) {
-      await ensureNearNep141StorageRegistered({
-        resolvedWallet,
-        accountId: sender,
-        tokenContract: outId
-      });
-    } else if (outId === WRAP_NEAR_CONTRACT) {
-      await ensureNearNep141StorageRegistered({
-        resolvedWallet,
-        accountId: sender,
-        tokenContract: WRAP_NEAR_CONTRACT
-      }).catch(() => {});
-    }
-
-    return { wrappedShortfallYocto };
+    return requireNearSwapFunding('prepareNearSwapFundingAndStorage').prepareNearSwapFunding({
+      accountId: sender,
+      inId,
+      outId,
+      amountRaw: amtStr,
+      ports: nearSwapFundingPorts(resolvedWallet)
+    });
   }
