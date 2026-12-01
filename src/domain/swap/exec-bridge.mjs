@@ -4,5 +4,6 @@
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 import * as execSequence from './exec-sequence.mjs';
 import * as execOrder from './exec-order.mjs';
+import * as execGuard from './exec-guard.mjs';
 
-publishExecutionBridge('swapExec', { ...execSequence, ...execOrder });
+publishExecutionBridge('swapExec', { ...execSequence, ...execOrder, ...execGuard });

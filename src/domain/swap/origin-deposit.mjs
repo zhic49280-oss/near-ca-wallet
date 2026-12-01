@@ -57,3 +57,41 @@ export function describeUnsupportedOriginDeposit({ chain } = {}, t) {
     `Auto origin deposit from ${bc} is unavailable`
   );
 }
+
+const DISPATCHABLE_KINDS = ['near_native', 'near_nep141', 'sol_native', 'sol_spl', 'evm', 'prl', 'btc'];
+
+/**
+ * 转出端口可用性判定（发网络前的最后一道闸）：kind 有了，还要确认对应的 Chains 端口真的接通。
+ * 输入：{ kind, chain, hasRunner, evmChainKeys, hasNearNep141Transfer }
+ * 输出：{ kind, chain, available, code, reason }
+ * - unknown_kind：planOriginDeposit 给的 kind 不认识；
+ * - runner_missing：旧层没有对应 runner（hasRunner=false，未传则视为未知、不拦截）；
+ * - near_nep141_runner_missing / evm_chain_unsupported：该链的端口未注册；
+ * 不可用时调用方必须抛 describeUnsupportedOriginDeposit，绝不放行假执行。
+ */
+export function planOriginDepositDispatch({
+  kind = '',
+  chain = '',
+  hasRunner = null,
+  evmChainKeys = EVM_LIKE_CHAINS,
+  hasNearNep141Transfer = null
+} = {}) {
+  const key = String(kind || '');
+  const bc = String(chain || '').toLowerCase();
+  if (!DISPATCHABLE_KINDS.includes(key)) {
+    return { kind: key, chain: bc, available: false, code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', reason: 'unknown_kind' };
+  }
+  if (hasRunner === false) {
+    return { kind: key, chain: bc, available: false, code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', reason: 'runner_missing' };
+  }
+  if (key === 'near_nep141' && hasNearNep141Transfer === false) {
+    return { kind: key, chain: bc, available: false, code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', reason: 'near_nep141_runner_missing' };
+  }
+  if (key === 'evm') {
+    const keys = (Array.isArray(evmChainKeys) ? evmChainKeys : EVM_LIKE_CHAINS).map((item) => String(item || '').toLowerCase());
+    if (!keys.includes(bc)) {
+      return { kind: key, chain: bc, available: false, code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', reason: 'evm_chain_unsupported' };
+    }
+  }
+  return { kind: key, chain: bc, available: true, code: null, reason: null };
+}

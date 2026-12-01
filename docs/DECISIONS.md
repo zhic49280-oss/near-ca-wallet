@@ -473,3 +473,13 @@
 - 决定四（质押前置与预览只有一套）：`assertStakePreconditions`（最低质押量 + wrap-supply 原生缺口 + 链级 Gas buffer）落在 `domain/earn/execute.mjs`，错误码文案落 `errors.mjs`；`buildStakePreviewView` 落 `domain/earn/pools.mjs`。169 的 6 个 `fw.*` 直读包装改为复用 170 已声明的 `earnUiFn`（同一解析链：`NearCAExecution.earnUi` → `NearCAFramework` → `safeRequire`），不再各写一份 `window.NearCAFramework` 探测。
 - 后果：四片 900→829 行（`190` 236→232、`200` 244→235、`220` 121→118、`169` 299→244），legacy 37,671→37,600。新增 4 个 Vitest 文件 45 例真调用断言（EIP-55 官方向量、Solana 31/32 字节反例、租金选中/销毁已知答案、挖矿时间戳 1795184040、质押 8+0.12 缺口）。5 组变异全部变红并还原。`npm run check` 全绿。
 - 剩余风险：① `220-contacts` 只减 3 行——地址校验的真实实现搬到 Domain 后需要一层「Domain + crypto 原语」适配器，行数被抵掉，后续随 Preact `ContactsPanel` 接管校验可整段删除；② 挖矿的 RPC 抓取仍在 `mining-pro.js`（白名单外，属 Chains/Infra 范围的下一张卡）；③ `npm run check` 里 `test/93` 的 USD 断言存在**既有**竞态（后台刷新用空响应覆盖行情），本卡在空闲机器上全绿、基线 HEAD `f6b2b62` 在同样负载下也能复现 327/1，非本卡引入，需另开卡把该断言改为等待终态。
+
+## 2026-12-01 · C3-SWAP-EXEC-01：兑换执行阶段的准入判定进 Domain（稳定错误码 + 双语注入 t）
+
+- 背景：`120-swap-execute-core` 里执行链路的「成功判定」是散的：6 处 `if (!res.txHash) throw new Error(t('转出失败…'))`、3 处 `if (!live.ok || !live.depositAddress) throw`、7 处逐字段拼 `recordWalletActivity` 入参、阶段 key 的「报价阶段数不足则退回展示步」规则、转出端口可用性布尔串、以及「阶段金额 − Gas 预留 ≤ 0 则中止」。同一句话在不同分支各写一遍，抛出的是普通 `Error`，下游 `toUserFriendlyError` 无法按 code 分类。
+- 决定一（只抽判定，不重写执行）：新增 `src/domain/swap/exec-guard.mjs` —— `requireSwapTxHash`（缺 txHash 抛 `SWAP_TX_HASH_MISSING`，带 `stageKey`）、`requireBridgeDeposit`（缺充值地址抛 `SWAP_BRIDGE_DEPOSIT_MISSING`，优先透出上游 `res.error`）、`describeSwapExecError`（中英双语文案，`t` 由旧层注入，Domain 不存 i18n 表）。签名/广播/EVM send 仍然只在 Chains，私钥不进 Domain。
+- 决定二（阶段序列的口径收敛到一个函数）：`exec-sequence.mjs` 增 `resolveExecStageKeys({ quote, minSteps, fallbackSteps })`，把「`planSwapExecSequence().stages.map(key)` + 阶段数 < 展示步数就退回 `flowPlan.steps`」合并成一次调用，未知阶段/顺序错乱仍抛 `SWAP_STAGE_UNSUPPORTED`/`SWAP_STAGE_OUT_OF_ORDER`（发网络前中止）。
+- 决定三（前置校验补两块）：`origin-deposit.mjs` 增 `planOriginDepositDispatch`（`unknown_kind`/`runner_missing`/`near_nep141_runner_missing`/`evm_chain_unsupported` 四种不可用原因，缺端口必须抛 `describeUnsupportedOriginDeposit`），`stage-amount.mjs` 增 `planBridgeStageAmount`（预留后 ≤ 0 → `SWAP_BRIDGE_AMOUNT_INSUFFICIENT`，同时给出 `bridgeAmtRaw`/`quoteAmtRaw` 供报价使用）。首段仍用用户输入金额判 > 0，保持旧行为。
+- 决定四（活动记录载荷归 Domain）：`execution.mjs` 增 `buildSwapActivityRecord`，symbol/toSymbol 大写、chain 小写、标题 `FROM ➔ TO`（分段附 `(Stage N)`）、缺金额给 `null`——`recordWalletActivity` 仍负责 id/时间戳/去重，Domain 只整形。
+- 后果：120 从 1064 → 1036 行（legacy 36,983 → 36,955），`npm run build` + `npm run check` 全绿；新增 16 例真调用测试 + 5 组变异。重试/回滚决策**不新增第二套**：仍由 `exec-order.mjs`（failed→refund/retried）、`exec-sequence` journal（中止后禁后续段）、`recovery.mjs`（followUp 续跑）承担。121/122 是同一函数体的续片，里面同样的手写 txHash 抛错留待后续卡替换。
+

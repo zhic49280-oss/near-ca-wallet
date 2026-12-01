@@ -91,6 +91,29 @@ export function computeBridgeAmountAfterReserve({ stageAmtRaw = '0', reserveRaw 
   return { ok: bridge > 0n, bridgeAmtRaw: bridge.toString(), stageAmtRaw: stage.toString() };
 }
 
+/**
+ * 跨链阶段入口校验：本段能真正发出去的金额 = 阶段金额 − 链原生 Gas 预留。
+ * 输入：{ stageAmtRaw, reserveRaw, isPostOriginDex, amountIn }
+ * 输出：{ ok, code, bridgeAmtRaw, quoteAmtRaw, reserveRaw }
+ * - 源链兑换后的段（isPostOriginDex）用 BigInt 判预留后余额，<= 0 → SWAP_BRIDGE_AMOUNT_INSUFFICIENT；
+ * - 首段沿用用户输入金额（amountIn，已是人类单位）判 > 0，预留只影响 bridgeAmtRaw；
+ * - 报价金额 quoteAmtRaw：源链兑换后的段扣预留，首段用原阶段金额（预留在余额校验里已扣）。
+ */
+export function planBridgeStageAmount({ stageAmtRaw = '0', reserveRaw = '0', isPostOriginDex = false, amountIn = 0 } = {}) {
+  const stage = toBig(stageAmtRaw) || 0n;
+  const reserve = toBig(reserveRaw) || 0n;
+  const bridge = stage > reserve ? stage - reserve : 0n;
+  const amt = Number(amountIn);
+  const ok = isPostOriginDex ? bridge > 0n : Number.isFinite(amt) && amt > 0;
+  return {
+    ok,
+    code: ok ? null : 'SWAP_BRIDGE_AMOUNT_INSUFFICIENT',
+    bridgeAmtRaw: bridge.toString(),
+    quoteAmtRaw: (isPostOriginDex ? bridge : stage).toString(),
+    reserveRaw: reserve.toString()
+  };
+}
+
 /** Arc 原生 18 位 → Arc USDC 6 位（整数除法，向下取整）。 */
 export function shiftArcNativeToUsdc6(raw) {
   const value = toBig(raw) || 0n;

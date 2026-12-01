@@ -1,4 +1,4 @@
-  // 执行序列/订单状态 Domain（src/domain/swap/exec-{sequence,order}.mjs）：浏览器随 NearCAFramework 平铺，
+  // 执行序列/订单状态/阶段守卫 Domain（src/domain/swap/exec-{sequence,order,guard}.mjs）：浏览器随 NearCAFramework 平铺，
   // Node 单测 safeRequire；缺失时留痕，并按「已完成的段不重放、终态不再自动轮询」处理。
   let _swapExecDomainCache;
   function getSwapExecDomain() {
@@ -7,7 +7,7 @@
     const exec = (host && host.NearCAExecution && host.NearCAExecution.swapExec) || (host && host.NearCAFramework) || null;
     if (exec && typeof exec.createSwapExecJournal === 'function') return (_swapExecDomainCache = exec);
     const merged = {};
-    ['./domain/swap/exec-sequence.mjs', './domain/swap/exec-order.mjs'].forEach((rel) => {
+    ['./domain/swap/exec-sequence.mjs', './domain/swap/exec-order.mjs', './domain/swap/exec-guard.mjs'].forEach((rel) => {
       const mod = safeRequire(rel);
       if (mod) Object.assign(merged, mod);
     });
@@ -51,14 +51,20 @@
     return st.swap.activeOrder;
   }
 
+  // 活动记录载荷在 Domain（buildSwapActivityRecord）：字段归一与标题口径只保留一份。
+  function swapActivityOf({ fromSymbol, toSymbol, chain, amount, txHash, stageLabel = '' }) {
+    const domain = getSwapPlanDomain();
+    if (domain && typeof domain.buildSwapActivityRecord === 'function') {
+      return domain.buildSwapActivityRecord({ fromSymbol, toSymbol, chain, amount, txHash, stageLabel });
+    }
+    return { type: 'swap', symbol: fromSymbol, toSymbol, chain, amount, txHash, title: `${fromSymbol} ➔ ${toSymbol}${stageLabel ? ` (${stageLabel})` : ''}` };
+  }
+
   // 同链兑换成功后的统一收口（stepper / 活跃记录 / toast / 刷新）。
   function finishSwapSuccess({ advanceStep, stepper, wallet, fromToken, toToken, amt, txHash, chain, stepIdx = 0 }) {
     advanceStep(stepIdx, 'done', { txHash, chain: chain || fromToken.blockchain });
     stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
-    recordWalletActivity(wallet, {
-      type: 'swap', symbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain,
-      amount: amt, txHash, title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-    });
+    recordWalletActivity(wallet, swapActivityOf({ fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain, amount: amt, txHash }));
     showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(txHash)}`);
     refreshAllBalancesAsync(false);
   }
@@ -78,6 +84,20 @@
     if (domain && typeof domain.describeStageBalanceError === 'function') return domain.describeStageBalanceError({ subject, txHash }, t);
     warnSwapDomainFallback('describeStageBalanceError');
     return t(`第一阶段兑换后余额未增加，已暂停第二阶段以保护既有余额 (Tx: ${txHash})`, `Balance did not increase after Stage 1 swap; Stage 2 paused to protect existing balance (Tx: ${txHash})`);
+  }
+
+  // 交易结果终态判定与桥订单准入在 Domain（exec-guard）：没有 txHash / 充值地址一律抛稳定错误码，绝不静默放行。
+  function requireSwapTxHashOf(res, stageKey) {
+    const domain = getSwapExecDomain();
+    if (domain && typeof domain.requireSwapTxHash === 'function') return domain.requireSwapTxHash(res, { t, stageKey });
+    if (!res || !res.txHash) throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
+    return res.txHash;
+  }
+  function requireBridgeDepositOf(res, stageKey, zhMessage, enMessage) {
+    const domain = getSwapExecDomain();
+    if (domain && typeof domain.requireBridgeDeposit === 'function') return domain.requireBridgeDeposit(res, { t, stageKey, zhMessage, enMessage });
+    if (res && res.depositAddress) return { depositAddress: res.depositAddress, memo: res.memo || null };
+    throw new Error((res && res.error) || t(zhMessage || '创建第一阶段跨链订单失败', enMessage || 'Failed to create Stage 1 cross-chain order'));
   }
 
   async function broadcastOriginDepositTx({ wallet, fromToken, amt, avail, depositAddress, gasOverride = null }) {
@@ -110,8 +130,10 @@
       evm: () => contracts.executeEvmTransfer({ wallet, chainKey: bc, toAddress: depositAddress, amount: amt, tokenContract: fromToken.contractAddress, decimals: fromToken.decimals, tokenBalance: avail, gasBuffer, gasPriceWei: gasMeta.gasPriceWei ?? null, gasLimit: gasMeta.gasLimit ?? null })
     };
     const runner = callers[plan.kind];
-    const available = runner && (plan.kind !== 'near_nep141' || typeof contracts.executeNearNep141Transfer === 'function') && (plan.kind !== 'evm' || Boolean(contracts.EVM_CHAINS && contracts.EVM_CHAINS[bc]));
-    if (!available) {
+    // 转出端口可用性在 Domain（planOriginDepositDispatch）：缺 runner / EVM 链未接通都在发网络前拦下。
+    const ports = { kind: plan.kind, chain: bc, hasRunner: Boolean(runner), hasNearNep141Transfer: typeof contracts.executeNearNep141Transfer === 'function', evmChainKeys: contracts.EVM_CHAINS ? Object.keys(contracts.EVM_CHAINS) : [] };
+    const dispatch = domain && typeof domain.planOriginDepositDispatch === 'function' ? domain.planOriginDepositDispatch(ports) : { available: Boolean(runner) };
+    if (!runner || !dispatch.available) {
       throw new Error(domain && typeof domain.describeUnsupportedOriginDeposit === 'function'
         ? domain.describeUnsupportedOriginDeposit({ chain: bc }, t)
         : t(`暂不支持从 ${bc.toUpperCase()} 自动发送源链交易`, `Auto origin deposit from ${bc.toUpperCase()} is unavailable`));
@@ -386,18 +408,18 @@
       setSwapError('');
       let _activeStepIdx = 0;
       const stepper = createTxStepperController(t('正在执行兑换', 'Executing Swap'), flowPlan.steps);
-      // 阶段划分/顺序在 Domain（planSwapExecSequence）：智能路由未知阶段或顺序错乱在发网络前中止。
-      const execStages = (() => {
+      // 阶段划分/顺序/步数兜底在 Domain（resolveExecStageKeys）：未知阶段或顺序错乱在发网络前中止。
+      const execKeys = (() => {
         const domain = getSwapExecDomain();
-        if (!domain || typeof domain.planSwapExecSequence !== 'function') { warnSwapDomainFallback('planSwapExecSequence'); return null; }
+        if (!domain || typeof domain.resolveExecStageKeys !== 'function') { warnSwapDomainFallback('resolveExecStageKeys'); return null; }
         try {
-          return domain.planSwapExecSequence({ quote: st.swap.quoteData || {} }).stages.map((stage) => stage.key);
+          return domain.resolveExecStageKeys({ quote: st.swap.quoteData || {}, minSteps: flowPlan.steps.length, fallbackSteps: flowPlan.steps }).stages;
         } catch (err) {
           throw new Error(toUserFriendlyError(err, '暂不支持该智能路由阶段', 'Unsupported smart route stage'));
         }
       })();
       // 阶段顺序/中止/重放在 Domain（createSwapExecJournal）：已完成段重放或失败后继续下一段都会被拒绝。
-      execSeq = createSwapExecJournalSafe(execStages && execStages.length >= flowPlan.steps.length ? execStages : flowPlan.steps);
+      execSeq = createSwapExecJournalSafe(execKeys || flowPlan.steps);
       const advanceStep = (idx, status, opts) => {
         if (execSeq && status !== 'error') execSeq.mark(idx, status, opts || {});
         _activeStepIdx = idx;
@@ -573,9 +595,7 @@
           depositAddress: depRes.depositAddress,
           gasOverride: originGasOverride
         });
-        if (!inTx || !inTx.txHash) {
-          throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-        }
+        requireSwapTxHashOf(inTx, 'origin_deposit');
         advanceStep(0, 'done', { txHash: inTx.txHash, chain: fromToken.blockchain });
         if (flowPlan.steps.length > 1) advanceStep(1, 'active');
         stepper.finish(true, { text: t('已从源链转出，目标链预计 1–3 分钟到账，可在下方查看进度', 'Sent from origin chain. Arriving in ~1–3 min — track progress below.'), inTransit: true, doneTitle: t('已转出，等待到账', 'Sent · Waiting for Arrival') });
@@ -597,15 +617,9 @@
           }
         });
         if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
-        recordWalletActivity(wallet, {
-          type: 'swap',
-          symbol: fromToken.symbol,
-          toSymbol: toToken.symbol,
-          chain: fromToken.blockchain,
-          amount: amt,
-          txHash: inTx.txHash,
-          title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-        });
+        recordWalletActivity(wallet, swapActivityOf({
+          fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain, amount: amt, txHash: inTx.txHash
+        }));
         renderSwapOrderCard();
         startSwapPolling(st.swap.activeOrder);
         showToast(`✅ ${t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min')}`);
@@ -636,15 +650,9 @@
               tokenBalance: avail,
               inputDecimals: fromToken.decimals
             });
-            recordWalletActivity(wallet, {
-              type: 'swap',
-              symbol: fromToken.symbol,
-              toSymbol: 'SOL',
-              chain: 'sol',
-              amount: amt,
-              txHash: origTx?.txHash || '',
-              title: `${fromToken.symbol} ➔ SOL (Stage 1)`
-            });
+            recordWalletActivity(wallet, swapActivityOf({
+              fromSymbol: fromToken.symbol, toSymbol: 'SOL', chain: 'sol', amount: amt, txHash: origTx?.txHash || '', stageLabel: 'Stage 1'
+            }));
             if (origTx?.txHash && typeof contracts.waitForSolanaTxConfirmation === 'function') {
               const origConfirmed = await contracts.waitForSolanaTxConfirmation(origTx.txHash, 45000);
               if (!origConfirmed) {
@@ -692,15 +700,9 @@
               slippageBps: st.swap.slippageBps,
               tokenBalance: avail
             });
-            recordWalletActivity(wallet, {
-              type: 'swap',
-              symbol: fromToken.symbol,
-              toSymbol: origStage.chain.toUpperCase(),
-              chain: origStage.chain,
-              amount: amt,
-              txHash: origTx?.txHash || '',
-              title: `${fromToken.symbol} ➔ ${origStage.chain.toUpperCase()} (Stage 1)`
-            });
+            recordWalletActivity(wallet, swapActivityOf({
+              fromSymbol: fromToken.symbol, toSymbol: origStage.chain.toUpperCase(), chain: origStage.chain, amount: amt, txHash: origTx?.txHash || '', stageLabel: 'Stage 1'
+            }));
             if (origTx?.txHash && typeof contracts.waitForEvmTxConfirmation === 'function') {
               const origConfirmed = await contracts.waitForEvmTxConfirmation(origStage.chain, origTx.txHash, 45000);
               if (!origConfirmed) {
@@ -772,15 +774,9 @@
             followUp: extraOrderFields || {}
           });
           if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(orderObj, wallet.id);
-          recordWalletActivity(wallet, {
-            type: 'swap',
-            symbol: fromToken.symbol,
-            toSymbol: toToken.symbol,
-            chain: fromToken.blockchain,
-            amount: amt,
-            txHash: originTxHash,
-            title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-          });
+          recordWalletActivity(wallet, swapActivityOf({
+            fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain, amount: amt, txHash: originTxHash
+          }));
           await intents.submitExternalDepositTxHash({
             depositAddress,
             txHash: originTxHash,
@@ -807,17 +803,15 @@
             : fromToken;
           const reserveNum = typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(bridgeToken.blockchain) : 0.002;
           const reserveRaw = BigInt(intents.toBaseUnits(String(reserveNum), bridgeToken.decimals));
-          const bridgeAmtRaw = (domain && typeof domain.computeBridgeAmountAfterReserve === 'function')
-            ? domain.computeBridgeAmountAfterReserve({ stageAmtRaw, reserveRaw: reserveRaw.toString() }).bridgeAmtRaw
-            : (BigInt(stageAmtRaw || '0') > reserveRaw ? (BigInt(stageAmtRaw || '0') - reserveRaw).toString() : '0');
+          // 阶段入口金额/预留校验在 Domain（planBridgeStageAmount）：扣完跨链 Gas 预留不足即中止，不放行第二阶段。
+          const bridgePlan = (domain && typeof domain.planBridgeStageAmount === 'function')
+            ? domain.planBridgeStageAmount({ stageAmtRaw, reserveRaw: reserveRaw.toString(), isPostOriginDex, amountIn: amt })
+            : { ok: isPostOriginDex ? BigInt(stageAmtRaw || '0') > reserveRaw : amt > 0, bridgeAmtRaw: (BigInt(stageAmtRaw || '0') > reserveRaw ? (BigInt(stageAmtRaw || '0') - reserveRaw).toString() : '0'), quoteAmtRaw: isPostOriginDex ? (BigInt(stageAmtRaw || '0') > reserveRaw ? (BigInt(stageAmtRaw || '0') - reserveRaw).toString() : '0') : stageAmtRaw };
+          if (!bridgePlan.ok) throw new Error(t('源链兑换后余额不足以支付跨链手续费', 'Post-swap balance insufficient for bridge gas'));
+          const bridgeAmtRaw = bridgePlan.bridgeAmtRaw;
           const bridgeAmtStr = isPostOriginDex ? intents.fromBaseUnits(bridgeAmtRaw, bridgeToken.decimals) : amtStr;
-          const bridgeAvail = isPostOriginDex
-            ? Number(intents.fromBaseUnits(stageAmtRaw, bridgeToken.decimals))
-            : avail;
-          if (isPostOriginDex ? (BigInt(bridgeAmtRaw) <= 0n) : (amt <= 0)) {
-            throw new Error(t('源链兑换后余额不足以支付跨链手续费', 'Post-swap balance insufficient for bridge gas'));
-          }
-          const quoteAmtRaw = isPostOriginDex ? bridgeAmtRaw : stageAmtRaw;
+          const bridgeAvail = isPostOriginDex ? Number(intents.fromBaseUnits(stageAmtRaw, bridgeToken.decimals)) : avail;
+          const quoteAmtRaw = bridgePlan.quoteAmtRaw;
           const liveIn = await intents.quoteIntentSwapOrWithdraw({
             originAsset: first.originAsset || fromToken.assetId,
             destinationAsset: first.destinationAsset,
@@ -830,9 +824,7 @@
             appFeeBps: outLeg ? 0 : 25,
             dry: false
           });
-          if (!liveIn.ok || !liveIn.depositAddress) {
-            throw new Error(liveIn.error || t('创建第一阶段跨链订单失败', 'Failed to create Stage 1 cross-chain order'));
-          }
+          requireBridgeDepositOf(liveIn, 'bridge_in');
           const destFollow = outLeg ? await buildDestDexFollowUp(outLeg.expectedOut) : {};
           const bridgeOutRecip = outLeg ? resolveBridgeOutRecipient(outLeg) : recipient;
           advanceStep(smartStep, 'active');
@@ -844,9 +836,7 @@
             depositAddress: liveIn.depositAddress,
             gasOverride: stages.length < activeQuote.stages.length ? null : originGasOverride
           });
-          if (!inTx || !inTx.txHash) {
-            throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-          }
+          requireSwapTxHashOf(inTx, 'bridge_in');
           const extraFields = {};
           if (swapLeg) {
             extraFields.followUpRefSwap = {
@@ -908,9 +898,7 @@
             recipientType: 'DESTINATION_CHAIN',
             dry: false
           });
-          if (!liveOut.ok || !liveOut.depositAddress) {
-            throw new Error(liveOut.error || t('创建第一阶段跨链订单失败', 'Failed to create Stage 1 cross-chain order'));
-          }
+          requireBridgeDepositOf(liveOut, 'bridge_out');
           const destFollow = await buildDestDexFollowUp(liveOut.amountOut || first.expectedOut);
           const bridgeToken = (!fromToken.contractAddress && first.hubContract && fromToken.symbol !== 'NEAR')
             ? { ...fromToken, contractAddress: first.hubContract, decimals: first.hubDecimals || fromToken.decimals, symbol: first.hubSymbol || fromToken.symbol }
@@ -926,9 +914,7 @@
             depositAddress: liveOut.depositAddress,
             gasOverride: isPostOriginDex ? null : originGasOverride
           });
-          if (!inTx || !inTx.txHash) {
-            throw new Error(t('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.'));
-          }
+          requireSwapTxHashOf(inTx, 'bridge_out');
           await commitSmartHubBridgeOrder({
             depositAddress: liveOut.depositAddress,
             memo: liveOut.memo || null,
@@ -962,28 +948,16 @@
           advanceStep(smartStep, 'done', { txHash: swapRes.txHash, chain: 'near' });
           if (!outLeg) {
             stepper.finish(true, { text: t('兑换成功', 'Swap completed'), doneTitle: t('兑换成功', 'Swap Completed') });
-            recordWalletActivity(wallet, {
-              type: 'swap',
-              symbol: fromToken.symbol,
-              toSymbol: toToken.symbol,
-              chain: fromToken.blockchain,
-              amount: amt,
-              txHash: swapRes.txHash,
-              title: `${fromToken.symbol} ➔ ${toToken.symbol}`
-            });
+            recordWalletActivity(wallet, swapActivityOf({
+              fromSymbol: fromToken.symbol, toSymbol: toToken.symbol, chain: fromToken.blockchain, amount: amt, txHash: swapRes.txHash
+            }));
             showToast(`✅ ${t('兑换成功', 'Swap completed')}: ${shortenAddr(swapRes.txHash)}`);
             refreshAllBalancesAsync(false);
             return;
           }
-          recordWalletActivity(wallet, {
-            type: 'swap',
-            symbol: fromToken.symbol,
-            toSymbol: first.outSymbol || toToken.symbol,
-            chain: 'near',
-            amount: amt,
-            txHash: swapRes.txHash,
-            title: `${fromToken.symbol} ➔ ${first.outSymbol || toToken.symbol} (Stage 1)`
-          });
+          recordWalletActivity(wallet, swapActivityOf({
+            fromSymbol: fromToken.symbol, toSymbol: first.outSymbol || toToken.symbol, chain: 'near', amount: amt, txHash: swapRes.txHash, stageLabel: 'Stage 1'
+          }));
           const postOutBal = await intents.fetchNearNep141Balances(nearId, { [first.tokenOut]: first.outDecimals || 8 }).catch(() => null);
           const stageOut = stageDeltaOf(preOutRaw, postOutBal?.[first.tokenOut]?.raw, swapRes.amountOut || first.expectedOut || '0');
           if (!stageOut.ok) throw new Error(describeStageBalanceFailure('', swapRes?.txHash));
@@ -1004,9 +978,7 @@
               recipientType: 'DESTINATION_CHAIN',
               dry: false
             });
-            if (!liveOut.ok || !liveOut.depositAddress) {
-              throw new Error(liveOut.error || t('获取第二阶段跨链桥路由失败', 'Failed to get Stage 2 bridge route'));
-            }
+            requireBridgeDepositOf(liveOut, 'near_swap', '获取第二阶段跨链桥路由失败', 'Failed to get Stage 2 bridge route');
             const bridgeDec = outLeg.hubDecimals || first.outDecimals || 8;
             const bridgeSym = outLeg.hubSymbol || first.outSymbol || 'PRL';
             const bridgeHuman = intents.fromBaseUnits(bridgeInRaw, bridgeDec);
