@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T05:00:29.865Z",
-  "totalLines": 48249,
+  "generatedAt": "2026-12-01T05:16:08.277Z",
+  "totalLines": 47261,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -104,7 +104,7 @@
     },
     {
       "path": "src/parts/near-intents/020-prices.part.js",
-      "lines": 872
+      "lines": 64
     },
     {
       "path": "src/parts/near-intents/030-ref-dex.part.js",
@@ -112,7 +112,7 @@
     },
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
-      "lines": 718
+      "lines": 595
     },
     {
       "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
-      "lines": 899
+      "lines": 842
     },
     {
       "path": "src/parts/near-intents/090-intents-exports.part.js",

@@ -8,3 +8,4 @@ export * from './stage-amount.mjs';
 export * from './route-plan.mjs';
 export * from './recovery.mjs';
 export * from './origin-deposit.mjs';
+export * from './relay.mjs';
