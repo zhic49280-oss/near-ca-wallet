@@ -70,16 +70,6 @@
   let _limitRefreshBaseText = '';
   let _limitOrderActionInFlight = false;
 
-  function formatPlainDecimalRate(num) {
-    if (!Number.isFinite(num) || num <= 0) return '';
-    const sig = Number(num.toPrecision(6));
-    if (!Number.isFinite(sig) || sig <= 0) return '';
-    const s = sig.toString();
-    if (!/e/i.test(s)) return s;
-    const absExp = Math.max(0, Math.min(18, Math.ceil(-Math.log10(sig)) + 5));
-    return sig.toFixed(absExp).replace(/\.?0+$/, '');
-  }
-
   async function refreshLimitMarketContextAsync() {
     const st = getState();
     const lo = getLimitOrders();
@@ -197,7 +187,7 @@
     if (liveRate !== null && Number.isFinite(liveRate) && liveRate > 0) {
       st.limit.liveMarketRate = liveRate;
       if (!st.limit.targetRate) {
-        st.limit.targetRate = formatPlainDecimalRate(liveRate);
+        st.limit.targetRate = limitPlainRate(liveRate);
         st.limit.snappedPoint = null;
         const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
         const rateEl = $('limit-target-rate');
@@ -292,8 +282,12 @@
     if (!listEl || !lo || !contracts) return;
 
     const chain = st.limit.chain || 'near';
-    const isHistory = st.limit.ordersTab === 'history';
-    const items = isHistory ? (st.limit.ordersHistory || []) : (st.limit.ordersActive || []);
+    const selectView = limitUiFn('selectLimitOrdersView');
+    const ordersView = selectView
+      ? selectView({ active: st.limit.ordersActive, history: st.limit.ordersHistory, tab: st.limit.ordersTab })
+      : { isHistory: st.limit.ordersTab === 'history', items: ((st.limit.ordersTab === 'history' ? st.limit.ordersHistory : st.limit.ordersActive) || []).slice(0, 20) };
+    const isHistory = ordersView.isHistory;
+    const items = ordersView.items;
     const tokenList = getLimitTokenListForChain(chain);
     const fw = typeof window !== 'undefined' ? window.NearCAFramework : null;
     if (fw && typeof fw.mountLimitOrdersPanel === 'function') {
@@ -339,7 +333,11 @@
         const rem = Number(contracts.fromBaseUnits(o.remain_amount || '0', sellMeta.decimals));
         const unclaimed = Number(contracts.fromBaseUnits(o.unclaimed_amount || '0', buyMeta.decimals));
         const bought = Number(contracts.fromBaseUnits(o.bought_amount || '0', buyMeta.decimals));
-        const pct = orig > 0 ? Math.min(100, Math.max(0, ((orig - rem) / orig) * 100)) : 0;
+        const pct = limitProgress({ total: orig, remaining: rem });
+        const orderId = String(o.order_id || '');
+        const inFlight = Boolean(st.limit.claimingOrderId || st.limit.cancellingOrderId);
+        const canClaim = limitCanClaim({ orderId, claimableAmount: unclaimed, isHistory, inFlight });
+        const canCancel = limitCanCancel({ orderId, isHistory, inFlight, hasRemaining: BigInt(String(o.remain_amount || '0')) > 0n });
         let priceTxt = '--';
         try {
           const px = lo.dclPointToPrice({ point: o.point, sellToken: o.sell_token, poolId: o.pool_id, sellDecimals: sellMeta.decimals, buyDecimals: buyMeta.decimals });
@@ -356,10 +354,10 @@
               <span>${t('进度', 'Filled')}: ${pct.toFixed(1)}% (${formatBal(orig - rem, 4)} / ${formatBal(orig, 4)})</span>
               <span>${t('已得', 'Got')}: ${formatBal(unclaimed > 0 ? unclaimed : bought, 4)} ${escapeHtml(buyMeta.symbol)}</span>
             </div>
-            ${!isHistory ? `
+            ${canClaim || canCancel ? `
               <div class="flex gap-2" style="margin-top:2px;">
-                ${unclaimed > 0 ? `<button type="button" class="mini-action-btn primary" data-action="claim-limit-order" data-order-id="${escapeHtml(o.order_id)}" data-buy-token="${escapeHtml(o.buy_token)}">${t('领取', 'Claim')} ${formatBal(unclaimed, 4)}</button>` : ''}
-                ${BigInt(String(o.remain_amount || '0')) > 0n ? `<button type="button" class="mini-action-btn" data-action="cancel-limit-order" data-chain="near" data-order-id="${escapeHtml(o.order_id)}" data-remain="${escapeHtml(o.remain_amount || '0')}" data-sell-token="${escapeHtml(o.sell_token)}" data-buy-token="${escapeHtml(o.buy_token)}">${t('撤单', 'Cancel')}</button>` : ''}
+                ${canClaim ? `<button type="button" class="mini-action-btn primary" data-action="claim-limit-order" data-order-id="${escapeHtml(orderId)}" data-buy-token="${escapeHtml(o.buy_token)}">${t('领取', 'Claim')} ${formatBal(unclaimed, 4)}</button>` : ''}
+                ${canCancel ? `<button type="button" class="mini-action-btn" data-action="cancel-limit-order" data-chain="near" data-order-id="${escapeHtml(orderId)}" data-remain="${escapeHtml(o.remain_amount || '0')}" data-sell-token="${escapeHtml(o.sell_token)}" data-buy-token="${escapeHtml(o.buy_token)}">${t('撤单', 'Cancel')}</button>` : ''}
               </div>
             ` : ''}
           </div>
@@ -375,9 +373,10 @@
         const make = Number(contracts.fromBaseUnits(o.makingAmount || '0', sellMeta.decimals));
         const rem = Number(contracts.fromBaseUnits(o.remainingMakingAmount || '0', sellMeta.decimals));
         const take = Number(contracts.fromBaseUnits(o.takingAmount || '0', buyMeta.decimals));
-        const pct = make > 0 ? Math.min(100, Math.max(0, ((make - rem) / make) * 100)) : 0;
+        const pct = limitProgress({ total: make, remaining: rem });
         const rateTxt = make > 0 && take > 0 ? `1 ${sellMeta.symbol} = ${formatBal(take / make, 4)} ${buyMeta.symbol}` : '--';
         const orderKey = o.orderKey || o.order || o.publicKey || '';
+        const canCancel = limitCanCancel({ orderId: orderKey, isHistory, inFlight: Boolean(st.limit.cancellingOrderId) });
         return `
           <div class="limit-order-card-item">
             <div class="flex items-center justify-between gap-2">
@@ -387,9 +386,9 @@
             <div class="limit-progress-track"><div class="limit-progress-fill" style="width:${pct.toFixed(1)}%;"></div></div>
             <div class="flex items-center justify-between" style="font-size:11.5px;color:var(--text-secondary);">
               <span>${formatBal(make, 4)} ${escapeHtml(sellMeta.symbol)} ➔ ${formatBal(take, 4)} ${escapeHtml(buyMeta.symbol)}</span>
-              <span>${escapeHtml(String(o.status || (isHistory ? 'Done' : 'Open')))}</span>
+              <span>${escapeHtml(limitStatusLabel(o, isHistory))}</span>
             </div>
-            ${!isHistory && orderKey ? `
+            ${canCancel ? `
               <div class="flex gap-2" style="margin-top:2px;">
                 <button type="button" class="mini-action-btn" data-action="cancel-limit-order" data-chain="sol" data-order-id="${escapeHtml(orderKey)}">${t('撤单并退租金', 'Cancel & Reclaim SOL')}</button>
               </div>
@@ -406,8 +405,9 @@
       const sellAmt = Number(contracts.fromBaseUnits(o.sellAmount || '0', sellMeta.decimals));
       const execSell = Number(contracts.fromBaseUnits(o.executedSellAmount || '0', sellMeta.decimals));
       const buyAmt = Number(contracts.fromBaseUnits(o.buyAmount || '0', buyMeta.decimals));
-      const pct = sellAmt > 0 ? Math.min(100, Math.max(0, (execSell / sellAmt) * 100)) : 0;
+      const pct = limitProgress({ total: sellAmt, executed: execSell });
       const rateTxt = sellAmt > 0 && buyAmt > 0 ? `1 ${sellMeta.symbol} = ${formatBal(buyAmt / sellAmt, 4)} ${buyMeta.symbol}` : '--';
+      const canCancel = limitCanCancel({ orderId: o.uid, isHistory, inFlight: Boolean(st.limit.cancellingOrderId) });
       return `
         <div class="limit-order-card-item">
           <div class="flex items-center justify-between gap-2">
@@ -417,9 +417,9 @@
           <div class="limit-progress-track"><div class="limit-progress-fill" style="width:${pct.toFixed(1)}%;"></div></div>
           <div class="flex items-center justify-between" style="font-size:11.5px;color:var(--text-secondary);">
             <span>${formatBal(sellAmt, 4)} ${escapeHtml(sellMeta.symbol)} ➔ ${formatBal(buyAmt, 4)} ${escapeHtml(buyMeta.symbol)}</span>
-            <span>${escapeHtml(String(o.status || '--'))}</span>
+            <span>${escapeHtml(limitStatusLabel(o, isHistory))}</span>
           </div>
-          ${!isHistory ? `
+          ${canCancel ? `
             <div class="flex gap-2" style="margin-top:2px;">
               <button type="button" class="mini-action-btn" data-action="cancel-limit-order" data-chain="${escapeHtml(chain)}" data-order-id="${escapeHtml(o.uid)}">${t('免费撤单', 'Cancel (0 Gas)')}</button>
             </div>
@@ -566,7 +566,7 @@
       : (chain === 'sol' ? '≈ 0.0005 SOL' : t('由网络自动扣除', 'Network auto-calculated'));
     const expiryLabel = chain === 'near'
       ? t('长期有效（成交或撤单前）', 'Good til cancelled')
-      : `${Number(st.limit.expiryDays) || 7} ${t('天', 'days')}`;
+      : `${limitExpiry(st.limit.expiryDays).days} ${t('天', 'days')}`;
     const flowSteps = btnState.action === 'approve'
       ? [
           { title: t(`授权 ${sellToken.symbol} 交易额度`, `Approve ${sellToken.symbol} allowance`), chain },
@@ -687,41 +687,9 @@
       }
 
       const sellRaw = contracts.toBaseUnits(String(st.limit.amountIn), sellToken.decimals);
-      const toPlainDec = (val) => {
-        const s = String(val ?? '').trim();
-        if (!s) return null;
-        if (/^\d+(\.\d+)?$/.test(s)) return s;
-        const m = s.match(/^(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/);
-        if (!m) {
-          const n = Number(s);
-          if (!Number.isFinite(n) || n < 0) return null;
-          return toPlainDec(n.toString());
-        }
-        const intPart = m[1];
-        const fracPart = m[2] || '';
-        const exp = Number(m[3]);
-        if (!Number.isFinite(exp)) return null;
-        const digits = intPart + fracPart;
-        const dotPos = intPart.length + exp;
-        if (dotPos <= 0) return `0.${'0'.repeat(-dotPos)}${digits}`;
-        if (dotPos >= digits.length) return `${digits}${'0'.repeat(dotPos - digits.length)}`;
-        return `${digits.slice(0, dotPos)}.${digits.slice(dotPos)}`;
-      };
-      const computeExactBuyRaw = (amtStr, rateStr, outDecimals) => {
-        const plainA = toPlainDec(amtStr);
-        const plainR = toPlainDec(rateStr);
-        if (plainA === null || plainR === null) {
-          throw new Error(t('请输入有效的数量和目标价格', 'Enter a valid amount and target price'));
-        }
-        const [aInt, aFrac = ''] = plainA.split('.');
-        const [rInt, rFrac = ''] = plainR.split('.');
-        const scale = BigInt(aFrac.length + rFrac.length);
-        const prod = BigInt((aInt + aFrac).replace(/^0+/, '') || '0') * BigInt((rInt + rFrac).replace(/^0+/, '') || '0');
-        const outDec = BigInt(outDecimals);
-        if (outDec >= scale) return (prod * (10n ** (outDec - scale))).toString();
-        return (prod / (10n ** (scale - outDec))).toString();
-      };
-      const buyRaw = computeExactBuyRaw(st.limit.amountIn, st.limit.targetRate, buyToken.decimals);
+      const buyRawRes = limitExactBuyRaw({ amount: st.limit.amountIn, rate: st.limit.targetRate, outDecimals: buyToken.decimals });
+      if (!buyRawRes.ok) throw new Error(t('请输入有效的数量和目标价格', 'Enter a valid amount and target price'));
+      const buyRaw = buyRawRes.raw;
       const sellBal = getLimitTokenBalance(wallet, sellToken);
 
       let orderRes = null;
@@ -754,7 +722,7 @@
           tokenBalance: sellBal
         });
       } else if (chain === 'sol') {
-        const expSec = Math.floor(Date.now() / 1000) + (Number(st.limit.expiryDays) || 7) * 86400;
+        const expSec = limitExpiry(st.limit.expiryDays).expiresAt;
         orderRes = await lo.placeSolanaLimitOrder({
           wallet,
           inputMint: sellToken.contractAddress,
@@ -768,7 +736,7 @@
           sellSymbol: sellToken.symbol
         });
       } else {
-        const validTo = Math.floor(Date.now() / 1000) + (Number(st.limit.expiryDays) || 7) * 86400;
+        const validTo = limitExpiry(st.limit.expiryDays).expiresAt;
         orderRes = await lo.placeEvmCowLimitOrder({
           wallet,
           chainKey: chain,

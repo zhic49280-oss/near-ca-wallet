@@ -1,5 +1,28 @@
   // ==================== Multi-Chain Limit Orders UI Controller ====================
 
+  // 限价单纯逻辑（有效期归一、价格偏移、订单状态码/进度/排序/撤单与领取判定）在 Domain
+  // （src/domain/limit/price.mjs）；旧分片只留 DOM 与中英文案：浏览器读 NearCAExecution.limitUi，
+  // Node 单测 safeRequire 真实模块；都缺失时显式回退并一次性 console.warn。
+  let _limitUiDomain;
+  const _limitUiWarned = new Set();
+  function limitUiFn(name) {
+    if (_limitUiDomain === undefined) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      _limitUiDomain = [host?.NearCAExecution?.limitUi, host?.NearCAFramework, safeRequire('./domain/limit/price.mjs')]
+        .find((candidate) => candidate && typeof candidate.selectLimitOrdersView === 'function') || null;
+    }
+    if (_limitUiDomain && typeof _limitUiDomain[name] === 'function') return _limitUiDomain[name];
+    if (!_limitUiWarned.has(name)) { _limitUiWarned.add(name); console.warn(`[limit] Domain ${name} unavailable; using legacy fallback`); }
+    return null;
+  }
+  const limitProgress = (input) => limitUiFn('computeLimitOrderProgress')?.(input) ?? 0;
+  const limitStatusLabel = (item, isHistory) => limitUiFn('formatLimitOrderStatusLabel')?.(item && item.status, { isHistory, t }) ?? String((item && item.status) || '--');
+  const limitCanCancel = (input) => limitUiFn('canCancelLimitOrder')?.(input) ?? Boolean(!input.isHistory && !input.inFlight && input.orderId && input.hasRemaining !== false);
+  const limitCanClaim = (input) => limitUiFn('canClaimLimitOrder')?.(input) ?? Boolean(!input.isHistory && !input.inFlight && input.orderId && Number(input.claimableAmount) > 0);
+  const limitExpiry = (days) => limitUiFn('resolveLimitExpiry')?.({ days }) ?? { days: Number(days) || 7, expiresAt: Math.floor(Date.now() / 1000) + (Number(days) || 7) * 86400 };
+  const limitPlainRate = (value) => limitUiFn('formatPlainRate')?.(value) ?? '';
+  const limitExactBuyRaw = (input) => limitUiFn('computeExactBuyRaw')?.(input) ?? { ok: false, raw: null };
+
   function getLimitTokenListForChain(chainKey) {
     const lo = getLimitOrders();
     const tokens = getTokens();
@@ -295,15 +318,12 @@
     const lo = getLimitOrders();
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const baseCanonical = Number(st.limit.liveMarketRate || st.limit.targetRate);
-    if (!Number.isFinite(baseCanonical) || baseCanonical <= 0) {
+    const offset = limitUiFn('computeLimitRateOffset');
+    let nextRate = offset ? offset({ baseRate: st.limit.liveMarketRate || st.limit.targetRate, inverted, pct }) : null;
+    if (nextRate === null) {
       showToast(t('暂无实时参考价', 'Live reference price unavailable'));
       return;
     }
-    const baseDisplay = inverted ? (1 / baseCanonical) : baseCanonical;
-    const nextDisplay = baseDisplay * (1 + Number(pct || 0));
-    if (!Number.isFinite(nextDisplay) || nextDisplay <= 0) return;
-    let nextRate = inverted ? (1 / nextDisplay) : nextDisplay;
     let nextPt = null;
     if (st.limit.chain === 'near' && lo) {
       const poolId = sellToken && buyToken
@@ -340,8 +360,8 @@
   }
 
   function applyLimitRateOffsetByIndex(idx) {
-    const mags = [0, 0.02, 0.05, 0.10];
-    const mag = mags[Number(idx)] ?? 0;
+    const magnitude = limitUiFn('limitRateOffsetMagnitude');
+    const mag = magnitude ? magnitude(idx) : ([0, 0.02, 0.05, 0.10][Number(idx)] ?? 0);
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
     return applyLimitRateOffset(inverted && mag > 0 ? -mag : mag);
@@ -405,7 +425,8 @@
 
   function setLimitExpiryDays(days) {
     const st = getState();
-    st.limit.expiryDays = Number(days) || 7;
+    const normalize = limitUiFn('normalizeLimitExpiryDays');
+    st.limit.expiryDays = normalize ? normalize(days) : (Number(days) || 7);
     if (typeof document !== 'undefined') {
       document.querySelectorAll('#limit-expiry-pills [data-exp-days]').forEach((b) => {
         b.classList.toggle('active', Number(b.getAttribute('data-exp-days')) === st.limit.expiryDays);
@@ -430,111 +451,66 @@
     const wallet = st.getActiveWallet();
     const chain = st.limit.chain || 'near';
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
-
-    if (st.limit.submitting) {
-      return { disabled: true, action: 'submit', text: t('提交中...', 'Submitting...'), error: '' };
+    const evaluate = limitUiFn('evaluateLimitSubmitState');
+    if (!evaluate) return { disabled: true, action: 'submit', text: t('当前链不支持限价单', 'Unsupported chain'), error: '' };
+    let evmSellBaseRaw = null;
+    if (lo && sellToken && lo.isEvmChainLimitSupported(chain)) {
+      try { evmSellBaseRaw = contracts.toBaseUnits(String(st.limit.amountIn || '0').trim(), sellToken.decimals); } catch (_) {}
     }
-    if (!wallet || !sellToken || !buyToken) {
-      return { disabled: true, action: 'submit', text: t('请选择挂单币对', 'Select limit pair'), error: '' };
+    const wnearEntry = wallet && wallet.nearNep141Balances && wallet.nearNep141Balances['wrap.near'];
+    const resolved = evaluate({
+      chain,
+      submitting: Boolean(st.limit.submitting),
+      hasWallet: Boolean(wallet),
+      hasSellToken: Boolean(sellToken),
+      hasBuyToken: Boolean(buyToken),
+      amountIn: st.limit.amountIn,
+      targetRate: st.limit.targetRate,
+      sellBalance: wallet && sellToken ? getLimitTokenBalance(wallet, sellToken) : null,
+      sellPrice: sellToken ? ((typeof sellToken.price === 'number' && sellToken.price > 0) ? sellToken.price : getSymbolPrice(sellToken.symbol === 'wNEAR' ? 'NEAR' : sellToken.symbol)) : null,
+      sellSymbol: sellToken && sellToken.symbol,
+      sellContract: sellToken && sellToken.contractAddress,
+      nearChainBalance: wallet ? contracts?.resolveWalletChainBalance(wallet, 'near') : null,
+      nearWrappedBalance: Number((wnearEntry && typeof wnearEntry === 'object') ? (wnearEntry.formatted ?? 0) : (wnearEntry || 0)),
+      dclStorageRegistered: st.limit.dclStorageRegistered,
+      nearPoolAvailable: !(lo && sellToken && buyToken) || Boolean(lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress)),
+      solUnavailable: Boolean(st.limit.solUnavailable),
+      evmAllowanceRaw: st.limit.evmAllowanceRaw,
+      evmAllowanceFailed: Boolean(st.limit.evmAllowanceFailed),
+      evmSellBaseRaw,
+      nativeGasBalance: wallet ? contracts?.resolveWalletChainBalance(wallet, chain) : null,
+      supportsEvm: Boolean(lo && lo.isEvmChainLimitSupported(chain)),
+      evmConfig: lo && lo.COW_CHAINS ? lo.COW_CHAINS[chain] : null,
+      sellIsNative: Boolean(lo && sellToken && (chain === 'sol' ? sellToken.contractAddress === lo.SOL_NATIVE_MINT : lo.isEvmNativeSentinel(sellToken.contractAddress))),
+      limits: {
+        dclStorageDeposit: Number(lo?.DCL_STORAGE_DEPOSIT_NEAR ?? 0.5),
+        dclGasReserve: Number(lo?.DCL_GAS_RESERVE_NEAR ?? 0.05),
+        solMinUsd: Number(lo?.SOL_LIMIT_MIN_USD ?? 5),
+        solGasReserve: Number(lo?.SOL_LIMIT_GAS_RESERVE ?? 0.005)
+      }
+    });
+    const params = resolved.params || {};
+    const symbol = params.symbol || (sellToken && sellToken.symbol);
+    switch (resolved.code) {
+      case 'submitting': return { disabled: true, action: 'submit', text: t('提交中...', 'Submitting...'), error: '' };
+      case 'no_pair': return { disabled: true, action: 'submit', text: t('请选择挂单币对', 'Select limit pair'), error: '' };
+      case 'no_pool': return { disabled: true, action: 'submit', text: t('该币对暂无流动性池', 'No pool for pair'), error: '' };
+      case 'need_input': return { disabled: true, action: 'submit', text: t('请输入数量与目标价', 'Enter amount & target price'), error: '' };
+      case 'insufficient_sell': return { disabled: true, action: 'submit', text: t(`${symbol} 余额不足`, `Insufficient ${symbol}`), error: '' };
+      case 'need_near_for_wrap': return { disabled: true, action: 'submit', text: t(`NEAR 余额不足 (需 ${params.required.toFixed(2)} NEAR)`, `Need ${params.required.toFixed(2)} NEAR`), error: '' };
+      case 'auto_wrap': return { disabled: false, action: 'submit', text: t(`自动封装 ${formatBal(params.wrapShortfall, 4)} NEAR 并提交限价单`, `Auto-Wrap ${formatBal(params.wrapShortfall, 4)} NEAR & Place Limit Order`), error: '' };
+      case 'sol_unavailable': return { disabled: true, action: 'submit', text: t('Solana 限价单服务暂不可用', 'Solana limit service unavailable'), error: '' };
+      case 'below_min_usd': return { disabled: true, action: 'submit', text: t(`低于最低限额 ($${params.minUsd})`, `Below $${params.minUsd} min`), error: '' };
+      case 'insufficient_sol': return { disabled: true, action: 'submit', text: t('SOL 余额不足 (含可退租金)', 'Insufficient SOL (+ rent)'), error: '' };
+      case 'insufficient_sol_rent': return { disabled: true, action: 'submit', text: t(`SOL 租金不足 (需 ${params.needed} SOL)`, `Need ${params.needed} SOL`), error: '' };
+      case 'wrap_native': return { disabled: true, action: 'submit', text: t(`请先封装为 ${params.wrappedSymbol}`, `Wrap to ${params.wrappedSymbol} first`), error: '' };
+      case 'checking_allowance': return { disabled: true, action: 'submit', text: t('正在检查授权...', 'Checking allowance...'), error: '' };
+      case 'retry_allowance': return { disabled: false, action: 'retry_allowance', text: t('授权检查失败 · 点击重试', 'Allowance check failed · Retry'), error: '' };
+      case 'insufficient_gas': return { disabled: true, action: 'approve', text: t(`${String(chain).toUpperCase()} Gas 不足 (需 >= ${params.gasReserve})`, `Insufficient ${String(chain).toUpperCase()} gas (>= ${params.gasReserve})`), error: '' };
+      case 'approve': return { disabled: false, action: 'approve', text: t(`授权 ${symbol}`, `Approve ${symbol}`), error: '' };
+      case 'ready': return { disabled: false, action: 'submit', text: t('提交限价单', 'Place Limit Order'), error: '' };
+      default: return { disabled: true, action: 'submit', text: t('当前链不支持限价单', 'Unsupported chain'), error: '' };
     }
-
-    const amt = Number(st.limit.amountIn);
-    const rate = Number(st.limit.targetRate);
-    const sellBal = Number(getLimitTokenBalance(wallet, sellToken) || 0);
-    const sellPrice = (typeof sellToken.price === 'number' && sellToken.price > 0) ? sellToken.price : getSymbolPrice(sellToken.symbol === 'wNEAR' ? 'NEAR' : sellToken.symbol);
-    const sellUsd = (Number.isFinite(amt) && amt > 0 && sellPrice) ? amt * sellPrice : null;
-
-    if (chain === 'near' && lo) {
-      const poolId = lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress);
-      if (!poolId) {
-        return { disabled: true, action: 'submit', text: t('该币对暂无流动性池', 'No pool for pair'), error: '' };
-      }
-      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(rate) || rate <= 0) {
-        return { disabled: true, action: 'submit', text: t('请输入数量与目标价', 'Enter amount & target price'), error: '' };
-      }
-      if (sellBal < amt) {
-        return { disabled: true, action: 'submit', text: t(`${sellToken.symbol} 余额不足`, `Insufficient ${sellToken.symbol}`), error: '' };
-      }
-      const nearAvail = Number(contracts?.resolveWalletChainBalance(wallet, 'near') || 0);
-      const minNear = st.limit.dclStorageRegistered !== true ? (lo.DCL_STORAGE_DEPOSIT_NEAR + lo.DCL_GAS_RESERVE_NEAR) : lo.DCL_GAS_RESERVE_NEAR;
-      const wnearEntry = wallet.nearNep141Balances && wallet.nearNep141Balances['wrap.near'];
-      const wnearOnly = Number((wnearEntry && typeof wnearEntry === 'object') ? (wnearEntry.formatted ?? 0) : (wnearEntry || 0));
-      const needsAutoWrap = sellToken.contractAddress === 'wrap.near' && amt > wnearOnly + 1e-8;
-      const wrapShortfall = needsAutoWrap ? (amt - wnearOnly) : 0;
-      if (nearAvail + 1e-9 < minNear + wrapShortfall) {
-        return { disabled: true, action: 'submit', text: t(`NEAR 余额不足 (需 ${(minNear + wrapShortfall).toFixed(2)} NEAR)`, `Need ${(minNear + wrapShortfall).toFixed(2)} NEAR`), error: '' };
-      }
-      return {
-        disabled: false,
-        action: 'submit',
-        text: needsAutoWrap
-          ? t(`自动封装 ${formatBal(wrapShortfall, 4)} NEAR 并提交限价单`, `Auto-Wrap ${formatBal(wrapShortfall, 4)} NEAR & Place Limit Order`)
-          : t('提交限价单', 'Place Limit Order'),
-        error: ''
-      };
-    }
-
-    if (chain === 'sol' && lo) {
-      if (st.limit.solUnavailable) {
-        return { disabled: true, action: 'submit', text: t('Solana 限价单服务暂不可用', 'Solana limit service unavailable'), error: '' };
-      }
-      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(rate) || rate <= 0) {
-        return { disabled: true, action: 'submit', text: t('请输入数量与目标价', 'Enter amount & target price'), error: '' };
-      }
-      if (sellUsd !== null && sellUsd < lo.SOL_LIMIT_MIN_USD) {
-        return { disabled: true, action: 'submit', text: t(`低于最低限额 ($${lo.SOL_LIMIT_MIN_USD})`, `Below $${lo.SOL_LIMIT_MIN_USD} min`), error: '' };
-      }
-      const isNativeSol = sellToken.contractAddress === lo.SOL_NATIVE_MINT;
-      const solAvail = Number(contracts?.resolveWalletChainBalance(wallet, 'sol') || 0);
-      if (isNativeSol) {
-        if (solAvail + 1e-9 < amt + lo.SOL_LIMIT_GAS_RESERVE) {
-          return { disabled: true, action: 'submit', text: t('SOL 余额不足 (含可退租金)', 'Insufficient SOL (+ rent)'), error: '' };
-        }
-      } else {
-        if (sellBal < amt) {
-          return { disabled: true, action: 'submit', text: t(`${sellToken.symbol} 余额不足`, `Insufficient ${sellToken.symbol}`), error: '' };
-        }
-        if (solAvail < lo.SOL_LIMIT_GAS_RESERVE) {
-          return { disabled: true, action: 'submit', text: t(`SOL 租金不足 (需 ${lo.SOL_LIMIT_GAS_RESERVE} SOL)`, `Need ${lo.SOL_LIMIT_GAS_RESERVE} SOL`), error: '' };
-        }
-      }
-      return { disabled: false, action: 'submit', text: t('提交限价单', 'Place Limit Order'), error: '' };
-    }
-
-    if (lo && lo.isEvmChainLimitSupported(chain)) {
-      const cfg = lo.COW_CHAINS[chain];
-      if (lo.isEvmNativeSentinel(sellToken.contractAddress)) {
-        return { disabled: true, action: 'submit', text: t(`请先封装为 ${cfg.wrappedSymbol}`, `Wrap to ${cfg.wrappedSymbol} first`), error: '' };
-      }
-      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(rate) || rate <= 0) {
-        return { disabled: true, action: 'submit', text: t('请输入数量与目标价', 'Enter amount & target price'), error: '' };
-      }
-      if (sellUsd !== null && sellUsd < cfg.minUsd) {
-        return { disabled: true, action: 'submit', text: t(`低于最低限额 ($${cfg.minUsd})`, `Below $${cfg.minUsd} min`), error: '' };
-      }
-      if (sellBal < amt) {
-        return { disabled: true, action: 'submit', text: t(`${sellToken.symbol} 余额不足`, `Insufficient ${sellToken.symbol}`), error: '' };
-      }
-      if (st.limit.evmAllowanceFailed) {
-        return { disabled: false, action: 'retry_allowance', text: t('授权检查失败 · 点击重试', 'Allowance check failed · Retry'), error: '' };
-      }
-      if (st.limit.evmAllowanceRaw === null || st.limit.evmAllowanceRaw === undefined) {
-        return { disabled: true, action: 'submit', text: t('正在检查授权...', 'Checking allowance...'), error: '' };
-      }
-      try {
-        const sellBase = BigInt(contracts.toBaseUnits(String(st.limit.amountIn || '0').trim(), sellToken.decimals));
-        if (BigInt(st.limit.evmAllowanceRaw) < sellBase) {
-          const nativeBal = Number((wallet.nativeBalances && wallet.nativeBalances[chain]) ?? 0);
-          if (nativeBal + 1e-12 < Number(cfg.gasReserve || 0.0015)) {
-            return { disabled: true, action: 'approve', text: t(`${String(chain).toUpperCase()} Gas 不足 (需 >= ${cfg.gasReserve})`, `Insufficient ${String(chain).toUpperCase()} gas (>= ${cfg.gasReserve})`), error: '' };
-          }
-          return { disabled: false, action: 'approve', text: t(`授权 ${sellToken.symbol}`, `Approve ${sellToken.symbol}`), error: '' };
-        }
-      } catch (_) {}
-      return { disabled: false, action: 'submit', text: t('提交限价单', 'Place Limit Order'), error: '' };
-    }
-
-    return { disabled: true, action: 'submit', text: t('当前链不支持限价单', 'Unsupported chain'), error: '' };
   }
 
   function computeNearLimitWorseMarketPct({ sellToken, buyToken, rate, poolId }) {
@@ -557,6 +533,8 @@
     if (!Number.isFinite(dclMktRate) || dclMktRate <= 0) {
       dclMktRate = Number(st.limit.liveMarketRate);
     }
+    const worse = limitUiFn('computeLimitWorseMarketPct');
+    if (worse) return worse({ rate, marketRate: dclMktRate });
     if (!Number.isFinite(dclMktRate) || dclMktRate <= 0 || rate >= dclMktRate) return 0;
     return ((dclMktRate - rate) / dclMktRate) * 100;
   }
