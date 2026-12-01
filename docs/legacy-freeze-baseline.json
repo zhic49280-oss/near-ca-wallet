@@ -1,10 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:47:05.693Z",
-  "totalLines": 36563,
-  "generatedAt": "2026-12-01T11:26:11.403Z",
-  "totalLines": 36287,
-  "generatedAt": "2026-12-01T11:36:11.649Z",
-  "totalLines": 36506,
+  "generatedAt": "2026-12-01T11:52:21.411Z",
+  "totalLines": 35433,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -24,15 +20,15 @@
     },
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
-      "lines": 719
+      "lines": 678
     },
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
-      "lines": 209
+      "lines": 206
     },
     {
       "path": "src/parts/chain-contracts/060-bitcoin.part.js",
-      "lines": 343
+      "lines": 296
     },
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
@@ -44,11 +40,11 @@
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
-      "lines": 398
+      "lines": 387
     },
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
-      "lines": 383
+      "lines": 371
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
@@ -56,7 +52,7 @@
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
-      "lines": 468
+      "lines": 375
     },
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
@@ -72,7 +68,7 @@
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 729
+      "lines": 709
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
@@ -84,7 +80,7 @@
     },
     {
       "path": "src/parts/near-intents/000-core-utils.part.js",
-      "lines": 416
+      "lines": 387
     },
     {
       "path": "src/parts/near-intents/010-near-tokens.part.js",
@@ -96,11 +92,11 @@
     },
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
-      "lines": 538
+      "lines": 532
     },
     {
       "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
-      "lines": 637
+      "lines": 621
     },
     {
       "path": "src/parts/near-intents/050-near-pair-swap.part.js",
@@ -116,7 +112,7 @@
     },
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
-      "lines": 790
+      "lines": 754
     },
     {
       "path": "src/parts/near-intents/090-intents-exports.part.js",
@@ -200,7 +196,7 @@
     },
     {
       "path": "src/parts/ui-controller/110-swap-quote.part.js",
-      "lines": 569
+      "lines": 546
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
@@ -220,11 +216,11 @@
     },
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
-      "lines": 497
+      "lines": 483
     },
     {
       "path": "src/parts/ui-controller/131-swap-orders-followup.part.js",
-      "lines": 692
+      "lines": 626
     },
     {
       "path": "src/parts/ui-controller/140-token-picker.part.js",
@@ -232,11 +228,11 @@
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 724
+      "lines": 642
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 729
+      "lines": 715
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
@@ -256,11 +252,11 @@
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 1148
+      "lines": 1126
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 873
+      "lines": 867
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
