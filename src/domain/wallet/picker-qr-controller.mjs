@@ -24,6 +24,7 @@ export function createTokenPickerController(runtime = {}) {
     getTokens,
     getIntents,
     getSwapDomain,
+    getTokenPickerDomain = () => null,
     getLimitTokenSelectDomain = () => null,
     t = (zh) => zh,
     formatBal = (v) => String(v ?? '--'),
@@ -241,7 +242,8 @@ export function createTokenPickerController(runtime = {}) {
     }
 
     const emptyText = t('未找到匹配的代币', 'No matching tokens found');
-    const rows = buildPickerRows({
+    const pickerMod = typeof getTokenPickerDomain === 'function' ? getTokenPickerDomain() : null;
+    const rows = (pickerMod && typeof pickerMod.buildPickerRows === 'function' ? pickerMod.buildPickerRows : buildPickerRows)({
       pickerCatalog,
       query: search,
       chainFilter: activeChain,

@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-01T16:37:06.542Z",
-  "totalLines": 23044,
+  "generatedAt": "2026-12-01T17:16:41.792Z",
+  "totalLines": 15062,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
-      "lines": 200
+      "lines": 143
     },
     {
       "path": "src/parts/chain-contracts/010-staking-pools-data.part.js",
@@ -12,15 +12,15 @@
     },
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
-      "lines": 485
+      "lines": 135
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
-      "lines": 528
+      "lines": 103
     },
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
-      "lines": 678
+      "lines": 328
     },
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
@@ -32,43 +32,43 @@
     },
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
-      "lines": 488
+      "lines": 217
     },
     {
       "path": "src/parts/chain-contracts/071-evm-transfers.part.js",
-      "lines": 506
+      "lines": 55
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
-      "lines": 387
+      "lines": 128
     },
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
-      "lines": 371
+      "lines": 139
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
-      "lines": 157
+      "lines": 71
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
-      "lines": 375
+      "lines": 109
     },
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
-      "lines": 258
+      "lines": 112
     },
     {
       "path": "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
-      "lines": 113
+      "lines": 45
     },
     {
       "path": "src/parts/chain-contracts/135-live-gas-estimator.part.js",
-      "lines": 147
+      "lines": 90
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 709
+      "lines": 179
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
@@ -80,39 +80,39 @@
     },
     {
       "path": "src/parts/near-intents/000-core-utils.part.js",
-      "lines": 387
+      "lines": 199
     },
     {
       "path": "src/parts/near-intents/010-near-tokens.part.js",
-      "lines": 406
+      "lines": 87
     },
     {
       "path": "src/parts/near-intents/030-ref-dex.part.js",
-      "lines": 250
+      "lines": 102
     },
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
-      "lines": 532
+      "lines": 73
     },
     {
       "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
-      "lines": 621
+      "lines": 80
     },
     {
       "path": "src/parts/near-intents/050-near-pair-swap.part.js",
-      "lines": 245
+      "lines": 39
     },
     {
       "path": "src/parts/near-intents/060-bridges.part.js",
-      "lines": 91
+      "lines": 33
     },
     {
       "path": "src/parts/near-intents/070-smart-hub.part.js",
-      "lines": 364
+      "lines": 48
     },
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
-      "lines": 754
+      "lines": 96
     },
     {
       "path": "src/parts/near-intents/090-intents-exports.part.js",
@@ -200,7 +200,7 @@
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
-      "lines": 221
+      "lines": 70
     },
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
@@ -224,7 +224,7 @@
     },
     {
       "path": "src/parts/ui-controller/140-token-picker.part.js",
-      "lines": 331
+      "lines": 95
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
@@ -236,7 +236,7 @@
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
-      "lines": 376
+      "lines": 103
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
@@ -260,11 +260,11 @@
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
-      "lines": 231
+      "lines": 40
     },
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
-      "lines": 497
+      "lines": 186
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
@@ -272,11 +272,11 @@
     },
     {
       "path": "src/parts/ui-controller/190-mining.part.js",
-      "lines": 233
+      "lines": 107
     },
     {
       "path": "src/parts/ui-controller/200-solana-rent.part.js",
-      "lines": 236
+      "lines": 79
     },
     {
       "path": "src/parts/ui-controller/210-near-storage.part.js",
@@ -296,7 +296,7 @@
     },
     {
       "path": "src/parts/ui-controller/231-qr-scanner.part.js",
-      "lines": 244
+      "lines": 148
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",

@@ -28,6 +28,7 @@ export function createPerpCoreController(runtime = {}) {
     getState,
     getHyperliquid = () => null,
     getFavoritesApi = () => null,
+    resolveDomainFn = null,
     t = (zh) => zh,
     readStorage = () => null,
     writeStorage = () => {},
@@ -47,6 +48,7 @@ export function createPerpCoreController(runtime = {}) {
 
   let _intervalPrefsLoaded = false;
   let _activeTpSlFocusKind = null;
+  const domainFn = (name, fallback) => (typeof resolveDomainFn === 'function' ? resolveDomainFn(name) : fallback);
 
   function loadIntervalPrefs() {
     const st = getState();
@@ -168,11 +170,13 @@ export function createPerpCoreController(runtime = {}) {
   }
 
   function formatDisplayPair(coin) {
-    return parsePerpCoinName(coin).pairLabel || '--';
+    const parse = domainFn('parsePerpCoinName', parsePerpCoinName) || parsePerpCoinName;
+    return parse(coin).pairLabel || '--';
   }
 
   function extractDexBadge(coin) {
-    return parsePerpCoinName(coin).dexTag || '';
+    const parse = domainFn('parsePerpCoinName', parsePerpCoinName) || parsePerpCoinName;
+    return parse(coin).dexTag || '';
   }
 
   function getSelectedMarket() {
@@ -244,14 +248,16 @@ export function createPerpCoreController(runtime = {}) {
     const minNotional = hl ? hl.HL_MIN_ORDER_USD : 10;
     const contract = resolvePerpContractParams(market);
 
-    const quote = computePerpOrderQuote({
+    const computeQuote = domainFn('computePerpOrderQuote', computePerpOrderQuote);
+    const validateOrder = domainFn('validatePerpOrder', validatePerpOrder);
+    const quote = typeof computeQuote === 'function' ? computeQuote({
       side, orderType, leverage: lev, inputUnit, amount: rawInputVal, limitPrice: limitPx, markPx,
       szDecimals: contract.szDecimals, maxLeverage: contract.maxLeverage || 100,
       makerFeeRate: acct ? acct.makerFeeRate : null, takerFeeRate: acct ? acct.takerFeeRate : null,
       formatSize: hl && typeof hl.formatHlSize === 'function' ? (v, d) => hl.formatHlSize(v, d) : null,
       formatPrice: hl && market && typeof hl.formatHlPrice === 'function' ? (v, d) => hl.formatHlPrice(v, d) : null
-    });
-    const verdict = quote ? validatePerpOrder({
+    }) : null;
+    const verdict = (quote && typeof validateOrder === 'function') ? validateOrder({
       quote, submitting: Boolean(st.perp.submitting), marketReady: Boolean(market && markPx), reduceOnly,
       limitPriceReady: !(quote.isLimitLike && (!Number.isFinite(limitPx) || limitPx <= 0)),
       availableMargin: availMargin, minNotionalUsd: minNotional
@@ -311,7 +317,8 @@ export function createPerpCoreController(runtime = {}) {
       return { visible: false, rows: [] };
     }
     const buildRow = (side) => {
-      const est = computePerpTpSlSideEstimate(_activeTpSlFocusKind, side, triggerPx, entryPx, size, margin);
+      const calcTpSl = domainFn('computePerpTpSlSideEstimate', computePerpTpSlSideEstimate);
+      const est = typeof calcTpSl === 'function' ? calcTpSl(_activeTpSlFocusKind, side, triggerPx, entryPx, size, margin) : null;
       const sideLabel = side === 'long' ? t('开多', 'Long') : t('开空', 'Short');
       const pnlLabel = t('盈亏', 'PnL');
       if (!est || !est.valid || !Number.isFinite(est.pnl)) {

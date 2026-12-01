@@ -61,7 +61,10 @@
 
   const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
   const SOLANA_RPC_ENDPOINTS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
-  getChainsShared().appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+  const _sharedInit = getChainsShared();
+  if (_sharedInit && typeof _sharedInit.appendLocalSolanaProxyEndpoint === 'function') {
+    _sharedInit.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+  }
   const SOLSCAN_TX = 'https://solscan.io/tx/';
   const JUPITER_BASE_URL = (root && root.NEXUS_JUPITER_BASE_URL) || NEXUS_ENDPOINTS.JUPITER_BASE_URL || (NEXUS_ENDPOINTS.JUPITER_BASE_URL = 'https://lite-api.jup.ag');
   const JUPITER_API_URL = `${JUPITER_BASE_URL}/swap/v1`;
@@ -97,21 +100,42 @@
     return mod;
   }
 
-  const EVM_CHAINS = getChainsShared().createLazyTable(() => {
+  function createConfigLazyTable(read) {
+    const shared = getChainsShared();
+    if (shared && typeof shared.createLazyTable === 'function') return shared.createLazyTable(read);
+    return new Proxy(Object.create(null), {
+      get(_target, prop) { const table = read(); return table ? table[prop] : undefined; },
+      has(_target, prop) { const table = read(); return Boolean(table && prop in table); },
+      ownKeys() { const table = read(); return table ? Reflect.ownKeys(table) : []; },
+      getOwnPropertyDescriptor(_target, prop) {
+        const table = read();
+        if (!table || !Object.prototype.hasOwnProperty.call(table, prop)) return undefined;
+        return { value: table[prop], enumerable: true, configurable: true, writable: false };
+      },
+      set() { return false; },
+      deleteProperty() { return false; }
+    });
+  }
+
+  const EVM_CHAINS = createConfigLazyTable(() => {
     const registry = getEvmRegistry();
     return registry ? registry.EVM_CHAINS : null;
   });
 
   let _gasBuffersCache = null;
-  const DEFAULT_GAS_BUFFERS = getChainsShared().createLazyTable(() => {
+  const DEFAULT_GAS_BUFFERS = createConfigLazyTable(() => {
     if (_gasBuffersCache) return _gasBuffersCache;
     const registry = getEvmRegistry();
-    const merged = getChainsShared().readMergedGasBuffers(() => registry);
-    if (registry && registry.EVM_CHAINS) _gasBuffersCache = merged;
+    const shared = getChainsShared();
+    const merged = shared ? shared.readMergedGasBuffers(() => registry) : null;
+    if (registry && registry.EVM_CHAINS && merged) _gasBuffersCache = merged;
     return merged;
   });
 
-  const GAS_CHAIN_ALIASES = getChainsShared().GAS_CHAIN_ALIASES;
+  const GAS_CHAIN_ALIASES = createConfigLazyTable(() => {
+    const shared = getChainsShared();
+    return shared ? shared.GAS_CHAIN_ALIASES : null;
+  });
 
   function getNativeGasReserve(chainKey) {
     return getChainsShared().resolveNativeGasReserve(chainKey, DEFAULT_GAS_BUFFERS, GAS_CHAIN_ALIASES);

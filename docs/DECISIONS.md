@@ -1591,3 +1591,10 @@
 - **决定二（`100/101/110/130` 拆为目录/报价/订单三控制器）**：将报价防抖/多路由比价、目录缓存/收款锁、订单轮询与二次确认关闭分别迁入 `catalog-controller`/`quote-controller`/`order-controller`，四片合并降至 526 行。
 - **决定三（`060/061` 与 `020/030` 下沉 Wallet Domain）**：代币详情拆为 `token-detail-{format,history,flow}.mjs`，导航与引导拆为 `navigation-flow.mjs` 与 `onboarding-flow.mjs`；原始助记词严禁进 Domain/State，`ensureWalletVaultAsync` 严格早于 `saveWallets()`。
 - **后果**：缓存升级至 `7.23`，legacy 总行数由 `27,827` 降至 **23,044**（单批净减 **4,783 行**，累计较交接基线净减 **10,492 行**）。
+
+## 2026-12-02 · Swarm Batch 5：`chain-contracts` / `near-intents` / `ui-controller` 尾片全面薄壳化，为 F4 终局清场
+
+- **决定一（`chain-contracts` 14 片拆入 `src/chains/{near,evm,solana,shared}`）**：NEAR 侧 7 片迁入 7 个 ≤398 行 `chains/near/*.mjs` 并经 `chains-near-bridge.mjs` 发布；EVM/Solana/RPC/工具 7 片迁入 `chains/{evm,solana,shared}/*.mjs` 并经 `NearCAExecution.chainsShared` 发布；所有私钥与签名逻辑严格留在 `src/chains/` 内，`chain-contracts` 整体降至 2,452 行薄代理。
+- **决定二（`near-intents` 9 片拆入 12 个 `domain/swap/intents-*.mjs`）**：将跨链中继、机密意图、1Click、SmartHub、PRL 与 NEAR 币对客户端拆分为 12 个 ≤381 行模块经 `near-intents-bridge.mjs` 发布，`near-intents` 整体降至 847 行薄代理，并同步剪枝 `check-dep-boundary.js` 中 1 条失效的旧拼接引用（`2/2 → 1/1`）。
+- **决定三（`ui-controller` 剩余 8 个功能页下沉 Domain 控制器）**：Earn/Perps-Core/选币/扫码/Solana 租金/挖矿/交易流程弹窗全部迁入 4 个 ≤447 行 Domain 控制器，保持 `src/app/main.jsx` 不越 600 行红线（当前 599 行）。
+- **后果**：缓存升级至 `7.24`，legacy 总行数由 `23,044` 骤降至 **15,062**（单批净减 **7,982 行**，累计较交接前 `33,536` 净减 **18,474 行**，较重构起点 `50,292` 累计压减 **70.1%**）；下一步已具备直接进入 **F2/F4 终局（拆 IIFE、迁 `state` 三片、删 `src/parts/`、切单次 Vite 构建）** 的条件。

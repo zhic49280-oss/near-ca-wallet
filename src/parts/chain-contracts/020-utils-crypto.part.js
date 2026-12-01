@@ -3,7 +3,11 @@
   let _rpcPoolRegistry = null;
   function getRpcPoolRegistry() {
     if (!_rpcPoolRegistry) {
-      _rpcPoolRegistry = getChainsShared().createChainRpcPoolRegistry({
+      const shared = getChainsShared();
+      if (shared && typeof shared.appendLocalSolanaProxyEndpoint === 'function') {
+        shared.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+      }
+      _rpcPoolRegistry = shared.createChainRpcPoolRegistry({
         getInfra,
         shouldCooldown: shouldCooldownRpcError,
         solanaEndpoints: SOLANA_RPC_ENDPOINTS,

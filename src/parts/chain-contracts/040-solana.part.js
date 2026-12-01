@@ -27,6 +27,10 @@
   let _solanaRpcCaller = null;
   function getSolanaRpcCaller() {
     if (_solanaRpcCaller) return _solanaRpcCaller;
+    const shared = getChainsShared();
+    if (shared && typeof shared.appendLocalSolanaProxyEndpoint === 'function') {
+      shared.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+    }
     const chains = requireSolanaChains('callSolanaRpc');
     _solanaRpcCaller = chains.createSolanaRpcCaller({
       endpoints: SOLANA_RPC_ENDPOINTS,

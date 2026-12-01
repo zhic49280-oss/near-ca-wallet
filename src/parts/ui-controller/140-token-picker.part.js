@@ -43,9 +43,8 @@
       getTokens,
       getIntents,
       getSwapDomain,
-      getLimitTokenSelectDomain: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution?.limitUi)
-        || safeRequire('./domain/limit/token-select.mjs')
-        || null,
+      getLimitTokenSelectDomain: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution?.limitUi) || safeRequire('./domain/limit/token-select.mjs') || null,
+      getTokenPickerDomain: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution?.tokenPicker) || safeRequire('./domain/wallet/token-picker.mjs') || null,
       t,
       formatBal,
       formatTokenPrice,

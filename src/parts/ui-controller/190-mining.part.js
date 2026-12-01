@@ -18,7 +18,7 @@
     _miningCtrl = mod.createMiningController({
       getState,
       getMining,
-      ensureMiningLoaded,
+      ensureMiningLoaded: ensureMiningProLoaded,
       t,
       formatBal,
       toUserFriendlyError,

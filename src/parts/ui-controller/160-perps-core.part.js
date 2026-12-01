@@ -2,16 +2,19 @@
   // 核心编排（周期偏好/自选/杠杆边界/单位切换/下单校验/TP-SL 预估）已迁至 src/domain/perps/core-controller.mjs；
   // 本分片仅保留 Domain 桥解析、DOM 属性写入及向下兼容的函数转发。
 
-  let _perpsDomainCache;
+  let _perpsReqCache;
   const _perpsDomainWarned = {};
   function getPerpsDomain() {
     const host = typeof globalThis !== 'undefined' ? globalThis : null;
     const fw = host && host.NearCAFramework;
-    if (fw && typeof fw.computePerpOrderQuote === 'function') return (_perpsDomainCache = fw);
+    if (fw && typeof fw.computePerpOrderQuote === 'function') return fw;
     const bridge = host && host.NearCAExecution && host.NearCAExecution.perps;
-    if (bridge && typeof bridge.computePerpOrderQuote === 'function') return (_perpsDomainCache = bridge);
-    const mod = safeRequire('./domain/perps/index.mjs');
-    return (_perpsDomainCache = mod && typeof mod.computePerpOrderQuote === 'function' ? mod : null);
+    if (bridge && typeof bridge.computePerpOrderQuote === 'function') return bridge;
+    if (_perpsReqCache === undefined) {
+      const mod = safeRequire('./domain/perps/index.mjs');
+      _perpsReqCache = mod && typeof mod.computePerpOrderQuote === 'function' ? mod : null;
+    }
+    return _perpsReqCache;
   }
   function perpDomainFn(name) {
     const domain = getPerpsDomain();
@@ -42,6 +45,7 @@
     _perpCoreCtrl = createCtrl({
       getState,
       getHyperliquid,
+      resolveDomainFn: perpDomainFn,
       getFavoritesApi: () => (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework?.perpFavorites : null),
       t,
       readStorage: (k) => (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function' ? localStorage.getItem(k) : null),
