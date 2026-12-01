@@ -1,7 +1,9 @@
   // ==================== Multi-Chain Balance & Price Sync ====================
-  // 余额同步纯逻辑的唯一实现在 src/domain/wallet/balance-sync.mjs：
-  // 并发闸门、质押/发现 TTL、乐观扣款与回填对账、软超时、失败链降级显示（-- 而非 0）。
-  // 旧分片只保留请求编排、DOM 与 renderAll；缺桥时 console.warn 一次并明确失败。
+  // 这一片只剩「请求编排 + DOM + renderAll」：
+  // - 纯判定（并发闸门、质押/发现 TTL、乐观扣款对账、软超时、失败降级）→ src/domain/wallet/balance-sync.mjs；
+  // - 聚合/去重/整形/写回/价格索引 → src/domain/wallet/balances.mjs；
+  // - 扇出并发上限与单飞 → src/infra/balance-fanout.mjs（内部复用 rpc-pool）。
+  // 失败链一律 `isLive=false` + 金额 `null`（UI 显示 `--`，绝不写 0）；缺桥时 console.warn 一次并明确失败。
 
   let _balanceSyncDomain = null;
   let _balanceSyncWarned = false;
@@ -26,6 +28,64 @@
     return _pendingSpendStore;
   }
 
+  // 多链余额聚合（查询列去重 / 结果整形 / 幂等写回 / 价格索引）的唯一实现在
+  // src/domain/wallet/balances.mjs。缺桥时价格类读取降级为 null（UI 显示 `--`，绝不编造），
+  // 余额写回路径调用 requireBalanceAggregate 显式失败。
+  let _balanceAggregateDomain = null;
+  let _balanceAggregateWarned = false;
+  let _balanceAggregateMissing = false;
+  function loadBalanceAggregate(feature) {
+    if (!_balanceAggregateDomain && !_balanceAggregateMissing) {
+      _balanceAggregateDomain = (globalThis.NearCAExecution && globalThis.NearCAExecution.balanceAggregate) || safeRequire('./domain/wallet/balances.mjs') || null;
+      if (!_balanceAggregateDomain) {
+        _balanceAggregateMissing = true;
+        if (!_balanceAggregateWarned) {
+          _balanceAggregateWarned = true;
+          console.warn('[legacy] balance aggregate domain bridge unavailable (NearCAExecution.balanceAggregate / src/domain/wallet/balances.mjs); balances will fail explicitly and prices degrade to --');
+        }
+      }
+    }
+    return _balanceAggregateDomain;
+  }
+  function requireBalanceAggregate(feature) {
+    const domain = loadBalanceAggregate(feature);
+    if (domain) return domain;
+    const err = new Error(t('余额聚合模块不可用，请更新应用后重试', 'Balance aggregation module unavailable; please update the app'));
+    err.code = 'BALANCE_AGGREGATE_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  // 扇出编排（并发上限 + 单飞）的唯一实现在 src/infra/balance-fanout.mjs。
+  // 缺桥时显式回退到旧的 Promise.all 全并发，并只告警一次。
+  const CHAIN_FETCH_TIMEOUT_MS = 3000;
+  let _balanceFanout = null;
+  let _balanceFanoutWarned = false;
+  function getBalanceFanout() {
+    if (_balanceFanout) return _balanceFanout;
+    const infra = getInfra();
+    const api = (infra && typeof infra.createBalanceFanout === 'function') ? infra : safeRequire('./infra/balance-fanout.mjs');
+    const settle = (promise) => Promise.resolve(promise).then(
+      (value) => ({ ok: true, value }),
+      (error) => ({ ok: false, error })
+    );
+    if (api && typeof api.createBalanceFanout === 'function') {
+      _balanceFanout = api.createBalanceFanout({});
+      _balanceFanout.settle = typeof api.settleFetch === 'function' ? api.settleFetch : settle;
+    } else {
+      if (!_balanceFanoutWarned) {
+        _balanceFanoutWarned = true;
+        console.warn('[legacy] infra balance-fanout unavailable (NearCAInfra.createBalanceFanout / src/infra/balance-fanout.mjs); falling back to unbounded Promise.all');
+      }
+      _balanceFanout = {
+        settle,
+        run: (targets, worker) => Promise.all((Array.isArray(targets) ? targets : []).map((target, index) => worker(target, index))),
+        clear: () => {}
+      };
+    }
+    return _balanceFanout;
+  }
+
   let _priceIndexMap = new Map();
   let _priceIndexLiveRef = null;
   let _priceIndexLiveLen = -1;
@@ -35,30 +95,20 @@
   function rebuildPriceIndex() {
     const tokens = getTokens();
     const st = getState();
-    const map = new Map();
     const dexLists = tokens && tokens.DEX_CHAIN_TOKENS && typeof tokens.DEX_CHAIN_TOKENS === 'object'
       ? Object.values(tokens.DEX_CHAIN_TOKENS)
       : [];
-    const lists = [st.liveTokens || [], (tokens && tokens.UNIFIED_CORE_TOKENS) || [], st.dynamicSolTokens || [], ...dexLists];
-    for (const list of lists) {
-      if (!Array.isArray(list)) continue;
-      for (const item of list) {
-        if (!item) continue;
-        const symU = String(item.symbol || '').toUpperCase();
-        if (!symU || map.has(symU)) continue;
-        if (typeof item.price === 'number' && Number.isFinite(item.price) && item.price > 0) {
-          map.set(symU, item.price);
-        }
-      }
-    }
-    if (!map.has('WNEAR') && map.has('NEAR')) map.set('WNEAR', map.get('NEAR'));
-    if (!map.has('WETH') && map.has('ETH')) map.set('WETH', map.get('ETH'));
-    _priceIndexMap = map;
+    const domain = loadBalanceAggregate('buildPriceIndexMap');
+    _priceIndexMap = domain
+      ? domain.buildPriceIndexMap({
+        tokenLists: [st.liveTokens || [], (tokens && tokens.UNIFIED_CORE_TOKENS) || [], st.dynamicSolTokens || [], ...dexLists]
+      })
+      : new Map();
     _priceIndexLiveRef = st.liveTokens || null;
     _priceIndexLiveLen = Array.isArray(st.liveTokens) ? st.liveTokens.length : 0;
     _priceIndexSolLen = Array.isArray(st.dynamicSolTokens) ? st.dynamicSolTokens.length : 0;
     _priceIndexUpdatedAt = Number(st.pricesUpdatedAt || 0);
-    return map;
+    return _priceIndexMap;
   }
 
   function getSymbolPrice(symbol) {
@@ -74,12 +124,8 @@
     ) {
       rebuildPriceIndex();
     }
-    const symUpper = String(symbol || '').toUpperCase();
-    const hit = _priceIndexMap.get(symUpper);
-    if (typeof hit === 'number' && hit > 0) return hit;
-    if (symUpper === 'WNEAR') return _priceIndexMap.get('NEAR') ?? null;
-    if (symUpper === 'WETH') return _priceIndexMap.get('ETH') ?? null;
-    return null;
+    const domain = loadBalanceAggregate('resolveSymbolPrice');
+    return domain ? domain.resolveSymbolPrice({ index: _priceIndexMap, symbol }) : null;
   }
 
   function getTokenUnitPrice(tok) {
@@ -297,42 +343,13 @@
       }
 
       const solTokens = (tokens.DEX_CHAIN_TOKENS && tokens.DEX_CHAIN_TOKENS.sol) || [];
-      const solMints = solTokens.map((x) => x.contractAddress).filter((m) => m && m !== 'So11111111111111111111111111111111111111112');
-
       const evmAllChainKeys = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
-      const extraEvmVaultTokens = {
-        eth: [
-          { contract: '0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84', decimals: 18 },
-          { contract: '0x9D39A5DE30e57443BfF2A8307A4256c8797A3497', decimals: 18 },
-          { contract: '0x98C23E9d8f34FEFb1B7BD6a91B7FF122F4e16F5c', decimals: 6 },
-          { contract: '0x4d5F47FA6A74757f35C14fD3a6Ef8E3C9BC514E8', decimals: 18 }
-        ],
-        base: [{ contract: '0x4e65fE4DbA92790696d040ac24Aa414708F5c0AB', decimals: 6 }],
-        arb: [{ contract: '0x724dc807b04555b71ed48a6896b6F41593b8C637', decimals: 6 }],
-        hype: [{ contract: '0xfD739d4e423301CE9385c1fb8850539D657C296D', decimals: 18 }],
-        arc: [{ contract: '0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298', decimals: 18 }]
-      };
-      const evmBatchQueriesByChain = {};
-      for (const ck of evmAllChainKeys) {
-        const seen = new Set();
-        const queries = [];
-        const addQ = (addr, decimals) => {
-          const clean = addr ? String(addr).trim() : '';
-          if (!clean || !/^0x[0-9a-fA-F]{40}$/.test(clean)) return;
-          const lower = clean.toLowerCase();
-          if (lower === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' || seen.has(lower)) return;
-          seen.add(lower);
-          queries.push({ contract: clean, decimals: typeof decimals === 'number' ? decimals : 18 });
-        };
-        const dexList = (tokens.DEX_CHAIN_TOKENS && tokens.DEX_CHAIN_TOKENS[ck]) || [];
-        for (const tk of dexList) {
-          if (tk) addQ(tk.contractAddress, tk.decimals);
-        }
-        for (const ex of (extraEvmVaultTokens[ck] || [])) {
-          addQ(ex.contract, ex.decimals);
-        }
-        evmBatchQueriesByChain[ck] = queries;
-      }
+      const balanceAggregate = requireBalanceAggregate('planChainSync');
+      const solMints = balanceAggregate.buildSolanaSplMints({ tokens: solTokens });
+      const evmBatchQueriesByChain = balanceAggregate.buildEvmChainTokenQueries({
+        chainKeys: evmAllChainKeys,
+        dexTokensByChain: (tokens && tokens.DEX_CHAIN_TOKENS) || {}
+      });
 
       let _progRenderTimer = null;
       const scheduleProgressiveWalletRender = () => {
@@ -392,126 +409,100 @@
           }).catch(() => {});
         }
       }
-      const softCapPromise = (promise, ms) => requireBalanceSyncDomain('softCap').softCapPromise(promise, ms, { enabled: showFeedback });
+      const softCapPromise = (promise, ms, extra = {}) => requireBalanceSyncDomain('softCap').softCapPromise(promise, ms, { enabled: showFeedback, ...extra });
 
-      const [
-        pricesRes,
-        nearBalRes,
-        nep141BalRes,
-        solBalRes,
-        prlBalRes,
-        btcBalRes,
-        ...evmBatchResults
-      ] = await Promise.all([
-        softCapPromise(intents.fetchLiveDefuseTokenPrices({
-          useCache: !showFeedback,
-          onFastUpdate: (partialRes) => {
-            if (!isStaleRefresh() && Array.isArray(partialRes) && partialRes.length > 0) {
-              st.liveTokens = partialRes;
-              st.pricesUpdatedAt = Date.now();
-              rebuildPriceIndex();
-              if (typeof st.saveCachedLiveTokens === 'function') st.saveCachedLiveTokens(partialRes);
-              scheduleProgressiveWalletRender();
-            }
+      // 抓取目标清单（顺序/必需性/查询列）由 Domain 计划；这里只按 kind 绑定真实抓取句柄。
+      const targets = balanceAggregate.planChainSyncTargets({
+        nearAccountId,
+        solAddress: wallet.solAddress,
+        evmAddress: wallet.evmAddress,
+        prlAddress: wallet.address,
+        btcAddress: wallet.btcAddress,
+        evmChainKeys: evmAllChainKeys,
+        evmQueriesByChain: evmBatchQueriesByChain,
+        solMints,
+        canFetch: {
+          nearNative: typeof intents.fetchNearNativeBalance === 'function',
+          nearNep141: typeof intents.fetchNearNep141Balances === 'function',
+          prl: typeof contracts.fetchPearlNativeBalance === 'function',
+          btc: typeof contracts.fetchBitcoinNativeBalance === 'function'
+        }
+      });
+
+      const runChainFetch = (target) => {
+        switch (target.kind) {
+          case 'nearNative':
+            return intents.fetchNearNativeBalance(nearAccountId);
+          case 'nearNep141':
+            return intents.fetchNearNep141Balances(nearAccountId);
+          case 'solana':
+            return contracts.fetchSolanaNativeAndSplBalances(wallet.solAddress, target.mints || []);
+          case 'prl':
+            return contracts.fetchPearlNativeBalance(wallet.address);
+          case 'btc':
+            return contracts.fetchBitcoinNativeBalance(wallet.btcAddress);
+          case 'evm': {
+            const qList = target.queries || [];
+            return typeof contracts.fetchEvmChainBalancesBatch === 'function'
+              ? contracts.fetchEvmChainBalancesBatch(target.chain, wallet.evmAddress, qList)
+              : contracts.fetchEvmNativeAndErc20Balance(target.chain, wallet.evmAddress, qList[0]?.contract || null, qList[0]?.decimals || 18);
           }
-        }).then((res) => {
-          if (!isStaleRefresh() && Array.isArray(res)) {
-            st.liveTokens = res;
+          default:
+            return Promise.reject(Object.assign(new Error(`unsupported balance target: ${target.kind}`), { code: 'INVALID_TARGET' }));
+        }
+      };
+
+      // 地址在刷新途中被重新派生（.near 发现 / 助记词自愈）时，旧地址的结果不得写回。
+      const isTargetAddressCurrent = (target) => {
+        if (target.kind === 'evm') return String(wallet.evmAddress || '') === initialEvmAddr;
+        if (target.kind === 'solana') return String(wallet.solAddress || '') === initialSolAddr;
+        return true;
+      };
+      const nearDiscoveryGatePassed = () => !discoveredNamedAccount || nearAccountId === discoveredNamedAccount;
+
+      const pricesPromise = softCapPromise(intents.fetchLiveDefuseTokenPrices({
+        useCache: !showFeedback,
+        onFastUpdate: (partialRes) => {
+          if (!isStaleRefresh() && Array.isArray(partialRes) && partialRes.length > 0) {
+            st.liveTokens = partialRes;
             st.pricesUpdatedAt = Date.now();
             rebuildPriceIndex();
-            if (typeof st.saveCachedLiveTokens === 'function') st.saveCachedLiveTokens(res);
+            if (typeof st.saveCachedLiveTokens === 'function') st.saveCachedLiveTokens(partialRes);
             scheduleProgressiveWalletRender();
           }
-          return res;
-        }).catch(() => null), 2200),
-        nearAccountId ? softCapPromise(intents.fetchNearNativeBalance(nearAccountId).then((v) => {
-          if (!isStaleRefresh() && (!discoveredNamedAccount || nearAccountId === discoveredNamedAccount) && typeof v === 'number' && Number.isFinite(v)) {
-            wallet.nativeBalances.near = v;
-            scheduleProgressiveWalletRender();
-          }
-          return v;
-        }).catch(() => null), 3000) : Promise.resolve(null),
-        (nearAccountId && typeof intents.fetchNearNep141Balances === 'function')
-          ? softCapPromise(intents.fetchNearNep141Balances(nearAccountId).then((map) => {
-              if (!isStaleRefresh() && (!discoveredNamedAccount || nearAccountId === discoveredNamedAccount) && map && typeof map === 'object') {
-                wallet.nearNep141Balances = { ...map };
-                scheduleProgressiveWalletRender();
-              }
-              return map;
-            }).catch(() => null), 3000)
-          : Promise.resolve(null),
-        wallet.solAddress ? softCapPromise(contracts.fetchSolanaNativeAndSplBalances(wallet.solAddress, solMints).then((res) => {
-          if (!isStaleRefresh() && String(wallet.solAddress || '') === initialSolAddr && res && typeof res === 'object') {
-            if (typeof res.nativeSol === 'number') wallet.nativeBalances.sol = res.nativeSol;
-            if (!res.splFetchFailed) {
-              const nextAtaMints = {};
-              if (res.ataMints && typeof res.ataMints === 'object') {
-                for (const [m, exists] of Object.entries(res.ataMints)) {
-                  if (exists) nextAtaMints[m] = true;
-                }
-              }
-              const nextSpl = {};
-              if (res.tokens && typeof res.tokens === 'object') {
-                for (const [mint, info] of Object.entries(res.tokens)) {
-                  if (info && typeof info.formatted === 'number' && Number.isFinite(info.formatted)) {
-                    nextSpl[mint] = info.formatted;
-                    if (info.hasAta === true || (info.hasAta !== false && info.formatted > 0)) {
-                      nextAtaMints[mint] = true;
-                    }
-                  }
-                }
-              }
-              wallet.splBalances = nextSpl;
-              wallet.solAtaMints = nextAtaMints;
-            }
-            scheduleProgressiveWalletRender();
-          }
-          return res;
-        }).catch(() => null), 3000) : Promise.resolve(null),
-        (wallet.address && typeof contracts.fetchPearlNativeBalance === 'function')
-          ? softCapPromise(contracts.fetchPearlNativeBalance(wallet.address).then((res) => {
-              const live = requireBalanceSyncDomain('prlBalance').normalizeFetchedChainBalance({ chain: 'prl', value: res && res.formatted });
-              if (isStaleRefresh() || live.status !== 'live') return null;
-              wallet.nativeBalances.prl = reconcileFetchedChainBalance(wallet, 'prl', live.value);
-              scheduleProgressiveWalletRender();
-              return wallet.nativeBalances.prl;
-            }).catch(() => null), 3000)
-          : Promise.resolve(null),
-        (wallet.btcAddress && typeof contracts.fetchBitcoinNativeBalance === 'function')
-          ? softCapPromise(contracts.fetchBitcoinNativeBalance(wallet.btcAddress).then((res) => {
-              const live = requireBalanceSyncDomain('btcBalance').normalizeFetchedChainBalance({ chain: 'btc', value: res && typeof res === 'number' ? res : res && res.formatted });
-              if (isStaleRefresh() || live.status !== 'live') return null;
-              wallet.nativeBalances.btc = reconcileFetchedChainBalance(wallet, 'btc', live.value);
-              scheduleProgressiveWalletRender();
-              return wallet.nativeBalances.btc;
-            }).catch(() => null), 3000)
-          : Promise.resolve(null),
-        ...evmAllChainKeys.map((ck) => {
-          if (!wallet.evmAddress) return Promise.resolve(null);
-          const qList = evmBatchQueriesByChain[ck] || [];
-          const p = typeof contracts.fetchEvmChainBalancesBatch === 'function'
-            ? contracts.fetchEvmChainBalancesBatch(ck, wallet.evmAddress, qList)
-            : contracts.fetchEvmNativeAndErc20Balance(ck, wallet.evmAddress, qList[0]?.contract || null, qList[0]?.decimals || 18);
-          return softCapPromise(p.then((res) => {
-            if (!isStaleRefresh() && String(wallet.evmAddress || '') === initialEvmAddr && res) {
-              if (typeof res.nativeFormatted === 'number' && Number.isFinite(res.nativeFormatted)) {
-                wallet.nativeBalances[ck] = res.nativeFormatted;
-              }
-              if (res.tokens && typeof res.tokens === 'object') {
-                for (const info of Object.values(res.tokens)) {
-                  if (info && info.contract && typeof info.formatted === 'number' && Number.isFinite(info.formatted)) {
-                    st.setWalletErc20Balance(wallet, ck, info.contract, info.formatted);
-                  }
-                }
-              } else if (typeof res.tokenFormatted === 'number' && Number.isFinite(res.tokenFormatted) && qList[0]) {
-                st.setWalletErc20Balance(wallet, ck, qList[0].contract, res.tokenFormatted);
-              }
-              scheduleProgressiveWalletRender();
-            }
-            return res;
-          }).catch(() => null), 3000);
-        })
-      ]);
+        }
+      }).then((res) => {
+        if (!isStaleRefresh() && Array.isArray(res)) {
+          st.liveTokens = res;
+          st.pricesUpdatedAt = Date.now();
+          rebuildPriceIndex();
+          if (typeof st.saveCachedLiveTokens === 'function') st.saveCachedLiveTokens(res);
+          scheduleProgressiveWalletRender();
+        }
+        return res;
+      }).catch(() => null), 2200);
+
+      const fanout = getBalanceFanout();
+      const normalizedResults = await fanout.run(targets, async (target) => {
+        const settled = await softCapPromise(
+          fanout.settle(runChainFetch(target)),
+          CHAIN_FETCH_TIMEOUT_MS,
+          { timeoutValue: { ok: false, error: { code: 'TIMEOUT', message: 'balance fetch timed out' } } }
+        );
+        const normalized = balanceAggregate.normalizeChainFetchResult({ target, result: settled });
+        const nearChainsAllowed = target.chain !== 'near' || nearDiscoveryGatePassed();
+        if (!isStaleRefresh() && nearChainsAllowed && isTargetAddressCurrent(target)) {
+          const applied = balanceAggregate.applyChainBalanceResults({
+            wallet,
+            results: [normalized],
+            setErc20: (chain, contract, value) => st.setWalletErc20Balance(wallet, chain, contract, value),
+            reconcileChainBalance: (chain, value) => reconcileFetchedChainBalance(wallet, chain, value)
+          });
+          if (applied.appliedChains.length > 0) scheduleProgressiveWalletRender();
+        }
+        return normalized;
+      });
+      const pricesRes = await pricesPromise;
 
       if (_progRenderTimer) {
         clearTimeout(_progRenderTimer);
@@ -526,72 +517,19 @@
         if (typeof st.saveCachedLiveTokens === 'function') st.saveCachedLiveTokens(pricesRes);
       }
 
-      if ((!discoveredNamedAccount || nearAccountId === discoveredNamedAccount) && typeof nearBalRes === 'number' && Number.isFinite(nearBalRes)) {
-        wallet.nativeBalances.near = nearBalRes;
-      }
-
-      if ((!discoveredNamedAccount || nearAccountId === discoveredNamedAccount) && nep141BalRes && typeof nep141BalRes === 'object') {
-        wallet.nearNep141Balances = { ...nep141BalRes };
-      }
-
-      if (String(wallet.solAddress || '') === initialSolAddr && solBalRes && typeof solBalRes === 'object') {
-        if (typeof solBalRes.nativeSol === 'number') {
-          wallet.nativeBalances.sol = solBalRes.nativeSol;
-        }
-        if (!solBalRes.splFetchFailed) {
-          const nextAtaMints = {};
-          if (solBalRes.ataMints && typeof solBalRes.ataMints === 'object') {
-            for (const [m, exists] of Object.entries(solBalRes.ataMints)) {
-              if (exists) nextAtaMints[m] = true;
-            }
-          }
-          const nextSpl = {};
-          if (solBalRes.tokens && typeof solBalRes.tokens === 'object') {
-            for (const [mint, info] of Object.entries(solBalRes.tokens)) {
-              if (info && typeof info.formatted === 'number' && Number.isFinite(info.formatted)) {
-                nextSpl[mint] = info.formatted;
-                if (info.hasAta === true || (info.hasAta !== false && info.formatted > 0)) {
-                  nextAtaMints[mint] = true;
-                }
-              }
-            }
-          }
-          wallet.splBalances = nextSpl;
-          wallet.solAtaMints = nextAtaMints;
-        }
-      }
-
-      if (String(wallet.evmAddress || '') === initialEvmAddr) {
-        evmAllChainKeys.forEach((ck, i) => {
-          const res = evmBatchResults[i];
-          if (!res) return;
-          if (typeof res.nativeFormatted === 'number' && Number.isFinite(res.nativeFormatted)) {
-            wallet.nativeBalances[ck] = res.nativeFormatted;
-          }
-          if (res.tokens && typeof res.tokens === 'object') {
-            for (const info of Object.values(res.tokens)) {
-              if (info && info.contract && typeof info.formatted === 'number' && Number.isFinite(info.formatted)) {
-                st.setWalletErc20Balance(wallet, ck, info.contract, info.formatted);
-              }
-            }
-          }
-        });
-      }
-
+      // 失败链在 worker 内已降级为 null（不写回、不显示 0），这里只做兼容余额同步 + 落盘 + 渲染。
       st.syncWalletCompatBalances(wallet);
       st.saveWallets();
       renderAll();
 
-      const syncChains = [
-        { chain: 'near', required: Boolean(nearAccountId), status: nearBalRes === null ? 'failed' : 'live' },
-        { chain: 'sol', required: Boolean(wallet.solAddress), status: solBalRes === null ? 'failed' : 'live' },
-        { chain: 'prl', required: Boolean(wallet.address && typeof contracts.fetchPearlNativeBalance === 'function'), status: prlBalRes === null ? 'failed' : 'live' },
-        { chain: 'btc', required: Boolean(wallet.btcAddress && typeof contracts.fetchBitcoinNativeBalance === 'function'), status: btcBalRes === null ? 'failed' : 'live' },
-        ...evmAllChainKeys.map((ck, i) => ({ chain: ck, required: Boolean(wallet.evmAddress), status: evmBatchResults[i] === null ? 'failed' : 'live' }))
-      ];
-      const anyTimedOut = requireBalanceSyncDomain('syncSummary').summarizeChainSync({ chains: syncChains }).anyTimedOut;
+      const syncSummary = requireBalanceSyncDomain('syncSummary').summarizeChainSync({
+        chains: balanceAggregate.buildChainSyncEntries({ results: normalizedResults })
+      });
+      if (syncSummary.failedChains.length > 0) {
+        console.warn('[balance-sync] chains failed:', syncSummary.failedChains.join(','));
+      }
       if (showFeedback) {
-        showToast(anyTimedOut ? t('部分链仍在后台同步中...', 'Syncing remaining chains...') : t('多链资产已同步', 'Balances synced'));
+        showToast(syncSummary.anyTimedOut ? t('部分链仍在后台同步中...', 'Syncing remaining chains...') : t('多链资产已同步', 'Balances synced'));
       }
     } catch (e) {
       if (showFeedback) showToast(toUserFriendlyError(e, '余额同步失败，请稍后重试', 'Sync failed, please try again'));
