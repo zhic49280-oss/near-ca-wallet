@@ -1,9 +1,35 @@
   // ==================== NEAR NEP-145 Storage Deposit Reclaim ====================
+  // 视图 100% 由 Preact NearStoragePanel 独占渲染：列表行、空态、错误态、扫描汇总、主/刷新按钮文案与禁用态
+  // 都在 src/app/components/NearStoragePanel.jsx（汇总计数与可回收 NEAR 来自 src/domain/tools/near-storage.mjs）。
+  // 本分片只留：扫描编排（RPC 仍在链层）、选择态、执行编排（预览/鉴权/步进器/toast）。不再直写任何节点文案。
 
   let _nearStorageScanAccounts = [];
   let _nearStorageSelectedContracts = new Set();
   let _nearStorageScanSeq = 0;
   let _nearStorageReclaimInFlight = false;
+  // 扫描失败文案在下次扫描前保持不变（与旧分片一致：错误态不会被执行流程的收尾重绘冲掉）。
+  let _nearStorageErrorMsg = '';
+
+  function getNearStorageFw() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  }
+
+  // 单次推送：面板需要的只有 Domain 扫描结果 + 选择态 + 阶段标志，文案/计数由组件（含 Domain 汇总）自行派生。
+  function pushNearStoragePanelProps(extra) {
+    const listEl = $('near-storage-list');
+    const fw = getNearStorageFw();
+    if (!listEl || !fw || typeof fw.mountNearStoragePanel !== 'function') return false;
+    const st = getState();
+    fw.mountNearStoragePanel(listEl, {
+      accounts: _nearStorageScanAccounts,
+      selectedContracts: Array.from(_nearStorageSelectedContracts),
+      errorMsg: _nearStorageErrorMsg,
+      isEn: st.lang === 'en',
+      formatBal,
+      ...(extra || {})
+    });
+    return true;
+  }
 
   function openNearStorageReclaimSheet() {
     const st = getState();
@@ -15,6 +41,7 @@
     }
     _nearStorageScanAccounts = [];
     _nearStorageSelectedContracts = new Set();
+    _nearStorageErrorMsg = '';
     openSheet('sheet-near-storage');
     scanNearStorageReclaimUI();
   }
@@ -24,31 +51,10 @@
     const wallet = st.getActiveWallet();
     const contracts = getContracts();
     const nearAcct = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
-    const listEl = $('near-storage-list');
-    const sumEl = $('near-storage-summary');
     if (!wallet || !nearAcct || !contracts || typeof contracts.scanNearReclaimableStorageAsync !== 'function') return;
 
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const refreshBtn = $('btn-refresh-near-storage');
-    const loadingZh = '扫描中...';
-    const loadingEn = 'Scanning...';
-    let prevRefreshTxt = '';
-    if (refreshBtn) {
-      if (!refreshBtn.dataset) refreshBtn.dataset = {};
-      if (!refreshBtn.disabled) {
-        const raw = String(refreshBtn.textContent || '').trim();
-        if (raw && raw !== loadingZh && raw !== loadingEn) {
-          refreshBtn.dataset.baseLabel = raw;
-        }
-      }
-      prevRefreshTxt = refreshBtn.dataset.baseLabel || '';
-      refreshBtn.disabled = true;
-      refreshBtn.textContent = t(loadingZh, loadingEn);
-    }
-    if (sumEl) sumEl.textContent = t(loadingZh, loadingEn);
-    if (listEl && fw && typeof fw.mountNearStoragePanel === 'function') {
-      fw.mountNearStoragePanel(listEl, { accounts: [], selectedContracts: [], loading: true, isEn: st.lang === 'en', formatBal });
-    }
+    _nearStorageErrorMsg = '';
+    pushNearStoragePanelProps({ accounts: [], selectedContracts: [], loading: true });
 
     const scanSeq = ++_nearStorageScanSeq;
     const activeWalletId = wallet.id;
@@ -74,52 +80,15 @@
       renderNearStorageList();
     } catch (err) {
       if (isStaleScan()) return;
-      if (sumEl) sumEl.textContent = '--';
-      if (listEl && fw && typeof fw.mountNearStoragePanel === 'function') {
-        const errText = toUserFriendlyError(err, '扫描失败', 'Scan failed');
-        fw.mountNearStoragePanel(listEl, { accounts: [], selectedContracts: [], loading: false, errorMsg: errText, isEn: st.lang === 'en', formatBal });
-      }
-    } finally {
-      if (refreshBtn && scanSeq === _nearStorageScanSeq) {
-        refreshBtn.disabled = false;
-        const base = (refreshBtn.dataset && refreshBtn.dataset.baseLabel) || prevRefreshTxt;
-        refreshBtn.textContent = base || t('刷新', 'Refresh');
-      }
+      // 失败时保留上一次扫描结果（与旧行为一致），但列表只显示错误态；执行按钮文案保持不动。
+      _nearStorageErrorMsg = toUserFriendlyError(err, '扫描失败', 'Scan failed');
+      pushNearStoragePanelProps({ accounts: [], selectedContracts: [] });
     }
   }
 
+  // 视图委托：壳内节点（summary / 刷新 / 执行按钮）由 Preact 面板写入，本函数只重推视图模型。
   function renderNearStorageList() {
-    const listEl = $('near-storage-list');
-    const sumEl = $('near-storage-summary');
-    const execBtn = $('btn-execute-near-storage');
-    if (!listEl) return;
-
-    const emptyCount = _nearStorageScanAccounts.filter((a) => a.isEmpty).length;
-    const lockedCount = _nearStorageScanAccounts.filter((a) => !a.isEmpty).length;
-    const selectedList = _nearStorageScanAccounts.filter((a) => a.isEmpty && _nearStorageSelectedContracts.has(a.contractId));
-    const selectedNear = selectedList.reduce((s, a) => s + Number(a.depositNear || 0), 0);
-
-    if (sumEl) {
-      sumEl.textContent = `${t('可回收', 'Reclaimable')}: ${emptyCount} · ${t('持仓占用', 'In Use')}: ${lockedCount}`;
-    }
-    if (execBtn) {
-      execBtn.disabled = selectedList.length === 0;
-      execBtn.textContent = selectedList.length > 0
-        ? `${t('一键回收存储押金', 'Reclaim Storage Deposits')} (+${selectedNear.toFixed(5)} NEAR)`
-        : t('无可回收合约', 'Nothing Selected');
-    }
-
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (fw && typeof fw.mountNearStoragePanel === 'function') {
-      const st = getState();
-      fw.mountNearStoragePanel(listEl, {
-        accounts: _nearStorageScanAccounts,
-        selectedContracts: Array.from(_nearStorageSelectedContracts),
-        loading: false,
-        isEn: st.lang === 'en',
-        formatBal
-      });
-    }
+    pushNearStoragePanelProps();
   }
 
   function toggleNearStorageItem(contractId, isChecked) {
@@ -152,12 +121,7 @@
     };
 
     _nearStorageReclaimInFlight = true;
-    const btn = $('btn-execute-near-storage');
-    const prevTxt = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('回收中...', 'Reclaiming...');
-    }
+    pushNearStoragePanelProps({ busy: true });
     let stepper = null;
     try {
       if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(nearPreview))) return;
@@ -189,12 +153,6 @@
       await scanNearStorageReclaimUI().catch(() => {});
     } finally {
       _nearStorageReclaimInFlight = false;
-      if (btn && _nearStorageSelectedContracts.size > 0) {
-        btn.disabled = false;
-      }
-      if (btn && btn.textContent === t('回收中...', 'Reclaiming...')) {
-        btn.textContent = prevTxt;
-      }
+      renderNearStorageList();
     }
   }
-

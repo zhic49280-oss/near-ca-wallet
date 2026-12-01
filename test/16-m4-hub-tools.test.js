@@ -91,7 +91,11 @@ test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and ad
   assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-refresh-near-keys')"));
   assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-check-near-domain')"));
   assert.ok(readPart('src/parts/ui-controller/200-solana-rent.part.js').includes("$('btn-refresh-sol-rent')"));
-  assert.ok(readPart('src/parts/ui-controller/210-near-storage.part.js').includes("$('btn-refresh-near-storage')"));
+  // NEAR 存储面板的刷新按钮文案/禁用态已由 Preact 面板独占（210 分片只推视图模型，不再直写节点）。
+  const nearStoragePanel = readPart('src/app/components/NearStoragePanel.jsx');
+  assert.ok(nearStoragePanel.includes("refresh: 'btn-refresh-near-storage'"), 'NearStoragePanel must own #btn-refresh-near-storage');
+  assert.ok(nearStoragePanel.includes('refreshEl.disabled = view.refreshDisabled'), 'NearStoragePanel must drive refresh disabled state');
+  assert.ok(readPart('src/parts/ui-controller/210-near-storage.part.js').includes('fw.mountNearStoragePanel'), '210 must delegate rendering to the Preact panel');
 });
 
 test('M4.4: 190-mining & ToolsAndChainSheets fix #btn-mining-query binding and telemetry field names', () => {
