@@ -4,7 +4,7 @@
   "description": "NEAR Account-Centric Chain Abstraction Self-Custody Wallet (NEAR Intents NEP-413 + MPC v1.signer + Multi-Chain Smart Contracts)",
   "main": "server.js",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:e2e": "node --test test/90-browser-e2e.test.js",
     "inventory": "node scripts/legacy-inventory.js",
     "probe:mainnet": "node scripts/probe-mainnet.mjs",
