@@ -175,6 +175,14 @@
 - **分支**：`refactor/layered-architecture`，已推送；`main` 未改动。最新 fee-plan 提交 `0bde644` 已推送，Android/iOS CI 均 success。
 - **不要忘记的约束**：不 push / 不合并；一次只改一层/一个切片；先写特征测试再迁移；不擅自加依赖或换框架；遇到旧缺陷先钉住再单独修。
 
+- **2026-12-01 · 批次汇总（C2–C5 + 护栏 + 终局线首页）**：
+  - 迁移完成：NEAR/EVM/Solana/BTC/Pearl 五大链转账与合约调用（`src/chains/*`）；send 表单校验与执行编排、swap 报价/执行序列/订单状态机、跨链中继、earn 质押/赎回/退出/指标、limit DCL 下单撤单、perps 纯计算、near-keys/balance-sync、价格与 1Click（`src/infra/*`）。
+  - 护栏：`src/parts` 纳入依赖边界（新层禁止回引）、文件体积门禁、secret 深扫（fail-closed）、冻结基线可收紧不可放宽。
+  - 终局线首步：`020-i18n-render` 持久化 → `src/infra/storage/`（16 键 + JSON 容错 + 缓存 TTL + 在途订单分键），`240-lifecycle` 启动编排 → `src/domain/wallet/boot-plan.mjs`；Perps 自选状态单源化（`domain/perps/favorites.mjs` + `app/store/usePerpFavorites.js`），列表星标由 Preact 驱动。
+  - **当前基线**：`npm run check` 全绿（Vitest 1308 例 / `node --test` 313 例含 E2E 1–25）；legacy 86 分片 / **45,870 行**（起点 50,292）；缓存版本 **7.05**。
+  - **像素级不变验收方法（新增门禁，端局线每页必做）**：同一 origin、同一 375×812 视口、同一导入钱包，分别用迁移前 commit 与迁移后 HEAD 采集 `#app-root` 下全部可见元素的 `getBoundingClientRect`，逐元素比较 id/class 与 x/y（容差 1px）。首页结果：wallet/swap/earn/hub 各 0 差异（共 2,420 元素），perp 仅 30 处文字宽度漂移（隐藏 sheet 行、y 不变）。
+  - **剩余终局线**：`162-perps-orderbook`（57 处 DOM）、`163-perps-trade`、`164-perps-funding` 搬入 Preact；随后 `000/010` 核心壳与其余 ui-controller 分片；最后删除 `src/parts`、`build-parts.js` 与全部 `NearCAExecution`/`NearCAFramework` 过渡桥，切换单次 Vite 构建。
+
 ## 5.2 新对话恢复流程（给 AI）
 1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 §5.1 → `docs/DECISIONS.md` 最近几条。
 2. `git log --oneline -10`、`git status`、`npm run check`，确认与 §5.1 描述一致；不一致先向用户说明。
