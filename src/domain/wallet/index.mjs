@@ -11,6 +11,7 @@ import * as walletLifecycle from './lifecycle.mjs';
 import * as walletBootPlan from './boot-plan.mjs';
 import * as nearKeysView from './near-keys.mjs';
 import * as balanceSync from './balance-sync.mjs';
+import * as balanceSyncFlow from './balance-sync-flow.mjs';
 import * as walletBalances from './balances.mjs';
 import * as tokenList from './token-list.mjs';
 import * as tokenPicker from './token-picker.mjs';
@@ -51,6 +52,7 @@ export * from './lifecycle.mjs';
 export * from './boot-plan.mjs';
 export * from './near-keys.mjs';
 export * from './balance-sync.mjs';
+export * from './balance-sync-flow.mjs';
 export * from './balances.mjs';
 export * from './token-list.mjs';
 export * from './token-picker.mjs';
@@ -92,3 +94,4 @@ publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
 // 内置 DApp 浏览器：URL/方法分类/授权裁决/书签连接规则/降权上下文/结果整形（235 的薄 delegate 用）。
 // 只发布纯函数引用：签名一律经 wcRequest → Chains wc-signer，本桥不含任何签名或密钥能力。
 publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts, ...dappBrowserFlow });
+publishExecutionBridge('balanceSyncFlow', balanceSyncFlow);
