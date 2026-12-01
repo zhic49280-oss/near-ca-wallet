@@ -1,7 +1,8 @@
 import { h } from 'preact';
 import { useI18n } from '../store/useWalletStore.js';
 import { PanelSlot } from '../components/PanelSlot.jsx';
-import { SwapRouteInfoPanel, SwapActiveOrderPanel } from '../components/SwapQuoteStatusPanel.jsx';
+import { SwapRouteInfoPanel } from '../components/SwapQuoteStatusPanel.jsx';
+import { SwapOrdersPanel } from '../components/SwapOrdersPanel.jsx';
 import { SwapHistoryPanel } from '../components/SwapHistoryPanel.jsx';
 import { LimitOrdersPanel } from '../components/LimitOrdersPanel.jsx';
 
@@ -243,85 +244,8 @@ export function SwapLimitView() {
           </button>
         </div>
 
-        {/* Active 1Click Order Status Card */}
-        <div id="swap-order-card" className="ios-glass-card hidden flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span style={{ fontWeight: 700, fontSize: '14px' }} data-i18n="swap.orderTitle">{tr('swap.orderTitle', '跨链订单跟踪')}</span>
-            <button
-              type="button"
-              className="btn-ghost-sm"
-              onClick={() => window.clearActiveSwapOrder && window.clearActiveSwapOrder()}
-              data-i18n="swap.orderDoneBtn"
-            >
-              {tr('swap.orderDoneBtn', '完成')}
-            </button>
-          </div>
-          <div className="meta-list">
-            <div className="meta-row">
-              <span className="meta-key" data-i18n="swap.orderStatus">{tr('swap.orderStatus', '订单状态')}</span>
-              <span id="swap-order-status" className="meta-val">
-                <PanelSlot slotId="swap-order-status" component={SwapActiveOrderPanel} renderEmpty="--" />
-              </span>
-            </div>
-            <div id="swap-order-tx-row" className="meta-row hidden">
-              <span className="meta-key" data-i18n="swap.orderTxHash">{tr('swap.orderTxHash', '交易哈希')}</span>
-              <span id="swap-order-origin-tx" className="meta-val mono" style={{ fontSize: '11px' }}>--</span>
-            </div>
-          </div>
-          <div id="swap-order-manual-box" className="flex flex-col gap-3">
-            <div id="swap-order-qr" className="qr-frame hidden"></div>
-            <div className="meta-list">
-              <div className="meta-row">
-                <span className="meta-key" data-i18n="swap.orderDepositAddr">{tr('swap.orderDepositAddr', '充值地址')}</span>
-                <button
-                  type="button"
-                  className="btn-ghost-sm"
-                  onClick={() => window.copySwapOrderDeposit && window.copySwapOrderDeposit()}
-                  data-i18n="common.copy"
-                >
-                  {tr('common.copy', '复制')}
-                </button>
-              </div>
-              <div id="swap-order-deposit-addr" className="mono" style={{ fontSize: '11px', wordBreak: 'break-all', color: 'var(--near-emerald)' }}>--</div>
-            </div>
-            <div className="flex gap-2">
-              <input
-                id="swap-order-txhash-input"
-                type="text"
-                className="input-field mono flex-1"
-                data-i18n-placeholder="swap.orderSubmitHashPlaceholder"
-                placeholder={tr('swap.orderSubmitHashPlaceholder', '粘贴外部转账交易哈希加速确认')}
-              />
-              <button
-                type="button"
-                id="btn-submit-swap-order-txhash"
-                className="btn-secondary"
-                onClick={() => window.submitSwapOrderTxHash && window.submitSwapOrderTxHash()}
-                data-i18n="swap.orderSubmitHashBtn"
-              >
-                {tr('swap.orderSubmitHashBtn', '提交凭证')}
-              </button>
-            </div>
-          </div>
-          <button
-            type="button"
-            id="btn-resume-swap-stage"
-            className="btn-primary hidden"
-            onClick={() => window.resumeActiveSwapFollowUp && window.resumeActiveSwapFollowUp()}
-            data-i18n="swap.orderResumeBtn"
-          >
-            {tr('swap.orderResumeBtn', '继续执行下一步')}
-          </button>
-          <button
-            type="button"
-            id="btn-refresh-swap-order"
-            className="btn-secondary"
-            onClick={() => window.refreshActiveSwapOrderStatus && window.refreshActiveSwapOrderStatus(true)}
-            data-i18n="swap.orderRefresh"
-          >
-            {tr('swap.orderRefresh', '刷新状态')}
-          </button>
-        </div>
+        {/* 进行中订单卡：内容由 SwapOrdersPanel（Preact）独占渲染，旧层只推 State。 */}
+        <SwapOrdersPanel />
 
         {/* Swap History Card */}
         <div className="ios-glass-card flex flex-col gap-2">

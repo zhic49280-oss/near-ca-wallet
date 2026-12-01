@@ -33,7 +33,7 @@
   12. `mountWalletListPanel` / `mountBackupSecretsPanel` / `mountWalletAddressesPanel`：渲染多钱包切换列表、助记词/私钥安全备份与全链地址列表；
   13. `mountSendFeeSummaryPanel` / `mountReceiveAddressListPanel`：渲染跨链发送路由费用预览与收款网络/QTC 充值地址状态；
   14. `mountTokenBreakdownPanel` / `mountTxDetailPanel` / `mountTxHistorySheetPanel`：渲染代币多链分布、交易详情弹窗与完整交易记录列表；
-  15. `mountSwapActiveOrderPanel` / `mountSwapRouteInfoPanel`：渲染闪兑进行中订单状态与路由/报价提示；
+  15. `SwapOrdersPanel`（`#swap-order-card`，`SwapLimitView` 直接渲染）是闪兑进行中订单卡的唯一写入者：整卡（状态/阶段进度/交易哈希/手动充值盒/二维码容器/继续按钮/刷新按钮/关闭二次确认提示）按 State → Domain `buildSwapActiveOrderView` 渲染，无订单时不渲染；`mountSwapRouteInfoPanel` 仍渲染路由/报价提示；`mountSwapActiveOrderPanel` 为历史兼容导出（视图已不使用）；
   16. `mountPerpMarketsSheetPanel` (`#perp-market-list`) / `mountPerpFundingInfoPanel` / `mountPerpChartHudPanel`：渲染永续选币弹窗、资金费率说明与 K 线交互 HUD；
   17. `mountEarnStakeSheetPanel` / `mountEarnValidatorsPanel`：渲染质押锁仓档位/回执与验证节点列表；
   18. `mountMiningTelemetryPanel` / `mountMiningWorkersPanel` / `mountWcSessionsPanel` / `mountWcProposalPanel` / `mountDAppBookmarksPanel` / `mountDAppApprovePanel`：渲染 Pearl 矿机遥测与矿工、WalletConnect 会话与审批、DApp 浏览器书签与签名审批；
@@ -93,7 +93,9 @@
      - 源链 Gas 采用 15s TTL 实时预估 (`estimateLiveNativeGasAsync`)，与 Max 计算及执行前校验完全同源：NEAR 按路由查询 `view_account(storage_usage)` 与合约 `storage_balance_of`（未注册才计入 `storage_balance_bounds.min`），Solana 结合 `getRecentPrioritizationFees` 实时优先费及新 SPL ATA 租金 (`0.00203928 SOL`)；
      - 跨链二段 `DEST_DEX` 支持 **Auto（实时动态扣留，实现近零残留）** 与 **Extra（额外预留）** 两档模式 (`estimateDestDexGasAsync`)；
      - 执行预览与生物识别前后 (`reconcileSwapLiveGasBeforeSignAsync`) 若 15s Gas 缓存过期会自动复核，Max 模式下小幅涨价自动微调金额并刷新报价，暴涨则中断提示。
-2. **多阶段跨链订单追踪与续签 (`renderSwapOrderCard`)**：
+2. **多阶段跨链订单追踪与续签 (`SwapOrdersPanel` + 旧层 `renderSwapOrderCard`)**：
+   - 卡片内容全部由 Preact 面板按 State 渲染（旧层只推 State，零 `innerHTML`/`textContent`/`classList`）；刷新按钮 loading、提交凭证 loading 与关闭二次确认提示都是 `st.swap` 上的瞬时 UI 状态，由面板渲染，不落盘；
+   - 「完成」关闭订单时，若仍有未完成的后续步骤，第一次点击只在卡片内给出提示（`该订单仍有后续步骤未完成，再次点击“完成”将放弃自动跟进`），6 秒内再次点击才真正关闭；第二阶段正在执行时一律拦截；
    - 订单卡片实时轮询状态；订单进入终态（成功/失败/已退款）或没有充值地址时自动停止轮询，后续交付失败则停止自动轮询、交给用户手动续跑；
    - 多段路由的阶段划分固定（源链出金 → 跨链入金 → NEAR 兑换 → 跨链出金 → 目标链 DEX，或 Arc 的 源链出金 → Base 中继 → Arc 兑换），已完成的阶段不会重放，任一阶段失败后不再继续后续阶段；
    - 对包含第二/第三阶段自动跟单 (`hasPendingSwapFollowUp`) 的跨链订单，醒目提示当前所处阶段（如 `阶段 1/2：跨链桥接中，到账后自动执行阶段 2 兑换`）；

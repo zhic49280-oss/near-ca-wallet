@@ -277,10 +277,16 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
         assert.equal(
           statusEl.textContent,
           'PREACT_VDOM_SENTINEL',
-          'Must NOT overwrite #swap-order-status textContent when Preact SwapActiveOrderPanel is mounted'
+          'Legacy must NOT write #swap-order-status textContent (SwapOrdersPanel owns the card DOM)'
         );
-        const lastMountProps = mountedPropsHistory[mountedPropsHistory.length - 1];
-        assert.equal(lastMountProps.pollTimedOut, true, 'mountSwapActiveOrderPanel must receive pollTimedOut: true');
+        // 超时文案由 Domain 视图模型给出、Preact 面板渲染：断言 Domain 输出与订单状态一致。
+        const timedOutView = require('../src/domain/swap/order-view.mjs').buildSwapActiveOrderView({
+          order: state.swap.activeOrder,
+          t: (zh, en) => en || zh
+        });
+        assert.equal(timedOutView.pollTimedOut, true, 'Domain view must report the polling timeout');
+        assert.equal(timedOutView.statusText, 'Still confirming · Tap Refresh', 'timeout copy must come from Domain');
+        assert.equal(mountedPropsHistory.length, 0, 'legacy must not push props into the old status-cell panel');
 
         // Refreshing and getting a new status must clear pollTimedOut
         await new Promise((r) => setTimeout(r, 10));

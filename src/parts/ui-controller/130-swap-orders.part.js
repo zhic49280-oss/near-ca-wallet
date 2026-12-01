@@ -3,7 +3,8 @@
   }
 
   // 订单列表/活动订单面板/关闭确认/轮询节奏的纯规则在 Domain（src/domain/swap/order-view.mjs）；
-  // 这里只做 DOM 接线与旧分片作用域能力注入。
+  // 这里只做「订单落盘 + 轮询 + 链上调用」。卡片与列表内容由 Preact 面板独占渲染
+  // （SwapOrdersPanel / SwapHistoryPanel），本片不再写 innerHTML / textContent / classList。
   let _swapOrderViewDomainCache;
   function getSwapOrderViewDomain() {
     if (_swapOrderViewDomainCache) return _swapOrderViewDomainCache;
@@ -19,109 +20,36 @@
     return getSwapOrderViewDomain().selectSwapHistoryItems(wallet && wallet.activityHistory);
   }
 
+  // 二维码画布仍由旧层注入（000-core 的 renderQrInto，与 090 收款共用同一套画布组件）：
+  // Preact 面板在挂载 effect 里回调，保证画布节点已存在。
+  if (typeof globalThis !== 'undefined') {
+    globalThis.__NEARCA_SWAP_QR__ = (containerId, text, size) => renderQrInto(containerId, text, size);
+  }
+
   function renderSwapHistoryCard() {
-    const st = getState();
     const listEl = $('swap-history-list');
     if (!listEl) return;
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || globalThis.NearCAFramework;
     if (fw && typeof fw.mountSwapHistory === 'function') {
       fw.mountSwapHistory(listEl, { getStatusLabel: getSwapOrderStatusLabel });
-      return;
     }
-    const items = getSwapHistoryItems(st.getActiveWallet());
-    if (items.length === 0) {
-      listEl.innerHTML = `<div style="font-size: 12px; color: var(--text-muted); text-align: center; padding: 10px 0;">${escapeHtml(t('暂无闪兑记录', 'No swap history yet'))}</div>`;
-      return;
-    }
-    const domain = getSwapOrderViewDomain();
-    const tokens = getTokens();
-    const activeOrder = st.swap && st.swap.activeOrder;
-    listEl.innerHTML = items.map((it, idx) => {
-      const row = domain.buildSwapHistoryRow({ item: it, activeOrder, t }, {
-        shortNameOf: (bc) => ((tokens && tokens.getChainMeta(bc)) || {}).shortName,
-        formatAmount: (n) => formatBal(n, 6),
-        shorten: (h) => shortenAddr(h, 4, 4),
-        relTime: typeof formatRelativeActivityTime === 'function' ? formatRelativeActivityTime(it.timestamp) : ''
-      });
-      return `
-        <button type="button" class="tx-compact-row" data-action="open-tx-detail" data-tx-source="swap" data-tx-idx="${idx}" data-tx-hash="${escapeHtml(row.txHash)}" data-chain="${escapeHtml(row.chain)}">
-          <div class="flex items-center gap-2" style="min-width:0;flex:1;">
-            <span class="tx-dir-circle swap">⇄</span>
-            <div class="flex flex-col" style="min-width:0;flex:1;gap:2px;">
-              <div class="flex items-center gap-1" style="flex-wrap:wrap;">
-                <span class="mono" style="font-size:12.5px;font-weight:700;color:#f8fafc;">${escapeHtml(row.pairLabel)}</span>
-                <span class="tx-conf-pill">${escapeHtml(row.statusText)}</span>
-              </div>
-              <span class="mono" style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml([row.amountText, row.netTag].filter(Boolean).join(' · '))}</span>
-            </div>
-          </div>
-          <div class="flex flex-col" style="text-align:right;flex-shrink:0;gap:2px;">
-            <span style="font-size:10.5px;color:var(--text-muted);">${escapeHtml(row.relTimeText)}</span>
-            <span style="font-size:10.5px;color:var(--near-emerald);">${escapeHtml(row.shortTx)}</span>
-          </div>
-        </button>
-      `;
-    }).join('');
   }
 
+  // Preact 面板（SwapOrdersPanel / SwapHistoryPanel）订阅 `nexus:state-updated`（与 useWalletStore 同格式）。
+  // 框架命名空间只导出预置 mount*/Domain 函数（main.jsx 在禁改清单内），
+  // 而 `emitStateTopic` 依赖的 `NearCAFramework.notifyFrameworkState` 在 IIFE 产物里会被命名空间覆盖，
+  // 所以这里直接派发同一主题事件——只推 State，不碰任何 DOM。
+  function notifySwapPanels() {
+    if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
+    try {
+      window.dispatchEvent(new CustomEvent('nexus:state-updated', { detail: { topics: ['swap'] } }));
+    } catch (_) {}
+  }
+
+  // 唯一渲染入口：把「订单已变」推给 Preact 面板（列表 + 卡片按 State 重算），本片不碰 DOM。
   function renderSwapOrderCard() {
-    const st = getState();
-    const order = st.swap.activeOrder;
-    const activeWallet = st.getActiveWallet();
-    const card = $('swap-order-card');
-    if (typeof renderSwapHistoryCard === 'function') renderSwapHistoryCard();
-    if (!card) return;
-    const view = getSwapOrderViewDomain().buildSwapActiveOrderView({ order, t });
-    if (!view.visible || !view.depositAddress || (order.walletId && activeWallet && order.walletId !== activeWallet.id)) {
-      card.classList.add('hidden');
-      return;
-    }
-    card.classList.remove('hidden');
-    if ($('swap-order-deposit-addr')) $('swap-order-deposit-addr').textContent = view.depositAddress;
-    const statusEl = $('swap-order-status');
-    if (statusEl) {
-      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-      if (fw && typeof fw.mountSwapActiveOrderPanel === 'function') {
-        fw.mountSwapActiveOrderPanel(statusEl, {
-          status: order.status || '',
-          statusLabel: view.statusLabel,
-          pendingFollow: view.pendingFollow,
-          isStage1Done: view.isStage1Done,
-          followUpFailed: view.followUpFailed,
-          followUpError: view.followUpError,
-          pollTimedOut: view.pollTimedOut,
-          isEn: st.lang === 'en'
-        });
-      } else {
-        statusEl.textContent = view.statusText;
-      }
-    }
-
-    const txRow = $('swap-order-tx-row');
-    const txEl = $('swap-order-origin-tx');
-    if (txRow) {
-      txRow.classList.toggle('hidden', !view.originTxHash);
-      if (txEl && view.originTxHash) txEl.textContent = shortenAddr(view.originTxHash);
-    }
-
-    const manualBox = $('swap-order-manual-box');
-    if (manualBox) manualBox.classList.toggle('hidden', view.isAuto);
-    const qrWrap = $('swap-order-qr');
-    if (qrWrap) {
-      if (view.showQr) {
-        qrWrap.classList.remove('hidden');
-        renderQrInto('swap-order-qr', view.depositAddress, 136);
-      } else {
-        qrWrap.classList.add('hidden');
-        const fw = typeof getFramework === 'function' ? getFramework() : null;
-        if (fw && typeof fw.render === 'function') {
-          try { fw.render(null, qrWrap); } catch (_) {}
-        }
-      }
-    }
-
-    const resumeBtn = $('btn-resume-swap-stage');
-    if (resumeBtn) resumeBtn.classList.toggle('hidden', !view.showResume);
+    renderSwapHistoryCard();
+    notifySwapPanels();
   }
 
   function copySwapOrderDeposit() {
@@ -205,6 +133,7 @@
     if (!order || order.followUpExecuted) return;
     if (order.walletId && activeWallet && order.walletId !== activeWallet.id) return;
     order.followUpFailed = false;
+    st.swap.orderDismissHint = '';
     renderSwapOrderCard();
     await runActiveSwapFollowUp(order);
     if (!order.walletId || st.getActiveWallet()?.id === order.walletId) {
@@ -250,12 +179,11 @@
     };
     const mySeq = ++_orderPollSeq;
     _orderPollInFlight = true;
-    if (manual) _manualOrderPollInFlight = true;
-    const refreshBtn = manual ? $('btn-refresh-swap-order') : null;
-    const prevBtnText = refreshBtn ? refreshBtn.textContent : '';
-    if (refreshBtn) {
-      refreshBtn.disabled = true;
-      refreshBtn.textContent = t('刷新中...', 'Refreshing...');
+    if (manual) {
+      _manualOrderPollInFlight = true;
+      // 刷新按钮的 loading 态由 Preact 面板按 State 渲染（不再写按钮 textContent / disabled）。
+      st.swap.orderRefreshing = true;
+      renderSwapOrderCard();
     }
     const isStalePoll = () => mySeq !== _orderPollSeq || st.swap.activeOrder !== order || Boolean(order.walletId && st.getActiveWallet()?.id !== order.walletId);
     const resolveOrderOwnerWallet = () => (
@@ -359,10 +287,12 @@
     } finally {
       if (mySeq === _orderPollSeq) {
         _orderPollInFlight = false;
-        if (manual) _manualOrderPollInFlight = false;
-        if (refreshBtn) {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = prevBtnText || t('刷新状态', 'Refresh');
+        if (manual) {
+          _manualOrderPollInFlight = false;
+          if (st.swap.orderRefreshing) {
+            st.swap.orderRefreshing = false;
+            renderSwapOrderCard();
+          }
         }
       }
     }
@@ -409,12 +339,8 @@
           activeOrder.pollTimedOut = true;
           if (typeof curSt.saveActiveSwapOrder === 'function') curSt.saveActiveSwapOrder(activeOrder, activeOrder.walletId || '');
         }
+        // 超时后的「仍在确认中 · 点击刷新」由 Domain 视图模型给出（order.pollTimedOut），Preact 面板渲染。
         renderSwapOrderCard();
-        if (curSt && typeof curSt.notifyStateChanged === 'function') curSt.notifyStateChanged(['swap']);
-        const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-        if ((!fw || typeof fw.mountSwapActiveOrderPanel !== 'function') && $('swap-order-status')) {
-          $('swap-order-status').textContent = t('仍在确认中 · 点击刷新', 'Still confirming · Tap Refresh');
-        }
         return;
       }
       if (!tick.due) return;
@@ -434,12 +360,8 @@
       showToast(t('请输入有效的交易哈希', 'Enter a valid Transaction ID'));
       return;
     }
-    const btn = $('btn-submit-swap-order-txhash');
-    const prevTxt = btn ? btn.textContent : '';
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('提交中...', 'Submitting...');
-    }
+    st.swap.orderTxSubmitPending = true;
+    renderSwapOrderCard();
     try {
       const res = await intents.submitExternalDepositTxHash({
         depositAddress: order.depositAddress,
@@ -453,10 +375,8 @@
         showToast(toUserFriendlyError(res && res.error, '提交失败，请稍后重试', 'Submit failed. Please try again.'));
       }
     } finally {
-      if (btn) {
-        btn.disabled = false;
-        if (prevTxt) btn.textContent = prevTxt;
-      }
+      st.swap.orderTxSubmitPending = false;
+      renderSwapOrderCard();
     }
   }
 
@@ -467,13 +387,18 @@
       const plan = getSwapOrderViewDomain().planSwapOrderDismiss({ order, nowMs: Date.now(), warnedAt: _clearOrderWarnedAt });
       if (plan.block) {
         _clearOrderWarnedAt = plan.warnedAt;
-        showToast(plan.code === 'SWAP_ORDER_FOLLOWUP_IN_FLIGHT'
+        // 二次确认提示在卡片内由 Preact 面板渲染（与 Domain 判定同源，不再另发 toast）。
+        st.swap.orderDismissHint = plan.code === 'SWAP_ORDER_FOLLOWUP_IN_FLIGHT'
           ? t('第二阶段跨链正在执行中，请勿关闭订单', 'Stage 2 execution in progress; please wait')
-          : t('该订单仍有后续步骤未完成，再次点击“完成”将放弃自动跟进', 'Order has pending steps; tap Done again to dismiss'));
+          : t('该订单仍有后续步骤未完成，再次点击“完成”将放弃自动跟进', 'Order has pending steps; tap Done again to dismiss');
+        renderSwapOrderCard();
         return;
       }
     }
     _clearOrderWarnedAt = 0;
+    st.swap.orderDismissHint = '';
+    st.swap.orderRefreshing = false;
+    st.swap.orderTxSubmitPending = false;
     if (_orderPollTimer) { clearInterval(_orderPollTimer); _orderPollTimer = null; }
     st.swap.activeOrder = null;
     if (typeof st.clearSavedSwapOrder === 'function') st.clearSavedSwapOrder(order ? order.walletId : null);
