@@ -16,6 +16,14 @@ import * as tokenList from './token-list.mjs';
 import * as tokenPicker from './token-picker.mjs';
 import * as nearKeysChains from '../../chains/near/keys.mjs';
 import * as nearAccountChains from '../../chains/near/account.mjs';
+// WalletConnect：Domain 只做「请求→计划→交链层签名」编排，签名能力全部在 Chains 的 wc-signer 内，
+// 私钥不经过 Domain。这里按 nearKeys/nearAccount 的既有做法由组合根转发，Domain 用例模块本身不 import src/chains。
+import * as wcPairing from './wc-pairing.mjs';
+import * as wcSession from './wc-session.mjs';
+import * as wcRequest from './wc-request.mjs';
+import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
+import * as wcSolanaSigner from '../../chains/solana/wc-signer.mjs';
+import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -29,6 +37,9 @@ export * from './balance-sync.mjs';
 export * from './balances.mjs';
 export * from './token-list.mjs';
 export * from './token-picker.mjs';
+export * from './wc-pairing.mjs';
+export * from './wc-session.mjs';
+export * from './wc-request.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -42,3 +53,6 @@ publishExecutionBridge('tokenPicker', tokenPicker);
 publishExecutionBridge('nearKeys', nearKeysChains);
 // NEAR 账户 Chains 唯一实现（080 的薄 delegate 用；删除 src/parts 后一并删除）。
 publishExecutionBridge('nearAccount', nearAccountChains);
+// WalletConnect：Domain 纯函数 + Chains 签名能力（229/230/231 的薄 delegate 用；删除 src/parts 后一并删除）。
+publishExecutionBridge('wcDomain', { ...wcPairing, ...wcSession, ...wcRequest });
+publishExecutionBridge('wcChains', { evm: wcEvmSigner, solana: wcSolanaSigner, near: wcNearSigner });

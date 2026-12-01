@@ -1,10 +1,64 @@
-  // ==================== WalletConnect v2 Core Helpers & Session State ====================
+  // ==================== WalletConnect v2 Core：Domain/Chains 薄接线 + 会话 UI 状态 ====================
+  // Domain(wc-*.mjs)：配对/扫码归一/主题↔钱包映射/请求队列/权限裁决/计划对象；Chains(*/wc-signer.mjs)：真实签名。
+  // 本分片只保留 SDK 生命周期、localStorage 缓存、i18n 文案与 DOM/Preact 渲染；私钥不经过这里。
 
   const DEFAULT_WC_PROJECT_ID = 'a1e691683a26f67375ef31ee654a1f49';
   const WC_TIMEOUT_MS = 12000;
   const WC_PROPOSAL_WAIT_MS = 18000;
   const WC_SESSION_WALLETS_STORAGE_KEY = 'near_ca_wc_session_wallets_v1';
   let _wcProposalWaitTimer = null;
+
+  let _wcDomain = null;
+  let _wcChains = null;
+  let _wcBridgeWarned = false;
+
+  /** Domain/Chains 唯一实现：浏览器取 NearCAExecution.wcDomain/.wcChains，Node 旧测试 safeRequire 直连 ESM。 */
+  function loadWcModules() {
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridge = host && host.NearCAExecution ? host.NearCAExecution : null;
+    const bridgedDomain = (bridge && bridge.wcDomain) || null;
+    const bridgedChains = (bridge && bridge.wcChains) || null;
+    if (bridgedDomain && bridgedChains) return { domain: bridgedDomain, chains: bridgedChains };
+    const mergedDomain = {};
+    ['wc-pairing', 'wc-session', 'wc-request'].forEach((name) => {
+      const mod = safeRequire(`./domain/wallet/${name}.mjs`);
+      if (mod) Object.assign(mergedDomain, mod);
+    });
+    const evm = safeRequire('./chains/evm/wc-signer.mjs');
+    const solana = safeRequire('./chains/solana/wc-signer.mjs');
+    const near = safeRequire('./chains/near/wc-signer.mjs');
+    return {
+      domain: bridgedDomain || (Object.keys(mergedDomain).length > 0 ? mergedDomain : null),
+      chains: bridgedChains || ((evm || solana || near) ? { evm, solana, near } : null)
+    };
+  }
+
+  function wcBridgeError(code, message) {
+    if (!_wcBridgeWarned) {
+      _wcBridgeWarned = true;
+      console.warn('[legacy] WalletConnect Domain/Chains bridge unavailable (NearCAExecution.wcDomain/.wcChains)');
+    }
+    const err = new Error(message);
+    err.code = code;
+    return err;
+  }
+
+  function requireWcDomain(feature) {
+    // 桥可能比本分片晚就绪（浏览器先跑 framework bundle），未拿到时不缓存空值。
+    if (!_wcDomain) _wcDomain = loadWcModules().domain;
+    if (_wcDomain) return _wcDomain;
+    const err = wcBridgeError('WC_DOMAIN_UNAVAILABLE', t('WalletConnect 模块不可用，请更新应用后重试', 'WalletConnect module unavailable; please update the app'));
+    err.feature = feature;
+    throw err;
+  }
+
+  function requireWcChains(feature) {
+    if (!_wcChains) _wcChains = loadWcModules().chains;
+    if (_wcChains && _wcChains.evm && _wcChains.solana && _wcChains.near) return _wcChains;
+    const err = wcBridgeError('WC_CHAINS_UNAVAILABLE', t('WalletConnect 签名模块不可用，请更新应用后重试', 'WalletConnect signer unavailable; please update the app'));
+    err.feature = feature;
+    throw err;
+  }
 
   function isEvmAddrHex(v) {
     return typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v.trim());
@@ -55,50 +109,13 @@
     }
   }
 
+  /** 配对 URI 提取：唯一实现在 Domain（wc-pairing.mjs）。 */
   function extractWcPairingUri(rawInput) {
-    let cur = String(rawInput || '').trim();
-    if (!cur) return '';
-    for (let pass = 0; pass < 3; pass++) {
-      if (/^wc:[^/]/i.test(cur) || /^wc:[0-9a-f]+@/i.test(cur)) return cur;
-      const unencMatch = cur.match(/[?&](?:uri|wc)=(wc:[^#]+)/i);
-      if (unencMatch && unencMatch[1]) {
-        cur = unencMatch[1].trim();
-        continue;
-      }
-      const qIdx = cur.indexOf('?');
-      if (qIdx >= 0) {
-        try {
-          const sp = new URLSearchParams(cur.slice(qIdx + 1));
-          const inner = sp.get('uri') || sp.get('wc');
-          if (inner) {
-            cur = decodeURIComponent(inner).trim();
-            continue;
-          }
-        } catch (_) {}
-      }
-      if (/^[a-z0-9+.-]+:\/\/wc:/i.test(cur)) {
-        cur = cur.replace(/^[a-z0-9+.-]+:\/\//i, '');
-        continue;
-      }
-      if (/^wc:\/\//i.test(cur) && !cur.includes('uri=')) {
-        const stripped = `wc:${cur.slice(5)}`;
-        if (/^wc:[^/]/i.test(stripped) && stripped.includes('@')) return stripped;
-        return '';
-      }
-      try {
-        const dec = decodeURIComponent(cur);
-        if (dec !== cur) {
-          cur = dec.trim();
-          continue;
-        }
-      } catch (_) {}
-      break;
-    }
-    return /^wc:[^/]/i.test(cur) ? cur : '';
+    return requireWcDomain('extractWcPairingUri').extractPairingUri(rawInput);
   }
 
   function isLegacyWcV1Uri(uri) {
-    return /^wc:[^?]+@1(?:\?|$)/i.test(String(uri || '').trim());
+    return requireWcDomain('isLegacyWcV1Uri').isLegacyPairingUri(uri);
   }
 
   function resolveWcMetadata() {
@@ -354,8 +371,8 @@
             const rawHex = (isEvmAddrHex(p0) && p1) ? p1 : p0;
             preview = `${t('原始摘要', 'Raw Digest')}: ${rawHex || '--'}`;
           } else if (req.method === 'eth_sendTransaction' && Array.isArray(req.params) && req.params[0]) {
-            const tx = req.params[0];
-            const weiBig = parseHexBigInt(tx.value);
+            const dappTx = req.params[0];
+            const weiBig = parseHexBigInt(dappTx.value);
             const contractsMod = getContracts();
             const ethStr = (contractsMod && typeof contractsMod.fromBaseUnits === 'function')
               ? contractsMod.fromBaseUnits(weiBig.toString(), 18)
@@ -367,7 +384,7 @@
               ? Object.values(contractsMod.EVM_CHAINS).find((c) => c && c.chainId === cidNum)
               : null;
             const nativeSym = (chainEntry && chainEntry.symbol) || 'ETH';
-            const dataHex = String(tx.data || '');
+            const dataHex = String(dappTx.data || '');
             const dataLower = dataHex.toLowerCase();
             let decodedApproval = '';
             if (dataLower.startsWith('0x095ea7b3') && dataHex.length >= 138) {
@@ -397,7 +414,7 @@
                 decodedApproval = `\n${t('撤权操作', 'Revoke Approval')}: NFT setApprovalForAll\n${t('撤权对象', 'Operator')}: ${operator}\n${t('授权状态', 'Approved')}: ${t('已撤销 (安全)', 'Revoked')}`;
               }
             }
-            preview = `${t('收款地址', 'To')}: ${tx.to || '--'}\n${t('金额', 'Value')}: ${ethStr} ${nativeSym}${decodedApproval}\n${t('数据', 'Data')}: ${tx.data && tx.data !== '0x' ? `${String(tx.data).slice(0, 42)}...` : t('无', 'None')}`;
+            preview = `${t('收款地址', 'To')}: ${dappTx.to || '--'}\n${t('金额', 'Value')}: ${ethStr} ${nativeSym}${decodedApproval}\n${t('数据', 'Data')}: ${dappTx.data && dappTx.data !== '0x' ? `${String(dappTx.data).slice(0, 42)}...` : t('无', 'None')}`;
           } else {
             preview = summarizeWcStructuredPayload(req.method, req.params);
           }
@@ -435,11 +452,7 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            const out = {};
-            for (const [topic, wid] of Object.entries(parsed)) {
-              if (topic && wid) out[String(topic)] = String(wid);
-            }
-            return out;
+            return requireWcDomain('loadPersistedWcSessionWallets').normalizeTopicWalletMap(parsed);
           }
         }
       }
@@ -485,31 +498,19 @@
     return String(addr).trim().toLowerCase();
   }
 
-  function getWcSessionNsAddrs(session, ns, lower = true) {
-    const accs = session && session.namespaces && session.namespaces[ns] && Array.isArray(session.namespaces[ns].accounts)
-      ? session.namespaces[ns].accounts
-      : [];
-    return accs.map((a) => {
-      const addr = String(a).split(':')[2] || '';
-      return lower ? addr.toLowerCase() : addr;
-    }).filter(Boolean);
-  }
-
-  function doesWcSessionBelongToWallet(session, wallet) {
-    if (!session || !wallet) return false;
-    syncWcSessionWalletsCache();
-    const topic = session.topic ? String(session.topic) : '';
-    const mappedWalletId = topic ? _wcSessionWallets[topic] : '';
-    if (mappedWalletId) return mappedWalletId === String(wallet.id);
-    const walletEvm = getWcWalletEvmLower(wallet);
-    const evmAccounts = getWcSessionNsAddrs(session, 'eip155', true);
-    if (walletEvm && evmAccounts.length > 0) return evmAccounts.includes(walletEvm);
-    const solAccounts = getWcSessionNsAddrs(session, 'solana', false);
-    if (wallet.solAddress && solAccounts.length > 0) return solAccounts.includes(String(wallet.solAddress));
-    const nearId = String(wallet.nearNamedAccount || wallet.nearAddress || '').toLowerCase();
-    const nearAccounts = getWcSessionNsAddrs(session, 'near', true);
-    if (nearId && nearAccounts.length > 0) return nearAccounts.includes(nearId);
-    return false;
+  /** 钱包视图（只有 id/地址/账户名，绝无密钥）：交给 Domain 做归属判定。 */
+  function getWcWalletRef(wallet) {
+    if (!wallet) return { walletId: '', evmAddress: '', solAddress: '', nearAccountId: '' };
+    const contracts = typeof getContracts === 'function' ? getContracts() : null;
+    const nearCreds = contracts && typeof contracts.getWalletNearSignerCredentials === 'function'
+      ? contracts.getWalletNearSignerCredentials(wallet)
+      : {};
+    return {
+      walletId: String(wallet.id || ''),
+      evmAddress: getWcWalletEvmLower(wallet),
+      solAddress: String(wallet.solAddress || '').trim(),
+      nearAccountId: String((nearCreds && nearCreds.accountId) || wallet.nearNamedAccount || wallet.nearAddress || '').trim()
+    };
   }
 
   function getActiveWalletWcSessions(walletOverride) {
@@ -517,8 +518,11 @@
     const wallet = walletOverride || (st && typeof st.getActiveWallet === 'function' ? st.getActiveWallet() : null);
     const client = st && st.wc ? st.wc.client : null;
     if (!client || typeof client.getActiveSessions !== 'function' || !wallet) return [];
-    const allSessions = Object.values(client.getActiveSessions() || {});
-    return allSessions.filter((s) => doesWcSessionBelongToWallet(s, wallet));
+    return requireWcDomain('getActiveWalletWcSessions').filterSessionsForWallet(
+      client.getActiveSessions() || {},
+      getWcWalletRef(wallet),
+      syncWcSessionWalletsCache()
+    );
   }
 
   async function cleanupWalletConnectForDeletedWalletAsync(wallet, deletedActive = false) {
@@ -526,19 +530,15 @@
     const wid = String(wallet.id);
     const st = getState();
     const client = st && st.wc ? st.wc.client : null;
-    syncWcSessionWalletsCache();
+    const domain = requireWcDomain('cleanupWalletConnectForDeletedWalletAsync');
+    const mapping = syncWcSessionWalletsCache();
 
-    const topicsToDisconnect = new Set();
-    for (const [topic, ownerId] of Object.entries(_wcSessionWallets)) {
-      if (String(ownerId) === wid) topicsToDisconnect.add(topic);
-    }
-    if (client && typeof client.getActiveSessions === 'function') {
-      for (const sess of Object.values(client.getActiveSessions() || {})) {
-        if (sess && sess.topic && doesWcSessionBelongToWallet(sess, wallet)) {
-          topicsToDisconnect.add(sess.topic);
-        }
-      }
-    }
+    const topicsToDisconnect = new Set(domain.collectWalletTopics({
+      mapping,
+      sessions: client && typeof client.getActiveSessions === 'function' ? (client.getActiveSessions() || {}) : {},
+      walletRef: getWcWalletRef(wallet),
+      walletId: wid
+    }));
 
     for (const topic of topicsToDisconnect) delete _wcSessionWallets[topic];
     savePersistedWcSessionWallets();

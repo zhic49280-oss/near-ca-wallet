@@ -1,4 +1,7 @@
-  // ==================== WalletConnect v2 Init, Pairing & Signing ====================
+  // ==================== WalletConnect v2 Init, Pairing & 请求编排（Domain → Chains） ====================
+  // 请求处理流程：Domain.authorizeRequest（本地权限裁决，不通过即本地拒绝）→ Domain.planRequest（计划对象）
+  //   → Chains wc-signer（真实签名）→ 只把签名 / txHash 回给 DApp。
+  // 本分片不读私钥：wallet 直接交给 Chains 的签名函数，返回值只有签名 / 交易哈希。
 
   let _wcInitPromise = null;
   let _wcInitProjectId = '';
@@ -19,8 +22,29 @@
     return toUserFriendlyError(err, fbZh, fbEn);
   }
 
+  /** WalletConnect 规范错误码 → 双语文案（码由 Domain/Chains 给出，文案只在 UI 生成）。 */
+  function formatWcCodeError(error) {
+    const code = Number(error && error.code);
+    const raw = String((error && error.message) || '');
+    if (code === 4001) {
+      if (/blind/i.test(raw)) return t('已取消盲签请求', 'Blind signing cancelled');
+      return t('已在钱包中取消该请求', 'Request rejected in wallet');
+    }
+    if (code === 4100) {
+      if (/chain/i.test(raw)) return t('该网络未在 DApp 会话中授权，请断开后重新连接并授权', 'This network is not approved for the session. Reconnect and approve again.');
+      if (/method/i.test(raw)) return t('该操作未在 DApp 会话中授权，请断开后重新连接并授权', 'This method is not approved for the session. Reconnect and approve again.');
+      if (/unknown|disconnected|did not approve/i.test(raw)) return t('DApp 会话已失效，请断开后重新连接', 'The DApp session is no longer valid. Disconnect and reconnect.');
+      return t('当前钱包与该 DApp 会话绑定的账户不一致，请切换回原钱包或断开重连', 'Active wallet account mismatch. Switch back or reconnect.');
+    }
+    if (code === 4200) return t('该 DApp 请求了钱包不支持的方法', 'The DApp requested a method this wallet does not support');
+    if (code === 4902) return t('DApp 请求的网络不受支持', 'The requested network is not supported');
+    if (code === -32602) return t('DApp 请求参数无效，已拒绝执行', 'Invalid DApp request parameters; request rejected');
+    return formatWcError(error, '签名失败', 'Sign failed');
+  }
+
   async function ensureWcReady() {
     const st = getState();
+    const domain = requireWcDomain('ensureWcReady');
     const projectId = (st.wc.projectId || DEFAULT_WC_PROJECT_ID).trim();
     st.wc.projectId = projectId;
     if (!projectId) {
@@ -75,7 +99,8 @@
         throw err;
       }
 
-      const _wcRequestQueue = [];
+      // 请求队列（纯状态机）唯一实现在 Domain：pending 永远等于队首。
+      const requestQueue = domain.createRequestQueue();
       const onSessionProposal = (proposal) => {
         clearWcProposalWaitTimer();
         setWcPairHint('');
@@ -84,20 +109,16 @@
         openSheet('sheet-walletconnect');
       };
       const onSessionRequest = (event) => {
-        if (st.wc.pendingRequest) _wcRequestQueue.push(event);
-        else st.wc.pendingRequest = event;
+        requestQueue.push(event);
+        st.wc.pendingRequest = requestQueue.pending;
         renderWcCards();
         openSheet('sheet-walletconnect');
       };
       const drainTopicRequests = (topic) => {
         if (!topic) return;
-        for (let i = _wcRequestQueue.length - 1; i >= 0; i--) {
-          if (_wcRequestQueue[i] && _wcRequestQueue[i].topic === topic) _wcRequestQueue.splice(i, 1);
-        }
-        if (st.wc.pendingRequest && st.wc.pendingRequest.topic === topic) {
-          st.wc.pendingRequest = _wcRequestQueue.shift() || null;
-          renderWcCards();
-        }
+        requestQueue.drainTopic(topic);
+        st.wc.pendingRequest = requestQueue.pending;
+        renderWcCards();
       };
       const onSessionDelete = (ev) => {
         if (ev && ev.topic) {
@@ -114,12 +135,13 @@
       client.on('session_proposal', onSessionProposal);
       client.on('session_request', onSessionRequest);
       client._nexusShiftNextRequest = () => {
-        st.wc.pendingRequest = _wcRequestQueue.shift() || null;
+        requestQueue.shift();
+        st.wc.pendingRequest = requestQueue.pending;
         renderWcCards();
       };
       client._nexusDrainTopicRequests = drainTopicRequests;
       client._nexusClearAllPendingRequests = () => {
-        _wcRequestQueue.length = 0;
+        requestQueue.clear();
         st.wc.pendingRequest = null;
         st.wc.pendingProposal = null;
         renderWcCards();
@@ -143,14 +165,9 @@
       st.wc.initProjectId = projectId;
       syncWcSessionWalletsCache();
       const liveTopics = new Set(Object.keys((typeof client.getActiveSessions === 'function' ? client.getActiveSessions() : null) || {}));
-      let pruned = false;
-      for (const mappedTopic of Object.keys(_wcSessionWallets)) {
-        if (!liveTopics.has(mappedTopic)) {
-          delete _wcSessionWallets[mappedTopic];
-          pruned = true;
-        }
-      }
-      if (pruned) savePersistedWcSessionWallets();
+      const pruned = domain.pruneTopicWalletMap(_wcSessionWallets, liveTopics);
+      for (const mappedTopic of pruned.removedTopics) delete _wcSessionWallets[mappedTopic];
+      if (pruned.removedTopics.length > 0) savePersistedWcSessionWallets();
       updateWcStatusPill(t('已就绪', 'Ready'), true);
       renderWcSessions();
       renderHeaderAndHero();
@@ -345,64 +362,13 @@
     try {
       if (!(await verifySecurityAuthAsync(wallet, t('授权 WalletConnect 连接', 'Authorize WalletConnect')))) return;
       await contracts.ensureWalletSigningKeysAsync(wallet);
-      const reqNs = (p.params && p.params.requiredNamespaces) || {};
-      const optNs = (p.params && p.params.optionalNamespaces) || {};
-      const namespaces = {};
-
-      const wantsEvm = Boolean(reqNs.eip155 || optNs.eip155 || (!reqNs.solana && !reqNs.near && !optNs.solana && !optNs.near));
-      if (wantsEvm) {
-        const supportedChainIds = new Set(Object.values(contracts.EVM_CHAINS || {}).map((c) => `eip155:${c.chainId}`));
-        const chainsSet = new Set(['eip155:1', 'eip155:8453', 'eip155:56', 'eip155:42161'].filter((c) => supportedChainIds.size === 0 || supportedChainIds.has(c)));
-        [reqNs, optNs].forEach((ns) => {
-          if (ns.eip155 && Array.isArray(ns.eip155.chains)) {
-            ns.eip155.chains.forEach((c) => {
-              if (supportedChainIds.size === 0 || supportedChainIds.has(c)) chainsSet.add(c);
-            });
-          }
-        });
-        const chains = Array.from(chainsSet);
-        const evmSender = (typeof contracts.resolveWalletEvmSender === 'function' ? contracts.resolveWalletEvmSender(wallet) : '')
-          || wallet.mpcEvmAddress || wallet.evmAddress;
-        if (!evmSender) throw new Error(t('EVM 钱包地址不可用', 'EVM address unavailable'));
-        namespaces.eip155 = {
-          chains,
-          accounts: chains.map((c) => `${c}:${evmSender}`),
-          methods: ['eth_sendTransaction', 'personal_sign', 'eth_sign', 'eth_signTypedData', 'eth_signTypedData_v3', 'eth_signTypedData_v4', 'wallet_switchEthereumChain', 'wallet_addEthereumChain'],
-          events: ['chainChanged', 'accountsChanged']
-        };
-      }
-
-      if ((reqNs.solana || optNs.solana) && wallet.solAddress) {
-        const solSet = new Set();
-        [reqNs, optNs].forEach((ns) => {
-          if (ns.solana && Array.isArray(ns.solana.chains)) ns.solana.chains.forEach((c) => solSet.add(c));
-        });
-        const solChains = solSet.size > 0 ? Array.from(solSet) : ['solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'];
-        namespaces.solana = {
-          chains: solChains,
-          accounts: solChains.map((c) => `${c}:${wallet.solAddress}`),
-          methods: ['solana_signTransaction', 'solana_signAllTransactions', 'solana_signAndSendTransaction', 'solana_signMessage'],
-          events: []
-        };
-      }
-
-      const nearCreds = typeof contracts.getWalletNearSignerCredentials === 'function'
-        ? contracts.getWalletNearSignerCredentials(wallet)
-        : { accountId: wallet.nearNamedAccount || wallet.nearAddress || '' };
-      const nearAcct = String(nearCreds.accountId || wallet.nearNamedAccount || wallet.nearAddress || '').trim();
-      if ((reqNs.near || optNs.near) && nearAcct) {
-        const nearSet = new Set();
-        [reqNs, optNs].forEach((ns) => {
-          if (ns.near && Array.isArray(ns.near.chains)) ns.near.chains.forEach((c) => nearSet.add(c));
-        });
-        const nearChains = nearSet.size > 0 ? Array.from(nearSet) : ['near:mainnet'];
-        namespaces.near = {
-          chains: nearChains,
-          accounts: nearChains.map((c) => `${c}:${nearAcct}`),
-          methods: ['near_signAndSendTransaction', 'near_signAndSendTransactions', 'near_signMessage'],
-          events: []
-        };
-      }
+      // 命名空间计划唯一实现在 Domain（链无关，只吃地址，不吃密钥）。
+      const supportedEvmChainIds = Object.values(contracts.EVM_CHAINS || {}).map((c) => `eip155:${c.chainId}`);
+      const namespaces = requireWcDomain('approveWcProposal').planProposalNamespaces({
+        proposal: p,
+        walletRef: getWcWalletRef(wallet),
+        supportedEvmChainIds
+      });
 
       const approvedSess = await withTimeout(
         client.approveSession({ id: p.id, namespaces }),
@@ -458,38 +424,173 @@
     }
   }
 
+  /**
+   * 组合根：把 Domain 计划对象接到 Chains 签名器上。
+   * 端口里只把 wallet 直接交给 Chains，返回给 Domain 的只有签名 / 交易哈希。
+   */
+  function buildWcPorts(wallet) {
+    const contracts = getContracts();
+    const chains = requireWcChains('approveWcRequest');
+    const evmChains = Object.entries(contracts.EVM_CHAINS || {}).map(([key, cfg]) => ({
+      key,
+      chainId: cfg && cfg.chainId,
+      symbol: cfg && cfg.symbol
+    }));
+    const nearCreds = () => (typeof contracts.getWalletNearSignerCredentials === 'function'
+      ? contracts.getWalletNearSignerCredentials(wallet)
+      : {});
+    const requestMpc = (args) => contracts.requestNearMpcChainSignature({ wallet, ...args });
+    const loadEthers = async () => {
+      const ethersLib = await ensureEthersLoaded();
+      if (!ethersLib) throw new Error(t('EVM 签名库不可用', 'EVM signer unavailable'));
+      return ethersLib;
+    };
+    return {
+      evmChains,
+      ports: {
+        validateBalance: (plan) => {
+          if (typeof contracts.validateSufficientChainBalance !== 'function') return;
+          contracts.validateSufficientChainBalance({
+            wallet,
+            chain: plan.chainKey,
+            tokenSymbol: plan.symbol || 'ETH',
+            amount: Number(plan.valueNative),
+            isNative: true,
+            allowZeroAmount: true
+          });
+        },
+        confirmRequest: async () => {
+          if (!(await verifySecurityAuthAsync(wallet, t('批准 WalletConnect DApp 请求', 'Approve WalletConnect request')))) return false;
+          await contracts.ensureWalletSigningKeysAsync(wallet);
+          return true;
+        },
+        confirm: (plan) => showConfirmDialogAsync(
+          t(
+            `此请求要求对原始十六进制摘要进行盲签（eth_sign），可能导致资产被盗：\n${String(plan.message || '')}\n\n仅在完全信任该应用时继续。`,
+            `This request asks for raw blind signing (eth_sign), which can drain your assets:\n${String(plan.message || '')}\n\nContinue only if you fully trust this DApp.`
+          ),
+          {
+            danger: true,
+            title: t('⚠️ 高危盲签确认', '⚠️ High-Risk Blind Sign'),
+            confirmText: t('确认盲签', 'Confirm Blind Sign'),
+            cancelText: t('拒绝', 'Reject')
+          }
+        ),
+        signEvmMessage: async (plan) => (await chains.evm.signWcPersonalMessage({
+          ethers: await loadEthers(),
+          wallet,
+          message: plan.message,
+          requestMpcSignature: requestMpc
+        })).signature,
+        signEvmTypedData: async (plan) => (await chains.evm.signWcTypedData({
+          ethers: await loadEthers(),
+          wallet,
+          domain: plan.domain,
+          types: plan.types,
+          value: plan.value,
+          requestMpcSignature: requestMpc
+        })).signature,
+        sendEvmTransaction: async (plan) => {
+          const txRes = await contracts.sendEvmContractCall({
+            wallet,
+            mode: 'mpc',
+            chainKey: plan.chainKey,
+            to: plan.to,
+            data: plan.data,
+            value: plan.valueWei,
+            gasLimit: plan.gasLimit
+          });
+          return txRes.txHash;
+        },
+        recordActivity: (plan, txHash) => {
+          if (!txHash || typeof recordWalletActivity !== 'function') return;
+          const sym = plan.symbol || 'ETH';
+          recordWalletActivity(wallet, {
+            type: 'send', symbol: sym, chain: plan.chainKey, amount: Number(plan.valueNative),
+            to: plan.to || '', txHash, title: `WalletConnect · ${sym}`
+          });
+        },
+        switchEvmChain: (plan) => {
+          const supported = Object.values(contracts.EVM_CHAINS || {}).some((c) => c && c.chainId === plan.targetChainIdNum);
+          if (!supported) {
+            const err = new Error(t(`不支持切换到网络 chainId: ${plan.targetChainId}`, `Unsupported target chainId: ${plan.targetChainId}`));
+            err.code = 4902;
+            throw err;
+          }
+          return null;
+        },
+        signSolanaMessage: (plan) => chains.solana.signWcSolanaMessage({
+          wallet,
+          message: plan.message,
+          requestMpcSignature: requestMpc
+        }),
+        signSolanaTransaction: (plan) => chains.solana.signWcSolanaTransaction({
+          wallet,
+          base64Tx: plan.base64Tx,
+          requestMpcSignature: requestMpc
+        }),
+        sendSolanaTransaction: (plan) => chains.solana.sendWcSolanaTransaction({
+          wallet,
+          base64Tx: plan.base64Tx,
+          requestMpcSignature: requestMpc,
+          runRpc: (method, params, timeoutMs) => callSolanaRpc(method, params, timeoutMs)
+        }),
+        signSolanaTransactions: (plan) => chains.solana.signWcSolanaTransactions({
+          wallet,
+          base64Txs: plan.base64Txs,
+          requestMpcSignature: requestMpc
+        }),
+        signNearMessage: (plan) => chains.near.signWcNearMessage({
+          wallet,
+          message: plan.message,
+          recipient: plan.recipient,
+          nonce: plan.nonce,
+          callbackUrl: plan.callbackUrl,
+          signerCredentials: nearCreds()
+        }),
+        sendNearTransactions: async (plan) => {
+          const creds = nearCreds();
+          const outcomes = [];
+          for (const txItem of plan.txs) {
+            const batchRes = await contracts.signAndSendNearActionsBatch({
+              accountId: creds.accountId,
+              publicKeyStr: creds.publicKeyStr,
+              privateKeyStr: creds.privateKeyStr,
+              receiverId: String((txItem && txItem.receiverId) || ''),
+              actions: Array.isArray(txItem && txItem.actions) ? txItem.actions : [],
+              wallet
+            });
+            outcomes.push((batchRes && (batchRes.outcome || batchRes.result)) || batchRes);
+          }
+          return plan.single ? outcomes[0] : outcomes;
+        }
+      }
+    };
+  }
+
   async function approveWcRequest() {
     if (_wcApprovingRequest) return;
     const st = getState();
-    const crypto = getCrypto();
-    const contracts = getContracts();
+    const domain = requireWcDomain('approveWcRequest');
     const ev = st.wc.pendingRequest;
     const client = st.wc.client;
     const wallet = st.getActiveWallet();
     if (!ev || !client || !wallet) return;
 
-    syncWcSessionWalletsCache();
-    const reqTopic = ev.topic;
-    const sess = reqTopic && client.session && typeof client.session.get === 'function'
-      ? client.session.get(reqTopic)
+    const mapping = syncWcSessionWalletsCache();
+    const session = ev.topic && client.session && typeof client.session.get === 'function'
+      ? client.session.get(ev.topic)
       : null;
-    const chainNs = String((ev.params && ev.params.chainId) || 'eip155:1').split(':')[0].toLowerCase();
-    const activeEvm = getWcWalletEvmLower(wallet);
-    const activeSol = String(wallet.solAddress || '').trim();
-    const nearCreds = contracts.getWalletNearSignerCredentials ? contracts.getWalletNearSignerCredentials(wallet) : {};
-    const activeNear = String(nearCreds.accountId || wallet.nearNamedAccount || wallet.nearAddress || '').trim().toLowerCase();
-    const evmAccounts = getWcSessionNsAddrs(sess, 'eip155', true);
-    const solAccounts = getWcSessionNsAddrs(sess, 'solana', false);
-    const nearAccounts = getWcSessionNsAddrs(sess, 'near', true);
-    const boundWalletId = _wcSessionWallets[reqTopic];
-    const nsMismatch = (chainNs === 'eip155' && evmAccounts.length > 0 && activeEvm && !evmAccounts.includes(activeEvm))
-      || (chainNs === 'solana' && solAccounts.length > 0 && activeSol && !solAccounts.includes(activeSol))
-      || (chainNs === 'near' && nearAccounts.length > 0 && activeNear && !nearAccounts.includes(activeNear));
-    if ((boundWalletId && boundWalletId !== wallet.id) || nsMismatch) {
-      showToast(t('当前钱包与该 DApp 会话绑定的账户不一致，请切换回原钱包或断开重连', 'Active wallet does not match this DApp session account. Switch back or reconnect.'));
+    const walletRef = getWcWalletRef(wallet);
+    const mappedWalletId = ev.topic ? (mapping[ev.topic] || '') : '';
+
+    // 本地权限裁决：未授权会话 / 未批准链 / 未授权账户 / 不支持方法 → 直接回错误码，0 次签名调用。
+    const authorized = domain.authorizeRequest({ session, event: ev, walletRef, mappedWalletId });
+    if (!authorized.ok) {
+      showToast(formatWcCodeError(authorized.error));
       await withTimeout(client.respondSessionRequest({
         topic: ev.topic,
-        response: { id: ev.id, jsonrpc: '2.0', error: { code: 4100, message: 'Active wallet account mismatch' } }
+        response: { id: ev.id, jsonrpc: '2.0', error: { code: authorized.error.code, message: authorized.error.message } }
       }), WC_TIMEOUT_MS, 'Timeout').catch(() => {});
       if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
       else { st.wc.pendingRequest = null; renderWcCards(); }
@@ -508,220 +609,29 @@
       rejectBtn.disabled = true;
     }
     try {
-      if (!(await verifySecurityAuthAsync(wallet, t('批准 WalletConnect DApp 请求', 'Approve WalletConnect request')))) {
+      const { evmChains, ports } = buildWcPorts(wallet);
+      const outcome = await domain.runWcRequest({ event: ev, session, walletRef, mappedWalletId, evmChains, ports });
+      if (outcome.cancelled) {
+        // 设备原生验证被取消：不发响应，请求保持待处理（可重试批准或拒绝）。
         showToast(t('安全验证未通过，可重试批准或点击拒绝', 'Security verification cancelled. Retry approval or reject.'));
         return;
       }
-      await contracts.ensureWalletSigningKeysAsync(wallet);
-      const { topic, id, params } = ev;
-      const method = params.request.method;
-      const reqParams = params.request.params || [];
-      let result;
-
-      const signDigestViaMpc = async (ethersLib, digestHex) => {
-        const digestBytes = crypto.hexToBytes(String(digestHex).replace(/^0x/i, ''));
-        const mpcRes = await contracts.requestNearMpcChainSignature({
-          wallet,
-          payloadHash32Bytes: digestBytes,
-          path: 'ethereum-1',
-          domainId: 0
-        });
-        const sigObj = mpcRes && mpcRes.mpcSignature;
-        if (!sigObj || !sigObj.big_r || !sigObj.big_r.affine_point || !sigObj.s || !sigObj.s.scalar) {
-          throw new Error(t('签名服务未返回有效签名', 'Signing service did not return a valid signature'));
-        }
-        const rHex = `0x${sigObj.big_r.affine_point.slice(2, 66)}`;
-        const sHex = `0x${sigObj.s.scalar.padStart(64, '0')}`;
-        const baseParity = Number(sigObj.recovery_id || 0) & 1;
-        const expectedAddr = (wallet.mpcEvmAddress || wallet.evmAddress || '').toLowerCase();
-        for (const yParity of [baseParity, baseParity ^ 1]) {
-          const sig = ethersLib.Signature.from({ r: rHex, s: sHex, yParity });
-          if (!expectedAddr || typeof ethersLib.recoverAddress !== 'function') return sig.serialized;
-          const rec = ethersLib.recoverAddress(`0x${String(digestHex).replace(/^0x/i, '')}`, sig);
-          if (rec && rec.toLowerCase() === expectedAddr) return sig.serialized;
-        }
-        return ethersLib.Signature.from({ r: rHex, s: sHex, yParity: baseParity }).serialized;
-      };
-
-      if (method === 'personal_sign' || method === 'eth_sign') {
-        const ethersLib = await ensureEthersLoaded();
-        if (!ethersLib) throw new Error(t('EVM 签名库不可用', 'EVM signer unavailable'));
-        let msgRaw = method === 'personal_sign' ? reqParams[0] : reqParams[1];
-        if (method === 'personal_sign' && isEvmAddrHex(reqParams[0]) && reqParams[1] !== undefined && !isEvmAddrHex(reqParams[1])) {
-          msgRaw = reqParams[1];
-        } else if (method === 'eth_sign' && isEvmAddrHex(reqParams[1]) && reqParams[0] !== undefined && !isEvmAddrHex(reqParams[0])) {
-          msgRaw = reqParams[0];
-        }
-        if (method === 'eth_sign') {
-          const confirmedBlind = await showConfirmDialogAsync(
-            t(
-              `此请求要求对原始十六进制摘要进行盲签（eth_sign），可能导致资产被盗：\n${String(msgRaw || '')}\n\n仅在完全信任该应用时继续。`,
-              `This request asks for raw blind signing (eth_sign), which can drain your assets:\n${String(msgRaw || '')}\n\nContinue only if you fully trust this DApp.`
-            ),
-            {
-              danger: true,
-              title: t('⚠️ 高危盲签确认', '⚠️ High-Risk Blind Sign'),
-              confirmText: t('确认盲签', 'Confirm Blind Sign'),
-              cancelText: t('拒绝', 'Reject')
-            }
-          );
-          if (!confirmedBlind) {
-            throw new Error(t('用户已取消盲签请求', 'User rejected blind signing request'));
-          }
-        }
-        const msgBytes = (typeof msgRaw === 'string' && msgRaw.startsWith('0x')) ? ethersLib.getBytes(msgRaw) : String(msgRaw);
-        result = wallet.evmPrivateKey
-          ? await new ethersLib.Wallet(wallet.evmPrivateKey).signMessage(msgBytes)
-          : await signDigestViaMpc(ethersLib, ethersLib.hashMessage(msgBytes));
-      } else if (method.startsWith('eth_signTypedData')) {
-        const ethersLib = await ensureEthersLoaded();
-        if (!ethersLib) throw new Error(t('EVM 签名库不可用', 'EVM signer unavailable'));
-        const typedArg = (reqParams[1] !== undefined && !isEvmAddrHex(reqParams[1])) ? reqParams[1] : reqParams[0];
-        const rawTyped = typeof typedArg === 'string' ? JSON.parse(typedArg) : (typedArg || {});
-        const cleanTypes = { ...(rawTyped.types || {}) };
-        delete cleanTypes.EIP712Domain;
-        if (typeof contracts.signEvmTypedDataUnified === 'function') {
-          const signed = await contracts.signEvmTypedDataUnified({
-            wallet,
-            domain: rawTyped.domain || {},
-            types: cleanTypes,
-            value: rawTyped.message || {},
-            path: 'ethereum-1'
-          });
-          result = signed.signature;
-        } else if (wallet.evmPrivateKey) {
-          result = await new ethersLib.Wallet(wallet.evmPrivateKey).signTypedData(rawTyped.domain || {}, cleanTypes, rawTyped.message || {});
-        } else {
-          result = await signDigestViaMpc(ethersLib, ethersLib.TypedDataEncoder.hash(rawTyped.domain || {}, cleanTypes, rawTyped.message || {}));
-        }
-      } else if (method === 'eth_sendTransaction') {
-        const txReq = reqParams[0] || {};
-        const cid = Number(String(params.chainId || 'eip155:1').split(':')[1] || 1);
-        const cfg = Object.entries(contracts.EVM_CHAINS).find(([, c]) => c.chainId === cid);
-        if (!cfg) throw new Error(t(`不支持的网络 chainId: ${cid}`, `Unsupported chainId: ${cid}`));
-        const valWei = parseHexBigInt(txReq.value);
-        const valNative = Number(typeof contracts.fromBaseUnits === 'function' ? contracts.fromBaseUnits(valWei.toString(), 18) : '0');
-        const gasRaw = txReq.gasLimit || txReq.gas;
-        const gasBig = gasRaw ? parseHexBigInt(gasRaw) : 0n;
-        const reqGasLimit = gasBig > 0n ? gasBig.toString() : null;
-        if (typeof contracts.validateSufficientChainBalance === 'function') {
-          contracts.validateSufficientChainBalance({
-            wallet,
-            chain: cfg[0],
-            tokenSymbol: cfg[1].symbol || 'ETH',
-            amount: valNative,
-            isNative: true,
-            allowZeroAmount: true
-          });
-        }
-        // WalletConnect 沿用既有 MPC 路径语义（旧 sendEvmSignedTransaction 从未导出，实际始终走 MPC）。
-        const txRes = await contracts.sendEvmContractCall({ wallet, mode: 'mpc', chainKey: cfg[0], to: txReq.to || null, data: txReq.data || '0x', value: valWei.toString(), gasLimit: reqGasLimit });
-        result = txRes.txHash;
-        if (result && typeof recordWalletActivity === 'function') {
-          const sym = (cfg[1] && cfg[1].symbol) || 'ETH';
-          recordWalletActivity(wallet, { type: 'send', symbol: sym, chain: cfg[0], amount: valNative, to: txReq.to || '', txHash: result, title: `WalletConnect · ${sym}` });
-        }
-      } else if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') {
-        const targetHex = (reqParams[0] && reqParams[0].chainId) || '';
-        const targetCid = Number(targetHex);
-        const supported = Object.values(contracts.EVM_CHAINS || {}).some((c) => c && c.chainId === targetCid);
-        if (!Number.isFinite(targetCid) || !supported) {
-          const err = new Error(t(`不支持切换到网络 chainId: ${targetHex}`, `Unsupported target chainId: ${targetHex}`));
-          err.code = 4902;
-          throw err;
-        }
-        result = null;
-      } else if (method === 'solana_signMessage') {
-        const arg0 = (Array.isArray(reqParams) ? reqParams[0] : reqParams) || {};
-        const msgStr = String(arg0.message || '');
-        const msgBytes = (/^[1-9A-HJ-NP-Za-km-z]{8,}$/.test(msgStr) && typeof contracts.base58Decode === 'function')
-          ? (() => { try { return contracts.base58Decode(msgStr); } catch (_) { return new TextEncoder().encode(msgStr); } })()
-          : new TextEncoder().encode(msgStr);
-        let sigBytes;
-        if (wallet.solPrivateSeedHex && typeof crypto.ed25519SignAsync === 'function') {
-          sigBytes = await crypto.ed25519SignAsync(msgBytes, wallet.solPrivateSeedHex);
-        } else if (typeof contracts.requestNearMpcChainSignature === 'function') {
-          const mpcRes = await contracts.requestNearMpcChainSignature({ wallet, payloadBytes: msgBytes, path: 'solana-1', domainId: 1 });
-          const sigArr = mpcRes && mpcRes.mpcSignature && mpcRes.mpcSignature.signature;
-          if (!Array.isArray(sigArr) || sigArr.length !== 64) throw new Error(t('Solana 签名失败', 'Solana signing failed'));
-          sigBytes = Uint8Array.from(sigArr, (b) => Number(b) & 0xff);
-        } else {
-          throw new Error(t('Solana 签名引擎不可用', 'Solana signer unavailable'));
-        }
-        result = { signature: contracts.base58Encode(sigBytes) };
-      } else if (method === 'solana_signTransaction' || method === 'solana_signAndSendTransaction') {
-        const arg0 = (Array.isArray(reqParams) ? reqParams[0] : reqParams) || {};
-        const b64Tx = String(arg0.transaction || arg0.transactionBase64 || '');
-        if (!b64Tx) throw new Error(t('缺少 Solana 交易数据', 'Missing Solana transaction'));
-        if (method === 'solana_signAndSendTransaction') {
-          const sent = await contracts.signAndBroadcastSolanaBase64Tx(b64Tx, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
-          result = { signature: sent.txHash };
-        } else {
-          const signed = await contracts.signSolanaBase64Tx(b64Tx, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
-          const sigOff = (signed.txBytes[0] < 0x80 ? 1 : 2) + (signed.slotIndex || 0) * 64;
-          result = { signature: contracts.base58Encode(signed.txBytes.slice(sigOff, sigOff + 64)), transaction: signed.signedBase64 };
-        }
-      } else if (method === 'solana_signAllTransactions') {
-        const arg0 = (Array.isArray(reqParams) ? reqParams[0] : reqParams) || {};
-        const txs = Array.isArray(arg0.transactions) ? arg0.transactions : (Array.isArray(reqParams) ? reqParams : []);
-        const signedList = [];
-        for (const b64Tx of txs) {
-          const signed = await contracts.signSolanaBase64Tx(String(b64Tx || ''), wallet.solPrivateSeedHex || null, wallet, 'solana-1');
-          signedList.push(signed.signedBase64);
-        }
-        result = { transactions: signedList };
-      } else if (method === 'near_signMessage') {
-        const arg0 = (Array.isArray(reqParams) ? reqParams[0] : reqParams) || {};
-        const nCreds = contracts.getWalletNearSignerCredentials(wallet);
-        const nonceRaw = arg0.nonce;
-        const nonceBytes = typeof nonceRaw === 'string'
-          ? crypto.base64ToBytes(nonceRaw)
-          : (nonceRaw instanceof Uint8Array ? nonceRaw : (Array.isArray(nonceRaw) ? Uint8Array.from(nonceRaw) : new Uint8Array(32)));
-        const sigRes = await crypto.signNep413IntentMessageAsync({
-          message: String(arg0.message || ''),
-          recipient: String(arg0.recipient || ''),
-          nonceBytes,
-          callbackUrl: arg0.callbackUrl || '',
-          nearPrivateSeedHex: wallet.nearPrivateSeedHex || wallet.nearPrivateKeyHex,
-          nearPublicKey: nCreds.publicKeyStr
-        });
-        let sigOut = sigRes.signature || '';
-        if (sigOut.startsWith('ed25519:') && typeof crypto.base58Decode === 'function' && typeof crypto.bytesToBase64 === 'function') {
-          try { sigOut = crypto.bytesToBase64(crypto.base58Decode(sigOut.slice(8))); } catch (_) {}
-        }
-        result = { ...sigRes, accountId: nCreds.accountId || '', publicKey: sigRes.publicKey || nCreds.publicKeyStr || '', signature: sigOut };
-      } else if (method === 'near_signAndSendTransaction' || method === 'near_signAndSendTransactions') {
-        const arg0 = (Array.isArray(reqParams) ? reqParams[0] : reqParams) || {};
-        const nCreds = contracts.getWalletNearSignerCredentials(wallet);
-        const txs = method === 'near_signAndSendTransaction'
-          ? [arg0]
-          : (Array.isArray(arg0.transactions) ? arg0.transactions : (Array.isArray(reqParams) ? reqParams : []));
-        if (!txs.length) throw new Error(t('缺少 NEAR 交易数据', 'Missing NEAR transactions'));
-        const outcomes = [];
-        for (const txItem of txs) {
-          const batchRes = await contracts.signAndSendNearActionsBatch({
-            accountId: nCreds.accountId,
-            publicKeyStr: nCreds.publicKeyStr,
-            privateKeyStr: nCreds.privateKeyStr,
-            receiverId: String((txItem && txItem.receiverId) || ''),
-            actions: Array.isArray(txItem && txItem.actions) ? txItem.actions : [],
-            wallet
-          });
-          outcomes.push((batchRes && (batchRes.outcome || batchRes.result)) || batchRes);
-        }
-        result = method === 'near_signAndSendTransaction' ? outcomes[0] : outcomes;
+      if (outcome.ok) {
+        await withTimeout(
+          client.respondSessionRequest({ topic: ev.topic, response: { id: ev.id, jsonrpc: '2.0', result: outcome.result } }),
+          WC_TIMEOUT_MS,
+          t('响应签名结果超时，请重试', 'Response timed out. Please retry.')
+        );
+        showToast(t('✅ 签名已完成', '✅ Signed'));
       } else {
-        throw new Error(t(`不支持的方法: ${method}`, `Unsupported method: ${method}`));
+        await withTimeout(client.respondSessionRequest({
+          topic: ev.topic,
+          response: { id: ev.id, jsonrpc: '2.0', error: { code: outcome.error.code, message: outcome.error.message } }
+        }), 5000, 'Timeout').catch(() => {});
+        showToast(formatWcCodeError(outcome.error));
       }
-
-      await withTimeout(
-        client.respondSessionRequest({ topic, response: { id, jsonrpc: '2.0', result } }),
-        WC_TIMEOUT_MS,
-        t('响应签名结果超时，请重试', 'Response timed out. Please retry.')
-      );
       if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
       else { st.wc.pendingRequest = null; renderWcCards(); }
-      showToast(t('✅ 签名已完成', '✅ Signed'));
     } catch (e) {
       if (client && ev && ev.topic) {
         await withTimeout(client.respondSessionRequest({
