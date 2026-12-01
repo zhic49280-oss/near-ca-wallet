@@ -1,18 +1,16 @@
-import { h } from 'preact';
+import { h, Fragment } from 'preact';
 import { useI18n, useWalletState } from '../store/useWalletStore.js';
+import {
+  PerpChartStage,
+  defaultFormatPerpPx,
+  defaultFormatCompactUsd,
+  defaultFormatCandleTime
+} from './PerpChartPanel.jsx';
 import { usePerpFavorites } from '../store/usePerpFavorites.js';
 import { filterAndSortPerpMarketSheet } from '../../domain/perps/markets.mjs';
 import { formatPerpPx as domainFormatPerpPx, formatPerpVolumeUsd } from '../../domain/perps/format.mjs';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
-
-function defaultFormatPerpPx(px) {
-  const n = Number(px);
-  if (!Number.isFinite(n) || n <= 0) return '--';
-  if (n >= 1000) return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (n >= 1) return n.toFixed(4);
-  return n.toFixed(6);
-}
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);
@@ -20,16 +18,6 @@ function defaultFormatBal(val, dp = 4) {
   return Number(n.toFixed(dp)).toString();
 }
 
-function defaultFormatCompactUsd(val) {
-  const n = Number(val);
-  if (!Number.isFinite(n) || n <= 0) return '--';
-  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
-  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
-  return `$${n.toFixed(0)}`;
-}
-
-const PERP_DATE_ONLY_INTERVALS = new Set(['1d', '3d', '1w', '1M']);
 const PERP_ALL_INTERVALS = ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '12h', '1d', '3d', '1w', '1M'];
 const PERP_DEFAULT_PINNED = ['5m', '15m', '1h', '4h', '1d'];
 const PERP_IV_ZH_MAP = {
@@ -37,20 +25,6 @@ const PERP_IV_ZH_MAP = {
   '1h': '1时', '2h': '2时', '4h': '4时', '8h': '8时', '12h': '12时',
   '1d': '1日', '3d': '3日', '1w': '1周', '1M': '1月'
 };
-
-function defaultFormatCandleTime(ts, interval = null) {
-  if (!Number.isFinite(ts) || ts <= 1e9) return '';
-  const d = new Date(ts);
-  const yyyy = String(d.getFullYear());
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  if (interval && PERP_DATE_ONLY_INTERVALS.has(String(interval))) {
-    return `${yyyy}/${mm}/${dd}`;
-  }
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${yyyy}/${mm}/${dd} ${hh}:${mi}`;
-}
 
 const PERP_SHEET_PINNED_COINS = ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'];
 
@@ -176,6 +150,11 @@ export function PerpFundingInfoPanel({
   });
 }
 
+/**
+ * K 线十字线信息栏（HUD）。内容、行顺序、class 与 data-* 全由 Preact 渲染；
+ * 画布容器 `<canvas class="perp-chart-canvas">` 同样由这里 portal 到 `#perp-chart-svg`，
+ * 保证整块 K 线卡片只有一个绘图容器（旧分片不再 createElement/appendChild 第二份）。
+ */
 export function PerpChartHudPanel({
   candles = [],
   selectedIdx = null,
@@ -185,15 +164,18 @@ export function PerpChartHudPanel({
   formatPerpPx = defaultFormatPerpPx,
   formatBal = defaultFormatBal,
   formatCompactUsd = defaultFormatCompactUsd,
-  formatPerpCandleTime = defaultFormatCandleTime
+  formatPerpCandleTime = defaultFormatCandleTime,
+  onStageReady = null
 }) {
   const st = useWalletState(['perp', 'lang']);
   const isEn = typeof isEnProp === 'boolean' ? isEnProp : Boolean(st && st.lang === 'en');
   const interval = intervalProp || (st && st.perp && st.perp.chartInterval) || '15m';
   const list = Array.isArray(candles) ? candles : [];
+  // 画布容器常驻渲染（未选中蜡烛时 HUD 为 null，但图表容器必须一直在）。
+  const chartStage = <PerpChartStage onReady={onStageReady} />;
 
   if (!Number.isInteger(selectedIdx) || selectedIdx < 0 || selectedIdx >= list.length) {
-    return null;
+    return chartStage;
   }
 
   const c = list[selectedIdx];
@@ -237,23 +219,26 @@ export function PerpChartHudPanel({
   ];
 
   return (
-    <div class={`perp-okx-hud-float is-dock-${dockSide}`}>
-      {rows.map((r) => (
-        <div
-          key={r.k}
-          class="perp-okx-hud-row"
-          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}
-        >
-          <span class="perp-okx-hud-lbl">{r.label}</span>
-          <span
-            class={`perp-okx-hud-val tabular-nums ${r.cls || ''}`}
-            style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}
+    <Fragment>
+      {chartStage}
+      <div class={`perp-okx-hud-float is-dock-${dockSide}`}>
+        {rows.map((r) => (
+          <div
+            key={r.k}
+            class="perp-okx-hud-row"
+            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}
           >
-            {r.val}
-          </span>
-        </div>
-      ))}
-    </div>
+            <span class="perp-okx-hud-lbl">{r.label}</span>
+            <span
+              class={`perp-okx-hud-val tabular-nums ${r.cls || ''}`}
+              style={{ fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}
+            >
+              {r.val}
+            </span>
+          </div>
+        ))}
+      </div>
+    </Fragment>
   );
 }
 

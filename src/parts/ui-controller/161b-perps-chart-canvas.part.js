@@ -19,28 +19,21 @@
   function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) {
     if (!host || !canUsePerpChartCanvas()) return null;
     let cState = _perpCanvasStateMap ? _perpCanvasStateMap.get(host) : host._perpCanvasState;
-    let canvas = cState && cState.canvas;
-    const isAttached = Boolean(canvas && canvas.parentNode === host);
-    if (!isAttached) {
-      host.innerHTML = '';
-      canvas = document.createElement('canvas');
-      canvas.className = 'perp-chart-canvas';
-      if (canvas.style) {
-        canvas.style.width = '100%';
-        canvas.style.height = '100%';
-        canvas.style.display = 'block';
+    let canvas = cState && cState.canvas && cState.canvas.parentNode === host ? cState.canvas : null;
+    if (!canvas) {
+      // 画布容器归 Preact（PerpChartPanel.jsx）：复用 Preact 渲染的唯一 <canvas class="perp-chart-canvas">；
+      // 缺桥（Node 单测 / 未加载 bundle）时才自建，绝不插入第二份图表容器。
+      canvas = (typeof host.querySelector === 'function' && host.querySelector('canvas.perp-chart-canvas')) || null;
+      if (!canvas && typeof canUsePreactChartStage === 'function' && canUsePreactChartStage()) return null;
+      if (!canvas) {
+        host.innerHTML = '';
+        canvas = document.createElement('canvas');
+        canvas.className = 'perp-chart-canvas';
+        if (canvas.style) canvas.style.cssText = 'width:100%;height:100%;display:block';
+        host.appendChild(canvas);
       }
-      host.appendChild(canvas);
       const baseCanvas = document.createElement('canvas');
-      cState = {
-        canvas,
-        ctx: canvas.getContext('2d'),
-        baseCanvas,
-        baseCtx: baseCanvas.getContext('2d'),
-        baseKey: '',
-        bmpW: 0,
-        bmpH: 0
-      };
+      cState = { canvas, ctx: canvas.getContext('2d'), baseCanvas, baseCtx: baseCanvas.getContext('2d'), baseKey: '', bmpW: 0, bmpH: 0 };
       if (_perpCanvasStateMap) _perpCanvasStateMap.set(host, cState);
       else host._perpCanvasState = cState;
     }
@@ -106,8 +99,7 @@
       : Number((st && st.perp && st.perp.chartOffsetFromEnd) || 0);
     const floatOff = Math.max(0, Math.min(maxOff, rawOff));
 
-    const W = 360;
-    const H = 216;
+    const { W, H } = PERP_CHART_GEOM;
     const sx = bmpW / W;
     const sy = bmpH / H;
 
@@ -127,13 +119,8 @@
       return true;
     }
 
-    const plotL = 6;
-    const plotR = 354;
+    const { plotL, plotR, candleTop, candleBottom, volTop, volBottom } = PERP_CHART_GEOM;
     const plotW = plotR - plotL;
-    const candleTop = 18;
-    const candleBottom = 152;
-    const volTop = 160;
-    const volBottom = 196;
 
     const isShort = fullList.length <= visCount;
     const endFloat = isShort ? fullList.length : (fullList.length - floatOff);
@@ -414,26 +401,23 @@
   function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) {
     if (!host) return;
     const st = getState();
+    const perp = (st && st.perp) || {};
     const list = Array.isArray(candles) ? candles : [];
     const lastC = list.length ? list[list.length - 1] : null;
-    const coin = (st && st.perp && st.perp.selectedCoin) || '';
-    const iv = (st && st.perp && st.perp.chartInterval) || '15m';
-    const off = (st && st.perp && st.perp.chartOffsetFromEnd) || 0;
-    const vis = (st && st.perp && st.perp.chartVisibleCount) || 48;
-    const markPx = (market && market.markPx) || '';
-    const lang = (st && st.lang) || 'zh';
     const useCanvas = canUsePerpChartCanvas();
     const sig = [
-      coin, iv, list.length,
+      perp.selectedCoin || '', perp.chartInterval || '15m', list.length,
       lastC ? lastC.t : 0, lastC ? lastC.o : 0, lastC ? lastC.h : 0, lastC ? lastC.l : 0, lastC ? lastC.c : 0, lastC ? lastC.v : 0,
-      markPx, off, vis, selectedIdx ?? '', lang, useCanvas ? 'c' : 's'
+      (market && market.markPx) || '', perp.chartOffsetFromEnd || 0, perp.chartVisibleCount || 48,
+      selectedIdx ?? '', (st && st.lang) || 'zh', useCanvas ? 'c' : 's'
     ].join('|');
 
     if (useCanvas) {
       const hasCanvas = typeof host.querySelector === 'function' && Boolean(host.querySelector('canvas.perp-chart-canvas'));
       if (!forceRedraw && hasCanvas && host.dataset && host.dataset.chartSig === sig) return;
-      drawPerpCandleCanvas(host, list, market, selectedIdx);
-      if (host.dataset) host.dataset.chartSig = sig;
+      // 画布容器由 Preact 提供；容器还没挂上时不要记签名，下一次渲染会重试（onStageReady 也会补一次强制重绘）。
+      const drawn = drawPerpCandleCanvas(host, list, market, selectedIdx);
+      if (drawn && host.dataset) host.dataset.chartSig = sig;
       return;
     }
 

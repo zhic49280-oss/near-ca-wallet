@@ -23,6 +23,9 @@
 
   const PERP_DATE_ONLY_INTERVALS = new Set(perpDomainFn('PERP_DATE_ONLY_INTERVALS') || ['1d', '3d', '1w', '1M']);
 
+  // 绘图区几何：viewBox 360x216，价格区 18~152，量区 160~196（与 Domain CANDLE_GEOMETRY 同源）。
+  const PERP_CHART_GEOM = { W: 360, H: 216, plotL: 6, plotR: 354, candleTop: 18, candleBottom: 152, volTop: 160, volBottom: 196 };
+
   // 时间轴文案在 Domain（formatPerpCandleTime / formatPerpAxisTime）；缺桥时退化为可读本地时间。
   function formatPerpCandleTime(ts, interval = null) {
     const fn = perpDomainFn('formatPerpCandleTime');
@@ -36,6 +39,34 @@
     return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
   }
 
+  // Preact 桥：K 线画布容器（<canvas class="perp-chart-canvas">）由 Preact 独家渲染（PerpChartPanel.jsx），
+  // 旧分片只负责命令式落笔；缺桥（Node 单测 / 未加载 bundle）时退回旧的自建画布路径。
+  function perpFramework() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  }
+
+  function canUsePreactChartStage() {
+    const fw = perpFramework();
+    return Boolean(fw && typeof fw.mountPerpChartHudPanel === 'function');
+  }
+
+  /** 绘图载体唯一：Preact 接管画布容器时绝不再自建第二份 canvas / SVG。 */
+  function perpChartRenderMode(host) {
+    if (typeof canUsePerpChartCanvas !== 'function' || !canUsePerpChartCanvas()) return 'svg';
+    if (canUsePreactChartStage()) return 'canvas';
+    return host && typeof host.querySelector === 'function' && host.querySelector('canvas.perp-chart-canvas') ? 'canvas' : 'svg';
+  }
+
+  /** Preact 画布容器挂载完成后补一次真实重绘（首帧绘制早于 Preact 首次渲染）。 */
+  function onPerpChartStageReady() {
+    const host = $('perp-chart-svg');
+    const st = getState();
+    if (!host || !st || !st.perp) return;
+    const selIdx = Number.isInteger(st.perp.inspectedCandleIdx) ? st.perp.inspectedCandleIdx : null;
+    if (typeof renderPerpChartHost === 'function') renderPerpChartHost(host, st.perp.candles, getSelectedPerpMarket(), selIdx, true);
+    if (typeof bindPerpChartGestures === 'function') bindPerpChartGestures();
+  }
+
   function renderPerpCandleDetailBar(candles, selectedIdx = null) {
     const el = $('perp-candle-detail');
     if (!el) return;
@@ -46,8 +77,9 @@
     const dockSide = isInspecting && selectedIdx < list.length / 2 ? 'right' : 'left';
     el.classList.toggle('hidden', !isInspecting);
     el.classList.toggle('is-inspecting', isInspecting);
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = perpFramework();
     if (fw && typeof fw.mountPerpChartHudPanel === 'function') {
+      // 十字线信息栏内容 / class / data-* 与画布容器全部由 Preact 渲染，这里只递数据，不再插入 HTML 副本。
       fw.mountPerpChartHudPanel(el, {
         candles: list,
         selectedIdx: isInspecting ? selectedIdx : null,
@@ -57,7 +89,8 @@
         formatPerpPx,
         formatBal,
         formatCompactUsd,
-        formatPerpCandleTime
+        formatPerpCandleTime,
+        onStageReady: onPerpChartStageReady
       });
       return;
     }
@@ -93,16 +126,8 @@
       ).join('') + `</div>`;
   }
 
-  let _perpMaCache = {
-    ref: null,
-    len: 0,
-    firstT: 0,
-    lastT: 0,
-    lastC: 0,
-    ma5: [],
-    ma10: [],
-    ma20: []
-  };
+  // 均线缓存：只在「根数/首尾时间/末收」变化时重算，避免每帧重复三遍 MA。
+  let _perpMaCache = { ref: null, key: '', ma5: [], ma10: [], ma20: [] };
 
   // 均线在 Domain（computeMaSeries）；缺桥时返回空序列，图例显示 --，不绘制假曲线。
   function computeMaSeriesFast(fullList, period) {
@@ -112,24 +137,12 @@
 
   function getCachedPerpMa(fullList) {
     const len = fullList.length;
-    const firstT = len > 0 ? Number(fullList[0].t || 0) : 0;
-    const lastT = len > 0 ? Number(fullList[len - 1].t || 0) : 0;
-    const lastC = len > 0 ? Number(fullList[len - 1].c || 0) : 0;
-    if (
-      _perpMaCache.ref === fullList
-      && _perpMaCache.len === len
-      && _perpMaCache.firstT === firstT
-      && _perpMaCache.lastT === lastT
-      && _perpMaCache.lastC === lastC
-    ) {
-      return _perpMaCache;
-    }
+    const last = len > 0 ? fullList[len - 1] : null;
+    const key = `${len}|${len > 0 ? Number(fullList[0].t || 0) : 0}|${last ? Number(last.t || 0) : 0}|${last ? Number(last.c || 0) : 0}`;
+    if (_perpMaCache.ref === fullList && _perpMaCache.key === key) return _perpMaCache;
     _perpMaCache = {
       ref: fullList,
-      len,
-      firstT,
-      lastT,
-      lastC,
+      key,
       ma5: computeMaSeriesFast(fullList, 5),
       ma10: computeMaSeriesFast(fullList, 10),
       ma20: computeMaSeriesFast(fullList, 20)
@@ -137,11 +150,22 @@
     return _perpMaCache;
   }
 
+  function setSvgAttrs(el, attrs) {
+    if (!el || typeof el.setAttribute !== 'function') return;
+    for (const k in attrs) el.setAttribute(k, String(attrs[k]));
+  }
+
+  // SVG 兜底模式下的十字线增量更新（Canvas 模式改由 drawPerpCandleCanvas 落笔）。
   function updatePerpCrosshairOverlay(host, candles, selectedIdx) {
     if (!host || typeof host.querySelector !== 'function') return false;
     const chGroup = host.querySelector('#perp-chart-crosshair');
     if (!chGroup) return false;
     const { fullList, list } = getPerpChartWindow(candles);
+    const hideGroup = () => {
+      if (chGroup.style) chGroup.style.display = 'none';
+      if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'none');
+      return true;
+    };
     if (
       fullList.length < 2
       || list.length < 2
@@ -149,19 +173,12 @@
       || selectedIdx < 0
       || selectedIdx >= list.length
     ) {
-      if (chGroup.style) chGroup.style.display = 'none';
-      if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'none');
-      return true;
+      return hideGroup();
     }
-    const plotL = 6;
-    const plotR = 354;
-    const plotW = plotR - plotL;
-    const candleTop = 18;
-    const candleBottom = 152;
-    const volBottom = 196;
+    const { plotL, plotR, candleTop, candleBottom, volBottom } = PERP_CHART_GEOM;
     const buildScale = perpDomainFn('createCandleScale');
     if (!buildScale) return false;
-    const scale = buildScale({ candles: list, step: plotW / list.length });
+    const scale = buildScale({ candles: list, step: (plotR - plotL) / list.length });
     const step = scale.step;
     const yOf = scale.yOf;
     const selC = list[selectedIdx];
@@ -179,32 +196,22 @@
     const yPillTxt = chGroup.querySelector('[data-ch="ypill-txt"]');
     if (!vLine || !hLine || !dot || !xPillBg || !xPillTxt || !yPillBg || !yPillTxt) return false;
 
-    vLine.setAttribute('x1', cx);
-    vLine.setAttribute('x2', cx);
-    vLine.setAttribute('y1', String(candleTop));
-    vLine.setAttribute('y2', String(volBottom));
-    hLine.setAttribute('x1', String(plotL));
-    hLine.setAttribute('x2', String(plotR));
-    hLine.setAttribute('y1', cy);
-    hLine.setAttribute('y2', cy);
-    dot.setAttribute('cx', cx);
-    dot.setAttribute('cy', cy);
+    setSvgAttrs(vLine, { x1: cx, x2: cx, y1: candleTop, y2: volBottom });
+    setSvgAttrs(hLine, { x1: plotL, x2: plotR, y1: cy, y2: cy });
+    setSvgAttrs(dot, { cx, cy });
 
     const stCh = getState();
     const chIv = (stCh && stCh.perp && stCh.perp.chartInterval) || '15m';
     const chTimeText = formatPerpCandleTime(selC.t, chIv) || `#${selectedIdx + 1}`;
     const xPillW = chTimeText.length > 11 ? 86 : 58;
     const xPillX = Math.max(plotL, Math.min(plotR - xPillW, cxNum - xPillW / 2));
-    xPillBg.setAttribute('x', xPillX.toFixed(1));
-    xPillBg.setAttribute('y', String(volBottom + 2));
-    xPillBg.setAttribute('width', String(xPillW));
-    xPillTxt.setAttribute('x', (xPillX + xPillW / 2).toFixed(1));
-    xPillTxt.setAttribute('y', String(volBottom + 12));
+    setSvgAttrs(xPillBg, { x: xPillX.toFixed(1), y: volBottom + 2, width: xPillW });
+    setSvgAttrs(xPillTxt, { x: (xPillX + xPillW / 2).toFixed(1), y: volBottom + 12 });
     xPillTxt.textContent = chTimeText;
 
     const yPillY = Math.max(candleTop, Math.min(candleBottom - 14, cyNum - 7));
-    yPillBg.setAttribute('y', yPillY.toFixed(1));
-    yPillTxt.setAttribute('y', (yPillY + 10).toFixed(1));
+    setSvgAttrs(yPillBg, { y: yPillY.toFixed(1) });
+    setSvgAttrs(yPillTxt, { y: (yPillY + 10).toFixed(1) });
     yPillTxt.textContent = formatPerpPx(selC.c);
 
     if (chGroup.style) chGroup.style.display = '';
@@ -237,15 +244,11 @@
     const market = getSelectedPerpMarket();
     const chartSvgEl = $('perp-chart-svg');
     if (chartSvgEl) {
-      const useCanvas = typeof canUsePerpChartCanvas === 'function'
-        && canUsePerpChartCanvas()
-        && typeof drawPerpCandleCanvas === 'function'
-        && typeof chartSvgEl.querySelector === 'function'
-        && Boolean(chartSvgEl.querySelector('canvas.perp-chart-canvas'));
-      if (useCanvas) {
+      // 画布容器唯一（Preact 渲染）：跨到 canvas 模式后绝不再写 SVG 字符串，避免和 Preact 抢同一容器。
+      if (perpChartRenderMode(chartSvgEl) === 'canvas') {
         drawPerpCandleCanvas(chartSvgEl, st.perp.candles, market, st.perp.inspectedCandleIdx, { skipResize: true });
         if (chartSvgEl.dataset) chartSvgEl.dataset.chartSig = '';
-      } else if (!updatePerpCrosshairOverlay(chartSvgEl, st.perp.candles, st.perp.inspectedCandleIdx)) {
+      } else {
         chartSvgEl.innerHTML = renderPerpCandleSvg(st.perp.candles, market, st.perp.inspectedCandleIdx);
         if (chartSvgEl.dataset) chartSvgEl.dataset.chartSig = '';
       }
@@ -275,15 +278,10 @@
     st.perp.inspectedCandleIdx = null;
     const chartSvgEl = $('perp-chart-svg');
     if (chartSvgEl) {
-      const useCanvas = typeof canUsePerpChartCanvas === 'function'
-        && canUsePerpChartCanvas()
-        && typeof drawPerpCandleCanvas === 'function'
-        && typeof chartSvgEl.querySelector === 'function'
-        && Boolean(chartSvgEl.querySelector('canvas.perp-chart-canvas'));
-      if (useCanvas) {
+      if (perpChartRenderMode(chartSvgEl) === 'canvas') {
         drawPerpCandleCanvas(chartSvgEl, st.perp.candles, getSelectedPerpMarket(), null, { skipResize: true });
         if (chartSvgEl.dataset) chartSvgEl.dataset.chartSig = '';
-      } else if (!updatePerpCrosshairOverlay(chartSvgEl, st.perp.candles, null)) {
+      } else {
         chartSvgEl.innerHTML = renderPerpCandleSvg(st.perp.candles, getSelectedPerpMarket(), null);
         if (chartSvgEl.dataset) chartSvgEl.dataset.chartSig = '';
       }
@@ -331,15 +329,8 @@
     const ma10Vis = ma10All.slice(bufStart, bufEnd);
     const ma20Vis = ma20All.slice(bufStart, bufEnd);
 
-    const W = 360;
-    const H = 216;
-    const plotL = 6;
-    const plotR = 354;
+    const { W, H, plotL, plotR, candleTop, candleBottom, volTop, volBottom } = PERP_CHART_GEOM;
     const plotW = plotR - plotL;
-    const candleTop = 18;
-    const candleBottom = 152;
-    const volTop = 160;
-    const volBottom = 196;
 
     const buildScale = perpDomainFn('createCandleScale');
     const scale = buildScale ? buildScale({ candles: bufList, step: plotW / list.length }) : null;
@@ -561,7 +552,6 @@
     let panTransformRafId = 0;
     let inertiaRafId = 0;
     let pendingPanPx = 0;
-    let panBoundaryCrossed = false;
     let renderedOffset = Number((getState().perp && getState().perp.chartOffsetFromEnd) || 0);
     let floatOffset = renderedOffset;
     let renderedOverscanLeft = 0;
@@ -775,10 +765,7 @@
         renderPerpCandleDetailBar(st.perp.candles, null);
       }
 
-      if (targetInt !== st.perp.chartOffsetFromEnd) {
-        st.perp.chartOffsetFromEnd = targetInt;
-        panBoundaryCrossed = true;
-      }
+      if (targetInt !== st.perp.chartOffsetFromEnd) st.perp.chartOffsetFromEnd = targetInt;
       maybeBackfillOlderCandles(total, visCount, clamped);
 
       if (useCanvasMode()) {
@@ -938,7 +925,6 @@
       mouseDown = false;
       mouseDragged = false;
       activeTouchId = null;
-      panBoundaryCrossed = false;
       if (host.dataset) host.dataset.interacting = '';
       if (host.style) host.style.cursor = 'grab';
       const stSync = getState();
@@ -1003,7 +989,6 @@
       }
       if (e.touches.length === 1) {
         mode = null;
-        panBoundaryCrossed = false;
         const touch = e.touches[0];
         activeTouchId = touch.identifier;
         touchStartTime = nowMs();
@@ -1113,7 +1098,6 @@
         if (stP && stP.perp) stP.perp.chartVisibleCount = roundedVis;
         floatVisibleCount = roundedVis;
         mode = null;
-        panBoundaryCrossed = false;
         settlePanToInteger();
         return;
       }
@@ -1121,14 +1105,12 @@
         if (host.dataset) host.dataset.interacting = '';
         _lastLongPressAt = Date.now();
         mode = null;
-        panBoundaryCrossed = false;
         return;
       }
       if (mode === 'pan') {
         const age = nowMs() - lastMoveAt;
         const releaseV = age <= 90 ? panVelocityPxPerMs : 0;
         mode = null;
-        panBoundaryCrossed = false;
         if (Math.abs(releaseV) >= INERTIA_MIN_START_V) {
           startPanInertia(releaseV);
         } else {
@@ -1145,7 +1127,6 @@
           inspectPerpCandle(idx, true);
         }
       }
-      panBoundaryCrossed = false;
       mode = null;
     };
 
@@ -1154,7 +1135,6 @@
       activeTouchId = null;
       const wasPan = mode === 'pan';
       mode = null;
-      panBoundaryCrossed = false;
       if (wasPan) {
         settlePanToInteger();
       } else if (host.dataset) {
@@ -1176,7 +1156,6 @@
       syncOffsetFromState(wasCoasting);
       mouseDown = true;
       mouseDragged = false;
-      panBoundaryCrossed = false;
       mouseStartX = e.clientX;
       mouseStartOffset = floatOffset;
       lastMoveX = e.clientX;
@@ -1211,7 +1190,6 @@
           const age = nowMs() - lastMoveAt;
           const releaseV = age <= 90 ? panVelocityPxPerMs : 0;
           mouseDragged = false;
-          panBoundaryCrossed = false;
           if (Math.abs(releaseV) >= INERTIA_MIN_START_V) {
             startPanInertia(releaseV);
           } else {
