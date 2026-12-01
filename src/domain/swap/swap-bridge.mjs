@@ -15,10 +15,14 @@ import * as stageAmount from './stage-amount.mjs';
 import * as recovery from './recovery.mjs';
 import * as originDeposit from './origin-deposit.mjs';
 import * as execution from './execution.mjs';
+import * as orderView from './order-view.mjs';
+import * as orderFollowup from './order-followup.mjs';
 
 const SWAP_DOMAIN_API = Object.assign(
   {},
   originDeposit,
+  orderFollowup,
+  orderView,
   recovery,
   stageAmount,
   quoteView,

@@ -198,6 +198,64 @@ export function resolveSwapQuoteRouteKind({ fromToken = null, toToken = null, sa
 }
 
 /**
+ * 一次报价请求的完整前置判定（金额 → 币对 → 源链支持 → base units → 传输/缓存键/快照）。
+ * 与旧层 if-chain 顺序一致，便于替换时逐条比对；任何失败都带稳定 code，文案由 UI 翻译。
+ * deps: { toBaseUnits?: (value, decimals) => string }
+ */
+export function planSwapQuoteRequest({
+  swapState = {},
+  fromToken = null,
+  toToken = null,
+  sameChainDex = false,
+  walletId = '',
+  originSupported = true,
+  toBaseUnits = null
+} = {}) {
+  const st = swapState || {};
+  const base = { ok: false, code: null, amt: 0, amountRaw: null, routeKind: null, cacheKey: null, snapshot: null };
+  const input = validateSwapQuoteInput({ amountIn: st.amountIn });
+  if (!input.ok) return { ...base, code: 'SWAP_AMOUNT_REQUIRED' };
+  if (!isSwapPairValid(fromToken, toToken)) return { ...base, code: 'SWAP_PAIR_INVALID', amt: input.amt };
+  if (!originSupported) return { ...base, code: 'SWAP_ORIGIN_UNSUPPORTED', amt: input.amt };
+  const conv = typeof toBaseUnits === 'function' ? toBaseUnits : (v) => String(v);
+  const amountRaw = String(conv(String(st.amountIn), fromToken.decimals));
+  if (amountRaw === '0') return { ...base, code: 'SWAP_AMOUNT_TOO_SMALL', amt: input.amt, amountRaw };
+  const routeKind = resolveSwapQuoteRouteKind({ fromToken, toToken, sameChainDex }).kind;
+  const cacheKey = buildSwapQuoteCacheKey({
+    walletId: walletId || '',
+    fromToken,
+    toToken,
+    amountRaw,
+    slippageBps: st.slippageBps,
+    recipientAddress: st.recipientAddress || '',
+    gasReserveMode: st.gasReserveMode
+  });
+  return {
+    ok: true,
+    code: null,
+    amt: input.amt,
+    amountRaw,
+    routeKind,
+    cacheKey,
+    snapshot: createSwapQuoteRequestSnapshot(st)
+  };
+}
+
+/**
+ * 缓存报价是否可直接复用：仍在 TTL 内才复用，并把 quotedAt 换成缓存写入时间。
+ */
+export function planSwapQuoteCacheUse({ cached = null, nowMs = Date.now(), ttlMs = SWAP_QUOTE_CACHE_TTL_MS } = {}) {
+  const fresh = isSwapQuoteCacheFresh(cached, nowMs, ttlMs);
+  const hasTimestamp = Boolean(cached && Number.isFinite(Number(cached.ts)));
+  if (!fresh) return { use: false, quoteData: null, expired: hasTimestamp };
+  return {
+    use: true,
+    quoteData: cached.quoteData ? { ...cached.quoteData, quotedAt: cached.ts } : null,
+    expired: false
+  };
+}
+
+/**
  * 报价异常分类（保持旧层文案分流：AbortError 与超时/中断关键字都按“超时”提示）。
  */
 export function classifySwapQuoteFailure(error) {
