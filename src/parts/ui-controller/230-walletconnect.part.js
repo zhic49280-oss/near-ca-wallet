@@ -2,45 +2,12 @@
   // 请求处理流程：Domain.authorizeRequest（本地权限裁决，不通过即本地拒绝）→ Domain.planRequest（计划对象）
   //   → Chains wc-signer（真实签名）→ 只把签名 / txHash 回给 DApp。
   // 本分片不读私钥：wallet 直接交给 Chains 的签名函数，返回值只有签名 / 交易哈希。
+  // 渲染与文案（含错误码文案、方法名、高危提示）全在 WalletConnectPanel*.jsx，本分片只留编排。
 
   let _wcInitPromise = null;
   let _wcInitProjectId = '';
   let _wcApprovingProposal = false;
   let _wcApprovingRequest = false;
-
-  function formatWcError(err, fbZh, fbEn) {
-    const raw = String((err && err.message) || err || '');
-    if (/already exists|pairing already exists/i.test(raw)) {
-      return t('该配对链接已使用或已过期，请刷新二维码重试', 'Pairing link already used or expired. Refresh the QR code and retry.');
-    }
-    if (/expired|ttl/i.test(raw)) {
-      return t('配对链接或请求已过期，请刷新二维码重试', 'Pairing link or request expired. Refresh the QR code and retry.');
-    }
-    if (/timed out|timeout|websocket|relayer|transport|socket/i.test(raw)) {
-      return t('连接通道超时或不稳定，请检查网络后重试', 'Connection timed out or unstable. Check your network and retry.');
-    }
-    return toUserFriendlyError(err, fbZh, fbEn);
-  }
-
-  /** WalletConnect 规范错误码 → 双语文案（码由 Domain/Chains 给出，文案只在 UI 生成）。 */
-  function formatWcCodeError(error) {
-    const code = Number(error && error.code);
-    const raw = String((error && error.message) || '');
-    if (code === 4001) {
-      if (/blind/i.test(raw)) return t('已取消盲签请求', 'Blind signing cancelled');
-      return t('已在钱包中取消该请求', 'Request rejected in wallet');
-    }
-    if (code === 4100) {
-      if (/chain/i.test(raw)) return t('该网络未在 DApp 会话中授权，请断开后重新连接并授权', 'This network is not approved for the session. Reconnect and approve again.');
-      if (/method/i.test(raw)) return t('该操作未在 DApp 会话中授权，请断开后重新连接并授权', 'This method is not approved for the session. Reconnect and approve again.');
-      if (/unknown|disconnected|did not approve/i.test(raw)) return t('DApp 会话已失效，请断开后重新连接', 'The DApp session is no longer valid. Disconnect and reconnect.');
-      return t('当前钱包与该 DApp 会话绑定的账户不一致，请切换回原钱包或断开重连', 'Active wallet account mismatch. Switch back or reconnect.');
-    }
-    if (code === 4200) return t('该 DApp 请求了钱包不支持的方法', 'The DApp requested a method this wallet does not support');
-    if (code === 4902) return t('DApp 请求的网络不受支持', 'The requested network is not supported');
-    if (code === -32602) return t('DApp 请求参数无效，已拒绝执行', 'Invalid DApp request parameters; request rejected');
-    return formatWcError(error, '签名失败', 'Sign failed');
-  }
 
   async function ensureWcReady() {
     const st = getState();
@@ -48,13 +15,13 @@
     const projectId = (st.wc.projectId || DEFAULT_WC_PROJECT_ID).trim();
     st.wc.projectId = projectId;
     if (!projectId) {
-      updateWcStatusPill(t('未配置 ID', 'No ID'), false);
+      updateWcStatusPill('未配置 ID', 'No ID', false);
       return null;
     }
     if (st.wc.client && st.wc.initProjectId === projectId) {
       try {
         await ensureWcRelayerConnected(st.wc.client, 6000);
-        updateWcStatusPill(t('已就绪', 'Ready'), true);
+        updateWcStatusPill('已就绪', 'Ready', true);
         return st.wc.client;
       } catch (_) {
         const deadClient = st.wc.client;
@@ -77,14 +44,14 @@
     const initTask = (async () => {
       let sdk = (typeof window !== 'undefined' && window.PearlWalletConnect) || (typeof globalThis !== 'undefined' && globalThis.PearlWalletConnect);
       if ((!sdk || !sdk.Core || !sdk.Web3Wallet) && typeof document !== 'undefined') {
-        updateWcStatusPill(t('加载组件...', 'Loading...'), false);
+        updateWcStatusPill('加载组件...', 'Loading...', false);
         await loadScriptOnce('walletconnect.umd.min.js?v=7.18', WC_TIMEOUT_MS);
         sdk = (typeof window !== 'undefined' && window.PearlWalletConnect) || (typeof globalThis !== 'undefined' && globalThis.PearlWalletConnect);
       }
       if (!sdk || !sdk.Core || !sdk.Web3Wallet) {
         throw new Error(t('WalletConnect SDK 未加载', 'WalletConnect SDK unavailable'));
       }
-      updateWcStatusPill(t('连接中...', 'Connecting...'), false);
+      updateWcStatusPill('连接中...', 'Connecting...', false);
       const core = new sdk.Core({ projectId });
       let client;
       try {
@@ -95,7 +62,7 @@
         );
       } catch (err) {
         await teardownWcClient({ core });
-        updateWcStatusPill(t('连接超时', 'Init timeout'), false);
+        updateWcStatusPill('连接超时', 'Init timeout', false);
         throw err;
       }
 
@@ -152,8 +119,8 @@
         delete: onSessionDelete
       };
       if (client.core && client.core.relayer && typeof client.core.relayer.on === 'function') {
-        const onRelayerDisconnect = () => updateWcStatusPill(t('连接断开', 'Disconnected'), false);
-        const onRelayerConnect = () => updateWcStatusPill(t('已就绪', 'Ready'), true);
+        const onRelayerDisconnect = () => updateWcStatusPill('连接断开', 'Disconnected', false);
+        const onRelayerConnect = () => updateWcStatusPill('已就绪', 'Ready', true);
         client.core.relayer.on('relayer_disconnect', onRelayerDisconnect);
         client.core.relayer.on('relayer_connect', onRelayerConnect);
         client._nexusListeners.relayerDisconnect = onRelayerDisconnect;
@@ -168,7 +135,7 @@
       const pruned = domain.pruneTopicWalletMap(_wcSessionWallets, liveTopics);
       for (const mappedTopic of pruned.removedTopics) delete _wcSessionWallets[mappedTopic];
       if (pruned.removedTopics.length > 0) savePersistedWcSessionWallets();
-      updateWcStatusPill(t('已就绪', 'Ready'), true);
+      updateWcStatusPill('已就绪', 'Ready', true);
       renderWcSessions();
       renderHeaderAndHero();
       return client;
@@ -194,16 +161,15 @@
     if ($('wc-project-id-input')) $('wc-project-id-input').value = activePid === DEFAULT_WC_PROJECT_ID ? '' : activePid;
     if ($('wc-uri-input')) $('wc-uri-input').value = '';
     setWcPairHint('');
-    const advDrawer = $('wc-advanced-drawer');
-    if (advDrawer) advDrawer.classList.add('hidden');
+    $('wc-advanced-drawer')?.classList.add('hidden');
     renderWcCards();
     renderWcSessions();
     openSheet('sheet-walletconnect');
     try {
       await ensureWcReady();
     } catch (e) {
-      updateWcStatusPill(t('初始化失败', 'Init error'), false);
-      setWcPairHint(formatWcError(e, '连接初始化失败，请重试', 'Init failed. Please retry.'), 'error');
+      updateWcStatusPill('初始化失败', 'Init error', false);
+      setWcPairHintError(e, '连接初始化失败，请重试', 'Init failed. Please retry.');
     }
   }
 
@@ -211,7 +177,6 @@
     const st = getState();
     const val = ($('wc-project-id-input')?.value || '').trim();
     const saveBtn = typeof document !== 'undefined' ? document.querySelector('#wc-advanced-drawer .btn-secondary') : null;
-    const prevTxt = saveBtn ? saveBtn.textContent : '';
     if (val && val.length < 16) {
       showToast(t('请输入有效的 Project ID', 'Enter a valid Project ID'));
       return;
@@ -235,12 +200,9 @@
         showToast(t('✅ WalletConnect 已就绪', '✅ WalletConnect ready'));
       }
     } catch (e) {
-      showToast(formatWcError(e, '连接失败', 'Connection failed'));
+      showToast(wcErrorText(e, '连接失败', 'Connection failed'));
     } finally {
-      if (saveBtn) {
-        saveBtn.disabled = false;
-        if (prevTxt) saveBtn.textContent = prevTxt;
-      }
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
@@ -258,15 +220,15 @@
     const rawInput = overrideUri !== undefined ? String(overrideUri || '') : ($('wc-uri-input')?.value || '');
     const uri = extractWcPairingUri(rawInput);
     if (!uri) {
-      const msg = t('请输入有效的 wc: 链接', 'Paste a valid wc: URI');
-      setWcPairHint(msg, 'error');
-      showToast(msg);
+      setWcPairHint('请输入有效的 wc: 链接', 'Paste a valid wc: URI', 'error');
+      showToast(t('请输入有效的 wc: 链接', 'Paste a valid wc: URI'));
       return false;
     }
     if (isLegacyWcV1Uri(uri)) {
-      const msg = t('不支持旧版配对链接，请刷新 DApp 页面重新生成二维码', 'Unsupported legacy pairing link. Refresh the DApp and generate a new QR code.');
-      setWcPairHint(msg, 'error');
-      showToast(msg);
+      const zh = '不支持旧版配对链接，请刷新 DApp 页面重新生成二维码';
+      const en = 'Unsupported legacy pairing link. Refresh the DApp and generate a new QR code.';
+      setWcPairHint(zh, en, 'error');
+      showToast(t(zh, en));
       return false;
     }
     if ($('wc-uri-input')) $('wc-uri-input').value = uri;
@@ -278,7 +240,7 @@
       btn.disabled = true;
       btn.textContent = t('连接中...', 'Pairing...');
     }
-    setWcPairHint(t('正在连接配对通道...', 'Connecting pairing channel...'), 'pending');
+    setWcPairHint('正在连接配对通道...', 'Connecting pairing channel...', 'pending');
     try {
       const client = await withTimeout(ensureWcReady(), 15000, t('连接服务初始化超时，请重试', 'Connection service timed out. Please retry.'));
       if (!client) throw new Error(t('WalletConnect 服务未就绪', 'WalletConnect service unavailable'));
@@ -289,15 +251,14 @@
       );
       if (!st.wc.pendingProposal) {
         startWcProposalWaitTimer();
-        setWcPairHint(t('已发起配对，正在等待 DApp 授权请求...', 'Pairing sent, waiting for DApp approval request...'), 'pending');
+        setWcPairHint('已发起配对，正在等待 DApp 授权请求...', 'Pairing sent, waiting for DApp approval request...', 'pending');
       }
       showToast(t('已发起配对，等待 DApp 请求...', 'Pairing sent...'));
       return true;
     } catch (e) {
       clearWcProposalWaitTimer();
-      const msg = formatWcError(e, '配对失败，请刷新二维码重试', 'Pairing failed. Refresh QR code and retry.');
-      setWcPairHint(msg, 'error');
-      showToast(msg);
+      setWcPairHintError(e, '配对失败，请刷新二维码重试', 'Pairing failed. Refresh QR code and retry.');
+      showToast(wcErrorText(e, '配对失败，请刷新二维码重试', 'Pairing failed. Refresh QR code and retry.'));
       return false;
     } finally {
       if (btn) {
@@ -347,18 +308,8 @@
     clearWcProposalWaitTimer();
     setWcPairHint('');
     _wcApprovingProposal = true;
-    const fwLoading = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (fwLoading && typeof fwLoading.mountWcProposalPanel === 'function') {
-      renderWcCards();
-    }
-    const approveBtn = (!fwLoading || typeof fwLoading.mountWcProposalPanel !== 'function') && typeof document !== 'undefined'
-      ? document.querySelector('#wc-proposal-card .btn-primary')
-      : null;
-    const prevBtnTxt = approveBtn ? approveBtn.textContent : '';
-    if (approveBtn) {
-      approveBtn.disabled = true;
-      approveBtn.textContent = t('授权中...', 'Approving...');
-    }
+    // 按钮禁用/loading 由 Preact 读视图模型的 approving 字段，旧层不再碰 DOM。
+    renderWcCards();
     try {
       if (!(await verifySecurityAuthAsync(wallet, t('授权 WalletConnect 连接', 'Authorize WalletConnect')))) return;
       await contracts.ensureWalletSigningKeysAsync(wallet);
@@ -387,16 +338,10 @@
       showToast(t('✅ 已批准 DApp 连接', '✅ DApp approved'));
       returnToDAppOverlayIfPending();
     } catch (e) {
-      showToast(formatWcError(e, '批准失败', 'Approve failed'));
+      showToast(wcErrorText(e, '批准失败', 'Approve failed'));
     } finally {
       _wcApprovingProposal = false;
-      if (fwLoading && typeof fwLoading.mountWcProposalPanel === 'function' && st.wc.pendingProposal) {
-        renderWcCards();
-      }
-      if (approveBtn) {
-        approveBtn.disabled = false;
-        if (prevBtnTxt) approveBtn.textContent = prevBtnTxt;
-      }
+      renderWcCards();
     }
   }
 
@@ -412,16 +357,6 @@
     st.wc.pendingProposal = null;
     renderWcCards();
     returnToDAppOverlayIfPending();
-  }
-
-  function parseHexBigInt(val) {
-    const s = String(val ?? '').trim();
-    if (!s || s === '0x' || s === '0X') return 0n;
-    try {
-      return BigInt(s);
-    } catch (_) {
-      return 0n;
-    }
   }
 
   /**
@@ -587,7 +522,7 @@
     // 本地权限裁决：未授权会话 / 未批准链 / 未授权账户 / 不支持方法 → 直接回错误码，0 次签名调用。
     const authorized = domain.authorizeRequest({ session, event: ev, walletRef, mappedWalletId });
     if (!authorized.ok) {
-      showToast(formatWcCodeError(authorized.error));
+      showToast(wcCodeErrorText(authorized.error));
       await withTimeout(client.respondSessionRequest({
         topic: ev.topic,
         response: { id: ev.id, jsonrpc: '2.0', error: { code: authorized.error.code, message: authorized.error.message } }
@@ -598,16 +533,8 @@
     }
 
     _wcApprovingRequest = true;
-    const approveBtn = typeof document !== 'undefined' ? ($('btn-wc-request-approve') || document.querySelector('#wc-request-card .btn-primary')) : null;
-    const rejectBtn = typeof document !== 'undefined' ? ($('btn-wc-request-reject') || document.querySelector('#wc-request-card .btn-secondary')) : null;
-    const prevBtnText = approveBtn ? approveBtn.textContent : '';
-    if (approveBtn) {
-      approveBtn.disabled = true;
-      approveBtn.textContent = t('处理中...', 'Signing...');
-    }
-    if (rejectBtn) {
-      rejectBtn.disabled = true;
-    }
+    // 两个按钮的禁用与「处理中...」由 Preact 读视图模型 approving 字段，旧层不再碰 DOM。
+    renderWcCards();
     try {
       const { evmChains, ports } = buildWcPorts(wallet);
       const outcome = await domain.runWcRequest({ event: ev, session, walletRef, mappedWalletId, evmChains, ports });
@@ -628,7 +555,7 @@
           topic: ev.topic,
           response: { id: ev.id, jsonrpc: '2.0', error: { code: outcome.error.code, message: outcome.error.message } }
         }), 5000, 'Timeout').catch(() => {});
-        showToast(formatWcCodeError(outcome.error));
+        showToast(wcCodeErrorText(outcome.error));
       }
       if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
       else { st.wc.pendingRequest = null; renderWcCards(); }
@@ -639,19 +566,12 @@
           response: { id: ev.id, jsonrpc: '2.0', error: { code: Number(e && e.code) || 4001, message: (e && e.message) || 'Execution failed' } }
         }), 5000, 'Timeout').catch(() => {});
       }
-      if (client && typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
+      if (typeof client._nexusShiftNextRequest === 'function') client._nexusShiftNextRequest();
       else { st.wc.pendingRequest = null; renderWcCards(); }
-      showToast(formatWcError(e, '签名失败', 'Sign failed'));
+      showToast(wcErrorText(e, '签名失败', 'Sign failed'));
     } finally {
       _wcApprovingRequest = false;
-      if (approveBtn) {
-        approveBtn.disabled = false;
-        if (prevBtnText) approveBtn.textContent = prevBtnText;
-      }
-      if (rejectBtn) {
-        rejectBtn.disabled = false;
-      }
-      if (st.wc.pendingRequest) renderWcCards();
+      renderWcCards();
     }
   }
 

@@ -948,20 +948,32 @@ test('Audit closure P1: Per-wallet isolation for activeOrder (migration, switch 
         assert.equal(responded.length, 1);
         assert.equal(responded[0].response.error.code, 4100);
 
-        // In-flight approveWcRequest disables #btn-wc-request-reject & blocks rejectWcRequest
+        // In-flight approveWcRequest 让两个按钮在视图模型里进入 approving（Preact 独占渲染）
         state.activeWalletId = wA.id;
         let resolveEnsure;
         const origEnsureKeysWc = chainContracts.ensureWalletSigningKeysAsync;
         chainContracts.ensureWalletSigningKeysAsync = () => new Promise((r) => { resolveEnsure = r; });
+        const wcPushed = [];
+        globalThis.__NEARCA_WC_SHEET__ = {
+          request: (vm) => wcPushed.push(vm),
+          hint() {},
+          status() {},
+          text: null
+        };
         state.wc.pendingRequest = { id: 102, topic: 'topic_a', params: { request: { method: 'personal_sign', params: ['0x6869', wA.mpcEvmAddress] } } };
         const approvePromise = globalThis.approveWcRequest();
         await new Promise((r) => setTimeout(r, 10));
-        assert.equal(domMap.get('btn-wc-request-reject').disabled, true, 'Reject button must be disabled while WC approval is in flight');
+        assert.equal(
+          wcPushed[wcPushed.length - 1].approving,
+          true,
+          'Both WC request buttons must be disabled while approval is in flight (view model approving=true)'
+        );
         await globalThis.rejectWcRequest();
         assert.equal(responded.length, 1, 'rejectWcRequest must be blocked while approval is in flight');
         resolveEnsure(wA);
         chainContracts.ensureWalletSigningKeysAsync = origEnsureKeysWc;
         await approvePromise;
+        delete globalThis.__NEARCA_WC_SHEET__;
 
         // Deleting wB cleans up topic_b WC session
         state.activeWalletId = wA.id;

@@ -86,8 +86,12 @@ test('P3.3: Unqueried WETH/DAI/WBTC stay null (--) & SW/WC boot hardening in pla
     assert.equal(wethGroup.totalBalance, null, 'Unqueried WETH must stay null (--) instead of 0');
   }
 
-  const wcSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
-  assert.ok(wcSrc.includes('function parseHexBigInt('), 'WalletConnect must use parseHexBigInt for "0x" safety');
+  const wcSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/229-walletconnect-core.part.js'), 'utf8');
+  const wcTextSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
+  assert.ok(
+    wcSrc.includes('function wcToBigInt(') && wcTextSrc.includes('function bigFromHex('),
+    'WalletConnect must keep "0x"-safe big-int parsing on both the wiring shard and the UI text module'
+  );
   const lifeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
   assert.ok(lifeSrc.includes("postMessage({ type: 'SKIP_WAITING' })"), 'Frontend SW registration must send SKIP_WAITING');
 });
