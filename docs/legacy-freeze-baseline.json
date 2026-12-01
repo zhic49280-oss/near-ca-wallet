@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T12:34:43.201Z",
-  "totalLines": 34697,
+  "generatedAt": "2026-12-01T13:13:12.639Z",
+  "totalLines": 33536,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -172,7 +172,7 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 925
+      "lines": 923
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
@@ -216,7 +216,7 @@
     },
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
-      "lines": 483
+      "lines": 408
     },
     {
       "path": "src/parts/ui-controller/131-swap-orders-followup.part.js",
@@ -228,11 +228,11 @@
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 642
+      "lines": 633
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 715
+      "lines": 681
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
@@ -248,15 +248,15 @@
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 976
+      "lines": 914
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 1126
+      "lines": 568
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 867
+      "lines": 801
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
@@ -288,11 +288,11 @@
     },
     {
       "path": "src/parts/ui-controller/229-walletconnect-core.part.js",
-      "lines": 580
+      "lines": 449
     },
     {
       "path": "src/parts/ui-controller/230-walletconnect.part.js",
-      "lines": 705
+      "lines": 625
     },
     {
       "path": "src/parts/ui-controller/231-qr-scanner.part.js",
@@ -300,11 +300,11 @@
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",
-      "lines": 818
+      "lines": 680
     },
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
-      "lines": 1027
+      "lines": 1021
     }
   ]
 }
