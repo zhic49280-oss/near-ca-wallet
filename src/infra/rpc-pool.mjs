@@ -3,6 +3,9 @@
 // 本层只负责“选哪个节点、何时并发备用、失败后换谁、冷却多久”；业务错误判定由调用方的 attempt 决定。
 // 依赖规则：本目录不得依赖 UI / Domain / Chains。
 
+// NEAR JSON-RPC 错误归类（确定性错误不换节点/不重试）独立成文件；从本模块转出，避免改动 infra/index.mjs。
+export { isUnknownNearAccountError, isDeterministicNearRpcError, classifyNearRpcResponse } from './near-rpc-errors.mjs';
+
 /** attempt 返回值：成功，直接把 value 交还给调用方。 */
 export const success = (value) => ({ type: 'success', value });
 

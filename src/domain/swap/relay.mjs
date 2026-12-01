@@ -480,3 +480,5 @@ export function decideRelayOrderPoll({
 
 // NEP-413 发布决策/签名归一/发布编排单独成文件（同一层，不依赖 Infra）。
 export * from './intent-publish.mjs';
+// 跨链组合路由的分支判定、候选比较、费用拆分与报价拼装（旧 080 的唯一实现）。
+export * from './relay-exec.mjs';

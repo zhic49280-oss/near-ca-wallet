@@ -41,6 +41,44 @@
     };
   }
 
+  // 组合路由比较/费用拆分的唯一实现：src/domain/swap/relay-exec.mjs（relay.mjs 已 re-export）。
+  // 浏览器走 NearCAFramework，Node 单测走 safeRequire；缺桥时保留最小等价判定（仍是真实报价，不伪造结果）。
+  let _oneClickRelayExecCache;
+  let _relayExecWarned = false;
+  function getOneClickRelayExecDomain() {
+    if (_oneClickRelayExecCache !== undefined) return _oneClickRelayExecCache;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
+    if (bridge && typeof bridge.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = bridge);
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && typeof fw.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = fw);
+    const mod = safeRequire('./domain/swap/relay-exec.mjs');
+    if (mod && typeof mod.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = mod);
+    if (!_relayExecWarned) {
+      _relayExecWarned = true;
+      console.warn('[oneclick] Domain relay-exec unavailable; using minimal local comparison');
+    }
+    return null;
+  }
+
+  function preferDirectOneClickQuote(directRes, compRes) {
+    const domain = getOneClickRelayExecDomain();
+    if (domain) return domain.pickPreferredCompositeQuote({ primary: directRes, alternative: compRes });
+    const directOut = BigInt(directRes.amountOut);
+    const compOut = BigInt(compRes.amountOut);
+    return compOut * 1000n <= directOut * 1003n
+      ? { choice: 'primary', quote: directRes, reason: 'within_tolerance' }
+      : { choice: 'alternative', quote: compRes, reason: 'alternative_better' };
+  }
+
+  function resolvePrlRouteFees(bridgeFeeBps) {
+    const domain = getOneClickRelayExecDomain();
+    if (domain) return domain.splitCompositeFeeBps({ bridgeFeeBps, appFeeBps: 25 });
+    const bridge = Number(bridgeFeeBps) > 0 ? Number(bridgeFeeBps) : 0;
+    return bridge > 0
+      ? { bridgeFeeBps: bridge, exitFeeBps: 0, totalFeeBps: bridge }
+      : { bridgeFeeBps: 0, exitFeeBps: 25, totalFeeBps: 25 };
+  }
+
   async function quoteRawOneClick(params = {}) {
     const service = getOneClickService();
     if (!service) {
@@ -120,18 +158,7 @@
             signal
           }).catch((e) => ({ ok: false, error: e && e.message ? e.message : '' }));
           if (!bridgeQuote || !bridgeQuote.ok || !bridgeQuote.amountOut || BigInt(bridgeQuote.amountOut) <= 0n) {
-            return {
-              ok: false,
-              quote: null,
-              depositAddress: null,
-              memo: null,
-              amountOut: null,
-              amountOutFormatted: null,
-              amountInUsd: null,
-              amountOutUsd: null,
-              serviceFeeBps: 0,
-              error: (bridgeQuote && bridgeQuote.error) || t('PRL 跨链至 NEAR 桥接报价失败', 'PRL bridge-in quote unavailable')
-            };
+            return emptyOneClickQuote((bridgeQuote && bridgeQuote.error) || t('PRL 跨链至 NEAR 桥接报价失败', 'PRL bridge-in quote unavailable'));
           }
           effectivePrlIn = bridgeQuote.amountOut;
           bridgeFeeCharged = wantedBridgeFee;
@@ -190,8 +217,7 @@
         if (!refToUsdc.ok) {
           return { ok: false, quote: null, depositAddress: null, memo: null, amountOut: null, amountOutFormatted: null, amountInUsd: null, amountOutUsd: null, error: refToUsdc.error };
         }
-        const exitFeeBps = bridgeFeeCharged > 0 ? 0 : 25;
-        const totalFeeBps = bridgeFeeCharged > 0 ? bridgeFeeCharged : 25;
+        const { exitFeeBps, totalFeeBps } = resolvePrlRouteFees(bridgeFeeCharged);
         // When buying NEAR-side QTC, concurrently compare Rhea CLMM (dclv2) vs 1Click Solver and pick the highest output
         if (String(destinationAsset).toLowerCase() === QTC_NEAR_ASSET_ID) {
           const [dclRes, oneClickRes] = await Promise.allSettled([
@@ -334,18 +360,7 @@
                 signal
               }).catch((e) => ({ ok: false, error: e && e.message ? e.message : '' }));
               if (!bridgeQuote || !bridgeQuote.ok || !bridgeQuote.amountOut || BigInt(bridgeQuote.amountOut) <= 0n) {
-                return {
-                  ok: false,
-                  quote: null,
-                  depositAddress: null,
-                  memo: null,
-                  amountOut: null,
-                  amountOutFormatted: null,
-                  amountInUsd: null,
-                  amountOutUsd: null,
-                  serviceFeeBps: 0,
-                  error: (bridgeQuote && bridgeQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable')
-                };
+                return emptyOneClickQuote((bridgeQuote && bridgeQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable'));
               }
               finalPrlOut = bridgeQuote.amountOut;
             }
@@ -411,18 +426,7 @@
             signal
           }).catch((e) => ({ ok: false, error: e && e.message ? e.message : '' }));
           if (!bridgeOutQuote || !bridgeOutQuote.ok || !bridgeOutQuote.amountOut || BigInt(bridgeOutQuote.amountOut) <= 0n) {
-            return {
-              ok: false,
-              quote: null,
-              depositAddress: null,
-              memo: null,
-              amountOut: null,
-              amountOutFormatted: null,
-              amountInUsd: null,
-              amountOutUsd: null,
-              serviceFeeBps: 25,
-              error: (bridgeOutQuote && bridgeOutQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable')
-            };
+            return { ...emptyOneClickQuote((bridgeOutQuote && bridgeOutQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable')), serviceFeeBps: 25 };
           }
           finalPrlOut = bridgeOutQuote.amountOut;
         }
@@ -447,17 +451,7 @@
 
       return { ok: false, quote: null, depositAddress: null, memo: null, amountOut: null, amountOutFormatted: null, amountInUsd: null, amountOutUsd: null, error: t('未识别 PRL 路由参数', 'Invalid PRL route') };
     } catch (err) {
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: err && err.message ? err.message : t('PRL 组合路由询价失败', 'PRL composite quote failed')
-      };
+      return emptyOneClickQuote(err && err.message ? err.message : t('PRL 组合路由询价失败', 'PRL composite quote failed'));
     }
   }
 
@@ -484,46 +478,16 @@
     } = params;
 
     if (!originAsset || !destinationAsset) {
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: t('缺少源资产或目标资产标识', 'Missing originAsset or destinationAsset')
-      };
+      return emptyOneClickQuote(t('缺少源资产或目标资产标识', 'Missing originAsset or destinationAsset'));
     }
 
     const amountStr = String(amountRaw === undefined || amountRaw === null ? '' : amountRaw).trim();
     if (!/^\d+$/.test(amountStr) || BigInt(amountStr) <= 0n) {
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: t('兑换数量必须大于 0', 'Quote amountRaw must be a positive integer string')
-      };
+      return emptyOneClickQuote(t('兑换数量必须大于 0', 'Quote amountRaw must be a positive integer string'));
     }
 
     if (!recipient) {
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: t('缺少目标收款地址', 'Missing recipient address')
-      };
+      return emptyOneClickQuote(t('缺少目标收款地址', 'Missing recipient address'));
     }
 
     const originIsPrl = isPrlAssetId(originAsset);
@@ -554,22 +518,11 @@
           routeLabel: directRes.routeLabel || '⚡ 1Click Direct'
         };
         if (!compOk) return directOut;
-        const directBig = BigInt(directRes.amountOut);
-        const compBig = BigInt(compRes.amountOut);
-        if (compBig * 1000n <= directBig * 1003n) return directOut;
+        const picked = preferDirectOneClickQuote(directRes, compRes);
+        if (picked.choice !== 'alternative') return directOut;
         return compRes;
       }
-      return compRes || {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: t('PRL 路由询价失败', 'PRL route quote failed')
-      };
+      return compRes || emptyOneClickQuote(t('PRL 路由询价失败', 'PRL route quote failed'));
     }
 
     try {
@@ -578,17 +531,7 @@
         amountRaw: amountStr
       });
     } catch (err) {
-      return {
-        ok: false,
-        quote: null,
-        depositAddress: null,
-        memo: null,
-        amountOut: null,
-        amountOutFormatted: null,
-        amountInUsd: null,
-        amountOutUsd: null,
-        error: err && err.message ? err.message : t('询价请求失败', 'Quote request failed')
-      };
+      return emptyOneClickQuote(err && err.message ? err.message : t('询价请求失败', 'Quote request failed'));
     }
   }
 

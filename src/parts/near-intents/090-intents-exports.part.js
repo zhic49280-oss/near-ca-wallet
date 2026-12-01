@@ -1,35 +1,30 @@
-  function createTransferIntent({ receiverId, tokens }) {
-    return {
-      intent: 'transfer',
-      receiver_id: receiverId,
-      tokens
-    };
+  // 意图构造唯一实现：src/domain/swap/intents.mjs（浏览器走 NearCAFramework，Node 走 safeRequire）。
+  let _swapIntentsDomainCache;
+  function requireSwapIntentsDomain() {
+    if (_swapIntentsDomainCache) return _swapIntentsDomainCache;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
+    if (bridge && typeof bridge.createTransferIntent === 'function') return (_swapIntentsDomainCache = bridge);
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && typeof fw.createTransferIntent === 'function') return (_swapIntentsDomainCache = fw);
+    const mod = safeRequire('./domain/swap/intents.mjs');
+    if (mod && typeof mod.createTransferIntent === 'function') return (_swapIntentsDomainCache = mod);
+    throw new Error('Intents builders unavailable (src/domain/swap/intents.mjs missing); run npm run build');
   }
 
-  function createTokenDiffIntent({ diff }) {
-    return {
-      intent: 'token_diff',
-      diff
-    };
+  function createTransferIntent(params) {
+    return requireSwapIntentsDomain().createTransferIntent(params);
   }
 
-  function createFtWithdrawIntent({ token, receiverId, amount, memo = null }) {
-    const action = {
-      intent: 'ft_withdraw',
-      token,
-      receiver_id: receiverId,
-      amount: String(amount)
-    };
-    if (memo) action.memo = memo;
-    return action;
+  function createTokenDiffIntent(params) {
+    return requireSwapIntentsDomain().createTokenDiffIntent(params);
   }
 
-  function createNativeWithdrawIntent({ receiverId, amount }) {
-    return {
-      intent: 'native_withdraw',
-      receiver_id: receiverId,
-      amount: String(amount)
-    };
+  function createFtWithdrawIntent(params) {
+    return requireSwapIntentsDomain().createFtWithdrawIntent(params);
+  }
+
+  function createNativeWithdrawIntent(params) {
+    return requireSwapIntentsDomain().createNativeWithdrawIntent(params);
   }
 
   const NearCAIntents = {
