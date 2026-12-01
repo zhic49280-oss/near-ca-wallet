@@ -2808,4 +2808,220 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const lockLeaked31 = await cdp.evalJs(`document.body.classList.contains('sheet-open') || document.documentElement.classList.contains('sheet-open')`);
     assert.equal(lockLeaked31, false, '关闭质押 sheet 必须清除滚动锁');
   });
+
+  test('E2E 36: Perps 盘口 8 槽 Preact 单源：行高 22px、点档回填、零 innerHTML、数据刷新前后 rect 不变', async () => {
+    const errBase = pageErrors.length;
+    const conBase = consoleErrors.length;
+
+    // 0) 自洽导航：不依赖前序用例停留在哪一页
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="perp"]');
+    await cdp.waitFor(`!document.getElementById('view-perp')?.classList.contains('hidden')`, 3000, 'perp view visible for E2E 36');
+    const tradeHidden36 = await cdp.evalJs(`document.getElementById('perp-trade-panel')?.classList.contains('hidden') !== false`);
+    if (tradeHidden36) {
+      await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length > 0`, 5000, 'overview rows ready for E2E 36');
+      await cdp.clickReal('#perp-overview-list .perp-overview-row');
+      await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 3000, 'trade panel visible for E2E 36');
+    }
+    await cdp.waitFor(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row').length === 8 && document.querySelectorAll('#perp-ob-asks > .perp-ob-row').length === 8`, 5000, '8 orderbook slots per side for E2E 36');
+
+    // 0b) 首页行文案回归守卫：pair / 24h 成交额由分片下发的视图模型拼装，不得退化成裸币名或 '--'
+    const row36 = await cdp.evalJs(`(() => {
+      const row = document.querySelector('#perp-overview-list .perp-overview-row');
+      return row ? { text: String(row.textContent || '').trim(), coin: row.getAttribute('data-coin') } : null;
+    })()`);
+    assert.ok(row36, 'overview rows must exist for the copy guard');
+    assert.match(row36.text, /-USDC/, `overview pair copy must stay "BASE-USDC", got "${String(row36.text).slice(0, 80)}"`);
+    assert.match(row36.text, /24h量 \$/, `overview volume copy must stay "24h量 $x", got "${String(row36.text).slice(0, 80)}"`);
+
+    // 1) 几何基线：每行 22px、间距 2px、8 槽列高 22*8 + 2*7 = 190px（零 CLS 的前提）
+    const geo36 = await cdp.evalJs(`(() => {
+      const read = (id) => {
+        const el = document.getElementById(id);
+        const rows = Array.from(el.children);
+        const box = el.getBoundingClientRect();
+        const first = rows[0].getBoundingClientRect();
+        const second = rows[1].getBoundingClientRect();
+        return {
+          count: rows.length,
+          rowH: Math.round(first.height),
+          rowW: Math.round(first.width),
+          containerH: Math.round(box.height),
+          containerW: Math.round(box.width),
+          gap: Math.round(second.top - first.top - first.height),
+          tag: rows.map((r) => r.tagName + '|' + r.getAttribute('data-action')).join(','),
+          kids: Array.from(new Set(rows.map((r) => Array.from(r.children).map((c) => c.tagName).join('+'))))
+        };
+      };
+      return { bids: read('perp-ob-bids'), asks: read('perp-ob-asks') };
+    })()`);
+    for (const [side, s] of Object.entries(geo36)) {
+      assert.equal(s.count, 8, `${side} side must keep exactly 8 slots, got ${s.count}`);
+      assert.equal(s.rowH, 22, `${side} row height must stay 22px, got ${s.rowH}`);
+      assert.equal(s.gap, 2, `${side} row gap must stay 2px, got ${s.gap}`);
+      assert.equal(s.containerH, 190, `${side} column height must stay 190px (8*22 + 7*2), got ${s.containerH}`);
+      assert.equal(s.rowW, s.containerW, `${side} rows must stay full-width (${s.containerW}px), got ${s.rowW}`);
+      assert.equal(s.tag, Array(8).fill('BUTTON|fill-perp-ob-px').join(','), `${side} slots must stay clickable buttons, got ${s.tag}`);
+      assert.deepEqual(s.kids, ['DIV+SPAN+SPAN'], `${side} row structure must stay depth+price+size, got ${JSON.stringify(s.kids)}`);
+    }
+
+    // 2) innerHTML 监听：盘口相关节点在数据刷新期间必须 0 次写入（旧分片不得双渲染）
+    const watched36 = await cdp.evalJs(`(() => {
+      window.__e2e36ObHtml = [];
+      const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+      const ids = ['perp-ob-bids', 'perp-ob-asks', 'perp-ob-mid-badge', 'perp-ob-mid-sub', 'perp-ob-bid-summary', 'perp-ob-ask-summary', 'perp-ob-bid-bar', 'perp-ob-ask-bar', 'perp-ob-bid-sz-hdr', 'perp-ob-power-wrap'];
+      const found = [];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        found.push(id);
+        Object.defineProperty(el, 'innerHTML', {
+          configurable: true,
+          get() { return desc.get.call(this); },
+          set(v) { window.__e2e36ObHtml.push(id); desc.set.call(this, v); }
+        });
+      }
+      return found;
+    })()`);
+    assert.ok(watched36.includes('perp-ob-bids') && watched36.includes('perp-ob-asks'), `orderbook containers must exist, got ${JSON.stringify(watched36)}`);
+
+    // 3) 真实数据刷新：同一 eval 内「快照 → 换一份 8 档盘口 → 走 162 的 renderPerpOrderbook → 再快照」，
+    //    避免后台轮询竞态；断言数据确实变了（数量/占比文案变化）但所有 rect 逐项不变。
+    const refresh36 = await cdp.evalJs(`(() => {
+      const rectOf = (el) => {
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
+      };
+      const snap = () => {
+        const rows = (id) => Array.from(document.getElementById(id).children).map(rectOf);
+        return {
+          bids: rows('perp-ob-bids'),
+          asks: rows('perp-ob-asks'),
+          bidCol: rectOf(document.getElementById('perp-ob-bids')),
+          askCol: rectOf(document.getElementById('perp-ob-asks')),
+          mid: rectOf(document.querySelector('.perp-ob-mid-wrap'))
+        };
+      };
+      const text = (sel) => String((document.querySelector(sel) || {}).textContent || '').trim();
+      const before = snap();
+      const beforeSz = text('#perp-ob-bids .perp-ob-row .perp-ob-sz');
+      const beforeSum = text('#perp-ob-bid-summary');
+      window.NearCAState.perp.orderbook = {
+        bids: Array.from({ length: 8 }, (_, i) => ({ px: 94000 - i * 4, sz: 4 + i * 1.5, n: 1 })),
+        asks: Array.from({ length: 8 }, (_, i) => ({ px: 94100 + i * 4, sz: 9 - i * 0.5, n: 1 })),
+        bidRatioPct: 72
+      };
+      window.renderPerpOrderbook();
+      const after = snap();
+      return {
+        before,
+        after,
+        beforeSz,
+        afterSz: text('#perp-ob-bids .perp-ob-row .perp-ob-sz'),
+        beforeSum,
+        afterSum: text('#perp-ob-bid-summary'),
+        afterPx: text('#perp-ob-bids .perp-ob-row .perp-ob-px'),
+        rows: document.querySelectorAll('.perp-ob-row').length
+      };
+    })()`);
+    assert.notEqual(refresh36.afterSz, refresh36.beforeSz, `new sizes must actually render, got "${refresh36.afterSz}"`);
+    assert.equal(refresh36.afterSz, '4.0000', `bid sizes must follow szDecimals=4, got "${refresh36.afterSz}"`);
+    assert.equal(refresh36.afterPx, '94,000', `best bid label must be re-rendered from new data, got "${refresh36.afterPx}"`);
+    assert.equal(refresh36.afterSum, 'B 72%', `bid ratio copy must follow the new bidRatioPct, got "${refresh36.afterSum}"`);
+    assert.deepEqual(refresh36.after, refresh36.before, `orderbook must not shift on data refresh (zero CLS), before=${JSON.stringify(refresh36.before)} after=${JSON.stringify(refresh36.after)}`);
+    assert.equal(refresh36.rows, 16, `data refresh must not duplicate orderbook rows, got ${refresh36.rows}`);
+
+    // 4) 第二次刷新（档量分布相反、深度条满格）：容器/档位 rect 仍逐项不变
+    const refresh36b = await cdp.evalJs(`(() => {
+      const rectOf = (el) => {
+        if (!el) return null;
+        const b = el.getBoundingClientRect();
+        return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
+      };
+      const snap = () => ({
+        bids: Array.from(document.getElementById('perp-ob-bids').children).map(rectOf),
+        asks: Array.from(document.getElementById('perp-ob-asks').children).map(rectOf),
+        bidCol: rectOf(document.getElementById('perp-ob-bids')),
+        askCol: rectOf(document.getElementById('perp-ob-asks'))
+      });
+      const before = snap();
+      window.NearCAState.perp.orderbook = {
+        bids: Array.from({ length: 8 }, (_, i) => ({ px: 93500 - i * 2, sz: i === 0 ? 30 : 1, n: 1 })),
+        asks: Array.from({ length: 8 }, (_, i) => ({ px: 93600 + i * 2, sz: 1, n: 1 })),
+        bidRatioPct: 33
+      };
+      window.renderPerpOrderbook();
+      const scales = Array.from(document.querySelectorAll('#perp-ob-bids > .perp-ob-row > .perp-ob-row-depth')).map((d) => d.style.transform);
+      return { before, after: snap(), scales, summary: String(document.getElementById('perp-ob-bid-summary').textContent || '') };
+    })()`);
+    assert.equal(refresh36b.summary, 'B 33%', `second refresh must apply the new ratio, got "${refresh36b.summary}"`);
+    assert.equal(refresh36b.scales[0], 'scaleX(1)', `max-size level must fill the depth bar, got "${refresh36b.scales[0]}"`);
+    assert.deepEqual(refresh36b.after, refresh36b.before, `repeated refresh must stay pixel-stable, before=${JSON.stringify(refresh36b.before)} after=${JSON.stringify(refresh36b.after)}`);
+
+    // 5) 刷新期间盘口节点零 innerHTML 写入（Preact 独占；行数恒为 8+8）
+    const htmlWrites36 = await cdp.evalJs(`window.__e2e36ObHtml.slice()`);
+    assert.deepEqual(htmlWrites36, [], `orderbook nodes must never be written via innerHTML, got ${JSON.stringify(htmlWrites36)}`);
+
+    // 5b) 档位变少时仍是固定 8 个槽位（空槽 display:none 占位，DOM 不缩水/不重建）
+    const short36 = await cdp.evalJs(`(() => {
+      window.NearCAState.perp.orderbook = {
+        bids: [{ px: 93000, sz: 2 }, { px: 92990, sz: 1 }, { px: 92980, sz: 3 }],
+        asks: [{ px: 93100, sz: 2 }, { px: 93110, sz: 1 }]
+      };
+      window.renderPerpOrderbook();
+      const read = (id) => {
+        const kids = Array.from(document.getElementById(id).children);
+        return {
+          children: kids.length,
+          visible: kids.filter((k) => k.style.display !== 'none').length,
+          hidden: kids.filter((k) => k.style.display === 'none').length,
+          tags: Array.from(new Set(kids.map((k) => k.tagName)))
+        };
+      };
+      return { bids: read('perp-ob-bids'), asks: read('perp-ob-asks'), htmlWrites: window.__e2e36ObHtml.length };
+    })()`);
+    assert.equal(short36.bids.children, 8, `short bid book must still occupy 8 slots, got ${short36.bids.children}`);
+    assert.equal(short36.asks.children, 8, `short ask book must still occupy 8 slots, got ${short36.asks.children}`);
+    assert.equal(short36.bids.visible, 3, `3-level bid book must show 3 filled slots, got ${short36.bids.visible}`);
+    assert.equal(short36.asks.visible, 2, `2-level ask book must show 2 filled slots, got ${short36.asks.visible}`);
+    assert.equal(short36.bids.hidden, 5, `3-level bid book must hide the other 5 slots, got ${short36.bids.hidden}`);
+    assert.equal(short36.asks.hidden, 6, `2-level ask book must hide the other 6 slots, got ${short36.asks.hidden}`);
+    assert.deepEqual(short36.bids.tags, ['BUTTON'], `hidden bid slots must stay buttons, got ${JSON.stringify(short36.bids.tags)}`);
+    assert.equal(short36.htmlWrites, 0, `short book re-render must not write innerHTML, got ${short36.htmlWrites}`);
+
+    // 6) 点档回填：点第 3 档买盘 → 委托价 = data-px，票面切换限价，行数不增殖
+    const targetPx36 = await cdp.evalJs(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row')[2].getAttribute('data-px')`);
+    await cdp.clickReal('#perp-ob-bids > .perp-ob-row:nth-child(3)');
+    await cdp.waitFor(`(() => {
+      const inp = document.getElementById('perp-limit-price-input');
+      return Boolean(inp) && inp.value === ${JSON.stringify(targetPx36)};
+    })()`, 3000, 'limit price filled from orderbook click (E2E 36)');
+    const filled36 = await cdp.evalJs(`(() => ({
+      orderType: window.NearCAState.perp.orderType,
+      limitPriceInput: window.NearCAState.perp.limitPriceInput,
+      value: document.getElementById('perp-limit-price-input').value,
+      rows: document.querySelectorAll('.perp-ob-row').length,
+      htmlWrites: window.__e2e36ObHtml.length
+    }))()`);
+    assert.equal(filled36.orderType, 'limit', `clicking a book row must switch to limit order, got ${filled36.orderType}`);
+    assert.equal(filled36.limitPriceInput, targetPx36, `state limitPriceInput must equal clicked level ${targetPx36}, got ${filled36.limitPriceInput}`);
+    assert.equal(filled36.value, targetPx36, `price input must show ${targetPx36}, got ${filled36.value}`);
+    assert.equal(filled36.rows, 16, `click re-render must not duplicate rows, got ${filled36.rows}`);
+    assert.equal(filled36.htmlWrites, 0, `click re-render must not write innerHTML, got ${filled36.htmlWrites}`);
+
+    // 7) 还原回测夹具的 8 档盘口，避免污染后续用例；全程零未捕获异常/控制台错误
+    await cdp.evalJs(`(() => {
+      const base = 95000;
+      window.NearCAState.perp.orderbook = {
+        bids: Array.from({ length: 8 }, (_, i) => ({ px: Number((base - (i + 1) * 0.1).toFixed(2)), sz: 10.5, n: 2 })),
+        asks: Array.from({ length: 8 }, (_, i) => ({ px: Number((base + (i + 1) * 0.1).toFixed(2)), sz: 9.8, n: 2 }))
+      };
+      window.renderPerpOrderbook();
+      return true;
+    })()`);
+    await cdp.waitFor(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row').length === 8`, 3000, 'orderbook restored after E2E 36');
+
+    assert.deepEqual(pageErrors.slice(errBase), [], `E2E 36 must not throw, got ${JSON.stringify(pageErrors.slice(errBase))}`);
+    assert.deepEqual(consoleErrors.slice(conBase), [], `E2E 36 must not log console errors, got ${JSON.stringify(consoleErrors.slice(conBase))}`);
+  });
 });
