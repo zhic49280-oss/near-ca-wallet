@@ -1568,3 +1568,11 @@
 - **决定三（WalletConnect 私钥零越界）**：将 WC SDK 生命周期/超时/元数据/会话缓存迁入 `src/infra/walletconnect/*`，链签名适配器迁入 `src/chains/{evm,near,solana}/wc-ports.mjs`，请求流程迁入 `src/domain/wallet/wc-request-flow.mjs`，移除 `229/230` 向旧 `contracts` 透传 `privateKeyStr` 的 P0 隐患，并将 `test/09`、`test/18`、`test/25` 中旧 WC 源码 grep 断言转为真实行为断言。
 - **决定四（`164-perps-funding` 下沉 Domain）**：将 164 的报价调度、划转与执行编排迁入 `src/domain/perps/funding-{view,transfer,exec}.mjs`，补齐 `perpFundingFlowCtx` 缺失端口与 HL L1 `{ ok: true }` 提现结果判定。
 - **后果**：4 项抢救全部落地并同步发布缓存 `7.20`（7 处 `?v=` 全更新），legacy 总行数从 33,536 降至 **32,132**（−1,404 行）。合入联调时 `notifyFrameworkState` 恢复了 `lang` 主题分发，顺带暴露并修复了 `ToolsAndChainSheets.jsx` 对 `#perp-funding-sheet-title` / `#btn-perp-oc-deposit` / `#btn-perp-arb-deposit` / `#btn-perp-withdraw` 残留 `{tr(...)}` 与 `PerpFundingPanel.jsx` 抢双主人的问题。
+
+## 2026-12-01 · Swarm Batch 2：收口全部 8 项交接半成品（131 / 限价 / 080 / 163）
+
+- **决定一（`131` 后续交付动作描述符化）**：将 `131-swap-orders-followup` 的 10 条跨链/NEAR 后续交付分支收敛进 `src/domain/swap/followup-{actions,shared,steps-chain,steps-near}.mjs` 的数据驱动动作表，旧分片只留薄端口注入（625→188 行），同步淘汰 `test/27`、`test/28` 旧源码 grep 断言。
+- **决定二（`150/151` 限价单表单与 DCL 调参进 Domain）**：将市场上下文、DCL 档位调参、面板模型、提交视图与动作执行器迁入 `src/domain/limit/{action-runner,dcl-tuning,market-context,panel-model,submit-view}.mjs`，严格保持 `poolInfo.currentPoint` 缺失返回空而非假价，旧两片降至 851 行。
+- **决定三（`080` 发送流程与重复声明清理）**：移除 `sa-2` 中 `execute.mjs` 的重复守卫声明并补全 `checkSolRentExemption`/`gasBuffer` 接线，把可用性校验与执行主流程下沉至 `src/domain/send/{availability,flow}.mjs`，在未改造为受控输入前保留 DOM+State 双清同步。
+- **决定四（`163` 永续实时流与交易面板在 Batch 1 之上合流）**：将实时中间价节流/账户合并下沉 `live-controller.mjs`、交易动作收口至 `trade-{actions,exec,preview}.mjs`，票面与市场选择弹窗迁入 Preact，并通过 `disabled={submitting}` + `aria-disabled={blocked}` 保留本地余额拦截提示。
+- **后果**：交接清单中 8 个半成品 worktree 全部抢救完毕（未再直接合并旧 worktree），缓存升级至 `7.21`，legacy 总行数由 `32,132` 进一步降至 **30,531**（76 片，两批累计净减 **3,005 行**）。

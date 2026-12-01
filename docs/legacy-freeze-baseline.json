@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T15:14:41.977Z",
-  "totalLines": 32132,
+  "generatedAt": "2026-12-01T15:42:31.464Z",
+  "totalLines": 30531,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -172,7 +172,7 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 923
+      "lines": 552
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
@@ -220,7 +220,7 @@
     },
     {
       "path": "src/parts/ui-controller/131-swap-orders-followup.part.js",
-      "lines": 626
+      "lines": 189
     },
     {
       "path": "src/parts/ui-controller/140-token-picker.part.js",
@@ -228,11 +228,11 @@
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 633
+      "lines": 473
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 681
+      "lines": 380
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
@@ -252,7 +252,7 @@
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 568
+      "lines": 236
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
