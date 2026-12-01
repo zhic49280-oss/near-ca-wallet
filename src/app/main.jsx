@@ -400,6 +400,11 @@ export function mountAppRoot(rootEl) {
   return true;
 }
 
+// 运行时标记：Perps 下单票面/盘口已由 Preact 独占，旧分片不得再直写同一批 DOM。
+// 注意：bundle 顶层 IIFE 会把 window.NearCAFramework 覆盖成命名导出集合，
+// 所以标记必须挂在 globalThis 的独立键上，不能挂在框架对象里。
+globalThis.__NEARCA_PREACT_PERP_TICKET__ = true;
+
 const NearCAFramework = {
   nearStorageTools,
   ...swapPlanDomain,

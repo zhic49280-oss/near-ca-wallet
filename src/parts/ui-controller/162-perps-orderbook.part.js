@@ -148,6 +148,16 @@
     });
   }
 
+  // Preact 已独占下单票面（PerpOrderTicketColumn）：本分片只负责计算并写 state，
+  // 不再直写同一批 DOM，避免双 owner 导致按钮被互相覆盖（历史 bug：submit 永灰）。
+  function preactOwnsPerpTicket() {
+    try {
+      if (typeof globalThis !== 'undefined' && globalThis.__NEARCA_PREACT_PERP_TICKET__) return true;
+      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || null;
+      return Boolean(fw && fw.__preactOwnsPerpTicket);
+    } catch (_) { return false; }
+  }
+
   function evaluatePerpOrderUI(syncFromDom = true) {
     const st = getState();
     const market = getSelectedPerpMarket();
@@ -188,25 +198,25 @@
 
     const errEl = $('perp-error-banner');
     const errText = st.perp.errorMsg || evalRes.error || '';
-    if (errEl) {
+    if (errEl && !preactOwnsPerpTicket()) {
       errEl.textContent = errText;
       errEl.classList.toggle('hidden', !errText);
     }
     const btn = $('btn-perp-submit');
-    if (btn) {
+    if (btn && !preactOwnsPerpTicket()) {
       btn.disabled = Boolean(evalRes.disabled);
       btn.textContent = evalRes.text;
     }
     const lev = Math.max(1, Number(st.perp.leverage) || 5);
     const btnLong = $('btn-perp-submit-long');
-    if (btnLong) {
+    if (btnLong && !preactOwnsPerpTicket()) {
       btnLong.disabled = Boolean(evalRes.disabled);
       btnLong.textContent = st.perp.submitting
         ? t('提交签名中...', 'Submitting...')
         : t(`买入 (做多) ${lev}x`, `Buy Long ${lev}x`);
     }
     const btnShort = $('btn-perp-submit-short');
-    if (btnShort) {
+    if (btnShort && !preactOwnsPerpTicket()) {
       btnShort.disabled = Boolean(evalRes.disabled);
       btnShort.textContent = st.perp.submitting
         ? t('提交签名中...', 'Submitting...')

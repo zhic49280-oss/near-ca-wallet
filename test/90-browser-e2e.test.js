@@ -2197,7 +2197,12 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
   });
 
   test('E2E 27: 合约市场 sheet 行数量/class、点行进交易、单位切换、TP-SL 非法值本地拒绝、资金费率面板字段', async () => {
-    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'perp overview visible for E2E 27');
+    // 前置：上一张卡（E2E 26）结束在交易页，这里先回到 Perps 概览，避免测试间状态耦合
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="perp"]');
+    await cdp.waitFor(`!document.getElementById('view-perp')?.classList.contains('hidden')`, 2000, 'perp view visible for E2E 27');
+    const backBtn27 = await cdp.evalJs(`!!document.querySelector('#btn-perp-back') && !document.getElementById('perp-trade-panel')?.classList.contains('hidden')`);
+    if (backBtn27) { await cdp.clickReal('#btn-perp-back'); await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview for E2E 27'); }
+    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 3000, 'perp overview visible for E2E 27');
     await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length > 0`, 3000, 'perp overview rows ready for E2E 27');
     await cdp.clickReal('#perp-overview-list .perp-overview-row');
     await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible for E2E 27');
