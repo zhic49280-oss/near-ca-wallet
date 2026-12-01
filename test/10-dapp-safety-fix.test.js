@@ -3,11 +3,14 @@
 const {
   test,
   assert,
-  fs,
-  path,
-  ROOT_DIR,
   dappBrowser,
-  chainContracts
+  chainContracts,
+  cryptoEngine,
+  state,
+  uiController,
+  TEST_MNEMONIC,
+  withMockedStorage,
+  createMockDomElement
 } = require('./helpers.js');
 
 function createTestWallet() {
@@ -183,21 +186,109 @@ test('P1-3: eth_sign triggers kind=blindSign, isHighRisk=true, requireSecondConf
   assert.equal(verifyAuthCalled, false, 'must not proceed to biometric/signing when user rejects');
 });
 
-test('P1-3: UI controller and DAppApprovePanel wire risk banner and second-confirm guard', () => {
-  const uiPart = fs.readFileSync(
-    path.join(ROOT_DIR, 'src', 'parts', 'ui-controller', '235-dapp-browser.part.js'),
-    'utf8'
-  );
-  const panelJsx = fs.readFileSync(
-    path.join(ROOT_DIR, 'src', 'app', 'components', 'DAppBrowserPanels.jsx'),
-    'utf8'
-  );
+test('P1-3: eth_sign UI flow passes high-risk banner props and enforces second-confirm guard before signing', async () => {
+  await withMockedStorage({}, async () => {
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevCap = globalThis.Capacitor;
+    const prevFw = globalThis.NearCAFramework;
+    const domMap = new Map([
+      ['dapp-connected-section', createMockDomElement('dapp-connected-section')],
+      ['dapp-catalog-list', createMockDomElement('dapp-catalog-list')],
+      ['dapp-filter-bar', createMockDomElement('dapp-filter-bar')],
+      ['dapp-approve-body', createMockDomElement('dapp-approve-body')],
+      ['sheet-dapp-browser', createMockDomElement('sheet-dapp-browser', { _isSheet: true })],
+      ['sheet-dapp-approve', createMockDomElement('sheet-dapp-approve', { _isSheet: true })],
+      ['sheet-backdrop', createMockDomElement('sheet-backdrop')]
+    ]);
+    globalThis.document = {
+      documentElement: { lang: 'en', classList: { toggle() {}, add() {}, remove() {}, contains: () => false } },
+      body: { classList: { toggle() {}, add() {}, remove() {}, contains: () => false } },
+      getElementById: (id) => domMap.get(id) || null,
+      querySelectorAll: (sel) => (sel === '.bottom-sheet.open'
+        ? Array.from(domMap.values()).filter((el) => el.classList && el.classList.contains('open') && el._isSheet)
+        : []),
+      querySelector: () => null
+    };
 
-  assert.ok(uiPart.includes('isHighRisk: Boolean(details.isHighRisk)'));
-  assert.ok(uiPart.includes("riskWarning: details.riskWarning || ''"));
-  assert.ok(uiPart.includes("details.requireSecondConfirm || details.method === 'eth_sign'"));
-  assert.ok(uiPart.includes('showConfirmDialogAsync('));
-  assert.ok(panelJsx.includes('id="dapp-approve-risk-banner"'));
-  assert.ok(panelJsx.includes('isHighRisk = false'));
-  assert.ok(panelJsx.includes("riskWarning = ''"));
+    const capturedPanels = [];
+    const confirmMessages = [];
+    const listeners = {};
+    const responses = [];
+    globalThis.window = globalThis;
+    globalThis.window.confirm = (msg) => { confirmMessages.push(String(msg)); return false; };
+    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
+      mountDAppBookmarksPanel: () => true,
+      mountDAppApprovePanel: (_el, props) => { capturedPanels.push(props); return true; }
+    });
+    globalThis.Capacitor = {
+      Plugins: {
+        NativeDAppBrowser: {
+          addListener: (name, fn) => { listeners[name] = fn; return { remove() {} }; },
+          openUrl: async () => {},
+          setOverlayVisible: async () => {},
+          emitProviderEvent: async () => {},
+          sendResponse: async (res) => { responses.push(res); }
+        }
+      }
+    };
+
+    const prevWallets = state.wallets;
+    const prevActive = state.activeWalletId;
+    try {
+      state.initState();
+      state.lang = 'en';
+      const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
+      const wallet = state.normalizeWalletRecord({
+        id: 'w_p1_3',
+        mnemonic: TEST_MNEMONIC,
+        nearAddress: keys.nearAddress,
+        nearPublicKey: keys.nearPublicKey,
+        solAddress: keys.solAddress,
+        mpcEvmAddress: '0x1111111111111111111111111111111111111111',
+        evmAddress: '0x1111111111111111111111111111111111111111',
+        biometricEnabled: false
+      });
+      state.wallets = [wallet];
+      state.activeWalletId = wallet.id;
+
+      await uiController.launchDAppUrl('https://app.uniswap.org');
+      listeners.bridgeMessage({
+        nativeOrigin: 'https://app.uniswap.org',
+        nativeUrl: 'https://app.uniswap.org/',
+        payload: JSON.stringify({
+          id: 'p13-eth-sign',
+          namespace: 'evm',
+          method: 'eth_sign',
+          params: [wallet.evmAddress, '0x' + 'ab'.repeat(32)]
+        })
+      });
+
+      for (let i = 0; i < 60 && !domMap.get('sheet-dapp-approve').classList.contains('open'); i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.equal(capturedPanels.length, 1, 'DAppApprovePanel must be mounted with approval props');
+      assert.equal(capturedPanels[0].isHighRisk, true, 'eth_sign must pass isHighRisk=true');
+      assert.ok(capturedPanels[0].riskWarning && capturedPanels[0].riskWarning.length > 0, 'eth_sign must pass riskWarning');
+
+      await uiController.confirmDAppApproval();
+      for (let i = 0; i < 60 && !responses.some((r) => r.id === 'p13-eth-sign'); i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+
+      assert.equal(confirmMessages.length, 1, 'eth_sign must trigger second confirmation dialog');
+      assert.match(confirmMessages[0], /eth_sign/i);
+      const res = responses.find((r) => r.id === 'p13-eth-sign');
+      assert.ok(res && res.errorJson, 'declining second confirmation must reject with error');
+      assert.equal(JSON.parse(res.errorJson).code, 4001);
+      assert.equal(res.resultJson, undefined);
+    } finally {
+      state.wallets = prevWallets;
+      state.activeWalletId = prevActive;
+      if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
+      if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
+      if (prevCap === undefined) delete globalThis.Capacitor; else globalThis.Capacitor = prevCap;
+      if (prevFw === undefined) delete globalThis.NearCAFramework; else globalThis.NearCAFramework = prevFw;
+    }
+  });
 });

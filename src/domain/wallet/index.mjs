@@ -40,6 +40,7 @@ import * as dappConnections from './dapp-connections.mjs';
 import * as dappContext from './dapp-context.mjs';
 import * as dappResults from './dapp-results.mjs';
 import * as dappAccounts from './dapp-accounts.mjs';
+import * as dappBrowserFlow from './dapp-browser-flow.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -64,6 +65,7 @@ export * from './dapp-connections.mjs';
 export * from './dapp-context.mjs';
 export * from './dapp-results.mjs';
 export * from './dapp-accounts.mjs';
+export * from './dapp-browser-flow.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -89,4 +91,4 @@ publishExecutionBridge('onboarding', onboarding);
 publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
 // 内置 DApp 浏览器：URL/方法分类/授权裁决/书签连接规则/降权上下文/结果整形（235 的薄 delegate 用）。
 // 只发布纯函数引用：签名一律经 wcRequest → Chains wc-signer，本桥不含任何签名或密钥能力。
-publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts });
+publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts, ...dappBrowserFlow });
