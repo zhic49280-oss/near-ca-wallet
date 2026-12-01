@@ -10,12 +10,14 @@ import * as walletSession from './session.mjs';
 import * as walletLifecycle from './lifecycle.mjs';
 import * as walletBootPlan from './boot-plan.mjs';
 import * as nearKeysView from './near-keys.mjs';
+import * as nearKeysFlow from './near-keys-flow.mjs';
 import * as balanceSync from './balance-sync.mjs';
 import * as balanceSyncFlow from './balance-sync-flow.mjs';
 import * as walletBalances from './balances.mjs';
 import * as tokenList from './token-list.mjs';
 import * as tokenPicker from './token-picker.mjs';
 import * as nearKeysChains from '../../chains/near/keys.mjs';
+import * as nearKeysOpsChains from '../../chains/near/keys-ops.mjs';
 import * as nearAccountChains from '../../chains/near/account.mjs';
 // WalletConnect：Domain 只做「请求→计划→交链层签名」编排，签名能力全部在 Chains 的 wc-signer 内，
 // 私钥不经过 Domain。这里按 nearKeys/nearAccount 的既有做法由组合根转发，Domain 用例模块本身不 import src/chains。
@@ -51,6 +53,7 @@ export * from './session.mjs';
 export * from './lifecycle.mjs';
 export * from './boot-plan.mjs';
 export * from './near-keys.mjs';
+export * from './near-keys-flow.mjs';
 export * from './balance-sync.mjs';
 export * from './balance-sync-flow.mjs';
 export * from './balances.mjs';
@@ -73,6 +76,8 @@ publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
 publishExecutionBridge('walletBootPlan', walletBootPlan);
 publishExecutionBridge('nearKeysView', nearKeysView);
+publishExecutionBridge('nearKeysFlow', nearKeysFlow);
+publishExecutionBridge('nearKeysOps', nearKeysOpsChains);
 publishExecutionBridge('balanceSync', balanceSync);
 publishExecutionBridge('balanceAggregate', walletBalances);
 // 旧分片 050（首页聚合资产列表）/ 140（换币选择器）的搜索/筛选/排序薄 delegate。
