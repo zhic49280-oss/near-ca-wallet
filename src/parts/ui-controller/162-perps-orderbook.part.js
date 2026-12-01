@@ -158,6 +158,30 @@
     } catch (_) { return false; }
   }
 
+  // TP/SL 触发价的本地校验（纯输入、纯本地）：语法/范围/方向错误不依赖账户数据，
+  // 因此必须先于「缺少限价 / 可用保证金不足 / 最小名义」等账户或参数依赖类阻断原因上报。
+  // 参考价口径与 163 的提交流程保持一致：限价/只做 Maker 用用户限价（缺失回落最新价），
+  // 市价用最新价；reduceOnly 跳过方向校验。
+  function resolvePerpTicketTpslError(st, market) {
+    const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
+    if (!validateTpsl) return '';
+    const orderType = st.perp.orderType || 'market';
+    const isLimitLike = orderType === 'limit' || orderType === 'post_only';
+    const markPx = Number(market && market.markPx) || 0;
+    const limitPx = Number(st.perp.limitPriceInput) || 0;
+    const refPx = isLimitLike ? (limitPx || markPx) : markPx;
+    const verdict = validateTpsl({
+      tp: st.perp.tpInput,
+      sl: st.perp.slInput,
+      refPx: st.perp.reduceOnly ? 0 : refPx,
+      isLong: (st.perp.side || 'long') === 'long'
+    });
+    if (verdict.ok) return '';
+    // 错误码 → 中英文案由 163 的 tpslToastText 单源提供（同一 bundle 同作用域）。
+    if (typeof tpslToastText === 'function') return tpslToastText(verdict.code);
+    return t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
+  }
+
   function evaluatePerpOrderUI(syncFromDom = true) {
     const st = getState();
     const market = getSelectedPerpMarket();
@@ -196,8 +220,10 @@
         : `${evalRes.isLimitLike ? 'Maker' : 'Taker'} ${ratePct}`;
     }
 
+    // 顺序：TP/SL 语法/范围/方向错误（本地纯输入校验）优先于其余阻断原因上报。
+    const tpslError = resolvePerpTicketTpslError(st, market);
     const errEl = $('perp-error-banner');
-    const errText = st.perp.errorMsg || evalRes.error || '';
+    const errText = st.perp.errorMsg || tpslError || evalRes.error || '';
     if (errEl && !preactOwnsPerpTicket()) {
       errEl.textContent = errText;
       errEl.classList.toggle('hidden', !errText);
@@ -225,7 +251,7 @@
     if (typeof updatePerpTpSlEstimateTooltip === 'function') {
       updatePerpTpSlEstimateTooltip(null, true);
     }
-    return evalRes;
+    return { ...evalRes, error: tpslError || evalRes.error };
   }
 
   function renderPerpOverviewPanel() {
