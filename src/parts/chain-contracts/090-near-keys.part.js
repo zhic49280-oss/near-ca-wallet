@@ -4,27 +4,16 @@
   // 旧分片只保留钱包凭据解析、余额预检注入与 i18n 文案；桥接缺失时 console.warn 一次并明确失败，
   // 绝不在旧层重新实现一份（Node 旧测试走 safeRequire 直接加载同一模块）。
 
-  let _nearKeysChains = null;
-  let _nearKeysChainsWarned = false;
-  function getNearKeysChains() {
-    if (_nearKeysChains) return _nearKeysChains;
-    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeys) || null;
-    const mod = bridge || safeRequire('./chains/near/keys.mjs');
-    if (!mod) {
-      if (!_nearKeysChainsWarned) {
-        _nearKeysChainsWarned = true;
-        console.warn('[legacy] NEAR keys Chains bridge unavailable (NearCAExecution.nearKeys / src/chains/near/keys.mjs); NEAR key operations will fail explicitly');
-      }
-      return null;
-    }
-    _nearKeysChains = mod;
-    return mod;
-  }
+  const _nearChainsCache = Object.create(null);
+  let _nearChainsWarned = false;
 
-  function requireNearKeysChains(feature) {
-    const mod = getNearKeysChains();
-    if (mod) return mod;
-    const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));
+  function nearChainsUnavailable(feature, message) {
+    if (!_nearChainsWarned) {
+      _nearChainsWarned = true;
+      console.warn(`[legacy] NEAR Chains bridge unavailable (${feature}); NEAR key operations will fail explicitly`);
+    }
+    const [zh, en] = message;
+    const err = new Error(t(zh, en));
     err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
     err.feature = feature;
     throw err;
@@ -32,14 +21,21 @@
 
   /** 命名账户注册 / MPC 载荷归一的 Chains 出口（浏览器走 NearCAExecution，Node 旧测试 safeRequire）。 */
   function requireNearChainsModule(bridgeName, relPath, feature, unavailableMessage) {
+    if (_nearChainsCache[bridgeName]) return _nearChainsCache[bridgeName];
     const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeName]) || null;
     const mod = bridge || safeRequire(relPath);
-    if (mod) return mod;
-    const [zh, en] = unavailableMessage;
-    const err = new Error(t(zh, en));
-    err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
-    err.feature = feature;
-    throw err;
+    if (!mod) nearChainsUnavailable(feature, unavailableMessage);
+    _nearChainsCache[bridgeName] = mod;
+    return mod;
+  }
+
+  function requireNearKeysChains(feature) {
+    return requireNearChainsModule(
+      'nearKeys',
+      './chains/near/keys.mjs',
+      feature,
+      ['NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app']
+    );
   }
 
   function getNearNamedAccountChains(feature = 'registerNearNamedAccount') {
@@ -55,10 +51,7 @@
     const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
     const mod = (bridge && (bridge.nearMpc || bridge.nearKeys)) || safeRequire('./chains/near/mpc.mjs');
     if (mod && typeof mod.buildMpcSignRequest === 'function') return mod;
-    const err = new Error(t('NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app'));
-    err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
-    err.feature = feature;
-    throw err;
+    nearChainsUnavailable(feature, ['NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app']);
   }
 
   async function fetchNearAccessKeysAsync(accountId) {
@@ -256,32 +249,27 @@
   }
 
   /** MPC 载荷归一（32 字节摘要 / EdDSA ≤1232 字节）与请求体组装在 Chains（near/mpc.mjs），这里只做文案映射。 */
-  function normalizePayload32Bytes(payloadHash32Bytes) {
+  const NEAR_MPC_ERROR_TEXT = {
+    NEAR_MPC_PAYLOAD_LENGTH_INVALID: ['MPC 签名载荷必须是 32 字节哈希', 'payloadHash32Bytes must be exactly 32 bytes'],
+    NEAR_MPC_PAYLOAD_FORMAT_INVALID: ['无效的 MPC 32 字节载荷格式', 'Invalid payloadHash32Bytes format'],
+    NEAR_MPC_EDDSA_PAYLOAD_TOO_LARGE: ['EdDSA MPC 签名载荷不能超过 1232 字节', 'EdDSA payload must not exceed 1232 bytes']
+  };
+  function runNearMpc(feature, run, formatText = null) {
     try {
-      return getNearMpcChains('normalizeMpcDigest32').normalizeMpcDigest32(payloadHash32Bytes);
+      return run(getNearMpcChains(feature));
     } catch (err) {
-      if (err && err.code === 'NEAR_MPC_PAYLOAD_LENGTH_INVALID') {
-        throw new Error(t('MPC 签名载荷必须是 32 字节哈希', 'payloadHash32Bytes must be exactly 32 bytes'));
-      }
-      if (err && err.code === 'NEAR_MPC_PAYLOAD_FORMAT_INVALID') {
-        throw new Error(t('无效的 MPC 32 字节载荷格式', 'Invalid payloadHash32Bytes format'));
-      }
+      const text = err && err.code === 'NEAR_MPC_PAYLOAD_FORMAT_INVALID' && formatText ? formatText : NEAR_MPC_ERROR_TEXT[err && err.code];
+      if (text) throw new Error(t(text[0], text[1]));
       throw err;
     }
   }
 
+  function normalizePayload32Bytes(payloadHash32Bytes) {
+    return runNearMpc('normalizeMpcDigest32', (mpc) => mpc.normalizeMpcDigest32(payloadHash32Bytes));
+  }
+
   function normalizeMpcEddsaBytes(payloadInput) {
-    try {
-      return getNearMpcChains('normalizeMpcEddsaPayload').normalizeMpcEddsaPayload(payloadInput);
-    } catch (err) {
-      if (err && err.code === 'NEAR_MPC_EDDSA_PAYLOAD_TOO_LARGE') {
-        throw new Error(t('EdDSA MPC 签名载荷不能超过 1232 字节', 'EdDSA payload must not exceed 1232 bytes'));
-      }
-      if (err && err.code === 'NEAR_MPC_PAYLOAD_FORMAT_INVALID') {
-        throw new Error(t('无效的 EdDSA MPC 载荷格式', 'Invalid EdDSA payload format'));
-      }
-      throw err;
-    }
+    return runNearMpc('normalizeMpcEddsaPayload', (mpc) => mpc.normalizeMpcEddsaPayload(payloadInput), ['无效的 EdDSA MPC 载荷格式', 'Invalid EdDSA payload format']);
   }
 
   function decodeSuccessValueJson(b64) {

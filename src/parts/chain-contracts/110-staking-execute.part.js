@@ -38,14 +38,23 @@
     return bridge && bridge.earn && typeof bridge.earn.executeEarnStake === 'function' ? bridge.earn : null;
   }
 
-  function createEarnExecutionPorts(wallet) {
-    const accountId = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
+  // 质押会话（步骤顺序 / 存储押金 / 最低 Gas / 验证人动作）的唯一实现在 Chains：
+  // src/chains/near/staking.mjs 与 src/chains/near/storage.mjs。旧层只做钱包凭据解析、余额预检注入与结果整形；
+  // 桥接缺失时明确失败（绝不静默降级成假执行）。浏览器走 NearCAExecution.nearKeys（keys.mjs 转发同一份实现）。
+  function requireNearStakeChains(feature) {
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeys) || null;
+    const mod = bridge || safeRequire('./chains/near/keys.mjs');
+    if (mod && typeof mod.executeNearStakeSession === 'function') return mod;
+    const err = new Error(t('NEAR 质押模块不可用，请更新应用后重试', 'NEAR staking module unavailable; please update the app'));
+    err.code = 'NEAR_STAKE_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  /** NEAR 调用端口（Domain 执行用例与 Chains 质押会话共用）：这里持有钱包与私钥，下游只拿到能力。 */
+  function createNearCallPorts(wallet, accountId) {
     return {
-      t,
-      explorerBase: NEAR_EXPLORER_TX,
-      findPool: findStakingPool,
       readChainBalance: (chain) => resolveWalletChainBalance(wallet, chain),
-      readTokenBalance: (pool) => resolveWalletPoolTokenBalance(wallet, pool),
       readWrappedBalance: (contract) => Number(wallet?.nearNep141Balances?.[contract]?.formatted || 0),
       readWrappedRaw: async (contract) => {
         const cached = contract ? wallet?.nearNep141Balances?.[contract]?.raw : null;
@@ -53,22 +62,29 @@
         const viewed = await viewNearContractCall(contract, 'ft_balance_of', { account_id: accountId }).catch(() => null);
         return viewed !== null && viewed !== undefined && /^\d+$/.test(String(viewed).trim()) ? BigInt(String(viewed).trim()) : null;
       },
-      validateBalance: ({ chain, tokenSymbol, amount, isNative, tokenBalance }) => validateSufficientChainBalance({
-        wallet, chain, tokenSymbol, amount, isNative, tokenBalance
-      }),
-      ensureSigningKeys: () => ensureWalletSigningKeysAsync(wallet),
       ensureStorage: ({ tokenContract, depositYocto }) => ensureNearStorageIfExplicitlyNull(wallet, accountId, tokenContract, depositYocto),
-      nearCall: ({ receiverId, methodName, argsJson, gas, depositYocto }) => api.signAndSendNearFunctionCall({
+      nearCall: (call) => api.signAndSendNearFunctionCall({
         accountId,
         publicKeyStr: wallet.nearPublicKey,
         privateKeyStr: wallet.nearPrivateKey,
-        receiverId,
-        methodName,
-        argsJson,
-        gas,
-        depositYocto
+        ...call
       }),
       fromBaseUnits
+    };
+  }
+
+  function createEarnExecutionPorts(wallet) {
+    const accountId = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
+    return {
+      ...createNearCallPorts(wallet, accountId),
+      t,
+      explorerBase: NEAR_EXPLORER_TX,
+      findPool: findStakingPool,
+      readTokenBalance: (pool) => resolveWalletPoolTokenBalance(wallet, pool),
+      validateBalance: ({ chain, tokenSymbol, amount, isNative, tokenBalance }) => validateSufficientChainBalance({
+        wallet, chain, tokenSymbol, amount, isNative, tokenBalance
+      }),
+      ensureSigningKeys: () => ensureWalletSigningKeysAsync(wallet)
     };
   }
 
@@ -86,42 +102,24 @@
     return legacyExecuteOnChainStaking(request);
   }
 
-  // 只在 storage_balance_of 明确返回「未注册」（查询成功且 total 为 0/缺失）时补押金；
-  // 查询失败（fetched=false）或已注册一律不动，绝不因为网络抖动扣押金。查询整形在 Chains（near/account.mjs）。
+  // 只在 storage_balance_of 明确返回「未注册」时补押金；查询失败（fetched=false）或已注册一律不动，
+  // 绝不因为网络抖动扣押金。查询/上限/押金整形在 Chains（near/storage.mjs）。
   async function ensureNearStorageIfExplicitlyNull(wallet, acctId, contractId, depositYoctoStr) {
-    const chains = requireNearAccountChains('ensureNearStorage');
-    const state = await chains.queryNearStorageBalance({
-      rpcPost: nearRpcPostAsync,
+    return requireNearStakeChains('ensureNearStorage').ensureStorageDeposit({
+      readStorageState: () => requireNearAccountChains('ensureNearStorage').queryNearStorageBalance({
+        rpcPost: nearRpcPostAsync, contractId, accountId: acctId, timeoutMs: 4000
+      }),
+      viewContractCall: (cid, method, args) => viewNearContractCall(cid, method, args),
+      signCall: (call) => api.signAndSendNearFunctionCall({
+        accountId: acctId,
+        publicKeyStr: wallet.nearPublicKey,
+        privateKeyStr: wallet.nearPrivateKey,
+        ...call
+      }),
       contractId,
       accountId: acctId,
-      timeoutMs: 4000
-    });
-    if (!state.fetched || state.registered) return;
-    let finalDeposit = depositYoctoStr;
-    try {
-      const minStr = await chains.queryNearStorageMinimum({
-        rpcPost: nearRpcPostAsync,
-        contractId,
-        methodName: 'storage_balance_bounds'
-      });
-      if (minStr !== null && minStr !== undefined && /^\d+$/.test(String(minStr))) {
-        const minBig = BigInt(String(minStr));
-        const maxCap = 200_000_000_000_000_000_000_000n; // 0.2 NEAR safety cap
-        if (minBig > 0n && minBig <= maxCap) {
-          const fallbackBig = /^\d+$/.test(String(depositYoctoStr || '')) ? BigInt(String(depositYoctoStr)) : 0n;
-          finalDeposit = (minBig > fallbackBig ? minBig : fallbackBig).toString();
-        }
-      }
-    } catch (_) {}
-    await api.signAndSendNearFunctionCall({
-      accountId: acctId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
-      receiverId: contractId,
-      methodName: 'storage_deposit',
-      argsJson: JSON.stringify({ account_id: acctId, registration_only: true }),
-      gas: '30000000000000',
-      depositYocto: finalDeposit
+      depositYocto: depositYoctoStr,
+      translate: t
     });
   }
 
@@ -182,110 +180,19 @@
 
     await ensureWalletSigningKeysAsync(wallet);
 
-    // A. NEAR Native Staking & Rhea / Burrow Token Staking/Lending
+    // A. NEAR 原生质押 / Rhea / Burrow 代币质押：步骤顺序（存储押金 → 包装差额 → ft_transfer_call / 原生质押）
+    // 与最低 Gas 全部在 Chains（near/staking.mjs#executeNearStakeSession），旧层只提供凭据、端口与结果整形。
     if (pool.chain === 'near') {
       const accountId = wallet.nearNamedAccount || wallet.nearAddress;
       if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
         throw new Error(t('NEAR 私钥不可用', 'NEAR private key unavailable'));
       }
-      const nearStake = (() => {
-        const bridge = typeof globalThis !== 'undefined' && globalThis.NearCAExecution ? globalThis.NearCAExecution.nearAccount : null;
-        const mod = bridge && typeof bridge.resolveStakeLockTier === 'function'
-          ? bridge
-          : safeRequire('./chains/near/staking.mjs');
-        if (mod && typeof mod.buildFtTransferCallCall === 'function') return mod;
-        const err = new Error(t('NEAR 质押模块不可用，请更新应用后重试', 'NEAR staking module unavailable; please update the app'));
-        err.code = 'NEAR_STAKE_CHAINS_UNAVAILABLE';
-        throw err;
-      })();
-      const nearCall = (call) => api.signAndSendNearFunctionCall({
-        accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        ...call
+      const txHash = await requireNearStakeChains('executeNearStakeSession').executeNearStakeSession({
+        pool,
+        amount,
+        lockDays,
+        ports: { ...createNearCallPorts(wallet, accountId), translate: t }
       });
-      // 锁仓档位：Chains 负责档位规则，旧层负责双语文案（已知答案一致：15/45/91/181）。
-      const nearLockTier = (tiersOverride = null) => {
-        if (!pool.isLockConvert) return null;
-        try {
-          return nearStake.resolveStakeLockTier({ lockTiers: tiersOverride || pool.lockTiers, lockDays });
-        } catch (err) {
-          if (err && err.code === 'NEAR_STAKE_LOCK_TIER_UNSUPPORTED') {
-            const allowed = Array.isArray(err.allowed) && err.allowed.length > 0 ? err.allowed : [15, 45, 91, 181];
-            throw new Error(t(`不支持的锁仓周期: ${lockDays} 天 (可选: ${allowed.join(' / ')} 天)`, `Unsupported lock period: ${lockDays} days (allowed: ${allowed.join(', ')})`));
-          }
-          throw err;
-        }
-      };
-
-      if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
-        const nearGasAvail = resolveWalletChainBalance(wallet, 'near');
-        if (nearGasAvail < 0.12) {
-          throw new Error(t(`NEAR 余额不足以支付合约 Gas 与存储押金 (需 >= 0.12 NEAR，当前: ${nearGasAvail.toFixed(4)} NEAR)`, `Insufficient NEAR for contract gas + storage (need >= 0.12, available: ${nearGasAvail.toFixed(4)} NEAR)`));
-        }
-        const rawAmt = toBaseUnits(amount, pool.decimals || 24);
-        let wnearRaw = 0n;
-        try {
-          const cachedRaw = wallet.nearNep141Balances?.[pool.tokenContract]?.raw;
-          if (cachedRaw) wnearRaw = BigInt(String(cachedRaw));
-          else {
-            const wStr = await viewNearContractCall(pool.tokenContract, 'ft_balance_of', { account_id: accountId });
-            if (wStr) wnearRaw = BigInt(String(wStr));
-          }
-        } catch (_) {}
-        const neededBig = BigInt(rawAmt);
-        if (wnearRaw < neededBig) {
-          const shortfall = (neededBig - wnearRaw).toString();
-          const shortfallNear = Number(fromBaseUnits(shortfall, 24));
-          if (nearGasAvail < shortfallNear + 0.12) {
-            throw new Error(t(`NEAR 余额不足以完成 Wrap 与合约存储押金 (需 >= ${(shortfallNear + 0.12).toFixed(4)} NEAR，当前: ${nearGasAvail.toFixed(4)})`, `Insufficient NEAR for wrap + storage deposit (need >= ${(shortfallNear + 0.12).toFixed(4)}, available: ${nearGasAvail.toFixed(4)})`));
-          }
-          await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.tokenContract, '1250000000000000000000');
-          await nearCall(nearStake.buildNearDepositCall({ tokenContract: pool.tokenContract, shortfallYocto: shortfall }));
-        }
-        await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '100000000000000000000000');
-        const txHash = await nearCall(nearStake.buildFtTransferCallCall({
-          tokenContract: pool.tokenContract,
-          receiverId: pool.contract,
-          amountRaw: rawAmt,
-          msg: '',
-          gas: '100000000000000'
-        }));
-        return stakeExecutionResult(pool, amount, txHash);
-      }
-      if (pool.isTokenStake && pool.tokenContract) {
-        const nearGasAvail = resolveWalletChainBalance(wallet, 'near');
-        const minNearGas = (pool.isBurrowSupply || pool.id === 'rhea_xrhea') ? 0.12 : 0.05;
-        if (nearGasAvail < minNearGas) {
-          throw new Error(t(`NEAR 余额不足以支付合约 Gas (当前: ${nearGasAvail.toFixed(4)} NEAR)`, `Insufficient NEAR for contract gas (Available: ${nearGasAvail.toFixed(4)} NEAR)`));
-        }
-        if (pool.id === 'rhea_xrhea') {
-          await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '1250000000000000000000');
-        } else if (pool.isBurrowSupply) {
-          await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '100000000000000000000000');
-        } else if (pool.isLockConvert) {
-          await ensureNearStorageIfExplicitlyNull(wallet, accountId, pool.contract, '3000000000000000000000');
-        }
-        const tier = nearLockTier();
-        const rawAmt = toBaseUnits(amount, pool.decimals || 18);
-        const msg = pool.isLockConvert
-          ? nearStake.buildLockConvertMsg({ tokenContract: pool.tokenContract, days: tier.days })
-          : '';
-        const txHash = await nearCall(nearStake.buildFtTransferCallCall({
-          tokenContract: pool.tokenContract,
-          receiverId: pool.contract,
-          amountRaw: rawAmt,
-          msg,
-          gas: (pool.isLockConvert || pool.isBurrowSupply) ? '100000000000000' : '80000000000000'
-        }));
-        return stakeExecutionResult(pool, amount, txHash);
-      }
-
-      const txHash = await nearCall(nearStake.buildNativeStakeCall({
-        contract: pool.contract,
-        method: pool.method || 'deposit_and_stake',
-        amountYocto: toBaseUnits(amount, pool.decimals || 24)
-      }));
       return stakeExecutionResult(pool, amount, txHash);
     }
 

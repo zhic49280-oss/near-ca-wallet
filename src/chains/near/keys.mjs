@@ -560,8 +560,27 @@ export async function rotateNearAccessKey({
   };
 }
 
-// 过渡期桥接面：090 的经典脚本只能通过 globalThis.NearCAExecution.nearKeys 拿到 Chains 模块，
-// 这里转发 v1.signer 载荷归一纯函数（唯一实现在 mpc.mjs；删除 src/parts 后移除本 re-export）。
+// 过渡期桥接面：090/110/135 的经典脚本只能通过 globalThis.NearCAExecution.nearKeys（本模块命名空间）
+// 拿到 Chains 实现，这里转发 v1.signer 载荷归一（mpc.mjs）、NEP-145 存储押金原语（storage.mjs）与
+// 质押会话/验证人动作（staking.mjs）。唯一实现仍在各自模块；删除 src/parts 后移除本 re-export。
+export {
+  NEAR_STORAGE_DEPOSIT_MAX_YOCTO,
+  NEAR_STORAGE_GAS,
+  buildStorageDepositCall,
+  buildStorageUnregisterCall,
+  ensureStorageDeposit,
+  readFtBalanceRaw,
+  readStorageDeposit,
+  resolveStorageDepositYocto,
+  sendStorageUnregister
+} from './storage.mjs';
+export {
+  NEAR_STAKE_GAS_RESERVE,
+  NEAR_STAKE_STORAGE_DEPOSIT,
+  executeNearStakeSession,
+  runValidatorAction,
+  toRawStakeUnits
+} from './staking.mjs';
 export {
   NEAR_MPC_ECDSA_DIGEST_BYTES,
   NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES,
