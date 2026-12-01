@@ -8,10 +8,20 @@
   function earnUiFn(name) {
     if (_earnUiDomain === undefined) {
       const host = typeof globalThis !== 'undefined' ? globalThis : null;
-      _earnUiDomain = [host?.NearCAExecution?.earnUi, host?.NearCAFramework, safeRequire('./domain/earn/pools.mjs')]
-        .find((candidate) => candidate && typeof candidate.mergeStakingPoolSnapshot === 'function') || null;
+      _earnUiDomain = [
+        host && host.NearCAExecution ? host.NearCAExecution.earnUi : null,
+        host ? host.NearCAFramework : null,
+        safeRequire('./domain/earn/pools.mjs'),
+        safeRequire('./domain/earn/available.mjs'),
+        safeRequire('./domain/earn/position-items.mjs'),
+        safeRequire('./domain/earn/actions.mjs'),
+        safeRequire('./domain/earn/execute.mjs'),
+        safeRequire('./domain/earn/errors.mjs')
+      ].filter(Boolean);
     }
-    if (_earnUiDomain && typeof _earnUiDomain[name] === 'function') return _earnUiDomain[name];
+    for (const candidate of _earnUiDomain) {
+      if (typeof candidate[name] === 'function') return candidate[name];
+    }
     if (!_earnUiWarned.has(name)) { _earnUiWarned.add(name); console.warn(`[earn] Domain ${name} unavailable; using legacy fallback`); }
     return null;
   }
@@ -79,15 +89,12 @@
   // 单个池卡片的视图模型：数值全部走 Domain 口径（formatPoolApyText / getPoolCategoryMeta / resolveEarnPoolAvailableBalance），
   // 缺值一律 `--`，绝不回填 0 或默认 APY。Preact 面板与 Node 兜底模板共用这一份，不再各自重算。
   function buildEarnPoolView(pool, wallet) {
-    const stakersCount = pool ? pool.stakersCount : null;
     return {
       id: pool?.id || '',
       apyText: formatPoolApyText(pool),
       availBalance: getEarnPoolAvailableBalance(wallet, pool),
       tvlText: formatPoolTvlDisplay(pool),
-      stakersText: (typeof stakersCount === 'number' && Number.isFinite(stakersCount) && stakersCount > 0)
-        ? stakersCount.toLocaleString('en-US')
-        : '--',
+      stakersText: formatPoolStakersText(pool),
       catMeta: getPoolCategoryMeta(pool),
       iconUrl: getPoolIconUrl(pool)
     };
@@ -118,278 +125,13 @@
           `;
   }
 
-  // NEAR 钱包字段里的四类持仓只有阈值/文案/动作不同，用一张表描述，避免四段复制粘贴各自漂移。
-  const EARN_NEAR_POSITION_SPECS = {
-    lock_convert: {
-      min: 0.00001,
-      sym: 'oRHEA',
-      chain: (vp) => vp.chain || 'near',
-      title: (vp) => vp.poolId || 'Rhea oRHEA Convert',
-      sub: () => t('锁仓兑换中', 'Locked Converting'),
-      amount: (vp, sym) => `${formatBal(vp.totalAmount, 4)} ${sym}`,
-      action: (vp) => (Boolean(vp.canClaim) && Array.isArray(vp.claimableIds) && vp.claimableIds.length > 0)
-        ? { type: 'orhea_claim', target: vp.claimableIds.join(','), label: t('领取 RHEA', 'Claim') }
-        : null
-    },
-    xrhea_unstake: {
-      min: 0.00001,
-      sym: 'RHEA',
-      chain: () => 'near',
-      title: () => 'Rhea xRHEA Unstake',
-      sub: () => t('xRHEA 解质押解锁中', 'xRHEA unstaking cooldown'),
-      amount: (vp, sym) => `${formatBal(vp.totalAmount, 4)} ${sym}`,
-      action: (vp) => (vp.canWithdraw && vp.requestId)
-        ? { type: 'xrhea_claim', target: String(vp.requestId), label: t('领取 RHEA', 'Claim') }
-        : null
-    },
-    near_lst_unstaked: {
-      min: 0.0001,
-      sym: 'NEAR',
-      chain: () => 'near',
-      title: (vp) => vp.contractId || 'NEAR LST',
-      sub: () => t('解质押冷却中', 'Unbonding'),
-      amount: (vp) => `${formatBal(vp.totalAmount, 4)} NEAR`,
-      action: (vp) => (vp.canWithdraw && vp.contractId)
-        ? { type: 'near_lst_withdraw', target: vp.contractId, label: t('提取', 'Withdraw') }
-        : null
-    },
-    burrow_supply: {
-      min: 0.00001,
-      sym: 'NEAR',
-      chain: () => 'near',
-      title: (vp, sym) => `Burrow ${sym}`,
-      sub: () => t('Burrow 活期存款', 'Burrow Supply Position'),
-      amount: (vp, sym) => `${formatBal(vp.totalAmount, 4)} ${sym}`,
-      action: (vp) => ({ type: 'burrow_withdraw', target: `${vp.tokenContract || 'wrap.near'}|${vp.decimals || 24}`, label: t('提取', 'Withdraw') })
-    }
-  };
-
-  // 持仓区视图模型（NEAR 验证节点 / oRHEA 转换 / xRHEA / NEAR LST / Burrow / Solana / EVM）。
-  // 只做展示拼装，判定口径全部来自 Domain（partitionStakingPositionAmounts 等）。
-  function buildEarnPositionItems(wallet, isEn) {
-    const posItems = [];
-    const valList = Array.isArray(wallet.nearStakingPositions) ? wallet.nearStakingPositions : [];
-    for (const vp of valList) {
-      if (!vp) continue;
-      const spec = EARN_NEAR_POSITION_SPECS[vp.type];
-      if (spec) {
-        if (!(vp.totalAmount > spec.min)) continue;
-        const sym = vp.symbol || spec.sym;
-        const act = spec.action(vp) || {};
-        posItems.push({
-          symbol: sym,
-          chain: spec.chain(vp),
-          title: vp.title || spec.title(vp, sym),
-          subtitle: vp.subtitle || spec.sub(vp, sym),
-          amountText: spec.amount(vp, sym),
-          actionType: act.type || '',
-          actionTarget: act.target || '',
-          actionLabel: act.label || ''
-        });
-        continue;
-      }
-      const buckets = partitionEarnPosition(vp);
-      if (!buckets.hasPosition) continue;
-      const unlocked = buckets.unstaking + buckets.withdrawable;
-      let statusText;
-      if (buckets.mode === 'mixed') {
-        statusText = `${t('质押中', 'Staked')}: ${formatBal(buckets.staked, 4)} · ${buckets.ready ? t('可提现', 'Withdrawable') : t('解质押冷却中', 'Unstaking')}: ${formatBal(unlocked, 4)}`;
-      } else if (buckets.mode === 'staked') {
-        statusText = t('验证节点质押中', 'Validator Staked');
-      } else {
-        statusText = buckets.ready ? t('已解质押 · 可提取', 'Unstaked · Ready') : t('解质押冷却中 (4 Epochs)', 'Unstaking (Cooldown)');
-      }
-      posItems.push({
-        symbol: 'NEAR',
-        chain: 'near',
-        title: vp.poolId,
-        subtitle: statusText,
-        amountText: `${formatBal(buckets.total, 4)} NEAR`,
-        actionType: buckets.ready ? 'near_withdraw' : (buckets.staked > 0 ? 'near_unstake' : ''),
-        actionTarget: vp.poolId,
-        actionLabel: buckets.ready ? t('提取', 'Withdraw') : (buckets.staked > 0 ? t('解质押', 'Unstake') : '')
-      });
-    }
-
-    const nepMap = wallet.nearNep141Balances || {};
-    const nearLstContracts = [
-      { cid: 'lst.rhealab.near', sym: 'rNEAR', name: 'Rhea Staked NEAR', actionType: 'near_lst_unstake' },
-      { cid: 'xtoken.rhealab.near', sym: 'xRHEA', name: 'Staked RHEA', actionType: 'xrhea_unstake' },
-      { cid: 'meta-pool.near', sym: 'stNEAR', name: 'Meta Pool stNEAR', actionType: 'near_lst_unstake' },
-      { cid: 'linear-protocol.near', sym: 'LiNEAR', name: 'LiNEAR Protocol', actionType: 'near_lst_unstake' },
-      { cid: 'v2-nearx.stader-labs.near', sym: 'NearX', name: 'Stader NearX', actionType: 'near_lst_unstake' }
-    ];
-    for (const lst of nearLstContracts) {
-      const b = nepMap[lst.cid]?.formatted;
-      if (typeof b === 'number' && b > 0.00001) {
-        posItems.push({
-          symbol: lst.sym,
-          chain: 'near',
-          title: lst.name,
-          subtitle: lst.cid,
-          amountText: `${formatBal(b, 4)} ${lst.sym}`,
-          actionType: lst.actionType,
-          actionTarget: `${lst.cid}|${b}`,
-          actionLabel: t('解质押', 'Unstake')
-        });
-      }
-    }
-
-    const solPosList = Array.isArray(wallet.solStakingPositions) ? wallet.solStakingPositions : [];
-    for (const sp of solPosList) {
-      if (!sp || !(sp.amount > 0.00001)) continue;
-      const isJup = sp.type === 'jupiter_dao';
-      const subAddr = String(sp.subtitle || '');
-      const shortAddr = subAddr.length > 12 ? `${subAddr.slice(0, 6)}...${subAddr.slice(-4)}` : subAddr;
-      let actionType = '';
-      let actionTarget = '';
-      let actionLabel = '';
-      if (isJup) {
-        if (sp.canWithdraw) {
-          actionType = 'jup_dao_withdraw';
-          actionTarget = 'withdraw';
-          actionLabel = t('提取', 'Withdraw');
-        } else if (sp.isMaxLock) {
-          actionType = 'jup_dao_toggle';
-          actionTarget = 'toggle_max_lock';
-          actionLabel = t('开启解锁', 'Unstake');
-        }
-      } else if (sp.type === 'sol_validator' && sp.subtitle) {
-        if (sp.isDeactivating && sp.isReadyToWithdraw) {
-          actionType = 'sol_validator_withdraw';
-          actionTarget = `${sp.subtitle}|${sp.lamports || 0}|${sp.amount || 0}`;
-          actionLabel = t('提取', 'Withdraw');
-        } else if (sp.isDeactivating) {
-          actionLabel = t('冷却中', 'Cooling');
-        } else {
-          actionType = 'sol_validator_deactivate';
-          actionTarget = `${sp.subtitle}|${sp.amount || 0}`;
-          actionLabel = t('解质押', 'Unstake');
-        }
-      }
-      const sym = sp.symbol || (isJup ? 'JUP' : 'SOL');
-      posItems.push({
-        symbol: sym,
-        chain: sp.chain || 'sol',
-        title: sp.title || (isJup ? 'Jupiter DAO (ASR)' : 'Solana Validator'),
-        subtitle: isJup
-          ? t('Jupiter DAO 锁仓质押', 'Jupiter DAO Locked Stake')
-          : (shortAddr ? `${t('验证节点质押', 'Validator Stake')} · ${shortAddr}` : t('Solana 原生质押', 'Solana Native Stake')),
-        amountText: `${formatBal(sp.amount, 4)} ${sym}`,
-        actionType,
-        actionTarget,
-        actionLabel
-      });
-    }
-
-    const solSpl = wallet.splBalances || {};
-    const solLstMints = [
-      { poolId: 'jito_sol', mint: 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn', sym: 'JitoSOL', name: 'Jito Liquid Staking' },
-      { poolId: 'jupiter_sol', mint: 'jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v', sym: 'jupSOL', name: 'Jupiter Staked SOL' },
-      { poolId: 'marinade_msol', mint: 'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So', sym: 'mSOL', name: 'Marinade Staked SOL' },
-      { poolId: 'sanctum_inf', mint: '5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm', sym: 'INF', name: 'Sanctum Infinity' }
-    ];
-    for (const sl of solLstMints) {
-      const b = solSpl[sl.mint];
-      if (typeof b === 'number' && b > 0.00001) {
-        posItems.push({
-          symbol: sl.sym,
-          chain: 'sol',
-          title: sl.name,
-          subtitle: 'Solana LST',
-          amountText: `${formatBal(b, 4)} ${sl.sym}`,
-          actionType: 'lst_exit',
-          actionTarget: `${sl.poolId}|${b}`,
-          actionLabel: t('换回 SOL', 'Exit')
-        });
-      }
-    }
-
-    const readErc20PosBal = (chainKey, contractAddr) => {
-      const eb = wallet.erc20Balances;
-      if (!eb || !chainKey || !contractAddr) return 0;
-      const cKey = String(chainKey).toLowerCase();
-      const addrLower = String(contractAddr).toLowerCase();
-      const nested = eb[cKey]?.[addrLower];
-      if (typeof nested === 'number' && Number.isFinite(nested)) return nested;
-      const flat = eb[`${cKey}_${addrLower}`];
-      if (typeof flat === 'number' && Number.isFinite(flat)) return flat;
-      return 0;
-    };
-    const seenEvmPoolIds = new Set();
-    const liveEvmPositions = Array.isArray(wallet.evmStakingPositions) ? wallet.evmStakingPositions : [];
-    for (const ep of liveEvmPositions) {
-      if (!ep || !(ep.amount > 0.00001)) continue;
-      if (ep.poolId) seenEvmPoolIds.add(ep.poolId);
-      let actionType = '';
-      let actionTarget = '';
-      let actionLabel = '';
-      if (ep.type === 'aave_v3' && ep.canWithdraw !== false && ep.poolId) {
-        actionType = 'aave_withdraw';
-        actionTarget = ep.poolId;
-        actionLabel = t('提取', 'Withdraw');
-      } else if (ep.type === 'erc4626' && ep.poolId) {
-        if (ep.canUnstakeCooldown) {
-          actionType = 'erc4626_unstake';
-          actionTarget = ep.poolId;
-          actionLabel = t('领取', 'Claim');
-        } else if (ep.needsCooldown) {
-          actionType = 'erc4626_cooldown';
-          actionTarget = ep.poolId;
-          actionLabel = t('发起冷却', 'Cooldown');
-        } else if (ep.canRedeem) {
-          actionType = 'erc4626_redeem';
-          actionTarget = ep.poolId;
-          actionLabel = t('赎回', 'Redeem');
-        }
-      } else if (ep.type === 'liquid_lst' && ep.canExit && ep.poolId) {
-        actionType = 'lst_exit';
-        actionTarget = `${ep.poolId}|${ep.amount}`;
-        actionLabel = t('换回', 'Exit');
-      }
-      posItems.push({
-        symbol: ep.outSymbol || ep.symbol,
-        chain: ep.chain || 'eth',
-        title: ep.title || ep.poolId,
-        subtitle: ep.subtitle || `${String(ep.chain || 'eth').toUpperCase()} Earn`,
-        amountText: `${formatBal(ep.amount, 4)} ${ep.symbol || ep.outSymbol}`,
-        actionType,
-        actionTarget,
-        actionLabel
-      });
-    }
-
-    const evmStakingPositions = [
-      { chain: 'eth', contract: '0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84', sym: 'stETH', title: 'Lido Staked ETH', subtitle: 'Ethereum · Lido', poolId: 'lido_steth', actionType: 'lst_exit' },
-      { chain: 'eth', contract: '0x9D39A5DE30e57443BfF2A8307A4256c8797A3497', sym: 'sUSDe', title: 'Ethena Staked USDe', subtitle: 'Ethereum · Ethena', poolId: 'ethena_susde', actionType: 'erc4626_cooldown' },
-      { chain: 'eth', contract: '0x98C23E9d8f34FEFb1B7BD6a91B7FF122F4e16F5c', sym: 'aEthUSDC', title: 'Aave V3 Ethereum USDC', subtitle: 'Ethereum · Aave V3', poolId: 'aave_eth_usdc', actionType: 'aave_withdraw' },
-      { chain: 'eth', contract: '0x4d5F47FA6A74757f35C14fD3a6Ef8E3C9BC514E8', sym: 'aEthWETH', title: 'Aave V3 Ethereum ETH', subtitle: 'Ethereum · Aave V3', poolId: 'aave_eth_weth', actionType: 'aave_withdraw' },
-      { chain: 'base', contract: '0x4e65fE4DbA92790696d040ac24Aa414708F5c0AB', sym: 'aBasUSDC', title: 'Aave V3 Base USDC', subtitle: 'Base · Aave V3', poolId: 'aave_base_usdc', actionType: 'aave_withdraw' },
-      { chain: 'arb', contract: '0x724dc807b04555b71ed48a6896b6F41593b8C637', sym: 'aArbUSDCn', title: 'Aave V3 Arbitrum USDC', subtitle: 'Arbitrum · Aave V3', poolId: 'aave_arb_usdc', actionType: 'aave_withdraw' },
-      { chain: 'arc', contract: '0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298', sym: 'steakUSDC', title: 'Steakhouse Prime USDC', subtitle: 'Arc · Morpho', poolId: 'arc_steak_usdc', actionType: 'erc4626_redeem' },
-      { chain: 'hype', contract: '0xfD739d4e423301CE9385c1fb8850539D657C296D', sym: 'kHYPE', title: 'Kinetiq Staked HYPE', subtitle: 'HyperEVM · Kinetiq', poolId: 'hyper_khype', actionType: 'lst_exit' }
-    ];
-    for (const ep of evmStakingPositions) {
-      if (ep.poolId && seenEvmPoolIds.has(ep.poolId)) continue;
-      const b = readErc20PosBal(ep.chain, ep.contract);
-      if (!(typeof b === 'number' && b > 0.00001)) continue;
-      const isExit = ep.actionType === 'lst_exit';
-      posItems.push({
-        symbol: ep.sym,
-        chain: ep.chain,
-        title: ep.title,
-        subtitle: ep.subtitle,
-        amountText: `${formatBal(b, 4)} ${ep.sym}`,
-        actionType: ep.actionType || '',
-        actionTarget: isExit ? `${ep.poolId}|${b}` : (ep.poolId || ''),
-        actionLabel: isExit
-          ? t('换回', 'Exit')
-          : (ep.actionType === 'erc4626_cooldown'
-              ? t('发起冷却', 'Cooldown')
-              : (ep.actionType === 'erc4626_redeem' ? t('赎回', 'Redeem') : t('提取', 'Withdraw')))
-      });
-    }
-    return posItems;
+  // 持仓区视图模型（NEAR 验证节点 / oRHEA / xRHEA / NEAR LST / Burrow / Solana / EVM）的唯一实现在
+  // src/domain/earn/position-items.mjs：阈值、动作类型、标题全部在 Domain 判定；本分片只注入钱包快照与
+  // 文案/金额格式化。Domain 缺失时返回空列表（不拼假行），由页面显示"暂无持仓"。
+  function buildEarnPositionItems(wallet) {
+    const build = earnUiFn('buildEarnPositionItems');
+    if (!build) return [];
+    return build({ wallet, t, formatBal });
   }
 
   // 仅在无 Preact 宿主时使用（Node 单测 fake document）。
@@ -437,7 +179,7 @@
     const myPosCard = $('earn-my-positions-card');
     const myPosList = $('earn-my-positions-list');
     if (myPosCard && myPosList) {
-      const posItems = buildEarnPositionItems(wallet, st.lang === 'en');
+      const posItems = buildEarnPositionItems(wallet);
       myPosCard.classList.toggle('hidden', posItems.length === 0);
       const myPosCount = $('earn-my-positions-count');
       if (myPosCount) {
@@ -484,10 +226,7 @@
     setEarnText('earn-in-symbol', activePool.inSymbol);
     setEarnText('earn-live-apy', formatPoolApyText(activePool));
     setEarnText('earn-tvl-val', formatPoolTvlDisplay(activePool));
-    const stakersCount = activePool.stakersCount;
-    setEarnText('earn-stakers-val', (typeof stakersCount === 'number' && Number.isFinite(stakersCount) && stakersCount > 0)
-      ? stakersCount.toLocaleString('en-US')
-      : '--');
+    setEarnText('earn-stakers-val', formatPoolStakersText(activePool));
 
     // 锁仓档位（仅 oRHEA 转换池）：行可见性留在这里，档位 pills 由 EarnStakeSheetPanel 渲染。
     const lockRow = $('earn-lock-row');
@@ -549,22 +288,10 @@
     renderEarnView();
   }
 
+  // 锁仓提示类型码 + 文案唯一实现都在 Domain（pools.mjs: getEarnPoolLockupKind / buildEarnLockupNotice）：
+  // 本分片只注入 `t`；Domain 缺失时返回空串（隐藏提示行），绝不显示半句假警告。
   function getEarnPoolLockupNotice(pool) {
-    const kindFn = earnUiFn('getEarnPoolLockupKind');
-    const kind = kindFn ? kindFn(pool) : '';
-    if (kind === 'jupiter_lock') {
-      return t('⚠️ 注意：Jupiter DAO 质押将开启永久锁仓，解锁需 30 天冷却期，且需参与治理投票才有 ASR 奖励。', '⚠️ Note: Jupiter DAO staking enables max lock (30-day unlock cooldown) and requires governance voting for ASR rewards.');
-    }
-    if (kind === 'susde_cooldown') {
-      return t('⚠️ 注意：sUSDe 赎回需 7 天冷却期，期间资金不可提前提取。', '⚠️ Note: sUSDe unstaking requires a 7-day cooldown before withdrawal.');
-    }
-    if (kind === 'near_lst_cooldown') {
-      return t('⚠️ 注意：NEAR 流动性质押常规解押需 2~3 天（4 Epochs）冷却期。', '⚠️ Note: NEAR liquid staking unstake requires ~2-3 days (4 epochs) cooldown.');
-    }
-    if (kind === 'orhea_lock') {
-      return t('⚠️ 注意：oRHEA 转换按所选锁仓天数（15~181 天）到期后方可领取。', '⚠️ Note: oRHEA conversion is locked for the selected period (15–181 days) until maturity.');
-    }
-    return '';
+    return earnUiFn('buildEarnLockupNotice')?.(pool, t) ?? '';
   }
 
   function renderEarnLockupNotice(pool) {
@@ -685,37 +412,37 @@
             (el) => el.getAttribute('data-type') === String(actionType) && el.getAttribute('data-target') === String(actionTarget)
           ) || null
         : null);
-    const actionChain = (() => {
-      if (actionType === 'sol_validator_deactivate' || actionType === 'sol_validator_withdraw' || actionType === 'jup_dao_toggle' || actionType === 'jup_dao_withdraw') return 'sol';
-      if (actionType === 'lst_exit') {
-        const [pid] = String(actionTarget || '').split('|');
-        const cfg = contracts.findStakingPool ? contracts.findStakingPool(pid) : null;
-        return (cfg && cfg.chain) || 'sol';
-      }
-      if (actionType === 'aave_withdraw' || actionType === 'erc4626_redeem' || actionType === 'erc4626_cooldown' || actionType === 'erc4626_unstake') {
-        const cfg = contracts.findStakingPool ? contracts.findStakingPool(actionTarget) : null;
-        return (cfg && cfg.chain) || 'eth';
-      }
-      return 'near';
-    })();
+    const planAction = earnUiFn('planEarnPositionAction');
+    const plan = planAction ? planAction({
+      actionType,
+      actionTarget,
+      customAmount: parsedCustom,
+      wallet,
+      findPool: contracts.findStakingPool,
+      readPoolTokenBalance: (pool) => (contracts.resolveWalletPoolTokenBalance ? contracts.resolveWalletPoolTokenBalance(wallet, pool) : 0),
+      t,
+      formatBal,
+      shortenAddr
+    }) : null;
+    if (!plan) {
+      showToast(t('该操作暂不可用，请刷新页面后重试', 'Action unavailable, please refresh and retry'));
+      return;
+    }
+    const actionChain = plan.chain;
     const actionChainName = typeof getTxFlowChainName === 'function' ? getTxFlowChainName(actionChain) : String(actionChain).toUpperCase();
-    const actionSteps = [{ title: authLabel, chain: actionChain }];
-    const actionPreview = {
-      title: t('确认赎回 / 领取', 'Confirm Redeem / Claim'),
-      subtitle: authLabel,
-      networkPath: actionChainName,
-      feeText: actionChain === 'near' ? '< 0.01 NEAR' : (actionChain === 'sol' ? '≈ 0.0005 SOL' : t('由网络自动扣除', 'Network auto-calculated')),
-      detailRows: parsedCustom ? [{ label: t('操作数量', 'Amount'), value: formatBal(parsedCustom, 6), mono: true }] : [],
-      confirmLabel: t('确认执行', 'Confirm'),
-      steps: actionSteps
-    };
+    const previewFn = earnUiFn('buildEarnRedeemPreviewView');
+    const actionPreview = previewFn ? previewFn({ chain: actionChain, authLabel, amount: parsedCustom, chainName: actionChainName, t, formatBal }) : null;
+    if (!actionPreview) {
+      showToast(t('赎回预览不可用，请刷新页面后重试', 'Redemption preview unavailable, please refresh and retry'));
+      return;
+    }
     _earnActionInFlight = true;
     const prevTxt = btn ? btn.textContent : '';
     if (btn) {
       btn.disabled = true;
       btn.textContent = t('处理中...', 'Processing...');
     }
-    // 每个动作都是「提交 → 记流水 → 成功 toast」，差异走参数，避免十几段复制粘贴各自漂移。
+    // 每个动作都是「提交 → 记流水 → 成功 toast」：方法/参数/流水/文案由 Domain 计划给出，避免十几段复制粘贴漂移。
     const finishEarnAction = (res, record, toastZh, toastEn) => {
       recordWalletActivity(wallet, { type: 'unstake', txHash: res.txHash, ...record });
       showToast(`✅ ${t(toastZh, toastEn)}: ${shortenAddr(res.txHash)}`);
@@ -728,139 +455,19 @@
         return;
       }
       stepper = typeof createTxStepperController === 'function'
-        ? createTxStepperController(t('正在执行赎回操作', 'Executing Redemption'), actionSteps)
+        ? createTxStepperController(t('正在执行赎回操作', 'Executing Redemption'), actionPreview.steps)
         : null;
       if (stepper) stepper.setStep(0, 'active');
       showToast(t('正在提交赎回请求...', 'Submitting redemption...'));
+      if (plan.needsEthers) await ensureEthersLoaded();
       let res = null;
-      if (actionType === 'sol_validator_deactivate') {
-        const [stakeAcct, amtStr] = String(actionTarget || '').split('|');
-        res = await contracts.deactivateSolanaStakeAccount({ wallet, stakeAccount: stakeAcct });
-        finishEarnAction(res, {
-          symbol: 'SOL', chain: 'sol', amount: Number(amtStr) || 0,
-          title: `${t('SOL 验证节点解押', 'Deactivate SOL Stake')} · ${shortenAddr(stakeAcct)}`
-        }, '已提交 SOL 质押解押 (冷却约 1 Epoch)', 'SOL stake deactivation submitted');
-      } else if (actionType === 'sol_validator_withdraw') {
-        const [stakeAcct, lamportsStr, amtStr] = String(actionTarget || '').split('|');
-        res = await contracts.withdrawSolanaStakeAccount({ wallet, stakeAccount: stakeAcct, lamports: lamportsStr });
-        finishEarnAction(res, {
-          symbol: 'SOL', chain: 'sol', amount: Number(amtStr) || 0,
-          title: `${t('SOL 验证节点提取', 'Withdraw SOL Stake')} · ${shortenAddr(stakeAcct)}`
-        }, 'SOL 已提取至钱包余额', 'SOL withdrawn to wallet');
-      } else if (actionType === 'near_unstake' || actionType === 'near_withdraw') {
-        const isUnstake = actionType === 'near_unstake';
-        res = await contracts[isUnstake ? 'unstakeFromNearValidator' : 'withdrawFromNearValidator']({ wallet, validatorId: actionTarget });
-        const pos = (wallet.nearStakingPositions || []).find((x) => x && x.poolId === actionTarget);
-        finishEarnAction(res, {
-          symbol: 'NEAR', chain: 'near',
-          amount: Number((isUnstake ? pos?.stakedNear : pos?.unstakedNear) || pos?.totalNear || 0),
-          title: `${isUnstake ? t('解质押', 'Unstake') : t('提取质押', 'Withdraw')} · ${actionTarget}`
-        }, isUnstake ? '已提交解质押 (冷却约 4 Epochs)' : '已提取至 NEAR 余额', isUnstake ? 'Unstake submitted' : 'Withdrawn to NEAR balance');
-      } else if (actionType === 'aave_withdraw') {
-        await ensureEthersLoaded();
-        const poolCfg = contracts.findStakingPool ? contracts.findStakingPool(actionTarget) : null;
-        const posAmt = parsedCustom || (poolCfg ? Number(contracts.resolveWalletPoolTokenBalance?.(wallet, poolCfg) || 0) : 0);
-        res = await contracts.withdrawFromAaveV3({ wallet, poolId: actionTarget, amount: parsedCustom ? String(parsedCustom) : 'max' });
-        finishEarnAction(res, {
-          symbol: poolCfg?.inSymbol || 'USDC', chain: poolCfg?.chain || 'eth', amount: posAmt,
-          title: `${t('Aave V3 提取', 'Aave V3 Withdraw')} · ${actionTarget}`
-        }, 'Aave 本息提取已提交', 'Aave V3 withdraw submitted');
-      } else if (actionType === 'burrow_withdraw') {
-        const [tokContract, decStr] = String(actionTarget || '').split('|');
-        res = await contracts.withdrawFromBurrow({ wallet, tokenContract: tokContract, amount: parsedCustom ? String(parsedCustom) : 'max', decimals: Number(decStr) || 24 });
-        const sym = tokContract === 'wrap.near'
-          ? 'NEAR'
-          : (tokContract.includes('usdt') ? 'USDT' : (tokContract.includes('17208628') ? 'USDC' : 'NEAR'));
-        finishEarnAction(res, {
-          symbol: sym, chain: 'near', amount: parsedCustom || Number(res?.amount || 0),
-          title: `${t('Burrow 提取', 'Burrow Withdraw')} · ${sym}`
-        }, 'Burrow 存款提取已提交', 'Burrow withdraw submitted');
-      } else if (actionType === 'orhea_claim') {
-        const ids = String(actionTarget || '').split(',').map((s) => s.trim()).filter(Boolean);
-        res = await contracts.claimRheaOrheaConversion({ wallet, conversionIds: ids });
-        finishEarnAction(res, {
-          symbol: 'RHEA', chain: 'near', amount: Number(res?.amount || 0),
-          title: t('领取 oRHEA 到期兑换', 'Claim Matured RHEA')
-        }, 'RHEA 领取已提交', 'RHEA claim submitted');
-      } else if (actionType === 'xrhea_unstake') {
-        const [cid, amtStr] = String(actionTarget || '').split('|');
-        const unstakeAmt = parsedCustom || Number(amtStr);
-        res = await contracts.unstakeFromNearLst({
-          wallet,
-          contractId: cid || 'xtoken.rhealab.near',
-          amount: unstakeAmt,
-          action: 'unstake'
-        });
-        finishEarnAction(res, {
-          symbol: 'RHEA', chain: 'near', amount: unstakeAmt || 0,
-          title: t('xRHEA 解质押', 'xRHEA Unstake')
-        }, '已提交 xRHEA 解质押请求', 'xRHEA unstake requested');
-      } else if (actionType === 'xrhea_claim') {
-        res = await contracts.unstakeFromNearLst({
-          wallet,
-          contractId: 'xtoken.rhealab.near',
-          action: 'claim_unstake',
-          requestId: actionTarget
-        });
-        finishEarnAction(res, {
-          symbol: 'RHEA', chain: 'near', amount: Number(res?.amount || 0),
-          title: t('领取已解锁 RHEA', 'Claim xRHEA Unstake')
-        }, 'RHEA 领取已提交', 'RHEA claim submitted');
-      } else if (actionType === 'near_lst_unstake') {
-        const [cid, amtStr] = String(actionTarget || '').split('|');
-        const unstakeAmt = parsedCustom || Number(amtStr);
-        res = await contracts.unstakeFromNearLst({
-          wallet,
-          contractId: cid,
-          amount: unstakeAmt,
-          action: 'unstake'
-        });
-        finishEarnAction(res, {
-          symbol: 'NEAR', chain: 'near', amount: unstakeAmt || 0,
-          title: `${t('解质押', 'Unstake')} · ${cid}`
-        }, '已提交 NEAR LST 解质押 (冷却约 2-3 天)', 'NEAR LST unstake submitted');
-      } else if (actionType === 'near_lst_withdraw') {
-        res = await contracts.unstakeFromNearLst({
-          wallet,
-          contractId: actionTarget,
-          action: 'withdraw_all'
-        });
-        finishEarnAction(res, {
-          symbol: 'NEAR', chain: 'near', amount: Number(res?.amount || 0),
-          title: `${t('提取已解质押 NEAR', 'Withdraw NEAR LST')} · ${actionTarget}`
-        }, 'NEAR 提取已提交', 'NEAR withdraw submitted');
-      } else if (actionType === 'jup_dao_toggle' || actionType === 'jup_dao_withdraw') {
-        const isToggle = actionType === 'jup_dao_toggle';
-        const jupPos = (wallet.solStakingPositions || []).find((x) => x && x.type === 'jupiter_dao');
-        res = await contracts.unstakeJupiterDao({ wallet, action: isToggle ? 'toggle_max_lock' : 'withdraw' });
-        finishEarnAction(res, {
-          symbol: 'JUP', chain: 'sol', amount: Number(jupPos?.amount || 0),
-          title: isToggle ? t('开启 JUP 30天解锁', 'Start JUP 30d Unlock') : t('提取已解锁 JUP', 'Withdraw JUP')
-        }, isToggle ? '已关闭永久锁仓，30天解锁倒计时开始' : 'JUP 提取已提交', isToggle ? 'JUP 30d unlock started' : 'JUP withdraw submitted');
-      } else if (actionType === 'lst_exit') {
-        const [poolId, amtStr] = String(actionTarget || '').split('|');
-        const exitAmt = parsedCustom || Number(amtStr);
-        const poolCfg = contracts.findStakingPool ? contracts.findStakingPool(poolId) : null;
-        if (poolCfg && poolCfg.chain !== 'near' && poolCfg.chain !== 'sol') {
-          await ensureEthersLoaded();
-        }
-        res = await contracts.exitLiquidStakingToken({ wallet, poolId, amount: exitAmt });
-        finishEarnAction(res, {
-          symbol: poolCfg?.outSymbol || 'LST', toSymbol: poolCfg?.inSymbol || '', chain: poolCfg?.chain || 'sol', amount: exitAmt || 0,
-          title: `${t('流动性质押换回', 'Exit LST')} · ${poolCfg?.name || poolId}`
-        }, 'LST 换回已提交', 'LST exit swap submitted');
-      } else if (actionType === 'erc4626_redeem' || actionType === 'erc4626_cooldown' || actionType === 'erc4626_unstake') {
-        await ensureEthersLoaded();
-        const poolCfg = contracts.findStakingPool ? contracts.findStakingPool(actionTarget) : null;
-        const mode = actionType === 'erc4626_cooldown' ? 'cooldown' : (actionType === 'erc4626_unstake' ? 'unstake' : 'auto');
-        res = await contracts.redeemErc4626Vault({ wallet, poolId: actionTarget, shares: parsedCustom ? String(parsedCustom) : 'max', mode });
-        finishEarnAction(res, {
-          symbol: poolCfg?.inSymbol || 'USDC', chain: poolCfg?.chain || 'eth', amount: parsedCustom || Number(res?.amount || 0),
-          title: `${poolCfg?.name || actionTarget} (${mode})`
-        },
-        actionType === 'erc4626_cooldown' ? '已发起 sUSDe 冷却解锁期' : '金库赎回已提交',
-        actionType === 'erc4626_cooldown' ? 'sUSDe cooldown initiated' : 'Vault redeem submitted');
+      for (const call of plan.calls) {
+        res = await contracts[call.method]({ wallet, ...call.args });
       }
+      // 没有真实 txHash 一律当失败（Domain 抛 EARN_TX_HASH_MISSING），绝不在未确认时弹成功。
+      const assertTxHash = earnUiFn('assertEarnTxHash');
+      if (assertTxHash) assertTxHash(res, { actionType });
+      finishEarnAction(res, plan.record(res), plan.toastZh, plan.toastEn);
       if (stepper) {
         stepper.setStep(0, 'done', { txHash: (res && res.txHash) || '', chain: actionChain });
         stepper.finish(true, { text: t('交易已提交', 'Transaction submitted'), doneTitle: t('操作已完成', 'Completed') });
@@ -868,9 +475,12 @@
       refreshAllBalancesAsync(false);
       setTimeout(() => refreshAllBalancesAsync(false).catch(() => {}), 5000).unref?.();
     } catch (err) {
-      const msg = contracts && typeof contracts.toUserFriendlyError === 'function'
-        ? contracts.toUserFriendlyError(err, '赎回失败，请稍后重试', 'Redemption failed. Please try again.')
-        : t('赎回失败，请稍后重试', 'Redemption failed. Please try again.');
+      // 错误文案单一入口：Domain 稳定 code → 文案，未命中再回落旧通用映射。
+      const describe = earnUiFn('describeEarnError');
+      const msg = (describe ? describe(err, t, { chainLabel: actionChain, evm: actionChain !== 'near' }) : null)
+        || (contracts && typeof contracts.toUserFriendlyError === 'function'
+          ? contracts.toUserFriendlyError(err, '赎回失败，请稍后重试', 'Redemption failed. Please try again.')
+          : t('赎回失败，请稍后重试', 'Redemption failed. Please try again.'));
       if (stepper) {
         stepper.setStep(0, 'error', { error: msg });
         stepper.finish(false, msg);

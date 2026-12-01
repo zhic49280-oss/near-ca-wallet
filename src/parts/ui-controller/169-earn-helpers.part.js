@@ -6,21 +6,6 @@
   let _stakingRefreshSeq = 0;
   let _stakingFeedbackRefreshSeq = 0;
 
-  // 质押前置校验 + 错误文案：单一解析入口（浏览器 NearCAExecution，Node 旧测试 require 同一模块）。
-  let _earnPreflight;
-  function earnPreflight() {
-    if (_earnPreflight === undefined) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
-      _earnPreflight = {
-        assertStakePreconditions: (bridge && bridge.earn && bridge.earn.assertStakePreconditions)
-          || safeRequire('./domain/earn/execute.mjs')?.assertStakePreconditions || null,
-        describeEarnError: (bridge && bridge.earnErrors && bridge.earnErrors.describeEarnError)
-          || safeRequire('./domain/earn/errors.mjs')?.describeEarnError || null
-      };
-    }
-    return _earnPreflight;
-  }
-
   async function refreshStakingMetrics(showFeedback = false) {
     const st = getState();
     const contracts = getContracts();
@@ -94,6 +79,7 @@
   const getEffectivePoolRate = (pool) => earnUiFn('getEffectivePoolRate')?.(pool, getState().staking.lockDays || 181) ?? (pool ? pool.rate : null);
   const formatLockTierLabel = (tier) => earnUiFn('formatLockTierLabel')?.(tier, t) ?? '--';
   const formatPoolApyText = (p) => earnUiFn('formatPoolApyText')?.(p, t) ?? '--';
+  const formatPoolStakersText = (p) => earnUiFn('resolvePoolStakersText')?.(p) ?? '--';
 
   async function executeSelectedStakeInner() {
     const st = getState();
@@ -107,35 +93,35 @@
       || pools[0];
     const amt = Number($('earn-amount-in')?.value || 0);
     const avail = getEarnPoolAvailableBalance(wallet, pool);
-    const preflight = earnPreflight();
-    if (!preflight.assertStakePreconditions) {
+    const assertStake = earnUiFn('assertStakePreconditions');
+    const describeEarnErr = earnUiFn('describeEarnError');
+    const buildPlan = earnUiFn('buildStakePreflightPlan');
+    if (!assertStake || !buildPlan) {
       showToast(t('质押前置校验不可用，请刷新页面后重试', 'Stake precheck unavailable, please refresh and retry'));
       return;
     }
 
+    // 入参装配（原生余额/wrap 余额/Gas 预留/链 buffer）与判定都在 Domain：
+    // buildStakePreflightPlan → assertStakePreconditions → validateSufficientChainBalance。
+    const preflightPlan = buildPlan({
+      pool,
+      amount: amt,
+      available: avail,
+      wallet,
+      readWrappedBalance: (p) => (contracts.resolveWalletPoolTokenBalance
+        ? contracts.resolveWalletPoolTokenBalance(wallet, { ...p, isTokenStake: true, useNativeOrPrecompile: false })
+        : null),
+      gasBuffers: contracts.DEFAULT_GAS_BUFFERS
+    });
+    if (!preflightPlan) {
+      showToast(t('质押池不可用，请刷新页面后重试', 'Staking pool unavailable, please refresh and retry'));
+      return;
+    }
     try {
-      // 最低质押量 + 原生 Gas 预留：Domain 单一口径（原来这里内联了两份分支判断）。
-      preflight.assertStakePreconditions({
-        pool,
-        amount: amt,
-        available: avail,
-        nativeAvailable: wallet.nativeBalances?.[pool.chain] ?? (pool.chain === 'near' ? wallet.nearBalance : 0) ?? 0,
-        wrappedBalance: pool.isNativeWrapSupply && contracts.resolveWalletPoolTokenBalance
-          ? (contracts.resolveWalletPoolTokenBalance(wallet, { ...pool, isTokenStake: true, useNativeOrPrecompile: false }) || 0)
-          : null,
-        gasReserve: pool.chain === 'near' ? 0.12 : (pool.chain === 'eth' ? 0.005 : 0.002),
-        minNativeBuffer: (contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[String(pool.chain || '').toLowerCase()]) || 0
-      });
-      contracts.validateSufficientChainBalance({
-        wallet,
-        chain: pool.chain,
-        tokenSymbol: pool.inSymbol,
-        amount: amt,
-        isNative: !pool.isTokenStake && !pool.isNativeWrapSupply,
-        tokenBalance: (pool.isTokenStake || pool.isNativeWrapSupply) ? avail : null
-      });
+      assertStake(preflightPlan.preflight);
+      contracts.validateSufficientChainBalance({ wallet, ...preflightPlan.validate });
     } catch (err) {
-      const msg = preflight.describeEarnError?.(err, { chainLabel: pool.chainLabel, symbol: pool.inSymbol, evm: pool.chain !== 'near' })
+      const msg = describeEarnErr?.(err, t, { chainLabel: pool.chainLabel, symbol: pool.inSymbol, evm: pool.chain !== 'near' })
         || (contracts && typeof contracts.toUserFriendlyError === 'function'
           ? contracts.toUserFriendlyError(err, '无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.')
           : t('无法发起质押，请检查余额后重试', 'Unable to stake. Please check your balance and try again.'));

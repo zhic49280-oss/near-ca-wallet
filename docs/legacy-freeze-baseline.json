@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:13:55.646Z",
-  "totalLines": 36691,
+  "generatedAt": "2026-12-01T11:26:11.403Z",
+  "totalLines": 36287,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -260,11 +260,11 @@
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
-      "lines": 245
+      "lines": 231
     },
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
-      "lines": 887
+      "lines": 497
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
