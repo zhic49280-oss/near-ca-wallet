@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T08:34:22.433Z",
-  "totalLines": 42739,
+  "generatedAt": "2026-12-01T08:59:04.647Z",
+  "totalLines": 39825,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -16,11 +16,11 @@
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
-      "lines": 579
+      "lines": 528
     },
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
-      "lines": 829
+      "lines": 719
     },
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
@@ -44,7 +44,7 @@
     },
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
-      "lines": 514
+      "lines": 383
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
@@ -52,7 +52,7 @@
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
-      "lines": 521
+      "lines": 468
     },
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
@@ -64,7 +64,7 @@
     },
     {
       "path": "src/parts/chain-contracts/135-live-gas-estimator.part.js",
-      "lines": 564
+      "lines": 147
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
@@ -136,27 +136,7 @@
     },
     {
       "path": "src/parts/token-registry/000-core-icon-data.part.js",
-      "lines": 117
-    },
-    {
-      "path": "src/parts/token-registry/010-icon-map-resolvers.part.js",
-      "lines": 530
-    },
-    {
-      "path": "src/parts/token-registry/015-local-icons-map.part.js",
-      "lines": 285
-    },
-    {
-      "path": "src/parts/token-registry/020-chain-meta-render.part.js",
-      "lines": 566
-    },
-    {
-      "path": "src/parts/token-registry/030-core-tokens.part.js",
-      "lines": 354
-    },
-    {
-      "path": "src/parts/token-registry/040-dex-tokens-indexes.part.js",
-      "lines": 365
+      "lines": 65
     },
     {
       "path": "src/parts/ui-controller/000-core.part.js",
