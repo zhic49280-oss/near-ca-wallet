@@ -46,6 +46,8 @@ import * as dappAccounts from './dapp-accounts.mjs';
 import * as dappBrowserFlow from './dapp-browser-flow.mjs';
 import * as tokenDetailHistory from './token-detail-history.mjs';
 import * as tokenDetailFlow from './token-detail-flow.mjs';
+import * as onboardingFlow from './onboarding-flow.mjs';
+import * as navigationFlow from './navigation-flow.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -75,6 +77,8 @@ export * from './dapp-accounts.mjs';
 export * from './dapp-browser-flow.mjs';
 export * from './token-detail-history.mjs';
 export * from './token-detail-flow.mjs';
+export * from './onboarding-flow.mjs';
+export * from './navigation-flow.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -105,3 +109,5 @@ publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
 publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts, ...dappBrowserFlow });
 publishExecutionBridge('balanceSyncFlow', balanceSyncFlow);
 publishExecutionBridge('tokenDetail', { ...tokenDetailHistory, ...tokenDetailFlow });
+publishExecutionBridge('onboardingFlow', onboardingFlow);
+publishExecutionBridge('navigationFlow', navigationFlow);
