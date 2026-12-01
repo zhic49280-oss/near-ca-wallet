@@ -1,7 +1,19 @@
 'use strict';
 
 const vm = require('vm');
-const { test, assert, fs, path, ROOT_DIR } = require('./helpers');
+const {
+  test,
+  assert,
+  fs,
+  path,
+  ROOT_DIR,
+  TEST_MNEMONIC,
+  chainContracts,
+  nearIntents,
+  state,
+  uiController,
+  withMockedStorage
+} = require('./helpers');
 
 function walkFiles(dir, ext, acc = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -52,23 +64,137 @@ test('D1B-01 & D1B-02: __nexusOnBridgeResponse parses JSON primitives/objects sa
   assert.equal(hexCtx.parseHexBigInt('0x10'), 16n);
 });
 
-test('D1A-01/02/03: Stage-2 balance sync, fail-closed follow-up swap & EVM approval allowance re-check', () => {
-  const followupSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/ui-controller/131-swap-orders-followup.part.js'),
-    'utf8'
-  );
-  assert.ok(
-    followupSrc.includes('st.syncWalletCompatBalances(wallet)'),
-    '131-swap-orders-followup must sync wallet compat balances'
-  );
-  assert.ok(
-    followupSrc.includes('if (deltaLamports <= 0n && expectedLamports <= 0n)'),
-    'SOL follow-up swap must fail closed when deltaLamports <= 0n && expectedLamports <= 0n'
-  );
-  assert.ok(
-    followupSrc.includes('if (deltaWei <= 0n && expectedWei <= 0n)'),
-    'EVM follow-up swap must fail closed when deltaWei <= 0n && expectedWei <= 0n'
-  );
+test('D1A-01/02/03: Stage-2 balance sync, fail-closed follow-up swap & EVM approval allowance re-check', async () => {
+  await withMockedStorage({}, async () => {
+    state.initState();
+    const w = state.normalizeWalletRecord({
+      id: 'w_d1a_followup',
+      mnemonic: TEST_MNEMONIC,
+      nearNamedAccount: 'alice.near',
+      evmAddress: '0x1111111111111111111111111111111111111111',
+      mpcEvmAddress: '0x1111111111111111111111111111111111111111',
+      solAddress: 'So11111111111111111111111111111111111111112'
+    });
+    state.wallets = [w];
+    state.activeWalletId = w.id;
+    state.lang = 'en';
+
+    const prevDoc = globalThis.document;
+    const prevEthers = globalThis.ethers;
+    const orig = {
+      syncCompat: state.syncWalletCompatBalances,
+      ensureKeys: chainContracts.ensureWalletSigningKeysAsync,
+      fetchSol: chainContracts.fetchSolanaNativeAndSplBalances,
+      fetchEvm: chainContracts.fetchEvmNativeAndErc20Balance,
+      estGas: chainContracts.estimateDestDexGasAsync,
+      quoteSol: chainContracts.quoteSolanaJupiterSwap,
+      execSol: chainContracts.executeSolanaJupiterSwap,
+      quoteEvm: chainContracts.quoteEvmDexSwap,
+      execEvm: chainContracts.executeEvmDexSwap
+    };
+
+    let syncCalls = 0;
+    let solCalls = 0;
+    let evmCalls = 0;
+    globalThis.document = {
+      hidden: false,
+      documentElement: { lang: 'en' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      querySelector: () => null
+    };
+    globalThis.ethers = {};
+    state.syncWalletCompatBalances = (wallet) => {
+      syncCalls += 1;
+      if (typeof orig.syncCompat === 'function') return orig.syncCompat(wallet);
+    };
+    chainContracts.ensureWalletSigningKeysAsync = async () => {};
+    chainContracts.estimateDestDexGasAsync = async () => null;
+    chainContracts.quoteSolanaJupiterSwap = async () => { solCalls += 1; return { outAmount: '1' }; };
+    chainContracts.executeSolanaJupiterSwap = async () => { solCalls += 1; return { txHash: 'sol_tx' }; };
+    chainContracts.quoteEvmDexSwap = async () => { evmCalls += 1; return { ok: true, routeData: {} }; };
+    chainContracts.executeEvmDexSwap = async () => { evmCalls += 1; return { txHash: '0xevm' }; };
+
+    try {
+      // 1) SOL follow-up swap syncs wallet compat balances when executing with positive arrival
+      chainContracts.fetchSolanaNativeAndSplBalances = async () => ({ nativeLamports: '500000000', ataMints: { MintX: true } });
+      state.swap.activeOrder = {
+        walletId: w.id,
+        depositAddress: 'dep_d1a_sync',
+        status: 'SUCCESS',
+        followUpExecuted: false,
+        followUpSolDexSwap: {
+          outputMint: 'MintX',
+          toSymbol: 'X',
+          preSolLamports: '0',
+          expectedSolRaw: '500000000',
+          gasReserveMode: 'extra',
+          reserveSol: 0.01
+        }
+      };
+      await uiController.resumeActiveSwapFollowUp();
+      assert.ok(syncCalls >= 1, '131 follow-up must sync wallet compat balances');
+      assert.equal(w.nativeBalances.sol, 0.5);
+      assert.equal(solCalls, 2);
+
+      // 2) SOL follow-up swap must fail closed when delta <= 0 && expected <= 0 (no quote/exec calls)
+      solCalls = 0;
+      chainContracts.fetchSolanaNativeAndSplBalances = async () => ({ nativeLamports: '0', ataMints: {} });
+      state.swap.activeOrder = {
+        walletId: w.id,
+        depositAddress: 'dep_d1a_sol_unknown',
+        status: 'SUCCESS',
+        followUpExecuted: false,
+        followUpSolDexSwap: {
+          outputMint: 'MintX',
+          toSymbol: 'X',
+          preSolLamports: null,
+          expectedSolRaw: ''
+        }
+      };
+      await uiController.resumeActiveSwapFollowUp();
+      assert.equal(solCalls, 0, 'SOL follow-up swap must fail closed when delta <= 0 && expected <= 0');
+      assert.equal(state.swap.activeOrder.followUpFailed, true);
+      assert.equal(state.swap.activeOrder.followUpExecuted, false);
+
+      // 3) EVM follow-up swap must fail closed when delta <= 0 && expected <= 0 (no quote/exec calls)
+      evmCalls = 0;
+      chainContracts.fetchEvmNativeAndErc20Balance = async () => ({ nativeRaw: '0' });
+      state.swap.activeOrder = {
+        walletId: w.id,
+        depositAddress: 'dep_d1a_evm_unknown',
+        status: 'SUCCESS',
+        followUpExecuted: false,
+        followUpEvmDexSwap: {
+          chainKey: 'base',
+          destToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+          toSymbol: 'USDC',
+          preNativeWei: null,
+          expectedInRaw: ''
+        }
+      };
+      await uiController.resumeActiveSwapFollowUp();
+      assert.equal(evmCalls, 0, 'EVM follow-up swap must fail closed when delta <= 0 && expected <= 0');
+      assert.equal(state.swap.activeOrder.followUpFailed, true);
+      assert.equal(state.swap.activeOrder.followUpExecuted, false);
+    } finally {
+      if (prevDoc === undefined) delete globalThis.document;
+      else globalThis.document = prevDoc;
+      if (prevEthers === undefined) delete globalThis.ethers;
+      else globalThis.ethers = prevEthers;
+      state.syncWalletCompatBalances = orig.syncCompat;
+      chainContracts.ensureWalletSigningKeysAsync = orig.ensureKeys;
+      chainContracts.fetchSolanaNativeAndSplBalances = orig.fetchSol;
+      chainContracts.fetchEvmNativeAndErc20Balance = orig.fetchEvm;
+      chainContracts.estimateDestDexGasAsync = orig.estGas;
+      chainContracts.quoteSolanaJupiterSwap = orig.quoteSol;
+      chainContracts.executeSolanaJupiterSwap = orig.execSol;
+      chainContracts.quoteEvmDexSwap = orig.quoteEvm;
+      chainContracts.executeEvmDexSwap = orig.execEvm;
+    }
+  });
 
   // 迁移后 ERC-20 授权复核（Chains 读 allowance + Domain 授权未生效显式报错）的运行时行为
   // 由真实调用测试覆盖，见 test/unit/evm-call.spec.mjs

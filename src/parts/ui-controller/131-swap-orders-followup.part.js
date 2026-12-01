@@ -1,14 +1,89 @@
-  // 后续交付（Stage 2/3）的取额/Gas 预留/步骤优先级规则在 Domain（src/domain/swap/order-followup.mjs）；
-  // 这里只做链上调用、状态落盘与 DOM/文案接线。
+  // 后续交付（Stage 2/3）的步骤优先级、读前准备、取额/Gas 预留、调用参数、订单补丁与中英文案
+  // 全部在 Domain 的动作描述符表（src/domain/swap/followup-*.mjs）；
+  // 这里只做「按描述符读链 → 调子 → 落盘 → 轮询」，不判断金额、不拼业务分支。
   let _swapFollowUpDomainCache;
   function getSwapFollowUpDomain() {
     if (_swapFollowUpDomainCache) return _swapFollowUpDomainCache;
     const exec = typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.swap;
-    if (exec && typeof exec.resolveFollowUpSpendAmount === 'function') return (_swapFollowUpDomainCache = exec);
+    if (exec && typeof exec.planSwapFollowUpStep === 'function' && typeof exec.resolveFollowUpSpendAmount === 'function') {
+      return (_swapFollowUpDomainCache = exec);
+    }
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (fw && typeof fw.resolveFollowUpSpendAmount === 'function') return (_swapFollowUpDomainCache = fw);
-    const mod = safeRequire('./domain/swap/order-followup.mjs');
-    return (_swapFollowUpDomainCache = mod && typeof mod.resolveFollowUpSpendAmount === 'function' ? mod : null);
+    if (fw && typeof fw.planSwapFollowUpStep === 'function' && typeof fw.resolveFollowUpSpendAmount === 'function') {
+      return (_swapFollowUpDomainCache = fw);
+    }
+    const actions = safeRequire('./domain/swap/followup-actions.mjs');
+    const spend = safeRequire('./domain/swap/order-followup.mjs');
+    const mod = Object.assign({}, spend || {}, actions || {});
+    return (_swapFollowUpDomainCache = (mod.planSwapFollowUpStep && mod.resolveFollowUpSpendAmount) ? mod : null);
+  }
+
+  // 读前准备：Domain 只声明「读什么」（kind/label/token/decimals），抓数方式与容错留在这里。
+  async function collectSwapFollowUpReads(specs, ctx) {
+    const reads = {};
+    for (const spec of specs) {
+      if (spec.kind === 'keys') {
+        await ctx.contracts.ensureWalletSigningKeysAsync(ctx.wallet).catch(() => {});
+        reads[spec.label] = true;
+      } else if (spec.kind === 'near') {
+        const map = await ctx.intents.fetchNearNep141Balances(ctx.site.nearId, { [spec.token]: spec.decimals }).catch(() => null);
+        const row = map ? map[spec.token] : null;
+        reads[spec.label] = {
+          map,
+          raw: row && row.raw != null ? String(row.raw) : null,
+          formatted: row && row.formatted !== undefined ? row.formatted : null
+        };
+      } else if (spec.kind === 'sol') {
+        reads[spec.label] = await ctx.contracts.fetchSolanaNativeAndSplBalances(ctx.site.solAddr, []).catch(() => null);
+      } else if (spec.kind === 'evm') {
+        reads[spec.label] = await ctx.contracts.fetchEvmNativeAndErc20Balance(spec.chain, ctx.site.evmAddr, spec.token, spec.decimals).catch(() => null);
+      } else if (spec.kind === 'gas') {
+        reads[spec.label] = await ctx.contracts.estimateDestDexGasAsync({
+          chainKey: spec.chain, wallet: ctx.wallet, isNewSolAta: Boolean(spec.isNewSolAta)
+        }).catch(() => null);
+      }
+    }
+    return reads;
+  }
+
+  // 描述符里的 calls 只有「调谁、传什么」：contracts/intents 是旧层已有的链上实现，legacy 是同片函数。
+  async function runSwapFollowUpCalls(act, ctx) {
+    const results = [];
+    for (const call of act.calls || []) {
+      const prev = results[results.length - 1];
+      let res;
+      if (call.source === 'legacy') {
+        res = await ctx.legacy[call.method](...(call.legacyArgs ? call.legacyArgs({ ...ctx, results, prev }) : []));
+      } else {
+        const ns = call.source === 'intents' ? ctx.intents : ctx.contracts;
+        const args = typeof call.args === 'function' ? call.args({ ...ctx, results, prev }) : (call.args || {});
+        if (call.writeBack) {
+          const target = ctx.order[call.writeBack.path];
+          args.onStepASettled = (payload) => {
+            for (const field of call.writeBack.fields) target[field] = payload[field];
+            ctx.save();
+          };
+        }
+        try {
+          res = await ns[call.method]({ wallet: ctx.wallet, ...args });
+        } catch (err) {
+          if (!call.ignoreErrors) throw err;
+          res = null;
+        }
+      }
+      if (typeof call.validate === 'function') {
+        const message = call.validate(res);
+        if (message) throw new Error(message);
+      }
+      results.push(res);
+    }
+    return results;
+  }
+
+  function buildSwapFollowUpToast(act, ctx, results) {
+    if (!act.toast) return '';
+    const tx = typeof act.toastTx === 'function' ? act.toastTx({ ...ctx, results }) : '';
+    return `✅ ${t(act.toast.zh, act.toast.en)}${tx ? `: ${shortenAddr(tx)}` : ''}`;
   }
 
   async function runActiveSwapFollowUp(order) {
@@ -36,579 +111,67 @@
       if (startPolling) startOrderStatusPolling();
       if (toastMsg) showToast(toastMsg);
     };
-    const stageUnchangedError = (txHash) => new Error(domain.describeFollowUpStageUnchanged({ txHash: txHash || '' }, t));
-    const execDclSwap = async (dclFollow, dclInRaw, slippageBps) => {
-      const dclQ = await contracts.quoteNearDclPoolSwap({
-        tokenIn: dclFollow.tokenIn, tokenOut: dclFollow.tokenOut, amountRaw: dclInRaw, slippageBps
-      });
-      if (!dclQ || !dclQ.ok) throw new Error((dclQ && dclQ.error) || t('第二阶段兑换询价失败', 'Stage 2 swap quote failed'));
-      return contracts.executeNearDclPoolSwap({
-        wallet, poolIds: dclQ.poolIds, tokenIn: dclFollow.tokenIn, tokenOut: dclFollow.tokenOut,
-        amountRaw: dclInRaw, minAmountOut: dclQ.minAmountOut, slippageBps,
-        tokenBalance: Number(intents.fromBaseUnits(dclInRaw, 6)), inputDecimals: 6, tokenSymbol: 'USDC'
-      });
+
+    const ctx = {
+      order,
+      wallet,
+      contracts,
+      intents,
+      site: null,
+      legacy: { executeFollowUpBridgeOut },
+      deps: {
+        contracts,
+        intents,
+        t,
+        fromBaseUnits: intents.fromBaseUnits,
+        toBaseUnits: intents.toBaseUnits,
+        chainMinGasReserves: contracts && contracts.CHAIN_MIN_GAS_RESERVES
+      },
+      save: () => { if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(order, ownerId); }
     };
+    const exclude = [];
 
     order._followUpInFlight = true;
     order.followUpFailed = false;
     try {
-      if (order.followUpConfidentialSwap && typeof intents.executeNearcomConfidentialSwapAndWithdraw === 'function') {
-        const conf = order.followUpConfidentialSwap;
-        const confRes = await intents.executeNearcomConfidentialSwapAndWithdraw({
-          wallet,
-          originAsset: conf.originAsset,
-          destinationAsset: conf.destinationAsset,
-          destinationChain: conf.destinationChain,
-          amountInRaw: conf.amountInRaw,
-          slippageBps: conf.slippageBps || 100,
-          recipient: conf.recipient,
-          feeBps: conf.feeBps !== undefined ? conf.feeBps : 25,
-          feeRecipient: conf.feeRecipient || intents.DEFAULT_REFERRAL_ACCOUNT,
-          swapDepositAddress: conf.swapDepositAddress || '',
-          swapIntentHash: conf.swapIntentHash || '',
-          settledOutRaw: conf.settledOutRaw || '',
-          onStepASettled: ({ swapDepositAddress, swapIntentHash, settledOutRaw }) => {
-            conf.swapDepositAddress = swapDepositAddress;
-            conf.swapIntentHash = swapIntentHash;
-            conf.settledOutRaw = settledOutRaw;
-            if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(order, ownerId);
-          }
-        });
-        order.status = 'COMPLETED';
-        order.followUpExecuted = true;
-        order.followUpFailed = false;
-        order.confidentialSwapIntentHash = confRes.swapIntentHash || null;
-        order.confidentialWithdrawIntentHash = confRes.withdrawIntentHash || null;
-        persistFollowUpOrder({ toastMsg: `✅ ${t('机密兑换与提现已自动完成', 'Confidential swap & withdraw completed')}` });
-        return;
-      }
-      if (order.followUpRefSwap) {
-        const follow = order.followUpRefSwap;
-        const swapFn = (follow.isDcl && Array.isArray(follow.poolIds) && follow.poolIds.length > 0 && contracts?.executeNearDclPoolSwap)
-          ? 'dcl'
-          : 'ref';
-        if (contracts && (swapFn === 'dcl' || typeof contracts.executeNearRefFinanceSwap === 'function')) {
-          const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-          const balMap = await intents.fetchNearNep141Balances(nearId, { [follow.tokenIn]: follow.inputDecimals || 6 }).catch(() => null);
-          const liveRaw = balMap?.[follow.tokenIn]?.raw;
-          const realFollowBal = domain.resolveFollowUpTokenBalance({
-            liveMap: balMap, tokenContract: follow.tokenIn, walletBalances: wallet.nearNep141Balances
-          });
-          const amtInRaw = (follow.amountUsdcRaw && BigInt(String(follow.amountUsdcRaw)) > 0n)
-            ? String(follow.amountUsdcRaw)
-            : String(liveRaw || '0');
-          if (BigInt(amtInRaw) > 0n) {
-            const outFollow = follow.followUpBridgeOut || null;
-            const dclFollow = follow.followUpDclSwap || null;
-            const preBridgeBal = outFollow
-              ? await intents.fetchNearNep141Balances(nearId, { [follow.tokenOut]: outFollow.hubDecimals || 8 }).catch(() => null)
-              : (dclFollow ? await intents.fetchNearNep141Balances(nearId, { [dclFollow.tokenIn]: 6 }).catch(() => null) : null);
-            const preOutRaw = preBridgeBal?.[follow.tokenOut]?.raw != null ? BigInt(preBridgeBal[follow.tokenOut].raw) : null;
-            const swapArgs = {
-              wallet, tokenIn: follow.tokenIn, tokenOut: follow.tokenOut, amountRaw: amtInRaw,
-              slippageBps: follow.slippageBps || 100, tokenBalance: realFollowBal,
-              inputDecimals: follow.inputDecimals || 6, tokenSymbol: follow.tokenSymbol || 'USDC'
-            };
-            const swapRes = swapFn === 'dcl'
-              ? await contracts.executeNearDclPoolSwap({ ...swapArgs, poolIds: follow.poolIds })
-              : await contracts.executeNearRefFinanceSwap(swapArgs);
-
-            if (dclFollow && typeof contracts.executeNearDclPoolSwap === 'function') {
-              const postUsdcBal = await intents.fetchNearNep141Balances(nearId, { [dclFollow.tokenIn]: 6 }).catch(() => null);
-              const expectedUsdc = BigInt(swapRes.amountOut || '0');
-              const hasPreOut = preOutRaw !== null;
-              let deltaUsdc = (hasPreOut && postUsdcBal?.[dclFollow.tokenIn]?.raw != null)
-                ? (BigInt(postUsdcBal[dclFollow.tokenIn].raw) > preOutRaw ? (BigInt(postUsdcBal[dclFollow.tokenIn].raw) - preOutRaw) : 0n)
-                : (hasPreOut ? 0n : expectedUsdc);
-              if (hasPreOut && deltaUsdc <= 0n) throw stageUnchangedError(swapRes?.txHash);
-              if (expectedUsdc > 0n && deltaUsdc > expectedUsdc) deltaUsdc = expectedUsdc;
-              const dclInRaw = (hasPreOut ? deltaUsdc : (deltaUsdc > 0n ? deltaUsdc : expectedUsdc)).toString();
-              // Promote nested DCL step before executing so retries never re-run Ref Finance
-              order.followUpRefSwap = null;
-              order.followUpDclSwap = { ...dclFollow, amountRaw: dclInRaw };
-              if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(order, ownerId);
-              const dclRes = await execDclSwap(dclFollow, dclInRaw, dclFollow.slippageBps || follow.slippageBps || 100);
-              order.followUpExecuted = true;
-              order.followUpFailed = false;
-              persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段已自动完成兑换', 'Stage 2 auto-swap completed')}: ${shortenAddr(dclRes.txHash)}` });
-              return;
-            }
-
-            if (outFollow && outFollow.destinationAsset) {
-              const postOutBal = await intents.fetchNearNep141Balances(nearId, { [follow.tokenOut]: outFollow.hubDecimals || 8 }).catch(() => null);
-              const expectedOut = BigInt(swapRes.amountOut || outFollow.expectedInRaw || '0');
-              const hasPreOut = preOutRaw !== null;
-              let deltaOut = (hasPreOut && postOutBal?.[follow.tokenOut]?.raw != null)
-                ? (BigInt(postOutBal[follow.tokenOut].raw) > preOutRaw ? (BigInt(postOutBal[follow.tokenOut].raw) - preOutRaw) : 0n)
-                : (hasPreOut ? 0n : expectedOut);
-              if (hasPreOut && deltaOut <= 0n) throw stageUnchangedError(swapRes?.txHash);
-              if (expectedOut > 0n && deltaOut > expectedOut) deltaOut = expectedOut;
-              const bridgeInRaw = (hasPreOut ? deltaOut : (deltaOut > 0n ? deltaOut : BigInt(outFollow.expectedInRaw || '0'))).toString();
-              // Promote nested BridgeOut step before executing so retries never re-run Ref Finance
-              order.followUpRefSwap = null;
-              order.followUpBridgeOut = { ...outFollow, expectedInRaw: bridgeInRaw };
-              if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(order, ownerId);
-              await executeFollowUpBridgeOut(wallet, order, outFollow, bridgeInRaw, follow.tokenOut);
-              return;
-            }
-            order.followUpExecuted = true;
-            order.followUpFailed = false;
-            persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段 Ref Finance 已自动兑换', 'Step 2 auto-swapped on Ref')}: ${shortenAddr(swapRes.txHash)}` });
-            return;
-          }
+      // 一轮最多 4 跳：Ref→DCL / Ref→BridgeOut 这类嵌套步骤先落盘「已晋升」，再由下一跳执行。
+      for (let hop = 0; hop < 4; hop += 1) {
+        const step = domain.planSwapFollowUpStep({ order, deps: ctx.deps, exclude });
+        if (!step) return;
+        if (step.needsEthers) await ensureEthersLoaded();
+        if (!ctx.site) {
+          ctx.site = {
+            nearId: wallet.nearNamedAccount || wallet.nearAddress,
+            evmAddr: resolveWalletEvmAddress(wallet),
+            solAddr: wallet.solAddress
+          };
         }
-      }
-
-      if (order.followUpDclSwap && typeof contracts?.executeNearDclPoolSwap === 'function') {
-        const dclFollow = order.followUpDclSwap;
-        const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-        const balMap = await intents.fetchNearNep141Balances(nearId, { [dclFollow.tokenIn]: 6 }).catch(() => null);
-        const liveRaw = BigInt(balMap?.[dclFollow.tokenIn]?.raw || '0');
-        const expectedRaw = BigInt(dclFollow.amountRaw || '0');
-        const dclInRaw = (liveRaw > 0n
-          ? (expectedRaw > 0n && liveRaw > expectedRaw ? expectedRaw : liveRaw)
-          : expectedRaw).toString();
-        const dclRes = await execDclSwap(dclFollow, dclInRaw, dclFollow.slippageBps || 100);
-        order.followUpExecuted = true;
-        order.followUpFailed = false;
-        persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段已自动完成兑换', 'Stage 2 auto-swap completed')}: ${shortenAddr(dclRes.txHash)}` });
-        return;
-      }
-
-      if (order.followUpSolBridgeOut && order.followUpSolBridgeOut.destinationAsset) {
-        const sFollow = order.followUpSolBridgeOut;
-        const solAddr = wallet.solAddress;
-        const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-        if (solAddr && contracts) {
-          const s2Live = await intents.quoteIntentSwapOrWithdraw({
-            originAsset: 'nep141:sol.omft.near',
-            destinationAsset: sFollow.destinationAsset,
-            amountRaw: String(sFollow.amountRaw || '0'),
-            slippageBps: sFollow.slippageBps || 100,
-            recipient: sFollow.recipient,
-            refundTo: solAddr,
-            nearAccountId: nearId,
-            depositType: 'ORIGIN_CHAIN',
-            recipientType: 'DESTINATION_CHAIN',
-            dry: false
-          });
-          if (!s2Live.ok || !s2Live.depositAddress) {
-            throw new Error(s2Live.error || t('第二阶段跨链下单失败', 'Stage 2 cross-chain order failed'));
-          }
-          const sendSolNum = Number(contracts.fromBaseUnits(String(sFollow.amountRaw || '0'), 9));
-          const sendSolTx = await contracts.executeSolanaNativeTransfer({
-            wallet,
-            toAddress: s2Live.depositAddress,
-            amountSol: sendSolNum
-          });
-          await intents.submitExternalDepositTxHash({
-            depositAddress: s2Live.depositAddress,
-            txHash: sendSolTx.txHash,
-            nearSenderAccount: nearId
-          }).catch(() => {});
-          order.depositAddress = s2Live.depositAddress;
-          order.memo = s2Live.memo || null;
-          order.status = 'PENDING_DEPOSIT';
-          order.originTxHash = sendSolTx.txHash;
-          order.followUpSolBridgeOut = null;
-          order.followUpFailed = false;
-          persistFollowUpOrder({
-            startPolling: true,
-            toastMsg: `✅ ${t('第二阶段 SOL 跨链已发出', 'Stage 2 SOL bridge sent')}: ${shortenAddr(sendSolTx.txHash)}`
-          });
-          return;
+        const reads = {};
+        for (let pass = 0; pass < 3; pass += 1) {
+          const pending = domain
+            .planSwapFollowUpReads({ key: step.key, order, wallet, site: ctx.site, reads, deps: ctx.deps })
+            .filter((spec) => !(spec.label in reads));
+          if (!pending.length) break;
+          Object.assign(reads, await collectSwapFollowUpReads(pending, ctx));
         }
-      }
-
-      if (order.followUpBridgeOut && order.followUpBridgeOut.destinationAsset) {
-        const outFollow = order.followUpBridgeOut;
-        const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-        if (contracts && nearId) {
-          const balMap = await intents.fetchNearNep141Balances(nearId, { [outFollow.hubContract]: outFollow.hubDecimals || 8 }).catch(() => null);
-          const liveRaw = BigInt(balMap?.[outFollow.hubContract]?.raw || '0');
-          const expectedRaw = BigInt(outFollow.expectedInRaw || '0');
-          const bridgeInRaw = liveRaw > 0n
-            ? (expectedRaw > 0n && liveRaw > expectedRaw ? expectedRaw : liveRaw)
-            : expectedRaw;
-          await executeFollowUpBridgeOut(wallet, order, outFollow, bridgeInRaw.toString(), outFollow.hubContract);
-          return;
+        const act = domain.resolveSwapFollowUpAction({ key: step.key, order, wallet, site: ctx.site, reads, deps: ctx.deps });
+        if (!act) return;
+        if (act.skip) {
+          exclude.push(step.key);
+          continue;
         }
-      }
-
-      if (order.followUpSolDexSwap) {
-        const follow = order.followUpSolDexSwap;
-        if (wallet.solAddress && contracts && typeof contracts.executeSolanaJupiterSwap === 'function') {
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          const balRes = await contracts.fetchSolanaNativeAndSplBalances(wallet.solAddress, []).catch(() => null);
-          const availLamports = BigInt(balRes?.nativeLamports || '0');
-          let isNewSolAta = Boolean(follow.isNewSolAta);
-          if (follow.outputMint && balRes && !balRes.splFetchFailed && balRes.ataMints && typeof balRes.ataMints === 'object') {
-            isNewSolAta = !balRes.ataMints[follow.outputMint];
-          } else if (follow.outputMint && follow.isNewSolAta === undefined) {
-            const hasTrackedAtas = Boolean(wallet.solAtaMints && typeof wallet.solAtaMints === 'object');
-            isNewSolAta = hasTrackedAtas
-              ? !wallet.solAtaMints[follow.outputMint]
-              : !(wallet.splBalances && Object.prototype.hasOwnProperty.call(wallet.splBalances, follow.outputMint));
-          }
-          const gasMode = domain.resolveFollowUpGasReserveMode({
-            mode: follow.gasReserveMode, reserveHuman: follow.reserveSol, extraThreshold: 0.008, defaultReserve: 0.0035
-          });
-          const liveDest = gasMode.isExtraMode ? null : await contracts.estimateDestDexGasAsync({ chainKey: 'sol', wallet, isNewSolAta }).catch(() => null);
-          const spend = domain.planFollowUpNativeSpend({
-            availableRaw: availLamports, preRaw: follow.preSolLamports, expectedRaw: follow.expectedSolRaw,
-            reserveHuman: gasMode.reserveHuman, liveDest, decimals: 9, toBaseUnits: intents.toBaseUnits
-          });
-          const reserveSolEffective = Number(contracts.fromBaseUnits(spend.reserveRaw, 9));
-          const expectedLamports = BigInt(follow.expectedSolRaw || '0');
-          const hasPreLamports = spend.hasPre;
-          const deltaLamports = BigInt(spend.deltaRaw);
-          if (hasPreLamports && deltaLamports <= 0n) {
-            throw new Error(t('第一阶段 SOL 资金尚未到账，请稍后重试', 'Stage 1 SOL funds not yet arrived; please retry shortly'));
-          }
-          if (deltaLamports <= 0n && expectedLamports <= 0n) {
-            throw new Error(t('未检测到第二阶段到账余额且缺少预期金额，已停止自动兑换以保护账户资金', 'Stage 2 arrival not detected and expected amount missing; aborted to protect funds'));
-          }
-          const swapInLamports = BigInt(spend.amountRaw);
-          if (swapInLamports <= 0n) throw new Error(t('Solana 账户 SOL 余额不足以保留手续费', 'Insufficient SOL after fee reserve'));
-          wallet.nativeBalances = wallet.nativeBalances || {};
-          wallet.nativeBalances.sol = Number(contracts.fromBaseUnits(availLamports.toString(), 9));
-          if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
-          const jQuote = await contracts.quoteSolanaJupiterSwap({
-            inputMint: 'So11111111111111111111111111111111111111112',
-            outputMint: follow.outputMint,
-            amountRaw: swapInLamports.toString(),
-            slippageBps: follow.slippageBps || 100,
-            platformFeeBps: 0
-          });
-          const jRes = await contracts.executeSolanaJupiterSwap({
-            wallet,
-            quoteResponse: jQuote,
-            wrapAndUnwrapSol: true,
-            tokenBalance: Number(contracts.fromBaseUnits(availLamports.toString(), 9)),
-            inputDecimals: 9,
-            gasBuffer: Number.isFinite(reserveSolEffective) ? reserveSolEffective : null
-          });
-          order.followUpExecuted = true;
-          order.followUpFailed = false;
-          persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段已自动买入', 'Stage 2 bought')} ${follow.toSymbol}: ${shortenAddr(jRes.txHash)}` });
-          return;
+        if (act.walletPatch) {
+          Object.assign(wallet, act.walletPatch);
+          if (act.syncWallet && typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
         }
-      }
-
-      if (order.followUpEvmDexSwap) {
-        const follow = order.followUpEvmDexSwap;
-        await ensureEthersLoaded();
-        const evmAddr = resolveWalletEvmAddress(wallet);
-        if (evmAddr && contracts && typeof contracts.executeEvmDexSwap === 'function') {
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          const balRes = await contracts.fetchEvmNativeAndErc20Balance(follow.chainKey, evmAddr).catch(() => null);
-          const availWei = BigInt(balRes?.nativeRaw || '0');
-          const evmExtraThresholds = { eth: 0.005, base: 0.002, arb: 0.002, op: 0.002, hood: 0.002, bsc: 0.002, pol: 0.2, avax: 0.02, hype: 0.005, arc: 0.05 };
-          const defaultMinHuman = (contracts.CHAIN_MIN_GAS_RESERVES && contracts.CHAIN_MIN_GAS_RESERVES[follow.chainKey]) || 0.0005;
-          const gasMode = domain.resolveFollowUpGasReserveMode({
-            mode: follow.gasReserveMode, reserveHuman: follow.reserveNative,
-            extraThreshold: evmExtraThresholds[follow.chainKey] || 0.002, defaultReserve: defaultMinHuman
-          });
-          const liveDest = gasMode.isExtraMode ? null : await contracts.estimateDestDexGasAsync({ chainKey: follow.chainKey, wallet }).catch(() => null);
-          const spend = domain.planFollowUpNativeSpend({
-            availableRaw: availWei, preRaw: follow.preNativeWei, expectedRaw: follow.expectedInRaw,
-            reserveHuman: gasMode.reserveHuman, liveDest, decimals: 18, toBaseUnits: intents.toBaseUnits
-          });
-          const reserveNativeEffective = Number(contracts.fromBaseUnits(spend.reserveRaw, 18));
-          const expectedWei = BigInt(follow.expectedInRaw || '0');
-          const hasPreWei = spend.hasPre;
-          const deltaWei = BigInt(spend.deltaRaw);
-          if (hasPreWei && deltaWei <= 0n) {
-            throw new Error(t('第一阶段资金尚未到账，请稍后重试', 'Stage 1 funds not yet arrived; please retry shortly'));
-          }
-          if (deltaWei <= 0n && expectedWei <= 0n) {
-            throw new Error(t('未检测到第二阶段到账余额且缺少预期金额，已停止自动兑换以保护账户资金', 'Stage 2 arrival not detected and expected amount missing; aborted to protect funds'));
-          }
-          const swapInWei = BigInt(spend.amountRaw);
-          if (swapInWei <= 0n) throw new Error(t('目标链原生 Gas 余额不足', 'Insufficient native balance after gas reserve'));
-          wallet.nativeBalances = wallet.nativeBalances || {};
-          wallet.nativeBalances[follow.chainKey] = Number(contracts.fromBaseUnits(availWei.toString(), 18));
-          if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
-          const evmQ = await contracts.quoteEvmDexSwap({
-            chainKey: follow.chainKey,
-            srcToken: '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE',
-            destToken: follow.destToken,
-            amountRaw: swapInWei.toString(),
-            srcDecimals: 18,
-            destDecimals: follow.destDecimals || 18,
-            slippageBps: follow.slippageBps || 100,
-            feeBps: 0,
-            fromAddress: evmAddr
-          });
-          if (!evmQ.ok || !evmQ.routeData) throw new Error(evmQ.error || t('获取第二阶段 DEX 路由失败', 'Stage 2 EVM DEX quote failed'));
-          const evmRes = await contracts.executeEvmDexSwap({
-            wallet,
-            chainKey: follow.chainKey,
-            routeSource: evmQ.routeSource,
-            routeData: evmQ.routeData,
-            srcToken: '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE',
-            destToken: follow.destToken,
-            amountRaw: swapInWei.toString(),
-            srcDecimals: 18,
-            slippageBps: follow.slippageBps || 100,
-            tokenBalance: Number(contracts.fromBaseUnits(availWei.toString(), 18)),
-            gasBuffer: Number.isFinite(reserveNativeEffective) ? reserveNativeEffective : null,
-            feeBps: 0
-          });
-          order.followUpExecuted = true;
-          order.followUpFailed = false;
-          persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段已自动兑换为', 'Stage 2 swapped to')} ${follow.toSymbol}: ${shortenAddr(evmRes.txHash)}` });
-          return;
-        }
-      }
-
-      if (order.followUpArcRelay) {
-        const follow = order.followUpArcRelay;
-        await ensureEthersLoaded();
-        const evmAddr = resolveWalletEvmAddress(wallet);
-        if (follow.direction === 'arc_to_base') {
-          if (evmAddr && contracts && typeof contracts.executeEvmRawSteps === 'function') {
-            await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-            const arcBal = await contracts.fetchEvmNativeAndErc20Balance('arc', evmAddr).catch(() => null);
-            const availArcWei = BigInt(arcBal?.nativeRaw || '0');
-            const availArc6 = availArcWei / 1000000000000n;
-            const reserveArc6 = 20000n;
-            const maxSpendableArc6 = availArc6 > reserveArc6 ? (availArc6 - reserveArc6) : 0n;
-            const reqRaw = BigInt(follow.amountRaw || '0');
-            const bridgeArc6 = reqRaw > 0n
-              ? (maxSpendableArc6 > 0n ? (reqRaw < maxSpendableArc6 ? reqRaw : maxSpendableArc6) : 0n)
-              : maxSpendableArc6;
-            if (bridgeArc6 <= 0n) throw new Error(t('Arc USDC 余额不足或不足预留 Gas 以发起跨链至 Base', 'Insufficient Arc USDC (after gas reserve) to bridge to Base'));
-            const preBaseRes = await contracts.fetchEvmNativeAndErc20Balance('base', evmAddr, intents.BASE_USDC_EVM, 6).catch(() => null);
-            const destLower = String(follow.destinationAsset || '').toLowerCase();
-            const isBaseUsdcDest = Boolean(
-              (intents.BASE_USDC_1CLICK_ID && destLower === String(intents.BASE_USDC_1CLICK_ID).toLowerCase()) ||
-              (intents.BASE_USDC_EVM && destLower === String(intents.BASE_USDC_EVM).toLowerCase())
-            );
-            const relayLive = await intents.quoteRelayBridge({
-              user: evmAddr,
-              recipient: (isBaseUsdcDest && follow.recipient && /^0x[0-9a-fA-F]{40}$/.test(follow.recipient)) ? follow.recipient : evmAddr,
-              originChainId: 5042,
-              destinationChainId: 8453,
-              originCurrency: intents.ARC_USDC_CONTRACT,
-              destinationCurrency: intents.BASE_USDC_EVM,
-              amount: bridgeArc6.toString()
-            });
-            if (!relayLive.ok || !relayLive.steps?.length) throw new Error(relayLive.error || t('Relay Arc->Base 构建失败', 'Relay Arc->Base failed'));
-            const relayTx = await contracts.executeEvmRawSteps({ wallet, chainKey: 'arc', steps: relayLive.steps });
-            delete order.followUpArcRelay;
-            if (!isBaseUsdcDest && follow.destinationAsset) {
-              order.status = 'PENDING_BASE_BRIDGE';
-              order.followUpExecuted = false;
-              order.followUpFailed = false;
-              order.followUpBaseOneClick = {
-                destinationAsset: follow.destinationAsset,
-                toSymbol: follow.toSymbol || order.toSymbol,
-                recipient: follow.recipient || evmAddr,
-                expectedBaseRaw: String(relayLive.amountOut || bridgeArc6.toString()),
-                preBaseRaw: String(preBaseRes?.tokenRaw || '0'),
-                slippageBps: follow.slippageBps || 100
-              };
-              persistFollowUpOrder({
-                startPolling: true,
-                toastMsg: `✅ ${t('Arc -> Base 跨链已发送，到账后自动兑换目标资产', 'Arc -> Base bridge sent; will auto-swap on arrival')}: ${shortenAddr(relayTx.txHash)}`
-              });
-              return;
-            }
-            order.followUpExecuted = true;
-            order.followUpFailed = false;
-            persistFollowUpOrder({ toastMsg: `✅ ${t('Arc -> Base 跨链已发送', 'Arc -> Base bridge sent')}: ${shortenAddr(relayTx.txHash)}` });
-            return;
-          }
-        }
-        if (evmAddr && contracts && typeof contracts.executeEvmRawSteps === 'function') {
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          const baseBal = await contracts.fetchEvmNativeAndErc20Balance('base', evmAddr, intents.BASE_USDC_EVM, 6).catch(() => null);
-          const availRaw = BigInt(baseBal?.tokenRaw || '0');
-          const spend = domain.resolveFollowUpSpendAmount({
-            availableRaw: availRaw, preRaw: follow.preBaseRaw, expectedRaw: follow.expectedBaseRaw
-          });
-          const hasPreBase = spend.hasPre;
-          const deltaRaw = BigInt(spend.deltaRaw);
-          if (hasPreBase && deltaRaw <= 0n) {
-            throw new Error(t('第一阶段 Base USDC 资金尚未到账，请稍后重试', 'Stage 1 Base USDC funds not yet arrived; please retry shortly'));
-          }
-          const bridgeInRaw = BigInt(spend.amountRaw);
-          if (bridgeInRaw <= 0n) throw new Error(t('Base USDC 余额不足以发起 Relay 跨链至 Arc', 'Insufficient Base USDC for Relay to Arc'));
-
-          const destLower = String(follow.destContract || intents.ARC_USDC_CONTRACT).toLowerCase();
-          const needsArcSwap = Boolean(follow.destContract && destLower !== intents.ARC_USDC_CONTRACT.toLowerCase() && destLower !== '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee');
-          const relayRecipient = (!needsArcSwap && follow.recipient && /^0x[0-9a-fA-F]{40}$/.test(follow.recipient))
-            ? follow.recipient
-            : evmAddr;
-          const preArcRes = needsArcSwap
-            ? await contracts.fetchEvmNativeAndErc20Balance('arc', evmAddr).catch(() => null)
-            : null;
-          if (needsArcSwap && (!preArcRes || preArcRes.nativeRaw == null)) {
-            throw new Error(t('无法读取 Arc 主网余额，请稍后重试', 'Failed to read Arc Mainnet balance, please retry'));
-          }
-          const relayLive = await intents.quoteRelayBridge({
-            user: evmAddr,
-            recipient: relayRecipient,
-            originChainId: 8453,
-            destinationChainId: 5042,
-            originCurrency: intents.BASE_USDC_EVM,
-            destinationCurrency: intents.ARC_USDC_CONTRACT,
-            amount: bridgeInRaw.toString()
-          });
-          if (!relayLive.ok || !relayLive.steps?.length) throw new Error(relayLive.error || t('Relay Base->Arc 构建失败', 'Relay Base->Arc failed'));
-          const relayTx = await contracts.executeEvmRawSteps({ wallet, chainKey: 'base', steps: relayLive.steps });
-          if (needsArcSwap) {
-            delete order.followUpArcRelay;
-            order.status = 'PENDING_ARC_BRIDGE';
-            order.followUpExecuted = false;
-            order.followUpFailed = false;
-            order.followUpArcDexSwap = {
-              destContract: follow.destContract,
-              destDecimals: follow.destDecimals || 18,
-              toSymbol: follow.toSymbol,
-              expectedArcUsdcRaw: String(relayLive.amountOut || bridgeInRaw.toString()),
-              preArcUsdcRaw: String(preArcRes.nativeRaw),
-              slippageBps: follow.slippageBps || 100
-            };
-            persistFollowUpOrder({
-              startPolling: true,
-              toastMsg: `✅ ${t('第二阶段 Relay 已发送至 Arc 主网，到账后将自动兑换', 'Stage 2 Relay sent to Arc; will auto-swap on arrival')}: ${shortenAddr(relayTx.txHash)}`
-            });
-            return;
-          }
-          order.followUpExecuted = true;
-          order.followUpFailed = false;
-          persistFollowUpOrder({ toastMsg: `✅ ${t('第二阶段 Relay 已发送至 Arc 主网', 'Stage 2 Relay sent to Arc Mainnet')}: ${shortenAddr(relayTx.txHash)}` });
-          return;
-        }
-      }
-
-      if (order.followUpArcDexSwap) {
-        const follow = order.followUpArcDexSwap;
-        await ensureEthersLoaded();
-        const evmAddr = resolveWalletEvmAddress(wallet);
-        if (evmAddr && contracts && typeof contracts.executeEvmDexSwap === 'function') {
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          const arcBalRes = await contracts.fetchEvmNativeAndErc20Balance('arc', evmAddr).catch(() => null);
-          const availWei = BigInt(arcBalRes?.nativeRaw || '0');
-          const expected6 = BigInt(follow.expectedArcUsdcRaw || '0');
-          const spend = domain.planFollowUpNativeSpend({
-            availableRaw: availWei, preRaw: follow.preArcUsdcRaw,
-            expectedRaw: (expected6 > 0n ? (expected6 * 1000000000000n) : 0n).toString(),
-            reserveRaw: intents.toBaseUnits('0.02', 18)
-          });
-          const hasPreArc = spend.hasPre;
-          const deltaWei = BigInt(spend.deltaRaw);
-          if (hasPreArc && deltaWei <= 0n) {
-            throw new Error(t('Arc 主网 USDC 尚未到账，请稍后重试', 'Arc Mainnet USDC has not arrived yet, please retry shortly'));
-          }
-          const swapInWei = BigInt(spend.amountRaw);
-          const swapIn6 = swapInWei / 1000000000000n;
-          if (swapIn6 <= 0n) {
-            throw new Error(t('Arc 主网 USDC 尚未到账或不足预留 Gas', 'Arc Mainnet USDC not yet arrived or below gas reserve'));
-          }
-          wallet.nativeBalances = wallet.nativeBalances || {};
-          wallet.nativeBalances.arc = Number(contracts.fromBaseUnits(availWei.toString(), 18));
-          if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
-          const arcQ = await contracts.quoteEvmDexSwap({
-            chainKey: 'arc',
-            srcToken: intents.ARC_USDC_CONTRACT,
-            destToken: follow.destContract,
-            amountRaw: swapIn6.toString(),
-            srcDecimals: 6,
-            destDecimals: follow.destDecimals || 18,
-            slippageBps: follow.slippageBps || 100,
-            feeBps: 0,
-            fromAddress: evmAddr
-          });
-          if (!arcQ.ok || !arcQ.routeData) {
-            throw new Error(arcQ.error || t('获取 Arc DEX 路由失败', 'Arc DEX quote failed'));
-          }
-          const arcRes = await contracts.executeEvmDexSwap({
-            wallet,
-            chainKey: 'arc',
-            routeSource: arcQ.routeSource,
-            routeData: arcQ.routeData,
-            srcToken: intents.ARC_USDC_CONTRACT,
-            destToken: follow.destContract,
-            amountRaw: swapIn6.toString(),
-            srcDecimals: 6,
-            slippageBps: follow.slippageBps || 100,
-            tokenBalance: Number(contracts.fromBaseUnits(availWei.toString(), 18)),
-            feeBps: 0
-          });
-          order.status = 'COMPLETED';
-          order.followUpExecuted = true;
-          order.followUpFailed = false;
-          persistFollowUpOrder({ toastMsg: `✅ ${t('Arc 主网已自动兑换为', 'Arc Mainnet swapped to')} ${follow.toSymbol}: ${shortenAddr(arcRes.txHash)}` });
-          return;
-        }
-      }
-
-      if (order.followUpBaseOneClick && order.followUpBaseOneClick.destinationAsset) {
-        const follow = order.followUpBaseOneClick;
-        await ensureEthersLoaded();
-        const evmAddr = resolveWalletEvmAddress(wallet);
-        const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-        if (evmAddr && contracts && typeof contracts.executeEvmTransfer === 'function') {
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          const baseBal = await contracts.fetchEvmNativeAndErc20Balance('base', evmAddr, intents.BASE_USDC_EVM, 6).catch(() => null);
-          const availRaw = BigInt(baseBal?.tokenRaw || '0');
-          const spend = domain.resolveFollowUpSpendAmount({
-            availableRaw: availRaw, preRaw: follow.preBaseRaw, expectedRaw: follow.expectedBaseRaw
-          });
-          const hasPreBase = spend.hasPre;
-          const deltaRaw = BigInt(spend.deltaRaw);
-          if (hasPreBase && deltaRaw <= 0n) {
-            throw new Error(t('第一阶段 Base USDC 资金尚未到账，请稍后重试', 'Stage 1 Base USDC funds not yet arrived; please retry shortly'));
-          }
-          const bridgeInRaw = BigInt(spend.amountRaw);
-          if (bridgeInRaw <= 0n) {
-            throw new Error(t('Base USDC 尚未到账，无法发起第三阶段跨链', 'Base USDC not yet arrived for stage 3 swap'));
-          }
-          const s3Quote = await intents.quoteIntentSwapOrWithdraw({
-            originAsset: intents.BASE_USDC_1CLICK_ID,
-            destinationAsset: follow.destinationAsset,
-            amountRaw: bridgeInRaw.toString(),
-            slippageBps: follow.slippageBps || 100,
-            recipient: follow.recipient,
-            refundTo: nearId || evmAddr,
-            nearAccountId: nearId,
-            depositType: 'ORIGIN_CHAIN',
-            recipientType: 'DESTINATION_CHAIN',
-            dry: false
-          });
-          if (!s3Quote.ok || !s3Quote.depositAddress) {
-            throw new Error(s3Quote.error || t('获取第三阶段跨链路由失败', 'Failed to get stage 3 cross-chain route'));
-          }
-          const sendS3 = await contracts.executeEvmTransfer({
-            wallet,
-            chainKey: 'base',
-            toAddress: s3Quote.depositAddress,
-            amount: intents.fromBaseUnits(bridgeInRaw.toString(), 6),
-            tokenContract: intents.BASE_USDC_EVM,
-            decimals: 6,
-            tokenBalance: Number(intents.fromBaseUnits(availRaw.toString(), 6))
-          });
-          await intents.submitExternalDepositTxHash({
-            depositAddress: s3Quote.depositAddress,
-            txHash: sendS3.txHash,
-            nearSenderAccount: nearId
-          }).catch(() => {});
-          delete order.followUpBaseOneClick;
-          order.depositAddress = s3Quote.depositAddress;
-          order.memo = s3Quote.memo || null;
-          order.status = 'PENDING_DEPOSIT';
-          order.originTxHash = sendS3.txHash;
-          order.followUpExecuted = false;
-          order.followUpFailed = false;
-          persistFollowUpOrder({
-            startPolling: true,
-            toastMsg: `✅ ${t('第三阶段 Base USDC -> 目标链跨链已发起', 'Stage 3 Base USDC bridge sent')}: ${shortenAddr(sendS3.txHash)}`
-          });
-          return;
-        }
+        const results = await runSwapFollowUpCalls(act, ctx);
+        const patch = typeof act.patch === 'function' ? act.patch({ ...ctx, reads, results }) : act.patch;
+        if (patch) Object.assign(order, patch);
+        for (const key of act.remove || []) delete order[key];
+        // 130 的 executeFollowUpBridgeOut 自己落盘新订单并重启轮询，不能再由这里二次覆盖。
+        if (act.skipPersist) return;
+        persistFollowUpOrder({ startPolling: Boolean(act.startPolling), toastMsg: buildSwapFollowUpToast(act, ctx, results) });
+        if (!act.next) return;
       }
     } catch (err) {
       if (err && err.code === 'CONFIDENTIAL_SWAP_PENDING' && order.followUpConfidentialSwap) {

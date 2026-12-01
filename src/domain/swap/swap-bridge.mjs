@@ -17,11 +17,13 @@ import * as originDeposit from './origin-deposit.mjs';
 import * as execution from './execution.mjs';
 import * as orderView from './order-view.mjs';
 import * as orderFollowup from './order-followup.mjs';
+import * as followupActions from './followup-actions.mjs';
 
 const SWAP_DOMAIN_API = Object.assign(
   {},
   originDeposit,
   orderFollowup,
+  followupActions,
   orderView,
   recovery,
   stageAmount,

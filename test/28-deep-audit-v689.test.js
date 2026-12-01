@@ -7,6 +7,7 @@ const {
   TEST_MNEMONIC,
   cryptoEngine,
   chainContracts,
+  nearIntents,
   state,
   uiController,
   withMockedFetch,
@@ -145,10 +146,135 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
     'iOS Info.plist must enable CADisableMinimumFrameDurationOnPhone for 120Hz ProMotion'
   );
 
-  const followSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/131-swap-orders-followup.part.js'), 'utf8');
-  assert.ok(followSrc.includes('hasPreLamports && deltaLamports <= 0n'), 'SOL DEX follow-up must guard against zero/negative balance delta');
-  assert.ok(followSrc.includes('hasPreWei && deltaWei <= 0n'), 'EVM DEX follow-up must guard against zero/negative balance delta');
-  assert.ok(followSrc.includes('hasPreBase && deltaRaw <= 0n'), 'Base 1Click follow-up must guard against zero/negative balance delta');
+  // 真实行为断言：SOL DEX / EVM DEX / Base 1Click 后续交付在阶段 1 余额零或负增量时必须停手且零外部报价/执行。
+  await withMockedStorage({}, async () => {
+    state.initState();
+    const followWallet = state.normalizeWalletRecord({
+      id: 'w_v689_delta_guard',
+      mnemonic: TEST_MNEMONIC,
+      nearNamedAccount: 'alice.near',
+      evmAddress: '0x1111111111111111111111111111111111111111',
+      mpcEvmAddress: '0x1111111111111111111111111111111111111111',
+      solAddress: 'So11111111111111111111111111111111111111112'
+    });
+    state.wallets = [followWallet];
+    state.activeWalletId = followWallet.id;
+    state.lang = 'en';
+
+    const prevDocDelta = globalThis.document;
+    const prevEthersDelta = globalThis.ethers;
+    const origFollow = {
+      ensureKeys: chainContracts.ensureWalletSigningKeysAsync,
+      fetchSol: chainContracts.fetchSolanaNativeAndSplBalances,
+      fetchEvm: chainContracts.fetchEvmNativeAndErc20Balance,
+      estGas: chainContracts.estimateDestDexGasAsync,
+      quoteSol: chainContracts.quoteSolanaJupiterSwap,
+      execSol: chainContracts.executeSolanaJupiterSwap,
+      quoteEvm: chainContracts.quoteEvmDexSwap,
+      execEvm: chainContracts.executeEvmDexSwap,
+      quoteIntent: nearIntents.quoteIntentSwapOrWithdraw,
+      execEvmTransfer: chainContracts.executeEvmTransfer
+    };
+
+    let followNetworkExecCalls = 0;
+    const countCall = async () => { followNetworkExecCalls += 1; return {}; };
+    globalThis.document = {
+      hidden: false,
+      documentElement: { lang: 'en' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getElementById: () => null,
+      querySelectorAll: () => [],
+      querySelector: () => null
+    };
+    globalThis.ethers = {};
+    chainContracts.ensureWalletSigningKeysAsync = async () => {};
+    chainContracts.estimateDestDexGasAsync = async () => null;
+    chainContracts.fetchSolanaNativeAndSplBalances = async () => ({ nativeLamports: '10000000', ataMints: {} });
+    chainContracts.fetchEvmNativeAndErc20Balance = async () => ({ nativeRaw: '10000000000000000', tokenRaw: '5000000' });
+    chainContracts.quoteSolanaJupiterSwap = countCall;
+    chainContracts.executeSolanaJupiterSwap = countCall;
+    chainContracts.quoteEvmDexSwap = countCall;
+    chainContracts.executeEvmDexSwap = countCall;
+    nearIntents.quoteIntentSwapOrWithdraw = countCall;
+    chainContracts.executeEvmTransfer = countCall;
+
+    try {
+      // 1) SOL DEX zero & negative delta
+      for (const preSolLamports of ['10000000', '15000000']) {
+        state.swap.activeOrder = {
+          walletId: followWallet.id,
+          depositAddress: `dep_sol_${preSolLamports}`,
+          status: 'SUCCESS',
+          followUpExecuted: false,
+          followUpSolDexSwap: { outputMint: 'MintB', toSymbol: 'BONK', preSolLamports, expectedSolRaw: '5000000' }
+        };
+        await uiController.resumeActiveSwapFollowUp();
+        assert.equal(followNetworkExecCalls, 0, 'SOL DEX follow-up must guard against zero/negative balance delta');
+        assert.equal(state.swap.activeOrder.followUpFailed, true);
+        assert.equal(state.swap.activeOrder.followUpExecuted, false);
+        assert.match(String(state.swap.activeOrder.followUpError || ''), /Stage 1 SOL funds not yet arrived/);
+      }
+
+      // 2) EVM DEX zero & negative delta
+      for (const preNativeWei of ['10000000000000000', '20000000000000000']) {
+        state.swap.activeOrder = {
+          walletId: followWallet.id,
+          depositAddress: `dep_evm_${preNativeWei}`,
+          status: 'SUCCESS',
+          followUpExecuted: false,
+          followUpEvmDexSwap: {
+            chainKey: 'base',
+            destToken: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+            toSymbol: 'USDC',
+            preNativeWei,
+            expectedInRaw: '5000000000000000'
+          }
+        };
+        await uiController.resumeActiveSwapFollowUp();
+        assert.equal(followNetworkExecCalls, 0, 'EVM DEX follow-up must guard against zero/negative balance delta');
+        assert.equal(state.swap.activeOrder.followUpFailed, true);
+        assert.equal(state.swap.activeOrder.followUpExecuted, false);
+        assert.match(String(state.swap.activeOrder.followUpError || ''), /Stage 1 funds not yet arrived/);
+      }
+
+      // 3) Base 1Click zero & negative delta
+      for (const preBaseRaw of ['5000000', '8000000']) {
+        state.swap.activeOrder = {
+          walletId: followWallet.id,
+          depositAddress: `dep_base_${preBaseRaw}`,
+          status: 'SUCCESS',
+          followUpExecuted: false,
+          followUpBaseOneClick: {
+            destinationAsset: 'nep141:usdc.omft.near',
+            recipient: 'bob.near',
+            preBaseRaw,
+            expectedBaseRaw: '3000000'
+          }
+        };
+        await uiController.resumeActiveSwapFollowUp();
+        assert.equal(followNetworkExecCalls, 0, 'Base 1Click follow-up must guard against zero/negative balance delta');
+        assert.equal(state.swap.activeOrder.followUpFailed, true);
+        assert.equal(state.swap.activeOrder.followUpExecuted, false);
+        assert.match(String(state.swap.activeOrder.followUpError || ''), /Stage 1 Base USDC funds not yet arrived/);
+      }
+    } finally {
+      if (prevDocDelta === undefined) delete globalThis.document;
+      else globalThis.document = prevDocDelta;
+      if (prevEthersDelta === undefined) delete globalThis.ethers;
+      else globalThis.ethers = prevEthersDelta;
+      chainContracts.ensureWalletSigningKeysAsync = origFollow.ensureKeys;
+      chainContracts.fetchSolanaNativeAndSplBalances = origFollow.fetchSol;
+      chainContracts.fetchEvmNativeAndErc20Balance = origFollow.fetchEvm;
+      chainContracts.estimateDestDexGasAsync = origFollow.estGas;
+      chainContracts.quoteSolanaJupiterSwap = origFollow.quoteSol;
+      chainContracts.executeSolanaJupiterSwap = origFollow.execSol;
+      chainContracts.quoteEvmDexSwap = origFollow.quoteEvm;
+      chainContracts.executeEvmDexSwap = origFollow.execEvm;
+      nearIntents.quoteIntentSwapOrWithdraw = origFollow.quoteIntent;
+      chainContracts.executeEvmTransfer = origFollow.execEvmTransfer;
+    }
+  });
 
   // 真实行为断言（不再读源码找字符串）：负数/NaN 止盈止损必须在本地被拒，且绝不发起交易所请求。
   const hl = require('./helpers.js').hlPerps;
