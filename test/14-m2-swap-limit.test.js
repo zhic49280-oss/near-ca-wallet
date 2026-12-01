@@ -308,7 +308,7 @@ test('M2.5: Arc USDC 6-vs-18 decimals normalized in quoteEvmDexSwap & OpenOcean 
   });
 });
 
-test('M2.6: Part-file source checks for real tokenBalance, refresh button, allowance polling & jargon-free errors', () => {
+test('M2.6: Part-file source checks for real tokenBalance, refresh button, allowance polling & jargon-free errors', async () => {
   const prlPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/121-swap-execute-prl.part.js'), 'utf8');
   const corePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/120-swap-execute-core.part.js'), 'utf8');
   const ordersPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
@@ -319,7 +319,40 @@ test('M2.6: Part-file source checks for real tokenBalance, refresh button, allow
   const htmlPart = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/SwapLimitView.jsx'), 'utf8');
   assert.ok(htmlPart.includes('id="btn-refresh-limit-orders"'), 'Limit refresh button must have id="btn-refresh-limit-orders"');
 
+  const limitCorePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/150-limit-orders-core.part.js'), 'utf8');
   const limitUiPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
-  assert.ok(limitUiPart.includes('checkEvmCowAllowance'), 'Post-approve allowance polling must be present');
+  assert.ok(limitCorePart.includes('checkEvmCowAllowance'), 'Limit ports must bind checkEvmCowAllowance');
   assert.doesNotMatch(limitUiPart, /CoW API 请求频繁/);
+
+  // 真实行为验证：授权提交后通过 Domain action-runner 轮询 checkEvmAllowance 直到覆盖所需额度
+  const { runLimitOrderAction } = require('../src/domain/limit/action-runner.mjs');
+  let polls = 0;
+  const recordedAllowances = [];
+  const res = await runLimitOrderAction({
+    chain: 'base',
+    wallet: { id: 'w1', evmAddress: '0x1111111111111111111111111111111111111111' },
+    sellToken: { symbol: 'USDC', contractAddress: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', decimals: 6 },
+    buyToken: { symbol: 'WETH', contractAddress: '0x4200000000000000000000000000000000000006', decimals: 18 },
+    amountIn: '2',
+    targetRate: '0.0005',
+    submitState: { disabled: false, action: 'approve', text: '授权 USDC' },
+    ports: {
+      supportsEvm: true,
+      ensureEthers: async () => {},
+      verifyAuth: async () => true,
+      approveEvm: async () => ({ txHash: '0xapp' }),
+      evmOwner: (w) => w.evmAddress,
+      toBaseUnits: (amt, dec) => String(BigInt(amt) * (10n ** BigInt(dec))),
+      checkEvmAllowance: async () => {
+        polls += 1;
+        return polls < 2 ? '100000' : '2000000';
+      },
+      setAllowance: (raw) => recordedAllowances.push(raw),
+      sleep: async () => {}
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.approved, true);
+  assert.equal(polls, 2);
+  assert.deepEqual(recordedAllowances, ['100000', '2000000']);
 });

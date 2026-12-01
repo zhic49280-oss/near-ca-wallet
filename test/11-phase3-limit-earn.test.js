@@ -66,20 +66,19 @@ test('Phase 3.1: Limit order flip clears amountIn/targetRate (state + DOM) & ret
       globalThis.document = prevDoc;
     }
 
-    // Domain 判定 retry_allowance 时，旧层必须映射成「点击重试」按钮而不是直接提交
-    const prevBridge = globalThis.NearCAExecution;
-    globalThis.NearCAExecution = {
-      limitUi: { evaluateLimitSubmitState: () => ({ code: 'retry_allowance', disabled: false, action: 'retry_allowance', params: {} }) }
-    };
-    try {
-      const retry = uiController.evaluateLimitOrderState();
-      assert.equal(retry.action, 'retry_allowance');
-      assert.equal(retry.disabled, false);
-      assert.match(retry.text, /重试|Retry/);
-    } finally {
-      if (prevBridge === undefined) delete globalThis.NearCAExecution;
-      else globalThis.NearCAExecution = prevBridge;
-    }
+    // 真实 EVM 授权拉取失败时，evaluateLimitOrderState 经 Domain 必须映射成「点击重试」按钮而不是直接提交
+    w.erc20Balances = { pol: { '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': 100 } };
+    state.limit.chain = 'pol';
+    state.limit.sellContract = '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359';
+    state.limit.buyContract = '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270';
+    state.limit.amountIn = '20';
+    state.limit.targetRate = '1';
+    state.limit.evmAllowanceFailed = true;
+    state.limit.evmAllowanceRaw = null;
+    const retry = uiController.evaluateLimitOrderState();
+    assert.equal(retry.action, 'retry_allowance');
+    assert.equal(retry.disabled, false);
+    assert.match(retry.text, /重试|Retry/);
   });
 });
 
