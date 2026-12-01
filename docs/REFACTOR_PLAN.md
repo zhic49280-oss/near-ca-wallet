@@ -104,6 +104,11 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **Swarm Batch 3 合入收口（2026-12-02，4 大 `ui-controller` 重片下沉 + 缓存升 7.22 + legacy 30,531→27,827，−2,704 行）**：
+  - **mig-161（`161/161b` 永续图表控制器与画布编排，`a892ee2`）**：`161-perps-chart.part.js` 1,106→181 行、`161b-perps-chart-canvas.part.js` 366→45 行（合计 1,472→226，−1,246），拆出 `src/domain/perps/{chart-canvas-renderer,chart-viewport,chart-controller}.mjs`（各 ≤436 行）与 `chart-svg-markup.mjs`（254 行）；保留 6px 触摸死区、5px 鼠标拖拽与惯性缩放；将 `test/{12,17,26,28}` 源码 grep 转为行为测试并新增 `test/unit/perps-chart-controller.spec.mjs`。
+  - **mig-235（`235` DApp 浏览器编排，`964b2e4`）**：`235-dapp-browser.part.js` 679→278 行（−401），提取 RPC 分发、授权门控、书签与 `.near` 会话编排到 `src/domain/wallet/dapp-browser-flow.mjs`（436 行），签名仍严格留在 `chains/` 侧 `buildWcPorts`/`runWcRequest`（Domain 仅见布尔与公钥地址）；改写 `test/10` P1-3 为真实行为断言并新增 `test/unit/dapp-browser-flow.spec.mjs`。
+  - **mig-040（`040` 多链余额同步，`f8c2f73`）**：`040-balance-sync.part.js` 792→307 行（−485），将 FastNear/EVM/Solana/BTC/Pearl/质押扇出、乐观扣减对账、切钱包防串台与价格缓存整合进 `src/domain/wallet/balance-sync-flow.mjs`（438 行）；保持失败/未知链为 `null`/`--`、后台同步不锁死手动下拉刷新，并新增 `test/unit/balance-sync-flow.spec.mjs`。
+  - **mig-180（`180` NEAR 访问密钥与账户流，`ea90dd7`）**：`180-near-keys.part.js` 919→347 行（−572），将删钥阻断、同钥拒绝、备份风险评估与 Hub 账户流迁入 `src/domain/wallet/near-keys-flow.mjs`（446 行），将助记词/私钥派生与 PRL/BTC/EVM/SOL 密钥操作隔离进 `src/chains/near/keys-ops.mjs`（294 行，`keys.mjs` 保持 593 行未膨胀），并新增 `test/unit/near-keys-flow.spec.mjs`。
 - **Swarm Batch 2 合入收口（2026-12-01，剩余 4 项交接半成品抢救 + 缓存升 7.21 + legacy 32,132→30,531，−1,601 行）**：
   - **rescue-131（`sa-6` 闪兑后续动作描述符，`8dc47c2`）**：`131-swap-orders-followup.part.js` 625→188 行（−437），拆出 `src/domain/swap/followup-{actions,shared,steps-chain,steps-near}.mjs` 与 `index`/`swap-bridge` 导出；保留 `resolveArcToBase` 的 `order.toSymbol` 回退与 `followUpRefSwap` 的 `hubContract` 提升回退；将 `test/27`、`test/28` 旧源码 grep 断言转为 `uiController.resumeActiveSwapFollowUp()` 真实行为断言，并补齐 `test/97-swap-followup-descriptor.test.js` 与 `test/unit/swap-followup-actions.spec.mjs`。
   - **rescue-limit（`sa-5` 限价单核心与面板，`d8856a3`）**：`150/151` 1,312→851 行（`150` 632→472、`151` 680→379，−461），新增 `src/domain/limit/{action-runner,dcl-tuning,market-context,panel-model,submit-view}.mjs`；补全 `resolveLimitTokenBalance`、拦截 `poolInfo.currentPoint` 空值假价、修复 `action-runner` 授权检查端口与 `loadLimitOrders` 接线；更新 `test/11`、`test/14` 为行为断言并新增 `test/unit/limit-domain-rescue.spec.mjs`。

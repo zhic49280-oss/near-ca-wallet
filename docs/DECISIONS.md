@@ -1576,3 +1576,11 @@
 - **决定三（`080` 发送流程与重复声明清理）**：移除 `sa-2` 中 `execute.mjs` 的重复守卫声明并补全 `checkSolRentExemption`/`gasBuffer` 接线，把可用性校验与执行主流程下沉至 `src/domain/send/{availability,flow}.mjs`，在未改造为受控输入前保留 DOM+State 双清同步。
 - **决定四（`163` 永续实时流与交易面板在 Batch 1 之上合流）**：将实时中间价节流/账户合并下沉 `live-controller.mjs`、交易动作收口至 `trade-{actions,exec,preview}.mjs`，票面与市场选择弹窗迁入 Preact，并通过 `disabled={submitting}` + `aria-disabled={blocked}` 保留本地余额拦截提示。
 - **后果**：交接清单中 8 个半成品 worktree 全部抢救完毕（未再直接合并旧 worktree），缓存升级至 `7.21`，legacy 总行数由 `32,132` 进一步降至 **30,531**（76 片，两批累计净减 **3,005 行**）。
+
+## 2026-12-02 · Swarm Batch 3：四大 `ui-controller` 核心业务分片下沉（161/161b、235、040、180）
+
+- **决定一（`161/161b` 图表状态机与离屏渲染器进 Domain）**：将离屏 Canvas 2D 渲染、视口惯性状态机、手势十字线控制器和 HUD 兜底模板拆分为 `chart-canvas-renderer`/`chart-viewport`/`chart-controller`/`chart-svg-markup` 四个独立模块（各 ≤436 行），旧片合计由 1,472 行降至 226 行薄适配器，保留 6px 死区并把 `test/{12,17,26,28}` 源码断言转为行为校验。
+- **决定二（`235` DApp 浏览器流编排进 Domain，签名权死守 `chains/`）**：RPC 分发与审批流进 `dapp-browser-flow.mjs`，Domain 仅接收公钥视图与 `hasMnemonic` 布尔标，实际签名继续强制经 `buildWcPorts`/`runWcRequest` 留在链适配器内。
+- **决定三（`040` 多链余额同步流进 Domain）**：多链扇出、防切钱包串台、乐观扣减对账进 `balance-sync-flow.mjs`，后台静默刷新与用户手动下拉解耦，失败链严守 `null`/`--`。
+- **决定四（`180` 业务流进 Domain，密钥派生隔离到新建 `chains/near/keys-ops.mjs`）**：因 `chains/near/keys.mjs` 已达 593 行接近 600 行硬上限，将助记词/私钥派生与绑定操作放进新建 `keys-ops.mjs`（294 行），业务流与校验规则进 `near-keys-flow.mjs`（446 行）。
+- **后果**：缓存升级至 `7.22`，legacy 总行数由 `30,531` 降至 **27,827**（单批净减 **2,704 行**，累计较交接基线净减 **5,709 行**）。

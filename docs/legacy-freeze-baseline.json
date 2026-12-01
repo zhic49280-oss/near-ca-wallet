@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T15:42:31.464Z",
-  "totalLines": 30531,
+  "generatedAt": "2026-12-01T16:01:03.803Z",
+  "totalLines": 27827,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -152,7 +152,7 @@
     },
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
-      "lines": 793
+      "lines": 308
     },
     {
       "path": "src/parts/ui-controller/050-token-list.part.js",
@@ -240,11 +240,11 @@
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 1107
+      "lines": 182
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
-      "lines": 367
+      "lines": 46
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
@@ -268,7 +268,7 @@
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
-      "lines": 920
+      "lines": 348
     },
     {
       "path": "src/parts/ui-controller/190-mining.part.js",
@@ -300,7 +300,7 @@
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",
-      "lines": 680
+      "lines": 279
     },
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
