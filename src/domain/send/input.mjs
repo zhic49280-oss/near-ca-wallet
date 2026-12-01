@@ -90,6 +90,31 @@ export function validateSendRecipient({ address, detectNetwork = null, validateA
 }
 
 /**
+ * 收款地址校验的展示视图（识别网络 + 逐链校验 + 已本地化错误文案）。
+ * 错误码 → 文案是本层唯一口径，旧层不再写第二份 switch。
+ */
+export function checkSendRecipientAddress({ address = '', detectNetwork = null, validateAddress = null, t = (zh) => zh } = {}) {
+  const tr = typeof t === 'function' ? t : (zh) => zh;
+  const res = validateSendRecipient({ address, detectNetwork, validateAddress });
+  const network = String(res.network || '');
+  if (res.ok) return { network, valid: true, error: '', code: '' };
+  if (res.code === SEND_INPUT_ERRORS.RECIPIENT_INVALID) {
+    return {
+      network,
+      valid: false,
+      code: res.code,
+      error: res.detail || tr('地址校验和无效，请仔细核对大小写或字符', 'Address checksum invalid, please verify')
+    };
+  }
+  return {
+    network,
+    valid: false,
+    code: res.code,
+    error: tr('无法识别地址格式，请核对', 'Unrecognized address format')
+  };
+}
+
+/**
  * 同链/跨链判定：源资产链、目标网络、EVM 目标链三者关系。
  * targetEvmChain 只对 EVM 网络生效，非 EVM 网络忽略。
  */

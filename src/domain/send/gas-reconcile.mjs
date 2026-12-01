@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；实时 Gas 估算、余额换算、Gas 抵扣计划由调用方注入。
 // 返回值只给 code + 参数与建议金额，绝不直接写 DOM 或全局状态。
 
-import { SEND_PREFLIGHT_ERRORS } from './preflight.mjs';
+import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from './preflight.mjs';
 import { SEND_LIVE_GAS_TTL_MS } from './send-asset.mjs';
 
 /** 实时 Gas 暴涨、超出自动微调范围（余额已无法覆盖或涨幅过大）。 */
@@ -168,6 +168,44 @@ export async function reconcileSendLiveGasBeforeSign({
     },
     reason: maxOutNum <= 0 ? 'gas_exceeds_balance' : 'gas_spike_too_large'
   };
+}
+
+/**
+ * 签名前实时 Gas 校准 + Solana 免租复核的单一顺序（签名前后各调用一次）。
+ * 返回 { ok, code, error, gas }：文案由注入的 describeError 生成，判定全部在本层。
+ */
+export async function resolveSendLiveGasForSign({
+  asset = null,
+  avail = null,
+  rawAmtStr = '',
+  isNative = true,
+  isMaxSweep = false,
+  gasPlan = null,
+  liveDecimals = 18,
+  forceRefresh = false,
+  ports = {}
+} = {}) {
+  const describe = typeof ports.describeError === 'function' ? ports.describeError : () => '';
+  const gas = await reconcileSendLiveGasBeforeSign({
+    asset,
+    amountStr: rawAmtStr,
+    avail,
+    gasPlan,
+    isMaxSweep,
+    forceRefresh,
+    liveDecimals,
+    ports
+  });
+  if (!gas.ok) return { ok: false, code: gas.code || '', error: describe(gas) || '', gas };
+  const rent = checkSolRentExemption({
+    chain: asset && asset.blockchain,
+    isNative,
+    available: gas.effectiveAvail,
+    amount: gas.amt,
+    gasBuffer: gas.gasBuffer
+  });
+  if (!rent.ok) return { ok: false, code: rent.code || '', error: describe(rent) || '', gas };
+  return { ok: true, code: '', error: '', gas };
 }
 
 /**

@@ -137,3 +137,18 @@ export function shouldDeferStaleNativeGasCheck({ isNative = false, isMaxSweep = 
   if (isMaxSweep) return true;
   return Boolean(liveGas && cacheKey && liveGas.key === cacheKey && liveGas.data);
 }
+
+/**
+ * 共享执行守卫单例（同一页面内所有发送入口共用，防并发双击/刚成功重复提交）。
+ * 单例生命周期归 Domain；旧层只调用 begin/finish。
+ */
+let _sharedSendGuard = null;
+export function getSendExecutionGuard() {
+  if (!_sharedSendGuard) _sharedSendGuard = createSendExecutionGuard();
+  return _sharedSendGuard;
+}
+
+/** 测试与「换钱包」场景可重置共享守卫。 */
+export function resetSendExecutionGuard() {
+  _sharedSendGuard = null;
+}

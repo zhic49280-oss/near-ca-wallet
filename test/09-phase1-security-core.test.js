@@ -26,7 +26,29 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   // Ensure no direct truthy check on validateChainAddress(...) remains
   const directBoolMatches = sendPart.match(/crypto\.validateChainAddress\([^)]*\)\s*[)&|]/g) || [];
   assert.equal(directBoolMatches.length, 0, 'Must not treat validateChainAddress() object return value as boolean');
-  assert.ok(sendPart.includes("avail === null || avail === undefined"), 'Must guard null balance while syncing');
+
+  // 余额同步中（avail: null）的本地拒绝已迁入 Domain（src/domain/send/flow.mjs）：
+  // 直接调用真实编排函数验证返回 SEND_BALANCE_SYNCING 且零网络/零鉴权。
+  const sendFlow = await import('../src/domain/send/flow.mjs');
+  let authCalled = false;
+  let dispatchCalled = false;
+  const syncRes = await sendFlow.runUnifiedSendFlow({
+    input: {
+      wallet: { id: 'w_sync_guard' },
+      asset: { blockchain: 'near', symbol: 'NEAR', assetId: 'nep141:wrap.near' },
+      recipientText: 'bob.near',
+      amountText: '1',
+      avail: null
+    },
+    ports: {
+      authorize: async () => { authCalled = true; return true; },
+      dispatch: async () => { dispatchCalled = true; return { txHash: 'nope' }; }
+    }
+  });
+  assert.equal(syncRes.ok, false);
+  assert.equal(syncRes.code, 'SEND_BALANCE_SYNCING');
+  assert.equal(authCalled, false, 'Must block before auth when balance is syncing');
+  assert.equal(dispatchCalled, false, 'Must block before dispatch when balance is syncing');
 
   // Arc 原生/预编译地址判定已迁入 Chains（src/chains/evm/erc20.mjs）：旧分片不再自带常量，
   // 因此这里改成调用唯一实现（不读源码找文字，见 AGENTS §10.2）。

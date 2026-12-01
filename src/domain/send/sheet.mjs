@@ -3,6 +3,7 @@
 // 目的：把「资产分组 → 可发送条目 → 币种下拉/默认来源链」的唯一规则从 DOM 事件里搬出来。
 
 import { buildSendSymbolOptions, selectSendSourceEntry } from './send-asset.mjs';
+import { checkSendRecipientAddress } from './input.mjs';
 
 /**
  * 把 buildAllOnChainAssetGroups 的分组整形为发送来源条目，按 symbolKey|chain|contract 去重。
@@ -130,4 +131,33 @@ export function buildSendRecipientDetection({
       : `${tr('已识别目标网络', 'Detected Network')}: ${chainName}`,
     valid: true
   };
+}
+
+/**
+ * 收款地址输入的完整展示模型：识别网络 → 逐链校验 → 链名 → 「已识别目标网络」胶囊文案。
+ * 空地址返回 empty=true（旧层据此隐藏 EVM 胶囊行并清空提示）。
+ */
+export function resolveSendRecipientUi({
+  address = '',
+  detectNetwork = null,
+  validateAddress = null,
+  chainMeta = null,
+  targetEvmChain = '',
+  t = (zh) => zh
+} = {}) {
+  const addr = String(address === undefined || address === null ? '' : address).trim();
+  if (!addr) return { empty: true, network: '', valid: false, error: '', showEvmRow: false, text: '', tone: '' };
+  const check = checkSendRecipientAddress({ address: addr, detectNetwork, validateAddress, t });
+  const net = String(check.network || '');
+  const chainKey = net === 'evm' ? String(targetEvmChain || '') : net;
+  const meta = typeof chainMeta === 'function' && chainKey ? chainMeta(chainKey) : null;
+  const view = buildSendRecipientDetection({
+    network: net,
+    valid: check.valid,
+    errorText: check.error,
+    chainName: meta ? meta.name : '',
+    isEvm: net === 'evm',
+    t
+  });
+  return { empty: false, network: net, valid: check.valid, error: check.error, showEvmRow: view.showEvmRow, text: view.text, tone: view.tone };
 }
