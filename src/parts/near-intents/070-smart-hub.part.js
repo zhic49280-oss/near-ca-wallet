@@ -6,13 +6,31 @@
    * 4) Arc Mainnet (5042) Cross-Chain Relay (1Click <-> Base USDC <-> Relay/Li.Fi <-> KyberSwap Arc)
    */
   // ==================== Smart Hub Router (any chain -> any chain via NEAR liquidity hub) ====================
+  // 薄 delegate：入口/出口剪枝、组合上限、DEX-only 腿判定、收款人解析、候选排序（0.3% 容差）、
+  // 阶段明细与服务费 → src/domain/swap/smart-hub.mjs。
+  // 本片只保留网络编排（1Click / Ref / Jupiter / EVM 聚合器报价）、取消信号与文案。
   // Stages: [1Click bridge-in -> NEAR hub] -> [Ref v2 multi-hop / Rhea CLMM on NEAR] -> [1Click bridge-out -> destination chain]
-  // Every candidate (entry hub x exit hub) is quoted live and the highest final output wins.
-  const SMART_HUBS = [
-    { key: 'wnear', contract: 'wrap.near', asset: 'nep141:wrap.near', decimals: 24, symbol: 'wNEAR' },
-    { key: 'usdc', contract: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', asset: 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', decimals: 6, symbol: 'USDC' },
-    { key: 'prl', contract: 'prl.omft.near', asset: '1cs_v1:near:nep141:prl.omft.near', decimals: 8, symbol: 'PRL' }
-  ];
+  let _smartHubDomainCache;
+  const _smartHubDomainWarned = {};
+  const SMART_HUB_EVM_CHAINS = ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'];
+
+  function getSmartHubDomain() {
+    if (_smartHubDomainCache !== undefined) return _smartHubDomainCache;
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (fw && typeof fw.rankHubCandidates === 'function') return (_smartHubDomainCache = fw);
+    const mod = safeRequire('./domain/swap/smart-hub.mjs');
+    return (_smartHubDomainCache = mod && typeof mod.rankHubCandidates === 'function' ? mod : null);
+  }
+
+  function requireSmartHubDomain(feature) {
+    const mod = getSmartHubDomain();
+    if (mod) return mod;
+    if (!_smartHubDomainWarned[feature]) {
+      _smartHubDomainWarned[feature] = true;
+      console.warn(`[smart-hub] Domain ${feature} unavailable; smart hub route fails explicitly`);
+    }
+    throw new Error(t('智能路由模块不可用', 'Smart hub module unavailable'));
+  }
 
   function chainLabel(bc) {
     const b = String(bc || '').toLowerCase();
@@ -32,6 +50,7 @@
     signal = null
   } = {}) {
     try {
+      const domain = requireSmartHubDomain('quoteSmartHubRoute');
       const contracts = getContractsHelper();
       const nearAcct = String(nearAccountId || '').trim();
       if (!fromToken || !toToken || !nearAcct || !contracts || typeof contracts.quoteNearRefFinanceSwap !== 'function') {
@@ -65,27 +84,32 @@
       if (fromBc === 'near' && toBc === 'near') return { ok: false, error: 'same-chain' };
       const okAmt = (q) => q && q.ok && /^\d+$/.test(String(q.amountOut || '')) && BigInt(q.amountOut) > 0n;
 
-      const isOneClickId = (s) => /^(nep141:|nep245:|1cs_v1:)/i.test(String(s || ''));
-      const originIsSolDex = fromBc === 'sol' && !isOneClickId(fromAsset) && Boolean(fromToken.contractAddress)
-        && fromToken.contractAddress.toLowerCase() !== SOL_NATIVE_WSOL.toLowerCase();
-      const originIsEvmDex = ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'].includes(fromBc) && !isOneClickId(fromAsset) && Boolean(fromToken.contractAddress)
-        && fromToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL;
-      const targetIsSolDex = toBc === 'sol' && !isOneClickId(toAsset) && Boolean(toToken.contractAddress)
-        && toToken.contractAddress.toLowerCase() !== SOL_NATIVE_WSOL.toLowerCase();
-      const targetIsEvmDex = ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'].includes(toBc) && !isOneClickId(toAsset) && Boolean(toToken.contractAddress)
-        && toToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL;
-      const bridgeOutRecipient = targetIsSolDex
-        ? (String(solAddress || '').trim() || recipient)
-        : (targetIsEvmDex
-            ? (/^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || '').trim()) ? evmAddress : recipient)
-            : recipient);
+      const legs = domain.classifyHubLegs(
+        { fromBc, toBc, fromToken, toToken, fromAsset, toAsset },
+        { solNativeMint: SOL_NATIVE_WSOL, evmNativeSentinel: EVM_NATIVE_SENTINEL, evmChains: SMART_HUB_EVM_CHAINS }
+      );
+      const bridgeOutDestAsset = domain.resolveHubBridgeOutDestination({
+        targetIsSolDex: legs.targetIsSolDex,
+        targetIsEvmDex: legs.targetIsEvmDex,
+        toBc,
+        toAsset,
+        solAssetId: SOL_1CLICK_ASSET_ID,
+        evmNativeMap: EVM_NATIVE_1CLICK_MAP
+      });
+      const bridgeOutRecipient = domain.resolveHubBridgeOutRecipient({
+        targetIsSolDex: legs.targetIsSolDex,
+        targetIsEvmDex: legs.targetIsEvmDex,
+        solAddress,
+        evmAddress,
+        recipient
+      });
 
       // Optional Stage 0: Origin Chain DEX -> Origin Chain Native (when origin token is DEX-only)
       let stage0Dex = null;
       let bridgeInOriginAsset = fromAsset;
       let bridgeInAmountRaw = amtStr;
       let bridgeInRefundTo = refundTo || nearAcct;
-      if (originIsSolDex && typeof contracts.quoteSolanaJupiterSwap === 'function') {
+      if (legs.originIsSolDex && typeof contracts.quoteSolanaJupiterSwap === 'function') {
         const jupS0 = await contracts.quoteSolanaJupiterSwap({
           inputMint: fromToken.contractAddress,
           outputMint: SOL_NATIVE_WSOL,
@@ -99,10 +123,8 @@
         stage0Dex = { chain: 'sol', quote: jupS0, label: `${jupS0.bestSource || 'Jupiter'} (➔SOL)` };
         bridgeInOriginAsset = SOL_1CLICK_ASSET_ID;
         bridgeInAmountRaw = String(jupS0.outAmount);
-      } else if (originIsEvmDex && EVM_NATIVE_1CLICK_MAP[fromBc] && typeof contracts.quoteEvmDexSwap === 'function') {
-        const validEvmFrom = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
-          ? evmAddress
-          : (/^0x[0-9a-fA-F]{40}$/.test(String(refundTo || '')) ? refundTo : (/^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : ''));
+      } else if (legs.originIsEvmDex && EVM_NATIVE_1CLICK_MAP[fromBc] && typeof contracts.quoteEvmDexSwap === 'function') {
+        const validEvmFrom = domain.pickEvmAddress([evmAddress, refundTo, recipient]);
         const evmS0 = await contracts.quoteEvmDexSwap({
           chainKey: fromBc,
           srcToken: fromToken.contractAddress,
@@ -124,16 +146,19 @@
 
       // ---- Entry options (pruned: Pearl PRL only enters via PRL hub; non-PRL prioritizes USDC + wNEAR)
       const hasBridgeOut = toBc !== 'near';
-      const entryFeeBps = hasBridgeOut ? 0 : 25;
+      const entryFeeBps = domain.resolveHubEntryFeeBps({ hasBridgeOut });
       let entries = [];
       let bridgeInErr = '';
       if (fromBc === 'near') {
-        entries.push({ contract: fromNearContract, decimals: fromDec, symbol: fromToken.symbol, out: amtStr, bridgeIn: null, hubAsset: fromAsset });
+        entries.push(domain.createNearEntryOption({
+          contract: fromNearContract,
+          decimals: fromDec,
+          symbol: fromToken.symbol,
+          amountRaw: amtStr,
+          hubAsset: fromAsset
+        }));
       } else {
-        const hubs = fromBc === 'prl'
-          ? SMART_HUBS.filter((h) => h.key === 'prl')
-          : SMART_HUBS.filter((h) => h.key === 'usdc' || h.key === 'wnear');
-        const bridged = await Promise.all(hubs.map(async (h) => {
+        const bridged = await Promise.all(domain.selectHubEntryPools(fromBc).map(async (h) => {
           if (String(bridgeInOriginAsset).toLowerCase() === h.asset.toLowerCase()) return null;
           const q = await quoteRawOneClick({
             originAsset: bridgeInOriginAsset,
@@ -150,7 +175,7 @@
             signal: hubSignal
           }).catch((err) => ({ ok: false, error: err && err.message ? err.message : '' }));
           if (!okAmt(q) && q && q.error && !bridgeInErr) bridgeInErr = q.error;
-          return okAmt(q) ? { contract: h.contract, decimals: h.decimals, symbol: h.symbol, out: String(q.amountOut), bridgeIn: q, hubAsset: h.asset } : null;
+          return domain.createBridgedEntryOption({ pool: h, quote: q });
         }));
         entries = bridged.filter(Boolean);
       }
@@ -159,23 +184,10 @@
       }
 
       // ---- Exit options (pruned <= 6 combos max: Pearl PRL exits via PRL hub; other chains via USDC + wNEAR)
-      const bridgeOutDestAsset = targetIsSolDex
-        ? SOL_1CLICK_ASSET_ID
-        : (targetIsEvmDex && EVM_NATIVE_1CLICK_MAP[toBc] ? EVM_NATIVE_1CLICK_MAP[toBc] : toAsset);
       const exits = toBc === 'near'
-        ? [{ contract: toNearContract, decimals: toDec, symbol: toToken.symbol, asset: toAsset, isFinal: true }]
-        : (toBc === 'prl'
-            ? SMART_HUBS.filter((h) => h.key === 'prl').map((h) => ({ contract: h.contract, decimals: h.decimals, symbol: h.symbol, asset: h.asset, isFinal: false }))
-            : SMART_HUBS.filter((h) => h.key === 'usdc' || h.key === 'wnear').map((h) => ({ contract: h.contract, decimals: h.decimals, symbol: h.symbol, asset: h.asset, isFinal: false })));
-
-      const combosRaw = [];
-      entries.forEach((e) => exits.forEach((x) => {
-        if (x.isFinal || fromBc === 'near' || e.contract !== x.contract || String(bridgeInOriginAsset).toLowerCase() !== String(bridgeOutDestAsset).toLowerCase()) {
-          combosRaw.push({ e, x, priority: e.contract === '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1' ? 0 : 1 });
-        }
-      }));
-      combosRaw.sort((a, b) => a.priority - b.priority);
-      const combos = combosRaw.slice(0, 6);
+        ? [domain.createNearExitOption({ contract: toNearContract, decimals: toDec, symbol: toToken.symbol, asset: toAsset })]
+        : domain.selectHubExitPools(toBc).map((h) => domain.createHubExitOption({ pool: h })).filter(Boolean);
+      const combos = domain.buildHubCombinations({ entries, exits, fromBc, bridgeInOriginAsset, bridgeOutDestAsset });
 
       const evaluated = await safeRaceWithGraceWindow(combos.map(async ({ e, x }) => {
         try {
@@ -207,7 +219,7 @@
             finalOut = String(bridgeOut.amountOut);
           }
           let destDexQ = null;
-          if (targetIsSolDex && typeof contracts.quoteSolanaJupiterSwap === 'function') {
+          if (legs.targetIsSolDex && typeof contracts.quoteSolanaJupiterSwap === 'function') {
             destDexQ = await contracts.quoteSolanaJupiterSwap({
               inputMint: SOL_NATIVE_WSOL,
               outputMint: toToken.contractAddress,
@@ -217,10 +229,8 @@
             }).catch(() => null);
             if (!destDexQ || !destDexQ.outAmount || BigInt(destDexQ.outAmount) <= 0n) return null;
             finalOut = String(destDexQ.outAmount);
-          } else if (targetIsEvmDex && typeof contracts.quoteEvmDexSwap === 'function') {
-            const validEvmFrom = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
-              ? evmAddress
-              : (/^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : (/^0x[0-9a-fA-F]{40}$/.test(String(refundTo || '')) ? refundTo : ''));
+          } else if (legs.targetIsEvmDex && typeof contracts.quoteEvmDexSwap === 'function') {
+            const validEvmFrom = domain.pickEvmAddress([evmAddress, recipient, refundTo]);
             destDexQ = await contracts.quoteEvmDexSwap({
               chainKey: toBc,
               srcToken: EVM_NATIVE_SENTINEL,
@@ -235,7 +245,13 @@
             if (!destDexQ || !destDexQ.ok || !destDexQ.amountOut || BigInt(destDexQ.amountOut) <= 0n) return null;
             finalOut = String(destDexQ.amountOut);
           }
-          const stageCount = (stage0Dex ? 1 : 0) + (e.bridgeIn ? 1 : 0) + (swapQ ? 1 : 0) + (bridgeOut ? 1 : 0) + (destDexQ ? 1 : 0);
+          const stageCount = domain.countHubStages({
+            hasOriginDex: Boolean(stage0Dex),
+            hasBridgeIn: Boolean(e.bridgeIn),
+            hasNearSwap: Boolean(swapQ),
+            hasBridgeOut: Boolean(bridgeOut),
+            hasDestDex: Boolean(destDexQ)
+          });
           if (stageCount === 0) return null;
           return { ok: true, amountOut: finalOut, e, x, swapQ, bridgeOut, destDexQ, midOut, finalOut, outBig: BigInt(finalOut), stageCount };
         } catch (_) {
@@ -244,91 +260,37 @@
       }), 1200, 11000);
       if (hubCtrl && !hubCtrl.signal.aborted) hubCtrl.abort();
 
-      const valid = evaluated
-        .map((r) => (r && r.status === 'fulfilled' ? r.value : null))
-        .filter((v) => v && v.outBig > 0n)
-        .sort((a, b) => {
-          if (a.outBig === b.outBig) return a.stageCount - b.stageCount;
-          if (a.stageCount !== b.stageCount) {
-            const fewer = a.stageCount < b.stageCount ? a : b;
-            const more = a.stageCount < b.stageCount ? b : a;
-            if (more.outBig * 1000n <= fewer.outBig * 1003n) {
-              return a === fewer ? -1 : 1;
-            }
-          }
-          return b.outBig > a.outBig ? 1 : -1;
-        });
-      if (valid.length === 0) {
+      const ranked = domain.rankHubCandidates(
+        evaluated.map((r) => (r && r.status === 'fulfilled' ? r.value : null)).filter(Boolean)
+      );
+      if (ranked.length === 0) {
         return { ok: false, error: t('暂无可用的跨链/多跳兑换路径', 'No viable multi-stage route found') };
       }
-      const best = valid[0];
-      const stages = [];
+      const best = ranked[0];
+      const stages = domain.buildHubStages({
+        best,
+        stage0Dex,
+        fromBc,
+        toBc,
+        bridgeInOriginAsset,
+        bridgeOutDestAsset,
+        bridgeOutRecipient
+      });
       const labels = [];
-      if (stage0Dex) {
-        stages.push({
-          type: 'ORIGIN_DEX',
-          chain: stage0Dex.chain,
-          quote: stage0Dex.quote
-        });
-        labels.push(stage0Dex.label);
-      }
+      if (stage0Dex) labels.push(stage0Dex.label);
       if (best.e.bridgeIn) {
-        stages.push({
-          type: 'BRIDGE_IN',
-          originAsset: bridgeInOriginAsset,
-          destinationAsset: best.e.hubAsset,
-          hubContract: best.e.contract,
-          hubDecimals: best.e.decimals,
-          hubSymbol: best.e.symbol,
-          expectedOut: best.e.out
-        });
         labels.push(
-          !best.swapQ && !best.bridgeOut && !best.destDexQ
+          domain.isDirectHubBridge(best)
             ? `1Click (${chainLabel(fromBc)}➔${chainLabel(toBc)})`
             : `1Click (${chainLabel(fromBc)}➔NEAR ${best.e.symbol})`
         );
       }
-      if (best.swapQ) {
-        stages.push({
-          type: 'NEAR_SWAP',
-          tokenIn: best.e.contract,
-          tokenOut: best.x.contract,
-          inDecimals: best.e.decimals,
-          inSymbol: best.e.symbol,
-          outDecimals: best.x.decimals,
-          outSymbol: best.x.symbol,
-          expectedIn: best.e.out,
-          expectedOut: best.midOut,
-          isDcl: Boolean(best.swapQ.isDcl),
-          poolIds: Array.isArray(best.swapQ.poolIds) ? best.swapQ.poolIds : [],
-          refQuote: best.swapQ
-        });
-        labels.push(best.swapQ.label || 'Ref Finance');
-      }
-      if (best.bridgeOut) {
-        stages.push({
-          type: 'BRIDGE_OUT',
-          originAsset: best.x.asset,
-          destinationAsset: bridgeOutDestAsset,
-          hubContract: best.x.contract,
-          hubDecimals: best.x.decimals,
-          hubSymbol: best.x.symbol,
-          recipient: bridgeOutRecipient,
-          expectedIn: best.midOut,
-          expectedOut: best.bridgeOut.amountOut
-        });
-        labels.push(`1Click (NEAR➔${chainLabel(toBc)})`);
-      }
+      if (best.swapQ) labels.push(best.swapQ.label || 'Ref Finance');
+      if (best.bridgeOut) labels.push(`1Click (NEAR➔${chainLabel(toBc)})`);
       if (best.destDexQ) {
-        stages.push({
-          type: 'DEST_DEX',
-          chain: toBc,
-          quote: best.destDexQ
-        });
         labels.push(best.destDexQ.routeLabel || best.destDexQ.bestSource || best.destDexQ.label || `${toBc.toUpperCase()} DEX`);
       }
-      const routeLabel = `${valid.length > 1 ? '⚡ ' : ''}${labels.join(' + ')}`;
-      const hasAny1Click = Boolean(best.e.bridgeIn || best.bridgeOut);
+      const routeLabel = `${ranked.length > 1 ? '⚡ ' : ''}${labels.join(' + ')}`;
       return {
         ok: true,
         compositeType: 'SMART_HUB_ROUTE',
@@ -339,8 +301,8 @@
         amountOutFormatted: fromBaseUnits(best.finalOut, toDec),
         amountInUsd: (best.e.bridgeIn && best.e.bridgeIn.amountInUsd) || null,
         amountOutUsd: (best.bridgeOut && best.bridgeOut.amountOutUsd) || null,
-        serviceFeeBps: hasAny1Click ? 25 : 0,
-        comparedPools: valid.length,
+        serviceFeeBps: domain.resolveHubServiceFeeBps({ hasBridgeIn: Boolean(best.e.bridgeIn), hasBridgeOut: Boolean(best.bridgeOut) }),
+        comparedPools: ranked.length,
         bestSource: labels.join(' + '),
         routeLabel,
         error: null
@@ -399,4 +361,3 @@
       })
     ]);
   }
-
