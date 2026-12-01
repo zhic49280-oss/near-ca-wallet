@@ -109,8 +109,29 @@ test('v6.36 Audit Fixes: Hyperliquid TP/SL market triggers include protective sl
 });
 
 test('v6.36 Audit Fixes: NEAR key delete blocks In-Use key & sw.js/server.js hardened for v6.36', async () => {
-  const keysSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/090-near-keys.part.js'), 'utf8');
-  assert.ok(keysSrc.includes('resolvedTarget === creds.publicKeyStr'), 'Must block deleting active key');
+  // 行为断言（替代旧的源码字符串查找）：删除当前正在使用的密钥必须在本地拦截，且零 RPC 请求。
+  const { cryptoEngine } = require('./helpers.js');
+  const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
+  const inUseWallet = state.normalizeWalletRecord({
+    id: 'w_v636_in_use',
+    mnemonic: TEST_MNEMONIC,
+    nearAddress: keys.nearAddress,
+    nearPublicKey: keys.nearPublicKey,
+    nearPrivateKey: keys.nearPrivateKey,
+    nativeBalances: { near: 1 }
+  });
+  let rpcCalls = 0;
+  await withMockedFetch(async () => {
+    rpcCalls += 1;
+    return jsonResponse({});
+  }, async () => {
+    await assert.rejects(
+      () => chainContracts.deleteNearAccessKeyAsync({ wallet: inUseWallet, targetPublicKeyStr: inUseWallet.nearPublicKey }),
+      /安全拦截|Safety block|不能删除当前钱包/,
+      'Must block deleting active key'
+    );
+  });
+  assert.equal(rpcCalls, 0, 'In-use key delete must be blocked locally before any RPC');
 
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
   assert.match(swSrc, /nexus-wallet-v(?:6\.(?:3[7-9]|[4-9]\d)|[7-9]\.\d+)/, 'sw.js must be bumped to >= v6.37');

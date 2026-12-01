@@ -1,4 +1,30 @@
   // ==================== Multi-Chain Balance & Price Sync ====================
+  // 余额同步纯逻辑的唯一实现在 src/domain/wallet/balance-sync.mjs：
+  // 并发闸门、质押/发现 TTL、乐观扣款与回填对账、软超时、失败链降级显示（-- 而非 0）。
+  // 旧分片只保留请求编排、DOM 与 renderAll；缺桥时 console.warn 一次并明确失败。
+
+  let _balanceSyncDomain = null;
+  let _balanceSyncWarned = false;
+  function requireBalanceSyncDomain(feature) {
+    if (!_balanceSyncDomain) {
+      _balanceSyncDomain = (globalThis.NearCAExecution && globalThis.NearCAExecution.balanceSync) || safeRequire('./domain/wallet/balance-sync.mjs') || null;
+      if (!_balanceSyncDomain && !_balanceSyncWarned) {
+        _balanceSyncWarned = true;
+        console.warn('[legacy] balance-sync domain bridge unavailable (NearCAExecution.balanceSync / src/domain/wallet/balance-sync.mjs); balance sync will fail explicitly');
+      }
+    }
+    if (_balanceSyncDomain) return _balanceSyncDomain;
+    const err = new Error(t('余额同步模块不可用，请更新应用后重试', 'Balance sync module unavailable; please update the app'));
+    err.code = 'BALANCE_SYNC_DOMAIN_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  let _pendingSpendStore = null;
+  function getPendingSpendStore() {
+    if (!_pendingSpendStore) _pendingSpendStore = requireBalanceSyncDomain('pendingSpendStore').createPendingSpendStore();
+    return _pendingSpendStore;
+  }
 
   let _priceIndexMap = new Map();
   let _priceIndexLiveRef = null;
@@ -134,11 +160,8 @@
   const _nearDiscoverCooldown = new Map();
 
   function ensureStakingMetricsFresh(maxAgeMs = 300_000) {
-    const st = getState();
-    const stale = !st.staking.pools || !st.staking.updatedAt || (Date.now() - st.staking.updatedAt > maxAgeMs);
-    if (stale && !st.staking.loading) {
-      refreshStakingMetrics(false);
-    }
+    const { pools, updatedAt, loading } = getState().staking;
+    if (requireBalanceSyncDomain('stakingMetricsTtl').shouldRefreshStakingMetrics({ pools, updatedAt, loading, maxAgeMs })) refreshStakingMetrics(false);
   }
 
   let _pendingPostRefresh = false;
@@ -151,8 +174,14 @@
     const wallet = st.getActiveWallet();
     const isDifferentWallet = Boolean(wallet && _refreshingWalletId && _refreshingWalletId !== wallet.id);
     if (!wallet) return;
-    if (_isRefreshing && !isDifferentWallet && (!showFeedback || _feedbackRefreshing)) {
-      if (!showFeedback) _pendingPostRefresh = true;
+    const gate = requireBalanceSyncDomain('refreshGate').shouldSkipConcurrentRefresh({
+      isRefreshing: _isRefreshing,
+      isDifferentWallet,
+      showFeedback,
+      feedbackRefreshing: _feedbackRefreshing
+    });
+    if (gate.skip) {
+      if (gate.queueAfter) _pendingPostRefresh = true;
       return;
     }
 
@@ -206,8 +235,13 @@
       // Non-blocking .near named-account discovery in parallel (never permanently lock when empty/failed)
       let discoveredNamedAccount = null;
       const nearCheckKey = String(wallet.id || wallet.nearPublicKey || '');
-      const lastNearEmptyTs = _nearDiscoverCooldown.get(nearCheckKey) || 0;
-      if (!wallet.nearNamedAccount && wallet.nearPublicKey && (Date.now() - lastNearEmptyTs >= 15000) && typeof contracts.discoverNearAccountsByPublicKeyAsync === 'function') {
+      const shouldDiscover = requireBalanceSyncDomain('nearDiscoverGate').shouldDiscoverNearAccount({
+        namedAccount: wallet.nearNamedAccount,
+        publicKey: wallet.nearPublicKey,
+        now: Date.now(),
+        lastCheckedAt: _nearDiscoverCooldown.get(nearCheckKey) || 0
+      });
+      if (shouldDiscover && typeof contracts.discoverNearAccountsByPublicKeyAsync === 'function') {
         _nearDiscoverCooldown.set(nearCheckKey, Date.now());
         contracts.discoverNearAccountsByPublicKeyAsync(wallet.nearPublicKey).then((discovered) => {
           if (!Array.isArray(discovered) || discovered.length === 0) {
@@ -327,7 +361,7 @@
         }, 250);
       };
 
-      const shouldSyncPositions = showFeedback || st.activeTab === 'earn' || (Date.now() - _lastStakingPositionsSyncAt > 120_000);
+      const shouldSyncPositions = requireBalanceSyncDomain('stakingTtl').shouldSyncStakingPositions({ now: Date.now(), lastSyncAt: _lastStakingPositionsSyncAt, activeTab: st.activeTab, showFeedback });
       if (shouldSyncPositions) {
         _lastStakingPositionsSyncAt = Date.now();
         if (nearAccountId && typeof contracts.fetchNearAccountStakingPositionsAsync === 'function') {
@@ -358,35 +392,7 @@
           }).catch(() => {});
         }
       }
-      const softCapPromise = (promise, ms) => {
-        if (!showFeedback || typeof setTimeout !== 'function') return promise;
-        return new Promise((resolve) => {
-          let settled = false;
-          const tmr = setTimeout(() => {
-            if (!settled) {
-              settled = true;
-              resolve(null);
-            }
-          }, ms);
-          if (tmr && typeof tmr.unref === 'function') tmr.unref();
-          Promise.resolve(promise).then(
-            (val) => {
-              if (!settled) {
-                settled = true;
-                clearTimeout(tmr);
-                resolve(val);
-              }
-            },
-            () => {
-              if (!settled) {
-                settled = true;
-                clearTimeout(tmr);
-                resolve(null);
-              }
-            }
-          );
-        });
-      };
+      const softCapPromise = (promise, ms) => requireBalanceSyncDomain('softCap').softCapPromise(promise, ms, { enabled: showFeedback });
 
       const [
         pricesRes,
@@ -464,23 +470,20 @@
         }).catch(() => null), 3000) : Promise.resolve(null),
         (wallet.address && typeof contracts.fetchPearlNativeBalance === 'function')
           ? softCapPromise(contracts.fetchPearlNativeBalance(wallet.address).then((res) => {
-              if (!isStaleRefresh() && res && typeof res.formatted === 'number' && Number.isFinite(res.formatted)) {
-                wallet.nativeBalances.prl = reconcileFetchedChainBalance(wallet, 'prl', res.formatted);
-                scheduleProgressiveWalletRender();
-                return wallet.nativeBalances.prl;
-              }
-              return null;
+              const live = requireBalanceSyncDomain('prlBalance').normalizeFetchedChainBalance({ chain: 'prl', value: res && res.formatted });
+              if (isStaleRefresh() || live.status !== 'live') return null;
+              wallet.nativeBalances.prl = reconcileFetchedChainBalance(wallet, 'prl', live.value);
+              scheduleProgressiveWalletRender();
+              return wallet.nativeBalances.prl;
             }).catch(() => null), 3000)
           : Promise.resolve(null),
         (wallet.btcAddress && typeof contracts.fetchBitcoinNativeBalance === 'function')
           ? softCapPromise(contracts.fetchBitcoinNativeBalance(wallet.btcAddress).then((res) => {
-              const bal = res && typeof res.formatted === 'number' ? res.formatted : (typeof res === 'number' ? res : null);
-              if (!isStaleRefresh() && typeof bal === 'number' && Number.isFinite(bal)) {
-                wallet.nativeBalances.btc = reconcileFetchedChainBalance(wallet, 'btc', bal);
-                scheduleProgressiveWalletRender();
-                return wallet.nativeBalances.btc;
-              }
-              return null;
+              const live = requireBalanceSyncDomain('btcBalance').normalizeFetchedChainBalance({ chain: 'btc', value: res && typeof res === 'number' ? res : res && res.formatted });
+              if (isStaleRefresh() || live.status !== 'live') return null;
+              wallet.nativeBalances.btc = reconcileFetchedChainBalance(wallet, 'btc', live.value);
+              scheduleProgressiveWalletRender();
+              return wallet.nativeBalances.btc;
             }).catch(() => null), 3000)
           : Promise.resolve(null),
         ...evmAllChainKeys.map((ck) => {
@@ -579,11 +582,14 @@
       st.saveWallets();
       renderAll();
 
-      const anyTimedOut = (nearAccountId && nearBalRes === null) ||
-        (wallet.solAddress && solBalRes === null) ||
-        (wallet.evmAddress && evmBatchResults.some((r) => r === null)) ||
-        (wallet.address && typeof contracts.fetchPearlNativeBalance === 'function' && prlBalRes === null) ||
-        (wallet.btcAddress && typeof contracts.fetchBitcoinNativeBalance === 'function' && btcBalRes === null);
+      const syncChains = [
+        { chain: 'near', required: Boolean(nearAccountId), status: nearBalRes === null ? 'failed' : 'live' },
+        { chain: 'sol', required: Boolean(wallet.solAddress), status: solBalRes === null ? 'failed' : 'live' },
+        { chain: 'prl', required: Boolean(wallet.address && typeof contracts.fetchPearlNativeBalance === 'function'), status: prlBalRes === null ? 'failed' : 'live' },
+        { chain: 'btc', required: Boolean(wallet.btcAddress && typeof contracts.fetchBitcoinNativeBalance === 'function'), status: btcBalRes === null ? 'failed' : 'live' },
+        ...evmAllChainKeys.map((ck, i) => ({ chain: ck, required: Boolean(wallet.evmAddress), status: evmBatchResults[i] === null ? 'failed' : 'live' }))
+      ];
+      const anyTimedOut = requireBalanceSyncDomain('syncSummary').summarizeChainSync({ chains: syncChains }).anyTimedOut;
       if (showFeedback) {
         showToast(anyTimedOut ? t('部分链仍在后台同步中...', 'Syncing remaining chains...') : t('多链资产已同步', 'Balances synced'));
       }
@@ -624,32 +630,25 @@
     }
   }
 
-  const _pendingChainSpends = new Map();
-
   function applyOptimisticChainSpend(wallet, chainKey, transferAmount, feeAmount = 0, txHash = '') {
     if (!wallet || !wallet.id || !chainKey) return null;
     const st = getState();
     const contracts = getContracts();
     const ck = String(chainKey).toLowerCase();
-    const amtNum = Number(transferAmount);
-    const feeNum = Number(feeAmount);
-    const spentTotal = (Number.isFinite(amtNum) && amtNum > 0 ? amtNum : 0) + (Number.isFinite(feeNum) && feeNum > 0 ? feeNum : 0);
-    if (spentTotal <= 0) return null;
-
     if (!wallet.nativeBalances || typeof wallet.nativeBalances !== 'object') wallet.nativeBalances = {};
-    const prevBal = Number(wallet.nativeBalances[ck] ?? 0);
-    const nextBal = Math.max(0, Number((prevBal - spentTotal).toFixed(8)));
+    const optimistic = requireBalanceSyncDomain('applyOptimisticChainSpend').computeOptimisticBalance({
+      prevBalance: wallet.nativeBalances[ck],
+      transferAmount,
+      feeAmount
+    });
+    if (!optimistic) return null;
+    const { prevBal, spentTotal, nextBal } = optimistic;
     wallet.nativeBalances[ck] = nextBal;
     if (st && typeof st.syncWalletCompatBalances === 'function') {
       st.syncWalletCompatBalances(wallet);
     }
 
-    _pendingChainSpends.set(`${wallet.id}:${ck}`, {
-      txHash: String(txHash || ''),
-      prevBal,
-      spentTotal,
-      expiresAt: Date.now() + 90_000
-    });
+    getPendingSpendStore().record({ walletId: wallet.id, chain: ck, txHash, prevBal, spentTotal });
 
     if (st && typeof st.saveWalletsDebounced === 'function') st.saveWalletsDebounced();
     else if (st && typeof st.saveWallets === 'function') st.saveWallets();
@@ -690,25 +689,8 @@
   }
 
   function reconcileFetchedChainBalance(wallet, chainKey, liveBal) {
-    const cleanLive = Number(liveBal);
-    if (!Number.isFinite(cleanLive) || !wallet || !wallet.id) return liveBal;
-    const key = `${wallet.id}:${String(chainKey || '').toLowerCase()}`;
-    const pending = _pendingChainSpends.get(key);
-    if (!pending) return cleanLive;
-    if (Date.now() > pending.expiresAt) {
-      _pendingChainSpends.delete(key);
-      return cleanLive;
-    }
-    const optimisticBal = Math.max(0, Number((pending.prevBal - pending.spentTotal).toFixed(8)));
-    if (cleanLive <= pending.prevBal - pending.spentTotal * 0.5 + 1e-6) {
-      _pendingChainSpends.delete(key);
-      return cleanLive;
-    }
-    if (Math.abs(cleanLive - pending.prevBal) <= 1e-6) {
-      return optimisticBal;
-    }
-    _pendingChainSpends.delete(key);
-    return cleanLive;
+    if (!wallet || !wallet.id) return liveBal;
+    return getPendingSpendStore().reconcile({ walletId: wallet.id, chain: chainKey, liveBalance: liveBal }).balance;
   }
 
   function computePtrPullDistance(dy, maxPull = 68) {

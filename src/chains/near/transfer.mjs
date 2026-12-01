@@ -214,12 +214,57 @@ export function extractNearOutcomeFailure(result) {
   return null;
 }
 
-function isTimeoutLike(err) {
+export function isNearTimeoutError(err) {
   const msg = String((err && err.message) || '');
   return Boolean(
     (err && (err.name === 'AbortError' || err.status === 408 || err.status === 504)) ||
     /timeout|timed out|abort|504|408|network/i.test(msg)
   );
+}
+
+/**
+ * 广播已签名交易并给出终态结果（`broadcast_tx_commit` + 超时后按 hash 轮询）。
+ * 转账与访问密钥操作共用这一份实现；超时不等于失败，绝不重复发送。
+ */
+export async function broadcastSignedNearTx({ rpcPost, signedTxBase64, txHash, signerId, timeoutMs = 18000 } = {}) {
+  if (typeof rpcPost !== 'function') throw new NearTransferError('NEAR_RPC_REQUIRED', 'rpcPost is required');
+  if (!signedTxBase64) throw new NearTransferError('NEAR_TX_PARAMS_MISSING', 'signedTxBase64 is required');
+  let txRes = null;
+  try {
+    txRes = await rpcPost(
+      {
+        jsonrpc: '2.0',
+        id: 'tx',
+        method: 'broadcast_tx_commit',
+        params: [signedTxBase64]
+      },
+      timeoutMs
+    );
+  } catch (broadcastErr) {
+    if (!isNearTimeoutError(broadcastErr) || !txHash) throw broadcastErr;
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const checkRes = await Promise.resolve()
+        .then(() => rpcPost({
+          jsonrpc: '2.0',
+          id: `tx-status-${attempt}`,
+          method: 'EXPERIMENTAL_tx_status',
+          params: [txHash, signerId]
+        }, 6000))
+        .catch(() => null);
+      const status = checkRes && checkRes.result && checkRes.result.status;
+      const isFinal = Boolean(status && (status.SuccessValue !== undefined || status.SuccessReceiptId !== undefined || status.Failure !== undefined));
+      if (isFinal) { txRes = checkRes; break; }
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+    if (!txRes) throw broadcastErr;
+  }
+
+  if (!txRes || txRes.error) {
+    throw new NearTransferError('NEAR_BROADCAST_FAILED', formatNearRpcError(txRes && txRes.error, 'NEAR transaction broadcast failed'));
+  }
+  const receiptFailure = extractNearOutcomeFailure(txRes.result);
+  if (receiptFailure) throw new NearTransferError('NEAR_RECEIPT_FAILURE', receiptFailure);
+  return txRes.result;
 }
 
 export function createNearTransferAdapter({ rpcPost, explorerBase = NEAR_EXPLORER_TX } = {}) {
@@ -258,41 +303,14 @@ export function createNearTransferAdapter({ rpcPost, explorerBase = NEAR_EXPLORE
         amountYocto
       });
 
-      let txRes = null;
-      try {
-        txRes = await rpcPost({
-          jsonrpc: '2.0',
-          id: 'tx',
-          method: 'broadcast_tx_commit',
-          params: [built.signedTxBase64]
-        }, 18000);
-      } catch (broadcastErr) {
-        if (!isTimeoutLike(broadcastErr)) throw broadcastErr;
-        // 广播超时不等于失败：用已知 tx hash 轮询最终状态，避免重复发送。
-        for (let attempt = 0; attempt < 6; attempt += 1) {
-          const checkRes = await Promise.resolve()
-            .then(() => rpcPost({
-              jsonrpc: '2.0',
-              id: `tx-status-${attempt}`,
-              method: 'EXPERIMENTAL_tx_status',
-              params: [built.txHash, accountId]
-            }, 6000))
-            .catch(() => null);
-          const status = checkRes && checkRes.result && checkRes.result.status;
-          const isFinal = Boolean(status && (status.SuccessValue !== undefined || status.SuccessReceiptId !== undefined || status.Failure !== undefined));
-          if (isFinal) { txRes = checkRes; break; }
-          await new Promise((resolve) => setTimeout(resolve, 1500));
-        }
-        if (!txRes) throw broadcastErr;
-      }
-
-      if (!txRes || txRes.error) {
-        throw new NearTransferError('NEAR_BROADCAST_FAILED', formatNearRpcError(txRes && txRes.error, 'NEAR transaction broadcast failed'));
-      }
-      const receiptFailure = extractNearOutcomeFailure(txRes.result);
-      if (receiptFailure) throw new NearTransferError('NEAR_RECEIPT_FAILURE', receiptFailure);
-      const txHash = (txRes.result && txRes.result.transaction && txRes.result.transaction.hash) || built.txHash;
-      return { txHash, explorerUrl: txHash ? `${explorerBase}${txHash}` : '', result: txRes.result };
+      const result = await broadcastSignedNearTx({
+        rpcPost,
+        signedTxBase64: built.signedTxBase64,
+        txHash: built.txHash,
+        signerId: accountId
+      });
+      const txHash = (result && result.transaction && result.transaction.hash) || built.txHash;
+      return { txHash, explorerUrl: txHash ? `${explorerBase}${txHash}` : '', result };
     }
   };
 }
