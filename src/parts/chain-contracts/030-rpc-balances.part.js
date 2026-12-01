@@ -21,37 +21,42 @@
     return res.data;
   }
 
-  const _fastNearFtCache = new Map();
-  const _fastNearFtInFlight = new Map();
+  // FastNear FT 余额：单飞 + 10s TTL 复用 Infra（src/infra/rpc-pool.mjs 的 createSingleFlight），
+  // 不再手写 in-flight/cache；scope 传当前 fetch 引用，隔离测试替换的 globalThis.fetch。
+  let _fastNearFtFlight = null;
+  let _fastNearFtFlightWarned = false;
+  function getFastNearFtFlight() {
+    if (_fastNearFtFlight) return _fastNearFtFlight;
+    const infra = getInfra();
+    if (!infra || typeof infra.createSingleFlight !== 'function') return null;
+    _fastNearFtFlight = infra.createSingleFlight({ ttlMs: 10000, maxEntries: 40 });
+    return _fastNearFtFlight;
+  }
 
   async function fetchFastNearAccountFt(acct, timeoutMs = 4000) {
     const cleanAcct = String(acct || '').trim().toLowerCase();
     if (!cleanAcct) return null;
-    const curFetch = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
-    const hit = _fastNearFtCache.get(cleanAcct);
-    if (hit && hit.fetchRef === curFetch && Date.now() - hit.ts < 10000) {
-      return hit.val;
-    }
-    const inflight = _fastNearFtInFlight.get(cleanAcct);
-    if (inflight && inflight.fetchRef === curFetch) {
-      return inflight.promise;
-    }
-    const promise = fetchJsonWithTimeout(
-      `https://api.fastnear.com/v1/account/${encodeURIComponent(cleanAcct)}/ft`,
-      {},
-      timeoutMs
-    ).then((resp) => {
-      if (resp) {
-        _fastNearFtCache.set(cleanAcct, { ts: Date.now(), fetchRef: curFetch, val: resp });
-        if (_fastNearFtCache.size > 40) _fastNearFtCache.delete(_fastNearFtCache.keys().next().value);
+    const url = `https://api.fastnear.com/v1/account/${encodeURIComponent(cleanAcct)}/ft`;
+    const load = () => fetchJsonWithTimeout(url, {}, timeoutMs);
+    const flight = getFastNearFtFlight();
+    if (!flight) {
+      if (!_fastNearFtFlightWarned) {
+        _fastNearFtFlightWarned = true;
+        console.warn('[legacy] Infra single-flight unavailable; FastNear FT requests will not be deduped');
       }
-      return resp;
-    }).finally(() => {
-      const cur = _fastNearFtInFlight.get(cleanAcct);
-      if (cur && cur.promise === promise) _fastNearFtInFlight.delete(cleanAcct);
-    });
-    _fastNearFtInFlight.set(cleanAcct, { fetchRef: curFetch, promise });
-    return promise;
+      return load();
+    }
+    const curFetch = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
+    return flight.run(cleanAcct, load, { scope: curFetch });
+  }
+
+  /** 只读扇出的并发阀：唯一实现在 Infra（mapWithConcurrency）；缺桥时退化为全并发，不丢请求。 */
+  async function runWithConcurrency(items, limit, worker) {
+    const infra = getInfra();
+    if (infra && typeof infra.mapWithConcurrency === 'function') {
+      return infra.mapWithConcurrency(items, limit, worker);
+    }
+    return Promise.all((Array.isArray(items) ? items : []).map(worker));
   }
 
   /**
@@ -90,8 +95,10 @@
         viewNearContractCall('contract.main.burrow.near', 'get_account', { account_id: acct }).catch(() => null)
       ]);
       const pools = full && Array.isArray(full.pools) ? full.pools : [];
-      const validatorResults = await Promise.all(
-        pools.slice(0, 12).map(async (p) => {
+      const validatorResults = await runWithConcurrency(
+        pools.slice(0, 12),
+        6,
+        async (p) => {
           const poolId = String(p && p.pool_id || '').trim();
           if (!poolId) return null;
           const accInfo = await viewNearContractCall(poolId, 'get_account', { account_id: acct }).catch(() => null);
@@ -111,7 +118,7 @@
             totalNear,
             canWithdraw: Boolean(accInfo.can_withdraw) && unstakedRaw > 10n ** 18n
           };
-        })
+        }
       );
       validatorResults.filter(Boolean).forEach((pos) => positions.push(pos));
 
@@ -184,16 +191,18 @@
       }
 
       // Check xRHEA unstake requests + Meta Pool / LiNEAR / Rhea LST pending unstaked NEAR
-      const [xrheaReqs, ...lstUnstakeStates] = await Promise.all([
-        viewNearContractCall('xtoken.rhealab.near', 'get_account_unstake_requests', { account_id: acct }).catch(() => null),
-        ...['lst.rhealab.near', 'meta-pool.near', 'linear-protocol.near', 'v2-nearx.stader-labs.near'].map(async (cid) => {
+      const xrheaReqs = await viewNearContractCall('xtoken.rhealab.near', 'get_account_unstake_requests', { account_id: acct }).catch(() => null);
+      const lstUnstakeStates = await runWithConcurrency(
+        ['lst.rhealab.near', 'meta-pool.near', 'linear-protocol.near', 'v2-nearx.stader-labs.near'],
+        4,
+        async (cid) => {
           const [amtStr, availFlag] = await Promise.all([
             viewNearContractCall(cid, 'get_account_unstaked_balance', { account_id: acct }).catch(() => null),
             viewNearContractCall(cid, 'is_account_unstaked_balance_available', { account_id: acct }).catch(() => null)
           ]);
           return { cid, amtStr, availFlag: Boolean(availFlag) };
-        })
-      ]);
+        }
+      );
 
       if (Array.isArray(xrheaReqs) && xrheaReqs.length > 0) {
         const nowNs = BigInt(Date.now()) * 1000000n;
@@ -472,107 +481,47 @@
     return wallet;
   }
 
-  function resolveCanonicalChainKey(chain) {
-    const raw = String(chain || '').trim().toLowerCase();
-    return Object.prototype.hasOwnProperty.call(GAS_CHAIN_ALIASES, raw) ? GAS_CHAIN_ALIASES[raw] : raw;
-  }
-
-  function hasOwnProp(obj, key) {
-    return Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+  // ==================== 钱包链余额解析与前置校验（Domain 唯一实现） ====================
+  // 唯一实现：src/domain/amounts/balance-guard.mjs（纯函数）。这里只注入链别名表、Gas 预留与语言。
+  // 桥接缺失时显式失败：校验抛 BALANCE_GUARD_UNAVAILABLE，余额解析返回 null（UI 显示 --，绝不写 0）。
+  let _amountsBridge = null;
+  let _amountsWarned = false;
+  function getAmountsBridge() {
+    if (_amountsBridge) return _amountsBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null;
+    const mod = bridge || safeRequire('./domain/amounts/balance-guard.mjs');
+    if (!mod) {
+      if (!_amountsWarned) {
+        _amountsWarned = true;
+        console.warn('[legacy] amounts balance-guard bridge unavailable; balance pre-checks are fail-closed');
+      }
+      return null;
+    }
+    _amountsBridge = mod;
+    return mod;
   }
 
   function resolveWalletChainBalance(wallet, chain) {
-    if (!wallet) return 0;
-    const c = resolveCanonicalChainKey(chain);
-    const nb = wallet.nativeBalances && typeof wallet.nativeBalances === 'object' ? wallet.nativeBalances : {};
-    if (c === 'near') {
-      const rawNear = wallet.nearBalance !== undefined && wallet.nearBalance !== null ? wallet.nearBalance : (hasOwnProp(nb, 'near') ? nb.near : undefined);
-      const val = Number(rawNear);
-      return Number.isFinite(val) ? val : 0;
-    }
-    if (c === 'prl') {
-      const rawPrl = wallet.balance !== undefined && wallet.balance !== null ? wallet.balance : (hasOwnProp(nb, 'prl') ? nb.prl : undefined);
-      const val = Number(rawPrl);
-      return Number.isFinite(val) ? val : 0;
-    }
-    const mb = wallet.multiBalances && typeof wallet.multiBalances === 'object' ? wallet.multiBalances : {};
-    if (c === 'bsc') {
-      const rawBsc =
-        hasOwnProp(mb, 'bnb') && mb.bnb !== undefined && mb.bnb !== null
-          ? mb.bnb
-          : hasOwnProp(mb, 'bsc') && mb.bsc !== undefined && mb.bsc !== null
-            ? mb.bsc
-            : hasOwnProp(nb, 'bsc') && nb.bsc !== undefined && nb.bsc !== null
-              ? nb.bsc
-              : hasOwnProp(nb, 'bnb')
-                ? nb.bnb
-                : undefined;
-      const val = Number(rawBsc);
-      return Number.isFinite(val) ? val : 0;
-    }
-    const rawMb = hasOwnProp(mb, c) ? mb[c] : undefined;
-    const rawNb = hasOwnProp(nb, c) ? nb[c] : undefined;
-    const rawVal = rawMb !== undefined && rawMb !== null ? rawMb : rawNb;
-    const val = Number(rawVal);
-    return Number.isFinite(val) ? val : 0;
+    const mod = getAmountsBridge();
+    if (!mod) return null;
+    return mod.resolveWalletChainBalance(wallet, chain, { aliases: GAS_CHAIN_ALIASES });
   }
 
   /**
    * Strict local balance pre-validation executed BEFORE firing RPC/aggregator requests.
    * Throws an Error with bilingual Insufficient balance details if funds (including gasBuffer) are insufficient.
    */
-  function validateSufficientChainBalance({
-    wallet,
-    chain,
-    tokenSymbol,
-    amount,
-    isNative = false,
-    tokenBalance = null,
-    gasBuffer = null,
-    allowZeroAmount = false
-  } = {}) {
-    const reqAmt = Number(amount);
-    if (!Number.isFinite(reqAmt) || (allowZeroAmount ? reqAmt < 0 : reqAmt <= 0)) {
-      throw new Error(t('请输入有效金额', 'Enter a valid positive amount'));
-    }
-
-    const chainKey = resolveCanonicalChainKey(chain);
-    const sym = tokenSymbol || chainKey.toUpperCase() || 'TOKEN';
-    const available =
-      tokenBalance !== null && tokenBalance !== undefined
-        ? (Number.isFinite(Number(tokenBalance)) ? Number(tokenBalance) : 0)
-        : resolveWalletChainBalance(wallet, chainKey);
-
-    let effectiveBuffer = 0;
-    if (isNative) {
-      if (gasBuffer !== null && gasBuffer !== undefined && Number.isFinite(Number(gasBuffer))) {
-        effectiveBuffer = Math.max(0, Number(gasBuffer));
-      } else {
-        effectiveBuffer = getNativeGasReserve(chainKey);
-      }
-    }
-
-    const requiredTotal = reqAmt + effectiveBuffer;
-    if (available + 1e-12 < reqAmt || available + 1e-12 < requiredTotal) {
-      const availFormatted = available.toFixed(4);
-      const zhMsg = `${sym} 余额不足 (当前可用: ${availFormatted} ${sym})`;
-      const enMsg = `Insufficient ${sym} (Available: ${availFormatted} ${sym})`;
-      const lang = getConfiguredLang();
-      const message = lang === 'en' ? enMsg : zhMsg;
-      const err = new Error(message);
-      err.code = 'INSUFFICIENT_BALANCE';
-      err.zhMessage = zhMsg;
-      err.enMessage = enMsg;
-      err.available = available;
-      err.required = requiredTotal;
+  function validateSufficientChainBalance(opts = {}) {
+    const mod = getAmountsBridge();
+    if (!mod) {
+      const err = new Error(t('余额校验模块不可用，请更新应用后重试', 'Balance guard unavailable; please update the app'));
+      err.code = 'BALANCE_GUARD_UNAVAILABLE';
       throw err;
     }
-
-    return {
-      ok: true,
-      available,
-      required: requiredTotal,
-      gasBuffer: effectiveBuffer
-    };
+    return mod.validateSufficientChainBalance(opts, {
+      aliases: GAS_CHAIN_ALIASES,
+      gasReserve: getNativeGasReserve,
+      translate: t,
+      lang: getConfiguredLang()
+    });
   }
-

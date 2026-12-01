@@ -298,6 +298,89 @@ export function createJsonRpcCaller({
 }
 
 /**
+ * 并发阀：按 limit 分批并发执行 worker，结果按输入顺序返回。
+ * 用于「一次要打 N 个只读请求」的编排（例如节点/合约扇出），避免每个调用方各写一套手写信号量与
+ * Promise.all 分片；worker 抛错会中断并把错误交给调用方（调用方自己决定降级）。
+ *
+ * @template T, R
+ * @param {T[]} items
+ * @param {number} limit 并发上限（≤0/非数字按 1 处理）
+ * @param {(item: T, index: number) => Promise<R>} worker
+ * @returns {Promise<R[]>}
+ */
+export async function mapWithConcurrency(items, limit, worker) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const width = Math.max(1, Math.min(Math.floor(Number(limit) || 1), list.length));
+  const results = new Array(list.length);
+  let cursor = 0;
+  const runners = Array.from({ length: width }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= list.length) return;
+      results[index] = await worker(list[index], index);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+/**
+ * 单飞 + TTL 缓存：同一个 key 的并发请求只发一次，短时间内的重复请求命中缓存。
+ * 取代旧分片里手写的 `_xxxInFlight` / `_xxxCache`（含 fetch 身份隔离、条目上限）。
+ * - ttlMs<=0 时只做单飞去重，不缓存结果；
+ * - scope 用来隔离「不同的 fetch 实现」（例如测试替换 globalThis.fetch），scope 不一致视为未命中；
+ * - loader 抛错不会写入缓存，错误原样交给调用方。
+ *
+ * @param {{ ttlMs?: number, maxEntries?: number, now?: () => number }} [config]
+ */
+export function createSingleFlight({ ttlMs = 0, maxEntries = 100, now = () => Date.now() } = {}) {
+  const entries = new Map();
+  const inflight = new Map();
+  const ttl = Number(ttlMs) > 0 ? Number(ttlMs) : 0;
+  const cap = Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : 100;
+
+  const isFresh = (entry, scope) =>
+    Boolean(entry) && entry.scope === scope && ttl > 0 && now() - entry.ts < ttl;
+
+  async function run(key, loader, { scope = null } = {}) {
+    if (typeof loader !== 'function') throw new Error('createSingleFlight: loader must be a function');
+    const cacheKey = String(key);
+    const hit = entries.get(cacheKey);
+    if (isFresh(hit, scope)) return hit.value;
+    const active = inflight.get(cacheKey);
+    if (active && active.scope === scope) return active.promise;
+    const promise = Promise.resolve()
+      .then(loader)
+      .then((value) => {
+        if (ttl > 0) {
+          entries.set(cacheKey, { ts: now(), scope, value });
+          if (entries.size > cap) entries.delete(entries.keys().next().value);
+        }
+        return value;
+      })
+      .finally(() => {
+        const current = inflight.get(cacheKey);
+        if (current && current.promise === promise) inflight.delete(cacheKey);
+      });
+    inflight.set(cacheKey, { scope, promise });
+    return promise;
+  }
+
+  return {
+    run,
+    clear() {
+      entries.clear();
+      inflight.clear();
+    },
+    get size() {
+      return entries.size;
+    }
+  };
+}
+
+/**
  * 通用竞速聚合器：并发发起多个异步请求，一旦首个有效结果到达，仅再等待 graceMs 让更快的候选参与比价，
  * 超时立即返回当前已到达的结果数组（未完成项为 null），并在结束时主动 abort 未完成分支。
  * 返回值与 Promise.allSettled 形状兼容：每项 { status: 'fulfilled' | 'rejected', value | reason }。
