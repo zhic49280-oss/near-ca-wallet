@@ -3,6 +3,7 @@
 
 export const HL_VALID_INTERVALS = Object.freeze(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '12h', '1d', '3d', '1w', '1M']);
 export const DEFAULT_PINNED_INTERVALS = Object.freeze(['5m', '15m', '1h', '4h', '1d']);
+export const PERP_MAX_PINNED_INTERVALS = 5;
 
 /** 过滤非法/重复周期，最多 5 个；空列表回落到默认集合。 */
 export function sanitizePinnedIntervals(list) {
@@ -14,11 +15,49 @@ export function sanitizePinnedIntervals(list) {
       if (HL_VALID_INTERVALS.includes(interval) && !seen.has(interval)) {
         seen.add(interval);
         clean.push(interval);
-        if (clean.length >= 5) break;
+        if (clean.length >= PERP_MAX_PINNED_INTERVALS) break;
       }
     }
   }
   return clean.length > 0 ? clean : [...DEFAULT_PINNED_INTERVALS];
+}
+
+/**
+ * 常用周期编辑：已选中则移除（至少保留 1 个），未选中则追加（最多 5 个）。
+ * 返回 ok=false + code（invalid / min / max）表示本次操作被拒绝，pinned 为当前有效列表。
+ */
+export function togglePinnedPerpInterval({ pinned = [], interval = '', max = PERP_MAX_PINNED_INTERVALS } = {}) {
+  const iv = String(interval || '');
+  const list = [...sanitizePinnedIntervals(pinned)];
+  if (!HL_VALID_INTERVALS.includes(iv)) return { ok: false, code: 'invalid', pinned: list };
+  const idx = list.indexOf(iv);
+  if (idx >= 0) {
+    if (list.length <= 1) return { ok: false, code: 'min', pinned: list };
+    list.splice(idx, 1);
+    return { ok: true, code: 'removed', pinned: list };
+  }
+  if (list.length >= max) return { ok: false, code: 'max', pinned: list };
+  list.push(iv);
+  return { ok: true, code: 'added', pinned: list };
+}
+
+/** 自选合约去重（保留输入顺序）。 */
+export function normalizePerpFavorites(list) {
+  return Array.from(new Set((Array.isArray(list) ? list : []).map((x) => String(x)).filter(Boolean)));
+}
+
+/** 收藏/取消收藏：已存在则移除，不存在则置顶。 */
+export function togglePerpFavoriteCoin({ favorites = [], coin = '' } = {}) {
+  const c = String(coin || '').trim();
+  const list = normalizePerpFavorites(favorites);
+  if (!c) return { list, added: false };
+  const idx = list.indexOf(c);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    return { list, added: false };
+  }
+  list.unshift(c);
+  return { list, added: true };
 }
 
 export function formatPerpPx(value) {
@@ -33,6 +72,16 @@ export function formatPerpPx(value) {
 export function formatCompactUsd(value) {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return '--';
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(0)}`;
+}
+
+/** 24h 成交量展示：0 显示 $0（与 formatCompactUsd 的 '--' 口径区分，合约列表沿用旧文案）。 */
+export function formatPerpVolumeUsd(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '$0';
   if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
   if (n >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;

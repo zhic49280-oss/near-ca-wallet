@@ -151,36 +151,22 @@
     const intStart = Math.max(0, intEnd - intVisCount);
     const intList = fullList.slice(intStart, intEnd);
 
-    let minLow = Infinity;
-    let maxHigh = -Infinity;
-    let minLowIdx = visStart;
-    let maxHighIdx = visStart;
-    let maxVol = 0;
-    for (let i = visStart; i < visEnd; i++) {
-      const c = fullList[i];
-      if (!c) continue;
-      if (c.l < minLow) { minLow = c.l; minLowIdx = i; }
-      if (c.h > maxHigh) { maxHigh = c.h; maxHighIdx = i; }
-      if (Number.isFinite(c.v) && c.v > maxVol) maxVol = c.v;
-    }
-    if (!Number.isFinite(minLow) || !Number.isFinite(maxHigh)) {
-      minLow = 0;
-      maxHigh = 1;
-    }
-    const span = maxHigh - minLow || 1;
-    const yOf = (p) => Math.max(candleTop, Math.min(candleBottom, candleBottom - ((p - minLow) / span) * (candleBottom - candleTop)));
+    // 价格标尺（区间高低/极值/最大量/价格→Y）在 Domain（createCandleScale）；Canvas 只负责像素落笔。
+    const buildScale = perpDomainFn('createCandleScale');
+    const scale = buildScale ? buildScale({ candles: fullList.slice(visStart, visEnd), step, indexOffset: visStart }) : null;
+    if (!scale) return false;
+    const { minLow, maxHigh, minLowIdx, maxHighIdx, maxVol, yOf } = scale;
     const xOf = (idx) => plotL + (idx - startFloat) * step + step / 2;
 
     const lastC = fullList[fullList.length - 1];
     const livePx = (market && Number(market.markPx)) || (lastC ? lastC.c : 0);
     const curIv = (st && st.perp && st.perp.chartInterval) || '15m';
-    const curYr = new Date().getFullYear();
     const visFirst = fullList[visStart];
     const visLast = fullList[Math.max(visStart, visEnd - 1)];
-    const firstYr = visFirst && Number.isFinite(visFirst.t) ? new Date(visFirst.t).getFullYear() : curYr;
-    const lastYr = visLast && Number.isFinite(visLast.t) ? new Date(visLast.t).getFullYear() : curYr;
-    const showAxisYr = (typeof PERP_DATE_ONLY_INTERVALS !== 'undefined' && PERP_DATE_ONLY_INTERVALS.has(curIv))
-      || firstYr !== lastYr || firstYr !== curYr || lastYr !== curYr;
+    const axisYearOf = perpDomainFn('shouldShowAxisYear');
+    const showAxisYr = axisYearOf
+      ? axisYearOf({ firstT: visFirst && visFirst.t, lastT: visLast && visLast.t, nowYear: new Date().getFullYear(), interval: curIv })
+      : (typeof PERP_DATE_ONLY_INTERVALS !== 'undefined' && PERP_DATE_ONLY_INTERVALS.has(curIv));
     const baseKey = [
       fullList.length,
       fullList[0] && fullList[0].t,

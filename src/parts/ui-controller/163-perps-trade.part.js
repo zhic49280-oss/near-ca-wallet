@@ -556,6 +556,15 @@
     return msg || t(fallbackZh, fallbackEn);
   }
 
+  // TP/SL 错误码 → 中英文案（Domain 只返回错误码，文案留在 UI 层）。
+  function tpslToastText(code) {
+    if (code === 'tp_invalid') return t('止盈价必须为大于 0 的有效数字', 'Take profit price must be a valid number greater than 0');
+    if (code === 'sl_invalid') return t('止损价必须为大于 0 的有效数字', 'Stop loss price must be a valid number greater than 0');
+    if (code === 'tp_direction') return t('止盈价方向有误（多单需高于参考价，空单需低于参考价）', 'Invalid TP price direction');
+    if (code === 'sl_direction') return t('止损价方向有误（多单需低于参考价，空单需高于参考价）', 'Invalid SL price direction');
+    return t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
+  }
+
   function renderPerpMarketsSheet() {
     const st = getState();
     const tokens = getTokens();
@@ -573,32 +582,27 @@
       });
     }
 
-    const mkts = Array.isArray(st.perp.markets) ? [...st.perp.markets] : [];
-    let filtered = q
-      ? mkts.filter((m) => `${m.name} ${m.baseSymbol || ''} ${m.pairLabel || ''}`.toUpperCase().includes(q))
-      : mkts;
-    if (activeFilter === 'stocks') {
-      filtered = filtered.filter((m) => m.category === 'stocks' || Boolean(m.dex));
-      filtered.sort((a, b) => (Number(b.dayNtlVlm) || 0) - (Number(a.dayNtlVlm) || 0));
-    } else if (activeFilter === 'gainers') {
-      filtered.sort((a, b) => (Number.isFinite(Number(b.change24hPct)) ? Number(b.change24hPct) : -999999) - (Number.isFinite(Number(a.change24hPct)) ? Number(a.change24hPct) : -999999));
-    } else if (activeFilter === 'vol') {
-      filtered.sort((a, b) => (Number(b.dayNtlVlm) || 0) - (Number(a.dayNtlVlm) || 0));
-    } else if (activeFilter === 'hot') {
-      const pinned = new Set((hl && hl.PINNED_COINS) || ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE']);
-      const top = filtered.filter((m) => pinned.has(m.name));
-      const rest = filtered.filter((m) => !pinned.has(m.name)).sort((a, b) => (Number(b.dayNtlVlm) || 0) - (Number(a.dayNtlVlm) || 0));
-      filtered = q ? [...top, ...rest] : [...top, ...rest.slice(0, 45)];
-    }
+    // 合约列表筛选/排序在 Domain（filterAndSortPerpMarketSheet）；关键词与分类同时生效。
+    const filterSheet = perpDomainFn('filterAndSortPerpMarketSheet');
+    const filtered = filterSheet
+      ? filterSheet({
+          markets: st.perp.markets,
+          query: q,
+          filter: activeFilter,
+          pinned: (hl && hl.PINNED_COINS) || ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'],
+          hotLimit: 45,
+          limit: 120
+        })
+      : (Array.isArray(st.perp.markets) ? [...st.perp.markets] : []);
 
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     const favList = getPerpFavoriteCoins();
     const favsExact = new Set(favList);
     const favsUpper = new Set(favList.map((x) => String(x || '').toUpperCase()));
+    const volumeText = perpDomainFn('formatPerpVolumeUsd');
     if (fw && typeof fw.mountPerpMarketsSheetPanel === 'function') {
       const vmRows = filtered.slice(0, 120).map((m) => {
-        const vol = Number(m.dayNtlVlm || 0);
-        const volText = vol >= 1e9 ? `$${(vol / 1e9).toFixed(2)}B` : (vol >= 1e6 ? `$${(vol / 1e6).toFixed(2)}M` : (vol >= 1e3 ? `$${(vol / 1e3).toFixed(1)}K` : `$${vol.toFixed(0)}`));
+        const volText = volumeText ? volumeText(m.dayNtlVlm) : '--';
         const dexTag = m.dex ? String(m.dex).toUpperCase() : (typeof extractPerpDexBadge === 'function' ? extractPerpDexBadge(m.name) : '');
         const coinKey = String(m.name || '');
         return {
@@ -700,30 +704,16 @@
     const oTypeVal = st.perp.orderType || 'market';
     const isLimitOrder = oTypeVal === 'limit' || oTypeVal === 'post_only';
     const refPx = isLimitOrder ? (Number(st.perp.limitPriceInput) || Number(market.markPx) || 0) : (Number(market.markPx) || 0);
-    const tpStr = String(st.perp.tpInput || '').trim();
-    const slStr = String(st.perp.slInput || '').trim();
-    const tpParsed = tpStr ? Number(tpStr) : null;
-    const slParsed = slStr ? Number(slStr) : null;
-    if (tpStr && (!Number.isFinite(tpParsed) || tpParsed <= 0)) {
-      showToast(t('止盈价必须为大于 0 的有效数字', 'Take profit price must be a valid number greater than 0'));
+    const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
+    const tpsl = validateTpsl
+      ? validateTpsl({ tp: st.perp.tpInput, sl: st.perp.slInput, refPx: st.perp.reduceOnly ? 0 : refPx, isLong: isBuy })
+      : { ok: false, code: 'unavailable', tpPrice: null, slPrice: null };
+    if (!tpsl.ok) {
+      showToast(tpslToastText(tpsl.code));
       return;
     }
-    if (slStr && (!Number.isFinite(slParsed) || slParsed <= 0)) {
-      showToast(t('止损价必须为大于 0 的有效数字', 'Stop loss price must be a valid number greater than 0'));
-      return;
-    }
-    const tpNum = tpParsed;
-    const slNum = slParsed;
-    if (!st.perp.reduceOnly && refPx > 0) {
-      if (tpNum && ((isBuy && tpNum <= refPx) || (!isBuy && tpNum >= refPx))) {
-        showToast(t('止盈价方向有误（多单需高于开仓价，空单需低于开仓价）', 'Invalid TP price direction for position side'));
-        return;
-      }
-      if (slNum && ((isBuy && slNum >= refPx) || (!isBuy && slNum <= refPx))) {
-        showToast(t('止损价方向有误（多单需低于开仓价，空单需高于开仓价）', 'Invalid SL price direction for position side'));
-        return;
-      }
-    }
+    const tpNum = tpsl.tpPrice;
+    const slNum = tpsl.slPrice;
     const sideLabel = isBuy ? t('做多', 'Long') : t('做空', 'Short');
     const confirmLabel = `${t('确认合约下单', 'Confirm Perp Order')}: ${sideLabel} ${formatPerpDisplayPair(market.name)} ${st.perp.leverage}x · ${evalRes.sizeNum}`;
     const orderTypeLabel = isLimitOrder
@@ -737,7 +727,7 @@
       detailRows: [
         { label: t('方向', 'Side'), value: sideLabel, tone: isBuy ? 'emerald' : 'rose' },
         { label: t('委托类型', 'Order Type'), value: orderTypeLabel },
-        { label: t('委托数量', 'Size'), value: `${evalRes.sizeNum} ${formatPerpBaseSymbol(market.name)}`, mono: true },
+        { label: t('委托数量', 'Size'), value: `${evalRes.sizeNum} ${getPerpBaseCoinSymbol(market.name)}`, mono: true },
         { label: t('参考价格', 'Price'), value: refPx > 0 ? `$${formatPerpPx(refPx)}` : t('市价', 'Market'), mono: true },
         { label: t('杠杆与模式', 'Leverage'), value: `${st.perp.leverage}x (${st.perp.marginMode === 'isolated' ? t('逐仓', 'Isolated') : t('全仓', 'Cross')})` },
         ...(evalRes.marginNeeded > 0 ? [{ label: t('预计保证金', 'Est. Margin'), value: `$${Number(evalRes.marginNeeded).toFixed(2)} USDC`, mono: true }] : []),
@@ -829,7 +819,7 @@
       subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('平多', 'Close Long') : t('平空', 'Close Short')}`,
       networkPath: 'Hyperliquid',
       detailRows: [
-        { label: t('仓位数量', 'Position Size'), value: `${Math.abs(Number(pos.szi || 0))} ${formatPerpBaseSymbol(coin)}`, mono: true },
+        { label: t('仓位数量', 'Position Size'), value: `${Math.abs(Number(pos.szi || 0))} ${getPerpBaseCoinSymbol(coin)}`, mono: true },
         { label: t('开仓均价', 'Entry Price'), value: pos.entryPx ? `$${formatPerpPx(pos.entryPx)}` : '--', mono: true },
         { label: t('未实现盈亏', 'Unrealized PnL'), value: Number.isFinite(pnlVal) ? `${pnlVal >= 0 ? '+' : ''}$${pnlVal.toFixed(2)}` : '--', mono: true, tone: pnlVal >= 0 ? 'emerald' : 'rose' }
       ],
@@ -900,22 +890,18 @@
     const acct = st.perp.account;
     const pos = acct && (acct.positions || []).find((p) => p.coin === coin);
     if (!pos) return;
-    const tpRaw = clearOnly ? NaN : Number($('perp-pos-tp-input')?.value);
-    const slRaw = clearOnly ? NaN : Number($('perp-pos-sl-input')?.value);
-    const tpPrice = Number.isFinite(tpRaw) && tpRaw > 0 ? tpRaw : null;
-    const slPrice = Number.isFinite(slRaw) && slRaw > 0 ? slRaw : null;
     let market = (st.perp.markets || []).find((m) => m.name === coin);
     const refMark = Number((market && market.markPx) || pos.entryPx || 0);
-    if (!clearOnly && refMark > 0) {
-      if (tpPrice && ((pos.isLong && tpPrice <= refMark) || (!pos.isLong && tpPrice >= refMark))) {
-        showToast(t('止盈价方向有误（多单需高于当前价，空单需低于当前价）', 'Invalid TP price direction'));
-        return;
-      }
-      if (slPrice && ((pos.isLong && slPrice >= refMark) || (!pos.isLong && slPrice <= refMark))) {
-        showToast(t('止损价方向有误（多单需低于当前价，空单需高于当前价）', 'Invalid SL price direction'));
-        return;
-      }
+    const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
+    const tpsl = clearOnly || !validateTpsl
+      ? { ok: true, tpPrice: null, slPrice: null }
+      : validateTpsl({ tp: $('perp-pos-tp-input')?.value, sl: $('perp-pos-sl-input')?.value, refPx: refMark, isLong: Boolean(pos.isLong) });
+    if (!clearOnly && !tpsl.ok) {
+      showToast(tpslToastText(tpsl.code));
+      return;
     }
+    const tpPrice = tpsl.tpPrice;
+    const slPrice = tpsl.slPrice;
     _perpTradeActionBusy = true;
     const btn = $('btn-perp-tpsl-save');
     const prevTxt = btn ? btn.textContent : '';
@@ -962,7 +948,7 @@
       subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('多转空', 'Long → Short') : t('空转多', 'Short → Long')}`,
       networkPath: 'Hyperliquid',
       detailRows: [
-        { label: t('反手数量', 'Reverse Size'), value: `${Math.abs(Number(pos.szi || 0))} ${formatPerpBaseSymbol(coin)}`, mono: true },
+        { label: t('反手数量', 'Reverse Size'), value: `${Math.abs(Number(pos.szi || 0))} ${getPerpBaseCoinSymbol(coin)}`, mono: true },
         { label: t('杠杆倍数', 'Leverage'), value: `${pos.leverageValue || '--'}x` }
       ],
       confirmLabel: t('确认反手', 'Reverse Position'),

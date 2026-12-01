@@ -1,2 +1,25 @@
 // Domain 层 · Perps 模块出口。
+// 过渡期：把纯计算/状态判定发布到 globalThis.NearCAExecution.perps，供旧分片（src/parts）薄 delegate 调用
+// （旧分片是拼接出来的经典脚本，无法 import ESM；删除旧分片后移除这里的 publish）。
+import * as format from './format.mjs';
+import * as orders from './orders.mjs';
+import * as positions from './positions.mjs';
+import * as tpsl from './tpsl.mjs';
+import * as orderbook from './orderbook.mjs';
+import * as chart from './chart.mjs';
+import * as funding from './funding.mjs';
+import * as transfer from './transfer.mjs';
+import * as markets from './markets.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+
 export * from './format.mjs';
+export * from './orders.mjs';
+export * from './positions.mjs';
+export * from './tpsl.mjs';
+export * from './orderbook.mjs';
+export * from './chart.mjs';
+export * from './funding.mjs';
+export * from './transfer.mjs';
+export * from './markets.mjs';
+
+publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...funding, ...transfer, ...markets });

@@ -8,6 +8,7 @@ const {
   cryptoEngine,
   chainContracts,
   state,
+  uiController,
   withMockedFetch,
   withMockedStorage,
   jsonResponse
@@ -76,7 +77,7 @@ test('v6.89 Regression 2: OS-native security only (no in-app PIN/Vault modal), C
   assert.ok(obSrc.includes('scrollPerpViewportTo(_perpOverviewScrollY)'), 'backToPerpOverview must restore overview scroll position');
 });
 
-test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp TP/SL guard & PerpsView declarative active', () => {
+test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp TP/SL guard & PerpsView declarative active', async () => {
   const plist = fs.readFileSync(path.join(ROOT_DIR, 'ios/App/App/Info.plist'), 'utf8');
   assert.match(
     plist,
@@ -89,9 +90,71 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
   assert.ok(followSrc.includes('hasPreWei && deltaWei <= 0n'), 'EVM DEX follow-up must guard against zero/negative balance delta');
   assert.ok(followSrc.includes('hasPreBase && deltaRaw <= 0n'), 'Base 1Click follow-up must guard against zero/negative balance delta');
 
-  const perpTradeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/163-perps-trade.part.js'), 'utf8');
-  assert.ok(perpTradeSrc.includes('if (tpStr && (!Number.isFinite(tpParsed) || tpParsed <= 0))'), 'Perp trade must reject negative/NaN TP');
-  assert.ok(perpTradeSrc.includes('if (slStr && (!Number.isFinite(slParsed) || slParsed <= 0))'), 'Perp trade must reject negative/NaN SL');
+  // 真实行为断言（不再读源码找字符串）：负数/NaN 止盈止损必须在本地被拒，且绝不发起交易所请求。
+  const hl = require('./helpers.js').hlPerps;
+  const prevPerp = { ...state.perp };
+  const prevPlace = hl.placeHlPerpOrder;
+  const prevActiveWallet = state.getActiveWallet;
+  const exchangeCalls = [];
+  hl.placeHlPerpOrder = async (args) => { exchangeCalls.push(args); return { txHash: '0xdeadbeef' }; };
+  state.getActiveWallet = () => ({ id: 'w_perp_tpsl_guard' });
+  // 下单票会先把 DOM 输入同步回 state：这里给出真实输入框，避免同步把待测的非法 TP/SL 抹掉
+  const prevDoc = globalThis.document;
+  const mkInput = (value) => ({
+    value,
+    disabled: false,
+    textContent: '',
+    placeholder: '',
+    dataset: {},
+    style: {},
+    attributes: {},
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    removeAttribute(k) { delete this.attributes[k]; },
+    getAttribute(k) { return this.attributes[k] === undefined ? null : this.attributes[k]; }
+  });
+  const inputs = {
+    'perp-margin-input': mkInput('100'),
+    'perp-limit-price-input': mkInput(''),
+    'perp-tp-input': mkInput(''),
+    'perp-sl-input': mkInput('')
+  };
+  globalThis.document = {
+    getElementById: (id) => inputs[id] || null,
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  try {
+    state.perp.markets = [{ name: 'BTC', markPx: 60000, szDecimals: 5, maxLeverage: 50 }];
+    state.perp.selectedCoin = 'BTC';
+    state.perp.side = 'long';
+    state.perp.orderType = 'market';
+    state.perp.leverage = 10;
+    state.perp.marginInput = '100';
+    state.perp.limitPriceInput = '';
+    state.perp.reduceOnly = false;
+    state.perp.submitting = false;
+    state.perp.account = { availableMargin: 500, makerFeeRate: 0.00015, takerFeeRate: 0.00045, positions: [], openOrders: [], fills: [] };
+    const cases = [['-5', ''], ['', '-1'], ['NaN', ''], ['', 'NaN'], ['59000', '']];
+    for (const [tp, sl] of cases) {
+      inputs['perp-tp-input'].value = tp;
+      inputs['perp-sl-input'].value = sl;
+      state.perp.tpInput = tp;
+      state.perp.slInput = sl;
+      await uiController.executePerpOrderUI();
+      assert.equal(exchangeCalls.length, 0, `negative/NaN/wrong-side TP-SL (tp="${tp}", sl="${sl}") must be rejected locally`);
+    }
+    // 合法 TP/SL 必须走到确认预览（构造预览行时曾引用未定义符号而抛错）；Node 下安全验证必然拒绝，绝不发单
+    inputs['perp-tp-input'].value = '62000';
+    inputs['perp-sl-input'].value = '58000';
+    await uiController.executePerpOrderUI();
+    assert.equal(exchangeCalls.length, 0, 'valid TP/SL must still be blocked by the security gate, never auto-placed');
+  } finally {
+    hl.placeHlPerpOrder = prevPlace;
+    state.getActiveWallet = prevActiveWallet;
+    globalThis.document = prevDoc;
+    Object.assign(state.perp, prevPerp);
+  }
 
   const perpsViewSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/PerpsView.jsx'), 'utf8');
   assert.ok(perpsViewSrc.includes("chartInterval === iv ? ' active' : ''"), 'PerpsView must declaratively bind active class on interval pills');

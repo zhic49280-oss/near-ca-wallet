@@ -1,48 +1,39 @@
+  // 可视窗口（缩放/平移）在 Domain（resolvePerpChartWindow）；缺桥时退化为最近 48 根。
   function getPerpChartWindow(candles) {
-    const fullList = Array.isArray(candles) ? candles : [];
     const st = getState();
-    const rawCount = Number(st.perp && st.perp.chartVisibleCount);
-    const maxVisible = Number.isFinite(rawCount) ? Math.max(20, Math.min(140, Math.round(rawCount))) : 48;
-    const rawOffset = Number(st.perp && st.perp.chartOffsetFromEnd);
-    const maxOffset = Math.max(0, fullList.length - Math.min(fullList.length, maxVisible));
-    const offsetFromEnd = Number.isFinite(rawOffset) ? Math.max(0, Math.min(maxOffset, Math.round(rawOffset))) : 0;
-    const end = Math.max(0, fullList.length - offsetFromEnd);
+    const resolveWindow = perpDomainFn('resolvePerpChartWindow');
+    if (resolveWindow) {
+      return resolveWindow({
+        candles,
+        visibleCount: st.perp && st.perp.chartVisibleCount,
+        offsetFromEnd: st.perp && st.perp.chartOffsetFromEnd
+      });
+    }
+    const fullList = Array.isArray(candles) ? candles : [];
+    const maxVisible = 48;
+    const rawOffset = Math.max(0, Math.min(Number(st.perp && st.perp.chartOffsetFromEnd) || 0, Math.max(0, fullList.length - maxVisible)));
+    const end = Math.max(0, fullList.length - rawOffset);
     const start = Math.max(0, end - maxVisible);
-    return { fullList, start, end, maxVisible, offsetFromEnd, list: fullList.slice(start, end) };
+    return { fullList, start, end, maxVisible, offsetFromEnd: rawOffset, list: fullList.slice(start, end) };
   }
 
   function getVisiblePerpCandles(candles) {
     return getPerpChartWindow(candles).list;
   }
 
-  const PERP_DATE_ONLY_INTERVALS = new Set(['1d', '3d', '1w', '1M']);
+  const PERP_DATE_ONLY_INTERVALS = new Set(perpDomainFn('PERP_DATE_ONLY_INTERVALS') || ['1d', '3d', '1w', '1M']);
 
+  // 时间轴文案在 Domain（formatPerpCandleTime / formatPerpAxisTime）；缺桥时退化为可读本地时间。
   function formatPerpCandleTime(ts, interval = null) {
-    if (!Number.isFinite(ts) || ts <= 1e9) return '';
-    const d = new Date(ts);
-    const yyyy = String(d.getFullYear());
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    if (interval && PERP_DATE_ONLY_INTERVALS.has(String(interval))) {
-      return `${yyyy}/${mm}/${dd}`;
-    }
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mi = String(d.getMinutes()).padStart(2, '0');
-    return `${yyyy}/${mm}/${dd} ${hh}:${mi}`;
+    const fn = perpDomainFn('formatPerpCandleTime');
+    if (fn) return fn(ts, interval);
+    return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
   }
 
   function formatPerpAxisTime(ts, interval = null, showYear = false) {
-    if (!Number.isFinite(ts) || ts <= 1e9) return '';
-    const d = new Date(ts);
-    const yyyy = String(d.getFullYear());
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    if (interval && PERP_DATE_ONLY_INTERVALS.has(String(interval))) {
-      return `${yyyy}/${mm}/${dd}`;
-    }
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mi = String(d.getMinutes()).padStart(2, '0');
-    return showYear ? `${yyyy}/${mm}/${dd} ${hh}:${mi}` : `${mm}/${dd} ${hh}:${mi}`;
+    const fn = perpDomainFn('formatPerpAxisTime');
+    if (fn) return fn(ts, interval, showYear);
+    return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
   }
 
   function renderPerpCandleDetailBar(candles, selectedIdx = null) {
@@ -75,22 +66,15 @@
       return;
     }
     const c = list[selectedIdx];
-    const open = Number(c.o);
-    const high = Number(c.h);
-    const low = Number(c.l);
-    const close = Number(c.c);
-    const hasOC = Number.isFinite(open) && Number.isFinite(close);
-    const diff = hasOC ? close - open : null;
-    const pct = hasOC && open > 0 ? (diff / open) * 100 : null;
-    const amp = Number.isFinite(high) && Number.isFinite(low) && Number.isFinite(open) && open > 0
-      ? ((high - low) / open) * 100
-      : null;
+    const metricsOf = perpDomainFn('computeCandleDetailMetrics');
+    const m = metricsOf ? metricsOf(c) : { diff: null, pctChange: null, amplitudePct: null, volume: null, turnover: null };
+    const diff = m.diff;
     const cls = diff !== null ? (diff >= 0 ? 'text-emerald' : 'text-rose') : '';
     const diffStr = diff === null ? '--' : (diff === 0 ? '0.00' : `${diff > 0 ? '+' : '-'}${formatPerpPx(Math.abs(diff))}`);
-    const pctStr = pct === null ? '--' : `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
-    const ampStr = amp === null ? '--' : `${amp.toFixed(2)}%`;
-    const volQty = Number.isFinite(Number(c.v)) && Number(c.v) > 0 ? formatBal(c.v, 2) : '--';
-    const turnover = Number.isFinite(Number(c.v)) && Number(c.v) > 0 && Number.isFinite(close) && close > 0 ? formatCompactUsd(Number(c.v) * close) : '--';
+    const pctStr = m.pctChange === null ? '--' : `${m.pctChange >= 0 ? '+' : ''}${m.pctChange.toFixed(2)}%`;
+    const ampStr = m.amplitudePct === null ? '--' : `${m.amplitudePct.toFixed(2)}%`;
+    const volQty = m.volume ? formatBal(m.volume, 2) : '--';
+    const turnover = m.turnover ? formatCompactUsd(m.turnover) : '--';
     const rows = [
       [t('时间', 'Time'), formatPerpCandleTime(c.t, curIv) || `#${selectedIdx + 1}`, ''],
       [t('开盘', 'Open'), formatPerpPx(c.o), ''],
@@ -120,16 +104,10 @@
     ma20: []
   };
 
+  // 均线在 Domain（computeMaSeries）；缺桥时返回空序列，图例显示 --，不绘制假曲线。
   function computeMaSeriesFast(fullList, period) {
-    const out = new Array(fullList.length);
-    let sum = 0;
-    for (let i = 0; i < fullList.length; i++) {
-      sum += Number(fullList[i].c || 0);
-      if (i >= period) sum -= Number(fullList[i - period].c || 0);
-      const count = i < period ? i + 1 : period;
-      out[i] = sum / count;
-    }
-    return out;
+    const fn = perpDomainFn('computeMaSeries');
+    return fn ? fn(fullList, period) : new Array(fullList.length).fill(NaN);
   }
 
   function getCachedPerpMa(fullList) {
@@ -181,16 +159,11 @@
     const candleTop = 18;
     const candleBottom = 152;
     const volBottom = 196;
-    let minLow = Infinity;
-    let maxHigh = -Infinity;
-    for (let i = 0; i < list.length; i++) {
-      const c = list[i];
-      if (c.l < minLow) minLow = c.l;
-      if (c.h > maxHigh) maxHigh = c.h;
-    }
-    const span = maxHigh - minLow || 1;
-    const step = plotW / list.length;
-    const yOf = (p) => Math.max(candleTop, Math.min(candleBottom, candleBottom - ((p - minLow) / span) * (candleBottom - candleTop)));
+    const buildScale = perpDomainFn('createCandleScale');
+    if (!buildScale) return false;
+    const scale = buildScale({ candles: list, step: plotW / list.length });
+    const step = scale.step;
+    const yOf = scale.yOf;
     const selC = list[selectedIdx];
     const cxNum = plotL + selectedIdx * step + step / 2;
     const cyNum = yOf(selC.c);
@@ -368,25 +341,12 @@
     const volTop = 160;
     const volBottom = 196;
 
-    let minLow = Infinity;
-    let maxHigh = -Infinity;
-    let minLowIdx = 0;
-    let maxHighIdx = 0;
-    let maxVol = 0;
-    for (let i = 0; i < bufList.length; i++) {
-      const c = bufList[i];
-      if (c.l < minLow) { minLow = c.l; minLowIdx = i; }
-      if (c.h > maxHigh) { maxHigh = c.h; maxHighIdx = i; }
-      if (Number.isFinite(c.v) && c.v > 0) {
-        if (c.v > maxVol) maxVol = c.v;
-      }
-    }
-    const span = maxHigh - minLow || 1;
-    const step = plotW / list.length;
-    const bw = Math.max(2.2, step * 0.62);
+    const buildScale = perpDomainFn('createCandleScale');
+    const scale = buildScale ? buildScale({ candles: bufList, step: plotW / list.length }) : null;
+    if (!scale) return `<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>`;
+    const { minLow, maxHigh, minLowIdx, maxHighIdx, maxVol, step, bw, yOf } = scale;
     const bufW = reqOverscan > 0 ? W + (bufList.length - list.length) * step : W;
     const bufPlotR = plotL + bufList.length * step;
-    const yOf = (p) => Math.max(candleTop, Math.min(candleBottom, candleBottom - ((p - minLow) / span) * (candleBottom - candleTop)));
 
     // OKX MA Legend Header (hidden in overscan pan mode so text doesn't slide off-screen)
     const lastMa5 = ma5Vis[ma5Vis.length - 1];
@@ -407,12 +367,12 @@
     // Vertical Dashed Time Grid Lines + Bottom Time Labels (show year on >=1d or cross-year/historical window)
     const stSvg = getState();
     const svgIv = (stSvg && stSvg.perp && stSvg.perp.chartInterval) || '15m';
-    const curYr = new Date().getFullYear();
     const visFirst = bufList[0];
     const visLast = bufList[bufList.length - 1];
-    const firstYr = visFirst && Number.isFinite(visFirst.t) ? new Date(visFirst.t).getFullYear() : curYr;
-    const lastYr = visLast && Number.isFinite(visLast.t) ? new Date(visLast.t).getFullYear() : curYr;
-    const showAxisYr = PERP_DATE_ONLY_INTERVALS.has(svgIv) || firstYr !== lastYr || firstYr !== curYr || lastYr !== curYr;
+    const axisYearOf = perpDomainFn('shouldShowAxisYear');
+    const showAxisYr = axisYearOf
+      ? axisYearOf({ firstT: visFirst && visFirst.t, lastT: visLast && visLast.t, nowYear: new Date().getFullYear(), interval: svgIv })
+      : PERP_DATE_ONLY_INTERVALS.has(svgIv);
     let timeGridSvg = '';
     if (reqOverscan > 0) {
       const tickStep = Math.max(8, Math.round(list.length / 3));
