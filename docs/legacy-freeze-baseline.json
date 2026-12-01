@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:37:42.930Z",
-  "totalLines": 36569,
+  "generatedAt": "2026-12-01T11:47:05.693Z",
+  "totalLines": 36563,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -236,7 +236,7 @@
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
-      "lines": 377
+      "lines": 376
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
@@ -248,7 +248,7 @@
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 979
+      "lines": 976
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
@@ -300,7 +300,7 @@
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",
-      "lines": 820
+      "lines": 818
     },
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
