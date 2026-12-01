@@ -1,18 +1,18 @@
 {
-  "generatedAt": "2026-12-01T08:59:04.647Z",
-  "totalLines": 39825,
+  "generatedAt": "2026-12-01T09:29:35.514Z",
+  "totalLines": 38175,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
-      "lines": 274
+      "lines": 200
     },
     {
       "path": "src/parts/chain-contracts/010-staking-pools-data.part.js",
-      "lines": 485
+      "lines": 22
     },
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
-      "lines": 490
+      "lines": 485
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
@@ -32,11 +32,11 @@
     },
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
-      "lines": 489
+      "lines": 488
     },
     {
       "path": "src/parts/chain-contracts/071-evm-transfers.part.js",
-      "lines": 511
+      "lines": 506
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
@@ -48,7 +48,7 @@
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
-      "lines": 788
+      "lines": 157
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
@@ -56,11 +56,11 @@
     },
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
-      "lines": 279
+      "lines": 258
     },
     {
       "path": "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
-      "lines": 318
+      "lines": 113
     },
     {
       "path": "src/parts/chain-contracts/135-live-gas-estimator.part.js",
@@ -68,7 +68,7 @@
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 793
+      "lines": 729
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
@@ -80,15 +80,11 @@
     },
     {
       "path": "src/parts/near-intents/000-core-utils.part.js",
-      "lines": 419
+      "lines": 416
     },
     {
       "path": "src/parts/near-intents/010-near-tokens.part.js",
       "lines": 406
-    },
-    {
-      "path": "src/parts/near-intents/020-prices.part.js",
-      "lines": 64
     },
     {
       "path": "src/parts/near-intents/030-ref-dex.part.js",
@@ -96,7 +92,7 @@
     },
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
-      "lines": 595
+      "lines": 538
     },
     {
       "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
@@ -116,11 +112,11 @@
     },
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
-      "lines": 842
+      "lines": 790
     },
     {
       "path": "src/parts/near-intents/090-intents-exports.part.js",
-      "lines": 105
+      "lines": 100
     },
     {
       "path": "src/parts/state/000-store.part.js",
