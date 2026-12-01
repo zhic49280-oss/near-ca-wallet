@@ -4,10 +4,12 @@
 // 供旧分片的薄 delegate 调用。只发布函数/常量引用，绝不发布钱包、私钥或状态。
 // 过渡期还发布两处「唯一实现」给旧分片复用（删除 src/parts 后一并删除）：
 // - bytes：Chains 的字节/编码纯函数（src/chains/utils/bytes.mjs）
-// - solana：Chains 的 Solana 适配（RPC/账户整形/签名位/PDA，src/chains/solana/index.mjs）
+// - solana / bitcoin / pearl：Chains 的链适配（RPC/账户整形/签名位/PDA/节点客户端/费率，src/chains/*/index.mjs）
 // - earnMetrics：Domain 的 APY/年化纯计算（src/domain/earn/metrics.mjs）
 import * as chainsBytes from '../../chains/utils/bytes.mjs';
 import * as solanaChains from '../../chains/solana/index.mjs';
+import * as bitcoinChains from '../../chains/bitcoin/index.mjs';
+import * as pearlChains from '../../chains/pearl/index.mjs';
 import * as earnMetrics from '../earn/metrics.mjs';
 
 export const EXECUTION_BRIDGE_KEY = 'NearCAExecution';
@@ -33,4 +35,6 @@ export function getExecutionBridge(name) {
 // Node 旧测试走 safeRequire 直接加载 ESM，不依赖这里的发布。
 publishExecutionBridge('bytes', chainsBytes);
 publishExecutionBridge('solana', solanaChains);
+publishExecutionBridge('bitcoin', bitcoinChains);
+publishExecutionBridge('pearl', pearlChains);
 publishExecutionBridge('earnMetrics', earnMetrics);

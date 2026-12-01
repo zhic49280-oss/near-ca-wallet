@@ -1,49 +1,134 @@
   // ==================== Bitcoin Mainnet BIP-86 Self-Custody (bc1p) ====================
   // C2-BTC-PRL-01：交易构建/签名/本地验签/广播已迁移到 Chains + Domain；
-  // 本分片只保留双节点请求（mempool/blockstream 主备 + 冷却）、余额查询、钱包校验与 i18n 错误映射。
+  // C-BTC-NODE-02：节点客户端（主备端点/冷却/广播 txid 校验）、网络费率、余额整形的唯一实现也已在
+  //   Chains（src/chains/bitcoin/{api,fees,balances}.mjs）。
+  // 本分片只保留宿主传输（Capacitor Http / fetch）、钱包校验与 i18n 错误映射。
 
-  const BTC_API_BASES = [
-    'https://mempool.space/api',
-    'https://blockstream.info/api'
-  ];
-  const _btcApiCooldownUntil = {};
-
-  // 公共 BTC 费率查询：60s TTL 缓存 + in-flight 去重 + 主备降级（mempool -> blockstream）
-  const BTC_FEE_RATE_TTL_MS = 60_000;
-  let _btcFeeRateCache = { ts: 0, satPerVbyte: 0 };
-  let _btcFeeRateInFlight = null;
-  async function fetchBtcFeeRateSatVb(timeoutMs = 5000) {
-    const now = Date.now();
-    if (_btcFeeRateCache.satPerVbyte > 0 && now - _btcFeeRateCache.ts < BTC_FEE_RATE_TTL_MS) {
-      return _btcFeeRateCache.satPerVbyte;
-    }
-    if (_btcFeeRateInFlight) return _btcFeeRateInFlight;
-    _btcFeeRateInFlight = (async () => {
-      let rate = 0;
-      const mempoolFees = await fetchJsonWithTimeout('https://mempool.space/api/v1/fees/recommended', {}, timeoutMs)
-        .then((r) => (r && r.data !== undefined ? r.data : r))
-        .catch(() => null);
-      if (mempoolFees && Number(mempoolFees.halfHourFee || mempoolFees.fastestFee) > 0) {
-        rate = Math.ceil(Number(mempoolFees.halfHourFee || mempoolFees.fastestFee));
-      } else {
-        const bsFees = await fetchJsonWithTimeout('https://blockstream.info/api/fee-estimates', {}, timeoutMs)
-          .then((r) => (r && r.data !== undefined ? r.data : r))
-          .catch(() => null);
-        if (bsFees && Number(bsFees['2'] || bsFees['3'] || bsFees['1']) > 0) {
-          rate = Math.ceil(Number(bsFees['2'] || bsFees['3'] || bsFees['1']));
-        }
+  let _bitcoinChains = null;
+  let _bitcoinChainsWarned = false;
+  function getBitcoinChains() {
+    if (_bitcoinChains) return _bitcoinChains;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bitcoin) || null;
+    const mod = bridge || safeRequire('./chains/bitcoin/index.mjs');
+    if (!mod) {
+      if (!_bitcoinChainsWarned) {
+        _bitcoinChainsWarned = true;
+        console.warn('[legacy] Bitcoin Chains bridge unavailable (NearCAExecution.bitcoin / src/chains/bitcoin/index.mjs); Bitcoin calls will fail explicitly');
       }
-      if (rate > 0) _btcFeeRateCache = { ts: Date.now(), satPerVbyte: rate };
-      return rate > 0 ? rate : (_btcFeeRateCache.satPerVbyte > 0 ? _btcFeeRateCache.satPerVbyte : 0);
-    })().finally(() => {
-      _btcFeeRateInFlight = null;
-    });
-    return _btcFeeRateInFlight;
+      return null;
+    }
+    _bitcoinChains = mod;
+    return mod;
   }
 
-  function getBitcoinChainsBridge() {
+  function requireBitcoinChains(feature) {
+    const mod = getBitcoinChains();
+    if (mod) return mod;
+    const err = new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
+    err.code = 'BITCOIN_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  function getBitcoinDomainBridge() {
     const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
     return framework && typeof framework === 'object' ? framework : null;
+  }
+
+  function bitcoinNativeRequest() {
+    return typeof window !== 'undefined' &&
+      window.Capacitor &&
+      typeof window.Capacitor.isNativePlatform === 'function' &&
+      window.Capacitor.isNativePlatform() &&
+      window.Capacitor.Plugins &&
+      window.Capacitor.Plugins.CapacitorHttp &&
+      typeof window.Capacitor.Plugins.CapacitorHttp.request === 'function'
+      ? window.Capacitor.Plugins.CapacitorHttp.request.bind(window.Capacitor.Plugins.CapacitorHttp)
+      : null;
+  }
+
+  /** 只读 JSON 传输：原生走 Capacitor Http（无 CORS），浏览器走 fetchJsonWithTimeout。 */
+  async function btcSendJson(url, options = {}, timeoutMs = 8000) {
+    const nativeRequest = bitcoinNativeRequest();
+    if (nativeRequest) {
+      const res = await nativeRequest({
+        url,
+        method: options.method || 'GET',
+        headers: options.headers || {},
+        data: options.body || undefined,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs
+      });
+      if (res && res.status >= 200 && res.status < 300) {
+        return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+      }
+      const err = new Error(t('Bitcoin 网络节点请求失败，请稍后重试', 'Bitcoin network request failed'));
+      err.status = res ? res.status : 0;
+      throw err;
+    }
+    return fetchJsonWithTimeout(url, options, timeoutMs);
+  }
+
+  /** 广播传输：POST text/plain，成功返回原始响应体（txid 校验与失败分类在 Chains）。 */
+  async function btcSendText(url, rawHex, timeoutMs = 10000) {
+    const nativeRequest = bitcoinNativeRequest();
+    if (nativeRequest) {
+      const res = await nativeRequest({
+        url,
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        data: rawHex,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs
+      });
+      const body = typeof res?.data === 'string' ? res.data.trim() : String(res?.data || '');
+      if (res && res.status >= 200 && res.status < 300) return body;
+      const err = new Error(body || `BTC broadcast HTTP ${res ? res.status : 'error'}`);
+      err.status = res ? res.status : 0;
+      throw err;
+    }
+    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
+    if (!fetchFn) throw new Error(t('网络连接不可用', 'Network connection unavailable'));
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetchFn(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: rawHex,
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      const text = typeof res.text === 'function' ? (await res.text()).trim() : '';
+      if (res.ok) return text;
+      const err = new Error(text || `BTC broadcast HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /** 节点客户端（端点轮换 / 冷却 / 400 共识拒绝不换节点）唯一实现在 Chains。 */
+  let _btcApiClient = null;
+  function getBtcApiClient() {
+    if (!_btcApiClient) {
+      _btcApiClient = requireBitcoinChains('btcApiClient').createBitcoinApiClient({
+        sendJson: btcSendJson,
+        sendText: btcSendText
+      });
+    }
+    return _btcApiClient;
+  }
+
+  /** 费率（mempool 优先 / blockstream 兜底 / 60s TTL / 单飞）唯一实现在 Chains。 */
+  let _btcFeeService = null;
+  async function fetchBtcFeeRateSatVb(timeoutMs = 5000) {
+    if (!_btcFeeService) {
+      _btcFeeService = requireBitcoinChains('fetchBtcFeeRateSatVb').createBtcFeeRateService({
+        fetchJson: (url, init, ms) => fetchJsonWithTimeout(url, init, ms)
+      });
+    }
+    return _btcFeeService.getSatPerVb({ timeoutMs });
   }
 
   function mapBitcoinChainsError(err) {
@@ -89,148 +174,28 @@
     }
   }
 
-  function bitcoinTaprootScriptPubKey(cryptoEngine, btcAddress) {
-    const bridge = getBitcoinChainsBridge();
-    if (!bridge || typeof bridge.bitcoinTaprootScriptPubKey !== 'function') {
-      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
-    }
-    try {
-      return bridge.bitcoinTaprootScriptPubKey({ crypto: cryptoEngine, address: btcAddress });
-    } catch (err) {
-      throw mapBitcoinChainsError(err);
-    }
-  }
-
   function bitcoinOutputScriptPubKey(cryptoEngine, btcAddress) {
-    const bridge = getBitcoinChainsBridge();
-    if (!bridge || typeof bridge.bitcoinScriptPubKey !== 'function') {
-      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
-    }
     try {
-      return bridge.bitcoinScriptPubKey({ crypto: cryptoEngine, address: btcAddress });
+      return requireBitcoinChains('bitcoinScriptPubKey').bitcoinScriptPubKey({ crypto: cryptoEngine, address: btcAddress });
     } catch (err) {
       throw mapBitcoinChainsError(err);
     }
   }
 
   function buildSignedBitcoinTaprootTx(args = {}) {
-    const bridge = getBitcoinChainsBridge();
-    if (!bridge || typeof bridge.buildBitcoinTaprootTx !== 'function') {
-      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
-    }
     try {
-      return bridge.buildBitcoinTaprootTx({ ...args, crypto: getCryptoEngine() });
+      return requireBitcoinChains('buildBitcoinTaprootTx').buildBitcoinTaprootTx({ ...args, crypto: getCryptoEngine() });
     } catch (err) {
       throw mapBitcoinChainsError(err);
     }
   }
 
   async function btcApiRequestJson(apiPath, options = {}, timeoutMs = 8000) {
-    const isNativeCap = Boolean(
-      typeof window !== 'undefined' &&
-      window.Capacitor &&
-      typeof window.Capacitor.isNativePlatform === 'function' &&
-      window.Capacitor.isNativePlatform()
-    );
-    const now = Date.now();
-    let candidates = BTC_API_BASES.filter((b) => !(_btcApiCooldownUntil[b] > now));
-    if (candidates.length === 0) candidates = [...BTC_API_BASES];
-
-    let lastErr = null;
-    for (const base of candidates) {
-      const fullUrl = `${base}${apiPath}`;
-      try {
-        if (isNativeCap && window.Capacitor?.Plugins?.CapacitorHttp?.request) {
-          const res = await window.Capacitor.Plugins.CapacitorHttp.request({
-            url: fullUrl,
-            method: options.method || 'GET',
-            headers: options.headers || {},
-            data: options.body || undefined,
-            connectTimeout: timeoutMs,
-            readTimeout: timeoutMs
-          });
-          if (res && res.status >= 200 && res.status < 300) {
-            return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
-          }
-          if (res && (res.status === 429 || res.status >= 500)) {
-            _btcApiCooldownUntil[base] = Date.now() + 60_000;
-          }
-          const err = new Error(t('Bitcoin 网络节点请求失败，请稍后重试', 'Bitcoin network request failed'));
-          if (res && res.status) err.status = res.status;
-          throw err;
-        }
-        return await fetchJsonWithTimeout(fullUrl, options, timeoutMs);
-      } catch (err) {
-        lastErr = err;
-        if (shouldCooldownRpcError(err)) {
-          _btcApiCooldownUntil[base] = Date.now() + 90_000;
-        }
-      }
-    }
-    throw lastErr || new Error(t('Bitcoin 节点请求失败', 'Bitcoin API request failed'));
+    return getBtcApiClient().requestJson(apiPath, options, timeoutMs);
   }
 
   async function btcBroadcastRawTx(rawHex, timeoutMs = 10000) {
-    const isNativeCap = Boolean(
-      typeof window !== 'undefined' &&
-      window.Capacitor &&
-      typeof window.Capacitor.isNativePlatform === 'function' &&
-      window.Capacitor.isNativePlatform()
-    );
-    const fetchFn = (typeof globalThis !== 'undefined' && globalThis.fetch) || (typeof fetch !== 'undefined' ? fetch : null);
-    const now = Date.now();
-    let bases = BTC_API_BASES.filter((b) => !(_btcApiCooldownUntil[b] > now));
-    if (bases.length === 0) bases = [...BTC_API_BASES];
-    let lastErr = null;
-    for (const base of bases) {
-      const fullUrl = `${base}/tx`;
-      try {
-        if (isNativeCap && window.Capacitor?.Plugins?.CapacitorHttp?.request) {
-          const res = await window.Capacitor.Plugins.CapacitorHttp.request({
-            url: fullUrl,
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain' },
-            data: rawHex,
-            connectTimeout: timeoutMs,
-            readTimeout: timeoutMs
-          });
-          const bodyStr = typeof res?.data === 'string' ? res.data.trim() : String(res?.data || '');
-          if (res && res.status >= 200 && res.status < 300 && /^[0-9a-fA-F]{64}$/.test(bodyStr)) {
-            return bodyStr;
-          }
-          const err = new Error(bodyStr || `BTC broadcast HTTP ${res ? res.status : 'error'}`);
-          err.status = res ? res.status : 0;
-          if (err.status === 400) throw Object.assign(err, { isConsensusReject: true });
-          throw err;
-        }
-        if (!fetchFn) throw new Error(t('网络连接不可用', 'Network connection unavailable'));
-        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-        try {
-          const res = await fetchFn(fullUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain' },
-            body: rawHex,
-            signal: ctrl ? ctrl.signal : undefined
-          });
-          const text = typeof res.text === 'function' ? (await res.text()).trim() : '';
-          if (res.ok && /^[0-9a-fA-F]{64}$/.test(text)) {
-            return text;
-          }
-          const err = new Error(text || `BTC broadcast HTTP ${res.status}`);
-          err.status = res.status;
-          if (res.status === 400) err.isConsensusReject = true;
-          throw err;
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-      } catch (err) {
-        if (err && err.isConsensusReject) throw err;
-        if (shouldCooldownRpcError(err)) _btcApiCooldownUntil[base] = Date.now() + 90_000;
-        lastErr = err;
-      }
-    }
-    throw lastErr || new Error(t('Bitcoin 交易广播失败', 'Bitcoin transaction broadcast failed'));
+    return getBtcApiClient().broadcastRawTx(rawHex, timeoutMs);
   }
 
   async function fetchBitcoinNativeBalance(btcAddress) {
@@ -238,21 +203,9 @@
     if (!addr) return null;
     try {
       const data = await btcApiRequestJson(`/address/${encodeURIComponent(addr)}`, {}, 8000);
-      const cs = data && data.chain_stats;
-      const ms = data && data.mempool_stats;
-      if (!cs) return null;
-      const confSats = BigInt(String(cs.funded_txo_sum || 0)) - BigInt(String(cs.spent_txo_sum || 0));
-      const mempoolDelta = ms
-        ? (BigInt(String(ms.funded_txo_sum || 0)) - BigInt(String(ms.spent_txo_sum || 0)))
-        : 0n;
-      const totalSats = confSats + mempoolDelta > 0n ? confSats + mempoolDelta : 0n;
-      return {
-        raw: totalSats.toString(),
-        formatted: Number(fromBaseUnits(totalSats.toString(), 8)),
-        confirmedRaw: confSats.toString(),
-        confirmedFormatted: Number(fromBaseUnits((confSats > 0n ? confSats : 0n).toString(), 8)),
-        mempoolDeltaSats: mempoolDelta.toString()
-      };
+      return requireBitcoinChains('fetchBitcoinNativeBalance').shapeBitcoinAddressBalance(data, {
+        toBtc: (rawSats) => Number(fromBaseUnits(rawSats, 8))
+      });
     } catch (_) {
       return null;
     }
@@ -307,7 +260,7 @@
       throw new Error(t('Bitcoin 账户密钥不可用', 'Bitcoin account key unavailable'));
     }
 
-    const bridge = getBitcoinChainsBridge();
+    const bridge = getBitcoinDomainBridge();
     if (!bridge || typeof bridge.executeBitcoinTransferOnChain !== 'function') {
       throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }

@@ -1,18 +1,49 @@
   // ==================== Pearl Network (Taproot UTXO) Execution ====================
   // C2-BTC-PRL-01：交易构建/签名/广播/核验已迁移到 Chains + Domain；
-  // 本分片只保留节点请求（Capacitor/代理差异）、余额查询、钱包校验与 i18n 错误映射。
+  // C-PRL-NODE-02：节点地址构造（直连 / 本地代理）与余额整形也在 Chains（src/chains/pearl/{api,balances}.mjs）。
+  // 本分片只保留宿主传输（Capacitor Http / 本地代理 fetch）、余额请求与 i18n 错误映射。
+
+  let _pearlChains = null;
+  let _pearlChainsWarned = false;
+  function getPearlChains() {
+    if (_pearlChains) return _pearlChains;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.pearl) || null;
+    const mod = bridge || safeRequire('./chains/pearl/index.mjs');
+    if (!mod) {
+      if (!_pearlChainsWarned) {
+        _pearlChainsWarned = true;
+        console.warn('[legacy] Pearl Chains bridge unavailable (NearCAExecution.pearl / src/chains/pearl/index.mjs); Pearl calls will fail explicitly');
+      }
+      return null;
+    }
+    _pearlChains = mod;
+    return mod;
+  }
+
+  function requirePearlChains(feature) {
+    const mod = getPearlChains();
+    if (mod) return mod;
+    const err = new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
+    err.code = 'PEARL_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  function isPearlNativeCapacitor() {
+    return Boolean(typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+  }
+
+  function isPearlDevServer(isNativeCap) {
+    return Boolean(!isNativeCap && typeof window !== 'undefined' && window.location && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname || '') && window.location.port);
+  }
 
   async function pearlBlockbookRequest(apiPath, options = {}) {
-    const isNativeCap = Boolean(
-      typeof window !== 'undefined' &&
-      window.Capacitor &&
-      typeof window.Capacitor.isNativePlatform === 'function' &&
-      window.Capacitor.isNativePlatform()
-    );
-    const directUrl = `https://blockbook.pearlresearch.ai${apiPath}`;
+    const isNativeCap = isPearlNativeCapacitor();
+    const isDevServer = isPearlDevServer(isNativeCap);
+    const url = requirePearlChains('pearlBlockbookRequest').buildPearlApiUrl({ apiPath, isDevServer });
     if (isNativeCap && window.Capacitor?.Plugins?.CapacitorHttp?.request) {
       const res = await window.Capacitor.Plugins.CapacitorHttp.request({
-        url: directUrl,
+        url,
         method: options.method || 'GET',
         headers: options.headers || {},
         data: options.body || undefined,
@@ -26,13 +57,6 @@
       if (res && res.status) err.status = res.status;
       throw err;
     }
-    const isDevServer =
-      !isNativeCap &&
-      typeof window !== 'undefined' &&
-      window.location &&
-      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
-      Boolean(window.location.port);
-    const url = isDevServer ? `/pearl-proxy?path=${encodeURIComponent(apiPath)}` : directUrl;
     try {
       return await fetchJsonWithTimeout(url, options, 10000);
     } catch (err) {
@@ -44,66 +68,47 @@
     }
   }
 
-  function getUtxoChainsBridge() {
-    const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
-    return framework && typeof framework === 'object' ? framework : null;
-  }
+  // 稳定 code → 中英文案表（带金额参数的 PEARL_INSUFFICIENT_UTXO / serverError 分支单独处理）。
+  const PEARL_CHAINS_ERROR_MESSAGES = {
+    PEARL_SIGNER_UNAVAILABLE: ['缺少 Pearl 签名私钥', 'Pearl signing key unavailable'],
+    PEARL_CRYPTO_REQUIRED: ['签名引擎不可用', 'Transaction signer unavailable'],
+    PEARL_AMOUNT_INVALID: ['转账金额必须大于 0', 'Transfer amount must be positive'],
+    PEARL_AMOUNT_TOO_SMALL: ['Pearl 转账金额过小，请调高转账数量', 'Pearl transfer amount is below minimum threshold'],
+    PEARL_FEE_INVALID: ['Pearl 矿工费必须大于 0', 'Pearl miner fee must be positive'],
+    PEARL_ADDRESS_INVALID: ['Pearl 地址无效', 'Invalid Pearl address'],
+    PEARL_NO_UTXOS: ['Pearl 钱包暂无可用余额记录', 'No spendable PRL balance outputs found'],
+    PEARL_UTXOS_IMMATURE: ['Pearl 钱包可用余额仍在成熟确认中，请稍后重试', 'Spendable PRL balance is still maturing; please retry shortly'],
+    PEARL_AMOUNT_BELOW_FEE: ['转账金额不足以支付矿工费', 'Amount too small to cover miner fee'],
+    PEARL_TX_VERIFY_TIMEOUT: ['Pearl 交易暂未在节点确认，请在区块浏览器查看', 'Pearl transaction not yet visible on node; please check the explorer']
+  };
 
   function mapPearlChainsError(err) {
     const code = err && err.code;
     const rawMsg = err && err.message ? String(err.message) : '';
-    switch (code) {
-      case 'PEARL_SIGNER_UNAVAILABLE':
-        return new Error(t('缺少 Pearl 签名私钥', 'Pearl signing key unavailable'));
-      case 'PEARL_CRYPTO_REQUIRED':
-        return new Error(t('签名引擎不可用', 'Transaction signer unavailable'));
-      case 'PEARL_AMOUNT_INVALID':
-        return new Error(t('转账金额必须大于 0', 'Transfer amount must be positive'));
-      case 'PEARL_AMOUNT_TOO_SMALL':
-        return new Error(t('Pearl 转账金额过小，请调高转账数量', 'Pearl transfer amount is below minimum threshold'));
-      case 'PEARL_FEE_INVALID':
-        return new Error(t('Pearl 矿工费必须大于 0', 'Pearl miner fee must be positive'));
-      case 'PEARL_ADDRESS_INVALID':
-        return new Error(t('Pearl 地址无效', 'Invalid Pearl address'));
-      case 'PEARL_NO_UTXOS':
-        return new Error(t('Pearl 钱包暂无可用余额记录', 'No spendable PRL balance outputs found'));
-      case 'PEARL_UTXOS_IMMATURE':
-        return new Error(t('Pearl 钱包可用余额仍在成熟确认中，请稍后重试', 'Spendable PRL balance is still maturing; please retry shortly'));
-      case 'PEARL_AMOUNT_BELOW_FEE':
-        return new Error(t('转账金额不足以支付矿工费', 'Amount too small to cover miner fee'));
-      case 'PEARL_INSUFFICIENT_UTXO': {
-        const avail = Number(fromBaseUnits(err.availableRaw, 8));
-        const need = Number(fromBaseUnits(err.requiredRaw, 8));
-        return new Error(`${t('PRL UTXO 可用余额不足', 'Insufficient PRL UTXO balance')} (${avail.toFixed(6)} < ${need.toFixed(6)} PRL)`);
-      }
-      case 'PEARL_BROADCAST_FAILED':
-        return new Error((err && err.serverError) || t('Pearl 交易广播失败', 'Pearl transaction broadcast failed'));
-      case 'PEARL_TX_VERIFY_TIMEOUT':
-        return new Error(t('Pearl 交易暂未在节点确认，请在区块浏览器查看', 'Pearl transaction not yet visible on node; please check the explorer'));
-      default:
-        return new Error(rawMsg || t('Pearl 交易失败', 'Pearl transaction failed'));
+    if (code === 'PEARL_INSUFFICIENT_UTXO') {
+      const avail = Number(fromBaseUnits(err.availableRaw, 8));
+      const need = Number(fromBaseUnits(err.requiredRaw, 8));
+      return new Error(`${t('PRL UTXO 可用余额不足', 'Insufficient PRL UTXO balance')} (${avail.toFixed(6)} < ${need.toFixed(6)} PRL)`);
     }
+    if (code === 'PEARL_BROADCAST_FAILED') {
+      return new Error((err && err.serverError) || t('Pearl 交易广播失败', 'Pearl transaction broadcast failed'));
+    }
+    const message = PEARL_CHAINS_ERROR_MESSAGES[code];
+    if (message) return new Error(t(message[0], message[1]));
+    return new Error(rawMsg || t('Pearl 交易失败', 'Pearl transaction failed'));
   }
 
   function pearlOutputScriptPubKey(cryptoEngine, prlAddress) {
-    const bridge = getUtxoChainsBridge();
-    if (!bridge || typeof bridge.pearlScriptPubKey !== 'function') {
-      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
-    }
     try {
-      return bridge.pearlScriptPubKey({ crypto: cryptoEngine, address: prlAddress });
+      return requirePearlChains('pearlScriptPubKey').pearlScriptPubKey({ crypto: cryptoEngine, address: prlAddress });
     } catch (err) {
       throw mapPearlChainsError(err);
     }
   }
 
   function buildSignedPearlTaprootTx(args = {}) {
-    const bridge = getUtxoChainsBridge();
-    if (!bridge || typeof bridge.buildPearlTaprootTx !== 'function') {
-      throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
-    }
     try {
-      return bridge.buildPearlTaprootTx({ ...args, crypto: getCryptoEngine() });
+      return requirePearlChains('buildPearlTaprootTx').buildPearlTaprootTx({ ...args, crypto: getCryptoEngine() });
     } catch (err) {
       throw mapPearlChainsError(err);
     }
@@ -154,7 +159,7 @@
       throw new Error(t('缺少 Pearl 签名私钥', 'Pearl signing key unavailable'));
     }
 
-    const bridge = getUtxoChainsBridge();
+    const bridge = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
     if (!bridge || typeof bridge.executePearlTransferOnChain !== 'function') {
       throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
     }
@@ -187,21 +192,13 @@
   async function fetchPearlNativeBalance(prlAddress) {
     const addr = String(prlAddress || '').trim();
     if (!addr) return null;
+    const chains = getPearlChains();
+    if (!chains) return null;
     try {
-      const data = await pearlBlockbookRequest(`/api/v2/address/${encodeURIComponent(addr)}`);
-      if (!data || (data.balance === undefined && data.unconfirmedBalance === undefined)) return null;
-      const confBig = BigInt(String(data.balance || '0'));
-      const unconfBig = BigInt(String(data.unconfirmedBalance || '0'));
-      const totalBig = confBig + unconfBig > 0n ? confBig + unconfBig : 0n;
-      const absUnconf = unconfBig < 0n ? -unconfBig : unconfBig;
-      return {
-        raw: totalBig.toString(),
-        formatted: Number(fromBaseUnits(totalBig.toString(), 8)),
-        confirmedRaw: confBig.toString(),
-        confirmedFormatted: Number(fromBaseUnits(confBig.toString(), 8)),
-        unconfirmedRaw: unconfBig.toString(),
-        unconfirmedFormatted: Number(fromBaseUnits(absUnconf.toString(), 8)) * (unconfBig < 0n ? -1 : 1)
-      };
+      const data = await pearlBlockbookRequest(chains.pearlAddressApiPath(addr));
+      return chains.shapePearlAddressBalance(data, {
+        toPrl: (rawGrains) => Number(fromBaseUnits(rawGrains, 8))
+      });
     } catch (_) {
       return null;
     }

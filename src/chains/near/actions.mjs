@@ -283,3 +283,29 @@ export async function sendNearActions({
     result
   };
 }
+
+/**
+ * `broadcast_tx_commit` 结果 → 完整的 FinalExecutionOutcome 形状（旧层批量 action 的返回值）。
+ * 缺失字段一律补成「空值」而不是伪造成功：status 缺省用 SuccessValue（空串），hash 缺省用客户端算出的 txHash。
+ */
+export function shapeNearBatchOutcome({
+  result = null,
+  txHash = '',
+  successValueB64 = null,
+  signerId = '',
+  receiverId = ''
+} = {}) {
+  const rawRes = result && typeof result === 'object' ? result : {};
+  const txObj = rawRes.transaction && typeof rawRes.transaction === 'object' ? rawRes.transaction : {};
+  return {
+    ...rawRes,
+    status: rawRes.status || { SuccessValue: successValueB64 || '' },
+    transaction: {
+      signer_id: signerId,
+      receiver_id: receiverId,
+      ...txObj,
+      hash: txObj.hash || txHash || ''
+    },
+    receipts_outcome: Array.isArray(rawRes.receipts_outcome) ? rawRes.receipts_outcome : []
+  };
+}
