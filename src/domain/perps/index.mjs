@@ -16,6 +16,10 @@ import * as transfer from './transfer.mjs';
 import * as markets from './markets.mjs';
 import * as favorites from './favorites.mjs';
 import * as fills from './fills.mjs';
+import * as liveFeed from './live-feed.mjs';
+import * as marketData from './market-data.mjs';
+import * as tradePreviews from './trade-previews.mjs';
+import * as tradeFlow from './trade-flow.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './format.mjs';
@@ -33,5 +37,9 @@ export * from './transfer.mjs';
 export * from './markets.mjs';
 export * from './favorites.mjs';
 export * from './fills.mjs';
+export * from './live-feed.mjs';
+export * from './market-data.mjs';
+export * from './trade-previews.mjs';
+export * from './trade-flow.mjs';
 
-publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets, ...favorites, ...fills });
+publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets, ...favorites, ...fills, ...liveFeed, ...marketData, ...tradePreviews, ...tradeFlow });

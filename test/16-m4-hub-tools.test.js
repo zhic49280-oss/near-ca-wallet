@@ -75,11 +75,14 @@ test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage,
 test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and adds refresh button IDs', () => {
   const html080 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
 
-  // TP/SL modal fixes
+  // TP/SL modal fixes（2026-12：弹窗内容搬进 Preact 组件 PerpTpSlSheetPanel，断言随之指向新宿主，口径不变）
+  const tpslPanelSrc = readPart('src/app/components/PerpTradePanel.jsx');
+  assert.ok(html080.includes('<PerpTpSlSheetPanel />'), 'TP/SL modal body must be rendered by the Preact panel');
   assert.equal(html080.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL modal must not reuse perp.colContractVol');
-  assert.ok(html080.includes('data-i18n="perp.tpslPairLabel"'), 'TP/SL modal must use perp.tpslPairLabel');
-  assert.ok(html080.includes('data-i18n-placeholder="perp.tpInputPlaceholder"'), 'TP input must use perp.tpInputPlaceholder');
-  assert.ok(html080.includes('data-i18n-placeholder="perp.slInputPlaceholder"'), 'SL input must use perp.slInputPlaceholder');
+  assert.equal(tpslPanelSrc.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL panel must not reuse perp.colContractVol');
+  assert.ok(tpslPanelSrc.includes('data-i18n="perp.tpslPairLabel"'), 'TP/SL modal must use perp.tpslPairLabel');
+  assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.tpInputPlaceholder"'), 'TP input must use perp.tpInputPlaceholder');
+  assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.slInputPlaceholder"'), 'SL input must use perp.slInputPlaceholder');
 
   // Refresh / action button IDs for loading states
   assert.ok(html080.includes('id="btn-check-near-domain"'));

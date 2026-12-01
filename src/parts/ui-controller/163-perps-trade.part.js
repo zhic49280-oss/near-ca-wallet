@@ -1,151 +1,128 @@
-  let _perpObCandlesSeq = 0;
-  let _perpBackfillKeyInFlight = '';
-  const _perpBackfillExhausted = new Set();
+  // ==================== 永续交易页接线层 ====================
+  // 渲染：Preact（PerpOrderTicketColumn / PerpBottomListPanel / PerpTpSlSheetPanel）。
+  // 解析与编排：src/domain/perps/{live-feed,market-data,trade-previews,trade-flow}.mjs；实时会话：src/infra/hyperliquid/perp-ws-feed.mjs。
+  // 本分片只留：state 写入、少量旧节点文本、全局入口函数。
+
+  const PERP_WS_URL = 'wss://api.hyperliquid.xyz/ws';
+  let _perpDataLoader = null;
+  let _perpSession = null;
+  let _perpLastL2BookTs = 0;
+  let _perpAccountSyncAt = 0;
+  let _perpTradeActionBusy = false;
+  let _perpBatchBusy = false;
+  let _perpMidsRafId = 0;
+  let _perpMidsTimer = null;
+  let _perpMidsAt = 0;
+  let _perpObRafId = 0;
+  let _perpCandleRafId = 0;
+  let _lastMidsEvalKey = '';
+
+  const unrefTimer = (tm) => { if (tm && typeof tm.unref === 'function') tm.unref(); return tm; };
+  const perpTimers = {
+    setTimeout: (fn, ms) => unrefTimer(setTimeout(fn, ms)),
+    clearTimeout: (handle) => clearTimeout(handle),
+    setInterval: (fn, ms) => unrefTimer(setInterval(fn, ms)),
+    clearInterval: (handle) => clearInterval(handle)
+  };
+
+  /** Domain 执行器：优先桥接出口（同 bundle 的 NearCAExecution.perps），桥缺该符号时回落直接模块（Node 单测）。 */
+  function perpFlowFn(name) {
+    const viaBridge = perpDomainFn(name);
+    if (viaBridge) return viaBridge;
+    const mod = typeof safeRequire === 'function' ? safeRequire('./domain/perps/index.mjs') : null;
+    return mod && typeof mod[name] === 'function' ? mod[name] : null;
+  }
+
+  // Preact 视图的刷新信号：框架契约事件 `nexus:state-updated`（useWalletState 的订阅源）。
+  // 旧层 emitStateTopic 依赖 NearCAFramework.notifyFrameworkState，而浏览器里那个全局是命名空间对象
+  // （该影子挂在 default 上），所以这里直接派发同一契约事件，保证 TP/SL 弹窗由 state 重绘。
+  function notifyPerpPreact(topic = 'perp') {
+    if (typeof window === 'undefined' || typeof CustomEvent !== 'function') return;
+    try {
+      window.dispatchEvent(new CustomEvent('nexus:state-updated', { detail: { topic, topics: [topic] } }));
+    } catch (_) {}
+  }
+
+  // 语言切换后重绘 Preact 托管的票面/弹窗：浏览器全局 NearCAFramework 缺少 notifyFrameworkState，
+  // 旧层 emitStateTopic 因此不会真正通知到 Preact，这里用 state 的语言监听补上这一跳。
+  if (typeof getState === 'function' && typeof getState().onLanguageChange === 'function') {
+    getState().onLanguageChange(() => notifyPerpPreact('perp'));
+  }
+
+  /** Infra 端口按名取用：缺桥时返回 null（不伪造实现）。 */
+  function perpInfraFn(name) {
+    const infra = typeof getInfra === 'function' ? getInfra() : null;
+    return infra && typeof infra[name] === 'function' ? infra[name] : null;
+  }
+
+  function isPerpTradeViewActive() {
+    const st = getState();
+    if (!st || st.activeTab !== 'perp' || st.perp.subView !== 'trade') return false;
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    return !(typeof isAppInBackground === 'function' && isAppInBackground());
+  }
+
+  /** 当前钱包的 Hyperliquid 地址（webData2 订阅与账户帧归属判定共用）。 */
+  function perpEvmAddress(walletOverride) {
+    const wallet = walletOverride || getState().getActiveWallet();
+    const contracts = getContracts();
+    return wallet && contracts && typeof contracts.resolveWalletEvmSender === 'function'
+      ? contracts.resolveWalletEvmSender(wallet)
+      : '';
+  }
+
+  // ---------- 行情刷新：增量判定/回补区间/合并全在 Domain（market-data.mjs） ----------
+  function perpDataLoader() {
+    if (_perpDataLoader) return _perpDataLoader;
+    const create = perpDomainFn('createPerpMarketDataLoader');
+    if (!create) return null;
+    _perpDataLoader = create({
+      state: getState,
+      hl: getHyperliquid,
+      render: () => renderPerpView(),
+      renderChart: (candles) => {
+        const host = $('perp-chart-svg');
+        if (!host || (host.dataset && host.dataset.interacting === '1') || typeof renderPerpChartHost !== 'function') return;
+        renderPerpChartHost(host, candles, getSelectedPerpMarket(), getState().perp.inspectedCandleIdx);
+      },
+      onOrderbook: () => { _perpLastL2BookTs = Date.now(); }
+    });
+    return _perpDataLoader;
+  }
 
   async function refreshPerpOrderbookAndCandlesAsync() {
-    const st = getState();
-    const hl = getHyperliquid();
-    if (!hl) return;
-    const reqSeq = ++_perpObCandlesSeq;
-    const coin = st.perp.selectedCoin || 'BTC';
-    const iv = st.perp.chartInterval || '15m';
-    const cached = typeof st.getCachedPerpCandles === 'function' ? st.getCachedPerpCandles(coin, iv) : null;
-    if ((!Array.isArray(st.perp.candles) || st.perp.candles.length === 0) && Array.isArray(cached) && cached.length > 0) {
-      st.perp.candles = cached;
-    }
-
-    const ivMs = typeof hl.getHlCandleIntervalMs === 'function' ? hl.getHlCandleIntervalMs(iv) : 900_000;
-    const newestT = Array.isArray(cached) && cached.length > 0 ? Number(cached[cached.length - 1].t || 0) : 0;
-    const now = Date.now();
-    const missedBars = newestT > 0 ? Math.ceil((now - newestT) / ivMs) : 999;
-    const useIncremental = Boolean(
-      Array.isArray(cached) && cached.length >= 20 && newestT > 0 && missedBars >= 0 && missedBars <= 180
-      && typeof hl.fetchHlCandlesRange === 'function'
-    );
-
-    const tasks = [hl.fetchHlOrderbook(coin).catch(() => null)];
-    if (st.perp.showChart) {
-      tasks.push(
-        (useIncremental
-          ? hl.fetchHlCandlesRange(coin, iv, Math.max(0, newestT - ivMs * 2), now)
-          : hl.fetchHlCandles(coin, iv, 200)
-        ).catch(() => null)
-      );
-    }
-    const [ob, incomingCandles] = await Promise.all(tasks);
-    if (reqSeq !== _perpObCandlesSeq || st.perp.selectedCoin !== coin) return;
-    const ivStillCurrent = (st.perp.chartInterval || '15m') === iv;
-    if (ob) {
-      st.perp.orderbook = ob;
-      _perpLastL2BookTs = Date.now();
-    }
-    if (Array.isArray(incomingCandles) && ivStillCurrent) {
-      if (incomingCandles.length > 0) {
-        const stored = typeof st.putCachedPerpCandles === 'function'
-          ? st.putCachedPerpCandles(coin, iv, incomingCandles, { merge: useIncremental })
-          : incomingCandles;
-        st.perp.candles = stored || incomingCandles;
-      } else if ((!Array.isArray(st.perp.candles) || st.perp.candles.length === 0) && Array.isArray(cached)) {
-        st.perp.candles = cached;
-      }
-    }
-    if (typeof st.saveCachedPerpSnapshot === 'function') {
-      st.saveCachedPerpSnapshot({
-        orderbook: ob || undefined,
-        orderbookCoin: coin
-      });
-    }
-    renderPerpView();
+    const loader = perpDataLoader();
+    if (loader) await loader.refresh();
   }
 
   async function loadOlderPerpCandlesAsync() {
-    const st = getState();
-    const hl = getHyperliquid();
-    if (!hl || !st || !st.perp || typeof hl.fetchHlCandlesRange !== 'function') return;
-    const coin = st.perp.selectedCoin || 'BTC';
-    const iv = st.perp.chartInterval || '15m';
-    const key = `${coin}|${iv}`;
-    if (_perpBackfillExhausted.has(key) || _perpBackfillKeyInFlight === key) return;
-    const list = Array.isArray(st.perp.candles) ? st.perp.candles : [];
-    if (list.length < 2) return;
-    const oldestT = Number(list[0] && list[0].t || 0);
-    if (!Number.isFinite(oldestT) || oldestT <= 0) return;
-    _perpBackfillKeyInFlight = key;
-    try {
-      const ivMs = typeof hl.getHlCandleIntervalMs === 'function' ? hl.getHlCandleIntervalMs(iv) : 900_000;
-      const older = await hl.fetchHlCandlesRange(coin, iv, Math.max(0, oldestT - 180 * ivMs), oldestT - 1).catch(() => null);
-      const latestSt = getState();
-      if (!latestSt || !latestSt.perp || latestSt.perp.selectedCoin !== coin || (latestSt.perp.chartInterval || '15m') !== iv) return;
-      if (!Array.isArray(older)) return;
-      if (older.length === 0 || Number(older[0].t) >= oldestT) {
-        _perpBackfillExhausted.add(key);
-        return;
-      }
-      const merged = typeof latestSt.putCachedPerpCandles === 'function'
-        ? latestSt.putCachedPerpCandles(coin, iv, older, { merge: true })
-        : (typeof latestSt.mergePerpCandles === 'function' ? latestSt.mergePerpCandles(older, latestSt.perp.candles) : [...older, ...latestSt.perp.candles]);
-      if (Array.isArray(merged) && merged.length > list.length) {
-        latestSt.perp.candles = merged;
-        const host = $('perp-chart-svg');
-        if (host && !(host.dataset && host.dataset.interacting === '1') && typeof renderPerpChartHost === 'function') {
-          renderPerpChartHost(host, merged, getSelectedPerpMarket(), latestSt.perp.inspectedCandleIdx);
-        }
-      }
-    } finally {
-      if (_perpBackfillKeyInFlight === key) _perpBackfillKeyInFlight = '';
-    }
+    const loader = perpDataLoader();
+    if (loader) await loader.backfillOlder();
   }
 
   function setPerpChartInterval(interval) {
     const st = getState();
-    const valid = (typeof HL_VALID_INTERVALS !== 'undefined' && Array.isArray(HL_VALID_INTERVALS))
-      ? HL_VALID_INTERVALS
-      : ['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h', '8h', '12h', '1d', '3d', '1w', '1M'];
+    const valid = (typeof HL_VALID_INTERVALS !== 'undefined' && Array.isArray(HL_VALID_INTERVALS)) ? HL_VALID_INTERVALS : [];
     const raw = String(interval || '');
-    const iv = valid.includes(raw) ? raw : '15m';
-    st.perp.chartInterval = iv;
+    st.perp.chartInterval = valid.includes(raw) ? raw : '15m';
     st.perp.showChart = true;
     st.perp.inspectedCandleIdx = null;
     st.perp.chartOffsetFromEnd = 0;
     if (typeof stopPerpChartMotion === 'function') stopPerpChartMotion();
     if (typeof savePerpIntervalPrefs === 'function') savePerpIntervalPrefs();
-    const coin = st.perp.selectedCoin || 'BTC';
     if (typeof st.getCachedPerpCandles === 'function') {
-      st.perp.candles = st.getCachedPerpCandles(coin, iv) || [];
+      st.perp.candles = st.getCachedPerpCandles(st.perp.selectedCoin || 'BTC', st.perp.chartInterval) || [];
     }
-    resubscribePerpCandleWs(iv);
+    resubscribePerpCandleWs(st.perp.chartInterval);
     if (typeof st.emitStateTopic === 'function') st.emitStateTopic('perp');
     renderPerpView();
     refreshPerpOrderbookAndCandlesAsync().catch(() => {});
   }
 
-  let _perpWs = null;
-  let _perpWsCoin = '';
-  let _perpWsInterval = '';
-  let _perpWsPingTimer = null;
-  let _perpWsReconnectTimer = null;
-  let _perpWsAttempt = 0;
-  let _perpObRafId = 0;
-  let _perpCandleRafId = 0;
-  let _perpPollTimer = null;
-  let _perpObFallbackTimer = null;
-  let _perpObFallbackInFlight = false;
-  let _perpLastL2BookTs = 0;
-  let _perpFundingTickTimer = null;
-  let _perpTradeActionBusy = false;
-
   function resubscribePerpCandleWs(nextIv) {
-    const st = getState();
-    const coin = (st && st.perp && st.perp.selectedCoin) || '';
-    const iv = String(nextIv || (st && st.perp && st.perp.chartInterval) || '15m');
-    if (!_perpWs || _perpWs.readyState !== 1 || !coin || _perpWsCoin !== coin || _perpWsInterval === iv) return;
-    try {
-      if (_perpWsInterval) {
-        _perpWs.send(JSON.stringify({ method: 'unsubscribe', subscription: { type: 'candle', coin, interval: _perpWsInterval } }));
-      }
-      _perpWsInterval = iv;
-      _perpWs.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'candle', coin, interval: iv } }));
-    } catch (_) {}
+    const coin = (getState().perp && getState().perp.selectedCoin) || '';
+    if (!_perpSession || !_perpSession.isFeedOpen() || !coin) return;
+    _perpSession.getFeed().resubscribeCandles({ coin, interval: String(nextIv || '15m') });
   }
 
   function schedulePerpCandleLiveRedraw() {
@@ -154,86 +131,236 @@
       const host = $('perp-chart-svg');
       if (!host || !s || !s.perp || (host.dataset && host.dataset.interacting === '1')) return;
       const selIdx = Number.isInteger(s.perp.inspectedCandleIdx) ? s.perp.inspectedCandleIdx : null;
-      if (typeof renderPerpChartHost === 'function') {
-        renderPerpChartHost(host, s.perp.candles, getSelectedPerpMarket(), selIdx);
-      } else {
-        host.innerHTML = renderPerpCandleSvg(s.perp.candles, getSelectedPerpMarket(), selIdx);
-      }
-      if (selIdx !== null && typeof renderPerpCandleDetailBar === 'function') {
-        renderPerpCandleDetailBar(s.perp.candles, selIdx);
-      }
+      if (typeof renderPerpChartHost === 'function') renderPerpChartHost(host, s.perp.candles, getSelectedPerpMarket(), selIdx);
+      else host.innerHTML = renderPerpCandleSvg(s.perp.candles, getSelectedPerpMarket(), selIdx);
+      if (selIdx !== null && typeof renderPerpCandleDetailBar === 'function') renderPerpCandleDetailBar(s.perp.candles, selIdx);
     };
     if (typeof requestAnimationFrame !== 'function') { apply(); return; }
     if (_perpCandleRafId) return;
-    _perpCandleRafId = requestAnimationFrame(() => {
-      _perpCandleRafId = 0;
-      apply();
-    });
+    _perpCandleRafId = requestAnimationFrame(() => { _perpCandleRafId = 0; apply(); });
   }
-  let _perpMidsRenderTimer = null;
-  let _perpMidsRenderTs = 0;
-  let _perpMidsRafId = 0;
+
+  // ---------- 实时流：一条事件 → state（Domain reducer）+ 渲染调度 ----------
+  function handlePerpWsEvent(event, hlAddr) {
+    const st = getState();
+    if (st.activeTab !== 'perp' || st.perp.subView !== 'trade') { stopPerpLiveFeed(); return; }
+    const reduce = perpDomainFn('applyPerpWsEventToState');
+    if (!reduce) return;
+    const res = reduce({
+      state: st,
+      event,
+      hl: getHyperliquid(),
+      currentAddress: perpEvmAddress(),
+      expectedAddress: hlAddr,
+      hip3SyncAt: _perpAccountSyncAt
+    });
+    if (!res || res.kind === 'noop') return;
+    if (res.kind === 'orderbook') { _perpLastL2BookTs = Date.now(); scheduleThrottledOrderbookRender(); return; }
+    if (res.kind === 'markPrice') { scheduleThrottledAllMidsRender(); return; }
+    if (res.kind === 'candles') {
+      if (typeof st.putCachedPerpCandles === 'function') {
+        st.putCachedPerpCandles(st.perp.selectedCoin, st.perp.chartInterval || '15m', res.bars, { merge: true, lazy: true });
+      }
+      schedulePerpCandleLiveRedraw();
+      return;
+    }
+    if (res.kind === 'account') {
+      if (res.syncAt) { _perpAccountSyncAt = res.syncAt; refreshPerpDataAsync(false).catch(() => {}); }
+      renderPerpBottomList();
+      evaluatePerpOrderUI(false);
+    }
+  }
+
+  // ---------- 实时流：启停（WS/心跳/兜底/轮询节奏在 Infra） ----------
+  function startPerpLiveFeed() {
+    stopPerpLiveFeed();
+    const st = getState();
+    if (!isPerpTradeViewActive()) return;
+    const createSession = perpInfraFn('createPerpLiveSession');
+    const parseMessage = perpDomainFn('parsePerpHlWsMessage');
+    if (!createSession || !parseMessage) return;
+    const hlAddr = perpEvmAddress();
+    _perpSession = createSession({
+      createFeed: perpInfraFn('createPerpWsFeed'),
+      feedOptions: {
+        WebSocketImpl: typeof WebSocket === 'function' ? WebSocket : null,
+        url: PERP_WS_URL,
+        parseMessage: (raw) => {
+          const cur = getState();
+          return parseMessage(raw, { coin: (cur.perp && cur.perp.selectedCoin) || 'BTC', interval: (cur.perp && cur.perp.chartInterval) || '15m' });
+        },
+        onMessage: (event) => handlePerpWsEvent(event, hlAddr),
+        isActive: isPerpTradeViewActive,
+        shouldPing: isPerpTradeViewActive
+      },
+      session: { coin: st.perp.selectedCoin || 'BTC', interval: st.perp.chartInterval || '15m', user: hlAddr },
+      timers: perpTimers,
+      isActive: isPerpTradeViewActive,
+      onFundingTick: () => { if (typeof updatePerpFundingCountdown === 'function') updatePerpFundingCountdown(); },
+      onPoll: () => refreshPerpDataAsync(false).catch(() => {}),
+      fetchOrderbook: () => {
+        const hl = getHyperliquid();
+        return hl && typeof hl.fetchHlOrderbook === 'function'
+          ? hl.fetchHlOrderbook(getState().perp.selectedCoin || 'BTC')
+          : Promise.resolve(null);
+      },
+      applyOrderbook: (orderbook) => {
+        const latestSt = getState();
+        if (!orderbook || !latestSt.perp || latestSt.perp.selectedCoin !== (getState().perp.selectedCoin || 'BTC')) return;
+        latestSt.perp.orderbook = orderbook;
+        flushOrderbookRenderRaf();
+      },
+      getLastL2BookAt: () => _perpLastL2BookTs,
+      markL2BookAt: (ts) => { _perpLastL2BookTs = ts || Date.now(); }
+    });
+    _perpSession.start();
+  }
 
   function stopPerpLiveFeed() {
-    if (_perpPollTimer) {
-      clearInterval(_perpPollTimer);
-      _perpPollTimer = null;
-    }
-    if (_perpObFallbackTimer) {
-      clearInterval(_perpObFallbackTimer);
-      _perpObFallbackTimer = null;
-    }
-    _perpObFallbackInFlight = false;
+    if (_perpMidsTimer) { clearTimeout(_perpMidsTimer); _perpMidsTimer = null; }
+    if (_perpObRafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(_perpObRafId); _perpObRafId = 0; }
+    if (_perpCandleRafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(_perpCandleRafId); _perpCandleRafId = 0; }
+    if (_perpMidsRafId && typeof cancelAnimationFrame === 'function') { cancelAnimationFrame(_perpMidsRafId); _perpMidsRafId = 0; }
+    const session = _perpSession;
+    _perpSession = null;
     _perpLastL2BookTs = 0;
-    if (_perpFundingTickTimer) {
-      clearInterval(_perpFundingTickTimer);
-      _perpFundingTickTimer = null;
-    }
-    if (_perpWsPingTimer) {
-      clearInterval(_perpWsPingTimer);
-      _perpWsPingTimer = null;
-    }
-    if (_perpWsReconnectTimer) {
-      clearTimeout(_perpWsReconnectTimer);
-      _perpWsReconnectTimer = null;
-    }
-    if (_perpObRafId && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(_perpObRafId);
-      _perpObRafId = 0;
-    }
-    if (_perpCandleRafId && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(_perpCandleRafId);
-      _perpCandleRafId = 0;
-    }
-    if (_perpMidsRenderTimer) {
-      clearTimeout(_perpMidsRenderTimer);
-      _perpMidsRenderTimer = null;
-    }
-    if (_perpMidsRafId && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(_perpMidsRafId);
-      _perpMidsRafId = 0;
-    }
-    if (_perpWs) {
-      const prev = _perpWs;
-      _perpWs = null;
-      _perpWsCoin = '';
-      _perpWsInterval = '';
-      try { prev.onclose = null; prev.close(); } catch (_) {}
-    }
+    if (session) session.stop();
   }
 
-  let _lastMidsEvalKey = '';
-  const unrefTimer = (tm) => {
-    if (tm && typeof tm.unref === 'function') tm.unref();
-    return tm;
-  };
-  const finishPerpStepper = (stepper, ok, msg, txHash = '') => {
-    if (!stepper) return;
-    stepper.setStep(0, ok ? 'done' : 'error', ok ? { txHash, chain: 'hype' } : { error: msg });
-    stepper.finish(ok, msg);
-  };
+  // 进入后台只需停实时流；恢复由 240-lifecycle 的 onResume 统一处理。
+  function pausePerpRealtime() { stopPerpLiveFeed(); }
 
-  // 合约「预览 → 生物识别 → 步骤条 → 载入签名库」前置流程的唯一实现（下单/平仓/反手/撤单/划转 5 处共用）。
+  // ---------- 最新价文本（#perp-mark-px / #perp-ob-mid-badge 仍是旧节点）+ 报价重算节流 ----------
+  function flushAllMidsRender() {
+    const market = getSelectedPerpMarket();
+    const px = market && Number(market.markPx);
+    if (!Number.isFinite(px) || px <= 0) return;
+    const text = `$${formatPerpPx(px)}`;
+    if ($('perp-mark-px')) $('perp-mark-px').textContent = text;
+    if ($('perp-ob-mid-badge')) $('perp-ob-mid-badge').textContent = text;
+    const p = getState().perp || {};
+    const hasInput = p.marginInput || p.limitPriceInput || p.tpInput || p.slInput;
+    const key = [p.selectedCoin, p.side, p.orderType, p.inputUnit, p.leverage, p.marginInput, p.limitPriceInput, p.tpInput, p.slInput, p.reduceOnly ? 1 : 0, hasInput ? text : ''].join('|');
+    if (key === _lastMidsEvalKey) return;
+    _lastMidsEvalKey = key;
+    evaluatePerpOrderUI(false);
+  }
+
+  function scheduleThrottledAllMidsRender() {
+    const frame = () => {
+      if (typeof requestAnimationFrame !== 'function') { _perpMidsAt = Date.now(); flushAllMidsRender(); return; }
+      if (_perpMidsRafId) return;
+      _perpMidsRafId = requestAnimationFrame(() => { _perpMidsRafId = 0; _perpMidsAt = Date.now(); flushAllMidsRender(); });
+    };
+    const elapsed = Date.now() - _perpMidsAt;
+    if (elapsed >= 150) {
+      if (_perpMidsTimer) { clearTimeout(_perpMidsTimer); _perpMidsTimer = null; }
+      frame();
+      return;
+    }
+    if (_perpMidsTimer) return;
+    _perpMidsTimer = setTimeout(() => { _perpMidsTimer = null; frame(); }, Math.max(20, 150 - elapsed));
+  }
+
+  function flushOrderbookRenderRaf() {
+    if (typeof requestAnimationFrame !== 'function') { renderPerpOrderbook(); return; }
+    if (_perpObRafId) return;
+    _perpObRafId = requestAnimationFrame(() => { _perpObRafId = 0; renderPerpOrderbook(); });
+  }
+
+  const scheduleThrottledOrderbookRender = flushOrderbookRenderRaf;
+
+  // ---------- 交易动作：忙碌锁 / 文案 / 端口 ----------
+  function isPerpActionBusy() {
+    const st = getState();
+    return Boolean((st && st.perp && st.perp.submitting) || _perpTradeActionBusy || _perpBatchBusy);
+  }
+
+  function formatPerpError(err, fallbackZh = '操作失败，请稍后重试', fallbackEn = 'Operation failed. Please try again.') {
+    const contracts = getContracts();
+    const raw = contracts && typeof contracts.toUserFriendlyError === 'function'
+      ? contracts.toUserFriendlyError(err, fallbackZh, fallbackEn)
+      : t(fallbackZh, fallbackEn);
+    const msg = String(raw || '').replace(/\bHyperliquid\s*(?:info\s*)?API\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+    return msg || t(fallbackZh, fallbackEn);
+  }
+
+  // TP/SL 错误码 → 中英文案（Domain 只返回错误码，文案留在 UI 层）。
+  function tpslToastText(code) {
+    const resolve = perpDomainFn('resolvePerpTpSlErrorText');
+    return resolve ? resolve(code, t) : t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
+  }
+
+  // 被本地校验阻断时的可见原因（AGENTS §4：禁止静默吞错）。
+  function perpOrderBlockedToast(evalRes) {
+    const st = getState();
+    const market = getSelectedPerpMarket();
+    const resolve = perpDomainFn('resolvePerpOrderBlockedReason');
+    const args = {
+      error: (evalRes && evalRes.error) || '',
+      submitting: Boolean(st.perp.submitting),
+      hasMarketPrice: Boolean(market && Number(market.markPx)),
+      orderType: st.perp.orderType || 'market',
+      limitPriceInput: st.perp.limitPriceInput,
+      marginInput: st.perp.marginInput,
+      tr: t
+    };
+    return resolve ? resolve(args) : (args.error || t('下单数量低于最小精度，请加大保证金', 'Order size is below the minimum step; increase margin'));
+  }
+
+  /** 交易动作端口：预览弹窗/生物识别/步骤条留在旧层，链上客户端与刷新走既有全局。 */
+  function perpTradeContext() {
+    const st = getState();
+    const hl = getHyperliquid();
+    const wallet = st.getActiveWallet();
+    const market = getSelectedPerpMarket();
+    return {
+      state: st,
+      hl,
+      wallet,
+      market,
+      tr: (zh, en) => t(zh, en),
+      formatPair: formatPerpDisplayPair,
+      formatPx: formatPerpPx,
+      baseSymbol: (coin) => getPerpBaseCoinSymbol(coin || (market && market.name)),
+      formatBal,
+      formatError: formatPerpError,
+      toast: (msg) => showToast(msg),
+      refresh: () => refreshPerpDataAsync(false).catch(() => {}),
+      resetForm: () => { resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true }); renderPerpView(); },
+      beginFlow: (preview, authLabel, stepperTitle, steps) => beginPerpTxFlow(wallet, preview, authLabel, stepperTitle, steps),
+      auth: (targetWallet, label) => verifySecurityAuthAsync(targetWallet, label),
+      confirm: (message, options) => (typeof showConfirmDialogAsync === 'function' ? showConfirmDialogAsync(message, options) : Promise.resolve(true)),
+      ensureEthersLoaded,
+      planExit: perpDomainFn('planPerpPositionExit'),
+      summarizeBatch: perpDomainFn('summarizePerpBatchAction'),
+      validatePositionTpSl: perpDomainFn('validatePerpPositionTpSl'),
+      validateTpSlPrices: perpDomainFn('validatePerpTpSlPrices'),
+      resolveTpSlRefPx: perpDomainFn('resolvePerpTpSlRefPx'),
+      resolveLeverageUpdate: perpDomainFn('resolvePerpLeverageUpdate'),
+      ensureMarket: (coin) => ensurePerpMarketForCoin(coin),
+      ensureMarkets: async () => {
+        const markets = await hl.fetchHlMarkets();
+        st.perp.markets = markets;
+        return markets;
+      }
+    };
+  }
+
+  // 合约市场元数据：先用已缓存的 markets，缺失时拉一次 /meta 并回填 state。
+  async function ensurePerpMarketForCoin(coin) {
+    const st = getState();
+    const hl = getHyperliquid();
+    let market = (st.perp.markets || []).find((m) => m.name === coin);
+    if (!market && hl && typeof hl.fetchHlMarkets === 'function') {
+      const mkts = await hl.fetchHlMarkets();
+      st.perp.markets = mkts;
+      market = mkts.find((m) => m.name === coin) || null;
+    }
+    return market;
+  }
+
+  // 合约「预览 → 生物识别 → 步骤条 → 载入签名库」前置流程（下单/平仓/反手/撤单/划转共用）。
   async function beginPerpTxFlow(wallet, preview, authLabel, stepperTitle, steps) {
     if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(preview))) return { ok: false, stepper: null };
     if (!(await verifySecurityAuthAsync(wallet, authLabel))) {
@@ -246,351 +373,30 @@
     return { ok: true, stepper };
   }
 
-  // 合约市场元数据：先用已缓存的 markets，缺失时拉一次 /meta 并回填 state（4 处共用）。
-  async function ensurePerpMarketForCoin(coin) {
+  /** 统一忙碌态：置 actionBusyKey（按钮禁用来源）→ 跑 Domain 动作 → 复位并重绘持仓列表。 */
+  async function runPerpFlowAction(busyKey, flowName, args = []) {
     const st = getState();
-    let market = (st.perp.markets || []).find((m) => m.name === coin);
-    const hl = getHyperliquid();
-    if (!market && hl && typeof hl.fetchHlMarkets === 'function') {
-      const mkts = await hl.fetchHlMarkets();
-      st.perp.markets = mkts;
-      market = mkts.find((m) => m.name === coin) || null;
-    }
-    return market;
-  }
-
-  function flushAllMidsRender() {
-    const m = getSelectedPerpMarket();
-    const nextPx = m && Number(m.markPx);
-    if (Number.isFinite(nextPx) && nextPx > 0) {
-      const fmtPxStr = `$${formatPerpPx(nextPx)}`;
-      if ($('perp-mark-px')) $('perp-mark-px').textContent = fmtPxStr;
-      if ($('perp-ob-mid-badge')) $('perp-ob-mid-badge').textContent = fmtPxStr;
-      const p = (getState() && getState().perp) || {};
-      const hasInp = p.marginInput || p.limitPriceInput || p.tpInput || p.slInput;
-      const evalKey = [p.selectedCoin, p.side, p.orderType, p.inputUnit, p.leverage, p.marginInput, p.limitPriceInput, p.tpInput, p.slInput, p.reduceOnly ? 1 : 0, hasInp ? fmtPxStr : ''].join('|');
-      if (evalKey !== _lastMidsEvalKey) {
-        _lastMidsEvalKey = evalKey;
-        evaluatePerpOrderUI(false);
-      }
+    st.perp.actionBusyKey = busyKey;
+    renderPerpBottomList();
+    try {
+      const flow = perpFlowFn(flowName);
+      if (!flow) return { ok: false, reason: 'no-domain' };
+      return await flow(perpTradeContext(), ...args);
+    } finally {
+      if (st.perp.actionBusyKey === busyKey) st.perp.actionBusyKey = '';
+      renderPerpBottomList();
     }
   }
 
-  function scheduleThrottledAllMidsRender() {
-    const runFrame = () => {
-      if (typeof requestAnimationFrame === 'function') {
-        if (_perpMidsRafId) return;
-        _perpMidsRafId = requestAnimationFrame(() => {
-          _perpMidsRafId = 0;
-          _perpMidsRenderTs = Date.now();
-          flushAllMidsRender();
-        });
-      } else {
-        _perpMidsRenderTs = Date.now();
-        flushAllMidsRender();
-      }
-    };
-    const now = Date.now();
-    const elapsed = now - _perpMidsRenderTs;
-    if (elapsed >= 150) {
-      if (_perpMidsRenderTimer) {
-        clearTimeout(_perpMidsRenderTimer);
-        _perpMidsRenderTimer = null;
-      }
-      runFrame();
-      return;
-    }
-    if (_perpMidsRenderTimer) return;
-    _perpMidsRenderTimer = unrefTimer(setTimeout(() => {
-      _perpMidsRenderTimer = null;
-      runFrame();
-    }, Math.max(20, 150 - elapsed)));
-  }
-
-  function flushOrderbookRenderRaf() {
-    if (typeof requestAnimationFrame === 'function') {
-      if (_perpObRafId) return;
-      _perpObRafId = requestAnimationFrame(() => {
-        _perpObRafId = 0;
-        renderPerpOrderbook();
-      });
-    } else {
-      renderPerpOrderbook();
-    }
-  }
-
-  const scheduleThrottledOrderbookRender = flushOrderbookRenderRaf;
-
-  function startPerpLiveFeed() {
-    stopPerpLiveFeed();
-    const st = getState();
-    if (st.activeTab !== 'perp' || st.perp.subView !== 'trade') return;
-    if (typeof document !== 'undefined' && document.hidden) return;
-    if (typeof isAppInBackground === 'function' && isAppInBackground()) return;
-    const coin = st.perp.selectedCoin || 'BTC';
-    const wallet = st.getActiveWallet();
-    const contracts = getContracts();
-    const hlAddr = wallet && contracts && typeof contracts.resolveWalletEvmSender === 'function'
-      ? contracts.resolveWalletEvmSender(wallet)
-      : '';
-
-    const connectWs = () => {
-      if (typeof WebSocket !== 'function') return;
-      const curSt = getState();
-      if (curSt.activeTab !== 'perp' || curSt.perp.subView !== 'trade') return;
-      try {
-        const ws = new WebSocket('wss://api.hyperliquid.xyz/ws');
-        _perpWs = ws;
-        _perpWsCoin = coin;
-        _perpWsInterval = (curSt.perp && curSt.perp.chartInterval) || '15m';
-        ws.onopen = () => {
-          if (_perpWs !== ws) return;
-          _perpWsAttempt = 0;
-          try {
-            const iv = (getState().perp && getState().perp.chartInterval) || _perpWsInterval || '15m';
-            _perpWsInterval = iv;
-            ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'l2Book', coin } }));
-            ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'allMids' } }));
-            ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'trades', coin } }));
-            ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'candle', coin, interval: iv } }));
-            if (hlAddr) {
-              ws.send(JSON.stringify({ method: 'subscribe', subscription: { type: 'webData2', user: hlAddr } }));
-            }
-          } catch (_) {}
-          if (_perpWsPingTimer) clearInterval(_perpWsPingTimer);
-          _perpWsPingTimer = unrefTimer(setInterval(() => {
-            if (_perpWs === ws && ws.readyState === 1) {
-              try { ws.send(JSON.stringify({ method: 'ping' })); } catch (_) {}
-            }
-          }, 25_000));
-        };
-        ws.onmessage = (evt) => {
-          const s = getState();
-          if (s.activeTab !== 'perp' || s.perp.subView !== 'trade') {
-            stopPerpLiveFeed();
-            return;
-          }
-          try {
-            const msg = JSON.parse(evt.data);
-            if (msg && msg.channel === 'l2Book' && msg.data && msg.data.coin === s.perp.selectedCoin && Array.isArray(msg.data.levels)) {
-              const mapLvl = (r) => ({ px: Number(r.px), sz: Number(r.sz), n: Number(r.n) || 1 });
-              const bids = (msg.data.levels[0] || []).slice(0, 12).map(mapLvl);
-              const asks = (msg.data.levels[1] || []).slice(0, 12).map(mapLvl);
-              const bidTotalSz = bids.reduce((sum, r) => sum + r.sz, 0);
-              const askTotalSz = asks.reduce((sum, r) => sum + r.sz, 0);
-              const tot = bidTotalSz + askTotalSz;
-              s.perp.orderbook = {
-                bids,
-                asks,
-                bidTotalSz,
-                askTotalSz,
-                bidRatioPct: tot > 0 ? Math.round((bidTotalSz / tot) * 100) : 50
-              };
-              _perpLastL2BookTs = Date.now();
-              scheduleThrottledOrderbookRender();
-            } else if (msg && msg.channel === 'allMids' && msg.data && msg.data.mids) {
-              const m = getSelectedPerpMarket();
-              const nextPx = Number(msg.data.mids[s.perp.selectedCoin]);
-              if (m && Number.isFinite(nextPx) && nextPx > 0) {
-                m.markPx = nextPx;
-                scheduleThrottledAllMidsRender();
-              }
-            } else if (msg?.channel === 'trades' && Array.isArray(msg.data) && msg.data.length) {
-              const last = msg.data[msg.data.length - 1];
-              const px = Number(last?.px);
-              const m = getSelectedPerpMarket();
-              if (m && last?.coin === s.perp.selectedCoin && px > 0 && Number.isFinite(px)) {
-                m.markPx = px;
-                scheduleThrottledAllMidsRender();
-              }
-            } else if (msg?.channel === 'candle' && msg.data) {
-              const rawBars = Array.isArray(msg.data) ? msg.data : [msg.data];
-              const curIv = s.perp.chartInterval || '15m';
-              const updates = [];
-              for (let i = 0; i < rawBars.length; i++) {
-                const d = rawBars[i];
-                if (!d) continue;
-                if (d.s && d.s !== s.perp.selectedCoin) continue;
-                if (d.i && d.i !== curIv) continue;
-                const bar = { t: Number(d.t), o: Number(d.o), h: Number(d.h), l: Number(d.l), c: Number(d.c), v: Number(d.v) };
-                if (Number.isFinite(bar.t) && Number.isFinite(bar.c) && bar.c > 0) updates.push(bar);
-              }
-              if (updates.length > 0 && Array.isArray(s.perp.candles)) {
-                const list = s.perp.candles;
-                for (let i = 0; i < updates.length; i++) {
-                  const bar = updates[i];
-                  const last = list.length ? list[list.length - 1] : null;
-                  if (last && Number(last.t) === bar.t) {
-                    list[list.length - 1] = bar;
-                  } else if (!last || bar.t > Number(last.t)) {
-                    list.push(bar);
-                    if (list.length > 1000) list.shift();
-                  }
-                }
-                if (typeof s.putCachedPerpCandles === 'function') {
-                  s.putCachedPerpCandles(s.perp.selectedCoin, curIv, updates, { merge: true, lazy: true });
-                }
-                schedulePerpCandleLiveRedraw();
-              }
-            } else if (msg && msg.channel === 'webData2' && msg.data) {
-              const curW = s.getActiveWallet();
-              const curAddr = curW && contracts && typeof contracts.resolveWalletEvmSender === 'function'
-                ? contracts.resolveWalletEvmSender(curW)
-                : '';
-              const msgUser = String(msg.data.user || '').toLowerCase();
-              if (!curAddr || String(curAddr).toLowerCase() !== String(hlAddr || '').toLowerCase()
-                || (msgUser && msgUser !== String(hlAddr || '').toLowerCase())) {
-                return;
-              }
-              const hl = getHyperliquid();
-              const ch = msg.data.clearinghouseState;
-              const prevAcct = s.perp.account || {};
-              const prevHip3Orders = Array.isArray(prevAcct.openOrders)
-                ? prevAcct.openOrders.filter((o) => o && String(o.coin || '').includes(':'))
-                : [];
-              const incomingOrders = Array.isArray(msg.data.openOrders) ? msg.data.openOrders : null;
-              const mergedOrders = incomingOrders !== null
-                ? [...incomingOrders, ...prevHip3Orders]
-                : (Array.isArray(prevAcct.openOrders) ? prevAcct.openOrders : []);
-              if (ch && hl && typeof hl.parseHlClearinghouseState === 'function') {
-                const nextAcct = hl.parseHlClearinghouseState(ch, mergedOrders);
-                const mainPositions = Array.isArray(nextAcct.positions) ? nextAcct.positions : [];
-                const mainCoins = new Set(mainPositions.map((p) => String(p && p.coin || '')));
-                const hip3Positions = Array.isArray(prevAcct.positions)
-                  ? prevAcct.positions.filter((p) => p && String(p.coin || '').includes(':') && !mainCoins.has(String(p.coin || '')))
-                  : [];
-                const mergedPositions = [...mainPositions, ...hip3Positions];
-                if (typeof hl.attachTpslOrdersToPositions === 'function') {
-                  hl.attachTpslOrdersToPositions(mergedPositions, nextAcct.openOrders || mergedOrders);
-                }
-                s.perp.account = {
-                  ...prevAcct,
-                  ...nextAcct,
-                  positions: mergedPositions,
-                  openOrders: nextAcct.openOrders || mergedOrders
-                };
-                if (hip3Positions.length > 0 && (Date.now() - _lastHip3SyncAt > 15_000)) {
-                  _lastHip3SyncAt = Date.now();
-                  refreshPerpDataAsync(false).catch(() => {});
-                }
-              } else if (incomingOrders !== null) {
-                const positions = Array.isArray(prevAcct.positions) ? prevAcct.positions.map((p) => ({ ...p })) : [];
-                if (hl && typeof hl.attachTpslOrdersToPositions === 'function') {
-                  hl.attachTpslOrdersToPositions(positions, mergedOrders);
-                }
-                s.perp.account = { ...prevAcct, positions, openOrders: mergedOrders };
-              }
-              if (typeof renderPerpBottomList === 'function') renderPerpBottomList();
-              evaluatePerpOrderUI(false);
-            }
-          } catch (_) {}
-        };
-        ws.onerror = () => {};
-        ws.onclose = () => {
-          if (_perpWsPingTimer) { clearInterval(_perpWsPingTimer); _perpWsPingTimer = null; }
-          if (_perpWs === ws) {
-            _perpWs = null;
-            const s = getState();
-            const bg = (typeof document !== 'undefined' && document.hidden) || (typeof isAppInBackground === 'function' && isAppInBackground());
-            if (s.activeTab === 'perp' && s.perp.subView === 'trade' && !bg) {
-              const delay = Math.min(15_000, 1500 * Math.pow(2, Math.min(3, _perpWsAttempt++)));
-              _perpWsReconnectTimer = unrefTimer(setTimeout(connectWs, delay));
-            }
-          }
-        };
-      } catch (_) {}
-    };
-
-    connectWs();
-
-    const isPerpTradeActive = () => {
-      const curSt = getState();
-      if (curSt.activeTab !== 'perp' || curSt.perp.subView !== 'trade') {
-        stopPerpLiveFeed();
-        return false;
-      }
-      if (typeof document !== 'undefined' && document.hidden) return false;
-      if (typeof isAppInBackground === 'function' && isAppInBackground()) return false;
-      return true;
-    };
-
-    if (typeof updatePerpFundingCountdown === 'function') updatePerpFundingCountdown();
-    _perpFundingTickTimer = unrefTimer(setInterval(() => {
-      if (!isPerpTradeActive()) return;
-      if (typeof updatePerpFundingCountdown === 'function') updatePerpFundingCountdown();
-    }, 1000));
-
-    _perpObFallbackTimer = unrefTimer(setInterval(async () => {
-      if (!isPerpTradeActive()) return;
-      const wsOpen = Boolean(_perpWs && _perpWs.readyState === 1);
-      const l2BookFresh = _perpLastL2BookTs > 0 && (Date.now() - _perpLastL2BookTs < 3000);
-      if (wsOpen && l2BookFresh) return;
-      if (_perpObFallbackInFlight) return;
-      const hl = getHyperliquid();
-      if (!hl || typeof hl.fetchHlOrderbook !== 'function') return;
-      const targetCoin = getState().perp.selectedCoin || coin;
-      _perpObFallbackInFlight = true;
-      try {
-        const ob = await hl.fetchHlOrderbook(targetCoin).catch(() => null);
-        const latestSt = getState();
-        if (ob && latestSt.perp && latestSt.perp.selectedCoin === targetCoin) {
-          latestSt.perp.orderbook = ob;
-          _perpLastL2BookTs = Date.now();
-          flushOrderbookRenderRaf();
-        }
-      } finally {
-        _perpObFallbackInFlight = false;
-      }
-    }, 1500));
-
-    _perpPollTimer = unrefTimer(setInterval(() => {
-      if (!isPerpTradeActive()) return;
-      if (typeof updatePerpFundingCountdown === 'function') updatePerpFundingCountdown();
-      if (!_perpWs || _perpWs.readyState !== 1) {
-        refreshPerpDataAsync(false).catch(() => {});
-      }
-    }, 4500));
-  }
-
-  // 进入后台只需停实时流；恢复由 240-lifecycle 的 onResume 统一处理（旧 resumePerpRealtime 无调用方，已删除）。
-  function pausePerpRealtime() { stopPerpLiveFeed(); }
-
-  function isPerpActionBusy() {
-    const st = getState();
-    return Boolean((st && st.perp && st.perp.submitting) || _perpTradeActionBusy || _perpBatchBusy);
-  }
-
-  function formatPerpError(err, fallbackZh = '操作失败，请稍后重试', fallbackEn = 'Operation failed. Please try again.') {
-    const contracts = getContracts();
-    let msg = contracts && typeof contracts.toUserFriendlyError === 'function'
-      ? contracts.toUserFriendlyError(err, fallbackZh, fallbackEn)
-      : t(fallbackZh, fallbackEn);
-    msg = String(msg || '')
-      .replace(/\bHyperliquid\s*(?:info\s*)?API\b/gi, '')
-      .replace(/\s{2,}/g, ' ')
-      .trim();
-    return msg || t(fallbackZh, fallbackEn);
-  }
-
-  // TP/SL 错误码 → 中英文案（Domain 只返回错误码，文案留在 UI 层）。
-  function tpslToastText(code) {
-    if (code === 'tp_invalid') return t('止盈价必须为大于 0 的有效数字', 'Take profit price must be a valid number greater than 0');
-    if (code === 'sl_invalid') return t('止损价必须为大于 0 的有效数字', 'Stop loss price must be a valid number greater than 0');
-    if (code === 'tp_direction') return t('止盈价方向有误（多单需高于参考价，空单需低于参考价）', 'Invalid TP price direction');
-    if (code === 'sl_direction') return t('止损价方向有误（多单需低于参考价，空单需高于参考价）', 'Invalid SL price direction');
-    return t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
-  }
-
-  // 合约 sheet 的行渲染（筛选/排序/搜索/自选/成交额）由 Preact（PerpMarketsSheetPanel）单源完成；
-  // 旧分片只把搜索框与筛选状态同步进 state 并通知框架重绘，不再构造任何行 DOM（避免双重渲染）。
+  // ---------- 市场弹窗 / 切币 ----------
+  // 合约 sheet 的行渲染由 Preact（PerpMarketsSheetPanel）单源完成；这里只同步搜索/筛选状态。
   function renderPerpMarketsSheet() {
     const st = getState();
     const listEl = $('perp-market-list');
     if (!listEl) return;
     const q = String($('perp-market-search')?.value || st.perp.marketSearch || '').trim().toUpperCase();
     st.perp.marketSearch = q;
-    const mktClr = $('perp-market-search-clear');
-    if (mktClr) mktClr.classList.toggle('hidden', q.length === 0);
+    if ($('perp-market-search-clear')) $('perp-market-search-clear').classList.toggle('hidden', q.length === 0);
     const activeFilter = st.perp.marketFilter || 'hot';
     if (typeof document !== 'undefined') {
       document.querySelectorAll('#perp-market-filters [data-mkt-filter]').forEach((btn) => {
@@ -609,39 +415,30 @@
     if ($('perp-market-search-clear')) $('perp-market-search-clear').classList.add('hidden');
     renderPerpMarketsSheet();
     openSheet('sheet-perp-markets');
-    if (!getState().perp.markets.length) refreshPerpDataAsync(false).then(() => renderPerpMarketsSheet()).catch(() => {});
+    if (!st.perp.markets.length) refreshPerpDataAsync(false).then(() => renderPerpMarketsSheet()).catch(() => {});
   }
 
   function selectPerpMarket(coin) {
     const st = getState();
-    if (st.perp.subView !== 'trade') {
-      _perpOverviewScrollY = readPerpViewportScrollY();
-    }
+    if (st.perp.subView !== 'trade') _perpOverviewScrollY = readPerpViewportScrollY();
     const nextCoin = String(coin || 'BTC');
     const changedCoin = nextCoin !== st.perp.selectedCoin;
     st.perp.selectedCoin = nextCoin;
     st.perp.subView = 'trade';
     resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true });
-    st.perp.inspectedCandleIdx = null;
-    st.perp.chartOffsetFromEnd = 0;
-    st.perp.chartVisibleCount = 48;
+    Object.assign(st.perp, { inspectedCandleIdx: null, chartOffsetFromEnd: 0, chartVisibleCount: 48, marketSearch: '' });
     if (typeof stopPerpChartMotion === 'function') stopPerpChartMotion();
-    st.perp.marketSearch = '';
     if ($('perp-market-search')) $('perp-market-search').value = '';
     if ($('perp-market-search-clear')) $('perp-market-search-clear').classList.add('hidden');
     if (changedCoin) st.perp.orderbook = null;
-    if (typeof st.getCachedPerpCandles === 'function') {
-      st.perp.candles = st.getCachedPerpCandles(nextCoin, st.perp.chartInterval || '15m') || [];
-    } else if (changedCoin) {
-      st.perp.candles = [];
-    }
-    if (typeof st.loadCachedPerpSnapshot === 'function') {
-      st.loadCachedPerpSnapshot();
-    }
+    if (typeof st.getCachedPerpCandles === 'function') st.perp.candles = st.getCachedPerpCandles(nextCoin, st.perp.chartInterval || '15m') || [];
+    else if (changedCoin) st.perp.candles = [];
+    if (typeof st.loadCachedPerpSnapshot === 'function') st.loadCachedPerpSnapshot();
     const prefsOf = perpDomainFn('resolvePerpPositionLeveragePrefs');
-    const prefs = prefsOf && st.perp.account && Array.isArray(st.perp.account.positions)
-      ? prefsOf(st.perp.account.positions.find((p) => p.coin === nextCoin))
+    const position = st.perp.account && Array.isArray(st.perp.account.positions)
+      ? st.perp.account.positions.find((p) => p.coin === nextCoin)
       : null;
+    const prefs = prefsOf && position ? prefsOf(position) : null;
     if (prefs && prefs.marginMode) st.perp.marginMode = prefs.marginMode;
     if (prefs && prefs.leverage) st.perp.leverage = prefs.leverage;
     closeAllSheets();
@@ -651,129 +448,29 @@
     refreshPerpOrderbookAndCandlesAsync().catch(() => {});
   }
 
+  // ---------- 下单 / 平仓 / 反手 / 撤单 / TP-SL / 批量 / 划转 ----------
   async function submitPerpOrderWithSide(side) {
-    const st = getState(); st.perp.side = side === 'short' ? 'short' : 'long';
+    getState().perp.side = side === 'short' ? 'short' : 'long';
     evaluatePerpOrderUI(true);
     return executePerpOrderUI();
-  }
-
-  // 被本地校验阻断时的可见原因（AGENTS §4：禁止静默吞错）；error 只在保证金/名义类阻断时有文案。
-  function perpOrderBlockedToast(evalRes) {
-    if (evalRes && evalRes.error) return evalRes.error;
-    const st = getState(); const market = getSelectedPerpMarket(); const oType = st.perp.orderType || 'market';
-    if (st.perp.submitting) return t('委托提交中，请稍候', 'Order is submitting, please wait');
-    if (!market || !Number(market.markPx)) return t('行情同步中，请稍候重试', 'Syncing market data, please retry shortly');
-    if ((oType === 'limit' || oType === 'post_only') && !(Number(st.perp.limitPriceInput) > 0)) return t('限价委托请先填写限价价格', 'Enter a limit price to submit this limit order');
-    if (!String(st.perp.marginInput == null ? '' : st.perp.marginInput).trim()) return t('请输入开仓金额或数量', 'Enter an order amount or size');
-    return t('下单数量低于最小精度，请加大保证金', 'Order size is below the minimum step; increase margin');
   }
 
   async function executePerpOrderUI() {
     if (isPerpActionBusy()) return;
     const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    if (!hl || !wallet) return;
+    const ctx = perpTradeContext();
+    if (!ctx.hl || !ctx.wallet || !ctx.market) return;
     const evalRes = evaluatePerpOrderUI();
     if (evalRes.disabled || !evalRes.sizeNum) {
       showToast(perpOrderBlockedToast(evalRes));
       return;
     }
-    const market = getSelectedPerpMarket();
-    if (!market) return;
-    const isBuy = st.perp.side === 'long';
-    const oTypeVal = st.perp.orderType || 'market';
-    const isLimitOrder = oTypeVal === 'limit' || oTypeVal === 'post_only';
-    const refPxOf = perpDomainFn('resolvePerpTpSlRefPx');
-    const refPx = refPxOf ? refPxOf({ isLimitLike: isLimitOrder, limitPrice: st.perp.limitPriceInput, markPx: market.markPx }) : 0;
-    const validateTpsl = perpDomainFn('validatePerpTpSlPrices');
-    const tpsl = validateTpsl
-      ? validateTpsl({ tp: st.perp.tpInput, sl: st.perp.slInput, refPx: st.perp.reduceOnly ? 0 : refPx, isLong: isBuy })
-      : { ok: false, code: 'unavailable', tpPrice: null, slPrice: null };
-    if (!tpsl.ok) {
-      showToast(tpslToastText(tpsl.code));
-      return;
-    }
-    const tpNum = tpsl.tpPrice;
-    const slNum = tpsl.slPrice;
-    const sideLabel = isBuy ? t('做多', 'Long') : t('做空', 'Short');
-    const confirmLabel = `${t('确认合约下单', 'Confirm Perp Order')}: ${sideLabel} ${formatPerpDisplayPair(market.name)} ${st.perp.leverage}x · ${evalRes.sizeNum}`;
-    const orderTypeLabel = isLimitOrder
-      ? (oTypeVal === 'post_only' ? t('只做 Maker', 'Post Only') : t('限价', 'Limit'))
-      : t('市价', 'Market');
-    const orderSteps = [{ title: t('签名并提交合约委托', 'Sign & submit perp order'), chain: 'hype' }];
-    const orderPreview = {
-      title: t('确认合约下单', 'Confirm Perp Order'),
-      subtitle: `${formatPerpDisplayPair(market.name)} · ${sideLabel} ${st.perp.leverage}x`,
-      networkPath: 'Hyperliquid',
-      detailRows: [
-        { label: t('方向', 'Side'), value: sideLabel, tone: isBuy ? 'emerald' : 'rose' },
-        { label: t('委托类型', 'Order Type'), value: orderTypeLabel },
-        { label: t('委托数量', 'Size'), value: `${evalRes.sizeNum} ${getPerpBaseCoinSymbol(market.name)}`, mono: true },
-        { label: t('参考价格', 'Price'), value: refPx > 0 ? `$${formatPerpPx(refPx)}` : t('市价', 'Market'), mono: true },
-        { label: t('杠杆与模式', 'Leverage'), value: `${st.perp.leverage}x (${st.perp.marginMode === 'isolated' ? t('逐仓', 'Isolated') : t('全仓', 'Cross')})` },
-        ...(evalRes.marginNeeded > 0 ? [{ label: t('预计保证金', 'Est. Margin'), value: `$${Number(evalRes.marginNeeded).toFixed(2)} USDC`, mono: true }] : []),
-        ...(!st.perp.reduceOnly && tpNum ? [{ label: t('止盈价', 'Take Profit'), value: `$${formatPerpPx(tpNum)}`, mono: true, tone: 'emerald' }] : []),
-        ...(!st.perp.reduceOnly && slNum ? [{ label: t('止损价', 'Stop Loss'), value: `$${formatPerpPx(slNum)}`, mono: true, tone: 'rose' }] : [])
-      ],
-      confirmLabel: t('确认下单', 'Confirm Order'),
-      steps: orderSteps
-    };
     st.perp.submitting = true;
     st.perp.errorMsg = '';
     renderPerpView();
-    let stepper = null;
     try {
-      const flow = await beginPerpTxFlow(wallet, orderPreview, confirmLabel, t('正在提交合约委托', 'Submitting Perp Order'), orderSteps);
-      if (!flow.ok) return;
-      stepper = flow.stepper;
-      const oType = st.perp.orderType || 'market';
-      const tif = st.perp.tif || (oType === 'post_only' ? 'Alo' : (oType === 'limit' ? 'Gtc' : 'Ioc'));
-      const isLimitLike = oType === 'limit' || oType === 'post_only';
-      const avail = st.perp.account ? Number(st.perp.account.availableMargin || 0) : null;
-      const levOf = perpDomainFn('resolvePerpLeverageUpdate');
-      const levPlan = levOf
-        ? levOf({ positions: (st.perp.account && st.perp.account.positions) || [], coin: market.name, leverage: st.perp.leverage, marginMode: st.perp.marginMode })
-        : { leverage: null, currentLeverage: null, isCross: st.perp.marginMode === 'cross' };
-      const orderRes = await hl.placeHlPerpOrder({
-        wallet,
-        market,
-        isBuy,
-        size: evalRes.sizeNum,
-        orderType: oType,
-        tif,
-        limitPrice: isLimitLike ? Number(st.perp.limitPriceInput) : null,
-        reduceOnly: Boolean(st.perp.reduceOnly),
-        leverage: levPlan.leverage,
-        currentLeverage: levPlan.currentLeverage,
-        isCross: levPlan.isCross,
-        tpPrice: tpNum,
-        slPrice: slNum,
-        availableMargin: avail
-      });
-      if (orderRes && orderRes.partialTpslError) {
-        const safeTpslErr = formatPerpError(orderRes.partialTpslError, '止盈止损设置失败', 'TP/SL setup failed');
-        const warnMsg = t(
-          `主单已成交/挂单，但止盈止损设置失败 (${safeTpslErr})，请在下方持仓卡片重设 TP/SL`,
-          `Main order submitted, but TP/SL failed (${safeTpslErr}). Please reset TP/SL on the position card below.`
-        );
-        finishPerpStepper(stepper, true, warnMsg, (orderRes && orderRes.txHash) || '');
-        resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true });
-        showToast(`⚠️ ${warnMsg}`);
-        await refreshPerpDataAsync(false).catch(() => {});
-      } else {
-        finishPerpStepper(stepper, true, t('合约委托已提交', 'Perp order submitted'), (orderRes && orderRes.txHash) || '');
-        resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true });
-        showToast(`✅ ${t('合约委托已提交', 'Perp order submitted')}`);
-        await refreshPerpDataAsync(false).catch(() => {});
-      }
-    } catch (err) {
-      const rawMsg = (err && err.message) || '';
-      st.perp.errorMsg = /does not exist/i.test(rawMsg)
-        ? t('合约账户尚未激活，请先充值 USDC', 'Perp account not activated; please deposit USDC first')
-        : formatPerpError(err, '下单失败，请稍后重试', 'Order failed. Please try again.');
-      finishPerpStepper(stepper, false, st.perp.errorMsg);
-      showToast(st.perp.errorMsg);
+      const runOrder = perpFlowFn('runPerpOrderFlow');
+      if (runOrder) await runOrder(Object.assign(ctx, { evalRes }));
     } finally {
       st.perp.submitting = false;
       renderPerpView();
@@ -782,296 +479,67 @@
 
   async function closePerpPositionUI(coin) {
     if (isPerpActionBusy()) return;
-    const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    if (!hl || !wallet || !coin) return;
-    const pos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === coin);
-    if (!pos) return;
-    const exitPlanOf = perpDomainFn('planPerpPositionExit');
-    const plan = exitPlanOf ? exitPlanOf({ position: pos }) : null;
-    const closeSteps = [{ title: t('市价平仓委托', 'Submit market close order'), chain: 'hype' }];
-    const pnlVal = plan ? plan.pnl : null;
-    const closePreview = {
-      title: t('确认市价平仓', 'Confirm Market Close'),
-      subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('平多', 'Close Long') : t('平空', 'Close Short')}`,
-      networkPath: 'Hyperliquid',
-      detailRows: [
-        { label: t('仓位数量', 'Position Size'), value: plan && plan.size !== null ? `${plan.size} ${getPerpBaseCoinSymbol(coin)}` : '--', mono: true },
-        { label: t('开仓均价', 'Entry Price'), value: pos.entryPx ? `$${formatPerpPx(pos.entryPx)}` : '--', mono: true },
-        { label: t('未实现盈亏', 'Unrealized PnL'), value: Number.isFinite(pnlVal) ? `${pnlVal >= 0 ? '+' : ''}$${pnlVal.toFixed(2)}` : '--', mono: true, tone: pnlVal >= 0 ? 'emerald' : 'rose' }
-      ],
-      confirmLabel: t('确认平仓', 'Close Position'),
-      steps: closeSteps
-    };
-    const myBusyKey = `close:${coin}`;
     _perpTradeActionBusy = true;
-    st.perp.actionBusyKey = myBusyKey;
-    renderPerpBottomList();
-    let stepper = null;
-    try {
-      const flow = await beginPerpTxFlow(wallet, closePreview, `${t('确认市价平仓', 'Confirm Market Close')}: ${formatPerpDisplayPair(coin)}`, t('正在市价平仓', 'Closing Position'), closeSteps);
-      if (!flow.ok) return;
-      stepper = flow.stepper;
-      const market = await ensurePerpMarketForCoin(coin);
-      if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
-      const closeRes = await hl.closeHlPositionMarket({ wallet, market, position: pos });
-      finishPerpStepper(stepper, true, `${formatPerpDisplayPair(coin)} ${t('已市价平仓', 'position closed')}`, (closeRes && closeRes.txHash) || '');
-      showToast(`✅ ${formatPerpDisplayPair(coin)} ${t('已市价平仓', 'position closed')}`);
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      const msg = formatPerpError(err, '平仓失败，请稍后重试', 'Close failed. Please try again.');
-      finishPerpStepper(stepper, false, msg);
-      showToast(msg);
-    } finally {
-      _perpTradeActionBusy = false;
-      if (st.perp.actionBusyKey === myBusyKey) st.perp.actionBusyKey = '';
-      renderPerpBottomList();
-    }
+    try { await runPerpFlowAction(`close:${coin}`, 'runPerpClosePositionFlow', [coin]); }
+    finally { _perpTradeActionBusy = false; }
   }
 
+  async function reversePerpPositionUI(coin) {
+    if (isPerpActionBusy()) return;
+    _perpTradeActionBusy = true;
+    try { await runPerpFlowAction(`reverse:${coin}`, 'runPerpReversePositionFlow', [coin]); }
+    finally { _perpTradeActionBusy = false; }
+  }
+
+  async function cancelPerpOrderUI(coin, oid) {
+    if (isPerpActionBusy()) return;
+    _perpTradeActionBusy = true;
+    try { await runPerpFlowAction(`cancel:${coin}:${oid}`, 'runPerpCancelOrderFlow', [coin, oid]); }
+    finally { _perpTradeActionBusy = false; }
+  }
+
+  // TP/SL 弹窗内容由 Preact（PerpTpSlSheetPanel）按 state 渲染；这里只写草稿并开/关弹窗。
   function openPerpPositionTpSlSheet(coin) {
     const st = getState();
-    const acct = st.perp && st.perp.account;
-    const pos = acct && (acct.positions || []).find((p) => p.coin === coin);
+    const pos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === coin);
     if (!pos) return;
-    st.perp.editingTpslCoin = pos.coin;
-    if ($('perp-tpsl-sheet-pair')) {
-      $('perp-tpsl-sheet-pair').textContent = `${formatPerpDisplayPair(pos.coin)} · ${pos.isLong ? t('多', 'Long') : t('空', 'Short')} ${pos.leverageValue || '--'}x`;
-    }
-    if ($('perp-tpsl-sheet-liq')) {
-      $('perp-tpsl-sheet-liq').textContent = pos.liquidationPx ? `$${formatPerpPx(pos.liquidationPx)}` : '--';
-    }
-    if ($('perp-pos-tp-input')) $('perp-pos-tp-input').value = pos.tpTriggerPx ? String(pos.tpTriggerPx) : '';
-    if ($('perp-pos-sl-input')) $('perp-pos-sl-input').value = pos.slTriggerPx ? String(pos.slTriggerPx) : '';
+    Object.assign(st.perp, {
+      editingTpslCoin: pos.coin,
+      tpDraft: pos.tpTriggerPx ? String(pos.tpTriggerPx) : '',
+      slDraft: pos.slTriggerPx ? String(pos.slTriggerPx) : '',
+      tpslSubmitting: false
+    });
+    notifyPerpPreact('perp');
     openSheet('sheet-perp-tpsl');
   }
 
   async function submitPerpPositionTpSlUI(clearOnly = false) {
     if (isPerpActionBusy()) return;
     const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    const coin = st.perp && st.perp.editingTpslCoin;
-    if (!hl || !wallet || !coin) return;
-    const acct = st.perp.account;
-    const pos = acct && (acct.positions || []).find((p) => p.coin === coin);
-    if (!pos) return;
-    let market = (st.perp.markets || []).find((m) => m.name === coin);
-    const validateTpsl = perpDomainFn('validatePerpPositionTpSl');
-    const tpsl = validateTpsl
-      ? validateTpsl({ clearOnly, tp: $('perp-pos-tp-input')?.value, sl: $('perp-pos-sl-input')?.value, markPx: market && market.markPx, entryPx: pos.entryPx, isLong: Boolean(pos.isLong) })
-      : { ok: true, tpPrice: null, slPrice: null };
-    if (!clearOnly && !tpsl.ok) {
-      showToast(tpslToastText(tpsl.code));
-      return;
-    }
-    const tpPrice = tpsl.tpPrice;
-    const slPrice = tpsl.slPrice;
     _perpTradeActionBusy = true;
-    const btn = $('btn-perp-tpsl-save');
-    const prevTxt = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = t('提交中...', 'Saving...'); }
+    st.perp.tpslSubmitting = true;
+    notifyPerpPreact('perp');
     try {
-      if (!(await verifySecurityAuthAsync(wallet, `${clearOnly ? t('清除止盈止损', 'Clear TP/SL') : t('更新止盈止损', 'Update TP/SL')}: ${formatPerpDisplayPair(coin)}`))) return;
-      await ensureEthersLoaded();
-      if (!market) {
-        const mkts = await hl.fetchHlMarkets();
-        st.perp.markets = mkts;
-        market = mkts.find((m) => m.name === coin);
+      const flow = perpFlowFn('runPerpPositionTpSlFlow');
+      const res = flow ? await flow(perpTradeContext(), { clearOnly: Boolean(clearOnly) }) : null;
+      if (res && res.ok) {
+        closeAllSheets();
+        Object.assign(st.perp, { tpDraft: '', slDraft: '', editingTpslCoin: '' });
       }
-      if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
-      await hl.updateHlPositionTpSl({
-        wallet,
-        market,
-        position: pos,
-        tpPrice,
-        slPrice,
-        openOrders: (acct && acct.openOrders) || []
-      });
-      closeAllSheets();
-      showToast(`✅ ${clearOnly ? t('已清除止盈止损', 'TP/SL cleared') : t('止盈止损已更新', 'TP/SL updated')}`);
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      showToast(formatPerpError(err, '更新止盈止损失败，请稍后重试', 'TP/SL update failed. Please try again.'));
     } finally {
       _perpTradeActionBusy = false;
-      if (btn) { btn.disabled = false; btn.textContent = prevTxt; }
+      st.perp.tpslSubmitting = false;
+      notifyPerpPreact('perp');
     }
   }
-
-  async function reversePerpPositionUI(coin) {
-    if (isPerpActionBusy()) return;
-    const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    if (!hl || !wallet || !coin) return;
-    const pos = st.perp.account && (st.perp.account.positions || []).find((p) => p.coin === coin);
-    if (!pos) return;
-    const exitPlanOf = perpDomainFn('planPerpPositionExit');
-    const plan = exitPlanOf ? exitPlanOf({ position: pos, reverse: true }) : null;
-    const reverseSteps = [{ title: t('市价平仓并反向开仓', 'Close current & open reverse position'), chain: 'hype' }];
-    const reversePreview = {
-      title: t('确认反手开仓', 'Confirm Reverse Position'),
-      subtitle: `${formatPerpDisplayPair(coin)} · ${pos.isLong ? t('多转空', 'Long → Short') : t('空转多', 'Short → Long')}`,
-      networkPath: 'Hyperliquid',
-      detailRows: [
-        { label: t('反手数量', 'Reverse Size'), value: plan && plan.size !== null ? `${plan.size} ${getPerpBaseCoinSymbol(coin)}` : '--', mono: true },
-        { label: t('杠杆倍数', 'Leverage'), value: `${pos.leverageValue || '--'}x` }
-      ],
-      confirmLabel: t('确认反手', 'Reverse Position'),
-      steps: reverseSteps
-    };
-    const myBusyKey = `reverse:${coin}`;
-    _perpTradeActionBusy = true;
-    st.perp.actionBusyKey = myBusyKey;
-    renderPerpBottomList();
-    let stepper = null;
-    try {
-      const flow = await beginPerpTxFlow(wallet, reversePreview, `${t('确认反手开仓', 'Confirm Reverse Position')}: ${formatPerpDisplayPair(coin)}`, t('正在反手开仓', 'Reversing Position'), reverseSteps);
-      if (!flow.ok) return;
-      stepper = flow.stepper;
-      const market = await ensurePerpMarketForCoin(coin);
-      if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
-      const avail = st.perp.account ? Number(st.perp.account.availableMargin || 0) : null;
-      const revRes = await hl.reverseHlPositionMarket({ wallet, market, position: pos, availableMargin: avail });
-      if (stepper) {
-        stepper.setStep(0, 'done', { txHash: (revRes && revRes.txHash) || '', chain: 'hype' });
-        stepper.finish(true, `${formatPerpDisplayPair(coin)} ${t('已反手开仓', 'position reversed')}`);
-      }
-      showToast(`✅ ${formatPerpDisplayPair(coin)} ${t('已反手开仓', 'position reversed')}`);
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      const msg = formatPerpError(err, '反手开仓失败，请稍后重试', 'Reverse failed. Please try again.');
-      if (stepper) {
-        stepper.setStep(0, 'error', { error: msg });
-        stepper.finish(false, msg);
-      }
-      showToast(msg);
-    } finally {
-      _perpTradeActionBusy = false;
-      if (st.perp.actionBusyKey === myBusyKey) st.perp.actionBusyKey = '';
-      renderPerpBottomList();
-    }
-  }
-
-  let _perpBatchBusy = false;
 
   async function executePerpBatchAction() {
     if (isPerpActionBusy()) return;
-    const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    const acct = st.perp && st.perp.account;
-    if (!hl || !wallet || !acct) return;
-    const tab = st.perp.bottomTab || 'positions';
-    const summarize = perpDomainFn('summarizePerpBatchAction');
-    const batch = summarize ? summarize({ tab, positions: acct.positions, openOrders: acct.openOrders }) : null;
-    if (!batch || batch.empty) return;
-    const positions = acct.positions || [];
-    const targetCount = batch.count;
-    const actionLabel = tab === 'orders' ? t('确认撤销全部委托', 'Confirm Cancel All Orders') : t('确认一键全平所有仓位', 'Confirm Close All Positions');
-    const confirmMsg = tab === 'orders'
-      ? t(`确定要撤销当前全部 ${targetCount} 笔挂单委托吗？此操作不可撤销。`, `Cancel all ${targetCount} open orders? This cannot be undone.`)
-      : t(`确定要按市价立即平掉全部 ${targetCount} 个持仓吗？此操作不可撤销。`, `Market close all ${targetCount} open positions? This cannot be undone.`);
-    const myBusyKey = 'batch';
     _perpBatchBusy = true;
-    st.perp.actionBusyKey = myBusyKey;
-    renderPerpBottomList();
-    try {
-      if (typeof showConfirmDialogAsync === 'function') {
-        const confirmed = await showConfirmDialogAsync(confirmMsg, {
-          title: actionLabel,
-          danger: true,
-          confirmText: tab === 'orders' ? t('全部撤单', 'Cancel All') : t('一键全平', 'Close All')
-        });
-        if (!confirmed) return;
-      }
-      if (!(await verifySecurityAuthAsync(wallet, actionLabel))) return;
-      await ensureEthersLoaded();
-      const missingCoin = tab !== 'orders' && positions.some((pos) => !(st.perp.markets || []).some((m) => m.name === pos.coin));
-      if ((!st.perp.markets || st.perp.markets.length === 0 || missingCoin) && typeof hl.fetchHlMarkets === 'function') {
-        st.perp.markets = await hl.fetchHlMarkets();
-      }
-      if (tab === 'orders') {
-        if (!acct.openOrders || acct.openOrders.length === 0) return;
-        await hl.cancelAllHlOrders({ wallet, openOrders: acct.openOrders, markets: st.perp.markets || [] });
-        showToast(`✅ ${t('已撤销全部委托', 'All orders cancelled')}`);
-      } else {
-        const positions = acct.positions || [];
-        if (positions.length === 0) return;
-        let closedCount = 0;
-        let lastErr = null;
-        for (const pos of positions) {
-          const market = (st.perp.markets || []).find((m) => m.name === pos.coin);
-          if (!market) {
-            lastErr = new Error(t(`未找到 ${pos.coin} 合约市场`, `Market metadata unavailable for ${pos.coin}`));
-            continue;
-          }
-          try {
-            await hl.closeHlPositionMarket({ wallet, market, position: pos });
-            closedCount += 1;
-          } catch (e) {
-            lastErr = e;
-          }
-        }
-        if (closedCount === positions.length) {
-          showToast(`✅ ${t('已全部市价平仓', 'All positions closed')}`);
-        } else {
-          const errHint = lastErr ? `: ${formatPerpError(lastErr, '部分仓位平仓失败', 'Some positions failed to close')}` : '';
-          showToast(t(`已平仓 ${closedCount}/${positions.length} 个仓位`, `Closed ${closedCount}/${positions.length} positions`) + errHint);
-        }
-      }
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      showToast(formatPerpError(err, '批量操作失败，请稍后重试', 'Batch action failed. Please try again.'));
-    } finally {
+    try { await runPerpFlowAction('batch', 'runPerpBatchActionFlow'); }
+    finally {
       _perpBatchBusy = false;
-      if (st.perp.actionBusyKey === myBusyKey) st.perp.actionBusyKey = '';
-      renderPerpBottomList();
-    }
-  }
-
-  async function cancelPerpOrderUI(coin, oid) {
-    if (isPerpActionBusy()) return;
-    const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    if (!hl || !wallet || !coin || !oid) return;
-    const cancelSteps = [{ title: t('提交撤销合约挂单', 'Submit perp order cancellation'), chain: 'hype' }];
-    const cancelPreview = {
-      title: t('确认撤销合约挂单', 'Confirm Cancel Perp Order'),
-      subtitle: `${formatPerpDisplayPair(coin)} · #${oid}`,
-      networkPath: 'Hyperliquid',
-      detailRows: [
-        { label: t('合约币种', 'Contract'), value: formatPerpDisplayPair(coin), mono: true },
-        { label: t('委托编号', 'Order ID'), value: `#${oid}`, mono: true }
-      ],
-      confirmLabel: t('确认撤单', 'Cancel Order'),
-      steps: cancelSteps
-    };
-    const myBusyKey = `cancel:${coin}:${oid}`;
-    _perpTradeActionBusy = true;
-    st.perp.actionBusyKey = myBusyKey;
-    renderPerpBottomList();
-    let stepper = null;
-    try {
-      const flow = await beginPerpTxFlow(wallet, cancelPreview, `${t('撤销合约挂单', 'Cancel perp order')} ${coin} #${oid}`, t('正在撤单', 'Cancelling Order'), cancelSteps);
-      if (!flow.ok) return;
-      stepper = flow.stepper;
-      const market = await ensurePerpMarketForCoin(coin);
-      if (!market) throw new Error(t('未找到对应合约市场', 'Market metadata unavailable'));
-      const cancelRes = await hl.cancelHlOrder({ wallet, assetIndex: market.index, oid: Number(oid) });
-      finishPerpStepper(stepper, true, t('已撤单', 'Order cancelled'), (cancelRes && cancelRes.txHash) || '');
-      showToast(t('已撤单', 'Order cancelled'));
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      const errMsg = formatPerpError(err, '撤单失败，请稍后重试', 'Cancel failed. Please try again.');
-      finishPerpStepper(stepper, false, errMsg);
-      showToast(errMsg);
-    } finally {
-      _perpTradeActionBusy = false;
-      if (st.perp.actionBusyKey === myBusyKey) st.perp.actionBusyKey = '';
+      getState().perp.actionBusyKey = '';
       renderPerpBottomList();
     }
   }
@@ -1079,47 +547,21 @@
   async function quickTransferSpotToPerpUI(triggerEl = null) {
     if (isPerpActionBusy()) return;
     const st = getState();
-    const hl = getHyperliquid();
-    const wallet = st.getActiveWallet();
-    if (!hl || !wallet || !st.perp.account) return;
+    if (!st.perp.account) return;
     const amt = Number(st.perp.account.spotUsdc || 0);
     if (amt <= 0) return;
-    const transferSteps = [{ title: t('划转 Spot USDC 至合约账户', 'Transfer Spot USDC to Perp'), chain: 'hype' }];
-    const transferPreview = {
-      title: t('确认现货划转至合约', 'Confirm Spot to Perp Transfer'),
-      subtitle: `${formatBal(amt, 4)} USDC`,
-      networkPath: 'Hyperliquid Spot → Perp',
-      detailRows: [
-        { label: t('划转数量', 'Amount'), value: `${formatBal(amt, 4)} USDC`, mono: true, tone: 'emerald' },
-        { label: t('目标账户', 'Destination'), value: 'Hyperliquid Perps', mono: true }
-      ],
-      confirmLabel: t('确认划转', 'Transfer to Perp'),
-      steps: transferSteps
-    };
-    _perpTradeActionBusy = true;
     const btns = triggerEl && typeof triggerEl.closest === 'function'
       ? [triggerEl.closest('button') || triggerEl]
-      : (typeof document !== 'undefined'
-        ? Array.from(document.querySelectorAll('#perp-spot-banner button, #perp-wd-spot-banner button'))
-        : []);
+      : (typeof document !== 'undefined' ? Array.from(document.querySelectorAll('#perp-spot-banner button, #perp-wd-spot-banner button')) : []);
     const prevStates = btns.map((b) => ({ el: b, text: b.textContent }));
     btns.forEach((b) => { b.disabled = true; b.textContent = t('划转中...', 'Moving...'); });
-    let stepper = null;
+    _perpTradeActionBusy = true;
     try {
-      const flow = await beginPerpTxFlow(wallet, transferPreview, `${t('现货划转至合约账户', 'Transfer Spot to Perp')} ${formatBal(amt, 4)} USDC`, t('正在划转至合约账户', 'Transferring to Perp'), transferSteps);
-      if (!flow.ok) return;
-      stepper = flow.stepper;
-      const txRes = await hl.transferHlUsdClass({ wallet, amount: amt, toPerp: true });
-      finishPerpStepper(stepper, true, t('已划转至合约账户', 'Moved to Perp account'), (txRes && txRes.txHash) || '');
-      showToast(`✅ ${t('已划转至合约账户', 'Moved to Perp account')}`);
-      await refreshPerpDataAsync(false).catch(() => {});
-    } catch (err) {
-      const errMsg = formatPerpError(err, '划转失败，请稍后重试', 'Transfer failed. Please try again.');
-      finishPerpStepper(stepper, false, errMsg);
-      showToast(errMsg);
-    } finally {
+      const flow = perpFlowFn('runPerpSpotToPerpTransferFlow');
+      if (flow) await flow(perpTradeContext(), { amount: amt });
+    }
+    finally {
       _perpTradeActionBusy = false;
       prevStates.forEach(({ el, text }) => { el.disabled = false; el.textContent = text; });
     }
   }
-

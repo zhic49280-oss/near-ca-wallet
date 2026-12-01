@@ -8,6 +8,7 @@ import { ContactsPanel } from '../components/ContactsPanel.jsx';
 import { WalletListPanel, BackupSecretsPanel, WalletAddressesPanel } from '../components/WalletManagerPanels.jsx';
 import { NearKeysPanel, SolRentPanel, NearStoragePanel } from '../components/HubToolsPanels.jsx';
 import { PerpMarketsSheetPanel, PerpFundingInfoPanel, PerpIntervalsSheetPanel } from '../components/PerpDetailPanels.jsx';
+import { PerpTpSlSheetPanel } from '../components/PerpTradePanel.jsx';
 import { EarnStakeSheetPanel } from '../components/EarnStakeSheetPanel.jsx';
 import { DAppBookmarksPanel, DAppApprovePanel } from '../components/DAppBrowserPanels.jsx';
 
@@ -621,28 +622,7 @@ export function ToolsAndChainSheets() {
           <button type="button" class="btn-ghost-sm" onClick={() => callWin('closeAllSheets')} data-i18n="common.close">{tr('common.close', '关闭')}</button>
         </div>
         <div class="sheet-body">
-          <div class="meta-list">
-            <div class="meta-row">
-              <span class="meta-key" data-i18n="perp.tpslPairLabel">{tr('perp.tpslPairLabel', '合约')}</span>
-              <span id="perp-tpsl-sheet-pair" class="meta-val mono">--</span>
-            </div>
-            <div class="meta-row">
-              <span class="meta-key" data-i18n="perp.liqEstLabel">{tr('perp.liqEstLabel', '预估强平价')}</span>
-              <span id="perp-tpsl-sheet-liq" class="meta-val text-rose mono">--</span>
-            </div>
-          </div>
-          <div class="flex flex-col gap-1">
-            <span class="meta-key" style={{ fontSize: '11.5px' }} data-i18n="perp.tpPlaceholder">{tr('perp.tpPlaceholder', '止盈触发价')}</span>
-            <input id="perp-pos-tp-input" type="number" step="any" min="0" class="input-field mono" data-i18n-placeholder="perp.tpInputPlaceholder" placeholder={tr('perp.tpInputPlaceholder', '留空即不设或清除')} />
-          </div>
-          <div class="flex flex-col gap-1">
-            <span class="meta-key" style={{ fontSize: '11.5px' }} data-i18n="perp.slPlaceholder">{tr('perp.slPlaceholder', '止损触发价')}</span>
-            <input id="perp-pos-sl-input" type="number" step="any" min="0" class="input-field mono" data-i18n-placeholder="perp.slInputPlaceholder" placeholder={tr('perp.slInputPlaceholder', '留空即不设或清除')} />
-          </div>
-          <div class="flex gap-2">
-            <button type="button" class="btn-secondary flex-1" onClick={() => callWin('submitPerpPositionTpSlUI', true)} data-i18n="perp.tpslClearBtn">{tr('perp.tpslClearBtn', '清除止盈止损')}</button>
-            <button type="button" id="btn-perp-tpsl-save" class="btn-primary flex-1" onClick={() => callWin('submitPerpPositionTpSlUI', false)} data-i18n="perp.tpslSaveBtn">{tr('perp.tpslSaveBtn', '确认提交止盈止损')}</button>
-          </div>
+          <PerpTpSlSheetPanel />
         </div>
       </div>
 
