@@ -1,108 +1,81 @@
   // ==================== Solana RPC & Contract Execution ====================
+  // C2-SOL-02：本分片只保留依赖注入（RPC 传输、余额校验、MPC 回调）、批处理编排与 i18n 错误映射。
+  // 已迁到 Chains（src/chains/solana/）：
+  //   rpc.mjs      节点池接线 / 读写方法对冲 / 「确定性错误 vs 换节点」判定 / 签名状态解释
+  //   accounts.mjs 代币账户整形、ATA 检测、租金回收候选与指令、Jupiter escrow、原生质押账户、质押指令、交易签名位解析
+  //   sign-raw.mjs 外部构建交易（Jupiter / Raydium）的签名位填充
+  //   pda.mjs      PDA 派生 + Ed25519 曲线判定
+  //   transfer.mjs 指令构建 / 消息编译 / 签名器 / 广播确认
+  // 旧分片是经典脚本、无法 import ESM：浏览器取 Domain 出口发布的 globalThis.NearCAExecution.solana，
+  // Node 旧测试用 safeRequire 直接加载真实模块；桥接缺失时 console.warn 一次并明确失败（绝不伪造链上结果）。
+
+  let _solanaChainsBridge = null;
+  let _solanaChainsWarned = false;
+  function getSolanaChains() {
+    if (_solanaChainsBridge) return _solanaChainsBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.solana) || null;
+    const mod = bridge || safeRequire('./chains/solana/index.mjs');
+    if (!mod) {
+      if (!_solanaChainsWarned) {
+        _solanaChainsWarned = true;
+        console.warn('[legacy] Solana Chains bridge unavailable (NearCAExecution.solana / src/chains/solana/index.mjs); Solana calls will fail explicitly');
+      }
+      return null;
+    }
+    _solanaChainsBridge = mod;
+    return mod;
+  }
+  function requireSolanaChains(feature) {
+    const chains = getSolanaChains();
+    if (chains) return chains;
+    const err = new Error(t('Solana 链模块不可用，请更新应用后重试', 'Solana chain module unavailable; please update the app'));
+    err.code = 'SOLANA_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
+
+  let _solanaRpcCaller = null;
+  function getSolanaRpcCaller() {
+    if (_solanaRpcCaller) return _solanaRpcCaller;
+    const chains = requireSolanaChains('callSolanaRpc');
+    _solanaRpcCaller = chains.createSolanaRpcCaller({
+      endpoints: SOLANA_RPC_ENDPOINTS,
+      send: fetchJsonWithTimeout,
+      cooldownStore: _solRpcCooldownUntil
+    });
+    return _solanaRpcCaller;
+  }
 
   async function callSolanaRpc(method, params, timeoutMs = DEFAULT_TIMEOUT_MS) {
-    const infra = getInfra();
-    const pool = getSolanaRpcPool();
-    const isReadOnly = method !== 'sendTransaction' && method !== 'simulateTransaction';
-    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method, params });
-
-    return pool.run(
-      async (rpcUrl, signal) => {
-        const res = await fetchJsonWithTimeout(
-          rpcUrl,
-          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal },
-          timeoutMs
-        );
-        if (res && !res.error && res.result !== undefined) {
-          return infra.success(res.result);
-        }
-        const msg = (res && res.error && res.error.message) || JSON.stringify((res && res.error) || 'RPC error');
-        const err = new Error(msg);
-        if (res && res.error && (isDeterministicJsonRpcError(res.error) || /simulation|blockhash|insufficient/i.test(msg))) {
-          return infra.fatal(err);
-        }
-        return infra.retry(90_000, err);
-      },
-      {
-        hedgeDelayMs: isReadOnly ? 800 : 0,
-        preferFirstAlone: (u) => Boolean(u && u.endsWith('/solana-rpc'))
-      }
-    );
+    return getSolanaRpcCaller().call(method, params, timeoutMs);
   }
 
   async function waitForSolanaTxConfirmation(txSig, timeoutMs = 45000) {
     if (!txSig) return null;
+    const chains = requireSolanaChains('waitForSolanaTxConfirmation');
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const res = await callSolanaRpc('getSignatureStatuses', [[txSig], { searchTransactionHistory: true }], 5000).catch(() => null);
-      const status = res && Array.isArray(res.value) ? res.value[0] : null;
-      if (status) {
-        const txErr = status.err ?? (status.meta && status.meta.err) ?? null;
-        if (txErr !== null) {
-          throw new Error(t(`Solana 链上交易执行失败 (tx: ${txSig})`, `Solana transaction failed (tx: ${txSig})`));
-        }
-        if (status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized') {
-          return status;
-        }
+      const verdict = chains.interpretSignatureStatuses(res);
+      if (verdict.state === 'failed') {
+        throw new Error(t(`Solana 链上交易执行失败 (tx: ${txSig})`, `Solana transaction failed (tx: ${txSig})`));
       }
+      if (verdict.state === 'confirmed') return verdict.status;
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
     return null;
   }
 
-  /**
-   * 通用竞速聚合器：并发发起多个异步请求，一旦首个有效结果到达，
-   * 仅再等待 graceMs 毫秒让其余更快候选参与比价，超时立即返回当前已到达的结果数组，
-   * 并在结束时主动 abort 未完成分支。
-   */
-  async function raceWithGraceWindow(promises, isValidFn = (v) => Boolean(v), graceMs = 600, maxWaitMs = 8000, abortCtrl = null) {
-    const list = Array.isArray(promises) ? promises : [];
-    if (list.length === 0) return [];
-    return new Promise((resolve) => {
-      const results = new Array(list.length).fill(null);
-      let remaining = list.length;
-      let done = false;
-      let graceTimer = null;
-      let globalTimer = null;
-
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (graceTimer) clearTimeout(graceTimer);
-        if (globalTimer) clearTimeout(globalTimer);
-        if (abortCtrl && abortCtrl.signal && !abortCtrl.signal.aborted) {
-          try { abortCtrl.abort(); } catch (_) {}
-        }
-        resolve(results);
-      };
-
-      if (maxWaitMs > 0) {
-        globalTimer = setTimeout(finish, maxWaitMs);
-      }
-
-      list.forEach((p, idx) => {
-        Promise.resolve(p)
-          .then((val) => {
-            results[idx] = { status: 'fulfilled', value: val };
-            if (!done && isValidFn(val) && !graceTimer && remaining > 1) {
-              graceTimer = setTimeout(finish, graceMs);
-            }
-          })
-          .catch((err) => {
-            results[idx] = { status: 'rejected', reason: err };
-          })
-          .finally(() => {
-            remaining -= 1;
-            if (remaining <= 0) finish();
-          });
-      });
-    });
+  /** 竞速聚合器：唯一实现在 Infra（src/infra/rpc-pool.mjs）。 */
+  function raceWithGraceWindow(promises, isValidFn, graceMs, maxWaitMs, abortCtrl) {
+    return getInfra().raceWithGraceWindow(promises, isValidFn, graceMs, maxWaitMs, abortCtrl);
   }
 
   async function fetchSolanaNativeAndSplBalances(solAddress, mintAddresses = []) {
     const addr = String(solAddress || '').trim();
     if (!addr) return null;
-
+    const chains = getSolanaChains();
+    if (!chains) return null;
     try {
       const [balRes, splRes, t22Res] = await Promise.all([
         callSolanaRpc('getBalance', [addr], 5000),
@@ -112,36 +85,25 @@
 
       const lamports = balRes && typeof balRes.value === 'number' ? balRes.value : 0;
       const nativeSol = Number(fromBaseUnits(String(lamports), 9));
+      const holdings = chains.aggregateTokenHoldings([
+        chains.parseOwnedTokenAccounts(splRes),
+        chains.parseOwnedTokenAccounts(t22Res)
+      ]);
 
       const tokens = {};
-      const ataMints = {};
-      const parseSplAccounts = (res) => {
-        const list = res && Array.isArray(res.value) ? res.value : [];
-        for (const item of list) {
-          const info = item && item.account && item.account.data && item.account.data.parsed && item.account.data.parsed.info;
-          if (!info || !info.mint || !info.tokenAmount) continue;
-          const mint = info.mint;
-          const decimals = Number(info.tokenAmount.decimals) || 0;
-          const rawAmt = BigInt(info.tokenAmount.amount || '0');
-          ataMints[mint] = true;
-          if (!tokens[mint]) {
-            tokens[mint] = { raw: rawAmt.toString(), decimals, formatted: Number(fromBaseUnits(rawAmt.toString(), decimals)), hasAta: true };
-          } else {
-            const sumRaw = BigInt(tokens[mint].raw) + rawAmt;
-            tokens[mint] = { raw: sumRaw.toString(), decimals, formatted: Number(fromBaseUnits(sumRaw.toString(), decimals)), hasAta: true };
-          }
-        }
-      };
+      for (const [mint, entry] of Object.entries(holdings.tokens)) {
+        tokens[mint] = {
+          raw: entry.raw,
+          decimals: entry.decimals,
+          formatted: Number(fromBaseUnits(entry.raw, entry.decimals)),
+          hasAta: true
+        };
+      }
 
       const splFetchOk = splRes !== null || t22Res !== null;
-      parseSplAccounts(splRes);
-      parseSplAccounts(t22Res);
-
       if (splFetchOk && Array.isArray(mintAddresses)) {
-        for (const m of mintAddresses) {
-          if (m && !tokens[m]) {
-            tokens[m] = { raw: '0', decimals: 0, formatted: 0, hasAta: false };
-          }
+        for (const mint of mintAddresses) {
+          if (mint && !tokens[mint]) tokens[mint] = { raw: '0', decimals: 0, formatted: 0, hasAta: false };
         }
       }
 
@@ -150,7 +112,7 @@
         nativeLamports: String(lamports),
         nativeSol,
         tokens,
-        ataMints,
+        ataMints: holdings.ataMints,
         splFetchFailed: !splFetchOk
       };
     } catch (_) {
@@ -168,8 +130,7 @@
         [owner, { mint: outputMint }, { encoding: 'jsonParsed' }],
         6000
       );
-      const list = res && Array.isArray(res.value) ? res.value : [];
-      const ata = list[0] && list[0].pubkey ? list[0].pubkey : null;
+      const ata = requireSolanaChains('resolveSolanaFeeAta').firstTokenAccountPubkey(res);
       _solFeeAtaCache[cacheKey] = ata;
       return ata;
     } catch (_) {
@@ -302,46 +263,9 @@
     });
   }
 
-  function extractSolanaMpcSignatureBytes(mpcRes) {
-    const sigObj = mpcRes && mpcRes.mpcSignature;
-    if (!sigObj || !Array.isArray(sigObj.signature) || sigObj.signature.length !== 64) {
-      throw new Error(t('NEAR MPC 未返回有效的 64 字节 Ed25519 签名', 'NEAR MPC did not return a valid 64-byte Ed25519 signature'));
-    }
-    return Uint8Array.from(sigObj.signature, (b) => Number(b) & 0xff);
-  }
-
-  function parseSolanaTxSignerKeys(txBytes) {
-    const { value: numSigs, length: lenBytes } = decodeCompactU16(txBytes, 0);
-    const msgOffset = lenBytes + numSigs * 64;
-    if (msgOffset >= txBytes.length) {
-      throw new Error(t('Solana 交易数据格式无效', 'Invalid Solana transaction format'));
-    }
-    const msgBytes = txBytes.slice(msgOffset);
-    const isVersioned = (msgBytes[0] & 0x80) !== 0;
-    if (isVersioned && (msgBytes[0] & 0x7f) !== 0) {
-      throw new Error(t('不支持的 Solana 交易版本', 'Unsupported Solana transaction version'));
-    }
-    let pos = isVersioned ? 1 : 0;
-    if (pos + 3 >= msgBytes.length) {
-      throw new Error(t('Solana 交易消息头无效', 'Invalid Solana message header'));
-    }
-    const numReqSigs = msgBytes[pos];
-    pos += 3;
-    const { value: numKeys, length: keysLenBytes } = decodeCompactU16(msgBytes, pos);
-    pos += keysLenBytes;
-    if (numSigs < numReqSigs || numKeys < numReqSigs || pos + numKeys * 32 > msgBytes.length) {
-      throw new Error(t('Solana 交易账户列表无效', 'Invalid Solana staticAccountKeys'));
-    }
-    const staticAccountKeys = [];
-    for (let i = 0; i < numKeys; i++) {
-      staticAccountKeys.push(base58Encode(msgBytes.slice(pos + i * 32, pos + (i + 1) * 32)));
-    }
-    return { numSigs, lenBytes, msgBytes, numReqSigs, staticAccountKeys };
-  }
-
-  async function signSolanaBase64Tx(base64Tx, solSeedHex, mpcWallet = null, mpcPath = 'solana-1') {
-    const txBytes = base64ToBytes(base64Tx);
-    const { lenBytes, msgBytes, numReqSigs, staticAccountKeys } = parseSolanaTxSignerKeys(txBytes);
+  /** 解析 Solana 签名能力（本地 seed 或 NEAR MPC）；私钥只在闭包内交给 Chains，不进上层对象。 */
+  async function resolveSolanaSignerCapability(solSeedHex, mpcWallet = null, mpcPath = 'solana-1') {
+    const chains = requireSolanaChains('resolveSolanaSignerCapability');
     const cryptoEngine = getCryptoEngine();
     let signerAddr = String((mpcWallet && mpcWallet.solAddress) || '').trim();
     if (!signerAddr && solSeedHex && cryptoEngine && typeof cryptoEngine.ed25519PublicKeyFromSeedAsync === 'function') {
@@ -354,35 +278,52 @@
     if (!signerAddr) {
       throw new Error(t('缺少 Solana 钱包地址', 'Missing Solana wallet address'));
     }
-    const slotIndex = staticAccountKeys.slice(0, numReqSigs).indexOf(signerAddr);
-    if (slotIndex < 0) {
-      throw new Error(t('钱包地址不在 Solana 交易所需签名列表中', 'Wallet Solana address not found in required signers'));
-    }
-
-    let sig;
     if (solSeedHex) {
-      if (!cryptoEngine || typeof cryptoEngine.ed25519SignAsync !== 'function') {
-        throw new Error(t('Ed25519 签名引擎不可用', 'NearCACrypto.ed25519SignAsync unavailable'));
-      }
-      sig = await cryptoEngine.ed25519SignAsync(msgBytes, solSeedHex);
-    } else if (mpcWallet) {
-      const mpcRes = await api.requestNearMpcChainSignature({
-        wallet: mpcWallet,
-        payloadBytes: msgBytes,
-        path: mpcPath || 'solana-1',
-        domainId: 1
-      });
-      sig = extractSolanaMpcSignatureBytes(mpcRes);
-    } else {
-      throw new Error(t('缺少 Solana 签名凭据', 'Solana signing credentials unavailable'));
+      return chains.createLocalSolanaSigner({ cryptoEngine, seedHex: solSeedHex, address: signerAddr });
     }
+    if (mpcWallet) {
+      return chains.createMpcSolanaSigner({
+        requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
+        wallet: mpcWallet,
+        address: signerAddr,
+        path: mpcPath || 'solana-1'
+      });
+    }
+    throw new Error(t('缺少 Solana 签名凭据', 'Solana signing credentials unavailable'));
+  }
 
-    txBytes.set(sig, lenBytes + slotIndex * 64);
-    return {
-      txBytes,
-      signedBase64: bytesToBase64(txBytes),
-      slotIndex
-    };
+  // Chains 抛稳定 code；这里只做双语文案映射（用户可见）。
+  function mapSolanaSignError(err) {
+    switch (err && err.code) {
+      case 'SOLANA_SIGNER_NOT_IN_TX':
+        return new Error(t('钱包地址不在 Solana 交易所需签名列表中', 'Wallet Solana address not found in required signers'));
+      case 'SOLANA_TX_FORMAT_INVALID':
+        return new Error(t('Solana 交易数据格式无效', 'Invalid Solana transaction format'));
+      case 'SOLANA_TX_VERSION_UNSUPPORTED':
+        return new Error(t('不支持的 Solana 交易版本', 'Unsupported Solana transaction version'));
+      case 'SOLANA_TX_HEADER_INVALID':
+        return new Error(t('Solana 交易消息头无效', 'Invalid Solana message header'));
+      case 'SOLANA_TX_ACCOUNTS_INVALID':
+        return new Error(t('Solana 交易账户列表无效', 'Invalid Solana staticAccountKeys'));
+      case 'SOLANA_CRYPTO_UNAVAILABLE':
+        return new Error(t('Ed25519 签名引擎不可用', 'NearCACrypto.ed25519SignAsync unavailable'));
+      case 'SOLANA_MPC_SIGNATURE_INVALID':
+        return new Error(t('NEAR MPC 未返回有效的 64 字节 Ed25519 签名', 'NEAR MPC did not return a valid 64-byte Ed25519 signature'));
+      case 'SOLANA_SIGNER_ADDRESS_INVALID':
+        return new Error(t('缺少 Solana 钱包地址', 'Missing Solana wallet address'));
+      default:
+        return err;
+    }
+  }
+
+  async function signSolanaBase64Tx(base64Tx, solSeedHex, mpcWallet = null, mpcPath = 'solana-1') {
+    const chains = requireSolanaChains('signSolanaBase64Tx');
+    const signer = await resolveSolanaSignerCapability(solSeedHex, mpcWallet, mpcPath);
+    try {
+      return await chains.signSolanaTransactionBase64({ base64Tx, signer });
+    } catch (err) {
+      throw mapSolanaSignError(err);
+    }
   }
 
   async function broadcastAndConfirmSolanaTx(signedBase64) {
@@ -411,121 +352,31 @@
     return broadcastAndConfirmSolanaTx(signedBase64);
   }
 
-  const SOL_ED25519_P = (1n << 255n) - 19n;
-  function solModPow(base, exp, mod) {
-    let res = 1n;
-    let b = ((base % mod) + mod) % mod;
-    let e = exp;
-    while (e > 0n) {
-      if (e & 1n) res = (res * b) % mod;
-      b = (b * b) % mod;
-      e >>= 1n;
-    }
-    return res;
-  }
-  const SOL_ED25519_D = (((-121665n * solModPow(121666n, SOL_ED25519_P - 2n, SOL_ED25519_P)) % SOL_ED25519_P) + SOL_ED25519_P) % SOL_ED25519_P;
-
-  function isEd25519OnCurve(bytes) {
-    if (!bytes || bytes.length !== 32) return false;
-    let y = 0n;
-    for (let i = 0; i < 32; i++) {
-      y |= BigInt(i === 31 ? (bytes[i] & 0x7f) : bytes[i]) << BigInt(i * 8);
-    }
-    if (y >= SOL_ED25519_P) return false;
-    const y2 = (y * y) % SOL_ED25519_P;
-    const u = (y2 - 1n + SOL_ED25519_P) % SOL_ED25519_P;
-    const v = (SOL_ED25519_D * y2 + 1n) % SOL_ED25519_P;
-    const v3 = (((v * v) % SOL_ED25519_P) * v) % SOL_ED25519_P;
-    const v7 = (((v3 * v3) % SOL_ED25519_P) * v) % SOL_ED25519_P;
-    const x = (((u * v3) % SOL_ED25519_P) * solModPow((u * v7) % SOL_ED25519_P, (SOL_ED25519_P - 5n) >> 3n, SOL_ED25519_P)) % SOL_ED25519_P;
-    const check = (((v * x) % SOL_ED25519_P) * x) % SOL_ED25519_P;
-    return check === u || check === (SOL_ED25519_P - u) % SOL_ED25519_P;
-  }
-
   async function findSolanaPdaAsync(seeds, programIdBytes) {
-    const marker = new TextEncoder().encode('ProgramDerivedAddress');
-    for (let bump = 255; bump >= 0; bump--) {
-      const parts = [...seeds.map((s) => (s instanceof Uint8Array ? s : new TextEncoder().encode(String(s)))), new Uint8Array([bump]), programIdBytes, marker];
-      const digest = await sha256BytesAsync(concatUint8Arrays(parts));
-      if (!isEd25519OnCurve(digest)) {
-        return { bytes: digest, address: base58Encode(digest), bump };
-      }
+    const chains = requireSolanaChains('findSolanaPdaAsync');
+    try {
+      return await chains.findProgramDerivedAddress({ seeds, programId: programIdBytes, sha256: (bytes) => sha256BytesAsync(bytes) });
+    } catch (err) {
+      if (err && err.code === 'SOLANA_PDA_NOT_FOUND') throw new Error(t('无法派生 Solana PDA', 'Unable to find Solana PDA'));
+      throw err;
     }
-    throw new Error(t('无法派生 Solana PDA', 'Unable to find Solana PDA'));
   }
 
-  function decodeU64LE(bytes, offset = 0) {
-    let val = 0n;
-    for (let i = 0; i < 8; i++) {
-      val |= BigInt(bytes[offset + i] || 0) << BigInt(i * 8);
-    }
-    return val;
-  }
 
   async function buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions }) {
-    const bhRes = await callSolanaRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
-    const blockhashStr = bhRes && bhRes.value && bhRes.value.blockhash;
-    if (!blockhashStr) {
-      throw new Error(t('获取 Solana 最新区块哈希失败', 'Failed to fetch Solana latest blockhash'));
+    const chains = requireSolanaChains('buildAndBroadcastSolanaInstructionsAsync');
+    const signer = await resolveSolanaSignerCapability(wallet.solPrivateSeedHex || null, wallet, 'solana-1');
+    try {
+      return await chains.sendSolanaTransaction({
+        instructions,
+        feePayer: wallet.solAddress,
+        signer,
+        runRpc: callSolanaRpc,
+        explorerBase: SOLSCAN_TX
+      });
+    } catch (err) {
+      throw mapSolanaChainsError(err);
     }
-    const recentBlockhash = base58Decode(blockhashStr);
-    const feePayerStr = wallet.solAddress;
-
-    const metaMap = new Map();
-    const recordAccount = (pubkeyStr, isSigner, isWritable) => {
-      const prev = metaMap.get(pubkeyStr);
-      if (prev) {
-        prev.isSigner = prev.isSigner || Boolean(isSigner);
-        prev.isWritable = prev.isWritable || Boolean(isWritable);
-      } else {
-        metaMap.set(pubkeyStr, { pubkeyStr, pubkeyBytes: base58Decode(pubkeyStr), isSigner: Boolean(isSigner), isWritable: Boolean(isWritable) });
-      }
-    };
-    recordAccount(feePayerStr, true, true);
-    for (const ix of instructions) {
-      for (const acc of ix.keys) recordAccount(acc.pubkey, acc.isSigner, acc.isWritable);
-      recordAccount(ix.programId, false, false);
-    }
-
-    const entries = Array.from(metaMap.values()).filter((e) => e.pubkeyStr !== feePayerStr);
-    const wSigners = [metaMap.get(feePayerStr), ...entries.filter((e) => e.isSigner && e.isWritable)];
-    const rSigners = entries.filter((e) => e.isSigner && !e.isWritable);
-    const wNonSigners = entries.filter((e) => !e.isSigner && e.isWritable);
-    const rNonSigners = entries.filter((e) => !e.isSigner && !e.isWritable);
-    const ordered = [...wSigners, ...rSigners, ...wNonSigners, ...rNonSigners];
-    const indexByKey = new Map(ordered.map((e, idx) => [e.pubkeyStr, idx]));
-
-    const numReqSigs = wSigners.length + rSigners.length;
-    const numRoSigned = rSigners.length;
-    const numRoUnsigned = rNonSigners.length;
-
-    const compiledIxs = instructions.map((ix) => {
-      const progIdx = indexByKey.get(ix.programId);
-      const keyIndices = Uint8Array.from(ix.keys.map((k) => indexByKey.get(k.pubkey)));
-      const dataBytes = ix.data instanceof Uint8Array ? ix.data : Uint8Array.from(ix.data || []);
-      return concatUint8Arrays([
-        new Uint8Array([progIdx]),
-        encodeCompactU16(keyIndices.length),
-        keyIndices,
-        encodeCompactU16(dataBytes.length),
-        dataBytes
-      ]);
-    });
-
-    const messageBytes = concatUint8Arrays([
-      new Uint8Array([numReqSigs, numRoSigned, numRoUnsigned]),
-      encodeCompactU16(ordered.length),
-      ...ordered.map((e) => e.pubkeyBytes),
-      recentBlockhash,
-      encodeCompactU16(compiledIxs.length),
-      ...compiledIxs
-    ]);
-    const unsignedTxBytes = concatUint8Arrays([
-      encodeCompactU16(numReqSigs),
-      new Uint8Array(numReqSigs * 64),
-      messageBytes
-    ]);
-    return signAndBroadcastSolanaBase64Tx(bytesToBase64(unsignedTxBytes), wallet.solPrivateSeedHex || null, wallet, 'solana-1');
   }
 
   function resolveSolanaTokenDecimals(mint, fallback = 6) {
@@ -697,7 +548,6 @@
 
     return signAndBroadcastSolanaBase64Tx(swapRes.swapTransaction, wallet.solPrivateSeedHex || null, wallet, 'solana-1');
   }
-
   // C2-SOL-FIX-01：Chains/Domain 抛出的英文 code 错误在此映射为双语用户文案，并保留 code/txHash 供 toUserFriendlyError 精确分支。
   function mapSolanaChainsError(err) {
     const code = err && err.code;
@@ -823,146 +673,59 @@
     }
   }
 
-  /**
-   * Build SPL Token / Token-2022 Burn (opcode 8) + CloseAccount (opcode 9) instructions
-   * to reclaim ATA rent lamports.
-   */
-  function buildSolanaCloseOrBurnInstructions({ ownerAddress, accounts = [] } = {}) {
-    const ownerStr = String(ownerAddress || '').trim();
-    if (!ownerStr) throw new Error(t('缺少 Solana 地址', 'Missing Solana address'));
-    const instructions = [];
-    for (const acc of accounts) {
-      if (!acc || !acc.ataAddress || !acc.mint) continue;
-      if (acc.hasWithheldFee) continue;
-      const tokProg = acc.programId === SPL_TOKEN_2022_PROGRAM_ID ? SPL_TOKEN_2022_PROGRAM_ID : SPL_TOKEN_PROGRAM_ID;
-      const rawAmt = BigInt(String(acc.rawAmount || '0'));
-      const isWsol = acc.mint === WSOL_MINT;
-      if (rawAmt > 0n && !isWsol) {
-        instructions.push({
-          programId: tokProg,
-          keys: [
-            { pubkey: acc.ataAddress, isSigner: false, isWritable: true },
-            { pubkey: acc.mint, isSigner: false, isWritable: true },
-            { pubkey: ownerStr, isSigner: true, isWritable: false }
-          ],
-          data: concatUint8Arrays([new Uint8Array([8]), encodeU64LE(rawAmt.toString())])
-        });
-      }
-      instructions.push({
-        programId: tokProg,
-        keys: [
-          { pubkey: acc.ataAddress, isSigner: false, isWritable: true },
-          { pubkey: ownerStr, isSigner: false, isWritable: true },
-          { pubkey: ownerStr, isSigner: true, isWritable: false }
-        ],
-        data: new Uint8Array([9])
-      });
+  function buildSolanaCloseOrBurnInstructions(args = {}) {
+    try {
+      return requireSolanaChains('buildSolanaCloseOrBurnInstructions').buildCloseOrBurnInstructions(args);
+    } catch (err) {
+      if (err && err.code === 'SOLANA_CHAINS_UNAVAILABLE') throw err;
+      if (err && err.code === 'SOLANA_OWNER_REQUIRED') throw new Error(t('缺少 Solana 地址', 'Missing Solana address'));
+      throw err;
     }
-    return instructions;
   }
 
   /**
-   * Scan all SPL & Token-2022 accounts for an address to identify empty ATAs and dust (< $0.01) accounts.
+   * 扫描 SPL / Token-2022 账户，找出空账户与粉尘（<$0.01）账户；判定与排序在 Chains，价格由调用方注入。
    */
   async function scanSolanaReclaimableAccounts(solAddress, options = {}) {
     const addr = String(solAddress || '').trim();
     if (!addr) throw new Error(t('当前钱包未绑定 Solana 地址', 'Solana address unavailable'));
+    const chains = requireSolanaChains('scanSolanaReclaimableAccounts');
     const priceResolver = typeof options.priceResolver === 'function' ? options.priceResolver : null;
 
-    const querySolanaTokenRpc = async (rpcUrl, progId) => {
-      const res = await fetchJsonWithTimeout(
-        rpcUrl,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'getTokenAccountsByOwner',
-            params: [addr, { programId: progId }, { encoding: 'jsonParsed' }]
-          })
-        },
-        6500
-      );
-      if (res && !res.error && res.result !== undefined) return res.result;
-      throw new Error((res && res.error && res.error.message) || 'Solana RPC error');
-    };
-
-    const raceSolanaTokenRpc = async (progId) => {
-      let fallbackEndpoints = SOLANA_RPC_ENDPOINTS;
-      if (SOLANA_RPC_ENDPOINTS[0] && SOLANA_RPC_ENDPOINTS[0].endsWith('/solana-rpc')) {
-        try {
-          return await querySolanaTokenRpc(SOLANA_RPC_ENDPOINTS[0], progId);
-        } catch (_) {
-          fallbackEndpoints = SOLANA_RPC_ENDPOINTS.slice(1);
-        }
-      }
-      if (fallbackEndpoints.length === 0) return null;
-      return Promise.any(
-        fallbackEndpoints.map((rpcUrl) => querySolanaTokenRpc(rpcUrl, progId))
-      ).catch(() => null);
-    };
-
     const [splRes, t22Res] = await Promise.all([
-      raceSolanaTokenRpc(SPL_TOKEN_PROGRAM_ID),
-      raceSolanaTokenRpc(SPL_TOKEN_2022_PROGRAM_ID)
+      callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_PROGRAM_ID }, { encoding: 'jsonParsed' }], 6500).catch(() => null),
+      callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_2022_PROGRAM_ID }, { encoding: 'jsonParsed' }], 6500).catch(() => null)
     ]);
 
     if (!splRes && !t22Res) {
       throw new Error(t('Solana 网络扫描失败，请稍后重试', 'Solana network scan failed, please retry'));
     }
 
-    const accounts = [];
-    const collect = (res, fallbackProg) => {
-      const list = res && Array.isArray(res.value) ? res.value : [];
-      for (const item of list) {
-        const parsed = item?.account?.data?.parsed;
-        const info = parsed && parsed.info;
-        if (!info || !info.mint || !info.tokenAmount) continue;
-        if (info.state === 'frozen') continue;
-        const exts = Array.isArray(info.extensions) ? info.extensions : [];
-        const hasWithheld = exts.some((ext) => ext && ext.extension === 'transferFeeAmount' && Number(ext.state?.withheldAmount || 0) > 0);
-        if (hasWithheld) continue;
-        const lamports = Number(item?.account?.lamports || 0);
-        const rentSol = lamports / 1e9;
-        const decimals = Number(info.tokenAmount.decimals || 0);
-        const rawAmount = String(info.tokenAmount.amount || '0');
-        const uiAmount = Number(fromBaseUnits(rawAmount, decimals));
-        const isEmpty = BigInt(rawAmount) === 0n;
-        const priceUsd = !isEmpty && priceResolver ? priceResolver(info.mint) : null;
-        const usdValue = priceUsd !== null && Number.isFinite(Number(priceUsd)) ? uiAmount * Number(priceUsd) : null;
-        const isDust = !isEmpty && usdValue !== null && usdValue < 0.01;
-        accounts.push({
-          ataAddress: item.pubkey,
-          programId: item?.account?.owner || fallbackProg,
-          mint: info.mint,
-          lamports,
-          rentSol,
-          decimals,
-          rawAmount,
-          uiAmount,
-          isEmpty,
-          usdValue,
-          isDust
-        });
-      }
+    const classify = (result, fallbackProgramId) =>
+      chains
+        .parseOwnedTokenAccounts(result)
+        .map((account) =>
+          chains.classifyReclaimableAccount({
+            account,
+            fallbackProgramId,
+            priceResolver,
+            toUiAmount: (raw, decimals) => Number(fromBaseUnits(raw, decimals))
+          })
+        )
+        .filter(Boolean);
+
+    const summary = chains.summarizeReclaimableAccounts([
+      ...classify(splRes, SPL_TOKEN_PROGRAM_ID),
+      ...classify(t22Res, SPL_TOKEN_2022_PROGRAM_ID)
+    ]);
+
+    return {
+      ok: true,
+      accounts: summary.accounts,
+      emptyCount: summary.emptyCount,
+      dustCount: summary.dustCount,
+      totalReclaimableSol: summary.totalReclaimableSol
     };
-
-    collect(splRes, SPL_TOKEN_PROGRAM_ID);
-    collect(t22Res, SPL_TOKEN_2022_PROGRAM_ID);
-
-    accounts.sort((a, b) => {
-      const rank = (x) => (x.isEmpty ? 0 : x.isDust ? 1 : 2);
-      return rank(a) - rank(b) || b.lamports - a.lamports;
-    });
-
-    const emptyCount = accounts.filter((a) => a.isEmpty).length;
-    const dustCount = accounts.filter((a) => a.isDust).length;
-    const totalReclaimableSol = accounts
-      .filter((a) => a.isEmpty || a.isDust)
-      .reduce((sum, a) => sum + a.rentSol, 0);
-
-    return { ok: true, accounts, emptyCount, dustCount, totalReclaimableSol };
   }
 
   /**
@@ -1007,40 +770,12 @@
     return { ok: true, txHashes, closedCount, burnedCount, reclaimedSol };
   }
 
-  const SOLANA_STAKE_PROGRAM_ID = 'Stake11111111111111111111111111111111111111';
-  const SOLANA_SYSVAR_CLOCK = 'SysvarC1ock11111111111111111111111111111111';
-  const SOLANA_SYSVAR_STAKE_HISTORY = 'SysvarStakeHistory1111111111111111111111111';
-
-  function buildSolanaStakeDeactivateInstruction({ stakeAccount, authority } = {}) {
-    const data = new Uint8Array(4);
-    new DataView(data.buffer).setUint32(0, 5, true); // StakeInstruction::Deactivate
-    return {
-      programId: SOLANA_STAKE_PROGRAM_ID,
-      keys: [
-        { pubkey: stakeAccount, isSigner: false, isWritable: true },
-        { pubkey: SOLANA_SYSVAR_CLOCK, isSigner: false, isWritable: false },
-        { pubkey: authority, isSigner: true, isWritable: false }
-      ],
-      data
-    };
+  function buildSolanaStakeDeactivateInstruction(args = {}) {
+    return requireSolanaChains('buildSolanaStakeDeactivateInstruction').buildStakeDeactivateInstruction(args);
   }
 
-  function buildSolanaStakeWithdrawInstruction({ stakeAccount, recipient, authority, lamports } = {}) {
-    const data = new Uint8Array(12);
-    const view = new DataView(data.buffer);
-    view.setUint32(0, 4, true); // StakeInstruction::Withdraw
-    view.setBigUint64(4, BigInt(lamports || 0), true);
-    return {
-      programId: SOLANA_STAKE_PROGRAM_ID,
-      keys: [
-        { pubkey: stakeAccount, isSigner: false, isWritable: true },
-        { pubkey: recipient, isSigner: false, isWritable: true },
-        { pubkey: SOLANA_SYSVAR_CLOCK, isSigner: false, isWritable: false },
-        { pubkey: SOLANA_SYSVAR_STAKE_HISTORY, isSigner: false, isWritable: false },
-        { pubkey: authority, isSigner: true, isWritable: false }
-      ],
-      data
-    };
+  function buildSolanaStakeWithdrawInstruction(args = {}) {
+    return requireSolanaChains('buildSolanaStakeWithdrawInstruction').buildStakeWithdrawInstruction(args);
   }
 
   async function deactivateSolanaStakeAccount({ wallet, stakeAccount } = {}) {
@@ -1091,4 +826,3 @@
     const res = await buildAndBroadcastSolanaInstructionsAsync({ wallet, instructions: [ix] });
     return { ok: true, txHash: res.txHash, explorerUrl: `${SOLSCAN_TX}${res.txHash}` };
   }
-

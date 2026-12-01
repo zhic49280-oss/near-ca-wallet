@@ -308,6 +308,9 @@
   async function fetchSolanaAccountStakingPositionsAsync(solAddress) {
     const addr = String(solAddress || '').trim();
     if (!addr) return [];
+    // C2-SOL-02：escrow / 原生质押账户的字节解析在 Chains（src/chains/solana/accounts.mjs），本层只做 RPC 编排与整形。
+    const chains = getSolanaChains();
+    if (!chains) return [];
     let ownerBytes;
     try {
       ownerBytes = base58Decode(addr);
@@ -320,10 +323,10 @@
     try {
       const voterProgId = 'voTpe3tHQ7AjQHMapgSue2HJFAh2cGsdokqN3XqmVSj';
       const lockerAddr = 'CVMdMd79no569tjc5Sq7kzz8isbfCcFyBS5TLGsrZ5dN';
-      const escrowPda = await findSolanaPdaAsync(
-        [new TextEncoder().encode('Escrow'), base58Decode(lockerAddr), ownerBytes],
-        base58Decode(voterProgId)
-      );
+      const escrowPda = await chains.findProgramDerivedAddress({
+        seeds: [new TextEncoder().encode('Escrow'), base58Decode(lockerAddr), ownerBytes],
+        programId: base58Decode(voterProgId)
+      });
 
       const [escrowRes, stakeAccountsRes, epochInfoRes] = await Promise.all([
         callSolanaRpc('getAccountInfo', [escrowPda.address, { encoding: 'base64' }]).catch(() => null),
@@ -333,72 +336,33 @@
         ], 6000).catch(() => null),
         callSolanaRpc('getEpochInfo', [], 3500).catch(() => null)
       ]);
-      const currentEpoch = epochInfoRes && Number.isFinite(Number(epochInfoRes.epoch))
-        ? Number(epochInfoRes.epoch)
-        : null;
+      const currentEpoch = chains.parseEpochNumber(epochInfoRes);
 
-      if (escrowRes && escrowRes.value && escrowRes.value.data && escrowRes.value.data[0]) {
-        try {
-          const buf = base64ToBytes(String(escrowRes.value.data[0]));
-          if (buf.length >= 129) {
-            const amountRaw = decodeU64LE(buf, 105);
-            const escrowEndsAtRaw = decodeU64LE(buf, 121);
-            const escrowEndsAtSec = Number(BigInt.asIntN(64, escrowEndsAtRaw));
-            const isMaxLock = buf.length >= 162 ? buf[161] === 1 : false;
-            if (amountRaw > 0n) {
-              const stakedJup = Number(amountRaw) / 1e6;
-              if (Number.isFinite(stakedJup) && stakedJup > 0.00001) {
-                positions.push({
-                  type: 'jupiter_dao',
-                  poolId: 'jupiter_jup',
-                  chain: 'sol',
-                  symbol: 'JUP',
-                  title: 'Jupiter DAO (ASR)',
-                  subtitle: escrowPda.address,
-                  amount: stakedJup,
-                  totalAmount: stakedJup,
-                  isMaxLock,
-                  escrowEndsAtSec,
-                  canWithdraw: !isMaxLock && Math.floor(Date.now() / 1000) >= escrowEndsAtSec,
-                  amountText: `${stakedJup.toFixed(4)} JUP`
-                });
-              }
-            }
-          }
-        } catch (_) {}
-      }
-
-      const stakeList = Array.isArray(stakeAccountsRes)
-        ? stakeAccountsRes
-        : (stakeAccountsRes && Array.isArray(stakeAccountsRes.result) ? stakeAccountsRes.result : []);
-      for (const item of stakeList) {
-        if (!item || !item.account) continue;
-        try {
-          const lamports = BigInt(item.account.lamports || 0);
-          if (lamports > 1000000n) {
-            const delegation = item.account?.data?.parsed?.info?.stake?.delegation || {};
-            const voter = delegation.voter || 'Solana Validator';
-            const deactEpoch = String(delegation.deactivationEpoch || '');
-            const isDeactivating = Boolean(deactEpoch && deactEpoch !== '18446744073709551615');
-            const isReadyToWithdraw = Boolean(isDeactivating && currentEpoch !== null && currentEpoch > Number(deactEpoch));
-            const isCoolingDown = Boolean(isDeactivating && !isReadyToWithdraw);
-            const solAmt = Number(lamports) / 1e9;
+      const escrowData = escrowRes && escrowRes.value && escrowRes.value.data && escrowRes.value.data[0];
+      if (escrowData) {
+        const escrow = chains.parseJupiterEscrowAccount(base64ToBytes(String(escrowData)));
+        if (escrow && escrow.amountRaw > 0n) {
+          const stakedJup = Number(escrow.amountRaw) / 1e6;
+          if (Number.isFinite(stakedJup) && stakedJup > 0.00001) {
             positions.push({
-              type: 'sol_validator',
+              type: 'jupiter_dao',
+              poolId: 'jupiter_jup',
               chain: 'sol',
-              symbol: 'SOL',
-              title: voter,
-              subtitle: item.pubkey || '',
-              amount: solAmt,
-              lamports: lamports.toString(),
-              isDeactivating,
-              isReadyToWithdraw,
-              isCoolingDown,
-              deactivationEpoch: isDeactivating ? Number(deactEpoch) : null
+              symbol: 'JUP',
+              title: 'Jupiter DAO (ASR)',
+              subtitle: escrowPda.address,
+              amount: stakedJup,
+              totalAmount: stakedJup,
+              isMaxLock: escrow.isMaxLock,
+              escrowEndsAtSec: escrow.escrowEndsAtSec,
+              canWithdraw: !escrow.isMaxLock && Math.floor(Date.now() / 1000) >= escrow.escrowEndsAtSec,
+              amountText: `${stakedJup.toFixed(4)} JUP`
             });
           }
-        } catch (_) {}
+        }
       }
+
+      positions.push(...chains.parseNativeStakeAccounts(stakeAccountsRes, currentEpoch));
     } catch (_) {}
     return positions;
   }

@@ -2,6 +2,18 @@
 // 依赖规则：只使用注入的 RPC 执行器 / 签名器 / sha256；不依赖 UI / Domain / 旧全局。
 // 不产生假签名或假哈希：签名器必须由调用方真实注入，广播结果必须来自 RPC 返回。
 
+import {
+  base58Decode,
+  base64ToBytes,
+  bytesToBase64,
+  concatBytes,
+  encodeCompactU16,
+  encodeU32LE,
+  encodeU64LE,
+  sha256BytesAsync
+} from '../utils/bytes.mjs';
+import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.mjs';
+
 export const SOLANA_SYSTEM_PROGRAM_ID = '11111111111111111111111111111111';
 export const SOLANA_ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
 export const SOLANA_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
@@ -12,9 +24,19 @@ export const SOLANA_SYSTEM_TRANSFER_OPCODE = 2;
 export const SOLANA_SPL_TRANSFER_CHECKED_OPCODE = 12;
 export const SOLANA_ATA_CREATE_IDEMPOTENT_OPCODE = 1;
 export const SOLANA_SIGNATURE_LENGTH = 64;
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-const PDA_MARKER = 'ProgramDerivedAddress';
-const ED25519_P = (1n << 255n) - 19n;
+
+// 同名 re-export：既有调用方（Domain 包装、旧层 delegate、单测）继续从本模块取这些工具。
+export {
+  base58Decode,
+  base58Encode,
+  base64ToBytes,
+  bytesToBase64,
+  decodeCompactU16,
+  encodeCompactU16,
+  encodeU32LE,
+  encodeU64LE
+} from '../utils/bytes.mjs';
+export { isOnEd25519Curve } from './pda.mjs';
 
 export class SolanaTransferError extends Error {
   constructor(code, message, extra = {}) {
@@ -23,53 +45,6 @@ export class SolanaTransferError extends Error {
     this.code = code;
     Object.assign(this, extra);
   }
-}
-
-function concatBytes(parts) {
-  const total = parts.reduce((sum, part) => sum + part.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of parts) {
-    out.set(part, offset);
-    offset += part.length;
-  }
-  return out;
-}
-
-export function base58Encode(bytes) {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (arr.length === 0) return '';
-  let zeros = 0;
-  while (zeros < arr.length && arr[zeros] === 0) zeros += 1;
-  let num = 0n;
-  for (let i = zeros; i < arr.length; i += 1) num = (num << 8n) | BigInt(arr[i]);
-  let out = '';
-  while (num > 0n) {
-    out = BASE58_ALPHABET[Number(num % 58n)] + out;
-    num /= 58n;
-  }
-  return '1'.repeat(zeros) + out;
-}
-
-export function base58Decode(value) {
-  const clean = String(value || '').trim();
-  if (!clean) return new Uint8Array(0);
-  let zeros = 0;
-  while (zeros < clean.length && clean[zeros] === '1') zeros += 1;
-  let num = 0n;
-  for (let i = zeros; i < clean.length; i += 1) {
-    const idx = BASE58_ALPHABET.indexOf(clean[i]);
-    if (idx < 0) throw new SolanaTransferError('SOLANA_BASE58_INVALID', `Invalid Base58 character: ${clean[i]}`);
-    num = num * 58n + BigInt(idx);
-  }
-  const bytes = [];
-  while (num > 0n) {
-    bytes.unshift(Number(num & 0xffn));
-    num >>= 8n;
-  }
-  const out = new Uint8Array(zeros + bytes.length);
-  out.set(bytes, zeros);
-  return out;
 }
 
 export function isValidSolanaAddress(value) {
@@ -84,109 +59,12 @@ export function isSolanaWrappedSolMint(mint) {
   return String(mint || '').trim() === SOLANA_WSOL_MINT;
 }
 
-export function encodeCompactU16(value) {
-  const out = [];
-  let remaining = Number(value) >>> 0;
-  for (;;) {
-    const elem = remaining & 0x7f;
-    remaining >>>= 7;
-    if (remaining === 0) {
-      out.push(elem);
-      break;
-    }
-    out.push(elem | 0x80);
-  }
-  return new Uint8Array(out);
-}
-
-export function decodeCompactU16(bytes, offset = 0) {
-  let value = 0;
-  let shift = 0;
-  let pos = offset;
-  while (pos < bytes.length) {
-    const elem = bytes[pos];
-    pos += 1;
-    value |= (elem & 0x7f) << shift;
-    if ((elem & 0x80) === 0) break;
-    shift += 7;
-  }
-  return { value, length: pos - offset };
-}
-
-export function encodeU32LE(value) {
-  const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, Number(value) >>> 0, true);
-  return out;
-}
-
-export function encodeU64LE(value) {
-  const out = new Uint8Array(8);
-  let remaining = BigInt(value);
-  for (let i = 0; i < 8; i += 1) {
-    out[i] = Number(remaining & 0xffn);
-    remaining >>= 8n;
-  }
-  return out;
-}
-
-export function bytesToBase64(bytes) {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (typeof Buffer !== 'undefined') return Buffer.from(arr).toString('base64');
-  let bin = '';
-  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
-  return btoa(bin);
-}
-
-export function base64ToBytes(value) {
-  const raw = String(value || '');
-  if (typeof Buffer !== 'undefined') return new Uint8Array(Buffer.from(raw, 'base64'));
-  const bin = atob(raw);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
 async function defaultSha256(bytes) {
-  const subtle = typeof globalThis !== 'undefined' && globalThis.crypto ? globalThis.crypto.subtle : null;
-  if (!subtle || typeof subtle.digest !== 'function') {
+  try {
+    return await sha256BytesAsync(bytes);
+  } catch (_) {
     throw new SolanaTransferError('SOLANA_SHA256_UNAVAILABLE', 'SHA-256 implementation is required to derive Solana PDAs');
   }
-  const digest = await subtle.digest('SHA-256', bytes);
-  return new Uint8Array(digest);
-}
-
-function solanaModPow(base, exp, mod) {
-  let result = 1n;
-  let b = ((base % mod) + mod) % mod;
-  let e = exp;
-  while (e > 0n) {
-    if (e & 1n) result = (result * b) % mod;
-    b = (b * b) % mod;
-    e >>= 1n;
-  }
-  return result;
-}
-
-/** Ed25519 压缩点是否落在曲线上（PDA 必须是非曲线点）。 */
-export function isOnEd25519Curve(bytes) {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (arr.length !== 32) return false;
-  const le = new Uint8Array(arr);
-  const signBit = le[31] >> 7;
-  le[31] &= 0x7f;
-  let y = 0n;
-  for (let i = 31; i >= 0; i -= 1) y = (y << 8n) | BigInt(le[i]);
-  if (y >= ED25519_P) return false;
-  const d = 37095705934669439343138083508754565189542113879843219016388785533085940283555n;
-  const u = (((y * y) % ED25519_P) - 1n + ED25519_P) % ED25519_P;
-  const v = (((d * ((y * y) % ED25519_P)) % ED25519_P) + 1n) % ED25519_P;
-  if (v === 0n) return false;
-  const v3 = (v * v * v) % ED25519_P;
-  const v7 = (v3 * v3 * v) % ED25519_P;
-  const x = (((u * v3) % ED25519_P) * solanaModPow((u * v7) % ED25519_P, (ED25519_P - 5n) >> 3n, ED25519_P)) % ED25519_P;
-  const check = (((v * x) % ED25519_P) * x) % ED25519_P;
-  void signBit;
-  return check === u || check === (ED25519_P - u) % ED25519_P;
 }
 
 /** 统一账户元数据（合并重复 pubkey 的 signer/writable 标记）。 */
@@ -402,16 +280,15 @@ export async function deriveAssociatedTokenAddress({ owner, mint, tokenProgram =
   if (!isValidSolanaAddress(mintKey)) throw new SolanaTransferError('SOLANA_MINT_INVALID', 'Invalid Solana mint address');
   if (!isValidSolanaAddress(program)) throw new SolanaTransferError('SOLANA_TOKEN_PROGRAM_INVALID', 'Invalid Solana token program id');
   const digest = typeof sha256 === 'function' ? sha256 : defaultSha256;
-  const seeds = [base58Decode(ownerKey), base58Decode(program), base58Decode(mintKey)];
-  const ataProgramBytes = base58Decode(SOLANA_ATA_PROGRAM_ID);
-  const markerBytes = new TextEncoder().encode(PDA_MARKER);
-  for (let bump = 255; bump >= 0; bump -= 1) {
-    const digestBytes = await digest(concatBytes([...seeds, new Uint8Array([bump]), ataProgramBytes, markerBytes]));
-    if (!isOnEd25519Curve(digestBytes)) {
-      return { address: base58Encode(digestBytes), bytes: digestBytes, bump };
-    }
+  try {
+    return await findProgramDerivedAddress({
+      seeds: [base58Decode(ownerKey), base58Decode(program), base58Decode(mintKey)],
+      programId: base58Decode(SOLANA_ATA_PROGRAM_ID),
+      sha256: digest
+    });
+  } catch (_) {
+    throw new SolanaTransferError('SOLANA_PDA_NOT_FOUND', 'Unable to find Solana associated token account PDA');
   }
-  throw new SolanaTransferError('SOLANA_PDA_NOT_FOUND', 'Unable to find Solana associated token account PDA');
 }
 
 function normalizeSignature(value) {
