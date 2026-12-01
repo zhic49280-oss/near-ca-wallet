@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T05:21:03.674Z",
-  "totalLines": 46912,
+  "generatedAt": "2026-12-01T05:44:36.360Z",
+  "totalLines": 46064,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -12,7 +12,7 @@
     },
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
-      "lines": 638
+      "lines": 490
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
@@ -40,7 +40,7 @@
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
-      "lines": 583
+      "lines": 398
     },
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
@@ -48,7 +48,7 @@
     },
     {
       "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
-      "lines": 871
+      "lines": 788
     },
     {
       "path": "src/parts/chain-contracts/110-staking-execute.part.js",
@@ -56,7 +56,7 @@
     },
     {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
-      "lines": 580
+      "lines": 279
     },
     {
       "path": "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
@@ -68,7 +68,7 @@
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 928
+      "lines": 797
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
