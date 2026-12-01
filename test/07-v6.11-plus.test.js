@@ -1332,9 +1332,20 @@ test('v6.30 Perps Search Clear & K-Line Inspect, wNEAR Auto-Unwrap/Rollback, and
       await uiController.launchDAppUrl('https://app.uniswap.org');
       uiController.openDAppBrowserSheet();
       assert.equal(getOrMake('dapp-connected-section').classList.contains('hidden'), false);
-      assert.ok(getOrMake('dapp-connected-section').innerHTML.includes('app.uniswap.org'));
+      // 渲染已搬到 Preact 面板（Node 无框架 → 不落 DOM，也不再拼 innerHTML），
+      // 连接清单改断言唯一事实源：按 walletId 隔离的持久化连接记录 + 区块显隐。
+      const connKeys = () => JSON.parse(globalThis.localStorage.getItem('near_ca_dapp_connections_v1') || '[]');
+      assert.ok(
+        connKeys().some((k) => k.endsWith(':https://app.uniswap.org')),
+        'catalog DApp must persist a connection record for the active wallet'
+      );
       uiController.disconnectDAppOrigin('https://app.uniswap.org');
       assert.equal(getOrMake('dapp-connected-section').classList.contains('hidden'), true);
+      assert.equal(
+        connKeys().some((k) => k.endsWith(':https://app.uniswap.org')),
+        false,
+        'disconnecting must drop the persisted connection record'
+      );
     });
   } finally {
     state.wallets = prevWallets;
@@ -2385,12 +2396,19 @@ test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/
       await uiController.launchDAppUrl('https://app.rhea.finance');
       uiController.switchActiveWallet(wA.id);
       uiController.openDAppBrowserSheet();
-      const listA = getOrMake('dapp-connected-section').innerHTML;
-      assert.ok(listA.includes('rhea.finance'), 'Wallet A must see its own connected origin');
+      // 渲染已搬到 Preact 面板：这里断言面板的唯一事实源（按 walletId 隔离的连接记录）+ 区块显隐，
+      // 像素级「Wallet A 看得到、Wallet B 看不到」由 test/39 的浏览器 E2E 覆盖。
+      const connKeysOf = () => JSON.parse(storage.getItem('near_ca_dapp_connections_v1') || '[]');
+      const sectionHidden = () => getOrMake('dapp-connected-section').classList.contains('hidden');
+      assert.equal(sectionHidden(), false, 'Wallet A must see its own connected origin');
+      assert.ok(
+        connKeysOf().some((k) => k.startsWith(`${wA.id}:`) && k.includes('rhea.finance')),
+        'Wallet A connection record must be scoped to Wallet A'
+      );
 
       uiController.switchActiveWallet(wB.id);
-      const listB = getOrMake('dapp-connected-section').innerHTML;
-      assert.equal(listB.includes('rhea.finance'), false, 'Wallet B must NOT see Wallet A connected origin');
+      assert.equal(sectionHidden(), true, 'Wallet B must NOT see Wallet A connected origin');
+      assert.equal(connKeysOf().some((k) => k.startsWith(`${wB.id}:`)), false, 'Wallet B must have no DApp connection entry');
 
       const delWalletFn = uiController.deleteWalletById || globalThis.deleteWalletById;
       assert.equal(typeof delWalletFn, 'function', 'deleteWalletById must be exposed');
