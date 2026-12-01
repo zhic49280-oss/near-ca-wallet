@@ -133,33 +133,32 @@
     closeAllSheets();
   }
 
+  // 自选（Watchlist）单源：浏览器由 Preact 层（usePerpFavorites + domain/perps/favorites.mjs）接管，旧分片仅在无框架环境保留等价读写。
+  function getPerpFavoritesApi() {
+    const fw = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+    return fw && fw.perpFavorites && typeof fw.perpFavorites.read === 'function' ? fw.perpFavorites : null;
+  }
+
   function getPerpFavoriteCoins() {
+    const api = getPerpFavoritesApi();
+    if (api) return api.read();
     const st = getState();
     try {
-      if (typeof localStorage !== 'undefined' && typeof localStorage.getItem === 'function') {
-        const raw = localStorage.getItem(PERP_FAV_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) {
-            st.perp.favoriteCoins = parsed.map((x) => String(x));
-          }
-        }
-      }
+      const parsed = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(PERP_FAV_STORAGE_KEY) || 'null') : null;
+      if (Array.isArray(parsed)) st.perp.favoriteCoins = parsed.map((x) => String(x));
     } catch (_) {}
-    if (!Array.isArray(st.perp.favoriteCoins)) {
-      st.perp.favoriteCoins = ['BTC', 'ETH', 'SOL', 'HYPE', 'xyz:CRCL'];
-    }
+    if (!Array.isArray(st.perp.favoriteCoins)) st.perp.favoriteCoins = ['BTC', 'ETH', 'SOL', 'HYPE', 'xyz:CRCL'];
     return st.perp.favoriteCoins;
   }
 
   function savePerpFavoriteCoins(list) {
+    const api = getPerpFavoritesApi();
+    if (api) return api.write(list);
     const normalize = perpDomainFn('normalizePerpFavorites');
     const clean = normalize ? normalize(list) : Array.from(new Set((Array.isArray(list) ? list : []).map((x) => String(x)).filter(Boolean)));
     getState().perp.favoriteCoins = clean;
     try {
-      if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-        localStorage.setItem(PERP_FAV_STORAGE_KEY, JSON.stringify(clean));
-      }
+      if (typeof localStorage !== 'undefined') localStorage.setItem(PERP_FAV_STORAGE_KEY, JSON.stringify(clean));
     } catch (_) {}
     return clean;
   }
@@ -167,15 +166,16 @@
   function togglePerpFavorite(coin) {
     const c = String(coin || '').trim();
     if (!c) return;
-    const toggle = perpDomainFn('togglePerpFavoriteCoin');
-    const res = toggle
-      ? toggle({ favorites: getPerpFavoriteCoins(), coin: c })
-      : { list: Array.from(new Set([...getPerpFavoriteCoins(), c])) };
-    savePerpFavoriteCoins(res.list);
-    renderPerpView();
-    if ($('sheet-perp-markets')?.classList?.contains('open') && typeof renderPerpMarketsSheet === 'function') {
-      renderPerpMarketsSheet();
+    const api = getPerpFavoritesApi();
+    if (api) {
+      api.toggle(c);
+    } else {
+      const toggle = perpDomainFn('togglePerpFavoriteCoin');
+      const res = toggle ? toggle({ favorites: getPerpFavoriteCoins(), coin: c }) : { list: Array.from(new Set([...getPerpFavoriteCoins(), c])) };
+      savePerpFavoriteCoins(res.list);
     }
+    renderPerpView();
+    if ($('sheet-perp-markets')?.classList?.contains('open') && typeof renderPerpMarketsSheet === 'function') renderPerpMarketsSheet();
   }
 
   function toggleCurrentPerpFavorite() {

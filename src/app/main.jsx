@@ -21,6 +21,7 @@ import { WcSessionsPanel, WcProposalPanel } from './components/WalletConnectPane
 import { DAppBookmarksPanel, DAppApprovePanel } from './components/DAppBrowserPanels.jsx';
 import { ToastBanner } from './components/ui/ToastBanner.jsx';
 import { TxFlowModal } from './components/TxFlowModals.jsx';
+import { perpFavoritesApi } from './store/usePerpFavorites.js';
 import {
   OnboardSeedGridPanel,
   TokenDetailIconPanel,
@@ -406,6 +407,7 @@ const NearCAFramework = {
   render: frameworkRender,
   App,
   mountAppRoot,
+  perpFavorites: perpFavoritesApi,
   useWalletState,
   notifyFrameworkState,
   useLang,
@@ -538,3 +540,8 @@ if (typeof document !== 'undefined') {
 }
 
 export default NearCAFramework;
+
+// 旧分片 160 通过框架命名空间上的 perpFavorites 委托自选读写；
+// 浏览器里该命名空间最终是 bundle 的命名导出集合（不是上面的字面量），
+// 所以必须作为命名导出暴露，否则旧分片取不到。
+export { perpFavoritesApi as perpFavorites };

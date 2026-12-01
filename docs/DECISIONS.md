@@ -378,3 +378,9 @@
 - 决定五（缺桥降级）：`020` 缺 Infra 时钱包读返回空快照（fail-closed）、几个简单写盘退化为 `safeStorageSet + JSON.stringify`（只在没有 `src/infra.js` 的拼装宿主上生效，例如只拼三个 state 分片的 vm 沙箱，那里没有 `require` 也没有 `NearCAInfra`）；`240` 缺 `nextBootAction` 时不启动（console.warn 一次），不再保留本地兜底顺序——`index.html` 的 `framework-ui.js` 必然先于 `DOMContentLoaded` 发布桥接，缺桥等同于应用已经坏了。
 - 后果：`020` 1084→897、`240` 1033→1026，legacy 46,912→46,718（冻结基线只减不增）；新增 115 个真实行为用例（含真实 `src/state.js` 的明文写盘/旧键迁移接线）；`npm run build` + `npm run check` 全绿（Vitest 81 文件 / 1187 例、旧 `node --test` 312 例含 E2E 1–24）。4 组变异（键名、TTL、`clear_lock` 互斥、迁移标记）分别 2/2/1/1 红。
 - 剩余风险：`planBootFlags` 在渲染后一次性计算，`engage_lock`/`clear_lock` 的互斥仍依赖 Domain 的判定顺序（测试已表驱动覆盖）；在途订单/行情缓存的写入仍经旧 `safeStorage*`，配额回收行为与旧版一致但未被单测直接覆盖（E2E 覆盖了 vault 迁移与冷启动 SWR）；`240` 只减 7 行，后续若要显著瘦身需把 `renderAll`/委托事件 switch 一起改造成数据驱动（属独立卡，涉及 DOM 风险）。
+## 2026-12-01 · 永续自选（Watchlist）以 Preact 为渲染单源，旧分片只委托
+
+- 背景：永续总览列表行本身已在 Preact（`PerpOverviewPanel`），但星标状态、`⭐ 自选 (n)` 数量与自选持久化仍由旧分片 160/162 各自维护（`rows[].isFav` 下发 + `document` 直改 DOM），点星依赖整页 `renderPerpView` 才刷新；自选读写逻辑在 `160-perps-core` 内还有一份私有实现。
+- 决定：自选的**存储协议**进 Domain（`src/domain/perps/favorites.mjs`，storage 端口注入、键沿用 `near_ca_perp_favorites_v1`、损坏/非数组回落默认自选），**前端单源**为 `src/app/store/usePerpFavorites.js`（localStorage 注入 + 变更广播 + `usePerpFavorites()`），列表星标由 Preact 按该状态渲染（自选计数 `⭐ 自选 (n)` 暂由旧分片 textContent 兜底写入，值与单源一致，待 162 解冻后改声明式）；`160` 的三个自选函数改为薄 delegate（浏览器走单源，无框架环境才用等价旧读写），不再存在第二份自选状态。为遵守 `check:ui-globals`（UI 不新增 NearCA* 全局引用），不再把列表镜像回 `state.perp.favoriteCoins` —— 该字段历史上只写不读，没有消费者。
+- 后果：星标与计数点一下即刷新（不再等整页重绘），自选只有一处真值；`160` 行数持平（377），legacy 总量 46,912 不变（冻结门禁只减不增）。新增 8 个 Vitest 真实行为测试 + E2E 25（真实浏览器断言 class/数量/列头文案/筛选/搜索/自选/进详情/无重复列表 DOM）。踩到并记录：`main.jsx` 内的 `window.NearCAFramework =` 会被 bundle 顶层 `var NearCAFramework = (function(){…})()` 覆盖成命名导出集合，新能力必须写成命名导出才能在浏览器取到。
+- 仍留旧层（越界未改）：`162-perps-orderbook` 的分类 pill / 排序指示仍用 `querySelectorAll` 直改 DOM（现在与新渲染值一致，属幂等兜底），`163-perps-trade` 的市场弹窗保留 `.perp-mkt-row` innerHTML 兜底分支；两张卡解冻后应一并删除。
