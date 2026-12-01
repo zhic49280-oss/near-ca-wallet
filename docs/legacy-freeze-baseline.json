@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T09:47:26.042Z",
-  "totalLines": 38113,
+  "generatedAt": "2026-12-01T10:05:40.806Z",
+  "totalLines": 37671,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -160,11 +160,11 @@
     },
     {
       "path": "src/parts/ui-controller/060-token-detail-core.part.js",
-      "lines": 556
+      "lines": 510
     },
     {
       "path": "src/parts/ui-controller/061-token-detail-ui.part.js",
-      "lines": 822
+      "lines": 730
     },
     {
       "path": "src/parts/ui-controller/070-home.part.js",
@@ -188,15 +188,15 @@
     },
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
-      "lines": 564
+      "lines": 428
     },
     {
       "path": "src/parts/ui-controller/101-swap-catalog.part.js",
-      "lines": 625
+      "lines": 486
     },
     {
       "path": "src/parts/ui-controller/110-swap-quote.part.js",
-      "lines": 598
+      "lines": 569
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
