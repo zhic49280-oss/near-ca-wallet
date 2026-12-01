@@ -44,6 +44,8 @@ import * as dappContext from './dapp-context.mjs';
 import * as dappResults from './dapp-results.mjs';
 import * as dappAccounts from './dapp-accounts.mjs';
 import * as dappBrowserFlow from './dapp-browser-flow.mjs';
+import * as tokenDetailHistory from './token-detail-history.mjs';
+import * as tokenDetailFlow from './token-detail-flow.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -71,6 +73,8 @@ export * from './dapp-context.mjs';
 export * from './dapp-results.mjs';
 export * from './dapp-accounts.mjs';
 export * from './dapp-browser-flow.mjs';
+export * from './token-detail-history.mjs';
+export * from './token-detail-flow.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -100,3 +104,4 @@ publishExecutionBridge('txFlow', { ...txFlow, ...txFlowPlan });
 // 只发布纯函数引用：签名一律经 wcRequest → Chains wc-signer，本桥不含任何签名或密钥能力。
 publishExecutionBridge('dappBrowser', { ...dappPolicy, ...dappConnections, ...dappContext, ...dappResults, ...dappAccounts, ...dappBrowserFlow });
 publishExecutionBridge('balanceSyncFlow', balanceSyncFlow);
+publishExecutionBridge('tokenDetail', { ...tokenDetailHistory, ...tokenDetailFlow });
