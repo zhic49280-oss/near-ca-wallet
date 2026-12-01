@@ -13,8 +13,12 @@ export * from './exec-order.mjs';
 export * from './relay.mjs';
 export * from './near-pair.mjs';
 export * from './near-smart-router.mjs';
+export * from './confidential.mjs';
+export * from './smart-hub.mjs';
 import './exec-bridge.mjs';
 // 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
 import './ref-dex-bridge.mjs';
 // 旧分片 030/050 的 SmartRouter 报价与币对归一薄 delegate 通过 globalThis.NearCAExecution.{nearSmartRouter,nearPair} 取到同一实现。
 import './near-quote-bridge.mjs';
+// 旧分片 045 的机密意图薄 delegate 通过 globalThis.NearCAExecution.nearConfidential 取到 Chains 唯一实现。
+import './confidential-bridge.mjs';
