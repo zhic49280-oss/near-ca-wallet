@@ -1,163 +1,107 @@
   // ======================== NEAR Access Keys Management & Key Rotation ========================
+  // 唯一实现：src/chains/near/keys.mjs（查询 / 权限与所有权判定 / Borsh 构建 / 签名广播）。
+  // 旧分片只保留钱包凭据解析、余额预检注入与 i18n 文案；桥接缺失时 console.warn 一次并明确失败，
+  // 绝不在旧层重新实现一份（Node 旧测试走 safeRequire 直接加载同一模块）。
+
+  let _nearKeysChains = null;
+  let _nearKeysChainsWarned = false;
+  function getNearKeysChains() {
+    if (_nearKeysChains) return _nearKeysChains;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeys) || null;
+    const mod = bridge || safeRequire('./chains/near/keys.mjs');
+    if (!mod) {
+      if (!_nearKeysChainsWarned) {
+        _nearKeysChainsWarned = true;
+        console.warn('[legacy] NEAR keys Chains bridge unavailable (NearCAExecution.nearKeys / src/chains/near/keys.mjs); NEAR key operations will fail explicitly');
+      }
+      return null;
+    }
+    _nearKeysChains = mod;
+    return mod;
+  }
+
+  function requireNearKeysChains(feature) {
+    const mod = getNearKeysChains();
+    if (mod) return mod;
+    const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));
+    err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
 
   async function fetchNearAccessKeysAsync(accountId) {
-    const cleanId = String(accountId || '').trim().toLowerCase();
-    if (!cleanId) {
-      throw new Error(t('缺少 NEAR 账户 ID', 'Missing NEAR account ID'));
-    }
-    const res = await nearRpcPostAsync(
-      {
-        jsonrpc: '2.0',
-        id: 'ak-list',
-        method: 'query',
-        params: {
-          request_type: 'view_access_key_list',
-          finality: 'final',
-          account_id: cleanId
-        }
-      },
-      8000
-    );
-    if (!res || res.error || !res.result) {
-      const errCause = res && res.error && res.error.cause ? String(res.error.cause.name || '') : '';
-      const msg = (res && res.error && (res.error.data || res.error.message)) || '';
-      if (errCause === 'UNKNOWN_ACCOUNT' || /does not exist|unknown account/i.test(String(msg))) {
-        return { accountId: cleanId, exists: false, keys: [] };
-      }
-      throw new Error(msg || t('查询 NEAR 账户密钥失败', 'Failed to query NEAR account keys'));
-    }
-    const keys = Array.isArray(res.result.keys) ? res.result.keys : [];
-    return {
-      accountId: cleanId,
-      exists: true,
-      keys
-    };
+    return requireNearKeysChains('fetchNearAccessKeys').fetchNearAccessKeys({
+      rpcPost: nearRpcPostAsync,
+      accountId,
+      translate: t
+    });
   }
 
   function buildAddKeyActionBytes({ newPublicKeyStr, permission = 'FullAccess' } = {}) {
-    const pubBorsh = encodeNearPublicKeyBorsh(newPublicKeyStr);
-    // AccessKey { nonce: u64(0), permission: AccessKeyPermission::FullAccess (tag 1) }
-    if (permission !== 'FullAccess') {
-      throw new Error(t('暂仅支持添加完全权限密钥', 'Only full-permission keys are supported'));
-    }
-    return concatUint8Arrays([
-      new Uint8Array([5]), // Action::AddKey
-      pubBorsh,
-      encodeU64LE(0n),
-      new Uint8Array([1]) // AccessKeyPermission::FullAccess
-    ]);
+    return requireNearKeysChains('buildAddKeyAction').buildAddKeyAction({ newPublicKeyStr, permission, translate: t });
   }
 
   function buildDeleteKeyActionBytes({ targetPublicKeyStr } = {}) {
-    const pubBorsh = encodeNearPublicKeyBorsh(targetPublicKeyStr);
-    return concatUint8Arrays([
-      new Uint8Array([6]), // Action::DeleteKey
-      pubBorsh
-    ]);
+    return requireNearKeysChains('buildDeleteKeyAction').buildDeleteKeyAction({ targetPublicKeyStr });
   }
 
   function buildDeleteAccountActionBytes({ beneficiaryId } = {}) {
-    const beneficiary = String(beneficiaryId || '').trim().toLowerCase();
-    if (!beneficiary) {
-      throw new Error(t('缺少注销受益账户', 'Missing beneficiary account for account closure'));
-    }
-    return concatUint8Arrays([
-      new Uint8Array([7]), // Action::DeleteAccount
-      encodeBorshString(beneficiary)
-    ]);
+    return requireNearKeysChains('buildDeleteAccountAction').buildDeleteAccountAction({ beneficiaryId, translate: t });
   }
 
   async function checkNearAccountAvailability(accountId) {
-    const domain = String(accountId || '').trim().toLowerCase();
-    if (!/^[a-z0-9_-]{2,59}\.near$/.test(domain)) {
-      throw new Error(t('请输入有效的 .near 域名（如 alice.near）', 'Enter a valid .near account ID (e.g. alice.near)'));
+    return requireNearKeysChains('checkNearAccountAvailability').checkNearAccountAvailability({
+      rpcPost: nearRpcPostAsync,
+      accountId,
+      translate: t
+    });
+  }
+
+  async function resolveNearKeySigner(wallet) {
+    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
+    const resolved = await ensureWalletSigningKeysAsync(wallet);
+    const creds = getWalletNearSignerCredentials(resolved);
+    if (!creds.accountId || !creds.publicKeyStr || !creds.privateKeyStr) {
+      throw new Error(t('当前 NEAR 账户缺少签名密钥', 'Missing NEAR signing credentials'));
     }
-    const res = await nearRpcPostAsync({
-      jsonrpc: '2.0',
-      id: 'avail-check',
-      method: 'query',
-      params: { request_type: 'view_account', finality: 'final', account_id: domain }
-    }, 8000);
-    if (res && res.result && res.result.amount !== undefined) {
-      return { ok: true, available: false, exists: true, accountId: domain };
-    }
-    const errText = JSON.stringify(res?.error || '');
-    if (/UNKNOWN_ACCOUNT|does not exist/i.test(errText)) {
-      return { ok: true, available: true, exists: false, accountId: domain };
-    }
-    throw new Error(res?.error?.message || t('无法查询该账户状态', 'Failed to query account availability'));
+    return { resolved, creds };
+  }
+
+  function assertNearKeyFeeBalance(resolved, amount) {
+    validateSufficientChainBalance({ wallet: resolved, chain: 'near', tokenSymbol: 'NEAR', amount, isNative: true });
   }
 
   async function addNearAccessKeyAsync({ wallet, newPublicKeyStr } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const resolved = await ensureWalletSigningKeysAsync(wallet);
-    const creds = getWalletNearSignerCredentials(resolved);
-    if (!creds.accountId || !creds.publicKeyStr || !creds.privateKeyStr) {
-      throw new Error(t('当前 NEAR 账户缺少签名密钥', 'Missing NEAR signing credentials'));
-    }
-    validateSufficientChainBalance({
-      wallet: resolved,
-      chain: 'near',
-      tokenSymbol: 'NEAR',
-      amount: 0.002,
-      isNative: true
-    });
-    const actionBytes = buildAddKeyActionBytes({ newPublicKeyStr, permission: 'FullAccess' });
-    const txHash = await buildSignAndBroadcastNearActions({
+    const chains = requireNearKeysChains('addNearAccessKey');
+    const { resolved, creds } = await resolveNearKeySigner(wallet);
+    return chains.addNearAccessKey({
+      rpcPost: nearRpcPostAsync,
       accountId: creds.accountId,
       publicKeyStr: creds.publicKeyStr,
       privateKeyStr: creds.privateKeyStr,
-      receiverId: creds.accountId,
-      actionsBytes: actionBytes
+      newPublicKeyStr,
+      translate: t,
+      explorerBase: NEAR_EXPLORER_TX,
+      assertFunds: () => assertNearKeyFeeBalance(resolved, 0.002)
     });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}` };
   }
 
   async function deleteNearAccessKeyAsync({ wallet, targetPublicKeyStr, skipSafetyCheck = false } = {}) {
-    if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const resolved = await ensureWalletSigningKeysAsync(wallet);
-    const creds = getWalletNearSignerCredentials(resolved);
-    if (!creds.accountId || !creds.publicKeyStr || !creds.privateKeyStr) {
-      throw new Error(t('当前 NEAR 账户缺少签名密钥', 'Missing NEAR signing credentials'));
-    }
-    const resolvedTarget = String(targetPublicKeyStr || '').trim();
-    if (!skipSafetyCheck) {
-      if (resolvedTarget === creds.publicKeyStr || (creds.publicKeyHandleStr && resolvedTarget === creds.publicKeyHandleStr)) {
-        throw new Error(
-          t(
-            '安全拦截：不能删除当前钱包正在使用的私钥，否则将立即丧失账户控制权',
-            'Safety block: Cannot delete the key currently in use by this wallet'
-          )
-        );
-      }
-      const list = await fetchNearAccessKeysAsync(creds.accountId);
-      const fullKeys = (list.keys || []).filter((k) => k && k.access_key && k.access_key.permission === 'FullAccess');
-      const remainingFull = fullKeys.filter((k) => k.public_key !== resolvedTarget);
-      if (fullKeys.length > 0 && remainingFull.length === 0) {
-        throw new Error(
-          t(
-            '安全拦截：不能删除账户上最后一把完全权限密钥，否则账户将永久锁死',
-            'Safety block: Cannot delete the last full-permission key on this account'
-          )
-        );
-      }
-    }
-    validateSufficientChainBalance({
-      wallet: resolved,
-      chain: 'near',
-      tokenSymbol: 'NEAR',
-      amount: 0.002,
-      isNative: true
-    });
-    const actionBytes = buildDeleteKeyActionBytes({ targetPublicKeyStr: resolvedTarget });
-    const txHash = await buildSignAndBroadcastNearActions({
+    const chains = requireNearKeysChains('deleteNearAccessKey');
+    const { resolved, creds } = await resolveNearKeySigner(wallet);
+    return chains.deleteNearAccessKey({
+      rpcPost: nearRpcPostAsync,
       accountId: creds.accountId,
       publicKeyStr: creds.publicKeyStr,
       privateKeyStr: creds.privateKeyStr,
-      receiverId: creds.accountId,
-      actionsBytes: actionBytes
+      currentPublicKeys: [creds.publicKeyStr, creds.publicKeyHandleStr],
+      targetPublicKeyStr,
+      skipSafetyCheck,
+      translate: t,
+      explorerBase: NEAR_EXPLORER_TX,
+      // 本地安全拦截先行，只有通过后才做余额预检（余额不足同样零广播）。
+      assertFunds: () => assertNearKeyFeeBalance(resolved, 0.002)
     });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}` };
   }
 
   async function rotateNearAccountKeyAsync({ wallet, newMnemonic, deleteOldKey = true } = {}) {
@@ -190,28 +134,14 @@
     });
 
     // Verify new key is visible on-chain before deleting the old key
-    let newKeyVerified = false;
-    for (let attempt = 0; attempt < 5; attempt++) {
-      try {
-        const keyRes = await nearRpcPostAsync({
-          jsonrpc: '2.0',
-          id: `verify-new-key-${attempt}`,
-          method: 'query',
-          params: {
-            request_type: 'view_access_key',
-            finality: 'final',
-            account_id: creds.accountId,
-            public_key: newPubKey
-          }
-        }, 6000);
-        if (keyRes && keyRes.result && keyRes.result.permission) {
-          newKeyVerified = true;
-          break;
-        }
-      } catch (_) {}
-      await new Promise((r) => setTimeout(r, 900));
-    }
-    if (!newKeyVerified) {
+    const verified = await requireNearKeysChains('waitForNearAccessKeyVisible').waitForNearAccessKeyVisible({
+      rpcPost: nearRpcPostAsync,
+      accountId: creds.accountId,
+      publicKeyStr: newPubKey,
+      attempts: 5,
+      delayMs: 900
+    });
+    if (!verified.visible) {
       throw new Error(t('新密钥已提交但尚未在链上确认，已中止删除旧密钥以确保安全', 'New key not yet confirmed on-chain; aborted removing old key for safety'));
     }
 

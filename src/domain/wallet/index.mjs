@@ -1,8 +1,15 @@
-// Domain 层 · 钱包模块出口。
-// 过渡期：把钱包会话/生命周期纯判定发布到 globalThis.NearCAExecution.{walletSession,walletLifecycle}，
-// 供旧分片（020-i18n-render / 240-lifecycle）薄 delegate 调用；删除 src/parts 后移除这里的 publish。
+// Domain 层 · 钱包会话 / 密钥视图 / 余额整形 出口。
+// 过渡期桥接（删除 src/parts 后一并删除）：旧分片是拼接出的经典脚本，浏览器里通过
+// globalThis.NearCAExecution.* 取到同一份实现；Node 旧测试走 safeRequire 直接加载 ESM。
+// - walletSession / walletLifecycle → 020-i18n-render、240-lifecycle
+// - nearKeysView / balanceSync → ui-controller/180、040
+// - nearKeys → chain-contracts/090（Chains 的 NEAR 访问密钥适配，按 domain/send 的既有做法由组合根转发，
+//   Domain 用例模块本身不 import src/chains）
 import * as walletSession from './session.mjs';
 import * as walletLifecycle from './lifecycle.mjs';
+import * as nearKeysView from './near-keys.mjs';
+import * as balanceSync from './balance-sync.mjs';
+import * as nearKeysChains from '../../chains/near/keys.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -10,6 +17,11 @@ export * from './secret-scan.mjs';
 export * from './receive-addresses.mjs';
 export * from './session.mjs';
 export * from './lifecycle.mjs';
+export * from './near-keys.mjs';
+export * from './balance-sync.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
+publishExecutionBridge('nearKeysView', nearKeysView);
+publishExecutionBridge('balanceSync', balanceSync);
+publishExecutionBridge('nearKeys', nearKeysChains);

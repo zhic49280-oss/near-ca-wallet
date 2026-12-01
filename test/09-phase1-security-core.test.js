@@ -91,9 +91,24 @@ test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复
   assert.equal(plan.steps[1].data.slice(-64), (100n).toString(16).padStart(64, '0'), '最终授权 amount 必须是 100');
 });
 
-test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey and preserves legacy EVM/SOL mnemonics', () => {
-  const nearKeysContract = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/090-near-keys.part.js'), 'utf8');
-  assert.ok(nearKeysContract.includes("request_type: 'view_access_key'"), 'Must verify new key on-chain before DeleteKey');
+test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey and preserves legacy EVM/SOL mnemonics', async () => {
+  // 行为断言（替代旧的源码字符串查找）：新密钥要经过多轮 RPC 轮询确认可见，之后才允许删旧密钥。
+  const { pathToFileURL } = require('node:url');
+  const nearKeysChain = await import(pathToFileURL(path.join(ROOT_DIR, 'src/chains/near/keys.mjs')).href);
+  let verifyCalls = 0;
+  const verified = await nearKeysChain.waitForNearAccessKeyVisible({
+    rpcPost: async (payload) => {
+      verifyCalls += 1;
+      return verifyCalls >= 3 ? { jsonrpc: '2.0', id: payload.id, result: { permission: 'FullAccess' } } : { result: null };
+    },
+    accountId: 'alice.near',
+    publicKeyStr: 'ed25519:3D4YudUahN1nawWogh8pAKSj92s7UbwLLAt1bGDT1Fy7',
+    attempts: 5,
+    delayMs: 0,
+    sleep: async () => {}
+  });
+  assert.equal(verified.visible, true, 'Must verify new key on-chain before DeleteKey');
+  assert.equal(verified.attempts, 3, 'Verification must poll until the new key is visible');
 
   const nearKeysUi = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/180-near-keys.part.js'), 'utf8');
   assert.ok(nearKeysUi.includes('legacyEvmMnemonic'));

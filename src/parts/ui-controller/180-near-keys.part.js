@@ -1,6 +1,26 @@
   // ==================== Hub: .near Domain, MPC v1.signer, Contacts, WC ====================
 
   // ==================== NEAR Access Keys & Key Rotation Sheet ====================
+  // 密钥列表整形（权限标签 / 公钥引用解析 / 可删除判定 / 状态徽标 / 授权密钥解析）
+  // 唯一实现：src/domain/wallet/near-keys.mjs。旧分片只保留 DOM 与事件；
+  // 桥接缺失时 console.warn 一次并明确失败（Node 旧测试走 safeRequire 加载同一模块）。
+
+  let _nearKeysView = null;
+  let _nearKeysViewWarned = false;
+  function requireNearKeysView(feature) {
+    if (!_nearKeysView) {
+      _nearKeysView = (globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeysView) || safeRequire('./domain/wallet/near-keys.mjs') || null;
+      if (!_nearKeysView && !_nearKeysViewWarned) {
+        _nearKeysViewWarned = true;
+        console.warn('[legacy] NEAR keys domain bridge unavailable (NearCAExecution.nearKeysView / src/domain/wallet/near-keys.mjs); NEAR key UI will fail explicitly');
+      }
+    }
+    if (_nearKeysView) return _nearKeysView;
+    const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));
+    err.code = 'NEAR_KEYS_DOMAIN_UNAVAILABLE';
+    err.feature = feature;
+    throw err;
+  }
 
   function generateRotateMnemonicInSheet() {
     const crypto = getCrypto();
@@ -14,24 +34,11 @@
 
   function renderNearAccountSummary(wallet) {
     if (!wallet) return;
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress || '';
-    if ($('near-keys-account-id')) {
-      $('near-keys-account-id').textContent = wallet.nearNamedAccount || shortenAddr(accountId, 12, 8) || '--';
-    }
-    const nearBal = wallet.nativeBalances && typeof wallet.nativeBalances.near === 'number'
-      ? wallet.nativeBalances.near
-      : (typeof wallet.nearBalance === 'number' ? wallet.nearBalance : null);
-    if ($('near-acct-balance-val')) {
-      $('near-acct-balance-val').textContent = nearBal !== null ? `${formatBal(nearBal, 5)} NEAR` : '--';
-    }
-    const guideEl = $('near-acct-unactivated-guide');
-    if (guideEl) {
-      guideEl.classList.toggle('hidden', Boolean(wallet.nearNamedAccount));
-    }
-    const registerCard = $('hub-near-domain-card');
-    if (registerCard) {
-      registerCard.classList.toggle('hidden', Boolean(wallet.nearNamedAccount));
-    }
+    const summary = requireNearKeysView('renderNearAccountSummary').nearAccountSummaryDisplay({ wallet, formatBal, shortenAddr, t });
+    if ($('near-keys-account-id')) $('near-keys-account-id').textContent = summary.accountLabel;
+    if ($('near-acct-balance-val')) $('near-acct-balance-val').textContent = summary.balanceText;
+    $('near-acct-unactivated-guide')?.classList.toggle('hidden', !summary.showGuide);
+    $('hub-near-domain-card')?.classList.toggle('hidden', !summary.showRegisterCard);
   }
 
   async function openNearAccountSheet() {
@@ -85,41 +92,37 @@
 
     try {
       const res = await contracts.fetchNearAccessKeysAsync(accountId);
+      const view = requireNearKeysView('renderNearAccessKeys');
+      const status = view.nearAccountKeyStatusBadge({
+        namedAccount: wallet.nearNamedAccount,
+        unactivated: !res.exists || res.keys.length === 0,
+        t
+      });
+      if (rotateCard) rotateCard.classList.toggle('hidden', !status.showRotateCard);
+      if (guideEl) guideEl.classList.toggle('hidden', !status.showGuide);
+      if (statusBadge) {
+        statusBadge.textContent = status.text;
+        statusBadge.className = status.className;
+      }
+      const registerCard = $('hub-near-domain-card');
+      if (registerCard) registerCard.classList.toggle('hidden', !status.showRegisterCard);
       if (!res.exists || res.keys.length === 0) {
-        if (rotateCard) rotateCard.classList.add('hidden');
-        if (guideEl) guideEl.classList.remove('hidden');
-        if (statusBadge) {
-          statusBadge.textContent = t('未激活', 'Unactivated');
-          statusBadge.className = 'badge badge-cyan';
-        }
         if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') {
           fw.mountNearKeysPanel(listEl, { keys: [], loading: false, unactivated: true, isEn: st.lang === 'en', shortenAddr });
         }
         return;
       }
-
-      if (rotateCard) rotateCard.classList.remove('hidden');
-      if (guideEl) guideEl.classList.toggle('hidden', Boolean(wallet.nearNamedAccount));
-      const registerCard = $('hub-near-domain-card');
-      if (registerCard) registerCard.classList.toggle('hidden', Boolean(wallet.nearNamedAccount));
-      if (statusBadge) {
-        statusBadge.textContent = wallet.nearNamedAccount ? t('已激活 .near', 'Active .near') : t('已激活标准账户', 'Active Account');
-        statusBadge.className = 'badge badge-emerald';
-      }
       if (!listEl) return;
 
-      const fullCount = res.keys.filter((k) => k.access_key && k.access_key.permission === 'FullAccess').length;
+      const normalized = view.normalizeNearKeysForDisplay({
+        keys: res.keys,
+        currentPublicKeys: [creds.publicKeyStr, creds.publicKeyHandleStr],
+        t
+      });
+      _lastNearKeysNormalized = normalized.items;
       if (fw && typeof fw.mountNearKeysPanel === 'function') {
-        const normalizedKeys = res.keys.map((k) => {
-          const pk = String(k.public_key || '');
-          const isFull = Boolean(k.access_key && k.access_key.permission === 'FullAccess');
-          const isCurrent = pk === creds.publicKeyStr || (creds.publicKeyHandleStr && pk === creds.publicKeyHandleStr);
-          const canDelete = !isCurrent && (!isFull || fullCount > 1);
-          return { publicKey: pk, isFull, isCurrent, canDelete };
-        });
-        _lastNearKeysNormalized = normalizedKeys;
         fw.mountNearKeysPanel(listEl, {
-          keys: normalizedKeys,
+          keys: normalized.items,
           loading: false,
           unactivated: false,
           busyKey: _deletingNearAccessKey,
@@ -127,13 +130,7 @@
           shortenAddr
         });
       } else {
-        listEl.innerHTML = res.keys.map((k) => {
-          const pk = String(k.public_key || '');
-          const isFull = Boolean(k.access_key && k.access_key.permission === 'FullAccess');
-          const isCurrent = pk === creds.publicKeyStr || (creds.publicKeyHandleStr && pk === creds.publicKeyHandleStr);
-          const canDelete = !isCurrent && (!isFull || fullCount > 1);
-          return `<div class="ios-glass-card flex items-center justify-between gap-2" style="padding:10px 12px;"><div class="min-w-0 flex-1"><div class="flex items-center gap-1" style="flex-wrap:wrap;"><span class="badge ${isFull ? 'badge-emerald' : 'badge-cyan'}">${isFull ? t('完全权限密钥', 'Full Key') : t('应用授权密钥', 'App Key')}</span>${isCurrent ? `<span class="ca-badge">${t('当前使用', 'In Use')}</span>` : ''}</div><div class="mono" style="font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;margin-top:4px;">${escapeHtml(shortenAddr(pk, 14, 8))}</div></div>${canDelete ? `<button type="button" class="btn-danger" data-action="delete-near-key" data-pk="${escapeHtml(pk)}">${t('删除', 'Delete')}</button>` : ''}</div>`;
-        }).join('');
+        listEl.innerHTML = normalized.items.map((k) => `<div class="ios-glass-card flex items-center justify-between gap-2" style="padding:10px 12px;"><div class="min-w-0 flex-1"><div class="flex items-center gap-1" style="flex-wrap:wrap;"><span class="badge ${k.isFull ? 'badge-emerald' : 'badge-cyan'}">${escapeHtml(k.permissionLabel)}</span>${k.isCurrent ? `<span class="ca-badge">${t('当前使用', 'In Use')}</span>` : ''}</div><div class="mono" style="font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;margin-top:4px;">${escapeHtml(shortenAddr(k.publicKey, 14, 8))}</div></div>${k.canDelete ? `<button type="button" class="btn-danger" data-action="delete-near-key" data-pk="${escapeHtml(k.publicKey)}">${t('删除', 'Delete')}</button>` : ''}</div>`).join('');
       }
     } catch (e) {
       if (rotateCard) rotateCard.classList.add('hidden');
@@ -152,8 +149,6 @@
   let _nearKeyActionBusy = false;
   let _deletingNearAccessKey = '';
   let _lastNearKeysNormalized = [];
-  let _pendingConfirmSig = '';
-  let _pendingConfirmTs = 0;
 
   function renderNearKeysBusyState(busyKey) {
     const st = getState();
@@ -182,10 +177,11 @@
     renderNearKeysBusyState(_deletingNearAccessKey);
     try {
       const confirmed = await showConfirmDialogAsync(
-        t(
-          `确认永久删除 NEAR 访问密钥 ${shortenAddr(targetPublicKeyStr, 10, 8)}？删除后该密钥将立即失效且不可恢复。`,
-          `Permanently delete NEAR access key ${shortenAddr(targetPublicKeyStr, 10, 8)}? This action is irreversible and the key will stop working immediately.`
-        ),
+        requireNearKeysView('deleteConfirmText').nearKeyDeleteConfirmText({
+          publicKey: targetPublicKeyStr,
+          shortenAddr: (pk) => shortenAddr(pk, 10, 8),
+          t
+        }),
         {
           danger: true,
           title: t('高危操作：删除访问密钥', 'Danger: Delete Access Key'),
@@ -256,13 +252,10 @@
     const cached = wallet.nativeBalances && typeof wallet.nativeBalances.prl === 'number'
       ? wallet.nativeBalances.prl
       : (typeof wallet.balance === 'number' ? wallet.balance : null);
-    if (cached !== null && Number.isFinite(cached)) return Math.max(0, cached);
-    if (wallet.address && contracts && typeof contracts.fetchPearlNativeBalance === 'function') {
-      const live = await contracts.fetchPearlNativeBalance(wallet.address).catch(() => null);
-      if (live && Number.isFinite(Number(live.formatted))) return Math.max(0, Number(live.formatted));
-      return null;
-    }
-    return null;
+    const fetchLive = wallet.address && contracts && typeof contracts.fetchPearlNativeBalance === 'function'
+      ? () => contracts.fetchPearlNativeBalance(wallet.address)
+      : null;
+    return requireBalanceSyncDomain('prlBalanceCheck').resolveCachedOrLiveBalance({ cachedBalance: cached, fetchLive });
   }
 
   async function checkWalletBtcBalanceBeforeOverwriteAsync(wallet) {
@@ -271,13 +264,10 @@
     const cached = wallet.nativeBalances && typeof wallet.nativeBalances.btc === 'number'
       ? wallet.nativeBalances.btc
       : (typeof wallet.btcBalance === 'number' ? wallet.btcBalance : null);
-    if (cached !== null && Number.isFinite(cached)) return Math.max(0, cached);
-    if (wallet.btcAddress && contracts && typeof contracts.fetchBitcoinNativeBalance === 'function') {
-      const live = await contracts.fetchBitcoinNativeBalance(wallet.btcAddress).catch(() => null);
-      if (live && Number.isFinite(Number(live.formatted))) return Math.max(0, Number(live.formatted));
-      return null;
-    }
-    return null;
+    const fetchLive = wallet.btcAddress && contracts && typeof contracts.fetchBitcoinNativeBalance === 'function'
+      ? () => contracts.fetchBitcoinNativeBalance(wallet.btcAddress)
+      : null;
+    return requireBalanceSyncDomain('btcBalanceCheck').resolveCachedOrLiveBalance({ cachedBalance: cached, fetchLive });
   }
 
   async function bindOrReplacePrlMnemonicUI() {
@@ -573,15 +563,11 @@
     }
     try {
       const res = await contracts.checkNearAccountAvailability(domain);
+      const availView = requireNearKeysView('domainAvailabilityStatus').nearDomainAvailabilityStatus({ result: res, t });
       if (statusEl) {
         statusEl.classList.remove('hidden');
-        if (res.available) {
-          statusEl.style.color = 'var(--near-emerald)';
-          statusEl.textContent = `✓ ${res.accountId} ${t('可注册', 'is available')}`;
-        } else {
-          statusEl.style.color = 'var(--rose-alert)';
-          statusEl.textContent = `✕ ${res.accountId} ${t('已被占用（若为您本人账号可点击下方绑定）', 'is already taken (bind below if yours)')}`;
-        }
+        statusEl.style.color = availView.color;
+        statusEl.textContent = availView.text;
       }
     } catch (e) {
       if (statusEl) {
@@ -873,19 +859,25 @@
         if (!authSecret) {
           throw new Error(t('该 .near 账号尚未授权当前钱包公钥；请在下方填入该 .near 的原助记词或私钥以自动授权绑定', 'Current wallet key is not authorized on this .near account. Paste its original mnemonic or private key below to auto-authorize.'));
         }
-        let authPub = '';
-        let authPriv = '';
-        if (authSecret.startsWith('ed25519:') || /^[1-9A-HJ-NP-Za-km-z]{60,95}$/.test(authSecret)) {
-          const cleanB58 = authSecret.replace(/^ed25519:/, '');
-          const rawBytes = crypto.base58Decode(cleanB58);
-          if (rawBytes.length < 64) throw new Error(t('Ed25519 私钥格式无效', 'Invalid Ed25519 private key'));
-          const pubB58 = crypto.base58Encode(rawBytes.slice(32, 64));
-          authPub = `ed25519:${pubB58}`;
-          authPriv = `ed25519:${cleanB58}`;
-        } else {
-          const check = crypto.validateMnemonic(authSecret);
-          if (!check.valid) throw new Error(check.error || t('原助记词或私钥格式无效', 'Invalid original mnemonic or private key'));
-          const d = await crypto.deriveNearFromSeedAsync(check.words.join(' '), 0);
+        let parsedAuth;
+        try {
+          parsedAuth = requireNearKeysView('classifyNearAuthSecret').classifyNearAuthSecret(authSecret, {
+            validateMnemonic: (phrase) => crypto.validateMnemonic(phrase),
+            base58Decode: (b58) => crypto.base58Decode(b58),
+            base58Encode: (bytes) => crypto.base58Encode(bytes)
+          });
+        } catch (parseErr) {
+          const isKeyErr = parseErr && parseErr.code === 'NEAR_AUTH_SECRET_INVALID_PRIVATE_KEY';
+          throw new Error(
+            isKeyErr
+              ? t('Ed25519 私钥格式无效', 'Invalid Ed25519 private key')
+              : ((parseErr && parseErr.message) || t('原助记词或私钥格式无效', 'Invalid original mnemonic or private key'))
+          );
+        }
+        let authPub = parsedAuth.authPub || '';
+        let authPriv = parsedAuth.authPriv || '';
+        if (parsedAuth.kind === 'mnemonic') {
+          const d = await crypto.deriveNearFromSeedAsync(parsedAuth.phrase, 0);
           authPub = d.nearPublicKey;
           authPriv = d.nearPrivateKey;
         }
