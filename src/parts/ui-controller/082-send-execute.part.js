@@ -1,55 +1,40 @@
-  let _sendCrossQuoteTimer = null;
+let _sendCrossQuoteTimer = null;
   let _sendCrossQuoteSeq = 0;
   let _sendCachedCrossQuote = null;
   let _sendCrossQuoteWarn = null;
 
-  function scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient, rawAmtStr, feeBps }) {
+  // 报价的缓存键/TTL/去抖与请求参数在 Domain（src/domain/send/cross-quote.mjs）；
+  // 本分片只保留定时器、真实请求与预览渲染。
+  function scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient, rawAmtStr, feeBps, cacheKey = '' }) {
     if (_sendCrossQuoteTimer) {
       clearTimeout(_sendCrossQuoteTimer);
       _sendCrossQuoteTimer = null;
     }
     const intents = getIntents();
-    if (!wallet || !asset || !destAsset || !recipient || !intents || typeof intents.quoteIntentSwapOrWithdraw !== 'function') return;
-    const originAssetId = resolve1ClickId(asset, asset.blockchain) || asset.assetId;
-    const amountRaw = intents.toBaseUnits(rawAmtStr, sendDec(asset, 8));
-    if (!amountRaw || amountRaw === '0') return;
-    const cacheKey = `${wallet.id || ''}|${originAssetId}|${destAsset.assetId}|${amountRaw}|${recipient}`;
-    if (_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey && (Date.now() - _sendCachedCrossQuote.ts < 15_000)) {
-      return;
-    }
+    if (!intents || typeof intents.quoteIntentSwapOrWithdraw !== 'function') return;
+    const initial = planSendCrossQuote(asset, destAsset, rawAmtStr, recipient, wallet, true);
+    if (!initial) return;
+    if (isSendCrossQuoteCached(cacheKey || initial.key)) return;
+    const domain = getSendDomainModule();
+    const debounceMs = domain && Number(domain.SEND_CROSS_QUOTE_DEBOUNCE_MS) > 0 ? Number(domain.SEND_CROSS_QUOTE_DEBOUNCE_MS) : 350;
     const seq = ++_sendCrossQuoteSeq;
     _sendCrossQuoteTimer = setTimeout(async () => {
       _sendCrossQuoteTimer = null;
-      const refundTo = getWalletDefaultRecipientForChain(wallet, asset.blockchain) || (wallet.nearNamedAccount || wallet.nearAddress);
-      const q = await intents.quoteIntentSwapOrWithdraw({
-        originAsset: originAssetId,
-        destinationAsset: destAsset.assetId,
-        amountRaw,
-        slippageBps: 100,
-        recipient,
-        refundTo,
-        depositType: 'ORIGIN_CHAIN',
-        recipientType: 'DESTINATION_CHAIN',
-        appFeeBps: feeBps,
-        dry: true
-      }).catch((err) => ({ ok: false, error: err && err.message ? err.message : '' }));
+      const fresh = planSendCrossQuote(asset, destAsset, rawAmtStr, recipient, wallet, true);
+      if (!fresh) return;
+      const q = await intents.quoteIntentSwapOrWithdraw(fresh.request)
+        .catch((err) => ({ ok: false, error: err && err.message ? err.message : '' }));
       if (seq !== _sendCrossQuoteSeq) return;
       if (q && q.ok) {
         _sendCrossQuoteWarn = null;
         const outHuman = q.amountOutFormatted || intents.fromBaseUnits(String(q.amountOut || '0'), destAsset.decimals ?? 8);
-        _sendCachedCrossQuote = {
-          key: cacheKey,
-          ts: Date.now(),
-          quote: q,
-          destAsset,
-          outHuman: Number(outHuman)
-        };
+        _sendCachedCrossQuote = { key: fresh.key, ts: Date.now(), quote: q, destAsset, outHuman: Number(outHuman) };
       } else {
-        if (_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey) _sendCachedCrossQuote = null;
-        _sendCrossQuoteWarn = { key: cacheKey, msg: toUserFriendlyError(q && q.error, '暂无法获取跨链报价，请稍后重试', 'Cross-chain quote unavailable') };
+        if (_sendCachedCrossQuote && _sendCachedCrossQuote.key === fresh.key) _sendCachedCrossQuote = null;
+        _sendCrossQuoteWarn = { key: fresh.key, msg: toUserFriendlyError(q && q.error, '暂无法获取跨链报价，请稍后重试', 'Cross-chain quote unavailable') };
       }
       updateSendRoutePreview(false);
-    }, 350);
+    }, debounceMs);
     if (_sendCrossQuoteTimer && typeof _sendCrossQuoteTimer.unref === 'function') {
       _sendCrossQuoteTimer.unref();
     }
@@ -64,64 +49,59 @@
     const intents = getIntents();
     const asset = getSelectedSendAsset();
     const addr = ($('send-recipient-input')?.value || '').trim();
-    if (!asset || !addr) {
+    const hidePreview = () => {
       previewEl.classList.add('hidden');
       renderSendRouteSummary(previewEl, { visible: false }, '');
-      return;
-    }
+    };
+    if (!asset || !addr) return hidePreview();
     const net = crypto.detectAddressNetwork(addr);
     const addrCheck = checkChainAddressValid(crypto, net, addr);
-    if (!net || !addrCheck.valid) {
-      previewEl.classList.add('hidden');
-      renderSendRouteSummary(previewEl, { visible: false }, '');
-      return;
-    }
+    if (!net || !addrCheck.valid) return hidePreview();
+
+    const domain = getSendDomainModule();
     const isEvmOrigin = EVM_CHAIN_KEYS.includes(asset.blockchain);
-    const targetEvmChain = net === 'evm'
-      ? (_sendTargetEvmChain || (isEvmOrigin ? asset.blockchain : 'eth'))
-      : net;
-    const isSameChain =
-      (asset.blockchain === 'near' && net === 'near') ||
-      (asset.blockchain === 'sol' && net === 'sol') ||
-      (isEvmOrigin && net === 'evm' && asset.blockchain === targetEvmChain) ||
-      (asset.blockchain === 'prl' && net === 'prl') ||
-      (asset.blockchain === 'btc' && net === 'btc');
-    if (isSameChain) {
-      previewEl.classList.add('hidden');
-      renderSendRouteSummary(previewEl, { visible: false }, '');
-      return;
-    }
-    if (asset.blockchain === 'arc' || asset.blockchain === 'hype' || !isOneClickAsset(asset, asset.blockchain)) {
+    const route = domain && typeof domain.classifySendRoute === 'function'
+      ? domain.classifySendRoute({ asset, network: net, evmChainKeys: EVM_CHAIN_KEYS, targetEvmChain: _sendTargetEvmChain })
+      : {
+        targetChain: net === 'evm' ? (_sendTargetEvmChain || (isEvmOrigin ? asset.blockchain : 'eth')) : net,
+        isSameChain: asset.blockchain === net || (isEvmOrigin && net === 'evm' && asset.blockchain === _sendTargetEvmChain)
+      };
+    if (route.isSameChain) return hidePreview();
+    const showWarn = (msg) => {
       previewEl.classList.remove('hidden');
-      const msg = t('该网络或代币暂不支持跨链直转，请使用闪兑', 'Cross-chain send is unavailable for this network/token; please use Swap');
       renderSendRouteSummary(previewEl, { visible: true, errorText: msg, isEn: st.lang === 'en' }, msg);
-      return;
+    };
+    const oneClickOk = domain && typeof domain.isOneClickSendAsset === 'function'
+      ? domain.isOneClickSendAsset(asset, asset.blockchain, {
+        intents,
+        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : []
+      })
+      : isOneClickAsset(asset, asset.blockchain);
+    if (asset.blockchain === 'arc' || asset.blockchain === 'hype' || !oneClickOk) {
+      return showWarn(t('该网络或代币暂不支持跨链直转，请使用闪兑', 'Cross-chain send is unavailable for this network/token; please use Swap'));
     }
-    const destAsset = resolveDestinationAssetForNetwork(asset.symbol, net, asset.assetId, targetEvmChain);
+    const destAsset = resolveDestinationAssetForNetwork(asset.symbol, net, asset.assetId, route.targetChain);
     if (!destAsset) {
-      previewEl.classList.remove('hidden');
-      const msg = t('该代币暂不支持跨链直转到目标网络，请使用闪兑', 'This token cannot be sent directly to the target network; please use Swap');
-      renderSendRouteSummary(previewEl, { visible: true, errorText: msg, isEn: st.lang === 'en' }, msg);
-      return;
+      return showWarn(t('该代币暂不支持跨链直转到目标网络，请使用闪兑', 'This token cannot be sent directly to the target network; please use Swap'));
     }
-    const feeBps = (intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 25;
+    const feeBps = domain && typeof domain.resolveSendCrossAppFeeBps === 'function'
+      ? domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG)
+      : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 25);
     const feePctText = `${(feeBps / 100).toFixed(2)}%`;
     const rawAmtStr = String($('send-amount-input')?.value || '').trim();
     const amt = Number(rawAmtStr || 0);
-    const originAssetId = resolve1ClickId(asset, asset.blockchain) || asset.assetId;
+    const quotePlan = planSendCrossQuote(asset, destAsset, rawAmtStr, addr, wallet, true);
     let estOutNum = Number.isFinite(amt) && amt > 0 ? amt * (1 - feeBps / 10000) : null;
     let warnText = '';
-    if (Number.isFinite(amt) && amt > 0 && wallet && intents && typeof intents.toBaseUnits === 'function') {
-      const amountRaw = intents.toBaseUnits(rawAmtStr, sendDec(asset, 8));
-      const cacheKey = `${wallet.id || ''}|${originAssetId}|${destAsset.assetId}|${amountRaw}|${addr}`;
-      if (_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey && (Date.now() - _sendCachedCrossQuote.ts < 15_000) && Number.isFinite(_sendCachedCrossQuote.outHuman) && _sendCachedCrossQuote.outHuman > 0) {
+    if (Number.isFinite(amt) && amt > 0 && wallet && quotePlan) {
+      if (isSendCrossQuoteCached(quotePlan.key) && Number.isFinite(_sendCachedCrossQuote.outHuman) && _sendCachedCrossQuote.outHuman > 0) {
         estOutNum = _sendCachedCrossQuote.outHuman;
-      } else if (_sendCrossQuoteWarn && _sendCrossQuoteWarn.key === cacheKey) {
+      } else if (_sendCrossQuoteWarn && _sendCrossQuoteWarn.key === quotePlan.key) {
         estOutNum = null;
         warnText = ` · ${_sendCrossQuoteWarn.msg}`;
       } else if (triggerAsyncQuote) {
         _sendCrossQuoteWarn = null;
-        scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient: addr, rawAmtStr, feeBps });
+        scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient: addr, rawAmtStr, feeBps, cacheKey: quotePlan.key });
       }
     }
     const estOutLabel = estOutNum !== null && estOutNum > 0
@@ -129,7 +109,7 @@
       : '';
     const estText = estOutLabel ? ` · ${estOutLabel}` : warnText;
     const fromChain = String(asset.blockchain || '').toUpperCase();
-    const toChain = String(destAsset.blockchain || targetEvmChain).toUpperCase();
+    const toChain = String(destAsset.blockchain || route.targetChain).toUpperCase();
     previewEl.classList.remove('hidden');
     renderSendRouteSummary(
       previewEl,
@@ -146,58 +126,51 @@
     );
   }
 
+  // 1Click 资产 ID / 目标资产解析在 Domain（src/domain/send/route.mjs）。
   function resolve1ClickId(tok, chain) {
-    if (!tok) return '';
-    const intents = getIntents();
-    const raw = String(tok.assetId || '');
-    const id = intents && typeof intents.resolveOneClickAssetId === 'function'
-      ? String(intents.resolveOneClickAssetId(tok, chain) || raw)
-      : raw;
-    return /^(nep141:|nep245:|1cs_v1:)/i.test(id) ? id : '';
+    const domain = getSendDomainModule();
+    if (domain && typeof domain.resolveOneClickAssetId === 'function') {
+      return domain.resolveOneClickAssetId(tok, chain, getIntents());
+    }
+    const raw = String((tok && tok.assetId) || '');
+    return /^(nep141:|nep245:|1cs_v1:)/i.test(raw) ? raw : '';
   }
 
   function isOneClickAsset(tok, chain) {
-    const bc = String(chain || tok?.blockchain || '').toLowerCase();
-    if (!tok || bc === 'arc' || bc === 'hype') return false;
-    const id = resolve1ClickId(tok, bc);
-    if (!id) return false;
-    const cached = getIntents()?.getCachedDefuseTokens?.() || [];
-    const live1Click = cached.filter((x) => x && /^(nep141:|nep245:|1cs_v1:)/i.test(String(x.assetId || '')));
-    if (live1Click.length > 0 && !/(prl|qtc)\.omft\.near/i.test(id)) {
-      return live1Click.some((x) => String(x.assetId || '').toLowerCase() === id.toLowerCase());
+    const domain = getSendDomainModule();
+    if (domain && typeof domain.isOneClickSendAsset === 'function') {
+      const intents = getIntents();
+      return domain.isOneClickSendAsset(tok, chain, {
+        intents,
+        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : []
+      });
     }
-    return true;
+    const bc = String(chain || (tok && tok.blockchain) || '').toLowerCase();
+    return Boolean(resolve1ClickId(tok, chain)) && bc !== 'arc' && bc !== 'hype';
   }
 
   function resolveDestinationAssetForNetwork(symbol, detectedNet, fallbackAssetId, preferredEvmChain = 'eth') {
-    const tokens = getTokens();
+    const domain = getSendDomainModule();
+    if (domain && typeof domain.resolveDestinationSendAsset === 'function') {
+      const intents = getIntents();
+      return domain.resolveDestinationSendAsset({
+        symbol,
+        detectedNet,
+        fallbackAssetId,
+        preferredEvmChain,
+        evmChainKeys: EVM_CHAIN_KEYS,
+        coreTokens: getTokens().UNIFIED_CORE_TOKENS || [],
+        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : [],
+        swapCatalog: typeof getSwapTokenCatalog === 'function' ? getSwapTokenCatalog() : [],
+        intents
+      });
+    }
+    // 显式回退：只在核心代币表里找同链同名资产，找不到就明确拒绝（不猜资产/不猜地址）。
     const symUpper = String(symbol || '').toUpperCase();
-    const core = tokens.UNIFIED_CORE_TOKENS || [];
-    const prefEvm = String(preferredEvmChain || '').toLowerCase();
-    const targetChain = detectedNet === 'evm'
-      ? (EVM_CHAIN_KEYS.includes(prefEvm) ? prefEvm : 'eth')
-      : detectedNet;
-    if (targetChain === 'arc' || targetChain === 'hype') return null;
-    if (targetChain === 'near' && symUpper === 'PRL') {
-      return { assetId: '1cs_v1:near:nep141:prl.omft.near', blockchain: 'near', symbol: 'PRL', decimals: 8 };
-    }
-    if (targetChain === 'qtc' && symUpper === 'QTC') {
-      return { assetId: 'nep141:qtc.omft.near', blockchain: 'qtc', symbol: 'QTC', decimals: 12 };
-    }
-    if (targetChain === 'near' && symUpper === 'QTC') {
-      return { assetId: '1cs_v1:near:nep141:qtc.omft.near', blockchain: 'near', symbol: 'QTC', decimals: 12 };
-    }
-    const exact = core.find((c) => c.blockchain === targetChain && String(c.symbol).toUpperCase() === symUpper && isOneClickAsset(c, targetChain));
-    if (exact) return { ...exact, assetId: resolve1ClickId(exact, targetChain) || exact.assetId };
-    const cached1Click = (getIntents()?.getCachedDefuseTokens?.() || []).filter(
-      (c) => c && /^(nep141:|nep245:|1cs_v1:)/i.test(String(c.assetId || ''))
-    );
-    const exactLive = cached1Click.find((c) => String(c.blockchain || '').toLowerCase() === targetChain && String(c.symbol || '').toUpperCase() === symUpper);
-    if (exactLive) return exactLive;
-    const catalog = getSwapTokenCatalog();
-    const exactCat = catalog.find((c) => c.blockchain === targetChain && String(c.symbol).toUpperCase() === symUpper && isOneClickAsset(c, targetChain));
-    if (exactCat) return { ...exactCat, assetId: resolve1ClickId(exactCat, targetChain) || exactCat.assetId };
-    return null;
+    const targetChain = detectedNet === 'evm' ? (EVM_CHAIN_KEYS.includes(preferredEvmChain) ? preferredEvmChain : 'eth') : detectedNet;
+    const hit = (getTokens().UNIFIED_CORE_TOKENS || [])
+      .find((c) => c.blockchain === targetChain && String(c.symbol).toUpperCase() === symUpper);
+    return hit || null;
   }
 
   async function dispatchOnChainSend({ contracts, wallet, asset, isEvmOrigin, isNativeGas, toAddress, exactAmt, avail, gasBuf, gasMeta }) {
@@ -216,4 +189,3 @@
       gasMeta
     });
   }
-

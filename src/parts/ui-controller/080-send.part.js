@@ -3,6 +3,67 @@
   const EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
   let _sendTargetEvmChain = 'eth';
 
+  // C2-SEND-FORM：输入校验、余额/Gas 前置判定、签名前 Gas 校准、执行守卫与编排的纯逻辑在
+  // src/domain/send/*（input / preflight / gas-reconcile / execute / preview）。本分片只留 DOM、
+  // 事件与依赖注入；桥接缺失（旧 bundle / 未加载 Domain 的宿主）时显式回退并留痕，绝不静默。
+  let _sendDomainCache;
+  let _sendDomainWarned = false;
+  function getSendDomainModule() {
+    if (_sendDomainCache !== undefined) return _sendDomainCache;
+    const bridge = typeof globalThis !== 'undefined' ? globalThis.NearCAExecution : null;
+    if (bridge && bridge.send && typeof bridge.send.evaluateSendPreflight === 'function') {
+      return (_sendDomainCache = bridge.send);
+    }
+    const merged = {};
+    ['./input', './preflight', './gas-reconcile', './execute', './preview', './route', './cross-quote', './receipt', './send-asset']
+      .forEach((name) => { const mod = safeRequire(`./domain/send/${name}.mjs`); if (mod) Object.assign(merged, mod); });
+    return (_sendDomainCache = typeof merged.evaluateSendPreflight === 'function' ? merged : null);
+  }
+  function requireSendDomain(feature) {
+    const mod = getSendDomainModule();
+    if (mod) return mod;
+    if (!_sendDomainWarned) {
+      _sendDomainWarned = true;
+      console.warn(`[send] Domain ${feature} unavailable; using legacy fallback`);
+    }
+    return null;
+  }
+
+  // 稳定错误码 → 用户文案（i18n 只在 UI 层做）。
+  function describeSendDomainError(res) {
+    const p = (res && res.params) || {};
+    const gasSym = p.gasSymbol || resolveSendGasSymbol(p.chain || '');
+    switch (res && res.code) {
+      case 'SEND_AMOUNT_INVALID':
+        return t('请输入大于 0 的转账数量', 'Enter a positive amount');
+      case 'SEND_BALANCE_INSUFFICIENT':
+        return `${p.symbol || ''} ${t('余额不足', 'balance insufficient')}`;
+      case 'SEND_GAS_INSUFFICIENT':
+        return `${gasSym} ${t('网络手续费余额不足', 'network fee insufficient')}`;
+      case 'SEND_NATIVE_GAS_INSUFFICIENT':
+        return `${gasSym} ${t('网络手续费余额不足', 'network fee balance insufficient')} (${Number(p.nativeBalance || 0).toFixed(5)} < ${Number(p.required || 0)})`;
+      case 'SEND_SOL_RENT_EXEMPT':
+        return t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.');
+      case 'SEND_GAS_SPIKE':
+        return String(p.maxSpendableStr || '0') === '0'
+          ? t(`当前 ${gasSym} Gas 暴涨（需约 ${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}），余额已不足支付手续费`, `${gasSym} gas spiked (~${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}); balance cannot cover fee`)
+          : t(`当前 ${gasSym} Gas 突然大幅上涨（需约 ${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}），已超出自动微调范围，请重新确认金额`, `${gasSym} gas spiked sharply (~${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}), exceeding safe auto-trim limit. Please re-confirm amount.`);
+      case 'SEND_DUPLICATE_SUBMIT':
+        return t('该笔转账刚刚已提交，请勿重复发送', 'This transfer was just submitted; please do not resend.');
+      case 'SEND_IN_FLIGHT':
+        return '';
+      default:
+        return '';
+    }
+  }
+
+  function resolveSendGasSymbol(chain) {
+    const domain = getSendDomainModule();
+    if (domain && typeof domain.resolveSendGasSymbol === 'function') return domain.resolveSendGasSymbol(chain);
+    const legacyMap = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' };
+    return legacyMap[String(chain || '').toLowerCase()] || 'ETH';
+  }
+
   function renderSendEvmChainPills() {
     const row = $('send-evm-chain-row');
     const pills = $('send-evm-chain-pills');
@@ -72,24 +133,15 @@
     const srcSel = $('send-source-select');
     if (!srcSel || !wallet) return;
 
-    const allEntries = getSendSourceEntriesForWallet(wallet);
-    const matching = allEntries.filter((e) => e.symbolKey === String(symbolKey || '').toUpperCase());
-
+    const domain = getSendDomainModule();
+    const entries = getSendSourceEntriesForWallet(wallet);
+    const { matching, chosen } = domain && typeof domain.selectSendSourceEntry === 'function'
+      ? domain.selectSendSourceEntry(entries, { symbolKey, preferredAssetId, preferredChainKey })
+      : (() => { const m = entries.filter((e) => e.symbolKey === String(symbolKey || '').toUpperCase()); return { matching: m, chosen: m.find((e) => typeof e.balance === 'number' && e.balance > 0) || m[0] || null }; })();
     srcSel.innerHTML = matching.map((e) => {
       const balStr = e.balance !== null ? ` (${formatBal(e.balance, 4)} ${e.symbol})` : '';
       return `<option value="${escapeHtml(e.key)}">${escapeHtml(e.chainLabel + balStr)}</option>`;
     }).join('');
-
-    let chosen = null;
-    if (preferredAssetId) {
-      chosen = matching.find((e) => e.assetId.toLowerCase() === String(preferredAssetId).toLowerCase());
-    }
-    if (!chosen && preferredChainKey) {
-      chosen = matching.find((e) => e.blockchain === String(preferredChainKey).toLowerCase());
-    }
-    if (!chosen) {
-      chosen = matching.find((e) => typeof e.balance === 'number' && e.balance > 0) || matching[0];
-    }
     if (chosen) srcSel.value = chosen.key;
   }
 
@@ -99,27 +151,16 @@
     if (!wallet) return;
 
     const allEntries = getSendSourceEntriesForWallet(wallet);
-    const symbolsSeen = new Set();
-    const uniqueSymbols = [];
-    for (const sym of DEFAULT_VISIBLE_SYMBOLS) {
-      if (allEntries.some((e) => e.symbolKey === sym)) {
-        symbolsSeen.add(sym);
-        uniqueSymbols.push(sym);
-      }
-    }
-    for (const e of allEntries) {
-      if (!symbolsSeen.has(e.symbolKey)) {
-        symbolsSeen.add(e.symbolKey);
-        uniqueSymbols.push(e.symbolKey);
-      }
-    }
-
+    const domain = getSendDomainModule();
+    const uniqueSymbols = domain && typeof domain.buildSendSymbolOptions === 'function'
+      ? domain.buildSendSymbolOptions(allEntries, { defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS })
+      : [...new Set(allEntries.map((e) => e.symbolKey))];
     let initialSymbol = String(opts.symbol || '').toUpperCase();
     if (!initialSymbol && opts.assetId) {
       const hit = allEntries.find((e) => e.assetId.toLowerCase() === String(opts.assetId).toLowerCase());
       if (hit) initialSymbol = hit.symbolKey;
     }
-    if (!initialSymbol || !symbolsSeen.has(initialSymbol)) {
+    if (!initialSymbol || !uniqueSymbols.includes(initialSymbol)) {
       initialSymbol = uniqueSymbols.includes('NEAR') ? 'NEAR' : (uniqueSymbols[0] || '');
     }
 
@@ -173,14 +214,45 @@
     return fw && typeof fw.resolveSendDecimals === 'function' ? fw.resolveSendDecimals(a, fb) : (a?.decimals ?? fb);
   };
 
-  const SEND_LIVE_GAS_TTL_MS = 15_000;
-
   function clearSendMaxSweepState(st) {
-    if (st && st.send && typeof st.send === 'object') {
-      st.send._isMaxSweep = false;
-      st.send._maxSweepKey = '';
-      st.send._maxSweepAmount = '';
+    if (!st || !st.send || typeof st.send !== 'object') return;
+    const domain = getSendDomainModule();
+    const cleared = domain && typeof domain.buildSendMaxSweepRecord === 'function'
+      ? domain.buildSendMaxSweepRecord({ active: false })
+      : { _isMaxSweep: false, _maxSweepKey: '', _maxSweepAmount: '' };
+    Object.assign(st.send, cleared);
+  }
+
+  // 提交成功后一次性清空 State 与 DOM（严禁跨币种/跨弹窗残留金额与收款人）。
+  function resetSendFormAfterSuccess(st) {
+    if (typeof resetFormFields === 'function') {
+      resetFormFields(['send-amount-input', 'send-recipient-input']);
+    } else {
+      if ($('send-amount-input')) $('send-amount-input').value = '';
+      if ($('send-recipient-input')) $('send-recipient-input').value = '';
     }
+    clearSendMaxSweepState(st);
+    _sendCachedCrossQuote = null;
+    _sendCrossQuoteWarn = null;
+    ++_sendCrossQuoteSeq;
+    const domain = getSendDomainModule();
+    const fields = domain && typeof domain.buildSendFormResetPlan === 'function'
+      ? domain.buildSendFormResetPlan().stateFields
+      : ['recipient', 'amount', 'quote'];
+    if (st.send && typeof st.send === 'object') {
+      fields.forEach((f) => { st.send[f] = f === 'quote' ? null : ''; });
+    }
+  }
+
+  function markSendMaxSweep(asset, amtStr, active = true) {
+    const st = getState();
+    if (!st.send) st.send = {};
+    const domain = getSendDomainModule();
+    const record = domain && typeof domain.buildSendMaxSweepRecord === 'function'
+      ? domain.buildSendMaxSweepRecord({ asset, amountStr: amtStr, active })
+      : { _isMaxSweep: Boolean(active && amtStr && amtStr !== '0'), _maxSweepKey: active ? asset.key : '', _maxSweepAmount: active ? amtStr : '' };
+    Object.assign(st.send, record);
+    return record;
   }
 
   function isSendMaxSweepActive(st, asset, amtStr) {
@@ -200,9 +272,20 @@
       asset,
       walletKey,
       liveGasCache: st.send && st.send._liveGas,
-      buffers: (contracts && contracts.DEFAULT_GAS_BUFFERS) || {},
-      ttlMs: SEND_LIVE_GAS_TTL_MS
+      buffers: (contracts && contracts.DEFAULT_GAS_BUFFERS) || {}
     });
+  }
+
+  function resolveSendEffectiveAvail(avail, gasPlan, asset) {
+    const domain = getSendDomainModule();
+    const contracts = getContracts();
+    const fromBaseUnits = contracts && typeof contracts.fromBaseUnits === 'function'
+      ? (raw, dec) => contracts.fromBaseUnits(raw, dec)
+      : null;
+    if (domain && typeof domain.resolveEffectiveSendBalance === 'function') {
+      return domain.resolveEffectiveSendBalance({ gasPlan, avail, fromBaseUnits, decimals: sendDec(asset, 18) });
+    }
+    return { effectiveAvail: avail === null || avail === undefined ? 0 : Number(avail), rawUnits: null };
   }
 
   async function prefetchSendLiveGasAsync(force = false) {
@@ -216,10 +299,8 @@
     const chain = String(asset.blockchain || '').toLowerCase();
     const walletKey = wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default';
     const cacheKey = `${walletKey}:${chain}:transfer`;
-    const cached = st.send && st.send._liveGas;
-    if (!force && cached && cached.key === cacheKey && (Date.now() - cached.ts) < SEND_LIVE_GAS_TTL_MS && cached.data) {
-      return cached.data;
-    }
+    const fresh = resolveEffectiveSendGasPlan(wallet, asset).liveGas;
+    if (!force && fresh) return fresh;
 
     const res = await contracts.estimateLiveNativeGasAsync({ wallet, chain, kind: 'transfer' }).catch(() => null);
     if (res) {
@@ -233,131 +314,74 @@
   async function reconcileSendLiveGasBeforeSignAsync({ wallet, asset, avail, rawAmtStr, forceRefresh = false } = {}) {
     const st = getState();
     const contracts = getContracts();
-    const prePlan = resolveEffectiveSendGasPlan(wallet, asset);
-    const isNativeGas = prePlan.isNative;
     const amtStr = String(rawAmtStr || '');
-    const amt = Number(amtStr || 0);
-    if (!wallet || !asset || !isNativeGas) {
-      return {
-        ok: true,
-        trimmed: false,
-        amtStr,
-        amt,
-        gasPlan: prePlan,
-        gasBuf: null,
-        gasMeta: {},
-        effectiveAvail: avail !== null && avail !== undefined ? avail : 0,
-        rawUnits: null
-      };
+    const domain = requireSendDomain('reconcileSendLiveGasBeforeSign');
+    if (!domain || !wallet || !asset) {
+      return { ok: true, trimmed: false, amtStr, amt: Number(amtStr || 0), gasPlan: resolveEffectiveSendGasPlan(wallet, asset), gasBuffer: null, gasMeta: {}, effectiveAvail: avail ?? 0, rawUnits: null, code: '' };
     }
-
-    const chain = String(asset.blockchain || '').toLowerCase();
     const walletKey = wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default';
-    const cacheKey = `${walletKey}:${chain}:transfer`;
-    const cached = st.send && st.send._liveGas;
-    const hadSameKeyCache = Boolean(cached && cached.key === cacheKey && cached.data);
-    const isFresh = Boolean(hadSameKeyCache && (Date.now() - cached.ts) < SEND_LIVE_GAS_TTL_MS);
-    const isMax = isSendMaxSweepActive(st, asset, amtStr);
-
-    if (!isFresh && (forceRefresh || isMax || hadSameKeyCache)) {
-      await prefetchSendLiveGasAsync(true).catch(() => null);
-    }
-
-    const gasPlan = resolveEffectiveSendGasPlan(wallet, asset);
-    const gasBuf = gasPlan.gasBuffer;
-    const gasMeta = (gasPlan.liveGas && gasPlan.liveGas.meta) || {};
-    let effectiveAvail = avail !== null && avail !== undefined ? avail : 0;
-    let rawUnits = gasPlan.liveGas && gasPlan.liveGas.liveBalanceBaseUnits ? gasPlan.liveGas.liveBalanceBaseUnits : null;
-    if (rawUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-      const liveNum = Number(contracts.fromBaseUnits(rawUnits, sendDec(asset, 18)));
-      if (Number.isFinite(liveNum) && liveNum > 0) {
-        effectiveAvail = liveNum;
-      } else {
-        rawUnits = null;
+    const result = await domain.reconcileSendLiveGasBeforeSign({
+      asset,
+      amountStr: amtStr,
+      avail,
+      gasPlan: resolveEffectiveSendGasPlan(wallet, asset),
+      isMaxSweep: isSendMaxSweepActive(st, asset, amtStr),
+      forceRefresh,
+      liveDecimals: sendDec(asset, 18),
+      ports: {
+        walletKey,
+        readLiveGasCache: () => (st.send && st.send._liveGas) || null,
+        prefetchLiveGas: (force) => prefetchSendLiveGasAsync(force),
+        resolveGasPlan: () => resolveEffectiveSendGasPlan(wallet, asset),
+        fromBaseUnits: contracts && typeof contracts.fromBaseUnits === 'function' ? (raw, dec) => contracts.fromBaseUnits(raw, dec) : null,
+        resolveFeePlan: (args) => resolveNativeFeeDeductPlan({
+          wallet,
+          chain: asset.blockchain,
+          amount: args.amount,
+          avail: args.avail,
+          isNative: true,
+          gasBuffer: args.gasBuffer,
+          decimals: sendDec(asset, 6),
+          rawBaseUnits: args.rawBaseUnits,
+          exactFeeBaseUnits: args.exactFeeBaseUnits
+        })
       }
-    }
-
-    const feePlan = resolveNativeFeeDeductPlan({
-      wallet,
-      chain: asset.blockchain,
-      amount: amt,
-      avail: effectiveAvail,
-      isNative: true,
-      gasBuffer: gasBuf,
-      decimals: sendDec(asset, 6),
-      rawBaseUnits: rawUnits,
-      exactFeeBaseUnits: gasPlan.exactFeeBaseUnits
     });
-    if (feePlan.mode === 'insufficient_balance') {
-      return { ok: false, trimmed: false, reason: 'insufficient_balance', error: `${asset.symbol} ${t('余额不足', 'balance insufficient')}` };
-    }
-    if (feePlan.mode !== 'insufficient_gas') {
-      return { ok: true, trimmed: false, amtStr, amt, gasPlan, gasBuf, gasMeta, effectiveAvail, rawUnits, feePlan };
-    }
-
-    const gasSym = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' }[chain] || 'ETH';
-    const prevGas = Number(prePlan.gasBuffer || 0);
-    const newGas = Number(gasBuf || 0);
-    if (!isMax) {
-      handleSendAmountInput();
-      return {
-        ok: false,
-        trimmed: false,
-        reason: 'insufficient_gas',
-        error: `${gasSym} ${t('网络手续费余额不足', 'network fee insufficient')}`
-      };
-    }
-
-    const maxOutNum = Number(feePlan.maxSpendable || 0);
-    const deficit = Math.max(0, amt - maxOutNum);
-    const ratioOk = !(prevGas > 0 && newGas > prevGas * 3 && deficit > amt * 0.01);
-    const magOk = (deficit <= amt * 0.05) || (prevGas > 0 && deficit <= prevGas * 0.5);
-    if (maxOutNum > 0 && feePlan.maxSpendableStr && feePlan.maxSpendableStr !== '0' && magOk && ratioOk) {
+    // 非 Max 手动输入遇到 Gas 不足：沿旧行为立即刷新 Gas 提示条。
+    if (!result.ok && result.code === 'SEND_GAS_INSUFFICIENT') handleSendAmountInput();
+    if (!result.ok) return { ...result, error: describeSendDomainError(result) };
+    if (result.trimmed && result.applyAmountStr) {
       const nextInp = $('send-amount-input');
       if (nextInp && (typeof document === 'undefined' || document.activeElement !== nextInp)) {
-        nextInp.value = feePlan.maxSpendableStr;
+        nextInp.value = result.applyAmountStr;
       }
-      if (!st.send) st.send = {};
-      st.send._isMaxSweep = true;
-      st.send._maxSweepKey = asset.key;
-      st.send._maxSweepAmount = feePlan.maxSpendableStr;
+      markSendMaxSweep(asset, result.applyAmountStr);
       handleSendAmountInput({ preserveMaxSweep: true });
-      return {
-        ok: true,
-        trimmed: true,
-        amtStr: feePlan.maxSpendableStr,
-        amt: Number(feePlan.maxSpendableStr),
-        gasPlan,
-        gasBuf,
-        gasMeta,
-        effectiveAvail,
-        rawUnits,
-        feePlan,
-        toastMsg: t(
-          `Gas 略有上涨，已自动将发送数量微调为 ${feePlan.maxSpendableStr} ${asset.symbol}`,
-          `Gas increased slightly; auto-adjusted amount to ${feePlan.maxSpendableStr} ${asset.symbol}`
-        )
-      };
+      result.toastMsg = t(
+        `Gas 略有上涨，已自动将发送数量微调为 ${result.applyAmountStr} ${asset.symbol}`,
+        `Gas increased slightly; auto-adjusted amount to ${result.applyAmountStr} ${asset.symbol}`
+      );
     }
-
-    return {
-      ok: false,
-      trimmed: false,
-      reason: 'gas_spike_too_large',
-      error: maxOutNum <= 0
-        ? t(`当前 ${gasSym} Gas 暴涨（需约 ${formatBal(newGas, 6)} ${gasSym}），余额已不足支付手续费`, `${gasSym} gas spiked (~${formatBal(newGas, 6)} ${gasSym}); balance cannot cover fee`)
-        : t(`当前 ${gasSym} Gas 突然大幅上涨（需约 ${formatBal(newGas, 6)} ${gasSym}），已超出自动微调范围，请重新确认金额`, `${gasSym} gas spiked sharply (~${formatBal(newGas, 6)} ${gasSym}), exceeding safe auto-trim limit. Please re-confirm amount.`)
-    };
+    return result;
   }
 
   function checkChainAddressValid(crypto, net, addr) {
-    if (!net) return { valid: false, error: t('无法识别地址格式，请核对', 'Unrecognized address format') };
-    if (!crypto || typeof crypto.validateChainAddress !== 'function') return { valid: true, error: '' };
-    const res = crypto.validateChainAddress(net, addr);
-    if (res && typeof res === 'object') {
-      return { valid: Boolean(res.valid), error: res.error || '' };
+    const domain = getSendDomainModule();
+    const validateFn = crypto && typeof crypto.validateChainAddress === 'function'
+      ? (network, address) => crypto.validateChainAddress(network, address)
+      : null;
+    if (domain && typeof domain.validateSendRecipient === 'function') {
+      const res = domain.validateSendRecipient({ address: addr, detectNetwork: () => net, validateAddress: validateFn });
+      const error = res.code === 'SEND_RECIPIENT_UNRECOGNIZED'
+        ? t('无法识别地址格式，请核对', 'Unrecognized address format')
+        : (res.code === 'SEND_RECIPIENT_INVALID' ? (res.detail || t('地址校验和无效，请仔细核对大小写或字符', 'Address checksum invalid, please verify')) : '');
+      return { valid: Boolean(res.ok), error };
     }
-    return { valid: Boolean(res), error: '' };
+    if (!net) return { valid: false, error: t('无法识别地址格式，请核对', 'Unrecognized address format') };
+    if (!validateFn) return { valid: true, error: '' };
+    const legacy = validateFn(net, addr);
+    if (legacy && typeof legacy === 'object') return { valid: Boolean(legacy.valid), error: legacy.error || '' };
+    return { valid: Boolean(legacy), error: '' };
   }
 
   function handleSendAssetChange() {
@@ -426,7 +450,6 @@
   function handleSendAmountInput(opts = {}) {
     updateSendRoutePreview();
     const st = getState();
-    const contracts = getContracts();
     const wallet = st.getActiveWallet();
     const asset = getSelectedSendAsset();
     if (!opts || !opts.preserveMaxSweep) {
@@ -446,60 +469,42 @@
     }
     const avail = getSendSourceAvailable();
     const gasPlan = resolveEffectiveSendGasPlan(wallet, asset);
-    let effectiveAvail = avail !== null ? avail : 0;
-    let rawUnits = gasPlan.liveGas && gasPlan.liveGas.liveBalanceBaseUnits ? gasPlan.liveGas.liveBalanceBaseUnits : null;
-    if (rawUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-      const liveNum = Number(contracts.fromBaseUnits(rawUnits, sendDec(asset, 18)));
-      if (Number.isFinite(liveNum) && liveNum > 0) {
-        effectiveAvail = liveNum;
-      } else {
-        rawUnits = null;
-      }
+    const { effectiveAvail, rawUnits } = resolveSendEffectiveAvail(avail, gasPlan, asset);
+    const domain = requireSendDomain('evaluateSendAmountHint');
+    if (!domain || typeof domain.evaluateSendAmountHint !== 'function') {
+      fixBanner.classList.add('hidden');
+      if (fixText) fixText.textContent = '';
+      return null;
     }
-    const feePlan = resolveNativeFeeDeductPlan({
-      wallet,
-      chain: asset.blockchain,
+    const { feePlan, showFix, gasReserve, gasSymbol, maxSpendableStr } = domain.evaluateSendAmountHint({
+      asset,
       amount: amt,
-      avail: effectiveAvail,
-      isNative: true,
+      balance: effectiveAvail,
       gasBuffer: gasPlan.gasBuffer,
       decimals: sendDec(asset, 6),
       rawBaseUnits: rawUnits,
-      exactFeeBaseUnits: gasPlan.exactFeeBaseUnits
+      exactFeeBaseUnits: gasPlan.exactFeeBaseUnits,
+      contracts: getContracts()
     });
-    const canFix = Boolean(
-      feePlan.mode === 'insufficient_gas' &&
-      feePlan.maxSpendable > 0 &&
-      feePlan.maxSpendableStr &&
-      feePlan.maxSpendableStr !== '0'
-    );
-    fixBanner.classList.toggle('hidden', !canFix);
-    if (canFix && fixText) {
-      const gasMap = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' };
-      const gasSym = gasMap[String(asset.blockchain || '').toLowerCase()] || 'ETH';
-      fixText.textContent = t(
-        `需预留约 ${formatBal(feePlan.gasReserve, 6)} ${gasSym} Gas，最大可转 ${feePlan.maxSpendableStr} ${asset.symbol}`,
-        `Reserve ~${formatBal(feePlan.gasReserve, 6)} ${gasSym} for gas. Max: ${feePlan.maxSpendableStr} ${asset.symbol}`
-      );
-    } else if (fixText) {
-      fixText.textContent = '';
+    fixBanner.classList.toggle('hidden', !showFix);
+    if (fixText) {
+      fixText.textContent = showFix
+        ? t(
+          `需预留约 ${formatBal(gasReserve, 6)} ${gasSymbol} Gas，最大可转 ${maxSpendableStr} ${asset.symbol}`,
+          `Reserve ~${formatBal(gasReserve, 6)} ${gasSymbol} for gas. Max: ${maxSpendableStr} ${asset.symbol}`
+        )
+        : '';
     }
     return feePlan;
   }
 
   function applySendMaxSpendableFix() {
-    const st = getState();
     const asset = getSelectedSendAsset();
     const feePlan = handleSendAmountInput();
     const inp = $('send-amount-input');
     if (inp && (typeof document === 'undefined' || document.activeElement !== inp) && feePlan && feePlan.maxSpendableStr && feePlan.maxSpendableStr !== '0') {
       inp.value = feePlan.maxSpendableStr;
-      if (asset) {
-        if (!st.send) st.send = {};
-        st.send._isMaxSweep = true;
-        st.send._maxSweepKey = asset.key;
-        st.send._maxSweepAmount = feePlan.maxSpendableStr;
-      }
+      if (asset) markSendMaxSweep(asset, feePlan.maxSpendableStr);
       $('send-gas-fix-banner')?.classList.add('hidden');
       handleSendAmountInput({ preserveMaxSweep: true });
     }
@@ -528,10 +533,7 @@
       if (typeof document === 'undefined' || document.activeElement !== inp) {
         inp.value = maxStr;
       }
-      if (!st.send) st.send = {};
-      st.send._isMaxSweep = true;
-      st.send._maxSweepKey = asset.key;
-      st.send._maxSweepAmount = maxStr;
+      markSendMaxSweep(asset, maxStr);
       handleSendAmountInput({ preserveMaxSweep: true });
       return;
     }
@@ -545,16 +547,8 @@
       if (maxSeq !== _sendMaxSeq || !curAsset || curAsset.key !== startKey) return;
 
       const gasPlan = resolveEffectiveSendGasPlan(wallet, curAsset);
-      let effectiveBal = bal;
-      let rawUnits = null;
-      const activeLiveGas = gasPlan.liveGas || liveGas;
-      if (activeLiveGas && activeLiveGas.liveBalanceBaseUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-        const liveNum = Number(contracts.fromBaseUnits(activeLiveGas.liveBalanceBaseUnits, sendDec(curAsset, 18)));
-        if (Number.isFinite(liveNum) && liveNum > 0) {
-          effectiveBal = liveNum;
-          rawUnits = activeLiveGas.liveBalanceBaseUnits;
-        }
-      }
+      const activePlan = gasPlan.liveGas ? gasPlan : { liveGas: liveGas || null };
+      const { effectiveAvail: effectiveBal, rawUnits } = resolveSendEffectiveAvail(bal, activePlan, curAsset);
       const maxInfo = computeExactMaxSpendable({
         balance: effectiveBal,
         rawBaseUnits: rawUnits,
@@ -567,11 +561,8 @@
       if (inp && (typeof document === 'undefined' || document.activeElement !== inp)) {
         inp.value = nextVal;
       }
-      if (!st.send) st.send = {};
-      st.send._isMaxSweep = Boolean(nextVal && nextVal !== '0');
-      st.send._maxSweepKey = st.send._isMaxSweep ? curAsset.key : '';
-      st.send._maxSweepAmount = st.send._isMaxSweep ? nextVal : '';
-      handleSendAmountInput({ preserveMaxSweep: st.send._isMaxSweep });
+      const sweep = markSendMaxSweep(curAsset, nextVal, Boolean(nextVal && nextVal !== '0'));
+      handleSendAmountInput({ preserveMaxSweep: sweep._isMaxSweep });
     } finally {
       if (maxBtn) maxBtn.disabled = false;
     }
@@ -631,10 +622,45 @@
     updateSendRoutePreview();
   }
 
-  let _sendExecuting = false;
+  let _sendExecGuard = null;
+  function getSendExecutionGuard() {
+    if (_sendExecGuard) return _sendExecGuard;
+    const domain = getSendDomainModule();
+    if (domain && typeof domain.createSendExecutionGuard === 'function') {
+      _sendExecGuard = domain.createSendExecutionGuard();
+    }
+    return _sendExecGuard;
+  }
+
+  // 跨链报价请求（dry 预览与真实下单共用同一份参数，只有 dry 不同）。
+  function planSendCrossQuote(asset, destAsset, amountStr, recipient, wallet, dry) {
+    const domain = requireSendDomain('planSendCrossQuoteRequest');
+    const intents = getIntents();
+    if (!domain || typeof domain.planSendCrossQuoteRequest !== 'function') return null;
+    return domain.planSendCrossQuoteRequest({
+      walletId: (wallet && wallet.id) || '',
+      asset,
+      destAsset,
+      rawAmountStr: amountStr,
+      recipient,
+      refundTo: getWalletDefaultRecipientForChain(wallet, asset.blockchain) || (wallet.nearNamedAccount || wallet.nearAddress),
+      decimals: sendDec(asset, 8),
+      appFeeBps: domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG),
+      dry,
+      intents,
+      resolveOneClickId: resolve1ClickId
+    });
+  }
+
+  function isSendCrossQuoteCached(cacheKey) {
+    const domain = getSendDomainModule();
+    const fresh = domain && typeof domain.isSendCrossQuoteFresh === 'function'
+      ? domain.isSendCrossQuoteFresh({ cached: _sendCachedCrossQuote, key: cacheKey })
+      : Boolean(_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey && (Date.now() - _sendCachedCrossQuote.ts) < 15_000);
+    return Boolean(fresh && _sendCachedCrossQuote && _sendCachedCrossQuote.quote && _sendCachedCrossQuote.quote.ok);
+  }
 
   async function executeUnifiedSend() {
-    if (_sendExecuting) return;
     const st = getState();
     const crypto = getCrypto();
     const intents = getIntents();
@@ -646,16 +672,26 @@
     const recipient = ($('send-recipient-input')?.value || '').trim();
     let rawAmtStr = String($('send-amount-input')?.value || '').trim();
     let amountNum = Number(rawAmtStr || 0);
-
     if (!asset) return;
-    if (!recipient) {
-      showToast(t('请输入收款地址', 'Enter recipient address'));
+
+    const domain = requireSendDomain('evaluateSendPreflight');
+    // 1) 收款地址：逐链识别 + 校验（本地，零网络）
+    const detectedNet = recipient ? crypto.detectAddressNetwork(recipient) : '';
+    const recCheck = checkChainAddressValid(crypto, detectedNet, recipient);
+    if (!recCheck.valid) {
+      showToast(recipient
+        ? (recCheck.error || t('收款地址格式或校验和无效', 'Invalid recipient address or checksum'))
+        : t('请输入收款地址', 'Enter recipient address'));
       return;
     }
-    const detectedNet = crypto.detectAddressNetwork(recipient);
-    const recCheck = checkChainAddressValid(crypto, detectedNet, recipient);
-    if (!detectedNet || !recCheck.valid) {
-      showToast(recCheck.error || t('收款地址格式或校验和无效', 'Invalid recipient address or checksum'));
+    // 2) 金额规范化：小数位/精度（本地，零网络）
+    const amountCheck = domain && typeof domain.normalizeSendAmount === 'function'
+      ? domain.normalizeSendAmount(rawAmtStr, { decimals: sendDec(asset, 8) })
+      : null;
+    if (amountCheck && !amountCheck.ok) {
+      showToast(amountCheck.code === 'SEND_AMOUNT_TOO_PRECISE'
+        ? t(`超出该代币精度（最多 ${amountCheck.decimals} 位小数）`, `Too many decimal places (max ${amountCheck.decimals})`)
+        : t('请输入大于 0 的转账数量', 'Enter a positive amount'));
       return;
     }
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
@@ -663,6 +699,7 @@
       return;
     }
 
+    // 3) 余额与 Gas 预留：本地先判定，不足直接拒绝，绝不先打 RPC/聚合器
     const avail = getSendSourceAvailable();
     if (avail === null || avail === undefined) {
       showToast(t('余额同步中，请稍候重试', 'Balance syncing, please wait'));
@@ -672,78 +709,55 @@
     const isNativeGas = gasPlan.isNative;
     let gasBuf = isNativeGas ? gasPlan.gasBuffer : null;
     let gasMeta = (gasPlan.liveGas && gasPlan.liveGas.meta) || {};
-    let effectiveAvail = avail !== null ? avail : 0;
-    let rawUnits = isNativeGas && gasPlan.liveGas && gasPlan.liveGas.liveBalanceBaseUnits ? gasPlan.liveGas.liveBalanceBaseUnits : null;
-    if (isNativeGas && rawUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-      const liveNum = Number(contracts.fromBaseUnits(rawUnits, sendDec(asset, 18)));
-      if (Number.isFinite(liveNum) && liveNum > 0) {
-        effectiveAvail = liveNum;
-      } else {
-        rawUnits = null;
-      }
-    }
+    const liveBal = resolveSendEffectiveAvail(avail, isNativeGas ? gasPlan : null, asset);
+    let effectiveAvail = liveBal.effectiveAvail;
+    let rawUnits = isNativeGas ? liveBal.rawUnits : null;
 
     const sendChainKey = String(asset.blockchain || '').toLowerCase();
     const sendCacheKey = `${wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default'}:${sendChainKey}:transfer`;
-    const cachedSendGas = st.send && st.send._liveGas;
-    const deferStaleNativeGasCheck = Boolean(
-      isNativeGas && (
-        isSendMaxSweepActive(st, asset, rawAmtStr) ||
-        (cachedSendGas && cachedSendGas.key === sendCacheKey && cachedSendGas.data)
-      )
-    );
+    const deferStaleNativeGasCheck = typeof domain.shouldDeferStaleNativeGasCheck === 'function'
+      ? domain.shouldDeferStaleNativeGasCheck({
+        isNative: isNativeGas,
+        isMaxSweep: isSendMaxSweepActive(st, asset, rawAmtStr),
+        liveGas: st.send && st.send._liveGas,
+        cacheKey: sendCacheKey
+      })
+      : Boolean(isNativeGas && (isSendMaxSweepActive(st, asset, rawAmtStr) || (st.send && st.send._liveGas && st.send._liveGas.key === sendCacheKey)));
 
-    if (deferStaleNativeGasCheck) {
-      if (amountNum > effectiveAvail + 1e-12) {
-        showToast(`${asset.symbol} ${t('余额不足', 'balance insufficient')}`);
+    if (domain && typeof domain.evaluateSendPreflight === 'function') {
+      const pre = domain.evaluateSendPreflight({
+        asset,
+        amount: amountNum,
+        balance: effectiveAvail,
+        isNative: isNativeGas,
+        gasBuffer: gasBuf,
+        nativeGasReserve: !isNativeGas && typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(asset.blockchain) : 0,
+        nativeBalance: !isNativeGas
+          ? (typeof contracts.resolveWalletChainBalance === 'function'
+            ? contracts.resolveWalletChainBalance(wallet, asset.blockchain)
+            : Number((wallet.nativeBalances && wallet.nativeBalances[asset.blockchain]) ?? 0))
+          : null,
+        deferStaleGasCheck: deferStaleNativeGasCheck
+      });
+      if (!pre.ok) {
+        if (pre.code === 'SEND_GAS_INSUFFICIENT') handleSendAmountInput();
+        showToast(describeSendDomainError(pre) || toUserFriendlyError(null, '余额或参数校验未通过', 'Balance or validation check failed'));
         return;
       }
     } else {
-      const feePlan = resolveNativeFeeDeductPlan({
-        wallet,
-        chain: asset.blockchain,
-        amount: amountNum,
-        avail: effectiveAvail,
-        isNative: isNativeGas,
-        gasBuffer: gasBuf,
-        decimals: sendDec(asset, 6),
-        rawBaseUnits: rawUnits,
-        exactFeeBaseUnits: gasPlan.exactFeeBaseUnits
-      });
-      if (feePlan.mode === 'insufficient_balance') {
-        showToast(`${asset.symbol} ${t('余额不足', 'balance insufficient')}`);
-        return;
-      }
-      if (feePlan.mode === 'insufficient_gas') {
-        handleSendAmountInput();
-        const gasSym = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' }[sendChainKey] || 'ETH';
-        showToast(`${gasSym} ${t('网络手续费余额不足', 'network fee insufficient')}`);
-        return;
-      }
-
+      // 显式回退（Domain 不可用的宿主）：链层本地校验，语义与迁移前一致。
       try {
         contracts.validateSufficientChainBalance({
-          wallet,
-          chain: asset.blockchain,
-          tokenSymbol: asset.symbol,
-          amount: amountNum,
-          isNative: isNativeGas,
-          tokenBalance: effectiveAvail,
-          gasBuffer: gasBuf
+          wallet, chain: asset.blockchain, tokenSymbol: asset.symbol, amount: amountNum,
+          isNative: isNativeGas, tokenBalance: effectiveAvail, gasBuffer: gasBuf
         });
-        if (!isNativeGas && typeof contracts.getNativeGasReserve === 'function') {
-          const minNative = contracts.getNativeGasReserve(asset.blockchain);
-          const nativeBal = typeof contracts.resolveWalletChainBalance === 'function'
-            ? contracts.resolveWalletChainBalance(wallet, asset.blockchain)
-            : Number((wallet.nativeBalances && wallet.nativeBalances[asset.blockchain]) ?? 0);
-          if (minNative > 0 && nativeBal + 1e-12 < minNative) {
-            const gasSym = { sol: 'SOL', near: 'NEAR', prl: 'PRL', btc: 'BTC', bsc: 'BNB', pol: 'POL', avax: 'AVAX', hype: 'HYPE', arc: 'USDC' }[sendChainKey] || 'ETH';
-            throw new Error(`${gasSym} ${t('网络手续费余额不足', 'network fee balance insufficient')} (${nativeBal.toFixed(5)} < ${minNative})`);
-          }
+        const minNative = !isNativeGas && typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(asset.blockchain) : 0;
+        const nativeBal = !isNativeGas && typeof contracts.resolveWalletChainBalance === 'function' ? contracts.resolveWalletChainBalance(wallet, asset.blockchain) : 0;
+        if (minNative > 0 && nativeBal + 1e-12 < minNative) {
+          throw new Error(`${resolveSendGasSymbol(sendChainKey)} ${t('网络手续费余额不足', 'network fee balance insufficient')} (${Number(nativeBal).toFixed(5)} < ${minNative})`);
         }
-        if (asset.blockchain === 'sol' && isNativeGas) {
-          const feeSol = typeof gasBuf === 'number' ? gasBuf : 0.00001;
-          const remainingSol = effectiveAvail - amountNum - feeSol;
+        if (sendChainKey === 'sol' && isNativeGas) {
+          const remainingSol = effectiveAvail - amountNum - (typeof gasBuf === 'number' ? gasBuf : 0.00001);
           if (remainingSol > 1e-9 && remainingSol < 0.00089088) {
             throw new Error(t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.'));
           }
@@ -754,7 +768,24 @@
       }
     }
 
-    _sendExecuting = true;
+    // 4) 幂等/重复提交拦截：同一意图在途或刚成功过则直接拒绝
+    const guard = getSendExecutionGuard();
+    if (guard) {
+      const begin = guard.begin({
+        walletId: wallet.id || wallet.nearNamedAccount || '',
+        chain: sendChainKey,
+        assetId: asset.assetId,
+        recipient,
+        amount: rawAmtStr
+      });
+      if (!begin.ok) {
+        const blocked = describeSendDomainError(begin);
+        if (blocked) showToast(blocked);
+        return;
+      }
+    }
+
+    let sendSucceeded = false;
     let sendStepper = null;
     const btn = $('btn-confirm-send');
     const prevBtnText = btn ? btn.textContent : '';
@@ -827,26 +858,11 @@
           throw new Error(t('该代币暂不支持跨链直转到目标网络，请使用闪兑', 'This token cannot be sent directly to the target network; please use Swap'));
         }
         await contracts.ensureWalletSigningKeysAsync(wallet);
-        const originAssetId = resolve1ClickId(asset, asset.blockchain) || asset.assetId;
-        const amountRaw = intents.toBaseUnits(exactAmt, sendDec(asset, 8));
-        const refundTo = getWalletDefaultRecipientForChain(wallet, asset.blockchain) || (wallet.nearNamedAccount || wallet.nearAddress);
-        const cacheKey = `${wallet.id || ''}|${originAssetId}|${preDestAsset.assetId}|${amountRaw}|${recipient}`;
-        if (_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey && (Date.now() - _sendCachedCrossQuote.ts < 15_000) && _sendCachedCrossQuote.quote && _sendCachedCrossQuote.quote.ok) {
-          preQuotedCross = _sendCachedCrossQuote.quote;
-        } else {
-          preQuotedCross = await intents.quoteIntentSwapOrWithdraw({
-            originAsset: originAssetId,
-            destinationAsset: preDestAsset.assetId,
-            amountRaw,
-            slippageBps: 100,
-            recipient,
-            refundTo,
-            depositType: 'ORIGIN_CHAIN',
-            recipientType: 'DESTINATION_CHAIN',
-            appFeeBps: (intents.APP_FEE_CONFIG && intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS) ?? 25,
-            dry: true
-          });
-        }
+        const preQuotePlan = planSendCrossQuote(asset, preDestAsset, exactAmt, recipient, wallet, true);
+        if (!preQuotePlan) throw new Error(t('跨链金额无效，请重新输入', 'Invalid cross-chain amount'));
+        preQuotedCross = isSendCrossQuoteCached(preQuotePlan.key)
+          ? _sendCachedCrossQuote.quote
+          : await intents.quoteIntentSwapOrWithdraw(preQuotePlan.request);
         if (!preQuotedCross.ok) {
           throw new Error(toUserFriendlyError(preQuotedCross.error, '获取跨链转账路由失败，请重试', 'Failed to obtain cross-chain route'));
         }
@@ -895,21 +911,9 @@
       await contracts.ensureWalletSigningKeysAsync(wallet);
 
       if (!isSameChain) {
-        const originAssetId = resolve1ClickId(asset, asset.blockchain) || asset.assetId;
-        const amountRaw = intents.toBaseUnits(exactAmt, sendDec(asset, 8));
-        const refundTo = getWalletDefaultRecipientForChain(wallet, asset.blockchain) || (wallet.nearNamedAccount || wallet.nearAddress);
-        preQuotedCross = await intents.quoteIntentSwapOrWithdraw({
-          originAsset: originAssetId,
-          destinationAsset: preDestAsset.assetId,
-          amountRaw,
-          slippageBps: 100,
-          recipient,
-          refundTo,
-          depositType: 'ORIGIN_CHAIN',
-          recipientType: 'DESTINATION_CHAIN',
-          appFeeBps: (intents.APP_FEE_CONFIG && intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS) ?? 25,
-          dry: false
-        });
+        const realQuotePlan = planSendCrossQuote(asset, preDestAsset, exactAmt, recipient, wallet, false);
+        if (!realQuotePlan) throw new Error(t('跨链金额无效，请重新输入', 'Invalid cross-chain amount'));
+        preQuotedCross = await intents.quoteIntentSwapOrWithdraw(realQuotePlan.request);
         if (!preQuotedCross.ok || !preQuotedCross.depositAddress) {
           throw new Error(toUserFriendlyError(preQuotedCross.error, '获取跨链转账路由失败，请重试', 'Failed to obtain cross-chain route'));
         }
@@ -947,17 +951,8 @@
         } else {
           closeAllSheets();
         }
-        if ($('send-amount-input')) $('send-amount-input').value = '';
-        if ($('send-recipient-input')) $('send-recipient-input').value = '';
-        clearSendMaxSweepState(st);
-        _sendCachedCrossQuote = null;
-        _sendCrossQuoteWarn = null;
-        ++_sendCrossQuoteSeq;
-        if (st.send && typeof st.send === 'object') {
-          st.send.recipient = '';
-          st.send.amount = '';
-          st.send.quote = null;
-        }
+        resetSendFormAfterSuccess(st);
+        sendSucceeded = true;
         showToast(`✅ ${sentMsg}: ${shortenAddr(sent.txHash)}`);
         refreshAllBalancesAsync(false);
         return;
@@ -1025,17 +1020,8 @@
       } else {
         closeAllSheets();
       }
-      if ($('send-amount-input')) $('send-amount-input').value = '';
-      if ($('send-recipient-input')) $('send-recipient-input').value = '';
-      clearSendMaxSweepState(st);
-      _sendCachedCrossQuote = null;
-      _sendCrossQuoteWarn = null;
-      ++_sendCrossQuoteSeq;
-      if (st.send && typeof st.send === 'object') {
-        st.send.recipient = '';
-        st.send.amount = '';
-        st.send.quote = null;
-      }
+      resetSendFormAfterSuccess(st);
+      sendSucceeded = true;
       showToast(`✅ ${crossMsg}: ${shortenAddr(depositTxHash)}`);
       refreshAllBalancesAsync(false);
     } catch (err) {
@@ -1048,7 +1034,7 @@
       }
       showToast(errMsg);
     } finally {
-      _sendExecuting = false;
+      if (guard) guard.finish({ ok: sendSucceeded });
       if (btn) {
         btn.disabled = false;
         if (prevBtnText) btn.textContent = prevBtnText;

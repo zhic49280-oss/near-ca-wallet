@@ -292,3 +292,13 @@
 - 后果：`020` 749→638、`030` 615→579、`040` 1095→828、`100` 911→871，legacy 总量 49,066→48,613（-453 行，只减不增）；新增 117 个 Vitest + 4 个真实接线 `node --test`；5 组变异（Solana 失败分类恒 retryable、传输层恒冷却、escrow 偏移 105→104、年化漏乘 100、旧层绕过 Chains 解析）分别 3/2/1/1/1 红并已还原。`npm run build` / `npm run check` 全绿（Vitest 48 文件 627 例、旧 `node --test` 307 例）。
 - 迁移期风险：`src/chains/solana/{rpc,accounts}` 与 `src/chains/utils/bytes.mjs` 会被打进 `framework-ui.js`（经 Domain 出口的过渡发布），体积略有增加（构建总产物 +约 5KB 未压缩）；删除 `src/parts` 后应把 `legacy-bridge.mjs` 的 publish 一并删除，改由 `main.jsx` 的 `NearCAFramework` 直接登记。
 
+## 2026-12-01 · C2-SEND-FORM 发送页表单/余额/Gas/执行编排的纯逻辑进 Domain
+
+- 背景：`080-send`（1068 行）把金额解析、逐链地址策略、余额与 Gas 预留判定、签名前实时 Gas 校准（约 120 行）、最大可花金额、执行守卫、跨链报价参数与失败文案全部内联在 DOM 事件里；`081` 的确认弹窗/回执与 `082` 的 1Click 资产解析、报价缓存同样无法单测，任何阈值调整只能靠旧 Node 测试与浏览器 E2E 间接验证。
+- 决定：新增 `src/domain/send/{input,preflight,gas-reconcile,execute,route,cross-quote,preview,receipt}.mjs`，规则与判定进 Domain，能力（crypto 的 `detectAddressNetwork`/`validateChainAddress`、`estimateLiveNativeGasAsync`、`fromBaseUnits`、链名、金额格式化、i18n `t`）全部由旧层注入；返回值只给稳定 `code` + 参数，文案仍在 UI 生成。私钥、wallet、`window`/`localStorage` 不进 Domain。
+- 取舍一（顺序红线）：前置校验分三步且严格本地：收款地址 → 金额精度 → 余额/Gas（原生币 `amount + gasBuffer ≤ balance`、ERC20 需主链 Gas 预留、Solana 剩余 SOL 免租 0.000891），全部通过后才进入幂等守卫与报价/签名。这样“余额不足”必然发生在任何 `fetch`/签名之前——`send-execute-wiring.spec.mjs` 直接加载真实 `src/ui-controller.js` 断言零 fetch、零签名、零报价。
+- 取舍二（过渡桥接）：沿用 Earn/Limit 的做法，`src/domain/send/index.mjs` 用 `publishExecutionBridge('send', …)` 发布到 `globalThis.NearCAExecution.send`，旧分片优先读桥接、Node 单测 `safeRequire('./domain/send/*.mjs')`，都缺失时显式回退旧表达式并 `console.warn` 一次（`requireSendDomain`），绝不静默；本卡未改 `src/app/main.jsx`。
+- 取舍三（签名方式选择只做能力位）：`selectSendSigningMode({ hasLocalKey, hasMpcSigner })` 只接收布尔能力位，绝不下探钱包字段；真实 EVM/NEAR/Solana 签名器仍由 `src/chains/*` 在边界解析（C2-EVM-02 / C2-NEAR-01 / C2-SOL-01）。
+- 后果：`080` 1068→1054、`081` 93→90、`082` 219→191（合计 -45），legacy 49,066→49,021（冻结基线 49,066 只减不增）；新增 4 个 Vitest（60 个用例）+ 1 个真实产物接线测试（3 个用例）；`npm run check` 全绿（Vitest 46/570、旧 `node --test` 303、E2E 24）。5 组变异均还原：余额判定失效 2 红、Gas 微调阈值收紧 1 红 + 旧 `test/30` 1 红、重复窗口 8s→0 1 红、精度校验失效 2 红、实时余额固定 18 位（NEAR 24 位被放大 1e6，本卡真实踩过）4 红 + 旧 `test/30` 1 红。
+- 已知缺陷修复：分片传给 Domain 的 1Click 解析端口曾误写成 `resolveOneClickId`（实际函数名 `resolve1ClickId`），在浏览器触发 `ReferenceError` 并让 E2E 12 报“页面异常”；已改为显式 `resolveOneClickId: resolve1ClickId`。
+- 仍留旧层：DOM/事件/动画、K 线、发送成功后的活动记录与余额刷新、`applyOptimisticChainSpend`、真实签名广播（Chains）、`getSendSourceEntriesForWallet` 的资产分组（依赖 token-registry 展示名）。
