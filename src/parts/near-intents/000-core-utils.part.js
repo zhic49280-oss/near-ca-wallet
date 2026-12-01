@@ -77,11 +77,7 @@
         e.name = 'AbortError';
         return e;
       }
-      if (err.code === infra.ERR_ABORTED) {
-        const e = new Error(t('请求已取消', 'Request aborted'));
-        e.name = 'AbortError';
-        return e;
-      }
+      if (err.code === infra.ERR_ABORTED) return createNearAbortError();
     }
     return err;
   }
@@ -125,6 +121,13 @@
     return getLang() === 'zh' ? zh : en;
   }
 
+  // 取消错误的唯一构造：AbortError.name 让上层按“用户取消”处理（文案仍走中英双语）。
+  function createNearAbortError() {
+    const e = new Error(t('请求已取消', 'Request aborted'));
+    e.name = 'AbortError';
+    return e;
+  }
+
   function bytesToBase64(bytes) {
     const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     if (typeof Buffer !== 'undefined') {
@@ -162,6 +165,15 @@
     return domain;
   }
 
+  // 精度解析唯一实现也在 amounts.mjs；桥对象可能只带换算三件套，缺函数时直连模块。
+  function requireDecimalsDomain() {
+    const domain = getAmountsDomain();
+    if (domain && typeof domain.resolveAssetDecimals === 'function') return domain;
+    const mod = safeRequire('./domain/swap/amounts.mjs');
+    if (mod && typeof mod.resolveAssetDecimals === 'function') return mod;
+    throw new Error('Asset decimals resolver unavailable (src/domain/swap/amounts.mjs missing); run npm run build');
+  }
+
   function normalizeDecimalInput(value) {
     return requireAmountsDomain().normalizeDecimalInput(value);
   }
@@ -185,48 +197,19 @@
   }
 
   function resolveTokenDecimals(assetId, blockchainHint = '') {
-    const idStr = String(assetId || '');
-    const idLower = idStr.toLowerCase();
     const registry = getTokenRegistry();
-    if (registry) {
-      const lookupFn = registry.findTokenByAssetId || registry.getTokenByAssetId;
-      if (typeof lookupFn === 'function') {
-        const found = blockchainHint ? lookupFn(idStr, blockchainHint) : lookupFn(idStr);
-        if (found && typeof found.decimals === 'number') return found.decimals;
-      }
-      const collections = [
+    return requireDecimalsDomain().resolveAssetDecimals(assetId, blockchainHint, {
+      lookup: registry ? (registry.findTokenByAssetId || registry.getTokenByAssetId) : null,
+      collections: registry ? [
         registry.UNIFIED_CORE_TOKENS,
         registry.ALL_DEFUSE_TOKENS,
         registry.CORE_TOKENS,
         registry.PEARL_DEFUSE_TOKEN ? [registry.PEARL_DEFUSE_TOKEN] : null,
         ...(registry.DEX_CHAIN_TOKENS ? Object.values(registry.DEX_CHAIN_TOKENS) : [])
-      ];
-      for (const col of collections) {
-        if (Array.isArray(col)) {
-          const hit = col.find((item) => {
-            if (!item || String(item.assetId || '').toLowerCase() !== idLower) return false;
-            if (blockchainHint && item.blockchain) {
-              return String(item.blockchain).toLowerCase() === String(blockchainHint).toLowerCase();
-            }
-            return true;
-          });
-          if (hit && typeof hit.decimals === 'number') return hit.decimals;
-        }
-      }
-    }
-    const cachedHit = _cachedDefuseTokens.find((item) => item && String(item.assetId || '').toLowerCase() === idLower);
-    if (cachedHit && typeof cachedHit.decimals === 'number') return cachedHit.decimals;
-
-    if (idLower === 'nep141:wrap.near' || idLower === 'near') return 24;
-    if (idLower.includes('prl.omft.near')) return 8;
-    if (idLower.includes('qtc.omft.near')) return 12;
-    if (idLower.includes('btc.omft.near')) return 8;
-    if (idLower.includes('sol.omft.near')) return 9;
-    if (idLower.includes('eth.omft.near') || idLower.includes('eth.bridge.near')) return 18;
-    if (idLower.includes('tron-') || idLower === 'nep141:usdt.tether-token.near' || idLower === NEAR_USDC_ASSET_ID || (idLower.startsWith('nep141:') && (idLower.includes('usdt') || idLower.includes('usdc')))) {
-      return 6;
-    }
-    return 18;
+      ] : [],
+      cachedTokens: _cachedDefuseTokens,
+      nearUsdcAssetId: NEAR_USDC_ASSET_ID
+    });
   }
 
   // NEAR RPC 确定性错误归类唯一实现：src/infra/near-rpc-errors.mjs（经 infra/index 的 rpc-pool 转出）。
@@ -277,11 +260,7 @@
       if (err && err.code === infra.ERR_ABORTED) {
         throw translateInfraRequestError(err, infra);
       }
-      if (signal && signal.aborted) {
-        const abortErr = new Error(t('请求已取消', 'Request aborted'));
-        abortErr.name = 'AbortError';
-        throw abortErr;
-      }
+      if (signal && signal.aborted) throw createNearAbortError();
       return lastResp;
     }
   }
@@ -293,21 +272,13 @@
     const infra = getInfra();
     if (!infra || typeof infra.createInFlightDeduper !== 'function') return null;
     _rpcInFlightDeduper = infra.createInFlightDeduper({
-      makeAbortError: () => {
-        const e = new Error(t('请求已取消', 'Request aborted'));
-        e.name = 'AbortError';
-        return e;
-      }
+      makeAbortError: createNearAbortError
     });
     return _rpcInFlightDeduper;
   }
 
   async function nearRpcQueryWithFallback(payloadObj, timeoutMs = 4500, signal = null) {
-    if (signal && signal.aborted) {
-      const abortErr = new Error(t('请求已取消', 'Request aborted'));
-      abortErr.name = 'AbortError';
-      throw abortErr;
-    }
+    if (signal && signal.aborted) throw createNearAbortError();
     const body = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj);
     const deduper = getRpcInFlightDeduper();
     if (!deduper) return _execNearRpcQueryWithFallback(body, timeoutMs, signal);
