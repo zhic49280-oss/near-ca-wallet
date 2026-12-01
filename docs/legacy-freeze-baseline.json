@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T06:02:44.550Z",
-  "totalLines": 45870,
+  "generatedAt": "2026-12-01T06:58:55.368Z",
+  "totalLines": 45773,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -288,15 +288,15 @@
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 1017
+      "lines": 979
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 1188
+      "lines": 1148
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 892
+      "lines": 873
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
