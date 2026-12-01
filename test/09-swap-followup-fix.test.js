@@ -311,16 +311,27 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
   });
 });
 
-test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) and SwapQuoteStatusPanel supports pollTimedOut', () => {
-  const stakingSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/chain-contracts/110-staking-execute.part.js'),
-    'utf8'
-  );
-  assert.ok(
-    stakingSrc.includes("pool.id === 'rhea_xrhea'") &&
-    stakingSrc.includes("'1250000000000000000000'"),
-    'rhea_xrhea must use 1250000000000000000000 (0.00125 NEAR) storage deposit'
-  );
+test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) and SwapQuoteStatusPanel supports pollTimedOut', async () => {
+  // 存储押金口径的唯一实现在 Chains（near/staking.mjs#executeNearStakeSession）：直接调用真函数，
+  // 断言 rhea_xrhea 走 0.00125 NEAR 的 NEP-141 账户押金，而不是在旧分片里找字符串。
+  const { executeNearStakeSession } = require(path.join(ROOT_DIR, 'src/chains/near/staking.mjs'));
+  const pool = chainContracts.STAKING_POOLS.find((p) => p.id === 'rhea_xrhea');
+  assert.ok(pool && pool.isTokenStake && pool.tokenContract, 'rhea_xrhea pool config must be token-stake');
+  const storageSteps = [];
+  const sent = [];
+  await executeNearStakeSession({
+    pool,
+    amount: 10,
+    ports: {
+      readChainBalance: () => 5,
+      ensureStorage: (step) => storageSteps.push(step),
+      nearCall: async (call) => { sent.push(call); return 'tx_rhea_xrhea'; }
+    }
+  });
+  assert.deepEqual(storageSteps, [{ tokenContract: pool.contract, depositYocto: '1250000000000000000000' }]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].methodName, 'ft_transfer_call');
+  assert.equal(JSON.parse(sent[0].argsJson).receiver_id, pool.contract);
 
   const panelSrc = fs.readFileSync(
     path.join(ROOT_DIR, 'src/app/components/SwapQuoteStatusPanel.jsx'),

@@ -1,0 +1,167 @@
+// Chains 层 · NEAR NEP-145 存储押金链上原语（读押金 / 最低押金 / storage_deposit / storage_unregister 调用形状）。
+// 设计要点：
+// - 只放「链上口径」：Gas 预算、NEP-145 方法名与参数、storage_balance_bounds 的 min 语义；
+// - 不负责候选合约清单、排序汇总、回收金额门槛与用户文案（Domain tools/near-storage.mjs）；
+// - 读路径失败一律返回 fetched:false / null（不伪造「未注册」），写路径只构造参数并由调用方注入的
+//   `signCall` 广播，本模块自己绝不发写请求；
+// - 错误带稳定 code，用户文案由调用方注入 `translate(zh, en)`。
+
+import { NearAccountError, say } from './errors.mjs';
+
+/** NEP-145 相关调用 Gas（yoctoGas，与协议既有常量逐值一致）。 */
+export const NEAR_STORAGE_GAS = Object.freeze({
+  DEPOSIT: '30000000000000',
+  UNREGISTER: '30000000000000'
+});
+
+/** storage_deposit 单次押金安全上限（0.2 NEAR）：链上 min 异常时不用离谱金额扣押金。 */
+export const NEAR_STORAGE_DEPOSIT_MAX_YOCTO = '200000000000000000000000';
+
+function positiveYocto(depositYocto, translate) {
+  const text = String(depositYocto === undefined || depositYocto === null ? '' : depositYocto).trim();
+  if (!/^\d+$/.test(text)) {
+    throw new NearAccountError(
+      'NEAR_STORAGE_DEPOSIT_INVALID',
+      say(translate, '存储押金必须是整数 yoctoNEAR', 'Storage deposit must be an integer yocto amount')
+    );
+  }
+  return text;
+}
+
+function requireViewPort(viewContractCall) {
+  if (typeof viewContractCall !== 'function') {
+    throw new NearAccountError('NEAR_STORAGE_VIEW_REQUIRED', 'viewContractCall is required');
+  }
+  return viewContractCall;
+}
+
+/** `storage_balance_of` 整形：查询失败 fetched:false（区别于「已确认未注册」）。 */
+export async function readStorageDeposit({ viewContractCall, contractId, accountId } = {}) {
+  const view = requireViewPort(viewContractCall);
+  const account = String(accountId || '').trim();
+  let raw = null;
+  let fetched = true;
+  try {
+    raw = await view(contractId, 'storage_balance_of', { account_id: account });
+  } catch (_) {
+    fetched = false;
+  }
+  if (!fetched) return { fetched: false, registered: false, total: null, available: null };
+  if (raw === null || typeof raw !== 'object') return { fetched: true, registered: false, total: null, available: null };
+  const text = String(raw.total === undefined || raw.total === null ? '0' : raw.total);
+  const registered = /^\d+$/.test(text) && BigInt(text) > 0n;
+  return {
+    fetched: true,
+    registered,
+    total: raw.total === undefined || raw.total === null ? null : String(raw.total),
+    available: raw.available === undefined || raw.available === null ? null : String(raw.available)
+  };
+}
+
+/** `ft_balance_of`：只返回严格十进制串；查询失败返回 null（调用方不得当成 0）。 */
+export async function readFtBalanceRaw({ viewContractCall, contractId, accountId } = {}) {
+  const view = requireViewPort(viewContractCall);
+  let raw = null;
+  try {
+    raw = await view(contractId, 'ft_balance_of', { account_id: String(accountId || '').trim() });
+  } catch (_) {
+    return null;
+  }
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim();
+  return /^\d+$/.test(text) ? text : null;
+}
+
+/** `storage_deposit(account_id, registration_only: true)`：押金由调用方按 NEP-145 口径给出。 */
+export function buildStorageDepositCall({ contractId, accountId, depositYocto, translate } = {}) {
+  if (!contractId) {
+    throw new NearAccountError('NEAR_STORAGE_CONTRACT_REQUIRED', say(translate, '缺少代币合约地址', 'Missing token contract'));
+  }
+  return {
+    receiverId: contractId,
+    methodName: 'storage_deposit',
+    argsJson: JSON.stringify({ account_id: String(accountId || '').trim(), registration_only: true }),
+    gas: NEAR_STORAGE_GAS.DEPOSIT,
+    depositYocto: positiveYocto(depositYocto, translate)
+  };
+}
+
+/** `storage_unregister(force: false)`：只注销空账本回收押金，绝不强制清账。 */
+export function buildStorageUnregisterCall({ contractId } = {}) {
+  return {
+    receiverId: contractId,
+    methodName: 'storage_unregister',
+    argsJson: JSON.stringify({ force: false }),
+    gas: NEAR_STORAGE_GAS.UNREGISTER,
+    depositYocto: '1'
+  };
+}
+
+/**
+ * 实际押金 = max(调用方给定押金, 合约 `storage_balance_bounds.min`)；链上 min 异常或超过安全上限时
+ * 退回调用方给定值（不因为读失败抬高押金）。
+ */
+export async function resolveStorageDepositYocto({
+  viewContractCall,
+  contractId,
+  depositYocto,
+  maxYocto = NEAR_STORAGE_DEPOSIT_MAX_YOCTO,
+  translate
+} = {}) {
+  const fallback = positiveYocto(depositYocto, translate);
+  if (typeof viewContractCall !== 'function') return fallback;
+  let raw = null;
+  try {
+    raw = await viewContractCall(contractId, 'storage_balance_bounds', {});
+  } catch (_) {
+    return fallback;
+  }
+  const min = raw && typeof raw === 'object' ? raw.min : raw;
+  if (min === null || min === undefined || !/^\d+$/.test(String(min))) return fallback;
+  const minBig = BigInt(String(min));
+  const maxBig = BigInt(String(maxYocto || NEAR_STORAGE_DEPOSIT_MAX_YOCTO));
+  if (minBig <= 0n || minBig > maxBig) return fallback;
+  const fallbackBig = BigInt(fallback);
+  return (minBig > fallbackBig ? minBig : fallbackBig).toString();
+}
+
+/**
+ * 只在链上明确返回「未注册」时补押金：
+ * `readStorageState()` 必须返回 `{fetched, registered}` 形状（由调用方注入 account.mjs 的
+ * `queryNearStorageBalance`，区分「确认未注册」与「查询失败」）；读失败或已注册一律不动，
+ * 绝不因为网络抖动扣押金。
+ */
+export async function ensureStorageDeposit({
+  readStorageState,
+  viewContractCall,
+  signCall,
+  contractId,
+  accountId,
+  depositYocto,
+  maxYocto = NEAR_STORAGE_DEPOSIT_MAX_YOCTO,
+  translate
+} = {}) {
+  if (typeof readStorageState !== 'function') {
+    throw new NearAccountError('NEAR_STORAGE_STATE_REQUIRED', 'readStorageState is required');
+  }
+  const state = (await readStorageState()) || {};
+  if (!state.fetched || state.registered) return { sent: false, registered: Boolean(state.registered), depositYocto: null };
+  const finalDeposit = await resolveStorageDepositYocto({ viewContractCall, contractId, depositYocto, maxYocto, translate });
+  if (typeof signCall !== 'function') {
+    throw new NearAccountError('NEAR_STORAGE_SIGN_REQUIRED', 'signCall is required');
+  }
+  const call = buildStorageDepositCall({ contractId, accountId, depositYocto: finalDeposit, translate });
+  const txHash = await signCall(call);
+  return { sent: true, registered: false, depositYocto: finalDeposit, txHash: txHash || '' };
+}
+
+/** 注销一个零余额合约的存储账本并回收押金；调用形状（方法名/Gas/deposit）由本模块唯一决定。 */
+export async function sendStorageUnregister({ signCall, accountId, contractId } = {}) {
+  if (typeof signCall !== 'function') {
+    throw new NearAccountError('NEAR_STORAGE_SIGN_REQUIRED', 'signCall is required');
+  }
+  if (!contractId) {
+    throw new NearAccountError('NEAR_STORAGE_CONTRACT_REQUIRED', 'Missing token contract');
+  }
+  return signCall(buildStorageUnregisterCall({ contractId }));
+}

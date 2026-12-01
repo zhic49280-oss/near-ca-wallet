@@ -1,4 +1,5 @@
-  // NEAR NEP-145 存储押金扫描/回收：纯逻辑在 src/domain/tools/near-storage.mjs，本层只做 Registry/RPC/签名注入与中英文案。
+  // NEAR NEP-145 存储押金扫描/回收：纯逻辑在 src/domain/tools/near-storage.mjs，链上调用形状（Gas/方法/参数）
+  // 在 src/chains/near/storage.mjs，本层只做 Registry/签名注入与中英文案。
   // 视图已迁到 src/app/components/NearStoragePanel.jsx；桥接缺失时抛稳定 code（fail-closed，不伪造数据）。
   let _nearStorageTools = null;
   function getNearStorageTools() {
@@ -58,6 +59,30 @@
     });
   }
 
+  function nearViewPort() {
+    return (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj);
+  }
+
+  /** NEAR 函数调用签名端口（钱包凭据只在本层解析；Chains/Domain 只拿到可调用能力）。 */
+  function nearSignCall(wallet, accountId) {
+    return (call) => api.signAndSendNearFunctionCall({
+      accountId,
+      publicKeyStr: wallet.nearPublicKey,
+      privateKeyStr: wallet.nearPrivateKey,
+      ...call
+    });
+  }
+
+  /** 解析 NEAR 签名凭据并返回 accountId + 签名端口；缺凭据在本地拒绝（任何 RPC 之前）。 */
+  async function requireNearSigner(wallet) {
+    await ensureWalletSigningKeysAsync(wallet);
+    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
+    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
+      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
+    }
+    return { accountId, signCall: nearSignCall(wallet, accountId) };
+  }
+
   // 扫描 NEP-141 合约的 NEP-145 存储押金，并区分空账本（可注销回收）与有持仓（禁用）。
   async function scanNearReclaimableStorageAsync(nearAccountId) {
     const acct = String(nearAccountId || '').trim().toLowerCase();
@@ -65,13 +90,14 @@
     return runNearStorageTools((tools) => tools.scanNearStorageDeposits({
       accountId: acct,
       fetchAccountTokens: (accountId) => fetchFastNearAccountFt(accountId, 4000),
-      viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+      viewContractCall: nearViewPort(),
       resolveTokenMeta: (contractId) => resolveNearStorageTokenMetaFor(contractId),
       fromBaseUnits
     }));
   }
 
   // 注销选中的零余额合约（storage_unregister: force=false）并回收 NEAR 存储押金。
+  // 押金门槛/逐合约余额复检在 Domain；调用形状（method/args/gas/deposit）由 Chains 唯一决定。
   async function executeNearStorageReclaim({ wallet, contracts = [] } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
     let list;
@@ -81,55 +107,42 @@
       throw toNearStorageToolsError(err);
     }
 
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
+    const { accountId, signCall } = await requireNearSigner(wallet);
+    const storage = requireNearStakeChains('executeNearStorageReclaim');
+    const nearBalance = resolveWalletChainBalance(wallet, 'near');
 
     return runNearStorageTools((tools) => tools.reclaimNearStorageDeposits({
       accountId,
       contracts: list,
-      nearBalance: resolveWalletChainBalance(wallet, 'near'),
-      viewContractCall: (contractId, methodName, argsObj) => viewNearContractCall(contractId, methodName, argsObj),
+      nearBalance,
+      viewContractCall: nearViewPort(),
       ensureGas: (count, requiredNear) => validateSufficientChainBalance({
         wallet,
         chain: 'near',
         tokenSymbol: 'NEAR',
         amount: requiredNear,
         isNative: false,
-        tokenBalance: resolveWalletChainBalance(wallet, 'near')
+        tokenBalance: nearBalance
       }),
-      sendFunctionCall: (params) => api.signAndSendNearFunctionCall({
-        accountId: params.accountId,
-        publicKeyStr: wallet.nearPublicKey,
-        privateKeyStr: wallet.nearPrivateKey,
-        receiverId: params.receiverId,
-        methodName: params.methodName,
-        argsJson: params.argsJson,
-        gas: params.gas,
-        depositYocto: params.depositYocto
-      })
+      sendFunctionCall: (params) => storage.sendStorageUnregister({ signCall, accountId: params.accountId, contractId: params.receiverId })
     }));
   }
 
   // ==================== C4-EARN-REDEEM-01：赎回/退出/持仓整形已下沉到 src/domain/earn ====================
-  // 纯决策在 Domain：redeem.mjs（验证人/Aave/Burrow/ERC-4626）、exit.mjs（LST/Jupiter DAO/Rhea）、
-  // positions.mjs（EVM 持仓整形）。旧层只保留 RPC 读取、calldata/指令编码、签名广播与中英文案。
-  // 桥接缺失时 console.warn 一次并显式失败（绝不静默降级成假执行）。
-  const _earnDomainCache = Object.create(null);
-  let _earnDomainWarned = false;
+  // 纯决策在 Domain（redeem/exit/positions），执行原语在 Chains（near/staking、solana/staking、evm/call）。
+  // 旧层只保留 RPC 读取、calldata/指令编码、签名广播与中英文案；桥接缺失时一次性 warn 并显式失败。
   const EARN_DOMAIN_PATHS = {
     earnRedeem: './domain/earn/redeem.mjs',
     earnExit: './domain/earn/exit.mjs',
     earnPositions: './domain/earn/positions.mjs',
     earnErrors: './domain/earn/errors.mjs'
   };
+  const _earnDomainCache = Object.create(null);
+  let _earnDomainWarned = false;
   function getEarnDomain(name) {
     if (_earnDomainCache[name]) return _earnDomainCache[name];
     const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
-    const relPath = EARN_DOMAIN_PATHS[name];
-    const mod = bridge || (relPath ? safeRequire(relPath) : null);
+    const mod = bridge || (EARN_DOMAIN_PATHS[name] ? safeRequire(EARN_DOMAIN_PATHS[name]) : null);
     if (!mod) {
       if (!_earnDomainWarned) {
         _earnDomainWarned = true;
@@ -147,31 +160,23 @@
     err.code = 'EARN_DOMAIN_UNAVAILABLE';
     throw err;
   }
-  /**
-   * Domain 只抛稳定 code + details；code→用户文案的唯一实现在 src/domain/earn/errors.mjs（describeEarnError）。
-   * 桥接缺失时保留原始错误（不吞错、不改写成假成功）。
-   */
+  /** Domain 只抛稳定 code + details；code→用户文案的唯一实现在 src/domain/earn/errors.mjs（describeEarnError）。 */
   function localizeEarnError(err, ctx = {}) {
     if (!err || !err.code) return err;
     const mod = getEarnDomain('earnErrors');
-    const mapped = mod && typeof mod.describeEarnError === 'function'
-      ? mod.describeEarnError(err, t, ctx)
-      : null;
+    const mapped = mod && typeof mod.describeEarnError === 'function' ? mod.describeEarnError(err, t, ctx) : null;
     return mapped ? new Error(mapped) : err;
   }
 
   /**
-   * NEAR 原生质押退出（unstake_all / withdraw_all）：计划在 Domain（earnRedeem），本层只校验凭据与广播。
+   * NEAR 原生质押退出（unstake_all / withdraw_all）：计划在 Domain（earnRedeem），
+   * 调用形状与广播在 Chains（near/staking.mjs#runValidatorAction），本层只校验凭据并注入签名端口。
    */
   async function runNearValidatorAction(planFn, wallet, validatorId) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
     const vid = String(validatorId || '').trim();
     if (!vid) throw new Error(t('缺少验证节点合约地址', 'Missing validator contract ID'));
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
+    const { accountId, signCall } = await requireNearSigner(wallet);
     let plan;
     try {
       plan = requireEarnDomain('earnRedeem')[planFn]({
@@ -181,18 +186,14 @@
     } catch (err) {
       throw localizeEarnError(err);
     }
-    const step = plan.steps[0];
-    const txHash = await api.signAndSendNearFunctionCall({
+    return requireNearStakeChains('runValidatorAction').runValidatorAction({
+      plan,
       accountId,
       publicKeyStr: wallet.nearPublicKey,
       privateKeyStr: wallet.nearPrivateKey,
-      receiverId: step.receiverId,
-      methodName: step.methodName,
-      argsJson: step.argsJson,
-      gas: step.gas,
-      depositYocto: step.depositYocto
+      explorerBase: NEAR_EXPLORER_TX,
+      signCall
     });
-    return { txHash, explorerUrl: `${NEAR_EXPLORER_TX}${txHash}`, validatorId: vid };
   }
 
   /** NEAR 验证节点全额解质押 (unstake_all) */
@@ -251,11 +252,7 @@
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
     const tokenId = String(tokenContract || '').trim();
     if (!tokenId) throw new Error(t('缺少 Burrow 代币合约地址', 'Missing Burrow token contract'));
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
+    const { accountId, signCall } = await requireNearSigner(wallet);
     const nearGas = resolveWalletChainBalance(wallet, 'near');
     const isMax = typeof amount === 'string' && amount.trim().toLowerCase() === 'max';
     // 仅当不是 100% 提取且 Gas 足够时才需要 get_asset 的 extra_decimals（与旧逻辑同序，不白发 RPC）。
@@ -268,10 +265,7 @@
     } catch (err) {
       throw localizeEarnError(err, { amountMessage: t('提取数量必须大于 0', 'Withdraw amount must be positive') });
     }
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
+    const txHash = await signCall({
       receiverId: plan.receiverId,
       methodName: plan.methodName,
       argsJson: plan.argsJson,
@@ -365,11 +359,7 @@
     } catch (err) {
       throw localizeEarnError(err);
     }
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
+    const { signCall } = await requireNearSigner(wallet);
     try {
       exitDomain.assertNearLstGas(resolveWalletChainBalance(wallet, 'near'));
     } catch (err) {
@@ -392,10 +382,7 @@
     } catch (err) {
       throw localizeEarnError(err);
     }
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
+    const txHash = await signCall({
       receiverId: cid,
       methodName: plan.methodName,
       argsJson: plan.argsJson,
@@ -411,11 +398,7 @@
    */
   async function claimRheaOrheaConversion({ wallet, conversionIds = [] } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    await ensureWalletSigningKeysAsync(wallet);
-    const accountId = wallet.nearNamedAccount || wallet.nearAddress;
-    if (!accountId || !wallet.nearPublicKey || !wallet.nearPrivateKey) {
-      throw new Error(t('NEAR 签名凭据不可用', 'NEAR signing credentials unavailable'));
-    }
+    const { accountId, signCall } = await requireNearSigner(wallet);
     const exitDomain = requireEarnDomain('earnExit');
     try {
       exitDomain.assertRheaClaimGas(resolveWalletChainBalance(wallet, 'near'));
@@ -442,10 +425,7 @@
       tokenContract: 'token.rhealab.near'
     });
 
-    const txHash = await api.signAndSendNearFunctionCall({
-      accountId,
-      publicKeyStr: wallet.nearPublicKey,
-      privateKeyStr: wallet.nearPrivateKey,
+    const txHash = await signCall({
       receiverId: plan.contractId,
       methodName: plan.methodName,
       argsJson: plan.argsJson,

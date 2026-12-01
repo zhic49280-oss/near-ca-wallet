@@ -15,10 +15,54 @@ const {
 } = require('./helpers');
 
 test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays guard & CoW x402 across chains', async () => {
-  const execSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/110-staking-execute.part.js'), 'utf8');
-  assert.ok(execSrc.includes("methodName: 'storage_deposit'"), 'oRHEA/Burrow staking must support storage_deposit');
-  assert.ok(execSrc.includes('pool.isLockConvert'), 'Lock-convert staking must check pool.isLockConvert');
-  assert.ok(execSrc.includes('Unsupported lock period:'), 'Invalid lockDays must throw clear error');
+  // 存储押金与锁仓档位的唯一实现在 Chains：直接调用真函数断言调用形状与非法周期零调用。
+  const nearChains = require(path.join(ROOT_DIR, 'src/chains/near/keys.mjs'));
+  const lockPool = {
+    id: 'rhea_orhea_convert',
+    chain: 'near',
+    isTokenStake: true,
+    isLockConvert: true,
+    contract: 'orhea-conv.rhealab.near',
+    tokenContract: 'otoken.rhealab.near',
+    decimals: 18,
+    lockTiers: [{ days: 91 }]
+  };
+  const lockStorage = [];
+  const lockCalls = [];
+  const lockTx = await nearChains.executeNearStakeSession({
+    pool: lockPool,
+    amount: 10,
+    lockDays: 91,
+    ports: {
+      readChainBalance: () => 5,
+      ensureStorage: (step) => lockStorage.push(step),
+      nearCall: async (call) => { lockCalls.push(call); return 'tx_lock'; }
+    }
+  });
+  assert.equal(lockTx, 'tx_lock');
+  assert.deepEqual(lockStorage, [{ tokenContract: 'orhea-conv.rhealab.near', depositYocto: '3000000000000000000000' }]);
+  assert.equal(lockCalls.length, 1);
+  const lockMsg = JSON.parse(JSON.parse(lockCalls[0].argsJson).msg);
+  assert.deepEqual(lockMsg, { Oneshot: { lock_period_days: 91, source_token_id: 'otoken.rhealab.near', target_token_id: 'token.rhealab.near' } });
+  assert.equal(nearChains.buildStorageDepositCall({ contractId: 'token.near', accountId: 'a.near', depositYocto: '1' }).methodName, 'storage_deposit');
+  // 非法锁仓周期必须在任何链上调用之前拒绝（零 ensureStorage、零广播）。
+  const badStorage = [];
+  const badCalls = [];
+  await assert.rejects(
+    () => nearChains.executeNearStakeSession({
+      pool: lockPool,
+      amount: 10,
+      lockDays: 7,
+      ports: {
+        readChainBalance: () => 5,
+        ensureStorage: (step) => badStorage.push(step),
+        nearCall: async (call) => { badCalls.push(call); return 'tx_bad'; }
+      }
+    }),
+    /Unsupported lock period/
+  );
+  assert.equal(badStorage.length, 0);
+  assert.equal(badCalls.length, 0);
 
   // Invalid lockDays must be rejected before network execution
   const wallet = state.normalizeWalletRecord({

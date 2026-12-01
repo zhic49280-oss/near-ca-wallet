@@ -3,6 +3,8 @@
 // 不负责：余额/预算前置校验、签名广播（调用方注入）、池子展示字段、双语文案。
 // 说明：这里只构造 `signAndSendNearFunctionCall` 的调用参数（纯函数），不发起任何网络请求。
 
+import { NEAR_EXPLORER_TX } from './transfer.mjs';
+
 export class NearStakeError extends Error {
   constructor(code, message, details = {}) {
     super(message || code);
@@ -102,4 +104,199 @@ export function buildFtTransferCallCall({ tokenContract, receiverId, amountRaw, 
     gas: gas || NEAR_STAKE_GAS.FT_TRANSFER_CALL_BASIC,
     depositYocto: '1'
   };
+}
+
+// ==================== 质押会话（NEAR 池：wrap-supply / token-stake / lock-convert / native） ====================
+
+/** 各分支 NEP-141 账户 storage_deposit 押金（yoctoNEAR，与协议既有池子配置逐值一致）。 */
+export const NEAR_STAKE_STORAGE_DEPOSIT = Object.freeze({
+  LOCK_STAKE: '1250000000000000000000',
+  LOCK_CONVERT: '3000000000000000000000',
+  SUPPLY: '100000000000000000000000'
+});
+
+/** 各分支必须保留的 NEAR Gas 下限（NEAR，非 yocto）。 */
+export const NEAR_STAKE_GAS_RESERVE = Object.freeze({
+  TOKEN_STAKE: 0.05,
+  SUPPLY: 0.12
+});
+
+const defaultTranslateFn = (zh, en) => String(en || zh || '');
+
+function sayWith(translate) {
+  return typeof translate === 'function' ? translate : defaultTranslateFn;
+}
+
+/** 十进制金额 → 最小单位整数字符串（按精度截断，非法/零返回 '0'）。 */
+export function toRawStakeUnits(amountInput, decimals) {
+  const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
+  const text = String(amountInput === undefined || amountInput === null ? '' : amountInput).trim();
+  if (!text || /^-/.test(text) || !/^\d*(\.\d*)?$/.test(text.replace(/^\+/, ''))) return '0';
+  const num = Number(text);
+  if (!Number.isFinite(num) || num <= 0) return '0';
+  const [whole, fracRaw = ''] = text.replace(/^\+/, '').split('.');
+  const frac = fracRaw.replace(/\D/g, '').slice(0, dec).padEnd(dec, '0');
+  const combined = ((whole || '0').replace(/\D/g, '') + frac).replace(/^0+/, '');
+  return combined || '0';
+}
+
+function requireSessionPorts(ports) {
+  if (!ports || typeof ports !== 'object' || typeof ports.nearCall !== 'function') {
+    throw new NearStakeError('NEAR_STAKE_PORTS_REQUIRED', 'NEAR stake session requires nearCall port');
+  }
+  return ports;
+}
+
+async function readWrappedRaw(ports, tokenContract) {
+  if (!tokenContract) return 0n;
+  if (typeof ports.readWrappedRaw !== 'function') return 0n;
+  const raw = await ports.readWrappedRaw(tokenContract);
+  if (raw === null || raw === undefined) return 0n;
+  try {
+    return BigInt(String(raw));
+  } catch (_) {
+    return 0n;
+  }
+}
+
+function ensureStorageStep(ports, tokenContract, depositYocto) {
+  if (typeof ports.ensureStorage !== 'function' || !tokenContract) return;
+  return ports.ensureStorage({ tokenContract, depositYocto });
+}
+
+/**
+ * NEAR 质押会话：按池子类型决定步骤顺序（存储押金 → 包装差额 → ft_transfer_call / 原生质押），
+ * 每一步都真实广播；返回最后一步的 txHash。余额/Gas 前置校验由调用方端口 `readChainBalance` 提供，
+ * 本函数只判「该分支要求的最低 Gas」。签名与广播全部走注入的 `nearCall`。
+ */
+export async function executeNearStakeSession({ pool, amount, lockDays = 181, ports } = {}) {
+  const p = requireSessionPorts(ports);
+  if (!pool || pool.chain !== 'near') {
+    throw new NearStakeError('NEAR_POOL_REQUIRED', 'NEAR stake session requires a NEAR pool', { chain: pool && pool.chain });
+  }
+  const say = sayWith(p.translate);
+  const decimals = pool.decimals || 24;
+  const nearGas = Number(typeof p.readChainBalance === 'function' ? p.readChainBalance('near') : 0) || 0;
+  const nearCall = (call) => p.nearCall(call);
+
+  if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
+    if (nearGas < NEAR_STAKE_GAS_RESERVE.SUPPLY) {
+      throw new NearStakeError(
+        'NEAR_STAKE_GAS_INSUFFICIENT',
+        say(
+          `NEAR 余额不足以支付合约 Gas 与存储押金 (需 >= 0.12 NEAR，当前: ${nearGas.toFixed(4)} NEAR)`,
+          `Insufficient NEAR for contract gas + storage (need >= 0.12, available: ${nearGas.toFixed(4)} NEAR)`
+        ),
+        { available: nearGas, required: NEAR_STAKE_GAS_RESERVE.SUPPLY }
+      );
+    }
+    const rawAmt = toRawStakeUnits(amount, decimals);
+    const wnearRaw = await readWrappedRaw(p, pool.tokenContract);
+    const needed = BigInt(rawAmt);
+    if (wnearRaw < needed) {
+      const shortfall = (needed - wnearRaw).toString();
+      const shortfallNear = typeof p.fromBaseUnits === 'function'
+        ? Number(p.fromBaseUnits(shortfall, 24))
+        : Number(shortfall) / 1e24;
+      if (nearGas < shortfallNear + NEAR_STAKE_GAS_RESERVE.SUPPLY) {
+        throw new NearStakeError(
+          'NEAR_STAKE_GAS_INSUFFICIENT',
+          say(
+            `NEAR 余额不足以完成 Wrap 与合约存储押金 (需 >= ${(shortfallNear + NEAR_STAKE_GAS_RESERVE.SUPPLY).toFixed(4)} NEAR，当前: ${nearGas.toFixed(4)})`,
+            `Insufficient NEAR for wrap + storage deposit (need >= ${(shortfallNear + NEAR_STAKE_GAS_RESERVE.SUPPLY).toFixed(4)}, available: ${nearGas.toFixed(4)})`
+          ),
+          { available: nearGas, required: shortfallNear + NEAR_STAKE_GAS_RESERVE.SUPPLY }
+        );
+      }
+      await ensureStorageStep(p, pool.tokenContract, NEAR_STAKE_STORAGE_DEPOSIT.LOCK_STAKE);
+      await nearCall(buildNearDepositCall({ tokenContract: pool.tokenContract, shortfallYocto: shortfall }));
+    }
+    await ensureStorageStep(p, pool.contract, NEAR_STAKE_STORAGE_DEPOSIT.SUPPLY);
+    return nearCall(buildFtTransferCallCall({
+      tokenContract: pool.tokenContract,
+      receiverId: pool.contract,
+      amountRaw: rawAmt,
+      msg: '',
+      gas: NEAR_STAKE_GAS.FT_TRANSFER_CALL
+    }));
+  }
+
+  if (pool.isTokenStake && pool.tokenContract) {
+    const minGas = (pool.isBurrowSupply || pool.id === 'rhea_xrhea')
+      ? NEAR_STAKE_GAS_RESERVE.SUPPLY
+      : NEAR_STAKE_GAS_RESERVE.TOKEN_STAKE;
+    if (nearGas < minGas) {
+      throw new NearStakeError(
+        'NEAR_STAKE_GAS_INSUFFICIENT',
+        say(
+          `NEAR 余额不足以支付合约 Gas (当前: ${nearGas.toFixed(4)} NEAR)`,
+          `Insufficient NEAR for contract gas (Available: ${nearGas.toFixed(4)} NEAR)`
+        ),
+        { available: nearGas, required: minGas }
+      );
+    }
+    const storageDeposit = pool.id === 'rhea_xrhea'
+      ? NEAR_STAKE_STORAGE_DEPOSIT.LOCK_STAKE
+      : (pool.isBurrowSupply
+        ? NEAR_STAKE_STORAGE_DEPOSIT.SUPPLY
+        : (pool.isLockConvert ? NEAR_STAKE_STORAGE_DEPOSIT.LOCK_CONVERT : null));
+    // 锁仓档位先于任何链上调用校验：非法周期必须零广播拒绝。
+    let msg = '';
+    if (pool.isLockConvert) {
+      const tier = resolveStakeLockTier({ lockTiers: pool.lockTiers, lockDays });
+      msg = buildLockConvertMsg({ tokenContract: pool.tokenContract, days: tier.days });
+    }
+    if (storageDeposit) await ensureStorageStep(p, pool.contract, storageDeposit);
+    return nearCall(buildFtTransferCallCall({
+      tokenContract: pool.tokenContract,
+      receiverId: pool.contract,
+      amountRaw: toRawStakeUnits(amount, pool.decimals || 18),
+      msg,
+      gas: (pool.isLockConvert || pool.isBurrowSupply) ? NEAR_STAKE_GAS.FT_TRANSFER_CALL : NEAR_STAKE_GAS.FT_TRANSFER_CALL_BASIC
+    }));
+  }
+
+  return nearCall(buildNativeStakeCall({
+    contract: pool.contract,
+    method: pool.method || 'deposit_and_stake',
+    amountYocto: toRawStakeUnits(amount, decimals)
+  }));
+}
+
+/**
+ * 验证人 unstake_all / withdraw_all：Domain 只给步骤计划，调用形状（receiver/method/gas/deposit）
+ * 与广播在本模块完成。txHash 缺失一律抛错（绝不返回假成功）。
+ */
+export async function runValidatorAction({
+  plan,
+  accountId,
+  publicKeyStr,
+  privateKeyStr,
+  signCall,
+  explorerBase = NEAR_EXPLORER_TX
+} = {}) {
+  const step = plan && Array.isArray(plan.steps) ? plan.steps[0] : null;
+  if (!step || !step.receiverId || !step.methodName) {
+    throw new NearStakeError('NEAR_VALIDATOR_STEP_REQUIRED', 'Validator plan has no callable step');
+  }
+  if (typeof signCall !== 'function') {
+    throw new NearStakeError('NEAR_SIGN_CALL_REQUIRED', 'signCall is required');
+  }
+  if (!accountId || !publicKeyStr || !privateKeyStr) {
+    throw new NearStakeError('NEAR_TX_PARAMS_MISSING', 'Missing NEAR signing credentials');
+  }
+  const txHash = await signCall({
+    accountId,
+    publicKeyStr,
+    privateKeyStr,
+    receiverId: step.receiverId,
+    methodName: step.methodName,
+    argsJson: step.argsJson,
+    gas: step.gas,
+    depositYocto: step.depositYocto
+  });
+  if (typeof txHash !== 'string' || !txHash.trim()) {
+    throw new NearStakeError('NEAR_TX_HASH_MISSING', `Validator action returned no tx hash: ${step.methodName}`);
+  }
+  return { txHash, explorerUrl: `${explorerBase}${txHash}`, validatorId: step.receiverId };
 }
