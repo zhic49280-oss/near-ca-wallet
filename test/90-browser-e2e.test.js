@@ -2688,4 +2688,124 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-perp-back');
     await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview after E2E 30');
   });
+
+  // Earn 页三块 DOM（池列表 / 持仓区 / 质押 sheet 的锁仓档位与回执）已由 Preact 组件独占渲染，
+  // 旧分片 170 只推视图模型。本卡锁住：行数/class/APY 列存在、点卡片开 sheet、缺 APY 仍为 `--`、零第二份 DOM。
+  test('E2E 31: Earn 池列表/持仓区由 Preact 独占渲染（行数与 class、APY 列、缺值为 --、零第二份 DOM）', async () => {
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="wallet"]');
+    await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 2000, 'home view visible for E2E 31');
+    await cdp.clickReal('#view-wallet .quick-action-btn:nth-child(4)');
+    await cdp.waitFor(`!document.getElementById('view-earn')?.classList.contains('hidden')`, 2000, 'earn view visible for E2E 31');
+    await cdp.waitFor(`document.querySelectorAll('#staking-pools-list .staking-pool-card').length > 0`, 4000, 'earn pool cards rendered for E2E 31');
+
+    // 1) 单容器 / 单列表 wrapper / 卡片 id 唯一：旧分片若仍直写 innerHTML，会出现两份卡片或第二个 wrapper
+    const structure31 = await cdp.evalJs(`(() => {
+      const list = document.getElementById('staking-pools-list');
+      const cards = Array.from(document.querySelectorAll('.staking-pool-card'));
+      const ids = cards.map((el) => el.getAttribute('data-pool-id') || '');
+      return {
+        listCount: document.querySelectorAll('#staking-pools-list').length,
+        posListCount: document.querySelectorAll('#earn-my-positions-list').length,
+        wrappers: list ? list.querySelectorAll(':scope > .flex.flex-col.gap-2').length : -1,
+        cardsInList: list ? list.querySelectorAll('.staking-pool-card').length : -1,
+        cardsTotal: cards.length,
+        uniqueIds: new Set(ids).size,
+        blankIds: ids.filter((id) => !id).length,
+        apyColumns: cards.filter((el) => {
+          const col = el.querySelector(':scope > .flex.flex-col:last-child');
+          return Boolean(col && col.querySelector('span.text-emerald'));
+        }).length,
+        slotRegistered: Boolean(window.NearCAFramework && window.NearCAFramework.isPanelSlotRegistered && window.NearCAFramework.isPanelSlotRegistered('staking-pools-list'))
+      };
+    })()`);
+    assert.equal(structure31.listCount, 1, 'Earn 池列表容器必须唯一（同 id 只允许一个节点）');
+    assert.equal(structure31.posListCount, 1, 'Earn 持仓列表容器必须唯一');
+    assert.equal(structure31.slotRegistered, true, 'staking-pools-list 必须是已注册的 Preact PanelSlot');
+    assert.equal(structure31.wrappers, 1, `池列表只允许一个 Preact 列表 wrapper，实际 ${structure31.wrappers}`);
+    assert.ok(structure31.cardsInList > 0, '池行必须在 #staking-pools-list 内渲染');
+    assert.equal(structure31.cardsTotal, structure31.cardsInList, `卡片数量必须与列表内一致（旧分片不得插第二份），实际 ${structure31.cardsTotal} vs ${structure31.cardsInList}`);
+    assert.equal(structure31.uniqueIds, structure31.cardsTotal, '池行 data-pool-id 必须唯一（重复即第二份 DOM）');
+    assert.equal(structure31.blankIds, 0, '每行都必须带真实 data-pool-id');
+    assert.equal(structure31.apyColumns, structure31.cardsTotal, '每行都必须有 APY 列');
+
+    // 2) APY 列结构 + 缺值红线：静态池 apy 为 null（E2E 上游被拦），必须显示 `--`，绝不回退到 0.00%
+    const apy31 = await cdp.evalJs(`(() => {
+      const cells = Array.from(document.querySelectorAll('#staking-pools-list .staking-pool-card')).map((el) => {
+        const col = el.querySelector(':scope > .flex.flex-col:last-child');
+        const apyEl = col ? col.querySelector('span.text-emerald') : null;
+        const cs = apyEl ? getComputedStyle(apyEl) : null;
+        return {
+          text: apyEl ? apyEl.textContent.trim() : null,
+          fontSize: cs ? cs.fontSize : '',
+          fontWeight: cs ? cs.fontWeight : '',
+          color: cs ? cs.color : ''
+        };
+      });
+      return { count: cells.length, cells };
+    })()`);
+    assert.ok(apy31.count > 0, 'APY 列断言至少需要一行池卡片');
+    for (const cell of apy31.cells) {
+      assert.ok(cell.text !== null, '每行必须有 APY 文本节点');
+      assert.match(cell.text, /^(--|\d+(\.\d+)?%|ASR (估算|Est\.) ~\d+\.\d+%|(\d+)%~(\d+)%( 兑换)?)$/, `APY 列只能是百分比或 --，实际 "${cell.text}"`);
+      assert.doesNotMatch(cell.text, /^(0|0\.00)%$/, `缺 APY 时不得回退成 0%%，实际 "${cell.text}"`);
+      assert.equal(cell.fontSize, '14px', `APY 列字号必须保持 14px，实际 ${cell.fontSize}`);
+      assert.equal(cell.fontWeight, '800', `APY 列字重必须保持 800，实际 ${cell.fontWeight}`);
+      assert.notEqual(cell.color, 'rgb(0, 0, 0)', 'APY 列必须沿用 emerald 强调色，不允许掉成默认黑色');
+    }
+    assert.ok(apy31.cells.some((cell) => cell.text === '--'), '未拿到实时 APY 的池必须显示 --（零假数据红线）');
+
+    // 3) 真实点行 → 质押 sheet：标题/APY/输入框都只有一份
+    const pickedPool31 = await cdp.evalJs(`(() => {
+      const el = document.querySelector('#staking-pools-list .staking-pool-card');
+      const id = el ? el.getAttribute('data-pool-id') : '';
+      const pool = (window.NearCAState.staking.pools || []).find((p) => p && p.id === id);
+      return { id, name: pool ? String(pool.name || '') : '' };
+    })()`);
+    assert.ok(pickedPool31.id, 'E2E 31 需要至少一个可点池行');
+    await cdp.clickReal(`#staking-pools-list .staking-pool-card[data-pool-id="${pickedPool31.id}"]`);
+    await cdp.waitFor(`document.getElementById('sheet-earn-stake')?.classList.contains('open')`, 3000, 'earn stake sheet open for E2E 31');
+
+    const sheet31 = await cdp.evalJs(`(() => {
+      const sheet = document.getElementById('sheet-earn-stake');
+      const titleEl = sheet ? sheet.querySelector('#earn-selected-title') : null;
+      return {
+        titleCount: sheet ? sheet.querySelectorAll('#earn-selected-title').length : -1,
+        title: titleEl ? String(titleEl.textContent || '').trim() : '',
+        apyText: String(document.getElementById('earn-live-apy')?.textContent || '').trim(),
+        rateText: String(document.getElementById('earn-live-rate')?.textContent || '').trim(),
+        amountInputs: sheet ? sheet.querySelectorAll('#earn-amount-in').length : -1,
+        selectedPoolId: window.NearCAState.staking.selectedPoolId
+      };
+    })()`);
+    assert.equal(sheet31.selectedPoolId, pickedPool31.id, '点行必须把选中池写回 state');
+    assert.equal(sheet31.titleCount, 1, '质押 sheet 标题节点必须唯一');
+    assert.ok(sheet31.title.includes(pickedPool31.name), `质押 sheet 标题必须包含池名 "${pickedPool31.name}"，实际 "${sheet31.title}"`);
+    assert.ok(sheet31.title.includes('➔'), `质押 sheet 标题必须沿用 "name (in ➔ out)" 口径，实际 "${sheet31.title}"`);
+    assert.match(sheet31.apyText, /^(--|\d+(\.\d+)?%)$/, `sheet 实时年化只能是百分比或 --，实际 "${sheet31.apyText}"`);
+    assert.match(sheet31.rateText, /^(--|1\s.+\s=\s\d+\.\d{4}\s.+)$/, `兑换比例只能是 -- 或 x.xxxx 口径，实际 "${sheet31.rateText}"`);
+    assert.equal(sheet31.amountInputs, 1, '质押金额输入框必须唯一（旧分片不得再插第二份表单）');
+
+    // 4) 持仓区：可见性与行数一致，且不存在两份渲染
+    const positions31 = await cdp.evalJs(`(() => {
+      const list = document.getElementById('earn-my-positions-list');
+      const card = document.getElementById('earn-my-positions-card');
+      const rows = list ? list.querySelectorAll(':scope > .flex.flex-col.gap-2 > div').length : -1;
+      const wrappers = list ? list.querySelectorAll(':scope > .flex.flex-col.gap-2').length : -1;
+      return {
+        rows,
+        wrappers,
+        hidden: Boolean(card && card.classList.contains('hidden')),
+        listCount: document.querySelectorAll('#earn-my-positions-list').length
+      };
+    })()`);
+    assert.equal(positions31.listCount, 1, '持仓列表容器必须唯一');
+    assert.ok(positions31.wrappers <= 1, `持仓列表最多一个 Preact wrapper，实际 ${positions31.wrappers}`);
+    assert.equal(positions31.hidden, positions31.rows === 0, `持仓卡片可见性必须与行数一致（rows=${positions31.rows}, hidden=${positions31.hidden}）`);
+    assert.ok(positions31.rows >= 0, '持仓行数必须可读');
+
+    await cdp.clickReal('#sheet-backdrop');
+    await cdp.waitFor(`!document.getElementById('sheet-earn-stake')?.classList.contains('open')`, 2000, 'earn stake sheet closed after E2E 31');
+    const lockLeaked31 = await cdp.evalJs(`document.body.classList.contains('sheet-open') || document.documentElement.classList.contains('sheet-open')`);
+    assert.equal(lockLeaked31, false, '关闭质押 sheet 必须清除滚动锁');
+  });
 });
