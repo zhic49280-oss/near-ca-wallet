@@ -355,3 +355,14 @@
 - 后果：`020` 872→64、`040` 718→595、`080` 899→842，legacy 48,249→47,261（冻结基线只减不增）；新增 3 个 Vitest 文件 104 例 + 真实 `src/near-intents.js` 接线断言；`npm run check` 全绿（Vitest 70 文件 / 997 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均还原：TTL 90s→180s 2 红、429 分类改 REJECTED 2 红（分类与重试同源后连重试用例一起红）、状态机放行 PENDING→CONFIRMED 1 红、阶段容忍 0.3%→20% 2 红、去重恒放行 2 红。
 - 仍留旧层：`080` 的 `quoteCrossChainWithDexRelayLegacy`（跨链组合路由决策树，约 558 行）与 `070-smart-hub`/`045-nearcom-confidential` 的报价拼装；`020` 的 `_livePricesCache`/`_livePricesInFlight`/`_ftIconBgStarted` 三个旧变量已无写入方（在 010 分片内，本卡文件范围外），删除随 010 切片处理；缓存版本 6 处未递增（文件均在禁止触碰清单内）。
 - 剩余风险：`020` 的行情源 URL 与超时仍是硬编码（未来若要做用户可配置的行情源，需要先抽成配置）；`080` 报价侧对 Smart Hub 仍保留 2s 软上限，超时后按 legacy 结果返回，若上游长期变慢会持续偏向 legacy（有 `console` 无告警，属既有行为）。
+
+## 2026-12-01 · C3-WALLET-STORAGE/BOOT-PLAN：020 持久化进 Infra、240 启动编排进 Domain
+
+- 背景：`020-i18n-render` 里钱包/联系人/自选/行情缓存/质押指标/在途订单的读写、TTL、形状校验、旧键迁移与 JSON 解析混在一起；`240-lifecycle` 的 `bootstrapApp` 把 vault→initState→事件→渲染→解锁→联网→注册 SW 的顺序写成一串 if。两者都只能靠旧 Node 测试与 E2E 间接验证。
+- 决定一（Infra 认字节，不认业务）：`src/infra/storage/{keys,local-store,wallet-store,caches,swap-orders}.mjs` 只做键常量、句柄、JSON 容错、载荷拆分与 TTL/形状校验；「能不能写、写哪个模式、投影是否安全」仍由 Domain（`session.mjs`）判定。secret 只在 `writeVaultWalletSplit` 的入参里透传给调用方注入的写入函数，Infra 不做模块级暂存、不进返回值。
+- 决定二（沿用旧 `safeStorage*`）：`020` 把 `000-store` 的 `safeStorageGet/Set/Remove` 包成 `{get,set,remove}` 句柄传给 Infra，而不是在 Infra 里直连 `localStorage`——否则会丢掉 `STORAGE_TOPIC_MAP` 的主题广播与配额回收（删行情/质押缓存后重试写入）。这层间接是必需的：Infra 直连 `localStorage` 会丢主题广播与配额回收。
+- 决定三（启动计划是纯函数）：`boot-plan.mjs` 的 `BOOT_STEPS`/`nextBootAction` 只回答「下一步是谁、要不要中止」，DOM/网络/timer 仍由 `240` 的 `BOOT_ACTIONS` 执行；`planBootFlags` 内部复用 `lifecycle.decideBootSecretAccess`/`shouldPollSwapOrder`，避免第二套 secret/锁判定。非法进度返回 `INVALID_STATE` 且不给步骤（fail-closed）。
+- 决定四（resume 的闸门仍走 lifecycle）：`test/unit/wallet-lifecycle-wiring.spec.mjs` 用 spy 钉死「前台恢复必须先问 `decideForegroundResume`/`planWalletSwitchCleanup`/`shouldPollSwapOrder`」。因此 `planResumeWork` 只决定「哪些动作、什么顺序」，闸门调用留在旧分片按原样调用 Domain，不在 boot-plan 里重复判定（否则接线测试变红，也等于把两套闸门并列）。
+- 决定五（缺桥降级）：`020` 缺 Infra 时钱包读返回空快照（fail-closed）、几个简单写盘退化为 `safeStorageSet + JSON.stringify`（只在没有 `src/infra.js` 的拼装宿主上生效，例如只拼三个 state 分片的 vm 沙箱，那里没有 `require` 也没有 `NearCAInfra`）；`240` 缺 `nextBootAction` 时不启动（console.warn 一次），不再保留本地兜底顺序——`index.html` 的 `framework-ui.js` 必然先于 `DOMContentLoaded` 发布桥接，缺桥等同于应用已经坏了。
+- 后果：`020` 1084→897、`240` 1033→1026，legacy 46,912→46,718（冻结基线只减不增）；新增 115 个真实行为用例（含真实 `src/state.js` 的明文写盘/旧键迁移接线）；`npm run build` + `npm run check` 全绿（Vitest 81 文件 / 1187 例、旧 `node --test` 312 例含 E2E 1–24）。4 组变异（键名、TTL、`clear_lock` 互斥、迁移标记）分别 2/2/1/1 红。
+- 剩余风险：`planBootFlags` 在渲染后一次性计算，`engage_lock`/`clear_lock` 的互斥仍依赖 Domain 的判定顺序（测试已表驱动覆盖）；在途订单/行情缓存的写入仍经旧 `safeStorage*`，配额回收行为与旧版一致但未被单测直接覆盖（E2E 覆盖了 vault 迁移与冷启动 SWR）；`240` 只减 7 行，后续若要显著瘦身需把 `renderAll`/委托事件 switch 一起改造成数据驱动（属独立卡，涉及 DOM 风险）。

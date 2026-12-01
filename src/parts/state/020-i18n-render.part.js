@@ -1,5 +1,37 @@
-  const PUBLIC_WALLETS_STORAGE_KEY = 'near_ca_wallet_public_v1';
-  const VAULT_STORAGE_KEY = 'near_ca_vault_v1';
+  // 持久化实现全部下沉到 Infra（src/infra/storage/*.mjs）：键常量、JSON 容错、钱包载荷拆分、缓存 TTL/形状。
+  // 本分片只保留浏览器侧装配（state 赋值、emitStateTopic、i18n），不再自带解析与整形逻辑。
+  // 浏览器取 globalThis.NearCAInfra（src/infra.js 先于 state.js 加载），Node 旧单测直接 require ESM。
+  let _storageInfra = undefined;
+  function storageInfra() {
+    if (_storageInfra === undefined) {
+      const host = typeof globalThis !== 'undefined' ? globalThis : null;
+      _storageInfra = (host && host.NearCAInfra) || requireDomainModule('./infra/storage/index.mjs') || null;
+      if (!_storageInfra) console.warn('[storage] infra storage unavailable; wallet/cache persistence disabled (fail-closed)');
+    }
+    return _storageInfra;
+  }
+
+  // 单次调用式访问：Infra 未装配时返回 null（调用点各自 fail-closed），不把异常抛进渲染流程。
+  function storage(name, ...args) {
+    const api = storageInfra();
+    const fn = api && api[name];
+    return typeof fn === 'function' ? fn(...args) : null;
+  }
+
+  // 000-store 的 safeStorage* 负责配额回收与 STORAGE_TOPIC_MAP 主题广播，这里只把它包成 Infra 的 Store 句柄。
+  function localStore() {
+    return { get: safeStorageGet, set: safeStorageSet, remove: safeStorageRemove };
+  }
+
+  // Infra 缺桥（只拼装旧分片、没有 src/infra.js 的宿主）时退化到“最小写盘”：不做任何形状整形，
+  // 只保证 safeStorageSet 被调用，主题广播与配额回收语义不变。
+  function persistJsonKey(key, value) {
+    try {
+      return safeStorageSet(key, JSON.stringify(value));
+    } catch (_) {
+      return false;
+    }
+  }
 
   function getWalletDomain() {
     return (typeof window !== 'undefined' && window.NearCAFramework) ||
@@ -78,7 +110,8 @@
         console.error('[security] wallet save blocked: WALLET_SESSION_DOMAIN_UNAVAILABLE');
         return false;
       }
-      return safeStorageSet(WALLETS_STORAGE_KEY, JSON.stringify({ wallets: state.wallets || [], activeWalletId: state.activeWalletId }));
+      return storage('writePlaintextWalletPayload', localStore(), { wallets: state.wallets || [], activeWalletId: state.activeWalletId })
+        ?? persistJsonKey(WALLETS_STORAGE_KEY, { wallets: state.wallets || [], activeWalletId: state.activeWalletId });
     }
     if (plan.allowed !== true) {
       console.error('[security] wallet save blocked:', plan.code || 'WALLET_SAVE_BLOCKED');
@@ -88,11 +121,12 @@
     if (plan.mode === 'vault') {
       try {
         const split = fw.splitWalletState(payload);
-        const publicSaved = safeStorageSet(PUBLIC_WALLETS_STORAGE_KEY, JSON.stringify(split.publicState));
-        if (plan.writeSecret === true) {
-          Promise.resolve(state.vault.writeSecretPayload(split.secretPayload)).catch(() => {});
-        }
-        return publicSaved;
+        return storage('writeVaultWalletSplit', localStore(), {
+          publicState: split.publicState,
+          secretPayload: split.secretPayload,
+          writeSecret: plan.writeSecret === true,
+          writeSecretPayload: (secret) => state.vault.writeSecretPayload(secret)
+        });
       } catch (err) {
         // vault 模式下任何拆分/序列化失败都不回退明文存储：payload 可能仍含 secret（fail-closed）。
         console.error('[security] wallet split rejected, plaintext fallback skipped:', (err && err.code) || err);
@@ -100,7 +134,7 @@
       }
     }
 
-    return safeStorageSet(WALLETS_STORAGE_KEY, JSON.stringify(payload));
+    return storage('writePlaintextWalletPayload', localStore(), payload) ?? persistJsonKey(WALLETS_STORAGE_KEY, payload);
   }
 
   function saveWalletsDebounced(delayMs = 250) {
@@ -120,40 +154,31 @@
     // 每次读取都以存储为准：先复位内存 wallet，任何拒绝/不完整/不可用路径都不能保留旧 secret。
     state.wallets = [];
     state.walletSecrets = null;
-    const publicRaw = safeStorageGet(PUBLIC_WALLETS_STORAGE_KEY);
+    const snap = storage('readWalletSnapshot', localStore()) || {};
     const fw = getWalletDomain();
     const planLoad = walletSessionFn('planWalletLoad');
     const plan = planLoad ? planLoad({
       vaultInitialized: Boolean(state.vaultInitialized),
-      hasVaultBlob: Boolean(safeStorageGet(VAULT_STORAGE_KEY)),
-      hasPublicBlob: Boolean(publicRaw),
+      hasVaultBlob: Boolean(snap.hasVaultBlob),
+      hasPublicBlob: Boolean(snap.hasPublicBlob),
       splitAvailable: Boolean(fw && typeof fw.splitWalletState === 'function'),
-      hasPrimaryBlob: safeStorageGet(WALLETS_STORAGE_KEY) !== null,
-      hasLegacyBlob: safeStorageGet(LEGACY_WALLETS_STORAGE_KEY) !== null
+      hasPrimaryBlob: snap.hasPrimaryBlob === true,
+      hasLegacyBlob: snap.hasLegacyBlob === true
     }) : { source: 'rejected', code: 'WALLET_SESSION_DOMAIN_UNAVAILABLE' };
     // 来源不明或 public 状态无法安全拆分 → 直接拒绝；不回退原始 JSON，也不装配（fail-closed）。
     if (plan.source === 'rejected') throw walletCodeError(plan.code, 'wallet load plan rejected');
 
     if (plan.source === 'vault_public') {
-      const split = fw.splitWalletState(JSON.parse(publicRaw));
-      const publicState = split.publicState;
-      const list = (publicState && Array.isArray(publicState.wallets)) ? publicState.wallets : [];
-      state.wallets = list;
-      state.activeWalletId = (publicState && publicState.activeWalletId) || (list[0] && list[0].id) || null;
+      const publicState = storage('splitPublicWalletState', (raw) => fw.splitWalletState(raw), snap.publicRaw);
+      state.wallets = publicState ? publicState.wallets : [];
+      state.activeWalletId = publicState ? publicState.activeWalletId : null;
       state.walletSecrets = null;
       return state.wallets;
     }
 
     const migratedFromLegacy = plan.migratedFromLegacy === true;
-    const rawJson = plan.source === 'legacy_fallback' ? safeStorageGet(LEGACY_WALLETS_STORAGE_KEY) : safeStorageGet(WALLETS_STORAGE_KEY);
-    let parsed = null;
-    if (plan.parseLegacy && rawJson) {
-      try {
-        parsed = JSON.parse(rawJson);
-      } catch (_) {
-        parsed = null;
-      }
-    }
+    const rawJson = storage('selectWalletRaw', snap, plan.source);
+    let parsed = storage('parseWalletPayload', rawJson, plan.parseLegacy === true);
 
     // 字段型秘密 fail-closed：旧明文里的 mnemonic / 各链私钥无法在同步读取里安全拆进 vault，
     // 绝不允许经 normalizeWalletRecord 装配进 NearCAState；旧明文保持原样，供下次 vault 迁移重试。
@@ -179,10 +204,10 @@
     // 缺桥或投影能力缺失时拒绝装配，绝不把原始记录塞进 NearCAState。
     const buildIndex = walletSessionFn('buildPublicWalletIndex');
     const shouldPersist = walletSessionFn('shouldPersistAfterLoad');
-    const rawList = (parsed && Array.isArray(parsed.wallets)) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+    const rawList = storage('walletRecordsOf', parsed) || [];
     const index = buildIndex ? buildIndex({
       records: rawList,
-      requestedActiveId: parsed && parsed.activeWalletId,
+      requestedActiveId: storage('requestedWalletIdOf', parsed),
       normalizeRecord: normalizeWalletRecord,
       toPublicRecord: fw.splitWalletRecord
     }) : null;
@@ -197,7 +222,7 @@
       walletCount: state.wallets.length
     });
     if (persist && saveWallets() && migratedFromLegacy) {
-      safeStorageRemove(LEGACY_WALLETS_STORAGE_KEY);
+      storage('pruneLegacyWalletBlob', localStore());
     }
     return state.wallets;
   }
@@ -237,14 +262,9 @@
   }
 
   function loadContacts() {
-    let raw = safeStorageGet(CONTACTS_STORAGE_KEY);
-    let migrated = false;
-    if (raw === null) {
-      raw = safeStorageGet(LEGACY_CONTACTS_STORAGE_KEY);
-      if (raw) migrated = true;
-    }
+    const snap = storage('readContactsSnapshot', localStore()) || { raw: null, migrated: false };
     try {
-      const parsed = raw ? JSON.parse(raw) : [];
+      const parsed = storage('parseJson', snap.raw, []);
       state.contacts = Array.isArray(parsed)
         ? parsed.filter((c) => c && typeof c.address === 'string' && c.address.trim()).map((c) => ({
             id: String(c.id || `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
@@ -254,8 +274,8 @@
             createdAt: c.createdAt || new Date().toISOString()
           }))
         : [];
-      if (migrated && state.contacts.length > 0 && saveContacts()) {
-        safeStorageRemove(LEGACY_CONTACTS_STORAGE_KEY);
+      if (snap.migrated && state.contacts.length > 0 && saveContacts()) {
+        storage('pruneLegacyContactsBlob', localStore());
       }
     } catch (_) {
       state.contacts = [];
@@ -264,221 +284,86 @@
   }
 
   function saveContacts() {
-    return safeStorageSet(CONTACTS_STORAGE_KEY, JSON.stringify(state.contacts || []));
+    return storage('writeContactsPayload', localStore(), state.contacts) ?? persistJsonKey(CONTACTS_STORAGE_KEY, state.contacts || []);
   }
 
   function loadFavoriteTokens() {
-    const raw = safeStorageGet(FAV_TOKENS_STORAGE_KEY);
-    if (!raw) {
-      state.favoriteTokenIds = [...DEFAULT_FAVORITE_TOKEN_IDS];
-      return state.favoriteTokenIds;
-    }
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        state.favoriteTokenIds = parsed
-          .map((x) => String(x || '').trim())
-          .filter(Boolean);
-        return state.favoriteTokenIds;
-      }
-    } catch (_) {}
-    state.favoriteTokenIds = [...DEFAULT_FAVORITE_TOKEN_IDS];
+    state.favoriteTokenIds = storage('readFavoriteTokenIds', localStore(), DEFAULT_FAVORITE_TOKEN_IDS) || [...DEFAULT_FAVORITE_TOKEN_IDS];
     return state.favoriteTokenIds;
   }
 
   function saveFavoriteTokens() {
-    safeStorageSet(FAV_TOKENS_STORAGE_KEY, JSON.stringify(state.favoriteTokenIds || []));
+    storage('writeFavoriteTokenIds', localStore(), state.favoriteTokenIds) ?? persistJsonKey(FAV_TOKENS_STORAGE_KEY, state.favoriteTokenIds || []);
   }
 
-  function _collectStaticCatalogTokens(reg) {
-    const out = [];
-    if (!reg) return out;
-    if (Array.isArray(reg.UNIFIED_CORE_TOKENS)) out.push(...reg.UNIFIED_CORE_TOKENS);
-    if (reg.DEX_CHAIN_TOKENS && typeof reg.DEX_CHAIN_TOKENS === 'object') {
-      for (const list of Object.values(reg.DEX_CHAIN_TOKENS)) {
-        if (Array.isArray(list)) out.push(...list);
-      }
-    }
-    return out;
-  }
-
-  function _isStaleLocalSvgLogo(tok, reg) {
-    if (!tok || typeof tok.logoURI !== 'string' || !tok.logoURI.startsWith('data:image/svg+xml')) return false;
-    const symU = String(tok.symbol || '').trim().replace(/^\$/, '').toUpperCase();
-    const mapped = reg && reg.TOKEN_ICON_MAP && (reg.TOKEN_ICON_MAP[symU] || '');
-    if (mapped && /^https?:\/\//i.test(mapped)) return true;
-    if (tok.logoURI.includes('dmlld0JveD0iMCAwIDMyIDMyIg') || tok.logoURI.includes('viewBox="0 0 32 32"')) return true;
-    return false;
+  function tokenRegistry() {
+    return (typeof globalThis !== 'undefined' && globalThis.NearCATokens) ||
+      (typeof window !== 'undefined' && window.NearCATokens) || null;
   }
 
   function loadCachedLiveTokens() {
-    const raw = safeStorageGet(LIVE_TOKENS_STORAGE_KEY);
-    if (!raw) return null;
-    try {
-      const parsed = JSON.parse(raw);
-      const updatedAt = parsed && typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0;
-      if (updatedAt && (Date.now() - updatedAt > 24 * 3600_000)) {
-        return null;
-      }
-      const list = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.tokens) ? parsed.tokens : null);
-      const dexPrices = (parsed && parsed.dexPrices && typeof parsed.dexPrices === 'object') ? parsed.dexPrices : null;
-      const dexSymPrices = (parsed && parsed.dexSymPrices && typeof parsed.dexSymPrices === 'object') ? parsed.dexSymPrices : null;
-      const reg = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens);
-      if (reg && (dexPrices || dexSymPrices)) {
-        for (const tok of _collectStaticCatalogTokens(reg)) {
-          if (!tok || (typeof tok.price === 'number' && Number.isFinite(tok.price) && tok.price > 0)) continue;
-          const bc = String(tok.blockchain || '').trim().toLowerCase();
-          const ca = String(tok.contractAddress || '').trim().toLowerCase();
-          const aid = String(tok.assetId || '').trim().toLowerCase();
-          const sym = String(tok.symbol || '').trim().toUpperCase().replace(/^\$/, '');
-          const p = (dexPrices && ca && dexPrices[`${bc}|${ca}`])
-            || (dexPrices && aid && dexPrices[`${bc}|${aid}`])
-            || (dexSymPrices && sym && dexSymPrices[sym])
-            || 0;
-          if (typeof p === 'number' && Number.isFinite(p) && p > 0) {
-            tok.price = p;
-          }
-        }
-      }
-      if (Array.isArray(list) && list.length > 0) {
-        for (const item of list) {
-          if (_isStaleLocalSvgLogo(item, reg)) item.logoURI = '';
-        }
-        if (!Array.isArray(state.liveTokens) || state.liveTokens.length === 0) {
-          state.liveTokens = list;
-        }
-        if (updatedAt && !state.pricesUpdatedAt) {
-          state.pricesUpdatedAt = updatedAt;
-        }
-        if (reg && typeof reg.setLiveDefuseTokens === 'function') {
-          reg.setLiveDefuseTokens(list);
-        }
-        const intents = (typeof globalThis !== 'undefined' && globalThis.NearCAIntents) || (typeof window !== 'undefined' && window.NearCAIntents);
-        if (intents && typeof intents.seedLivePricesCache === 'function') {
-          intents.seedLivePricesCache(list, updatedAt || Date.now());
-        }
-        return list;
-      }
-    } catch (_) {}
-    return null;
+    const cache = storage('readLiveTokensCache', localStore());
+    if (!cache) return null;
+    const reg = tokenRegistry();
+    // 冷启动 SWR：先把缓存里的 DEX 价格回填到静态目录，再决定有没有可展示的列表。
+    storage('applyCatalogPrices', storage('collectCatalogTokens', reg), cache);
+    const list = cache.list;
+    if (!Array.isArray(list) || list.length === 0) return null;
+    const iconMap = (reg && reg.TOKEN_ICON_MAP) || null;
+    for (const item of list) {
+      if (storage('isStaleLocalSvgLogo', item, iconMap)) item.logoURI = '';
+    }
+    if (!Array.isArray(state.liveTokens) || state.liveTokens.length === 0) {
+      state.liveTokens = list;
+    }
+    if (cache.updatedAt && !state.pricesUpdatedAt) {
+      state.pricesUpdatedAt = cache.updatedAt;
+    }
+    if (reg && typeof reg.setLiveDefuseTokens === 'function') {
+      reg.setLiveDefuseTokens(list);
+    }
+    const intents = (typeof globalThis !== 'undefined' && globalThis.NearCAIntents) || (typeof window !== 'undefined' && window.NearCAIntents);
+    if (intents && typeof intents.seedLivePricesCache === 'function') {
+      intents.seedLivePricesCache(list, cache.updatedAt || Date.now());
+    }
+    return list;
   }
 
   function saveCachedLiveTokens(tokensList) {
-    if (!Array.isArray(tokensList) || tokensList.length === 0) return;
     try {
-      const reg = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens);
-      const dexPrices = {};
-      const dexSymPrices = {};
-      const recordDexPrice = (tok) => {
-        if (!tok || typeof tok.price !== 'number' || !Number.isFinite(tok.price) || tok.price <= 0) return;
-        const bc = String(tok.blockchain || '').trim().toLowerCase();
-        const ca = String(tok.contractAddress || '').trim().toLowerCase();
-        const aid = String(tok.assetId || '').trim().toLowerCase();
-        const sym = String(tok.symbol || '').trim().toUpperCase().replace(/^\$/, '');
-        if (bc && ca) dexPrices[`${bc}|${ca}`] = tok.price;
-        if (bc && aid) dexPrices[`${bc}|${aid}`] = tok.price;
-        if (sym && !dexSymPrices[sym]) dexSymPrices[sym] = tok.price;
-      };
-      for (const tok of _collectStaticCatalogTokens(reg)) recordDexPrice(tok);
-
-      const deduped = [];
-      const seen = new Set();
-      for (const item of tokensList) {
-        if (!item || !item.assetId) continue;
-        recordDexPrice(item);
-        const key = String(item.assetId).toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        deduped.push(item);
-      }
-      deduped.sort((a, b) => {
-        const aPriced = typeof a.price === 'number' && Number.isFinite(a.price) && a.price > 0 ? 1 : 0;
-        const bPriced = typeof b.price === 'number' && Number.isFinite(b.price) && b.price > 0 ? 1 : 0;
-        return bPriced - aPriced;
+      const reg = tokenRegistry();
+      const payload = storage('buildLiveTokensPayload', tokensList, {
+        catalogTokens: storage('collectCatalogTokens', reg),
+        iconMap: (reg && reg.TOKEN_ICON_MAP) || null
       });
-      const capped = deduped.slice(0, 500).map((t) => {
-        const logo = String(t.logoURI || '');
-        return {
-          assetId: t.assetId,
-          symbol: t.symbol,
-          name: t.name,
-          blockchain: t.blockchain,
-          contractAddress: t.contractAddress || null,
-          decimals: t.decimals,
-          networkName: t.networkName || undefined,
-          category: t.category || undefined,
-          coingeckoId: t.coingeckoId || undefined,
-          price: typeof t.price === 'number' ? t.price : null,
-          priceUpdatedAt: t.priceUpdatedAt || null,
-          logoURI: _isStaleLocalSvgLogo(t, reg) ? '' : (logo.length <= 2048 ? logo : '')
-        };
-      });
-      const payload = {
-        updatedAt: Date.now(),
-        tokens: capped,
-        dexPrices,
-        dexSymPrices
-      };
-      safeStorageSet(LIVE_TOKENS_STORAGE_KEY, JSON.stringify(payload));
+      if (payload) storage('writeLiveTokensCache', localStore(), payload);
     } catch (_) {}
   }
 
   function loadCachedStakingMetrics() {
-    const raw = safeStorageGet(STAKING_METRICS_STORAGE_KEY);
-    if (!raw) return null;
+    const cache = storage('readStakingMetricsCache', localStore());
+    if (!cache) return null;
     try {
-      const parsed = JSON.parse(raw);
-      const updatedAt = parsed && typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0;
-      if (updatedAt && (Date.now() - updatedAt > 24 * 3600_000)) {
-        return null;
-      }
-      const byId = parsed && parsed.pools && typeof parsed.pools === 'object' ? parsed.pools : null;
-      if (!byId) return null;
       const contracts = (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) || (typeof window !== 'undefined' && window.NearCAContracts);
       const pools = (contracts && Array.isArray(contracts.STAKING_POOLS)) ? contracts.STAKING_POOLS : null;
       if (pools) {
-        for (const p of pools) {
-          const cached = p && byId[p.id];
-          if (!cached || typeof cached !== 'object') continue;
-          if (p.apy === null && typeof cached.apy === 'number' && Number.isFinite(cached.apy)) p.apy = cached.apy;
-          if (p.rate === null && typeof cached.rate === 'number' && Number.isFinite(cached.rate)) p.rate = cached.rate;
-          if (!p.tvlText && typeof cached.tvlText === 'string' && cached.tvlText) p.tvlText = cached.tvlText;
-          if ((p.tvlTokenAmount === undefined || p.tvlTokenAmount === null) && typeof cached.tvlTokenAmount === 'number' && Number.isFinite(cached.tvlTokenAmount)) p.tvlTokenAmount = cached.tvlTokenAmount;
-          if ((p.tvlUsd === undefined || p.tvlUsd === null) && typeof cached.tvlUsd === 'number' && Number.isFinite(cached.tvlUsd)) p.tvlUsd = cached.tvlUsd;
-          if (p.stakersCount === null && typeof cached.stakersCount === 'number' && Number.isFinite(cached.stakersCount)) p.stakersCount = cached.stakersCount;
-          if (!p.lockTiers && Array.isArray(cached.lockTiers)) p.lockTiers = cached.lockTiers;
-          if (!p.rateRangeText && typeof cached.rateRangeText === 'string') p.rateRangeText = cached.rateRangeText;
-        }
+        storage('applyStakingMetricsToPools', pools, cache.byId);
         if (!state.staking.pools) state.staking.pools = pools;
       }
-      if (updatedAt && !state.staking.updatedAt) {
-        state.staking.updatedAt = updatedAt;
+      if (cache.updatedAt && !state.staking.updatedAt) {
+        state.staking.updatedAt = cache.updatedAt;
       }
-      return byId;
+      return cache.byId;
     } catch (_) {}
     return null;
   }
 
   function saveCachedStakingMetrics(pools) {
-    if (!Array.isArray(pools) || pools.length === 0) return;
     try {
-      const map = {};
-      for (const p of pools) {
-        if (!p || !p.id) continue;
-        map[p.id] = {
-          apy: typeof p.apy === 'number' && Number.isFinite(p.apy) ? p.apy : null,
-          rate: typeof p.rate === 'number' && Number.isFinite(p.rate) ? p.rate : null,
-          tvlText: p.tvlText || null,
-          tvlTokenAmount: typeof p.tvlTokenAmount === 'number' && Number.isFinite(p.tvlTokenAmount) ? p.tvlTokenAmount : null,
-          tvlUsd: typeof p.tvlUsd === 'number' && Number.isFinite(p.tvlUsd) ? p.tvlUsd : null,
-          stakersCount: typeof p.stakersCount === 'number' && Number.isFinite(p.stakersCount) ? p.stakersCount : null,
-          lockTiers: Array.isArray(p.lockTiers) ? p.lockTiers : null,
-          rateRangeText: p.rateRangeText || null
-        };
-      }
-      const now = Date.now();
-      state.staking.updatedAt = now;
-      safeStorageSet(STAKING_METRICS_STORAGE_KEY, JSON.stringify({ updatedAt: now, pools: map }));
+      const payload = storage('buildStakingMetricsPayload', pools);
+      if (!payload) return;
+      state.staking.updatedAt = payload.updatedAt;
+      storage('writeStakingMetricsCache', localStore(), payload);
     } catch (_) {}
   }
 
@@ -557,138 +442,66 @@
   }
 
   function saveSwapPair() {
-    safeStorageSet(
-      SWAP_PAIR_STORAGE_KEY,
-      JSON.stringify({
-        fromAssetId: state.swap.fromAssetId || '',
-        toAssetId: state.swap.toAssetId || ''
-      })
-    );
+    storage('writeSwapPair', localStore(), state.swap) ?? persistJsonKey(SWAP_PAIR_STORAGE_KEY, {
+      fromAssetId: (state.swap && state.swap.fromAssetId) || '',
+      toAssetId: (state.swap && state.swap.toAssetId) || ''
+    });
   }
 
   function loadSwapPair() {
-    try {
-      const raw = safeStorageGet(SWAP_PAIR_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        if (parsed.fromAssetId) state.swap.fromAssetId = String(parsed.fromAssetId);
-        if (parsed.toAssetId) state.swap.toAssetId = String(parsed.toAssetId);
-      }
-    } catch (_) {}
+    const pair = storage('readSwapPair', localStore());
+    if (!pair) return;
+    if (pair.fromAssetId) state.swap.fromAssetId = pair.fromAssetId;
+    if (pair.toAssetId) state.swap.toAssetId = pair.toAssetId;
   }
 
   function getActiveSwapOrderStorageKey(walletId = state.activeWalletId) {
-    const wid = String(walletId || '').trim();
-    return wid ? `${ACTIVE_SWAP_ORDER_STORAGE_KEY}_${wid}` : ACTIVE_SWAP_ORDER_STORAGE_KEY;
+    return storage('activeSwapOrderKey', walletId) || ACTIVE_SWAP_ORDER_STORAGE_KEY;
   }
 
+  // 分键读写/迁移全在 Infra（caches.mjs）；这里只做 state 赋值与 'swap' 主题广播，保持旧渲染时序。
   function saveActiveSwapOrder(order, walletIdOverride = '') {
     try {
-      if (!order || typeof order !== 'object') {
-        const clearKey = getActiveSwapOrderStorageKey(walletIdOverride || state.activeWalletId);
-        if (clearKey === ACTIVE_SWAP_ORDER_STORAGE_KEY) {
-          safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-        } else {
-          safeStorageRemove(clearKey);
-          emitStateTopic('swap');
-        }
+      const store = localStore();
+      const plan = storage('saveActiveSwapOrderRecord', { store, order, walletId: walletIdOverride || state.activeWalletId });
+      if (!plan) {
+        store.set(storage('activeSwapOrderKey', walletIdOverride || state.activeWalletId) || ACTIVE_SWAP_ORDER_STORAGE_KEY,
+          order && typeof order === 'object' ? JSON.stringify(order) : '');
         return;
       }
-      const targetWid = String(order.walletId || walletIdOverride || state.activeWalletId || '').trim();
-      const storageKey = getActiveSwapOrderStorageKey(targetWid);
-      const payload = targetWid && !order.walletId ? { ...order, walletId: targetWid } : order;
-      safeStorageSet(storageKey, JSON.stringify(payload));
-      if (storageKey !== ACTIVE_SWAP_ORDER_STORAGE_KEY) {
-        emitStateTopic('swap');
-      }
+      if (plan.emit) emitStateTopic('swap');
     } catch (_) {}
   }
 
   function loadActiveSwapOrder(walletIdOverride = null) {
     try {
-      const targetWid = String(
-        walletIdOverride !== null && walletIdOverride !== undefined ? walletIdOverride : (state.activeWalletId || '')
-      ).trim();
-      const isExpired = (o) => Boolean(o && o.createdAt && (Date.now() - Number(o.createdAt) > 24 * 3600_000));
-      if (targetWid) {
-        const perKey = getActiveSwapOrderStorageKey(targetWid);
-        const perRaw = safeStorageGet(perKey);
-        if (perRaw) {
-          try {
-            const parsed = JSON.parse(perRaw);
-            if (parsed && typeof parsed === 'object' && parsed.createdAt) {
-              if (isExpired(parsed)) {
-                safeStorageRemove(perKey);
-                emitStateTopic('swap');
-              } else if (!parsed.walletId || parsed.walletId === targetWid) {
-                const resolved = parsed.walletId ? parsed : { ...parsed, walletId: targetWid };
-                state.swap.activeOrder = resolved;
-                return resolved;
-              }
-            }
-          } catch (_) {}
-        }
-      }
-      const raw = safeStorageGet(ACTIVE_SWAP_ORDER_STORAGE_KEY);
-      if (!raw) {
-        if (state.swap && state.swap.activeOrder && targetWid && state.swap.activeOrder.walletId && state.swap.activeOrder.walletId !== targetWid) {
-          state.swap.activeOrder = null;
-        }
-        return null;
-      }
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && parsed.createdAt) {
-        if (isExpired(parsed)) {
-          safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-          return null;
-        }
-        if (parsed.walletId && targetWid && parsed.walletId !== targetWid) {
-          safeStorageSet(getActiveSwapOrderStorageKey(parsed.walletId), JSON.stringify(parsed));
-          safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-          if (state.swap && state.swap.activeOrder && state.swap.activeOrder.walletId !== targetWid) {
-            state.swap.activeOrder = null;
-          }
-          return null;
-        }
-        if (targetWid) {
-          const migrated = parsed.walletId ? parsed : { ...parsed, walletId: targetWid };
-          safeStorageSet(getActiveSwapOrderStorageKey(targetWid), JSON.stringify(migrated));
-          safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-          emitStateTopic('swap');
-          state.swap.activeOrder = migrated;
-          return migrated;
-        }
-        state.swap.activeOrder = parsed;
-        return parsed;
-      }
+      const current = state.swap && state.swap.activeOrder;
+      const plan = storage('loadActiveSwapOrderRecord', {
+        store: localStore(),
+        walletId: walletIdOverride !== null && walletIdOverride !== undefined ? walletIdOverride : (state.activeWalletId || ''),
+        currentWalletId: current ? current.walletId : ''
+      });
+      if (!plan) return null;
+      if (plan.clear) state.swap.activeOrder = null;
+      if (plan.assign) state.swap.activeOrder = plan.order;
+      if (plan.emit) emitStateTopic('swap');
+      return plan.order;
     } catch (_) {}
     return null;
   }
 
   function clearSavedSwapOrder(walletIdOverride = null) {
     try {
-      const targetWid = String(
-        walletIdOverride !== null && walletIdOverride !== undefined ? walletIdOverride : (state.activeWalletId || '')
-      ).trim();
-      const storageKey = getActiveSwapOrderStorageKey(targetWid);
-      if (storageKey === ACTIVE_SWAP_ORDER_STORAGE_KEY) {
-        safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-      } else {
-        safeStorageRemove(storageKey);
-        emitStateTopic('swap');
+      const store = localStore();
+      const plan = storage('clearSavedSwapOrderRecord', {
+        store,
+        walletId: walletIdOverride !== null && walletIdOverride !== undefined ? walletIdOverride : (state.activeWalletId || '')
+      });
+      if (!plan) {
+        store.set(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
+        return;
       }
-      const rawLegacy = safeStorageGet(ACTIVE_SWAP_ORDER_STORAGE_KEY);
-      if (rawLegacy) {
-        try {
-          const legacy = JSON.parse(rawLegacy);
-          if (!targetWid || !legacy || !legacy.walletId || legacy.walletId === targetWid) {
-            safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-          }
-        } catch (_) {
-          safeStorageSet(ACTIVE_SWAP_ORDER_STORAGE_KEY, '');
-        }
-      }
+      if (plan.emit) emitStateTopic('swap');
     } catch (_) {}
   }
 

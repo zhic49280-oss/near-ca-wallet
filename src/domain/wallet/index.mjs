@@ -7,6 +7,7 @@
 //   Domain 用例模块本身不 import src/chains）
 import * as walletSession from './session.mjs';
 import * as walletLifecycle from './lifecycle.mjs';
+import * as walletBootPlan from './boot-plan.mjs';
 import * as nearKeysView from './near-keys.mjs';
 import * as balanceSync from './balance-sync.mjs';
 import * as nearKeysChains from '../../chains/near/keys.mjs';
@@ -17,11 +18,13 @@ export * from './secret-scan.mjs';
 export * from './receive-addresses.mjs';
 export * from './session.mjs';
 export * from './lifecycle.mjs';
+export * from './boot-plan.mjs';
 export * from './near-keys.mjs';
 export * from './balance-sync.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
+publishExecutionBridge('walletBootPlan', walletBootPlan);
 publishExecutionBridge('nearKeysView', nearKeysView);
 publishExecutionBridge('balanceSync', balanceSync);
 publishExecutionBridge('nearKeys', nearKeysChains);
