@@ -16,6 +16,7 @@ import {
   isValidSolanaAddress,
   sendSolanaTransaction
 } from '../../chains/solana/transfer.mjs';
+import { NEAR_MPC_SOLANA_PATH, NEAR_MPC_SOLANA_DOMAIN } from '../../chains/near/mpc.mjs';
 
 const SOL_DECIMALS = 9;
 const SPL_DEFAULT_DECIMALS = 6;
@@ -59,7 +60,13 @@ function resolveSolanaSigner({ wallet, cryptoEngine, requestMpcSignature }) {
     return createLocalSolanaSigner({ cryptoEngine, seedHex, address });
   }
   if (typeof requestMpcSignature === 'function' && hasNearMpcCredentials(wallet)) {
-    return createMpcSolanaSigner({ requestMpcSignature, wallet, address, path: 'solana-1', domainId: 1 });
+    return createMpcSolanaSigner({
+      requestMpcSignature,
+      wallet,
+      address,
+      path: NEAR_MPC_SOLANA_PATH,
+      domainId: NEAR_MPC_SOLANA_DOMAIN
+    });
   }
   throw new SolanaTransferError('SOLANA_SIGNER_REQUIRED', 'NEAR Master Account or MPC Solana address unavailable');
 }
@@ -296,14 +303,14 @@ export async function executeSolanaSplTransferOnChain({
 /**
  * 过渡接线：把旧 NearCAContracts 暴露的 RPC / MPC / 余额校验包成 Domain 处理器。
  * 缺 RPC 能力时返回 null，调用方回退到旧实现（不被静默吞掉）。
+ * 签名引擎只接受注入（Domain 不得直接依赖 Infra）：未注入时由 Chains 侧默认取
+ * `src/infra/crypto`，不再读全局 NearCACrypto。
  */
 export function createSolanaTransferHandlers({ contracts = {}, cryptoEngine = null, explorerBase = SOLANA_SOLSCAN_TX } = {}) {
   if (!contracts || typeof contracts.callSolanaRpc !== 'function') return null;
-  const host = typeof globalThis !== 'undefined' ? globalThis : {};
-  const engine = cryptoEngine || host.NearCACrypto || (host.NearCA && host.NearCA.crypto) || null;
   const deps = {
     runRpc: (method, params, timeoutMs) => contracts.callSolanaRpc(method, params, timeoutMs),
-    cryptoEngine: engine,
+    cryptoEngine: cryptoEngine || null,
     requestMpcSignature:
       typeof contracts.requestNearMpcChainSignature === 'function'
         ? (req) => contracts.requestNearMpcChainSignature(req)

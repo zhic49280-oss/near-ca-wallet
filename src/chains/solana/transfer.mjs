@@ -13,6 +13,7 @@ import {
   sha256BytesAsync
 } from '../utils/bytes.mjs';
 import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.mjs';
+import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
 
 export const SOLANA_SYSTEM_PROGRAM_ID = '11111111111111111111111111111111';
 export const SOLANA_ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';
@@ -297,9 +298,13 @@ function normalizeSignature(value) {
   return null;
 }
 
-/** 本地私钥（seed hex）签名器：Ed25519 引擎由调用方注入，绝不伪造签名。 */
-export function createLocalSolanaSigner({ cryptoEngine, seedHex, address } = {}) {
-  if (!cryptoEngine || typeof cryptoEngine.ed25519SignAsync !== 'function') {
+/**
+ * 本地私钥（seed hex）签名器：Ed25519 引擎默认取 Infra 层唯一实现（`src/infra/crypto`），
+ * 调用方仍可注入自定义引擎；两者都不可用时显式抛错，绝不伪造签名。
+ */
+export function createLocalSolanaSigner({ cryptoEngine = null, seedHex, address } = {}) {
+  const engine = cryptoEngine || infraCrypto;
+  if (!engine || typeof engine.ed25519SignAsync !== 'function') {
     throw new SolanaTransferError('SOLANA_CRYPTO_UNAVAILABLE', 'NearCACrypto.ed25519SignAsync unavailable');
   }
   const seed = String(seedHex || '').trim();
@@ -308,7 +313,7 @@ export function createLocalSolanaSigner({ cryptoEngine, seedHex, address } = {})
   return {
     address: signerAddress,
     async signMessage(messageBytes) {
-      const sig = normalizeSignature(await cryptoEngine.ed25519SignAsync(messageBytes, seed));
+      const sig = normalizeSignature(await engine.ed25519SignAsync(messageBytes, seed));
       if (!sig || sig.length !== SOLANA_SIGNATURE_LENGTH) {
         throw new SolanaTransferError('SOLANA_SIGNATURE_INVALID', 'Ed25519 signer returned no valid 64-byte signature');
       }

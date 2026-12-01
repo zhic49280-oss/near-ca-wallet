@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T07:28:02.002Z",
-  "totalLines": 45719,
+  "generatedAt": "2026-12-01T07:52:36.463Z",
+  "totalLines": 43414,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -76,23 +76,7 @@
     },
     {
       "path": "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-      "lines": 829
-    },
-    {
-      "path": "src/parts/crypto-engine/010-address-encoding.part.js",
-      "lines": 373
-    },
-    {
-      "path": "src/parts/crypto-engine/020-secp256k1-bip32.part.js",
-      "lines": 324
-    },
-    {
-      "path": "src/parts/crypto-engine/030-ed25519-derivation.part.js",
-      "lines": 473
-    },
-    {
-      "path": "src/parts/crypto-engine/040-intents-mpc-vault.part.js",
-      "lines": 346
+      "lines": 40
     },
     {
       "path": "src/parts/near-intents/000-core-utils.part.js",
