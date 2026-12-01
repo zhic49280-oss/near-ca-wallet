@@ -254,9 +254,5 @@ test('v6.40 UX Audit Fixes: Always-on K-line bar, full-width chart without right
   assert.equal(state.i18nDict?.zh?.['perp.obBidPx'], undefined, 'Dead unused key perp.obBidPx must remain removed');
   assert.equal(state.i18nDict?.zh?.['perp.obPriceShort'], '价格 (USDC)', 'Orderbook header must use unified Price label in zh');
   assert.equal(state.i18nDict?.en?.['perp.obPriceShort'], 'Price (USDC)', 'Orderbook header must use unified Price label in en');
-
-  const dictSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/state/010-i18n-dict.part.js'), 'utf8');
-  assert.ok(dictSrc.includes("'perp.obPriceShort': '价格 (USDC)'"));
-  assert.ok(dictSrc.includes("'perp.obPriceShort': 'Price (USDC)'"));
-  assert.equal(dictSrc.includes('perp.obBidPx'), false, 'Dead key perp.obBidPx must not exist in i18n dictionary source');
+  assert.equal(Object.prototype.hasOwnProperty.call(state.i18nDict.zh, 'perp.obBidPx'), false, 'Dead key perp.obBidPx must not exist in i18n dictionary');
 });

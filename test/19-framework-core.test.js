@@ -55,6 +55,8 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
     mod.exports,
     (id) => {
       if (id === 'preact/hooks') return mockPreactHooks;
+      // useWalletStore 以 side-effect import 引入 i18n 词典（发布 globalThis.NearCAI18n），这里返回同一 ESM 命名空间。
+      if (id === '../i18n/dict.mjs') return require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
       throw new Error(`Unexpected require: ${id}`);
     },
     mod,
@@ -154,6 +156,9 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
   };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
+  // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
+  const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
+  sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
 
   vm.runInNewContext(combined, sandbox);
   const st = sandbox.NearCAState;
