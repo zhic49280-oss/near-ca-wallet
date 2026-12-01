@@ -27,6 +27,21 @@ export const NEAR_GAS_RESERVE = Object.freeze({
   SUPPLY: 0.12
 });
 
+/**
+ * 质押前置校验里的「原生 Gas 预留」（NEAR，非 yocto）：NEAR 统一按 wrap-supply 口径 0.12，
+ * ETH 0.005，其余链 0.002（与迁移前 169 的内联三元表达式逐值一致）。
+ */
+export const STAKE_GAS_RESERVE_BY_CHAIN = Object.freeze({
+  near: 0.12,
+  eth: 0.005,
+  fallback: 0.002
+});
+
+export function resolveStakeGasReserve(pool) {
+  const chain = String((pool && pool.chain) || '').toLowerCase();
+  return STAKE_GAS_RESERVE_BY_CHAIN[chain] ?? STAKE_GAS_RESERVE_BY_CHAIN.fallback;
+}
+
 export const EARN_DEFAULT_LOCK_TIERS = Object.freeze([15, 45, 91, 181]);
 
 export class EarnExecuteError extends Error {
@@ -128,6 +143,60 @@ export function assertStakePreconditions({
     });
   }
   return { amount: amt, available, isNativeWrapSupply: true, nativeShortfall, gasReserve: reserve, nativeAvailable: native };
+}
+
+/**
+ * 质押前置校验的入参装配（唯一实现）：把钱包快照/池配置/端口能力收敛成
+ * `assertStakePreconditions` 与 `validateSufficientChainBalance` 两段可执行参数。
+ * 只做本地数值整理，不发请求、不碰私钥；池子缺失返回 null（调用方必须拒绝下单）。
+ *
+ * @param {object} args
+ * @param {object} args.pool 池配置
+ * @param {number|string} args.amount 用户输入数量
+ * @param {number|null} args.available 该池可用余额（Domain available.mjs 口径）
+ * @param {object} args.wallet 钱包快照（只读余额字段）
+ * @param {(pool:object)=>number|null} [args.readWrappedBalance] wrap 代币余额读取（注入）
+ * @param {Record<string, number>} [args.gasBuffers] 链级 Gas buffer 表（注入 DEFAULT_GAS_BUFFERS）
+ */
+export function buildStakePreflightPlan({
+  pool = null,
+  amount = 0,
+  available = null,
+  wallet = null,
+  readWrappedBalance = null,
+  gasBuffers = null
+} = {}) {
+  if (!pool) return null;
+  const chain = pool.chain;
+  const nativeBalances = (wallet && wallet.nativeBalances) || {};
+  const rawNative = nativeBalances[chain] !== undefined && nativeBalances[chain] !== null
+    ? nativeBalances[chain]
+    : (chain === 'near' && wallet ? wallet.nearBalance : 0);
+  const nativeAvailable = asFinite(rawNative ?? 0, 0);
+  const isNativeWrapSupply = Boolean(pool.isNativeWrapSupply);
+  const wrappedBalance = isNativeWrapSupply && typeof readWrappedBalance === 'function'
+    ? asFinite(readWrappedBalance(pool), 0)
+    : null;
+  const buffers = gasBuffers && typeof gasBuffers === 'object' ? gasBuffers : {};
+  const isTokenSide = Boolean(pool.isTokenStake || isNativeWrapSupply);
+  return {
+    preflight: {
+      pool,
+      amount,
+      available,
+      nativeAvailable,
+      wrappedBalance,
+      gasReserve: resolveStakeGasReserve(pool),
+      minNativeBuffer: asFinite(buffers[String(chain || '').toLowerCase()], 0)
+    },
+    validate: {
+      chain,
+      tokenSymbol: pool.inSymbol,
+      amount,
+      isNative: !pool.isTokenStake && !isNativeWrapSupply,
+      tokenBalance: isTokenSide ? available : null
+    }
+  };
 }
 
 /** 锁仓周期校验（仅 isLockConvert 池子）：必须是整数且命中池子的档位。 */

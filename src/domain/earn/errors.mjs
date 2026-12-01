@@ -32,6 +32,8 @@ export function describeEarnError(err, t, ctx = {}) {
       return t('缺少 Burrow 代币合约地址', 'Missing Burrow token contract');
     case 'EARN_AMOUNT_INVALID':
       return ctx.amountMessage || t('数量必须大于 0', 'Amount must be positive');
+    case 'EARN_TX_HASH_MISSING':
+      return t('链上交易未返回哈希，操作未确认，请稍后重试', 'No tx hash returned — operation not confirmed. Please retry.');
     case 'EARN_BELOW_MIN_STAKE': {
       const minStake = Number(d.minStake) || 0;
       const symbol = d.tokenSymbol || ctx.symbol || '';

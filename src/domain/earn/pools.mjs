@@ -202,6 +202,34 @@ export function getEarnPoolLockupKind(pool) {
   return '';
 }
 
+/** 质押人数展示：真实正整数才千分位，其余（0/缺值/非数字）一律 `--`，绝不用 0 冒充。 */
+export function resolvePoolStakersText(pool) {
+  const count = pool && pool.stakersCount;
+  if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) return '--';
+  return count.toLocaleString('en-US');
+}
+
+/**
+ * 锁仓/冷却提示文案（唯一实现）：类型码来自 getEarnPoolLockupKind，文案由调用方注入的 `t` 决定。
+ * 未命中返回 ''（调用方据此隐藏提示行）。
+ */
+export function buildEarnLockupNotice(pool, t = (zh) => zh) {
+  const kind = getEarnPoolLockupKind(pool);
+  if (kind === EARN_LOCKUP_KIND.JUPITER_LOCK) {
+    return t('⚠️ 注意：Jupiter DAO 质押将开启永久锁仓，解锁需 30 天冷却期，且需参与治理投票才有 ASR 奖励。', '⚠️ Note: Jupiter DAO staking enables max lock (30-day unlock cooldown) and requires governance voting for ASR rewards.');
+  }
+  if (kind === EARN_LOCKUP_KIND.SUSDE_COOLDOWN) {
+    return t('⚠️ 注意：sUSDe 赎回需 7 天冷却期，期间资金不可提前提取。', '⚠️ Note: sUSDe unstaking requires a 7-day cooldown before withdrawal.');
+  }
+  if (kind === EARN_LOCKUP_KIND.NEAR_LST_COOLDOWN) {
+    return t('⚠️ 注意：NEAR 流动性质押常规解押需 2~3 天（4 Epochs）冷却期。', '⚠️ Note: NEAR liquid staking unstake requires ~2-3 days (4 epochs) cooldown.');
+  }
+  if (kind === EARN_LOCKUP_KIND.ORHEA_LOCK) {
+    return t('⚠️ 注意：oRHEA 转换按所选锁仓天数（15~181 天）到期后方可领取。', '⚠️ Note: oRHEA conversion is locked for the selected period (15–181 days) until maturity.');
+  }
+  return '';
+}
+
 /**
  * 实时 APY（百分数）：apyMap 优先（live 指标），回落 pool.apy；只接受 > 0 的有限数字，其余 null。
  * 与 formatPoolApyText 的区别：那个是池列表的展示口径（含锁定兑换区间），这里是下单预览口径。
