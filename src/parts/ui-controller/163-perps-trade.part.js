@@ -565,10 +565,10 @@
     return t('止盈止损校验暂不可用，请刷新页面重试', 'TP/SL validation unavailable; please reload');
   }
 
+  // 合约 sheet 的行渲染（筛选/排序/搜索/自选/成交额）由 Preact（PerpMarketsSheetPanel）单源完成；
+  // 旧分片只把搜索框与筛选状态同步进 state 并通知框架重绘，不再构造任何行 DOM（避免双重渲染）。
   function renderPerpMarketsSheet() {
     const st = getState();
-    const tokens = getTokens();
-    const hl = getHyperliquid();
     const listEl = $('perp-market-list');
     if (!listEl) return;
     const q = String($('perp-market-search')?.value || st.perp.marketSearch || '').trim().toUpperCase();
@@ -581,49 +581,9 @@
         btn.classList.toggle('active', btn.getAttribute('data-mkt-filter') === activeFilter);
       });
     }
-
-    // 合约列表筛选/排序在 Domain（filterAndSortPerpMarketSheet）；关键词与分类同时生效。
-    const filterSheet = perpDomainFn('filterAndSortPerpMarketSheet');
-    const filtered = filterSheet
-      ? filterSheet({
-          markets: st.perp.markets,
-          query: q,
-          filter: activeFilter,
-          pinned: (hl && hl.PINNED_COINS) || ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'],
-          hotLimit: 45,
-          limit: 120
-        })
-      : (Array.isArray(st.perp.markets) ? [...st.perp.markets] : []);
-
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const favList = getPerpFavoriteCoins();
-    const favsExact = new Set(favList);
-    const favsUpper = new Set(favList.map((x) => String(x || '').toUpperCase()));
-    const volumeText = perpDomainFn('formatPerpVolumeUsd');
-    if (fw && typeof fw.mountPerpMarketsSheetPanel === 'function') {
-      const vmRows = filtered.slice(0, 120).map((m) => {
-        const volText = volumeText ? volumeText(m.dayNtlVlm) : '--';
-        const dexTag = m.dex ? String(m.dex).toUpperCase() : (typeof extractPerpDexBadge === 'function' ? extractPerpDexBadge(m.name) : '');
-        const coinKey = String(m.name || '');
-        return {
-          ...m,
-          pair: m.pairLabel || formatPerpDisplayPair(m.name),
-          dexTag,
-          volText: `${t('24h量', '24h Vol')} ${volText}`,
-          isFav: favsExact.has(coinKey) || favsUpper.has(coinKey.toUpperCase())
-        };
-      });
-      fw.mountPerpMarketsSheetPanel(listEl, {
-        markets: vmRows,
-        selectedCoin: st.perp.selectedCoin || 'BTC',
-        emptyText: t('未找到匹配市场', 'No matching market'),
-        isEn: st.lang === 'en',
-        formatPerpPx
-      });
-    } else {
-      const html = filtered.slice(0, 120).map((m) => `<div class="perp-mkt-row" data-perp-coin="${escapeHtml(m.name)}">${escapeHtml(m.pairLabel || formatPerpDisplayPair(m.name))}</div>`).join('');
-      setHtmlIfChanged(listEl, html);
-    }
+    if (fw && typeof fw.mountPerpMarketsSheetPanel === 'function') fw.mountPerpMarketsSheetPanel(listEl, {});
+    else if (typeof st.emitStateTopic === 'function') st.emitStateTopic('perp');
   }
 
   function openPerpMarketsSheet() {

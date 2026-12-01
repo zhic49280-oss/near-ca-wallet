@@ -93,7 +93,11 @@ test('v6.24 UI & UX Fixes: kPEPE/kBONK/kSHIB perp icon normalization preserves k
   const khypeIcon = tokenRegistry.resolveTokenIcon({ symbol: 'kHYPE', blockchain: 'hype' });
   assert.notEqual(khypeIcon.primaryUrl, tokenRegistry.resolveTokenIcon({ symbol: 'HYPE', blockchain: 'hype' }).primaryUrl, 'kHYPE must retain its dedicated icon');
 
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+  ].join('\n');
   assert.ok(perpHtml.includes('id="perp-tpsl-drawer"'), 'Perp TP/SL container must exist in PerpsView');
   assert.ok(perpHtml.includes('id="perp-tp-input"') && perpHtml.includes('id="perp-sl-input"'), 'Perp TP/SL inputs must be rendered inline');
   assert.ok(perpHtml.includes('perp-okx-stats-strip'), 'Perp metadata must use compact OKX stats strip');
@@ -718,20 +722,34 @@ test('v6.25 Two-Stage Perp Overview, Search+Sort Filter Fix, Real Maker/Taker Fe
     });
     assert.ok(Math.abs(makerEval.estFeeUsd - 0.15) < 1e-6, 'Post-Only maker fee = $1000 * 0.00015 = $0.15');
 
+    // 市场 sheet 的筛选/排序/行渲染由 Domain（filterAndSortPerpMarketSheet）+ Preact（PerpMarketsSheetPanel）单源负责；
+    // 旧分片只把搜索/筛选同步进 state 并下发挂载，绝不再拼行 HTML（否则双重渲染）。
+    const { filterAndSortPerpMarketSheet } = require('../src/domain/perps/markets.mjs');
+    const filterSheet = (query, filter) => filterAndSortPerpMarketSheet({
+      markets: state.perp.markets,
+      query,
+      filter,
+      pinned: ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'],
+      hotLimit: 45,
+      limit: 120
+    }).map((m) => m.pairLabel);
+
     // Market search + gainers sort MUST both apply even when query is non-empty!
     domMap.get('perp-market-search').value = 'C';
     state.perp.marketFilter = 'gainers';
     uiController.renderPerpMarketsSheet();
-    const sheetHtml = domMap.get('perp-market-list').innerHTML;
-    assert.ok(sheetHtml.includes('CRCL-USDC') && sheetHtml.includes('BTC-USDC'));
-    assert.equal(sheetHtml.includes('-PERP'), false, 'Market sheet must use -USDC naming, never -PERP');
-    assert.ok(sheetHtml.indexOf('CRCL-USDC') < sheetHtml.indexOf('BTC-USDC'), 'gainers filter must sort CRCL (+4.17%) ahead of BTC (+1.69%) even with search="C"');
+    assert.equal(state.perp.marketSearch, 'C', 'legacy shard must sync the search query into state (Preact reads it)');
+    assert.equal(domMap.get('perp-market-list').innerHTML, '', 'legacy shard must not build market row HTML anymore (Preact owns the list)');
+    const gainerPairs = filterSheet('C', 'gainers');
+    assert.ok(gainerPairs.includes('CRCL-USDC') && gainerPairs.includes('BTC-USDC'), `gainers+query must keep CRCL and BTC, got ${gainerPairs.join(',')}`);
+    assert.equal(gainerPairs.some((pair) => pair.includes('-PERP')), false, 'Market sheet must use -USDC naming, never -PERP');
+    assert.ok(gainerPairs.indexOf('CRCL-USDC') < gainerPairs.indexOf('BTC-USDC'), 'gainers filter must sort CRCL (+4.17%) ahead of BTC (+1.69%) even with search="C"');
 
     state.perp.marketFilter = 'stocks';
     domMap.get('perp-market-search').value = '';
     uiController.renderPerpMarketsSheet();
-    const stocksHtml = domMap.get('perp-market-list').innerHTML;
-    assert.ok(stocksHtml.includes('CRCL-USDC') && !stocksHtml.includes('BTC-USDC'));
+    const stockPairs = filterSheet('', 'stocks');
+    assert.ok(stockPairs.includes('CRCL-USDC') && !stockPairs.includes('BTC-USDC'), `stocks filter must only keep HIP-3 markets, got ${stockPairs.join(',')}`);
 
     uiController.openPerpTradeScreen('xyz:CRCL');
     assert.equal(state.perp.subView, 'trade');
@@ -828,7 +846,11 @@ test('v6.25->v6.29 Unified Pure-External Gas Model: exact input matches quote/br
 
 test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollability Fixes', () => {
   assert.equal(state.perp.showChart, true, 'K-line chart must be enabled by default');
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+  ].join('\n');
   assert.equal(/id="perp-chart-wrap"[^>]*\bhidden\b/.test(perpHtml), false, '#perp-chart-wrap must not start hidden');
   assert.ok(perpHtml.includes("'1d'") && perpHtml.includes('data-iv={iv}'), 'Interval pills must include 1d');
 
@@ -992,7 +1014,11 @@ test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapsh
 });
 
 test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping Arbitrum ETH gas check', () => {
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+  ].join('\n');
   for (const id of ['perp-meta-notional', 'perp-meta-size', 'perp-meta-liq', 'perp-meta-fee']) {
     assert.ok(perpHtml.includes(id), `Perp order ticket must retain ${id}`);
   }

@@ -1883,4 +1883,124 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.deepEqual(pageErrors, [], `Perps UI must not throw, got ${JSON.stringify(pageErrors)}`);
     assert.deepEqual(consoleErrors, [], `Perps UI must not log console errors, got ${JSON.stringify(consoleErrors)}`);
   });
+
+  test('E2E 27: 合约市场 sheet 行数量/class、点行进交易、单位切换、TP-SL 非法值本地拒绝、资金费率面板字段', async () => {
+    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'perp overview visible for E2E 27');
+    await cdp.waitFor(`document.querySelectorAll('#perp-overview-list .perp-overview-row').length > 0`, 3000, 'perp overview rows ready for E2E 27');
+    await cdp.clickReal('#perp-overview-list .perp-overview-row');
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible for E2E 27');
+
+    // 1) 市场 sheet：行数量 = state 里的真实合约数（Preact 单源），class/data 属性逐行一一对应
+    await cdp.clickReal('#perp-coin-btn');
+    await cdp.waitFor(`document.getElementById('sheet-perp-markets')?.classList.contains('open')`, 2000, 'markets sheet open');
+    await cdp.waitFor(`document.querySelectorAll('#perp-market-list .perp-market-item').length >= 40`, 3000, 'markets sheet rows rendered');
+    // 价格以美元符号开头用 fromCharCode(36) 构造，避免模板字符串里的 $ 转义歧义。
+    const sheetShape = await cdp.evalJs(`(() => {
+      const list = document.getElementById('perp-market-list');
+      const rows = Array.from(list.querySelectorAll('.perp-market-item'));
+      const markets = (window.NearCAState.perp.markets || []).map((m) => m.name);
+      const USD = String.fromCharCode(36);
+      const fails = { role: 0, tabindex: 0, action: 0, coin: 0, badge: 0, starAction: 0, starStop: 0, starGlyph: 0, price: 0 };
+      rows.forEach((r) => {
+        const star = r.querySelector('button.btn-ghost-sm');
+        const pxEl = r.lastElementChild ? r.lastElementChild.querySelector('strong') : null;
+        const px = ((pxEl && pxEl.textContent) || '').trim();
+        if (r.getAttribute('role') !== 'button') fails.role += 1;
+        if (r.getAttribute('tabindex') !== '0') fails.tabindex += 1;
+        if (r.getAttribute('data-action') !== 'select-perp-market') fails.action += 1;
+        if (!r.getAttribute('data-coin')) fails.coin += 1;
+        if (r.querySelectorAll('.ca-badge').length !== 1) fails.badge += 1;
+        if (!star || star.getAttribute('data-action') !== 'toggle-perp-fav') fails.starAction += 1;
+        if (!star || star.getAttribute('data-stop') !== '1') fails.starStop += 1;
+        const glyph = ((star && star.textContent) || '').trim();
+        if (glyph !== '★' && glyph !== '☆') fails.starGlyph += 1;
+        if (px.charAt(0) !== USD && px !== '--') fails.price += 1;
+      });
+      return {
+        fails,
+        wrappers: list.children.length,
+        wrapperClass: list.children[0] ? list.children[0].className : '',
+        rowCount: rows.length,
+        marketCount: markets.length,
+        uniqueCoins: new Set(rows.map((r) => r.getAttribute('data-coin'))).size,
+        bad: Object.keys(fails).reduce((n, k) => n + fails[k], 0),
+        hasVolText: (rows[0].textContent || '').includes('24h量'),
+        legacyRows: list.querySelectorAll('.perp-mkt-row').length
+      };
+    })()`);
+    assert.equal(sheetShape.wrappers, 1, `markets sheet must render a single Preact wrapper, got ${sheetShape.wrappers}`);
+    assert.equal(sheetShape.wrapperClass, 'flex flex-col gap-1', `sheet wrapper class must stay unchanged, got "${sheetShape.wrapperClass}"`);
+    assert.equal(sheetShape.rowCount, sheetShape.marketCount, `sheet rows must equal real market count (${sheetShape.marketCount}), got ${sheetShape.rowCount}`);
+    assert.equal(sheetShape.uniqueCoins, sheetShape.rowCount, 'sheet rows must not duplicate coins (double render)');
+    assert.equal(sheetShape.bad, 0, `every .perp-market-item must keep role/tabindex/data-action/star/leverage-badge/price markup, fails: ${JSON.stringify(sheetShape.fails)}`);
+    assert.equal(sheetShape.hasVolText, true, 'sheet rows must keep the "24h量 $x" volume line');
+    assert.equal(sheetShape.legacyRows, 0, 'old shard must not inject legacy .perp-mkt-row markup');
+
+    // 2) 点行进入交易页：sheet 关闭 + 头部币对跟随 + 概览页隐藏
+    await cdp.clickReal('#perp-market-list .perp-market-item[data-coin="ETH"]');
+    await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'trade panel visible after sheet row click');
+    const enteredTrade = await cdp.evalJs(`(() => ({
+      coin: window.NearCAState.perp.selectedCoin,
+      title: (document.getElementById('perp-coin-name')?.textContent || '').trim(),
+      sheetOpen: document.getElementById('sheet-perp-markets')?.classList.contains('open'),
+      overviewHidden: document.getElementById('perp-overview-panel')?.classList.contains('hidden')
+    }))()`);
+    assert.equal(enteredTrade.coin, 'ETH', `sheet row click must select ETH, got ${enteredTrade.coin}`);
+    assert.ok(enteredTrade.title.includes('ETH'), `trade header must follow sheet row, got "${enteredTrade.title}"`);
+    assert.equal(enteredTrade.sheetOpen, false, 'markets sheet must close after selecting a market');
+    assert.equal(enteredTrade.overviewHidden, true, 'overview panel must be hidden in trade view');
+
+    // 3) 单位切换：USDC ▾ <-> <base> ▾，保证金输入框 placeholder 同步（币/张）
+    const unitBefore = await cdp.evalJs(`(document.getElementById('btn-perp-input-unit')?.textContent || '').trim()`);
+    assert.match(unitBefore, /USDC ▾/, `unit toggle must start on USDC, got "${unitBefore}"`);
+    await cdp.clickReal('#btn-perp-input-unit');
+    await cdp.waitFor(`(document.getElementById('btn-perp-input-unit')?.textContent || '').includes('ETH')`, 2000, 'unit switched to coin');
+    const coinUnit = await cdp.evalJs(`(() => ({
+      btn: (document.getElementById('btn-perp-input-unit')?.textContent || '').trim(),
+      ph: document.getElementById('perp-margin-input')?.getAttribute('placeholder') || ''
+    }))()`);
+    assert.match(coinUnit.btn, /^ETH ▾$/, `coin unit toggle must show "ETH ▾", got "${coinUnit.btn}"`);
+    assert.match(coinUnit.ph, /ETH/, `coin unit placeholder must mention ETH, got "${coinUnit.ph}"`);
+    await cdp.clickReal('#btn-perp-input-unit');
+    await cdp.waitFor(`(document.getElementById('btn-perp-input-unit')?.textContent || '').includes('USDC')`, 2000, 'unit switched back to USDC');
+
+    // 4) 资金费率面板：右侧盘口顶部 1h 费率 + 结算倒计时字段（Domain 计算）
+    const funding = await cdp.evalJs(`(() => {
+      const row = document.querySelector('#perp-trade-panel .perp-ob-funding-row');
+      const el = document.getElementById('perp-ob-funding-countdown');
+      return {
+        hasRow: Boolean(row),
+        label: (row?.querySelector('.meta-key')?.textContent || '').trim(),
+        text: (el?.textContent || '').trim(),
+        cls: el?.getAttribute('class') || ''
+      };
+    })()`);
+    assert.equal(funding.hasRow, true, '.perp-ob-funding-row must stay in the orderbook header');
+    assert.match(funding.label, /资金费率/, `funding row label must stay 资金费率(1h)/倒计时, got "${funding.label}"`);
+    assert.match(funding.text, /^-?\d+\.\d+% \/ (?:\d{1,2}:\d{2}(?::\d{2})?|--)$/, `funding countdown must render "rate / countdown", got "${funding.text}"`);
+    assert.equal(funding.cls, 'mono', `funding countdown class must stay mono, got "${funding.cls}"`);
+
+    // 5) TP-SL 非法值本地拒绝：不弹假执行、不打交易所 API
+    const attemptsBefore = perpOrderAttempts;
+    await cdp.typeReal('#perp-margin-input', '10');
+    await cdp.waitFor(`document.getElementById('btn-perp-submit-long')?.disabled === false`, 2000, '#btn-perp-submit-long enabled after margin input');
+    await cdp.typeReal('#perp-tp-input', '-5');
+    await cdp.clickReal('#btn-perp-submit-long');
+    await cdp.waitFor(`(document.getElementById('toast')?.textContent || '').includes('止盈价必须为大于 0')`, 2000, 'invalid TP rejection toast');
+    assert.equal(perpOrderAttempts, attemptsBefore, 'invalid TP must be rejected locally before any exchange API call');
+
+    await cdp.evalJs(`(() => {
+      const tp = document.getElementById('perp-tp-input');
+      tp.value = '';
+      tp.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    })()`);
+    await cdp.typeReal('#perp-sl-input', '0');
+    await cdp.clickReal('#btn-perp-submit-long');
+    await cdp.waitFor(`(document.getElementById('toast')?.textContent || '').includes('止损价必须为大于 0')`, 2000, 'invalid SL rejection toast');
+    assert.equal(perpOrderAttempts, attemptsBefore, 'invalid SL must be rejected locally before any exchange API call');
+
+    await cdp.clickReal('#btn-perp-back');
+    await cdp.waitFor(`!document.getElementById('perp-overview-panel')?.classList.contains('hidden')`, 2000, 'back to perp overview');
+  });
 });
