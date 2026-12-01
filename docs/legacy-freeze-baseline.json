@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T05:16:08.277Z",
-  "totalLines": 47261,
+  "generatedAt": "2026-12-01T05:21:03.674Z",
+  "totalLines": 46912,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -32,11 +32,11 @@
     },
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
-      "lines": 749
+      "lines": 489
     },
     {
       "path": "src/parts/chain-contracts/071-evm-transfers.part.js",
-      "lines": 537
+      "lines": 511
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
@@ -244,15 +244,15 @@
     },
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
-      "lines": 1070
+      "lines": 1065
     },
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
-      "lines": 547
+      "lines": 512
     },
     {
       "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
-      "lines": 856
+      "lines": 833
     },
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
