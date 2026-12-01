@@ -1519,3 +1519,13 @@
 - 后果：`161` 1,177→1,106（-71），legacy 35,433→35,362；无 DOM/class/尺寸变化。逐字节证据：临时探针（未提交）导出 23 组 `renderPerpCandleSvg` 输出（默认/选中/现价/overscan±/interactive-only/平盘零量/空/单根/大价/极小价/跨年/1M/可视 20·140/负价），重构前后 JSON sha256 相同（`4dbd3ec8…f1d70852`）、`cmp` 0 差异。新增 `test/unit/perps-chart-svg-markup.spec.mjs` 19 例真调用已知答案；5 组变异（坐标小数位、均线宽、圆点半径、轴标签 y、量柱透明度）全部变红并还原。`npm run build` + `npm run check` 全绿（Vitest 169 文件 2,528 例、`node --test` 336 例含 E2E）。
 - 剩余风险：① 事件/rAF/触摸与惯性时序仍全在旧层（本卡范围外）；② 十字线增量与首帧整串是两次独立计算（几何同源，单测已对齐字段）；③ 缺 Domain 桥时序列化返回空串（生产/Node 均由同模块 `safeRequire` 提供，正常不触发）；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
 
+
+## 2026-12-01 · F2-I18N-01：i18n 词典搬进 `src/app/i18n/dict.mjs`（单一来源 + 惰性桥，运行时接口不变）
+
+- 背景：`src/parts/state/010-i18n-dict.part.js`（854 行）里 683 行是中英词典字面量、171 行是 `state` 对象；词典是 `src/parts` 里最后一块纯数据，却被 `020-i18n-render` 的 `applyLanguage()`（`data-i18n` 扫描）与 `160-perps-core` 的盘口表头共用。
+- 决定一（单一来源 + 成对存放）：整表搬进 UI 层 ESM，每行一个 `[key, zh, en]`，`I18N_DICT = { zh, en }` 由同一份 `I18N_PAIRS` 冻结生成（结构上不可能只删掉某一语言的词条），key 顺序与原文件一致；`t(zh,en)` / `normalizeI18nLang` / `createTranslator` 同模块导出，不做任何占位符或格式化替换（与迁移前逐字一致）。
+- 决定二（惰性桥 + fail-closed）：浏览器里 `state.js` 先于 `framework-ui.js` 执行，词典不可能在 010 求值时拿到，所以 `i18nDict.zh/en` 是 getter，每次读取都向 `globalThis.NearCAI18n`（由 dict.mjs 发布）取同一份冻结表；Node 旧单测没有宿主全局，用变量参数 `require('./app/i18n/dict.mjs')` 载入同一模块（不是第二份词典）。两者都缺 → 抛 `[i18n] NearCAI18n bridge unavailable…`，绝不内置副本、绝不静默返回中文。
+- 决定三（bundle 入口与门禁）：`main.jsx` 在禁改清单，改由 `src/app/store/useWalletStore.js` 一行 side-effect import 把 dict.mjs 带进 framework-ui.js；`publishI18nBridge(host)` 用计算键写入（`host[I18N_BRIDGE_KEY]`），保持 `check-ui-globals` 的「UI 只写不读旧全局」口径（src/app 全局引用增量 0）。
+- 等价性证据：迁移前逐字快照 `test/fixtures/i18n-dict-baseline.json`（327 条 ×2）作为外部基准，`test/unit/i18n-dict.spec.mjs` 比对 key 数量 / 排序 / 逐条文案 / 顺序，并断言真实 `src/state.js` 的 `state.i18nDict.zh` 与 ESM 字典同一引用；`test/95-i18n-dict-e2e.test.js` 在真实 Chrome 375×812 里验证 `NearCAI18n` 发布、同引用与 `applyLanguage` 的中英切换。4 组变异（改文案 4 红 / 删 key 6 红 / 颠倒 `t` 3 红 / 桥键改名后重建 bundle → 浏览器 E2E 红）全部还原。
+- 后果：`010` 854→210 行，legacy 35,348→34,704；运行时接口（`state.i18nDict[lang][key]`、`state.t`、`state.applyLanguage`）零改动；`test/11` 的 4 行源码字符串断言删除（同处已有真实行为断言），`test/19` 的 vm 沙箱显式注入 `NearCAI18n`。
+- 剩余风险：① `020-i18n-render` 自带的 3 行 `t()` 与桥上 `t` 同语义但仍是两份实现（该片在禁改清单，随其迁移一起删）；② `010` 的 `require('./app/i18n/dict.mjs')` 是 legacy→app 的过渡读法，只在 Node 单测触发（浏览器无 `require`）；③ framework-ui.js 加载失败时启动即抛可读错误（不再有中文静态兜底）；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
