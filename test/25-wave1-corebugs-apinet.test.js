@@ -56,9 +56,6 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
 test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
     ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
-    ['src/parts/ui-controller/170-earn.part.js', ['executeSelectedStake'], '_earnStakeInFlight = true'],
-    ['src/parts/ui-controller/170-earn.part.js', ['executeEarnPositionAction'], '_earnActionInFlight = true'],
-    ['src/parts/ui-controller/200-solana-rent.part.js', ['executeSolRentReclaimUI'], '_solRentReclaimInFlight = true'],
     ['src/parts/ui-controller/210-near-storage.part.js', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
     ['src/parts/ui-controller/151-limit-orders-ui.part.js', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/parts/ui-controller/180-near-keys.part.js', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
@@ -107,6 +104,76 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
   });
   await flow.approveRequest({ setBusy: (v) => order.push(`busy:${v}`) });
   assert.deepEqual(order, ['busy:true', 'auth', 'busy:false']);
+
+  // 170 Earn 质押/赎回与 200 Solana 租金回收的防重入忙态锁已迁入 Domain（earn-controller / tools-ui-controller）：
+  // 真实行为断言在 verifySecurityAuth 之前即持有忙态锁，并发二次调用被拒绝，且结束后释放。
+  const { createEarnController } = require('../src/domain/earn/earn-controller.mjs');
+  const stakeEvents = [];
+  let releaseStakeAuth;
+  const stakeCtrl = createEarnController({
+    getState: () => ({
+      staking: { selectedPoolId: 'metapool_stnear', lockDays: 181, pools: [] },
+      getActiveWallet: () => ({ id: 'w1', nearAddress: 'a'.repeat(64), nativeBalances: { near: 5 } })
+    }),
+    getContracts: () => ({
+      DEFAULT_GAS_BUFFERS: { near: 0.05 },
+      findStakingPool: () => ({ id: 'metapool_stnear', name: 'Meta Pool', chain: 'near', chainLabel: 'NEAR', inSymbol: 'NEAR', outSymbol: 'stNEAR', minStake: 0.1 }),
+      validateSufficientChainBalance: () => true
+    }),
+    readAmountInputUi: () => '1',
+    setStakeBusyUi: (busy) => stakeEvents.push(`stakeBusy:${busy}`),
+    setActionBusyUi: (busy) => stakeEvents.push(`actionBusy:${busy}`),
+    openTxPreview: async () => true,
+    verifySecurityAuth: async () => {
+      stakeEvents.push('auth');
+      await new Promise((r) => { releaseStakeAuth = r; });
+      return false;
+    }
+  });
+  const pendingStake = stakeCtrl.executeStake();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await stakeCtrl.executeStake(), false);
+  assert.equal(stakeCtrl.isStakeBusy(), true);
+  releaseStakeAuth();
+  await pendingStake;
+  assert.equal(stakeCtrl.isStakeBusy(), false);
+  assert.equal(stakeEvents[0], 'stakeBusy:true');
+  assert.ok(stakeEvents.indexOf('stakeBusy:true') < stakeEvents.indexOf('auth'));
+
+  const pendingAction = stakeCtrl.executePositionAction('near_unstake', 'v1.poolv1.near');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await stakeCtrl.executePositionAction('near_unstake', 'v1.poolv1.near'), false);
+  assert.equal(stakeCtrl.isActionBusy(), true);
+  releaseStakeAuth();
+  await pendingAction;
+  assert.equal(stakeCtrl.isActionBusy(), false);
+  assert.ok(stakeEvents.indexOf('actionBusy:true') < stakeEvents.lastIndexOf('auth'));
+
+  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const rentEvents = [];
+  let releaseRentAuth;
+  const rentCtrl = createSolRentController({
+    getState: () => ({ getActiveWallet: () => ({ id: 'w1', solAddress: 'SolAddr1' }) }),
+    getContracts: () => ({ executeSolanaRentReclaim: async () => ({ reclaimedSol: 0.002, closedCount: 1, txHashes: ['sig1'] }) }),
+    getChains: () => ({
+      selectReclaimAccounts: () => ({ selectedCount: 1, emptyCount: 1, dustCount: 0, totalReclaimSol: 0.002, hasBurn: false, selected: [{ ata: 'ata1' }] })
+    }),
+    setExecBusy: (busy) => rentEvents.push(`execBusy:${busy}`),
+    openTxPreview: async () => true,
+    verifySecurityAuth: async () => {
+      rentEvents.push('rentAuth');
+      await new Promise((r) => { releaseRentAuth = r; });
+      return false;
+    }
+  });
+  const pendingRent = rentCtrl.executeReclaim();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await rentCtrl.executeReclaim(), false);
+  assert.equal(rentCtrl.isReclaimBusy(), true);
+  releaseRentAuth();
+  await pendingRent;
+  assert.equal(rentCtrl.isReclaimBusy(), false);
+  assert.ok(rentEvents.indexOf('execBusy:true') < rentEvents.indexOf('rentAuth'));
 
   // 163 永续交易动作的防重入忙态锁已迁入 Domain（createPerpTradeActions）：
   // 真实行为断言全部 7 个入口在 verifyAuth 之前即持有忙态锁，且结束后释放。

@@ -101,16 +101,33 @@ test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and ad
   assert.ok(readPart('src/parts/ui-controller/210-near-storage.part.js').includes('fw.mountNearStoragePanel'), '210 must delegate rendering to the Preact panel');
 });
 
-test('M4.4: 190-mining & ToolsAndChainSheets fix #btn-mining-query binding and telemetry field names', () => {
+test('M4.4: Mining controller & ToolsAndChainSheets bind #btn-mining-query and check telemetry field names', async () => {
   const html070 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
   const src190 = readPart('src/parts/ui-controller/190-mining.part.js');
 
   assert.ok(html070.includes('id="btn-mining-query"'), '070-sheets-tools must have id="btn-mining-query"');
   assert.ok(src190.includes("$('btn-mining-query')"), '190-mining must bind #btn-mining-query for loading/disabled state');
-  assert.ok(src190.includes('tel.hashrateCurrent === null && tel.unpaidBalancePrl === null && (tel.workersOnlineCount === null || tel.workersOnlineCount === 0)'),
-    '190-mining must check hashrateCurrent, workersOnlineCount, unpaidBalancePrl');
-  assert.equal(/tel\.hashrate ===|tel\.workersOnline ===|tel\.unpaidBalance ===/.test(src190), false,
-    '190-mining must not reference old mismatched telemetry field names');
+
+  const { createMiningController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const miningState = { mining: { minerAddress: '', poolKey: 'auto', loading: false, telemetry: null } };
+  const busyStates = [];
+  const toasts = [];
+  const ctrl = createMiningController({
+    getState: () => miningState,
+    getMining: () => ({
+      queryMinerDeepStats: async () => ({ hashrateCurrent: null, unpaidBalancePrl: null, workersOnlineCount: 0, workers: [], payouts: [] })
+    }),
+    isStaticWeb: () => true,
+    readAddressInput: () => 'prl1ptestmineraddress',
+    setQueryBusy: (busy, label) => busyStates.push({ busy, label }),
+    showToast: (msg) => toasts.push(msg)
+  });
+  const ok = await ctrl.runDeepQuery();
+  assert.equal(ok, true);
+  assert.equal(busyStates[0].busy, true);
+  assert.equal(busyStates[busyStates.length - 1].busy, false);
+  assert.equal(miningState.mining.loading, false);
+  assert.ok(toasts.some((m) => m.includes('原生 App') || m.includes('native App')));
 });
 
 test('M4.5: WalletConnect 审批在途双按钮禁用 + 错误文案唯一实现在 Preact 文案层', () => {

@@ -221,14 +221,31 @@ test('FW-3.4: ui-controller part integrations exist, preserve fallback, and stay
   }
 });
 
-test('FW-3.5: scanSolRentReclaimUI disables #btn-execute-sol-rent during scan and on failure & prioritizes working Solana RPC', () => {
-  const solRentSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/200-solana-rent.part.js'), 'utf8');
-  const fnIdx = solRentSrc.indexOf('async function scanSolRentReclaimUI');
-  const nextIdx = solRentSrc.indexOf('function renderSolRentList', fnIdx);
-  assert.ok(fnIdx !== -1 && nextIdx !== -1, 'scanSolRentReclaimUI must exist');
-  const fnBody = solRentSrc.slice(fnIdx, nextIdx);
-  assert.ok(fnBody.includes("const execBtn = $('btn-execute-sol-rent')"), 'scanSolRentReclaimUI must grab execBtn');
-  assert.ok(fnBody.includes("execBtn.disabled = true;") && fnBody.includes("t('暂不可回收', 'Unavailable')"), 'scanSolRentReclaimUI must disable execBtn on scan and error');
+test('FW-3.5: Sol rent scan disables #btn-execute-sol-rent during scan and on failure & prioritizes working Solana RPC', async () => {
+  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const execCalls = [];
+  const refreshCalls = [];
+  const summaries = [];
+  const ctrl = createSolRentController({
+    getState: () => ({ getActiveWallet: () => ({ id: 'w1', solAddress: 'SolAddr111111111111111111111111111111111111' }) }),
+    getContracts: () => ({
+      scanSolanaReclaimableAccounts: async () => {
+        assert.equal(execCalls[0]?.disabled, true, 'exec button must be disabled while scanning');
+        throw new Error('RPC offline');
+      }
+    }),
+    getChains: () => ({ selectReclaimAccounts: () => null, defaultRentSelection: () => [] }),
+    t: (zh) => zh,
+    setSummaryText: (txt) => summaries.push(txt),
+    setRefreshBusy: (busy, label) => refreshCalls.push({ busy, label }),
+    setExecBusy: (disabled, label) => execCalls.push({ disabled, label })
+  });
+  const ok = await ctrl.scan();
+  assert.equal(ok, false);
+  assert.equal(execCalls[execCalls.length - 1].disabled, true);
+  assert.equal(execCalls[execCalls.length - 1].label, '暂不可回收');
+  assert.equal(summaries[summaries.length - 1], '--');
+  assert.equal(refreshCalls[refreshCalls.length - 1].busy, false);
 
   const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/000-config-evm-chains.part.js'), 'utf8');
   assert.ok(cfgSrc.includes("const SOLANA_RPC_ENDPOINTS = ['https://api.mainnet-beta.solana.com'"), 'SOLANA_RPC_ENDPOINTS must prioritize working api.mainnet-beta.solana.com');

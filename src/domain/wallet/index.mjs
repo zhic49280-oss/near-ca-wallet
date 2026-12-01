@@ -48,6 +48,7 @@ import * as tokenDetailHistory from './token-detail-history.mjs';
 import * as tokenDetailFlow from './token-detail-flow.mjs';
 import * as onboardingFlow from './onboarding-flow.mjs';
 import * as navigationFlow from './navigation-flow.mjs';
+import * as pickerQrController from './picker-qr-controller.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -79,6 +80,7 @@ export * from './token-detail-history.mjs';
 export * from './token-detail-flow.mjs';
 export * from './onboarding-flow.mjs';
 export * from './navigation-flow.mjs';
+export * from './picker-qr-controller.mjs';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);
@@ -111,3 +113,4 @@ publishExecutionBridge('balanceSyncFlow', balanceSyncFlow);
 publishExecutionBridge('tokenDetail', { ...tokenDetailHistory, ...tokenDetailFlow });
 publishExecutionBridge('onboardingFlow', onboardingFlow);
 publishExecutionBridge('navigationFlow', navigationFlow);
+publishExecutionBridge('pickerQrController', pickerQrController);

@@ -29,6 +29,7 @@ import * as uiState from './ui-state.mjs';
 import * as viewModel from './view-model.mjs';
 import * as liveController from './live-controller.mjs';
 import * as tradeActions from './trade-actions.mjs';
+import * as coreController from './core-controller.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './format.mjs';
@@ -59,5 +60,6 @@ export * from './ui-state.mjs';
 export * from './view-model.mjs';
 export * from './live-controller.mjs';
 export * from './trade-actions.mjs';
+export * from './core-controller.mjs';
 
-publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartCanvasRenderer, ...chartInteraction, ...chartController, ...funding, ...transfer, ...markets, ...favorites, ...fills, ...liveFeed, ...marketData, ...tradePreviews, ...tradeFlow, ...fundingView, ...fundingTransfer, ...fundingExec, ...uiState, ...viewModel, ...liveController, ...tradeActions });
+publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartCanvasRenderer, ...chartInteraction, ...chartController, ...funding, ...transfer, ...markets, ...favorites, ...fills, ...liveFeed, ...marketData, ...tradePreviews, ...tradeFlow, ...fundingView, ...fundingTransfer, ...fundingExec, ...uiState, ...viewModel, ...liveController, ...tradeActions, ...coreController });

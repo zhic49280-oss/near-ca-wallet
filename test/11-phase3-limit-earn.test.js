@@ -178,9 +178,40 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
     chainContracts.signAndSendNearFunctionCall = origNearSign;
   }
 
-  const earnPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/170-earn.part.js'), 'utf8');
-  assert.ok(earnPart.includes('getEarnPoolLockupNotice'));
-  assert.ok(earnPart.includes('getEarnPoolMinStake'));
-  assert.ok(earnPart.includes('sol_validator_deactivate'));
-  assert.ok(earnPart.includes('_earnActionInFlight'));
+  const {
+    createEarnController,
+    buildEarnActionAuthLabel,
+    buildEarnLockupNotice,
+    resolveEarnPoolMinStake
+  } = require('../src/domain/earn/index.mjs');
+  assert.match(buildEarnLockupNotice({ id: 'rhea_orhea_convert', isLockConvert: true }, (zh) => zh), /15~181/);
+  assert.equal(resolveEarnPoolMinStake({ chain: 'near', inSymbol: 'NEAR', isBurrowSupply: true }), 0.05);
+  assert.equal(resolveEarnPoolMinStake({ chain: 'near', inSymbol: 'NEAR' }), 1);
+  assert.match(buildEarnActionAuthLabel({ actionType: 'sol_validator_deactivate', actionTarget: 'Validator12345|stakeAcc', t: (zh) => zh }), /Validato/);
+
+  let authCalls = 0;
+  let releaseAuth;
+  const authGate = new Promise((r) => { releaseAuth = r; });
+  const earnCtrl = createEarnController({
+    getState: () => ({
+      staking: { selectedPoolId: 'metapool_stnear', lockDays: 181, pools: [] },
+      getActiveWallet: () => ({ id: 'w1', nearAddress: 'a'.repeat(64), solAddress: 'Sol111', nativeBalances: { near: 5, sol: 2 } })
+    }),
+    getContracts: () => ({
+      STAKING_POOLS: [],
+      findStakingPool: () => ({ id: 'metapool_stnear', name: 'Meta Pool', chain: 'near', inSymbol: 'NEAR', outSymbol: 'stNEAR' }),
+      resolveWalletPoolTokenBalance: () => 0,
+      executeNearValidatorUnstake: async () => ({ txHash: '0x1' })
+    }),
+    openTxPreview: async () => true,
+    verifySecurityAuth: async () => { authCalls += 1; await authGate; return false; }
+  });
+  const firstRun = earnCtrl.executePositionAction('sol_validator_deactivate', 'Validator12345|stakeAcc');
+  const secondRun = await earnCtrl.executePositionAction('sol_validator_deactivate', 'Validator12345|stakeAcc');
+  assert.equal(secondRun, false, 'Concurrent Earn position action must be blocked while in flight');
+  assert.equal(earnCtrl.isActionBusy(), true);
+  releaseAuth();
+  await firstRun;
+  assert.equal(authCalls, 1);
+  assert.equal(earnCtrl.isActionBusy(), false);
 });

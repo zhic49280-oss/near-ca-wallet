@@ -1,194 +1,73 @@
-  // ==================== Deep Mining Pro Sheet ====================
+  // ==================== Deep Mining Pro Sheet (Thin Adapter) ====================
+  // 矿工查询编排、代际守卫与视图模型计算已迁至 src/domain/tools/tools-ui-controller.mjs；
+  // 本分片仅保留 DOM 读写、Preact 面板挂载与静态 Web 环境检测端口。
 
-  async function openMiningProSheet() {
-    const st = getState();
-    const wallet = st.getActiveWallet();
-    const inp = $('mining-address-input');
-    const activeId = wallet ? wallet.id : null;
-    const walletChanged = Boolean(wallet && st.mining._boundWalletId !== activeId);
-    if (walletChanged) {
-      st.mining.telemetry = null;
-      st.mining._boundWalletId = activeId;
-    }
-    if (inp && wallet && wallet.address && (!inp.value || walletChanged)) {
-      inp.value = wallet.address;
-      st.mining.minerAddress = wallet.address;
-    }
-    openSheet('sheet-mining-pro');
-    await ensureMiningProLoaded();
-    renderMiningWatchlist();
-    renderMiningPoolSelector();
-    renderMiningTelemetry();
-    refreshMiningNetworkBar();
-    if (inp && inp.value && !st.mining.telemetry) {
-      runMiningDeepQuery();
-    }
-  }
+  let _miningCtrl = null;
+  const miningFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  const setMiningText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
 
-  async function refreshMiningNetworkBar() {
-    const st = getState();
-    const mining = getMining() || await ensureMiningProLoaded();
-    if (!mining) return;
-    try {
-      const net = await mining.fetchNetworkAndPoolTelemetry();
-      st.mining.networkStats = net;
-      renderMiningNetworkBar();
-    } catch (_) {}
+  function getMiningCtrl() {
+    if (_miningCtrl) return _miningCtrl;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const mod = (host && host.NearCAExecution && host.NearCAExecution.toolsUi)
+      || safeRequire('./domain/tools/tools-ui-controller.mjs')
+      || null;
+    if (!mod || typeof mod.createMiningController !== 'function') {
+      throw Object.assign(new Error('Mining controller unavailable'), { code: 'MINING_CONTROLLER_UNAVAILABLE' });
+    }
+    _miningCtrl = mod.createMiningController({
+      getState,
+      getMining,
+      ensureMiningLoaded,
+      t,
+      formatBal,
+      toUserFriendlyError,
+      isStaticWeb: () => Boolean(typeof window !== 'undefined' && window.location && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '') && !window.Capacitor?.Plugins?.CapacitorHttp),
+      openSheet: (id) => openSheet(id),
+      readAddressInput: () => $('mining-address-input')?.value || '',
+      writeAddressInput: (v) => { const inp = $('mining-address-input'); if (inp) inp.value = v; },
+      setQueryBusy: (busy, label, triggerTarget) => {
+        const btn = $('btn-mining-query') || (triggerTarget?.closest ? triggerTarget.closest('button') : null);
+        if (btn) { btn.disabled = Boolean(busy); btn.textContent = label; }
+      },
+      renderWatchlist: renderMiningWatchlist,
+      renderPoolSelector: renderMiningPoolSelector,
+      renderNetworkBar: renderMiningNetworkBar,
+      renderTelemetry: renderMiningTelemetry,
+      showToast
+    });
+    return _miningCtrl;
   }
 
   function renderMiningNetworkBar() {
     const st = getState();
     const el = $('mining-network-bar');
-    if (!el) return;
     const fw = miningFw();
-    if (!fw || typeof fw.mountMiningTelemetryPanel !== 'function') return;
-    fw.mountMiningTelemetryPanel(el, {
-      mode: 'network',
-      network: (st.mining.networkStats && st.mining.networkStats.network) || null,
-      isEn: st.lang === 'en'
-    });
+    if (el && fw && typeof fw.mountMiningTelemetryPanel === 'function') {
+      fw.mountMiningTelemetryPanel(el, { mode: 'network', network: st.mining.networkStats?.network || null, isEn: st.lang === 'en' });
+    }
   }
 
   function renderMiningPoolSelector() {
     const poolKey = getState().mining.poolKey || 'auto';
     if (typeof document !== 'undefined') {
-      document.querySelectorAll('#sheet-mining-pro [data-pool]').forEach((b) => {
-        b.classList.toggle('active', b.getAttribute('data-pool') === poolKey);
-      });
+      document.querySelectorAll('#sheet-mining-pro [data-pool]').forEach((b) => b.classList.toggle('active', b.getAttribute('data-pool') === poolKey));
     }
-  }
-
-  function setMiningPoolKey(poolKey) {
-    getState().mining.poolKey = poolKey;
-    renderMiningPoolSelector();
-    runMiningDeepQuery();
   }
 
   function renderMiningWatchlist() {
     const mining = getMining();
     const wrap = $('mining-watchlist');
-    if (!wrap || !mining) return;
     const fw = miningFw();
-    if (!fw || typeof fw.mountMiningTelemetryPanel !== 'function') return;
-    fw.mountMiningTelemetryPanel(wrap, {
-      mode: 'watchlist',
-      watchlist: mining.getSavedMinerAddresses(),
-      isEn: getState().lang === 'en',
-      shortenAddr
-    });
-  }
-
-  function selectSavedMiner(addr) {
-    if ($('mining-address-input')) $('mining-address-input').value = addr;
-    runMiningDeepQuery();
-  }
-
-  async function saveCurrentMinerAddress() {
-    const mining = getMining() || await ensureMiningProLoaded();
-    const addr = ($('mining-address-input')?.value || '').trim();
-    if (!addr || !mining) return;
-    try {
-      mining.addSavedMinerAddress(addr, '', getState().mining.poolKey);
-      renderMiningWatchlist();
-      showToast(t('已加入矿工收藏列表', 'Saved to watchlist'));
-    } catch (err) {
-      showToast(toUserFriendlyError(err, '无效 Pearl 地址', 'Invalid Pearl address'));
+    if (wrap && mining && fw && typeof fw.mountMiningTelemetryPanel === 'function') {
+      fw.mountMiningTelemetryPanel(wrap, { mode: 'watchlist', watchlist: mining.getSavedMinerAddresses(), isEn: getState().lang === 'en', shortenAddr });
     }
   }
 
-  async function removeSavedMiner(addr) {
-    const mining = getMining() || await ensureMiningProLoaded();
-    if (!mining) return;
-    mining.removeSavedMinerAddress(addr);
-    renderMiningWatchlist();
-  }
-
-  let _miningQueryGen = 0;
-
-  async function runMiningDeepQuery() {
-    const st = getState();
-    const mining = getMining() || await ensureMiningProLoaded();
-    const addr = ($('mining-address-input')?.value || '').trim();
-    if (!addr) {
-      showToast(t('请输入 prl1p... 矿工地址', 'Enter prl1p... miner address'));
-      return;
-    }
-    if (!mining) return;
-    const myGen = ++_miningQueryGen;
-    st.mining.minerAddress = addr;
-    st.mining.loading = true;
-    st.mining.telemetry = null;
-    renderMiningTelemetry();
-    const queryBtn = $('btn-mining-query') || (typeof event !== 'undefined' && event?.target?.closest ? event.target.closest('button') : null);
-    if (queryBtn) {
-      queryBtn.disabled = true;
-      queryBtn.textContent = t('查询中...', 'Querying...');
-    }
-    try {
-      const tel = await mining.queryMinerDeepStats(addr, st.mining.poolKey);
-      if (myGen !== _miningQueryGen) return;
-      st.mining.loading = false;
-      st.mining.telemetry = tel;
-      renderMiningTelemetry();
-      if (tel && tel.hashrateCurrent === null && tel.unpaidBalancePrl === null && (tel.workersOnlineCount === null || tel.workersOnlineCount === 0)) {
-        const isStaticWeb = typeof window !== 'undefined' && window.location && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '') && !window.Capacitor?.Plugins?.CapacitorHttp;
-        if (isStaticWeb) {
-          showToast(t('网页版暂无法直接连接矿池，请使用原生 App 查看矿机状态', 'Pool status is unavailable in web view; please use the native App'));
-        }
-      }
-    } catch (err) {
-      if (myGen === _miningQueryGen) {
-        st.mining.loading = false;
-        renderMiningTelemetry();
-        const errMsg = toUserFriendlyError(err, '矿工数据查询失败', 'Miner query failed');
-        const isStaticWeb = typeof window !== 'undefined' && window.location && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '') && !window.Capacitor?.Plugins?.CapacitorHttp;
-        showToast(isStaticWeb ? t('网页版暂无法直接连接矿池，请使用原生 App 查看矿机状态', 'Pool status is unavailable in web view; please use the native App') : errMsg);
-      }
-    } finally {
-      if (myGen === _miningQueryGen && st.mining.loading) {
-        st.mining.loading = false;
-        renderMiningTelemetry();
-      }
-      if (myGen === _miningQueryGen && queryBtn) {
-        queryBtn.disabled = false;
-        queryBtn.textContent = t('查询', 'Query');
-      }
-    }
-  }
-
-  // 挖矿 KPI/阈值/打款记录的口径全部在 src/domain/tools/mining.mjs（浏览器走 NearCAExecution.tools，
-  // Node 旧测试 require 直连同一模块）；本分片只留 DOM 写入、事件与链上查询编排。
-  let _miningToolsDomain;
-  function getMiningToolsDomain() {
-    if (_miningToolsDomain === undefined) {
-      _miningToolsDomain = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.tools)
-        || safeRequire('./domain/tools/mining.mjs')
-        || null;
-      if (!_miningToolsDomain) console.warn('[mining] Domain buildMiningTelemetryView unavailable (NearCAExecution.tools)');
-    }
-    return _miningToolsDomain;
-  }
-
-  function miningFw() {
-    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-  }
-
-  function setMiningText(id, text) {
-    const el = $(id);
-    if (el) el.textContent = text;
-  }
-
-  // 视图模型全部来自 Domain，这里只按 id 写节点。
   function renderMiningTelemetry() {
     const st = getState();
-    const domain = getMiningToolsDomain();
-    if (!domain || typeof domain.buildMiningTelemetryView !== 'function') return;
-    const view = domain.buildMiningTelemetryView({
-      telemetry: st.mining.telemetry,
-      poolKey: st.mining.poolKey,
-      t,
-      formatAmount: formatBal
-    });
+    const view = getMiningCtrl().buildTelemetryView();
+    if (!view) return;
     setMiningText('mining-kpi-30m', view.hashrateCurrentText);
     setMiningText('mining-kpi-3h', view.hashrate3hText);
     setMiningText('mining-kpi-24h', view.hashrate24hText);
@@ -201,32 +80,27 @@
     const fw = miningFw();
     const tbody = $('mining-workers-tbody');
     if (tbody && fw && typeof fw.mountMiningWorkersPanel === 'function') {
-      fw.mountMiningWorkersPanel(tbody, {
-        workers: view.workers,
-        loading: Boolean(st.mining && st.mining.loading),
-        isEn: st.lang === 'en'
-      });
+      fw.mountMiningWorkersPanel(tbody, { workers: view.workers, loading: Boolean(st.mining?.loading), isEn: st.lang === 'en' });
     }
-
-    const payoutsTitleEl = $('mining-payouts-title');
-    if (payoutsTitleEl) payoutsTitleEl.textContent = view.payoutsTitle;
-
+    setMiningText('mining-payouts-title', view.payoutsTitle);
     const payoutsEl = $('mining-payouts-list');
     const payoutsAllBtn = $('mining-payouts-all-btn');
     if (!payoutsEl) return;
     _lastMiningNormalizedPayouts = view.payouts;
     if (payoutsAllBtn) payoutsAllBtn.classList.toggle('hidden', _lastMiningNormalizedPayouts.length === 0);
     if (fw && typeof fw.mountMiningTelemetryPanel === 'function') {
-      fw.mountMiningTelemetryPanel(payoutsEl, {
-        mode: 'payouts',
-        payouts: _lastMiningNormalizedPayouts,
-        isOnChainMode: view.isOnChainMode,
-        isEn: st.lang === 'en'
-      });
-    } else if (_lastMiningNormalizedPayouts.length === 0) {
-      payoutsEl.innerHTML = `<div class="text-muted" style="font-size:11.5px;text-align:center;padding:8px;">${view.isOnChainMode ? t('暂无链上转入记录', 'No incoming transfers') : t('暂无打款记录', 'No payout history')}</div>`;
+      fw.mountMiningTelemetryPanel(payoutsEl, { mode: 'payouts', payouts: _lastMiningNormalizedPayouts, isOnChainMode: view.isOnChainMode, isEn: st.lang === 'en' });
     } else {
-      payoutsEl.innerHTML = renderCompactTxPreviewHtml(_lastMiningNormalizedPayouts, 'mining', 'PRL');
+      payoutsEl.innerHTML = _lastMiningNormalizedPayouts.length === 0
+        ? `<div class="text-muted" style="font-size:11.5px;text-align:center;padding:8px;">${view.isOnChainMode ? t('暂无链上转入记录', 'No incoming transfers') : t('暂无打款记录', 'No payout history')}</div>`
+        : renderCompactTxPreviewHtml(_lastMiningNormalizedPayouts, 'mining', 'PRL');
     }
   }
 
+  const openMiningProSheet = () => getMiningCtrl().openSheet();
+  const refreshMiningNetworkBar = () => getMiningCtrl().refreshNetworkBar();
+  const setMiningPoolKey = (poolKey) => getMiningCtrl().setPoolKey(poolKey);
+  const selectSavedMiner = (addr) => getMiningCtrl().selectSavedMiner(addr);
+  const saveCurrentMinerAddress = () => getMiningCtrl().saveCurrentAddress();
+  const removeSavedMiner = (addr) => getMiningCtrl().removeSavedMiner(addr);
+  const runMiningDeepQuery = () => getMiningCtrl().runDeepQuery(typeof event !== 'undefined' ? event?.target : null);
