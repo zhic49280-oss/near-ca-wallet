@@ -38,7 +38,8 @@
   17. `mountEarnStakeSheetPanel` / `mountEarnValidatorsPanel`：渲染质押锁仓档位/回执与验证节点列表；
   18. `mountMiningTelemetryPanel` / `mountMiningWorkersPanel` / `mountWcSessionsPanel` / `mountWcProposalPanel` / `mountDAppBookmarksPanel` / `mountDAppApprovePanel`：渲染 Pearl 矿机遥测与矿工、WalletConnect 会话与审批、DApp 浏览器书签与签名审批；
   19. `TokenIconBadge` 与 `components/ui/`（`ActionButton`、`EmptyState`、`StatusBadge`、`ToastBanner`）：共享 UI 原语与图标徽章（覆盖全部视图与弹窗；`showToast` 通过 `mountToastBanner` 挂载至 `#toast-host` 并渲染 `#toast`）；
-  20. `useWalletStore.js`：微任务合并通知（`notifyFrameworkState`）与按 topic 订阅（`wallet`, `nav`, `contacts`, `balances`, `earn`, `perp`, `swap`, `limit`, `receive`, `lang`，语言切换仅通过 `lang` topic 触发单次重绘），以及 `useLang` / `useActiveWallet` hooks；`jsQR` 通过 `src/jsqr-lazy.js` 按需懒加载。
+  20. `PerpTpSlSheetPanel`（`src/app/components/PerpTradePanel.jsx`，`#sheet-perp-tpsl` 弹窗体）：持仓卡片止盈止损弹窗的合约/强平价行、TP/SL 草稿输入与「清除/确认提交」按钮的唯一渲染实现；草稿单向写 `state.perp.tpDraft|slDraft`，提交由旧层从 state 读取（不再反读 DOM），打开时按仓位真实触发价重置、成功提交后清空草稿。
+  21. `useWalletStore.js`：微任务合并通知（`notifyFrameworkState`）与按 topic 订阅（`wallet`, `nav`, `contacts`, `balances`, `earn`, `perp`, `swap`, `limit`, `receive`, `lang`，语言切换仅通过 `lang` topic 触发单次重绘），以及 `useLang` / `useActiveWallet` hooks；`jsQR` 通过 `src/jsqr-lazy.js` 按需懒加载。
 
 ---
 

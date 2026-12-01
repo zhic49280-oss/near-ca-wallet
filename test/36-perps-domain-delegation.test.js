@@ -204,13 +204,11 @@ test('C4-PERPS-163: 持仓卡 TP/SL 校验走 Domain（含最新价→开仓价�
   const prevPerp = { ...state.perp };
   const prevWallet = state.getActiveWallet;
   const seen = [];
-  const mkInput = (value) => ({ value, classList: { add() {}, remove() {}, toggle() {} } });
-  const inputs = {
-    'perp-pos-tp-input': mkInput('59000'),
-    'perp-pos-sl-input': mkInput('58000')
-  };
   state.getActiveWallet = () => ({ id: 'w_perp_tpsl_card' });
-  globalThis.document = { getElementById: (id) => inputs[id] || null, querySelector: () => null, querySelectorAll: () => [] };
+  // 弹窗输入自 2026-12 起由 Preact 独占：草稿走 state（tpDraft/slDraft），旧层不再读 DOM 输入框。
+  state.perp.tpDraft = '59000';
+  state.perp.slDraft = '58000';
+  globalThis.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
   state.perp.account = {
     positions: [{ coin: 'BTC', szi: '0.1', isLong: true, entryPx: 60000, leverageValue: 10 }],
     openOrders: []
@@ -233,6 +231,7 @@ test('C4-PERPS-163: 持仓卡 TP/SL 校验走 Domain（含最新价→开仓价�
   assert.equal(seen.length, 1, 'position TP/SL must delegate to Domain');
   assert.equal(seen[0].markPx, 0);
   assert.equal(seen[0].entryPx, 60000);
+  assert.equal(seen[0].tp, '59000', 'TP/SL 草稿来自 state，不再从 DOM 反读');
   // 多单止盈 59000 < 参考价 60000（开仓价回落）→ 方向错误，本地拦截
   assert.equal(perpsDomain.validatePerpPositionTpSl({ tp: '59000', sl: '', markPx: 0, entryPx: 60000, isLong: true }).code, 'tp_direction');
 });

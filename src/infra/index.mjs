@@ -27,6 +27,8 @@ export * from './vault/index.mjs';
 export * from './dapp-native-bridge.mjs';
 export * from './dapp-storage.mjs';
 export * from './dapp-account-discovery.mjs';
+// Hyperliquid 永续实时行情 WS 会话（连接/订阅/心跳/退避重连/轮询节奏）。旧分片 163 只做桌面接线。
+export * from './hyperliquid/perp-ws-feed.mjs';
 // 密码学原语（原 src/parts/crypto-engine/ 的唯一实现）。旧分片通过 src/crypto-engine.js 的薄 shim
 // 读取 globalThis.NearCAInfra.crypto；新层直接 import '../infra/crypto/index.mjs'，不读全局。
 export { crypto, clearPbkdf2Cache } from './crypto/index.mjs';

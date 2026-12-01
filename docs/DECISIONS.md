@@ -1529,3 +1529,13 @@
 - 等价性证据：迁移前逐字快照 `test/fixtures/i18n-dict-baseline.json`（327 条 ×2）作为外部基准，`test/unit/i18n-dict.spec.mjs` 比对 key 数量 / 排序 / 逐条文案 / 顺序，并断言真实 `src/state.js` 的 `state.i18nDict.zh` 与 ESM 字典同一引用；`test/95-i18n-dict-e2e.test.js` 在真实 Chrome 375×812 里验证 `NearCAI18n` 发布、同引用与 `applyLanguage` 的中英切换。4 组变异（改文案 4 红 / 删 key 6 红 / 颠倒 `t` 3 红 / 桥键改名后重建 bundle → 浏览器 E2E 红）全部还原。
 - 后果：`010` 854→210 行，legacy 35,348→34,704；运行时接口（`state.i18nDict[lang][key]`、`state.t`、`state.applyLanguage`）零改动；`test/11` 的 4 行源码字符串断言删除（同处已有真实行为断言），`test/19` 的 vm 沙箱显式注入 `NearCAI18n`。
 - 剩余风险：① `020-i18n-render` 自带的 3 行 `t()` 与桥上 `t` 同语义但仍是两份实现（该片在禁改清单，随其迁移一起删）；② `010` 的 `require('./app/i18n/dict.mjs')` 是 legacy→app 的过渡读法，只在 Node 单测触发（浏览器无 `require`）；③ framework-ui.js 加载失败时启动即抛可读错误（不再有中文静态兜底）；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
+## 2026-12-01 · 永续实时流归 Infra、交易编排归 Domain，`163` 只做接线
+- 背景：`163-perps-trade`（1,125 行）看似「交易面板」，实际没有任何票面/列表 DOM——票面早在基线就是 `PerpOrderTicketColumn`（Preact）。这些行全是 WS 实时流、行情刷新与 7 条交易动作编排。
+- 决定：WebSocket 会话（订阅/心跳/退避重连/周期重订阅）与轮询节奏进 `src/infra/hyperliquid/perp-ws-feed.mjs`；报文解析、K 线合并、账户合并、增量判定进 `src/domain/perps/live-feed.mjs` + `market-data.mjs`；确认弹窗描述对象进 `trade-previews.mjs`；下单/平仓/反手/撤单/持仓 TP-SL/批量/划转的生命周期进 `trade-flow.mjs`（端口注入预览弹窗/生物识别/步骤条/链上客户端/刷新/toast，Domain 不做国际化、不碰 DOM）。
+- 后果：`163` 1,125→567 行，只剩 state 写入、3 个旧节点文本与全局入口；新增能力（换交易所/加动作）改 Domain 即可，不再动分片。代价是新增 5 个模块（各 <400 行）与 34 例单元测试。
+  - 未达成：卡面「<300 行」需要改动禁改的 `PerpsView`/`162`/`160` 才能把剩余 DOM 文本搬走，或把链上调用塞进 UI 层（违反 §10.1），故停在 567 并显式记录。
+
+## 2026-12-01 · 浏览器 `NearCAFramework` 没有 `notifyFrameworkState`：旧层用 `nexus:state-updated` 契约事件通知 Preact
+- 背景：`emitStateTopic()` 只在 `window.NearCAFramework.notifyFrameworkState` 存在时派发；而浏览器里这个全局是 bundle 命名空间对象（该函数挂在 `default` 上），于是旧层所有 `emitStateTopic` 实际是空操作。Preact 视图能更新只是因为多数面板由旧层命令式 `mount*` 重挂。
+- 决定：需要旧层驱动 Preact 重绘的地方（如持仓 TP-SL 弹窗的草稿/合约行）直接派发框架契约事件 `nexus:state-updated`（`detail: { topic, topics }`），语言切换再挂 `state.onLanguageChange` 一跳。不修改 `main.jsx`/`state` 分片的桥实现。
+- 后果：弹窗内容真正单源（Preact 读 state），并顺带删除 `240-lifecycle` 对 `#perp-tpsl-sheet-pair` 的第二份 textContent 写入。根因（全局影子缺命名导出）仍需一张独立卡统一修掉，届时这些临时派发可一并删除。
