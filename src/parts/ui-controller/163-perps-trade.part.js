@@ -526,18 +526,8 @@
     }, 4500));
   }
 
-  function pausePerpRealtime() {
-    stopPerpLiveFeed();
-  }
-
-  function resumePerpRealtime() {
-    const st = getState();
-    if (!st || st.activeTab !== 'perp' || st.perp.subView !== 'trade') return;
-    if (typeof isAppInBackground === 'function' && isAppInBackground()) return;
-    startPerpLiveFeed();
-    refreshPerpOrderbookAndCandlesAsync().catch(() => {});
-    refreshPerpDataAsync(false).catch(() => {});
-  }
+  // 进入后台只需停实时流；恢复由 240-lifecycle 的 onResume 统一处理（旧 resumePerpRealtime 无调用方，已删除）。
+  function pausePerpRealtime() { stopPerpLiveFeed(); }
 
   function isPerpActionBusy() {
     const st = getState();
@@ -641,10 +631,20 @@
   }
 
   async function submitPerpOrderWithSide(side) {
-    const st = getState();
-    st.perp.side = side === 'short' ? 'short' : 'long';
+    const st = getState(); st.perp.side = side === 'short' ? 'short' : 'long';
     evaluatePerpOrderUI(true);
     return executePerpOrderUI();
+  }
+
+  // 被本地校验阻断时的可见原因（AGENTS §4：禁止静默吞错）；error 只在保证金/名义类阻断时有文案。
+  function perpOrderBlockedToast(evalRes) {
+    if (evalRes && evalRes.error) return evalRes.error;
+    const st = getState(); const market = getSelectedPerpMarket(); const oType = st.perp.orderType || 'market';
+    if (st.perp.submitting) return t('委托提交中，请稍候', 'Order is submitting, please wait');
+    if (!market || !Number(market.markPx)) return t('行情同步中，请稍候重试', 'Syncing market data, please retry shortly');
+    if ((oType === 'limit' || oType === 'post_only') && !(Number(st.perp.limitPriceInput) > 0)) return t('限价委托请先填写限价价格', 'Enter a limit price to submit this limit order');
+    if (!String(st.perp.marginInput == null ? '' : st.perp.marginInput).trim()) return t('请输入开仓金额或数量', 'Enter an order amount or size');
+    return t('下单数量低于最小精度，请加大保证金', 'Order size is below the minimum step; increase margin');
   }
 
   async function executePerpOrderUI() {
@@ -655,7 +655,7 @@
     if (!hl || !wallet) return;
     const evalRes = evaluatePerpOrderUI();
     if (evalRes.disabled || !evalRes.sizeNum) {
-      if (evalRes.error) showToast(evalRes.error);
+      showToast(perpOrderBlockedToast(evalRes));
       return;
     }
     const market = getSelectedPerpMarket();

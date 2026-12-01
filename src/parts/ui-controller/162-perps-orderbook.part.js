@@ -684,7 +684,9 @@
   function resetPerpOrderForm({ clearPrice = true, clearMargin = true, clearTpSl = true } = {}) {
     const st = getState();
     const domIds = [];
-    const defaults = { errorMsg: '' };
+    // 双清红线（AGENTS §4）：表单重置必须同时回到默认「市价」票面。只清价格不清 orderType
+    // 会留下「限价 + 空限价」的僵尸票面——点买入只会被 limit_price_required 拦住且毫无提示。
+    const defaults = { errorMsg: '', orderType: 'market', tif: 'Ioc' };
     if (clearPrice) {
       domIds.push('perp-limit-price-input');
       defaults.limitPriceInput = '';
@@ -696,9 +698,7 @@
     }
     if (clearTpSl) {
       domIds.push('perp-tp-input', 'perp-sl-input', 'perp-reduce-only-chk');
-      defaults.tpInput = '';
-      defaults.slInput = '';
-      defaults.reduceOnly = false;
+      Object.assign(defaults, { tpInput: '', slInput: '', reduceOnly: false });
     }
     resetFormFields(domIds, st.perp, defaults);
     if (typeof updatePerpTpSlEstimateTooltip === 'function') updatePerpTpSlEstimateTooltip(null, false);
