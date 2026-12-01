@@ -11,10 +11,13 @@ export * from './origin-deposit.mjs';
 export * from './exec-sequence.mjs';
 export * from './exec-order.mjs';
 export * from './relay.mjs';
+export * from './amounts.mjs';
+export * from './intents.mjs';
 export * from './near-pair.mjs';
 export * from './near-smart-router.mjs';
 export * from './confidential.mjs';
 export * from './smart-hub.mjs';
+import './near-intents-bridge.mjs';
 import './exec-bridge.mjs';
 // 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
 import './ref-dex-bridge.mjs';

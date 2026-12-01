@@ -1,4 +1,5 @@
-// 基础设施层 · HTTP：带超时与取消的 JSON 请求。
+// 单飞去重（同键并发请求共享一次真实请求）独立成文件；从本模块转出，避免改动 infra/index.mjs。
+export { createInFlightDeduper } from './cache.mjs';
 // 依赖规则：本目录不得依赖 UI / Domain / Chains（见 .dependency-cruiser.cjs）。
 // 本层不做国际化：错误通过 `error.code` 标识，由上层决定展示文案。
 

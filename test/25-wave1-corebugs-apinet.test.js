@@ -124,8 +124,34 @@ test('Item 20-23: Arc RPC dedup, AbortSignal propagation, shared NEAR 429 cooldo
   assert.ok(!metricsSrc.includes('arc_steak_fallback'), 'Duplicate direct arc RPC call must be removed');
 
   // Item 21: nearRpcQueryWithFallback & hyperliquid-perps propagate external AbortSignal (real behavior check)
-  const coreUtilsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/near-intents/000-core-utils.part.js'), 'utf8');
-  assert.ok(coreUtilsSrc.includes('entry.waiters === 0 && entry.ctrl'), 'nearRpcQueryWithFallback must abort shared controller when all waiters abort');
+  // 单飞取消语义在 src/infra/cache.mjs：最后一个 waiter 取消时才 abort 共享请求（行为断言，不读源码字符串）。
+  const { createInFlightDeduper } = require('../src/infra.js');
+  const sharedCtrl = new AbortController();
+  const deduper = createInFlightDeduper({
+    createAbortController: () => sharedCtrl,
+    makeAbortError: () => Object.assign(new Error('aborted'), { name: 'AbortError' })
+  });
+  let started = 0;
+  const waiterA = new AbortController();
+  const waiterB = new AbortController();
+  let sharedReject = null;
+  const factory = (sig) => {
+    started += 1;
+    return new Promise((_resolve, reject) => {
+      sharedReject = reject;
+      sig.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+  };
+  const pA = deduper.run('rpc-key', factory, { signal: waiterA.signal });
+  const pB = deduper.run('rpc-key', factory, { signal: waiterB.signal });
+  assert.equal(started, 1, 'concurrent same-key calls must share exactly one real request');
+  waiterA.abort();
+  await assert.rejects(() => pA, /aborted/);
+  assert.equal(sharedCtrl.signal.aborted, false, 'one waiter cancelled must not abort shared request');
+  waiterB.abort();
+  await assert.rejects(() => pB, /aborted/);
+  assert.equal(sharedCtrl.signal.aborted, true, 'last waiter cancelled must abort the shared controller');
+  sharedReject?.(new Error('settled'));
   await withMockedFetch(async (_url, opts) => {
     assert.ok(opts && opts.signal && opts.signal.aborted, 'hyperliquid-perps must propagate aborted AbortSignal');
     const e = new Error('aborted');

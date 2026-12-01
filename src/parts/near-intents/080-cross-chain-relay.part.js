@@ -7,6 +7,8 @@
 
   function getRelayDomain() {
     if (_relayDomainCache !== undefined) return _relayDomainCache;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
+    if (bridge && typeof bridge.selectRelayQuote === 'function') return (_relayDomainCache = bridge);
     const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
     if (fw && typeof fw.selectRelayQuote === 'function') return (_relayDomainCache = fw);
     const mod = safeRequire('./domain/swap/relay.mjs');
@@ -17,6 +19,15 @@
     if (_relayDomainWarned[feature]) return;
     _relayDomainWarned[feature] = true;
     console.warn(`[relay] Domain ${feature} unavailable; using legacy path`);
+  }
+
+  // 组合路由的分支判定/候选比较/费用拆分/报价拼装唯一实现：src/domain/swap/relay-exec.mjs。
+  // 与 getRelayDomain 同一桥（relay.mjs 已 re-export relay-exec），缺桥时显式失败，不伪造报价。
+  function getRelayExecDomain() {
+    const domain = getRelayDomain();
+    if (domain && typeof domain.classifyLegacyRelayRoute === 'function') return domain;
+    warnRelayDomainFallback('relayExec');
+    return null;
   }
 
   let _solverRelay403Until = 0;
@@ -126,14 +137,27 @@
     const destIsPrl = isPrlAssetId(toToken.assetId);
     const resolvedOriginAsset = resolveOneClickAssetId(fromToken, fromBc);
     const resolvedDestAsset = resolveOneClickAssetId(toToken, toBc);
-    const isTargetOneClickDirect = /^(nep141:|1cs_v1:)/i.test(resolvedDestAsset);
-    const isTargetSolDex = toBc === 'sol' && Boolean(toToken.contractAddress) && toToken.contractAddress !== SOL_NATIVE_WSOL && !isTargetOneClickDirect;
-    const isOriginSolDex = fromBc === 'sol' && Boolean(fromToken.contractAddress) && fromToken.contractAddress !== SOL_NATIVE_WSOL && !/^(nep141:|1cs_v1:)/i.test(resolvedOriginAsset);
-    const isTargetEvmToken = ['eth', 'base', 'arb', 'bsc', 'hood'].includes(toBc) && Boolean(toToken.contractAddress) && toToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL;
-    const isTargetEvmDex = isTargetEvmToken && !isTargetOneClickDirect;
+    const exec = getRelayExecDomain();
+    if (!exec) {
+      return { ok: false, error: t('跨链路由模块不可用，请更新应用后重试', 'Cross-chain route module unavailable; please update the app') };
+    }
+    const route = exec.classifyLegacyRelayRoute({
+      fromToken,
+      toToken,
+      resolvedOriginAsset,
+      resolvedDestAsset,
+      originIsPrl,
+      destIsPrl,
+      solNativeMint: SOL_NATIVE_WSOL,
+      evmNativeSentinel: EVM_NATIVE_SENTINEL,
+      evmChainKeys: ['eth', 'base', 'arb', 'bsc', 'hood']
+    });
+    if (!route) return { ok: false, error: t('缺少代币参数', 'Missing fromToken or toToken') };
+    const isOriginSolDex = route.originSolDex;
+    const isTargetEvmToken = route.targetEvmToken;
 
     // 1. PRL pairs with 1Click-reachable tokens (not DEX-only target tokens or Arc)
-    if ((originIsPrl !== destIsPrl) && !isTargetSolDex && !isTargetEvmDex && toBc !== 'arc' && fromBc !== 'arc') {
+    if (route.branch === 'PRL_PAIR') {
       const prlRes = await quoteIntentSwapOrWithdraw({
         originAsset: resolvedOriginAsset,
         destinationAsset: resolvedDestAsset,
@@ -216,7 +240,7 @@
     };
 
     // Case D: Any Chain -> Arc Mainnet (5042)
-    if (toBc === 'arc' && fromBc !== 'arc') {
+    if (route.branch === 'TO_ARC') {
       const evmUser = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
         ? evmAddress
         : (/^0x[0-9a-fA-F]{40}$/.test(String(recipient || '')) ? recipient : '');
@@ -253,10 +277,9 @@
             signal
           })
         ]);
-        const cands = [rQ, lQ].filter((x) => x && x.ok && BigInt(x.amountOut) > 0n);
-        if (cands.length === 0) return rQ.error ? rQ : lQ;
-        cands.sort((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? 1 : BigInt(b.amountOut) < BigInt(a.amountOut) ? -1 : 0));
-        return { ...cands[0], comparedBridgeCount: cands.length };
+        const pickedBridge = exec.pickBestBridgeQuote([rQ, lQ]);
+        if (!pickedBridge.quote) return rQ && rQ.error ? rQ : lQ;
+        return { ...pickedBridge.quote, comparedBridgeCount: pickedBridge.comparedCount };
       };
 
       const directOriginChainId = ARC_BRIDGE_EVM_CHAINS[fromBc];
@@ -278,7 +301,6 @@
       }
 
       const arcUsdcOut = bridge.amountOut;
-      let finalAmountOut = arcUsdcOut;
       let dexQuote = null;
       if (!destIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
         dexQuote = await contracts.quoteEvmDexSwap({
@@ -296,41 +318,23 @@
         if (!dexQuote || !dexQuote.ok || !dexQuote.amountOut) {
           return dexQuote || { ok: false, error: t('Arc 链内 DEX 兑换询价失败', 'Arc DEX swap quote failed') };
         }
-        finalAmountOut = dexQuote.amountOut;
       }
 
-      const stages = [];
-      if (stage1) stages.push(`1Click (${fromBc.toUpperCase()}➔Base)`);
-      stages.push(`${bridge.provider} (${stage1 ? 'Base' : fromBc.toUpperCase()}➔Arc)`);
-      if (dexQuote) stages.push(dexQuote.bestSource || dexQuote.label || 'KyberSwap (Arc)');
-
-      return {
-        ok: true,
-        compositeType: directOriginChainId ? 'EVM_TO_ARC_MAINNET' : 'CROSS_CHAIN_TO_ARC_MAINNET',
-        relayMode: 'CROSS_CHAIN_TO_ARC_MAINNET',
-        stage1Quote: stage1,
-        bridgeQuote: bridge,
+      return exec.buildRelayToArcQuote({
+        fromChain: fromBc,
+        stage1,
+        bridge,
         dexQuote,
-        baseBridgeAssetId: stage1 ? BASE_USDC_1CLICK_ID : null,
-        baseBridgeRaw: stage1 ? stage1.amountOut : null,
-        intermediaryAssetId: ARC_USDC_CONTRACT,
-        intermediaryRaw: arcUsdcOut,
-        depositAddress: null,
-        memo: null,
-        serviceFeeBps: stage1 ? (stage1.serviceFeeBps ?? 25) : 0,
-        amountOut: String(finalAmountOut),
-        amountOutFormatted: fromBaseUnits(String(finalAmountOut), toDec),
-        amountInUsd: (stage1 && stage1.amountInUsd) || bridge.amountInUsd || null,
-        amountOutUsd: (dexQuote && dexQuote.amountOutUsd) || bridge.amountOutUsd || null,
-        comparedPools: Math.max(Number(bridge.comparedBridgeCount || 1), Number(dexQuote?.comparedPools || 1)),
-        bestSource: stages.join(' + '),
-        routeLabel: stages.join(' + '),
-        error: null
-      };
+        toDecimals: toDec,
+        directOrigin: Boolean(directOriginChainId),
+        baseUsdcAssetId: BASE_USDC_1CLICK_ID,
+        arcUsdcContract: ARC_USDC_CONTRACT,
+        formatAmount: fromBaseUnits
+      });
     }
 
     // Case E: Arc Mainnet (5042) -> Any Chain
-    if (fromBc === 'arc' && toBc !== 'arc') {
+    if (route.branch === 'FROM_ARC') {
       const evmUser = /^0x[0-9a-fA-F]{40}$/.test(String(evmAddress || ''))
         ? evmAddress
         : (/^0x[0-9a-fA-F]{40}$/.test(String(refundTo || '')) ? refundTo : '');
@@ -387,33 +391,22 @@
           signal
         })
       ]);
-      const bridgeCands = [rOut, lOut].filter((x) => x && x.ok && BigInt(x.amountOut) > 0n);
-      if (bridgeCands.length === 0) {
-        return rOut.error ? rOut : lOut;
+      const pickedBridge = exec.pickBestBridgeQuote([rOut, lOut]);
+      if (!pickedBridge.quote) {
+        return rOut && rOut.error ? rOut : lOut;
       }
-      bridgeCands.sort((a, b) => (BigInt(b.amountOut) > BigInt(a.amountOut) ? 1 : BigInt(b.amountOut) < BigInt(a.amountOut) ? -1 : 0));
-      const bestBridge = bridgeCands[0];
+      const bestBridge = pickedBridge.quote;
 
       const destIsBaseUsdc = toBc === 'base' && String(toToken.contractAddress || '').toLowerCase() === BASE_USDC_EVM.toLowerCase();
       if (destIsBaseUsdc) {
-        const label = `${stage1Dex ? `${stage1Dex.bestSource || 'KyberSwap'} + ` : ''}${bestBridge.provider} (Arc➔Base)`;
-        return {
-          ok: true,
-          compositeType: 'ARC_MAINNET_TO_CROSS_CHAIN',
-          stage1DexQuote: stage1Dex,
-          bridgeQuote: bestBridge,
-          stage3Quote: null,
-          intermediaryRaw: arcUsdcAmt,
-          baseOutRaw: bestBridge.amountOut,
-          serviceFeeBps: 0,
-          amountOut: bestBridge.amountOut,
-          amountOutFormatted: fromBaseUnits(bestBridge.amountOut, 6),
-          amountInUsd: bestBridge.amountInUsd || null,
-          amountOutUsd: bestBridge.amountOutUsd || null,
-          comparedPools: bridgeCands.length,
-          routeLabel: label,
-          error: null
-        };
+        return exec.buildRelayFromArcQuote({
+          stage1Dex,
+          bridge: bestBridge,
+          destIsBaseUsdc: true,
+          arcUsdcRaw: arcUsdcAmt,
+          comparedBridgeCount: pickedBridge.comparedCount,
+          formatAmount: fromBaseUnits
+        });
       }
 
       const stage3 = destIsPrl
@@ -444,26 +437,19 @@
         return stage3 || { ok: false, error: t('Base USDC 转目标链询价失败', 'Stage 3 cross-chain quote failed') };
       }
       const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : resolveTokenDecimals(resolvedDestAsset);
-      const label = `${stage1Dex ? `${stage1Dex.bestSource || 'KyberSwap'} + ` : ''}${bestBridge.provider} (Arc➔Base) + 1Click`;
-      return {
-        ...stage3,
-        ok: true,
-        compositeType: 'ARC_MAINNET_TO_CROSS_CHAIN',
-        stage1DexQuote: stage1Dex,
-        bridgeQuote: bestBridge,
-        stage3Quote: stage3,
-        serviceFeeBps: stage3.serviceFeeBps !== undefined ? stage3.serviceFeeBps : (stage3.depositAddress ? 25 : 0),
-        intermediaryRaw: arcUsdcAmt,
-        baseOutRaw: bestBridge.amountOut,
-        amountOutFormatted: stage3.amountOutFormatted || fromBaseUnits(stage3.amountOut || '0', toDec),
-        amountInUsd: bestBridge.amountInUsd || stage3.amountInUsd || null,
-        comparedPools: bridgeCands.length,
-        routeLabel: label
-      };
+      return exec.buildRelayFromArcQuote({
+        stage1Dex,
+        bridge: bestBridge,
+        stage3,
+        arcUsdcRaw: arcUsdcAmt,
+        toDecimals: toDec,
+        comparedBridgeCount: pickedBridge.comparedCount,
+        formatAmount: fromBaseUnits
+      });
     }
 
     // 2. Target is Solana Token (e.g. 100 NEAR -> NVDAx, TSLAx, JUP, BONK): compare Direct 1Click vs Cross-Chain -> SOL -> Jupiter+Raydium
-    if (toBc === 'sol' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
+    if (route.branch === 'TO_SOL' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
       const canTryDirect = /^(nep141:|1cs_v1:)/i.test(resolvedDestAsset);
       const solRecip = solAddress || recipient;
       const directPromise = canTryDirect
@@ -494,46 +480,28 @@
           signal
         });
         const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : 6;
-        return {
-          ok: true,
-          compositeType: 'CROSS_CHAIN_TO_SOL_DEX',
-          stage1Quote: stage1,
-          stage2DexQuote: stage2,
-          intermediaryAssetId: SOL_1CLICK_ASSET_ID,
-          intermediaryRaw: stage1.amountOut,
-          depositAddress: null,
-          memo: null,
-          amountOut: String(stage2.outAmount),
-          amountOutFormatted: fromBaseUnits(String(stage2.outAmount), toDec),
-          amountInUsd: stage1.amountInUsd || null,
-          amountOutUsd: null,
-          serviceFeeBps: stage1.serviceFeeBps !== undefined ? stage1.serviceFeeBps : 25,
-          comparedPools: stage2.comparedPools || 1,
-          bestSource: stage2.bestSource || 'Jupiter V1',
-          routeLabel: `1Click (➔SOL) + ${stage2.routeLabel || stage2.bestSource || 'Jupiter V1'}`,
-          error: null
-        };
+        return exec.buildRelayToSolQuote({
+          stage1,
+          stage2,
+          solAssetId: SOL_1CLICK_ASSET_ID,
+          toDecimals: toDec,
+          formatAmount: fromBaseUnits
+        });
       })().catch((err) => ({ ok: false, error: err && err.message ? err.message : 'SOL DEX relay failed' }));
 
       const [dirRes, relRes] = await Promise.allSettled([directPromise, relayPromise]);
-      const candidates = [];
       const dirVal = dirRes.status === 'fulfilled' ? dirRes.value : null;
-      if (dirVal && dirVal.ok && dirVal.amountOut && BigInt(dirVal.amountOut) > 0n) {
-        candidates.push({ outBig: BigInt(dirVal.amountOut), payload: { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Solver' } });
-      }
       const relVal = relRes.status === 'fulfilled' ? relRes.value : null;
-      if (relVal && relVal.ok && relVal.amountOut && BigInt(relVal.amountOut) > 0n) {
-        candidates.push({ outBig: BigInt(relVal.amountOut), payload: relVal });
-      }
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => (b.outBig > a.outBig ? 1 : b.outBig < a.outBig ? -1 : 0));
-        return candidates[0].payload;
-      }
+      const directPayload = dirVal && dirVal.ok && dirVal.amountOut && BigInt(dirVal.amountOut) > 0n
+        ? { ...dirVal, routeLabel: dirVal.routeLabel || '1Click Solver' }
+        : null;
+      const picked = exec.pickBestBridgeQuote([directPayload, relVal]);
+      if (picked.quote) return picked.quote;
       return relVal || dirVal || { ok: false, error: t('暂无跨链至 Solana DEX 报价', 'No Solana DEX relay quote available') };
     }
 
     // 3. Origin is Solana DEX Token (e.g. NVDAx / TSLAx / JUP -> NEAR / ETH / PRL / QTC)
-    if (isOriginSolDex && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
+    if (route.branch === 'FROM_SOL' && contracts && typeof contracts.quoteSolanaJupiterSwap === 'function') {
       try {
         const stage1 = await contracts.quoteSolanaJupiterSwap({
           inputMint: fromToken.contractAddress,
@@ -557,25 +525,18 @@
           signal
         });
         if (!stage2 || !stage2.ok) return stage2 || { ok: false, error: t('第二阶段跨链询价失败', 'Stage 2 cross-chain quote failed') };
-        return {
-          ...stage2,
-          ok: true,
-          compositeType: 'SOL_DEX_TO_CROSS_CHAIN',
-          stage1DexQuote: stage1,
-          stage2Quote: stage2,
-          intermediaryAssetId: SOL_1CLICK_ASSET_ID,
-          intermediaryRaw: stage1.outAmount,
-          serviceFeeBps: stage2.serviceFeeBps !== undefined ? stage2.serviceFeeBps : 25,
-          comparedPools: stage1.comparedPools || 1,
-          routeLabel: `${stage1.routeLabel || stage1.bestSource || 'Jupiter V1'} (➔SOL) + ${stage2.routeLabel || '1Click'}`
-        };
+        return exec.buildRelayFromSolQuote({
+          stage1,
+          stage2,
+          solAssetId: SOL_1CLICK_ASSET_ID
+        });
       } catch (err) {
         return { ok: false, error: err && err.message ? err.message : t('Solana DEX 跨链询价失败', 'SOL DEX cross-chain quote failed') };
       }
     }
 
     // 4. Direct 1Click (1-request fast path) -> Automatic EVM DEX Relay fallback (e.g. NEAR -> PONS on Robinhood)
-    const canTryDirectCross = /^(nep141:|1cs_v1:)/i.test(resolvedOriginAsset) && /^(nep141:|1cs_v1:)/i.test(resolvedDestAsset);
+    const canTryDirectCross = route.originDirect && route.destDirect;
     const evmInterAsset = EVM_NATIVE_1CLICK_MAP[toBc];
     const canTryEvmRelay = Boolean(isTargetEvmToken && evmInterAsset && contracts && typeof contracts.quoteEvmDexSwap === 'function');
 
@@ -599,25 +560,12 @@
       if (!stage2 || !stage2.ok || !stage2.amountOut) {
         return stage2 || { ok: false, error: 'Stage 2 EVM DEX quote failed' };
       }
-      return {
-        ok: true,
-        compositeType: 'CROSS_CHAIN_TO_EVM_DEX',
-        stage1Quote: stage1,
-        stage2DexQuote: stage2,
-        intermediaryAssetId: evmInterAsset,
-        intermediaryRaw: stage1.amountOut,
-        depositAddress: null,
-        memo: null,
-        amountOut: String(stage2.amountOut),
-        amountOutFormatted: stage2.amountOutFormatted,
-        amountInUsd: stage1.amountInUsd || stage2.amountInUsd || null,
-        amountOutUsd: stage2.amountOutUsd || null,
-        serviceFeeBps: stage1.serviceFeeBps !== undefined ? stage1.serviceFeeBps : 25,
-        comparedPools: stage2.comparedPools || 1,
-        bestSource: stage2.bestSource || stage2.label,
-        routeLabel: `1Click (➔${toBc.toUpperCase()}) + ${stage2.routeLabel || stage2.label}`,
-        error: null
-      };
+      return exec.buildRelayToEvmDexQuote({
+        toChain: toBc,
+        intermediateAssetId: evmInterAsset,
+        stage1,
+        stage2
+      });
     };
 
     let dirVal = null;

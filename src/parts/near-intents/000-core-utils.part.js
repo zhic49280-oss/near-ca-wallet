@@ -20,13 +20,8 @@
   const DEFAULT_TIMEOUT_MS = 8000;
   const JUPITER_BASE_URL = (root && root.NEXUS_JUPITER_BASE_URL) || NEXUS_ENDPOINTS.JUPITER_BASE_URL || (NEXUS_ENDPOINTS.JUPITER_BASE_URL = 'https://lite-api.jup.ag');
   const _rpc429Until = root.__nearRpc429Until || (root.__nearRpc429Until = Object.create(null));
-  const _rpcInFlight = new Map();
   const _quoteCache = new Map();
   const _quoteInFlight = new Map();
-  const _auxSourceCooldown = Object.create(null);
-  const _arcKyberPriceCache = new Map();
-  const _oneClickQuoteCache = new Map();
-  const _oneClickQuoteInFlight = new Map();
 
   const NETWORK_LABELS = {
     near: 'NEAR Protocol',
@@ -147,51 +142,36 @@
     return bytesToBase64(bytes);
   }
 
+  // 金额换算唯一实现：src/domain/swap/amounts.mjs（浏览器走 NearCAFramework，Node 走 safeRequire）。
+  let _amountsDomainCache;
+  function getAmountsDomain() {
+    if (_amountsDomainCache !== undefined) return _amountsDomainCache;
+    const hasAll = (m) => m && typeof m.toBaseUnits === 'function' && typeof m.fromBaseUnits === 'function' && typeof m.normalizeDecimalInput === 'function';
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
+    if (hasAll(bridge)) return (_amountsDomainCache = bridge);
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    if (hasAll(fw) && fw.toBaseUnits !== toBaseUnits) return (_amountsDomainCache = fw);
+    const mod = safeRequire('./domain/swap/amounts.mjs');
+    if (hasAll(mod)) return (_amountsDomainCache = mod);
+    return null;
+  }
+
+  function requireAmountsDomain() {
+    const domain = getAmountsDomain();
+    if (!domain) throw new Error('Amount converter unavailable (src/domain/swap/amounts.mjs missing); run npm run build');
+    return domain;
+  }
+
   function normalizeDecimalInput(value) {
-    const str = String(value === undefined || value === null ? '' : value).trim();
-    if (!str) return '';
-    if (!/[eE]/.test(str)) return str;
-    const match = str.match(/^([+-]?)(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/);
-    if (!match) return str;
-    const sign = match[1] === '-' ? '-' : '';
-    const intPart = match[2];
-    const fracPart = match[3] || '';
-    const exp = parseInt(match[4], 10);
-    const digits = intPart + fracPart;
-    const pointPos = intPart.length + exp;
-    if (pointPos <= 0) {
-      return sign + '0.' + '0'.repeat(-pointPos) + digits;
-    }
-    if (pointPos >= digits.length) {
-      return sign + digits + '0'.repeat(pointPos - digits.length);
-    }
-    return sign + digits.slice(0, pointPos) + '.' + digits.slice(pointPos);
+    return requireAmountsDomain().normalizeDecimalInput(value);
   }
 
   function toBaseUnits(amountInput, decimals) {
-    const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
-    const normalized = normalizeDecimalInput(amountInput);
-    if (!normalized || normalized.startsWith('-')) return '0';
-    const num = Number(normalized);
-    if (!Number.isFinite(num) || num <= 0) return '0';
-    const parts = normalized.replace(/^\+/, '').split('.');
-    const whole = (parts[0] || '0').replace(/\D/g, '') || '0';
-    const fracRaw = (parts[1] || '').replace(/\D/g, '');
-    const frac = fracRaw.slice(0, dec).padEnd(dec, '0');
-    const combined = (whole + frac).replace(/^0+/, '');
-    return combined || '0';
+    return requireAmountsDomain().toBaseUnits(amountInput, decimals);
   }
 
   function fromBaseUnits(baseStr, decimals) {
-    const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
-    const raw = String(baseStr === undefined || baseStr === null ? '0' : baseStr).trim();
-    if (!/^\d+$/.test(raw) || /^0+$/.test(raw)) return '0';
-    if (dec === 0) return raw.replace(/^0+/, '') || '0';
-    const padded = raw.padStart(dec + 1, '0');
-    const splitIdx = padded.length - dec;
-    const whole = padded.slice(0, splitIdx).replace(/^0+/, '') || '0';
-    const frac = padded.slice(splitIdx).replace(/0+$/, '');
-    return frac ? `${whole}.${frac}` : whole;
+    return requireAmountsDomain().fromBaseUnits(baseStr, decimals);
   }
 
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
@@ -249,19 +229,10 @@
     return 18;
   }
 
+  // NEAR RPC 确定性错误归类唯一实现：src/infra/near-rpc-errors.mjs（经 infra/index 的 rpc-pool 转出）。
   function isUnknownNearAccountError(rpcError) {
-    if (!rpcError) return false;
-    const causeName = rpcError.cause && rpcError.cause.name ? String(rpcError.cause.name) : '';
-    if (causeName === 'UNKNOWN_ACCOUNT') return true;
-    const serialized = JSON.stringify(rpcError);
-    return serialized.includes('UNKNOWN_ACCOUNT') || serialized.includes('does not exist while viewing');
-  }
-
-  function isDeterministicNearRpcError(rpcError) {
-    if (!rpcError) return false;
-    if (isUnknownNearAccountError(rpcError)) return true;
-    const serialized = JSON.stringify(rpcError);
-    return /MethodNotFound|ExecutionError|ContractExecutionError|AccountDoesNotExist|HostError/i.test(serialized);
+    const infra = getInfra();
+    return Boolean(infra && typeof infra.isUnknownNearAccountError === 'function' && infra.isUnknownNearAccountError(rpcError));
   }
 
   let _nearRpcPool = null;
@@ -293,20 +264,12 @@
             },
             timeoutMs
           );
-          if (resp && (resp.status === 401 || resp.status === 403 || resp.status === 408 || resp.status === 410 || resp.status === 429 || resp.status >= 500)) {
-            lastResp = resp;
-            return infra.retry(90_000);
-          }
-          if (!resp || !resp.ok || !resp.data) {
-            lastResp = resp;
-            return infra.retry(resp && !resp.ok ? 30_000 : 0);
-          }
-          if (resp.data.error) {
-            if (isDeterministicNearRpcError(resp.data.error)) return infra.success(resp);
-            lastResp = resp;
-            return infra.retry(30_000);
-          }
-          return infra.success(resp);
+          const decision = typeof infra.classifyNearRpcResponse === 'function'
+            ? infra.classifyNearRpcResponse(resp)
+            : { action: resp && resp.ok && resp.data && (!resp.data.error || (resp.data.error && isUnknownNearAccountError(resp.data.error))) ? 'success' : 'retry', cooldownMs: 30_000 };
+          if (decision.action === 'success') return infra.success(resp);
+          lastResp = resp;
+          return infra.retry(decision.cooldownMs);
         },
         { signal }
       );
@@ -323,6 +286,22 @@
     }
   }
 
+  // 单飞去重唯一实现：src/infra/cache.mjs（经 infra/index 的 http 转出）。缺 Infra 时退化为不合并的直连。
+  let _rpcInFlightDeduper = null;
+  function getRpcInFlightDeduper() {
+    if (_rpcInFlightDeduper) return _rpcInFlightDeduper;
+    const infra = getInfra();
+    if (!infra || typeof infra.createInFlightDeduper !== 'function') return null;
+    _rpcInFlightDeduper = infra.createInFlightDeduper({
+      makeAbortError: () => {
+        const e = new Error(t('请求已取消', 'Request aborted'));
+        e.name = 'AbortError';
+        return e;
+      }
+    });
+    return _rpcInFlightDeduper;
+  }
+
   async function nearRpcQueryWithFallback(payloadObj, timeoutMs = 4500, signal = null) {
     if (signal && signal.aborted) {
       const abortErr = new Error(t('请求已取消', 'Request aborted'));
@@ -330,58 +309,13 @@
       throw abortErr;
     }
     const body = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj);
-    let entry = _rpcInFlight.get(body);
-    if (!entry) {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const promise = _execNearRpcQueryWithFallback(body, timeoutMs, ctrl ? ctrl.signal : null).finally(() => {
-        if (_rpcInFlight.get(body) === entry) _rpcInFlight.delete(body);
-      });
-      entry = { promise, ctrl, waiters: 0 };
-      _rpcInFlight.set(body, entry);
-    }
-    entry.waiters += 1;
-    if (!signal) {
-      return entry.promise.finally(() => {
-        entry.waiters = Math.max(0, entry.waiters - 1);
-      });
-    }
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const cleanup = () => {
-        if (onAbort) {
-          try { signal.removeEventListener('abort', onAbort); } catch (_) {}
-        }
-      };
-      const onAbort = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        entry.waiters = Math.max(0, entry.waiters - 1);
-        if (entry.waiters === 0 && entry.ctrl && !entry.ctrl.signal.aborted) {
-          try { entry.ctrl.abort(); } catch (_) {}
-        }
-        const abortErr = new Error(t('请求已取消', 'Request aborted'));
-        abortErr.name = 'AbortError';
-        reject(abortErr);
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      entry.promise.then(
-        (res) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          entry.waiters = Math.max(0, entry.waiters - 1);
-          resolve(res);
-        },
-        (err) => {
-          if (settled) return;
-          settled = true;
-          cleanup();
-          entry.waiters = Math.max(0, entry.waiters - 1);
-          reject(err);
-        }
-      );
-    });
+    const deduper = getRpcInFlightDeduper();
+    if (!deduper) return _execNearRpcQueryWithFallback(body, timeoutMs, signal);
+    return deduper.run(
+      body,
+      (legSig) => _execNearRpcQueryWithFallback(body, timeoutMs, legSig),
+      { signal }
+    );
   }
 
   /**
@@ -414,5 +348,68 @@
       return Number(fromBaseUnits(String(resp.data.result.amount), 24));
     }
     return null;
+  }
+
+  // ===== 价格服务绑定（原 020-prices 分片并入；唯一实现在 src/infra/prices*.mjs）=====
+  // 本段只做依赖注入与缓存引用转发，不内置任何默认价格；缺 Infra 时返回 null（UI 显示 --）。
+  let _priceServiceCache = null;
+  let _priceInfraWarned = false;
+
+  function warnPriceInfraFallback() {
+    if (_priceInfraWarned) return;
+    _priceInfraWarned = true;
+    console.warn('[prices] Infra price service unavailable; returning no prices (UI shows --)');
+  }
+
+  function getPriceService() {
+    if (_priceServiceCache) return _priceServiceCache;
+    const infra = getInfra();
+    if (!infra || typeof infra.createPriceService !== 'function') return null;
+    _priceServiceCache = infra.createPriceService({
+      requestJson: (url, options, timeoutMs) => fetchJsonWithTimeout(url, options, timeoutMs),
+      getRegistry: () => getTokenRegistry(),
+      normalizeDefuseToken: (item) => normalizeDefuseToken(item),
+      fetchNearFtMetadataIcons: (tokens, sanitize) => fetchNearFtMetadataIcons(tokens, sanitize),
+      fromBaseUnits: (raw, decimals) => fromBaseUnits(raw, decimals),
+      constants: {
+        oneClickApiUrl: ONECLICK_API_URL,
+        jupiterBaseUrl: JUPITER_BASE_URL,
+        solDexscreenMints: SOL_DEXSCREENER_MINTS,
+        arcUsdcContract: ARC_USDC_CONTRACT,
+        evmNativeSentinelLower: EVM_NATIVE_SENTINEL_LOWER,
+        deadSymbolRegex: DEAD_ONECLICK_SYMBOL_REGEX,
+        networkLabels: NETWORK_LABELS
+      },
+      storage: typeof localStorage !== 'undefined' ? localStorage : null,
+      fetchRef: () => (typeof globalThis !== 'undefined' && globalThis.fetch) || null,
+      now: () => Date.now()
+    });
+    return _priceServiceCache;
+  }
+
+  function seedLivePricesCache(cachedData, maybeTs = null) {
+    const service = getPriceService();
+    if (!service) {
+      warnPriceInfraFallback();
+      return;
+    }
+    service.seedCache(cachedData, maybeTs);
+    const catalog = service.getCatalog();
+    if (Array.isArray(catalog)) _cachedDefuseTokens = catalog;
+  }
+
+  /**
+   * 拉取 1Click 目录 + 各辅助行情源的实时价格。
+   * 返回 token 列表（价格缺失为 null）；所有来源失败且无历史目录时返回 null。
+   */
+  async function fetchLiveDefuseTokenPrices(opts = {}) {
+    const service = getPriceService();
+    if (!service) {
+      warnPriceInfraFallback();
+      return null;
+    }
+    const list = await service.fetchLiveTokenPrices(opts);
+    if (Array.isArray(list) && list.length > 0) _cachedDefuseTokens = list;
+    return list;
   }
 
