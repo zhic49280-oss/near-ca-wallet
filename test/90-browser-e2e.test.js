@@ -268,6 +268,21 @@ async function waitForEval(cdp, predicateJs, timeoutMs, label) {
 }
 
 /**
+ * 轮询等待 toast 文案包含指定片段；超时把“真实看到的最后一条 toast”带进报错，
+ * 便于区分“根本没弹 / 弹的是另一条校验（顺序错）”。
+ */
+async function waitForToastText(cdp, needle, timeoutMs, label) {
+  const start = Date.now();
+  let lastSeen = '';
+  while (Date.now() - start < timeoutMs) {
+    lastSeen = (await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`)) || '';
+    if (lastSeen.includes(needle)) return lastSeen;
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  throw new Error(`Timed out waiting for ${label} (${timeoutMs}ms); last toast: "${lastSeen}"`);
+}
+
+/**
  * 把浏览器恢复成真正的“干净设备”，再启动应用。
  *
  * 为什么不能只 `localStorage.clear()` 后 reload：
@@ -2303,18 +2318,36 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.waitFor(`document.getElementById('btn-perp-submit-long')?.disabled === false`, 2000, '#btn-perp-submit-long enabled after margin input');
     await cdp.typeReal('#perp-tp-input', '-5');
     await cdp.clickReal('#btn-perp-submit-long');
-    await cdp.waitFor(`(document.getElementById('toast')?.textContent || '').includes('止盈价必须为大于 0')`, 2000, 'invalid TP rejection toast');
+    const tpToast = await waitForToastText(cdp, '止盈价必须为大于 0', 2000, 'invalid TP rejection toast');
+    assert.doesNotMatch(tpToast, /保证金不足|请输入限价价格|最低名义/, `invalid TP/SL must be reported before margin/limit block reasons, got "${tpToast}"`);
     assert.equal(perpOrderAttempts, attemptsBefore, 'invalid TP must be rejected locally before any exchange API call');
 
+    // 顺序回归：可用保证金不足（依赖账户数据）不得抢在非法 TP（纯输入语法错误）之前上报。
+    // 先补齐限价价格，让“保证金不足”成为唯一并存的阻断原因（否则只是缺少限价）。
+    await cdp.typeReal('#perp-limit-price-input', '3400');
+    await cdp.typeReal('#perp-margin-input', '999999');
+    await cdp.clickReal('#btn-perp-submit-long');
+    const tpToastNoMargin = await waitForToastText(cdp, '止盈价必须为大于 0', 2000, 'invalid TP rejection wins over insufficient margin');
+    assert.doesNotMatch(tpToastNoMargin, /保证金不足/, `TP syntax error must win over margin_insufficient, got "${tpToastNoMargin}"`);
+    assert.equal(perpOrderAttempts, attemptsBefore, 'invalid TP with insufficient margin must still be rejected locally');
+
+    // 保证金校验本身不得被弱化：TP/SL 合法时，余额不足必须本地拒绝且零请求
     await cdp.evalJs(`(() => {
       const tp = document.getElementById('perp-tp-input');
       tp.value = '';
       tp.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     })()`);
+    await cdp.clickReal('#btn-perp-submit-long');
+    const marginToast = await waitForToastText(cdp, '保证金不足', 2000, 'insufficient margin rejected locally');
+    assert.match(marginToast, /保证金不足/, `margin check must stay enforced, got "${marginToast}"`);
+    assert.equal(perpOrderAttempts, attemptsBefore, 'insufficient margin must be rejected locally before any exchange API call');
+    await cdp.typeReal('#perp-margin-input', '10');
+
     await cdp.typeReal('#perp-sl-input', '0');
     await cdp.clickReal('#btn-perp-submit-long');
-    await cdp.waitFor(`(document.getElementById('toast')?.textContent || '').includes('止损价必须为大于 0')`, 2000, 'invalid SL rejection toast');
+    const slToast = await waitForToastText(cdp, '止损价必须为大于 0', 2000, 'invalid SL rejection toast');
+    assert.doesNotMatch(slToast, /保证金不足|请输入限价价格|最低名义/, `invalid SL must be reported before margin/limit block reasons, got "${slToast}"`);
     assert.equal(perpOrderAttempts, attemptsBefore, 'invalid SL must be rejected locally before any exchange API call');
 
     await cdp.clickReal('#btn-perp-back');
