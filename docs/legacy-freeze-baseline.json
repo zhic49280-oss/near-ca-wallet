@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T07:28:02.002Z",
-  "totalLines": 45719,
+  "generatedAt": "2026-12-01T07:54:51.631Z",
+  "totalLines": 45400,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -68,7 +68,7 @@
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 797
+      "lines": 793
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
@@ -268,11 +268,11 @@
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 747
+      "lines": 724
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 913
+      "lines": 729
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
@@ -304,7 +304,7 @@
     },
     {
       "path": "src/parts/ui-controller/170-earn.part.js",
-      "lines": 953
+      "lines": 887
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
@@ -320,7 +320,7 @@
     },
     {
       "path": "src/parts/ui-controller/210-near-storage.part.js",
-      "lines": 201
+      "lines": 159
     },
     {
       "path": "src/parts/ui-controller/220-contacts.part.js",
