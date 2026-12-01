@@ -151,34 +151,60 @@ const SOL_FILLED = {
   status: 'Fulfilled'
 };
 
-describe('限价单列表 · 旧分片走 Domain', () => {
-  it('renders domain progress and localized status labels', () => {
+describe('限价单列表 · 旧分片走 Domain（列表 DOM 已由 Preact 独占）', () => {
+  // 旧分片不再拼 HTML：只把「订单 + 表单视图模型」推给 #limit-orders-list 的 Preact 岛。
+  function captureLimitPanelProps() {
+    let captured = null;
+    globalThis.NearCAFramework.setPanelProps = (slotId, props) => { captured = { slotId, props }; };
+    return () => captured;
+  }
+
+  it('pushes active SOL orders plus a Domain-derived form view model instead of writing list HTML', () => {
     setSolOrders([SOL_OPEN], []);
     state.limit.ordersTab = 'active';
+    const read = captureLimitPanelProps();
     ui.renderLimitOrderView();
-    const html = domMap.get('limit-orders-list').innerHTML;
-    expect(html).toContain('width:70.0%');
-    expect(html).toContain('挂单中');
-    expect(html).toContain('data-action="cancel-limit-order"');
+    const call = read();
+    expect(call.slotId).toBe('limit-orders-list');
+    expect(call.props.chain).toBe('sol');
+    expect(call.props.isHistory).toBe(false);
+    expect(call.props.items).toHaveLength(1);
+    expect(call.props.items[0].orderKey).toBe('order-open');
+    // 表单读面（提交按钮文案/可用性）同样来自 Domain 判定后的视图模型
+    expect(typeof call.props.form.submitText).toBe('string');
+    expect(call.props.form.submitText.length).toBeGreaterThan(0);
+    expect(call.props.form.submitDisabled).toBe(true);
+    // 旧分片一次都没有往列表容器写 HTML（否则就是第二份列表）
+    expect(domMap.get('limit-orders-list').innerHTML).toBe('');
   });
 
-  it('groups history with open orders first and hides claim/cancel buttons there', () => {
+  it('orders history with still-open orders first (Domain sort) and marks the page as history', () => {
     setSolOrders([], [SOL_FILLED, SOL_OPEN]);
     state.limit.ordersTab = 'history';
+    const read = captureLimitPanelProps();
     ui.renderLimitOrderView();
-    const html = domMap.get('limit-orders-list').innerHTML;
-    expect(html).toContain('挂单中');
-    expect(html).toContain('已成交');
-    expect(html.indexOf('挂单中')).toBeLessThan(html.indexOf('已成交'));
-    expect(html).not.toContain('data-action="cancel-limit-order"');
+    const call = read();
+    expect(call.props.isHistory).toBe(true);
+    expect(call.props.items.map((item) => item.orderKey)).toEqual(['order-open', 'order-filled']);
+    expect(domMap.get('limit-orders-list').innerHTML).toBe('');
   });
 
-  it('hides the cancel button while a cancel request is in flight', () => {
+  it('forwards the in-flight cancel id so the Preact row can only render it disabled', () => {
     setSolOrders([SOL_OPEN], []);
     state.limit.ordersTab = 'active';
     state.limit.cancellingOrderId = 'order-open';
+    const read = captureLimitPanelProps();
     ui.renderLimitOrderView();
-    expect(domMap.get('limit-orders-list').innerHTML).not.toContain('data-action="cancel-limit-order"');
+    const call = read();
+    expect(call.props.cancellingOrderId).toBe('order-open');
+    // 判定仍是 Domain 单源：在途请求下该订单不可撤（按钮只是置灰）
+    const domain = require('../../src/domain/limit/price.mjs');
+    expect(domain.canCancelLimitOrder({
+      orderId: call.props.items[0].orderKey,
+      isHistory: call.props.isHistory,
+      inFlight: Boolean(call.props.cancellingOrderId)
+    })).toBe(false);
+    state.limit.cancellingOrderId = '';
   });
 });
 
