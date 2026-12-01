@@ -164,11 +164,6 @@
     for (const k in attrs) el.setAttribute(k, String(attrs[k]));
   }
 
-  // 坐标统一保留 1 位小数，保证与旧版 SVG 字符串逐字节一致。
-  function fix1(v) {
-    return Number(v).toFixed(1);
-  }
-
   // SVG 兜底模式下的十字线增量更新（Canvas 模式改由 drawPerpCandleCanvas 落笔）。
   // 十字线/气泡几何由 Domain buildPerpCrosshairLayout 计算，这里只写 SVG 属性。
   function updatePerpCrosshairOverlay(host, candles, selectedIdx) {
@@ -194,27 +189,24 @@
       : { visible: false };
     if (!layout.visible) return hideGroup();
 
-    const vLine = chGroup.querySelector('[data-ch="v"]');
-    const hLine = chGroup.querySelector('[data-ch="h"]');
-    const dot = chGroup.querySelector('[data-ch="dot"]');
-    const xPillBg = chGroup.querySelector('[data-ch="xpill-bg"]');
-    const xPillTxt = chGroup.querySelector('[data-ch="xpill-txt"]');
-    const yPillBg = chGroup.querySelector('[data-ch="ypill-bg"]');
-    const yPillTxt = chGroup.querySelector('[data-ch="ypill-txt"]');
-    if (!vLine || !hLine || !dot || !xPillBg || !xPillTxt || !yPillBg || !yPillTxt) return false;
+    const buildOverlay = perpDomainFn('buildPerpCrosshairOverlayAttrs');
+    const overlay = buildOverlay ? buildOverlay(layout) : { visible: false, parts: [] };
+    if (!overlay.visible) return hideGroup();
 
-    setSvgAttrs(vLine, { x1: fix1(layout.vLine.x1), x2: fix1(layout.vLine.x2), y1: layout.vLine.y1, y2: layout.vLine.y2 });
-    setSvgAttrs(hLine, { x1: layout.hLine.x1, x2: layout.hLine.x2, y1: fix1(layout.hLine.y1), y2: fix1(layout.hLine.y2) });
-    setSvgAttrs(dot, { cx: fix1(layout.dot.cx), cy: fix1(layout.dot.cy) });
-    setSvgAttrs(xPillBg, { x: fix1(layout.xPillBg.x), y: layout.xPillBg.y, width: layout.xPillBg.width });
-    setSvgAttrs(xPillTxt, { x: fix1(layout.xPillText.x), y: layout.xPillText.y });
-    xPillTxt.textContent = layout.timeText;
-    setSvgAttrs(yPillBg, { y: fix1(layout.yPillBg.y) });
-    setSvgAttrs(yPillTxt, { y: fix1(layout.yPillText.y) });
-    yPillTxt.textContent = layout.priceText;
+    // 属性对象 / 气泡文案全部由 Domain 给出，这里只做「节点存在性检查 + setAttribute」。
+    const nodes = [];
+    for (const part of overlay.parts) {
+      const el = chGroup.querySelector(`[data-ch="${part.key}"]`);
+      if (!el) return false;
+      nodes.push([el, part]);
+    }
+    for (const [el, part] of nodes) {
+      setSvgAttrs(el, part.attrs);
+      if (part.text !== undefined) el.textContent = part.text;
+    }
 
     if (chGroup.style) chGroup.style.display = '';
-    if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'inline');
+    if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', overlay.display || 'inline');
     return true;
   }
 
@@ -306,77 +298,14 @@
   }
 
   /**
-   * SVG 序列化：K 线/均线/网格/轴标签/极值/现价/十字线/命中区的几何与配色全部由
-   * Domain buildPerpSvgScene 计算，本函数只按固定模板拼字符串，像素与旧版逐字节一致。
+   * SVG 序列化：K 线/均线/网格/轴标签/极值/现价/十字线/命中区的几何、配色、属性模板与
+   * 坐标格式化全部在 Domain（buildPerpSvgFragments）；本函数只做片段拼装，输出逐字节一致。
    */
   function serializePerpCandleSvg(scene) {
-    const { plotL, plotR, candleTop, volTop, volBottom } = PERP_CHART_GEOM;
-
-    const legendSvg = scene.legend.map((item) =>
-      `<text x="${item.x}" y="${item.y}" fill="${item.color}" font-size="8.2" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(item.text)}</text>`
-    ).join('');
-
-    const gridSvg = scene.grid.map((g) =>
-      `<line x1="${g.x1}" y1="${fix1(g.y)}" x2="${fix1(g.x2)}" y2="${fix1(g.y)}" stroke="rgba(255,255,255,0.06)" stroke-dasharray="2 3" stroke-width="0.7" />`
-    ).join('');
-
-    const timeGridSvg = scene.axisTicks.map((tick) => {
-      const line = `<line x1="${fix1(tick.x)}" y1="${candleTop}" x2="${fix1(tick.x)}" y2="${volBottom}" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 3" stroke-width="0.7" />`;
-      const label = tick.label
-        ? `<text x="${fix1(tick.x)}" y="209" text-anchor="${tick.align}" fill="rgba(148,163,184,0.75)" font-size="8.0" font-family="ui-monospace, monospace">${escapeHtml(tick.label)}</text>`
-        : '';
-      return line + label;
-    }).join('');
-
-    const candleSvg = scene.bars.map((bar) => {
-      const volRect = bar.volume
-        ? `<rect x="${fix1(bar.xLeft)}" y="${fix1(bar.volume.y)}" width="${fix1(bar.width)}" height="${fix1(bar.volume.height)}" fill="${bar.color}" fill-opacity="0.45" rx="0.6" />`
-        : '';
-      return `<line x1="${fix1(bar.xCenter)}" y1="${fix1(bar.yHigh)}" x2="${fix1(bar.xCenter)}" y2="${fix1(bar.yLow)}" stroke="${bar.color}" stroke-width="1" />` +
-        `<rect x="${fix1(bar.xLeft)}" y="${fix1(bar.bodyTop)}" width="${fix1(bar.width)}" height="${fix1(bar.bodyHeight)}" fill="${bar.color}" rx="0.8" />` +
-        volRect;
-    }).join('');
-
-    const maSvg = scene.maLines.map((line) =>
-      `<polyline fill="none" stroke="${line.color}" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round" points="${line.points.map((p) => `${fix1(p.x)},${fix1(p.y)}`).join(' ')}" />`
-    ).join('');
-
-    const hiPin = `<text x="${fix1(scene.highPin.x)}" y="${fix1(scene.highPin.y)}" text-anchor="${scene.highPin.align}" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(scene.highPin.text)}</text>`;
-    const loPin = `<text x="${fix1(scene.lowPin.x)}" y="${fix1(scene.lowPin.y)}" text-anchor="${scene.lowPin.align}" fill="#e2e8f0" font-size="8.5" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(scene.lowPin.text)}</text>`;
-
-    // Separator between candle and volume zones + lightweight live mark price dashed line
-    // (no right-side price/countdown pill: it covered the newest candles; price is already shown in header & orderbook)
-    let markSvg = `<line x1="${plotL}" y1="${volTop - 4}" x2="${fix1(scene.zoneSeparator.x2)}" y2="${volTop - 4}" stroke="rgba(255,255,255,0.06)" stroke-width="0.8" />`;
-    if (scene.markLine) {
-      markSvg += `<line x1="${plotL}" y1="${fix1(scene.markLine.y)}" x2="${fix1(scene.markLine.x2)}" y2="${fix1(scene.markLine.y)}" stroke="#00ec97" stroke-dasharray="3 2" stroke-width="0.95" stroke-opacity="0.85" />`;
-    }
-
-    // Active Crosshair Overlay (always present so scrub updates coordinates without rebuilding SVG)
-    let crosshairSvg = '';
-    if (!scene.overscanStyle) {
-      const ch = scene.crosshair;
-      const chDisplay = ch.visible ? 'inline' : 'none';
-      crosshairSvg = `<g id="perp-chart-crosshair" class="perp-chart-crosshair" display="${chDisplay}" style="display:${chDisplay};">` +
-        `<line data-ch="v" x1="${fix1(ch.x)}" y1="${ch.yTop}" x2="${fix1(ch.x)}" y2="${ch.yBottom}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="1" stroke-opacity="0.9" />` +
-        `<line data-ch="h" x1="${plotL}" y1="${fix1(ch.y)}" x2="${plotR}" y2="${fix1(ch.y)}" stroke="#38bdf8" stroke-dasharray="2.5 2.5" stroke-width="0.85" stroke-opacity="0.75" />` +
-        `<circle data-ch="dot" cx="${fix1(ch.x)}" cy="${fix1(ch.y)}" r="3" fill="#38bdf8" stroke="#06080f" stroke-width="1" />` +
-        `<rect data-ch="xpill-bg" x="${fix1(ch.xPill.x)}" y="${ch.xPill.y}" width="${ch.xPill.width}" height="${ch.xPill.height}" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
-        `<text data-ch="xpill-txt" x="${fix1(ch.xPill.textX)}" y="${ch.xPill.textY}" text-anchor="middle" fill="#f8fafc" font-size="7.8" font-weight="600" font-family="ui-monospace, monospace">${escapeHtml(ch.timeText)}</text>` +
-        `<rect data-ch="ypill-bg" x="${ch.yPill.x}" y="${fix1(ch.yPill.y)}" width="${ch.yPill.width}" height="${ch.yPill.height}" rx="3" fill="#0f172a" stroke="#38bdf8" stroke-width="0.75" />` +
-        `<text data-ch="ypill-txt" x="${ch.yPill.textX}" y="${fix1(ch.yPill.textY)}" text-anchor="middle" fill="#f8fafc" font-size="8.0" font-weight="700" font-family="ui-monospace, monospace">${escapeHtml(ch.priceText)}</text>` +
-        `</g>`;
-    }
-
-    // Transparent Interactive Hit Targets per Candle (omitted during active pan/inertia to reduce SVG DOM parse cost)
-    const hitSvg = scene.hitTargets.map((hit) =>
-      `<rect x="${fix1(hit.x)}" y="0" width="${fix1(hit.width)}" height="${hit.height}" fill="transparent" pointer-events="all" class="perp-candle-hit" data-action="inspect-perp-candle" data-candle-idx="${hit.idx}" />`
-    ).join('');
-
-    const svgStyleAttr = scene.overscanStyle
-      ? ` style="width:${scene.overscanStyle.widthPct.toFixed(4)}%;max-width:none;height:100%;margin-left:-${scene.overscanStyle.marginLeftPct.toFixed(4)}%;"`
-      : '';
-    const vbW = scene.overscanStyle ? fix1(scene.viewBoxWidth) : scene.width;
-    return `<svg viewBox="0 0 ${vbW} ${scene.height}" preserveAspectRatio="xMidYMin meet" class="perp-chart-svg"${svgStyleAttr}>${legendSvg}${gridSvg}${timeGridSvg}${candleSvg}${maSvg}${hiPin}${loPin}${markSvg}${crosshairSvg}${hitSvg}</svg>`;
+    const build = perpDomainFn('buildPerpSvgFragments');
+    if (!build) return '';
+    const { openTag, parts, closeTag } = build(scene);
+    return openTag + parts.join('') + closeTag;
   }
 
   function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) {
@@ -395,7 +324,7 @@
       })
       : null;
     if (!scene || scene.empty) {
-      return `<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>`;
+      return perpDomainConst('PERP_CHART_EMPTY_HTML', '<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>');
     }
     return serializePerpCandleSvg(scene);
   }
