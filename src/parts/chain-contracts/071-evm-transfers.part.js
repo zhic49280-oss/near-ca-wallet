@@ -306,7 +306,7 @@
       srcDecimals
     });
     const isArcMainnet = arcNorm.isArcMainnet;
-    const isNative = !srcToken || String(srcToken).toLowerCase() === NATIVE_EVM_SENTINEL || (isArcMainnet && String(srcToken).toLowerCase() === ARC_USDC_PRECOMPILE);
+    const isNative = evmChainsCall('isNativeEvmToken', [srcToken]);
     const effSrc = (routeData && routeData._arcNormSrc) || arcNorm.effSrc;
     const effDest = (routeData && routeData._arcNormDest) || arcNorm.effDest;
     const effAmt = (routeData && routeData._arcNormAmtIn) || arcNorm.effAmtStr;
@@ -367,9 +367,7 @@
     let toAddr = '';
     let txData = '';
     let txVal = '0';
-    let approvalAddr = isNative && !isArcMainnet ? null : effSrc;
     let spenderAddr = null;
-    let approvalAmt = effAmt;
 
     if (routeSource === 'lifi') {
       const lifiSlip = ((Number(slippageBps) || 100) / 10000).toFixed(4);
@@ -389,7 +387,6 @@
       txData = txReq.data;
       txVal = txReq.value || '0';
       spenderAddr = (lData.estimate && lData.estimate.approvalAddress) || toAddr;
-      if (isArcMainnet && isNative) approvalAddr = ARC_USDC_PRECOMPILE;
     } else if (routeSource === 'paraswap') {
       const bps = feeBps !== undefined && feeBps !== null && Number.isFinite(Number(feeBps)) ? Math.max(0, Math.round(Number(feeBps))) : 0;
       const paraPayload = {
@@ -473,22 +470,20 @@
       txData = buildData.data;
       txVal = isArcMainnet ? String(buildData.transactionValue || '0') : (isNative ? String(amountRaw) : '0');
       spenderAddr = toAddr;
-      if (isArcMainnet && isNative) {
-        approvalAddr = ARC_USDC_PRECOMPILE;
-        approvalAmt = effAmt;
-      }
     }
 
+    // 授权目标（token / spender / 额度，含 Arc USDC 预编译规则）的唯一实现在 Chains 的 erc20.mjs；
     // C2-EVM-ADAPTER-01：签名方式选择、approve 顺序与广播全部交给 Domain + Chains。
+    const approval = evmChainsCall('planEvmDexApproval', [{ srcToken: effSrc, isNative, isArcMainnet, spender: spenderAddr, to: toAddr, amountRaw: effAmt }]);
     return sendEvmContractCall({
       wallet,
       chainKey: key,
       to: toAddr,
       data: txData,
       value: txVal,
-      approvalToken: approvalAddr,
-      spender: spenderAddr || toAddr,
-      approvalAmount: String(approvalAmt)
+      approvalToken: approval.approvalToken,
+      spender: approval.spender,
+      approvalAmount: approval.approvalAmount
     });
   }
 

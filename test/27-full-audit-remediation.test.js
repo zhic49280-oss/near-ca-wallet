@@ -113,14 +113,16 @@ test('D3-01..04: No dead api.kitwallet.app calls and OpenOcean disabled by defau
     );
   }
 
-  const evmCfg = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/chain-contracts/000-config-evm-chains.part.js'),
-    'utf8'
-  );
-  const openOceanMatches = evmCfg.match(/openOcean\s*:\s*[^,\n]+/g) || [];
-  assert.ok(openOceanMatches.length > 0, 'Expected openOcean config entries in 000-config-evm-chains.part.js');
-  for (const m of openOceanMatches) {
-    assert.match(m, /openOcean\s*:\s*null/, `OpenOcean must be disabled by default (null), got: ${m}`);
+  // 链配置已迁入 Chains 注册表（src/chains/evm/registry.mjs，旧分片只留 lazy 代理）：
+  // 直接读真实数据断言 OpenOcean 默认关闭，不再靠读源码文本找 "openOcean: null"。
+  const registry = require('../src/chains/evm/registry.mjs');
+  const entries = Object.entries(registry.EVM_CHAINS);
+  assert.ok(entries.length > 0, 'EVM chain registry must expose chain configs');
+  for (const [key, cfg] of entries) {
+    assert.ok(
+      cfg.openOcean === null || cfg.openOcean === undefined,
+      `OpenOcean must be disabled by default (null) for ${key}, got: ${String(cfg.openOcean)}`
+    );
   }
 });
 

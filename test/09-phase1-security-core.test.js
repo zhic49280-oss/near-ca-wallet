@@ -11,7 +11,7 @@ const {
   nearIntents
 } = require('./helpers.js');
 
-test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses and 080-send uses checkChainAddressValid', () => {
+test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses and 080-send uses checkChainAddressValid', async () => {
   const badEvm = '0xAb5801a7D398351b8bE11C439e05C5B3259aeC9b'; // last char flipped from B to b
   const evmCheck = cryptoEngine.validateChainAddress('evm', badEvm);
   assert.equal(evmCheck.valid, false);
@@ -28,8 +28,11 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   assert.equal(directBoolMatches.length, 0, 'Must not treat validateChainAddress() object return value as boolean');
   assert.ok(sendPart.includes("avail === null || avail === undefined"), 'Must guard null balance while syncing');
 
-  const evmPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/070-evm.part.js'), 'utf8');
-  assert.ok(evmPart.includes('ARC_USDC_PRECOMPILE'), 'executeEvmTransfer must recognize Arc native precompile');
+  // Arc 原生/预编译地址判定已迁入 Chains（src/chains/evm/erc20.mjs）：旧分片不再自带常量，
+  // 因此这里改成调用唯一实现（不读源码找文字，见 AGENTS §10.2）。
+  const arcErc20 = await import('../src/chains/evm/erc20.mjs');
+  assert.equal(arcErc20.isNativeEvmToken(arcErc20.ARC_USDC_PRECOMPILE), true, 'executeEvmTransfer must recognize Arc native precompile');
+  assert.equal(arcErc20.isNativeEvmToken('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'), false);
 });
 
 test('Phase 1.2: Security lock uses device-native auth without PIN/Vault fallback and degrades gracefully when unavailable', () => {

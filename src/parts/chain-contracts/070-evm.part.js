@@ -1,8 +1,7 @@
   // ==================== EVM RPC & Smart Contract Execution ====================
-  // C2-EVM-03：链配置/RPC 选择、gas 策略、回执与 revert 解码、代币元数据与 allowance 整形、
-  // Multicall3、Arc 参数归一、EIP-712 签名的唯一实现都在 src/chains/evm/（multicall/rpc/chain-config/
-  // balances/receipt/provider/gas/typed-data/arc-usdc）。旧分片是经典脚本、无法 import ESM：
-  // 浏览器取 Domain 出口发布的 globalThis.NearCAExecution.evm，Node 旧测试/构建走 safeRequire。
+  // C2-EVM-03：链配置/RPC、gas、回执与 revert 解码、余额/allowance 整形、Multicall3、Arc 归一、
+  // EIP-712、ERC-20 calldata 的唯一实现都在 src/chains/evm/。旧分片是经典脚本、无法 import ESM：
+  // 浏览器取 Domain 出口发布的 globalThis.NearCAExecution.evm，Node 旧测试/构建走 safeRequire；
   // 本分片只保留依赖注入（ethers / RPC 传输 / 节点池 / api / 助记词自愈）与 i18n 文案映射。
   // 桥接缺失时显式告警：读路径按旧语义返回 null（UI 显示 --），绝不伪造余额或回执。
   let _evmChainsBridge = null;
@@ -70,9 +69,7 @@
     if (code === 'EVM_TX_REVERTED') {
       return new Error(zhOverride || t(`链上交易执行失败${reasonText}${tag}`, `On-chain transaction reverted${reasonText}${tag}`));
     }
-    if (code === 'EVM_RECEIPT_TIMEOUT') {
-      return new Error(t(`链上交易确认超时，请到区块浏览器核对结果${tag}`, `On-chain transaction confirmation timed out; please check explorer${tag}`));
-    }
+    if (code === 'EVM_RECEIPT_TIMEOUT') return new Error(t(`链上交易确认超时，请到区块浏览器核对结果${tag}`, `On-chain transaction confirmation timed out; please check explorer${tag}`));
     if (code === 'EVM_TX_HASH_MISSING') {
       return new Error(t('EVM 交易广播未返回交易哈希', 'EVM transaction broadcast returned no txHash'));
     }
@@ -114,9 +111,7 @@
     } catch (err) {
       const code = err && err.code;
       const hash = txResp && txResp.hash;
-      if (code === 'EVM_RECEIPT_TIMEOUT') {
-        throw new Error(t('授权交易确认超时，请稍后重试', 'Approval confirmation timed out; please retry'));
-      }
+      if (code === 'EVM_RECEIPT_TIMEOUT') throw new Error(t('授权交易确认超时，请稍后重试', 'Approval confirmation timed out; please retry'));
       throw mapEvmReceiptError(
         err,
         hash,
@@ -171,7 +166,6 @@
     }
   }
 
-  const ARC_USDC_PRECOMPILE = '0x3600000000000000000000000000000000000000';
   const LIFI_API_URL = 'https://li.quest/v1';
 
   // 节点级故障转移（provider 构建 + 确定性错误 fatal 判定）在 src/chains/evm/provider.mjs。
@@ -305,7 +299,7 @@
         return await bridge.framework.executeEvmStepsOnChain({
           adapter, steps,
           resolveChain: (cid) => {
-            const found = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === Number(cid));
+            const found = evmChainsCall('findEvmChainKeyById', [cid]);
             return found ? { chainKey: found, chainId: EVM_CHAINS[found].chainId, explorerBase: EVM_CHAINS[found].explorer } : null;
           },
           // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链，跨链 batch 不得复用初始链连接。
@@ -319,7 +313,7 @@
     let lastRes = null;
     for (const step of steps) {
       const stepChainId = Number(step.chainId || chainId);
-      const targetKey = Object.keys(EVM_CHAINS).find((k) => EVM_CHAINS[k].chainId === stepChainId) || chainKey;
+      const targetKey = evmChainsCall('findEvmChainKeyById', [stepChainId]) || chainKey;
       lastRes = await executeEvmSend({ mode: 'auto', wallet, chainKey: targetKey, to: step.to, data: step.data, value: step.value !== undefined ? String(step.value) : '0', gasLimit: step.gasLimit || step.gas || null });
     }
     return lastRes;
@@ -369,6 +363,23 @@
     }
   }
 
+  // 转账输入校验与 ERC-20 calldata 的唯一实现在 Chains（src/chains/evm/erc20.mjs），这里只把 code 映射成中英文案。
+  const EVM_TRANSFER_INPUT_ERRORS = {
+    EVM_TO_INVALID: ['EVM 收款地址无效', 'Invalid EVM recipient address'],
+    EVM_AMOUNT_INVALID: ['转账金额无效', 'Invalid transfer amount'],
+    EVM_AMOUNT_TOO_SMALL: ['转账金额过小，无法构建链上交易', 'Transfer amount is too small'],
+    EVM_AMOUNT_OUT_OF_RANGE: ['转账金额过小，无法构建链上交易', 'Transfer amount is too small']
+  };
+  function evmTransferChainsCall(name, args) {
+    try {
+      return evmChainsCall(name, args);
+    } catch (err) {
+      const copy = EVM_TRANSFER_INPUT_ERRORS[err && err.code];
+      if (copy) throw new Error(t(copy[0], copy[1]));
+      throw mapEvmReceiptError(err);
+    }
+  }
+
   async function executeEvmTransfer({
     wallet,
     chainKey,
@@ -387,14 +398,10 @@
     if (!cfg) throw new Error(t(`不支持的 EVM 链: ${chainKey}`, `Unsupported EVM chain: ${chainKey}`));
 
     const dest = String(toAddress || '').trim();
-    if (!/^0x[0-9a-fA-F]{40}$/.test(dest)) {
-      throw new Error(t('EVM 收款地址无效', 'Invalid EVM recipient address'));
-    }
+    if (!evmTransferChainsCall('isValidEvmAddress', [dest])) throw new Error(t('EVM 收款地址无效', 'Invalid EVM recipient address'));
 
     await ensureWalletSigningKeysAsync(wallet);
-    const isNative = !tokenContract ||
-      String(tokenContract).toLowerCase() === NATIVE_EVM_SENTINEL ||
-      String(tokenContract).toLowerCase() === ARC_USDC_PRECOMPILE;
+    const isNative = evmChainsCall('isNativeEvmToken', [tokenContract]);
     const hasNearMpc = Boolean((wallet.nearNamedAccount || wallet.nearAddress) && wallet.nearPublicKey && wallet.nearPrivateKey);
 
     // C2-EVM-02：真实构建/签名/广播已搬进 Chains（Domain 包装），旧层只注入 ethers/RPC/回执依赖。
@@ -426,9 +433,7 @@
         throw new Error(t('NEAR 主账户或 MPC EVM 地址不可用', 'NEAR Master Account or MPC EVM address unavailable'));
       }
       const weiStr = toBaseUnits(amount, 18);
-      if (!weiStr || BigInt(weiStr) <= 0n) {
-        throw new Error(t('转账金额过小，无法构建链上交易', 'Transfer amount is too small'));
-      }
+      evmTransferChainsCall('assertPositiveBaseUnits', [weiStr]);
       if (chainsBridge) return chainsBridge(null, weiStr);
       if (wallet.evmPrivateKey) {
         return sendEvmSignedTransaction({ chainKey: key, privateKey: wallet.evmPrivateKey, to: dest, data: '0x', value: weiStr, gasPriceWei, gasLimit });
@@ -471,14 +476,8 @@
       throw new Error(t('NEAR 主账户或 MPC EVM 地址不可用', 'NEAR Master Account or MPC EVM address unavailable'));
     }
 
-    const ethersLib = getEthersLib();
-    if (!ethersLib) throw new Error(t('EVM 签名库 ethers 不可用', 'EVM signer library ethers unavailable'));
-    const iface = new ethersLib.Interface(['function transfer(address to, uint256 value) returns (bool)']);
-    const rawUnits = toBaseUnits(amount, decimals);
-    if (!rawUnits || BigInt(rawUnits) <= 0n) {
-      throw new Error(t('转账金额过小，无法构建链上交易', 'Transfer amount is too small'));
-    }
-    const data = iface.encodeFunctionData('transfer', [dest, rawUnits]);
+    const rawUnits = toBaseUnits(amount, decimals); // calldata 由 Chains 纯 ABI 编码器生成（与 ethers 逐字节一致）
+    const data = evmTransferChainsCall('encodeErc20TransferCalldata', [{ to: dest, amountRaw: rawUnits }]);
 
     if (chainsBridge) return chainsBridge(tokenContract, rawUnits);
     if (wallet.evmPrivateKey) {
