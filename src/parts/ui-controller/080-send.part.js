@@ -15,7 +15,7 @@
       return (_sendDomainCache = bridge.send);
     }
     const merged = {};
-    ['./input', './preflight', './gas-reconcile', './execute', './preview', './route', './cross-quote', './receipt', './send-asset']
+    ['./input', './preflight', './gas-reconcile', './execute', './preview', './route', './cross-quote', './receipt', './send-asset', './submission', './errors', './activity', './route-preview', './sheet']
       .forEach((name) => { const mod = safeRequire(`./domain/send/${name}.mjs`); if (mod) Object.assign(merged, mod); });
     return (_sendDomainCache = typeof merged.evaluateSendPreflight === 'function' ? merged : null);
   }
@@ -38,32 +38,15 @@
     return true;
   }
 
-  // 稳定错误码 → 用户文案（i18n 只在 UI 层做）。
+  // 稳定错误码 → 用户文案（唯一实现在 Domain；i18n 与金额格式化由本层注入）。
   function describeSendDomainError(res) {
-    const p = (res && res.params) || {};
-    const gasSym = p.gasSymbol || resolveSendGasSymbol(p.chain || '');
-    switch (res && res.code) {
-      case 'SEND_AMOUNT_INVALID':
-        return t('请输入大于 0 的转账数量', 'Enter a positive amount');
-      case 'SEND_BALANCE_INSUFFICIENT':
-        return `${p.symbol || ''} ${t('余额不足', 'balance insufficient')}`;
-      case 'SEND_GAS_INSUFFICIENT':
-        return `${gasSym} ${t('网络手续费余额不足', 'network fee insufficient')}`;
-      case 'SEND_NATIVE_GAS_INSUFFICIENT':
-        return `${gasSym} ${t('网络手续费余额不足', 'network fee balance insufficient')} (${Number(p.nativeBalance || 0).toFixed(5)} < ${Number(p.required || 0)})`;
-      case 'SEND_SOL_RENT_EXEMPT':
-        return t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.');
-      case 'SEND_GAS_SPIKE':
-        return String(p.maxSpendableStr || '0') === '0'
-          ? t(`当前 ${gasSym} Gas 暴涨（需约 ${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}），余额已不足支付手续费`, `${gasSym} gas spiked (~${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}); balance cannot cover fee`)
-          : t(`当前 ${gasSym} Gas 突然大幅上涨（需约 ${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}），已超出自动微调范围，请重新确认金额`, `${gasSym} gas spiked sharply (~${formatBal(Number(p.gasReserve || 0), 6)} ${gasSym}), exceeding safe auto-trim limit. Please re-confirm amount.`);
-      case 'SEND_DUPLICATE_SUBMIT':
-        return t('该笔转账刚刚已提交，请勿重复发送', 'This transfer was just submitted; please do not resend.');
-      case 'SEND_IN_FLIGHT':
-        return '';
-      default:
-        return '';
-    }
+    const domain = requireSendDomain('describeSendFailure');
+    if (!domain) return '';
+    return domain.describeSendFailure(res, {
+      t,
+      formatBalance: (v) => formatBal(v, 4),
+      formatGas: (v) => formatBal(v, 6)
+    });
   }
 
   function resolveSendGasSymbol(chain) {
@@ -89,32 +72,13 @@
   function getSendSourceEntriesForWallet(wallet) {
     const tokens = getTokens();
     const groups = buildAllOnChainAssetGroups(wallet || getState().getActiveWallet());
-    const entries = [];
-    const seenKey = new Set();
-    for (const g of groups) {
-      for (const e of g.entries) {
-        const key = `${String(g.symbolKey)}|${String(e.blockchain)}|${String(e.contractAddress || '')}`;
-        if (seenKey.has(key)) continue;
-        seenKey.add(key);
-        const chainMeta = tokens.getChainMeta(e.blockchain);
-        entries.push({
-          key: `${e.blockchain}|${e.assetId}|${e.contractAddress || ''}`,
-          symbolKey: g.symbolKey,
-          symbol: g.symbol,
-          blockchain: e.blockchain,
-          chainLabel: e.kind === 'nep141'
-            ? `${chainMeta.name} (${shortenAddr(e.contractAddress, 6, 4)})`
-            : `${chainMeta.name}`,
-          networkName: e.networkName,
-          assetId: e.assetId,
-          contractAddress: e.contractAddress || null,
-          decimals: e.decimals,
-          kind: e.kind,
-          balance: e.balance
-        });
-      }
-    }
-    return entries;
+    const domain = requireSendDomain('buildSendSourceEntries');
+    if (!domain) return [];
+    return domain.buildSendSourceEntries({
+      groups,
+      resolveChainMeta: (blockchain) => tokens.getChainMeta(blockchain),
+      shortenAddress: (address, head, tail) => shortenAddr(address, head, tail)
+    });
   }
 
   function getWalletNativeBalanceForToken(wallet, blockchain, symbol, contractAddress = null) {
@@ -135,11 +99,10 @@
     const srcSel = $('send-source-select');
     if (!srcSel || !wallet) return;
 
-    const domain = getSendDomainModule();
+    const domain = requireSendDomain('selectSendSourceEntry');
+    if (!domain) return;
     const entries = getSendSourceEntriesForWallet(wallet);
-    const { matching, chosen } = domain && typeof domain.selectSendSourceEntry === 'function'
-      ? domain.selectSendSourceEntry(entries, { symbolKey, preferredAssetId, preferredChainKey })
-      : (() => { const m = entries.filter((e) => e.symbolKey === String(symbolKey || '').toUpperCase()); return { matching: m, chosen: m.find((e) => typeof e.balance === 'number' && e.balance > 0) || m[0] || null }; })();
+    const { matching, chosen } = domain.selectSendSourceEntry(entries, { symbolKey, preferredAssetId, preferredChainKey });
     srcSel.innerHTML = matching.map((e) => {
       const balStr = e.balance !== null ? ` (${formatBal(e.balance, 4)} ${e.symbol})` : '';
       return `<option value="${escapeHtml(e.key)}">${escapeHtml(e.chainLabel + balStr)}</option>`;
@@ -153,29 +116,22 @@
     if (!wallet) return;
 
     const allEntries = getSendSourceEntriesForWallet(wallet);
-    const domain = getSendDomainModule();
-    const uniqueSymbols = domain && typeof domain.buildSendSymbolOptions === 'function'
-      ? domain.buildSendSymbolOptions(allEntries, { defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS })
-      : [...new Set(allEntries.map((e) => e.symbolKey))];
-    let initialSymbol = String(opts.symbol || '').toUpperCase();
-    if (!initialSymbol && opts.assetId) {
-      const hit = allEntries.find((e) => e.assetId.toLowerCase() === String(opts.assetId).toLowerCase());
-      if (hit) initialSymbol = hit.symbolKey;
-    }
-    if (!initialSymbol || !uniqueSymbols.includes(initialSymbol)) {
-      initialSymbol = uniqueSymbols.includes('NEAR') ? 'NEAR' : (uniqueSymbols[0] || '');
-    }
-
+    const domain = requireSendDomain('buildSendSheetPlan');
+    if (!domain) return;
+    const sheetPlan = domain.buildSendSheetPlan({
+      entries: allEntries,
+      opts,
+      defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS,
+      evmChainKeys: EVM_CHAIN_KEYS
+    });
     const sel = $('send-asset-select');
     if (sel) {
-      sel.innerHTML = uniqueSymbols.map((sym) => `<option value="${escapeHtml(sym)}">${escapeHtml(sym)}</option>`).join('');
-      sel.value = initialSymbol;
+      sel.innerHTML = sheetPlan.symbolOptions.map((sym) => `<option value="${escapeHtml(sym)}">${escapeHtml(sym)}</option>`).join('');
+      sel.value = sheetPlan.initialSymbol;
     }
 
-    populateSendSourceSelect(initialSymbol, opts.chainKey || '', opts.assetId || '');
-    const selectedSendAsset = getSelectedSendAsset();
-    const initialChain = String(opts.chainKey || selectedSendAsset?.blockchain || 'eth').toLowerCase();
-    _sendTargetEvmChain = EVM_CHAIN_KEYS.includes(initialChain) ? initialChain : 'eth';
+    populateSendSourceSelect(sheetPlan.initialSymbol, opts.chainKey || '', opts.assetId || '');
+    _sendTargetEvmChain = sheetPlan.targetEvmChain;
     $('send-evm-chain-row')?.classList.add('hidden');
 
     const recInp = $('send-recipient-input');
@@ -183,7 +139,7 @@
       recInp.value = opts.recipient || '';
     }
     const amtInp = $('send-amount-input');
-    if (amtInp && (typeof document === 'undefined' || document.activeElement !== amtInp)) {
+    if (amtInp) {
       amtInp.value = '';
     }
     clearSendMaxSweepState(st);
@@ -387,24 +343,25 @@
   }
 
   function handleSendAssetChange() {
+    const sym = ($('send-asset-select')?.value || '').toUpperCase();
+    populateSendSourceSelect(sym);
+    const asset = getSelectedSendAsset();
+    const domain = requireSendDomain('planSendAssetChange');
+    const change = domain ? domain.planSendAssetChange({ asset, evmChainKeys: EVM_CHAIN_KEYS }) : { targetEvmChain: '' };
     if (_sendCrossQuoteTimer) {
       clearTimeout(_sendCrossQuoteTimer);
       _sendCrossQuoteTimer = null;
     }
     ++_sendCrossQuoteSeq;
     _sendCrossQuoteWarn = null;
-    _sendCachedCrossQuote = null;
-    clearSendMaxSweepState(getState());
-    const sym = ($('send-asset-select')?.value || '').toUpperCase();
-    populateSendSourceSelect(sym);
+    if (change.clearCrossQuote) _sendCachedCrossQuote = null;
+    if (change.clearMaxSweep) clearSendMaxSweepState(getState());
+    // 切换币种/来源链必须清空金额：不做 activeElement 保护，避免输入框聚焦时残留旧金额。
     const amtInput = $('send-amount-input');
-    if (amtInput && (typeof document === 'undefined' || document.activeElement !== amtInput)) amtInput.value = '';
-    if (typeof resetSendTxReceipt === 'function') resetSendTxReceipt();
+    if (change.clearAmount && amtInput) amtInput.value = '';
+    if (change.clearReceipt && typeof resetSendTxReceipt === 'function') resetSendTxReceipt();
     updateSendAvailabilityUI();
-    const asset = getSelectedSendAsset();
-    if (asset && EVM_CHAIN_KEYS.includes(asset.blockchain)) {
-      _sendTargetEvmChain = asset.blockchain;
-    }
+    if (change.targetEvmChain) _sendTargetEvmChain = change.targetEvmChain;
     handleSendRecipientInput();
     handleSendAmountInput();
   }
@@ -428,14 +385,13 @@
   }
 
   function updateSendAvailabilityUI() {
-    const amtInpUi = $('send-amount-input');
-    if (!amtInpUi || typeof document === 'undefined' || document.activeElement !== amtInpUi) {
-      clearSendMaxSweepState(getState());
-      if (typeof resetFormFields === 'function') {
-        resetFormFields(['send-amount-input']);
-      } else if (amtInpUi) {
-        amtInpUi.value = '';
-      }
+    // 来源链/币种切换后必须清空金额（含 Max 快照），不允许聚焦中残留。
+    clearSendMaxSweepState(getState());
+    if (typeof resetFormFields === 'function') {
+      resetFormFields(['send-amount-input']);
+    } else {
+      const amtInpUi = $('send-amount-input');
+      if (amtInpUi) amtInpUi.value = '';
     }
     const asset = getSelectedSendAsset();
     const bal = getSendSourceAvailable();
@@ -494,10 +450,9 @@
     fixBanner.classList.toggle('hidden', !showFix);
     pushSendPanelProps('send-gas-fix-text', {
       text: showFix
-        ? t(
-          `需预留约 ${formatBal(gasReserve, 6)} ${gasSymbol} Gas，最大可转 ${maxSpendableStr} ${asset.symbol}`,
-          `Reserve ~${formatBal(gasReserve, 6)} ${gasSymbol} for gas. Max: ${maxSpendableStr} ${asset.symbol}`
-        )
+        ? (typeof domain.formatSendGasFixText === 'function'
+          ? domain.formatSendGasFixText({ gasReserve, gasSymbol, maxSpendableStr, symbol: asset.symbol, t, formatBalance: (v) => formatBal(v, 6) })
+          : '')
         : ''
     });
     return feePlan;
@@ -591,33 +546,34 @@
     const tokens = getTokens();
     const addr = ($('send-recipient-input')?.value || '').trim();
     const evmRow = $('send-evm-chain-row');
-    const showNet = (text, tone) => pushSendPanelProps('send-detected-net', { text, tone });
     if (!addr) {
-      showNet('', '');
+      pushSendPanelProps('send-detected-net', { text: '', tone: '' });
       if (evmRow) evmRow.classList.add('hidden');
       updateSendRoutePreview();
       return;
     }
     const net = crypto.detectAddressNetwork(addr);
     const addrCheck = checkChainAddressValid(crypto, net, addr);
-    if (net && !addrCheck.valid) {
-      if (evmRow) evmRow.classList.add('hidden');
-      showNet(addrCheck.error || t('地址校验和无效，请仔细核对大小写或字符', 'Address checksum invalid, please verify'), 'var(--rose-alert)');
+    const domain = requireSendDomain('buildSendRecipientDetection');
+    if (!domain) {
       updateSendRoutePreview();
       return;
     }
-    if (net === 'evm') {
+    const chainKey = net === 'evm' ? _sendTargetEvmChain : (net || '');
+    const view = domain.buildSendRecipientDetection({
+      network: net,
+      valid: addrCheck.valid,
+      errorText: addrCheck.error,
+      chainName: chainKey ? tokens.getChainMeta(chainKey).name : '',
+      isEvm: net === 'evm',
+      t
+    });
+    pushSendPanelProps('send-detected-net', { text: view.text, tone: view.tone });
+    if (view.showEvmRow) {
       if (evmRow) evmRow.classList.remove('hidden');
       renderSendEvmChainPills();
-      const evmMeta = tokens.getChainMeta(_sendTargetEvmChain);
-      showNet(`${t('已识别目标网络', 'Detected Network')}: ${evmMeta.name} (EVM)`, 'var(--cyan-glow)');
-    } else if (net) {
-      if (evmRow) evmRow.classList.add('hidden');
-      const meta = tokens.getChainMeta(net);
-      showNet(`${t('已识别目标网络', 'Detected Network')}: ${meta.name}`, 'var(--cyan-glow)');
-    } else {
-      if (evmRow) evmRow.classList.add('hidden');
-      showNet(t('无法识别地址格式，请核对', 'Unrecognized address format'), 'var(--rose-alert)');
+    } else if (evmRow) {
+      evmRow.classList.add('hidden');
     }
     updateSendRoutePreview();
   }
@@ -648,15 +604,14 @@
       appFeeBps: domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG),
       dry,
       intents,
-      resolveOneClickId: resolve1ClickId
+      resolveOneClickId: (tok, chain) => domain.resolveOneClickAssetId(tok, chain, intents)
     });
   }
 
   function isSendCrossQuoteCached(cacheKey) {
-    const domain = getSendDomainModule();
-    const fresh = domain && typeof domain.isSendCrossQuoteFresh === 'function'
-      ? domain.isSendCrossQuoteFresh({ cached: _sendCachedCrossQuote, key: cacheKey })
-      : Boolean(_sendCachedCrossQuote && _sendCachedCrossQuote.key === cacheKey && (Date.now() - _sendCachedCrossQuote.ts) < 15_000);
+    const domain = requireSendDomain('isSendCrossQuoteFresh');
+    if (!domain) return false;
+    const fresh = domain.isSendCrossQuoteFresh({ cached: _sendCachedCrossQuote, key: cacheKey });
     return Boolean(fresh && _sendCachedCrossQuote && _sendCachedCrossQuote.quote && _sendCachedCrossQuote.quote.ok);
   }
 
@@ -669,37 +624,11 @@
     if (!wallet) return;
 
     const asset = getSelectedSendAsset();
-    const recipient = ($('send-recipient-input')?.value || '').trim();
+    if (!asset) return;
     let rawAmtStr = String($('send-amount-input')?.value || '').trim();
     let amountNum = Number(rawAmtStr || 0);
-    if (!asset) return;
 
-    const domain = requireSendDomain('evaluateSendPreflight');
-    // 1) 收款地址：逐链识别 + 校验（本地，零网络）
-    const detectedNet = recipient ? crypto.detectAddressNetwork(recipient) : '';
-    const recCheck = checkChainAddressValid(crypto, detectedNet, recipient);
-    if (!recCheck.valid) {
-      showToast(recipient
-        ? (recCheck.error || t('收款地址格式或校验和无效', 'Invalid recipient address or checksum'))
-        : t('请输入收款地址', 'Enter recipient address'));
-      return;
-    }
-    // 2) 金额规范化：小数位/精度（本地，零网络）
-    const amountCheck = domain && typeof domain.normalizeSendAmount === 'function'
-      ? domain.normalizeSendAmount(rawAmtStr, { decimals: sendDec(asset, 8) })
-      : null;
-    if (amountCheck && !amountCheck.ok) {
-      showToast(amountCheck.code === 'SEND_AMOUNT_TOO_PRECISE'
-        ? t(`超出该代币精度（最多 ${amountCheck.decimals} 位小数）`, `Too many decimal places (max ${amountCheck.decimals})`)
-        : t('请输入大于 0 的转账数量', 'Enter a positive amount'));
-      return;
-    }
-    if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      showToast(t('请输入大于 0 的转账数量', 'Enter a positive amount'));
-      return;
-    }
-
-    // 3) 余额与 Gas 预留：本地先判定，不足直接拒绝，绝不先打 RPC/聚合器
+    // 余额同步中绝不发请求；保持空/未同步语义。
     const avail = getSendSourceAvailable();
     if (avail === null || avail === undefined) {
       showToast(t('余额同步中，请稍候重试', 'Balance syncing, please wait'));
@@ -709,12 +638,15 @@
     const isNativeGas = gasPlan.isNative;
     let gasBuf = isNativeGas ? gasPlan.gasBuffer : null;
     let gasMeta = (gasPlan.liveGas && gasPlan.liveGas.meta) || {};
-    const liveBal = resolveSendEffectiveAvail(avail, isNativeGas ? gasPlan : null, asset);
-    let effectiveAvail = liveBal.effectiveAvail;
-    let rawUnits = isNativeGas ? liveBal.rawUnits : null;
+    let effectiveAvail = resolveSendEffectiveAvail(avail, isNativeGas ? gasPlan : null, asset).effectiveAvail;
 
     const sendChainKey = String(asset.blockchain || '').toLowerCase();
     const sendCacheKey = `${wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default'}:${sendChainKey}:transfer`;
+    const domain = requireSendDomain('planSendSubmission');
+    if (!domain) {
+      showToast(t('余额或参数校验未通过', 'Balance or validation check failed'));
+      return;
+    }
     const deferStaleNativeGasCheck = typeof domain.shouldDeferStaleNativeGasCheck === 'function'
       ? domain.shouldDeferStaleNativeGasCheck({
         isNative: isNativeGas,
@@ -722,51 +654,50 @@
         liveGas: st.send && st.send._liveGas,
         cacheKey: sendCacheKey
       })
-      : Boolean(isNativeGas && (isSendMaxSweepActive(st, asset, rawAmtStr) || (st.send && st.send._liveGas && st.send._liveGas.key === sendCacheKey)));
+      : false;
 
-    if (domain && typeof domain.evaluateSendPreflight === 'function') {
-      const pre = domain.evaluateSendPreflight({
-        asset,
-        amount: amountNum,
-        balance: effectiveAvail,
-        isNative: isNativeGas,
-        gasBuffer: gasBuf,
-        nativeGasReserve: !isNativeGas && typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(asset.blockchain) : 0,
-        nativeBalance: !isNativeGas
-          ? (typeof contracts.resolveWalletChainBalance === 'function'
-            ? contracts.resolveWalletChainBalance(wallet, asset.blockchain)
-            : Number((wallet.nativeBalances && wallet.nativeBalances[asset.blockchain]) ?? 0))
-          : null,
-        deferStaleGasCheck: deferStaleNativeGasCheck
-      });
-      if (!pre.ok) {
-        if (pre.code === 'SEND_GAS_INSUFFICIENT') handleSendAmountInput();
-        showToast(describeSendDomainError(pre) || toUserFriendlyError(null, '余额或参数校验未通过', 'Balance or validation check failed'));
-        return;
-      }
-    } else {
-      // 显式回退（Domain 不可用的宿主）：链层本地校验，语义与迁移前一致。
-      try {
-        contracts.validateSufficientChainBalance({
-          wallet, chain: asset.blockchain, tokenSymbol: asset.symbol, amount: amountNum,
-          isNative: isNativeGas, tokenBalance: effectiveAvail, gasBuffer: gasBuf
-        });
-        const minNative = !isNativeGas && typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(asset.blockchain) : 0;
-        const nativeBal = !isNativeGas && typeof contracts.resolveWalletChainBalance === 'function' ? contracts.resolveWalletChainBalance(wallet, asset.blockchain) : 0;
-        if (minNative > 0 && nativeBal + 1e-12 < minNative) {
-          throw new Error(`${resolveSendGasSymbol(sendChainKey)} ${t('网络手续费余额不足', 'network fee balance insufficient')} (${Number(nativeBal).toFixed(5)} < ${minNative})`);
-        }
-        if (sendChainKey === 'sol' && isNativeGas) {
-          const remainingSol = effectiveAvail - amountNum - (typeof gasBuf === 'number' ? gasBuf : 0.00001);
-          if (remainingSol > 1e-9 && remainingSol < 0.00089088) {
-            throw new Error(t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.'));
-          }
-        }
-      } catch (err) {
-        showToast(toUserFriendlyError(err, '余额或参数校验未通过', 'Balance or validation check failed'));
-        return;
-      }
+    // 收款地址（含多收款人去重）→ 金额精度 → 余额/Gas 预留 → 跨链能力，全部本地判定，零网络。
+    const submission = domain.planSendSubmission({
+      asset,
+      recipient: String($('send-recipient-input')?.value || '').trim(),
+      rawAmount: rawAmtStr,
+      detectNetwork: (address) => crypto.detectAddressNetwork(address),
+      validateAddress: typeof crypto.validateChainAddress === 'function'
+        ? (network, address) => crypto.validateChainAddress(network, address)
+        : null,
+      evmChainKeys: EVM_CHAIN_KEYS,
+      targetEvmChain: _sendTargetEvmChain,
+      balance: effectiveAvail,
+      isNative: isNativeGas,
+      gasBuffer: gasBuf,
+      nativeGasReserve: !isNativeGas && typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(asset.blockchain) : 0,
+      nativeBalance: !isNativeGas
+        ? (typeof contracts.resolveWalletChainBalance === 'function'
+          ? contracts.resolveWalletChainBalance(wallet, asset.blockchain)
+          : Number((wallet.nativeBalances && wallet.nativeBalances[asset.blockchain]) ?? 0))
+        : null,
+      deferStaleGasCheck: deferStaleNativeGasCheck,
+      decimals: sendDec(asset, 8),
+      pendingOrder: st.swap && st.swap.activeOrder,
+      walletId: wallet.id || wallet.nearNamedAccount || '',
+      hasPendingFollowUp: typeof hasPendingSwapFollowUp === 'function' ? hasPendingSwapFollowUp : null,
+      oneClickSupported: isOneClickAsset(asset, asset.blockchain),
+      resolveDestAsset: ({ symbol, network, assetId, targetChain }) => resolveDestinationAssetForNetwork(symbol, network, assetId, targetChain)
+    });
+    if (!submission.ok) {
+      if (submission.code === 'SEND_GAS_INSUFFICIENT') handleSendAmountInput();
+      const msg = describeSendDomainError(submission);
+      if (msg) showToast(msg);
+      return;
     }
+    const recipient = submission.recipient;
+    rawAmtStr = submission.amount.text;
+    amountNum = submission.amount.value;
+    const detectedNet = submission.network;
+    const isSameChain = submission.route.isSameChain;
+    const isEvmOrigin = submission.route.isEvmOrigin;
+    const targetEvmChain = submission.route.targetChain;
+    const preDestAsset = submission.destAsset;
 
     // 4) 幂等/重复提交拦截：同一意图在途或刚成功过则直接拒绝
     const guard = getSendExecutionGuard();
@@ -809,54 +740,17 @@
           amountNum = preGas.amt;
           if (preGas.toastMsg) showToast(preGas.toastMsg);
         }
-        if (asset.blockchain === 'sol') {
-          const feeSol = typeof gasBuf === 'number' ? gasBuf : 0.00001;
-          const remainingSol = effectiveAvail - amountNum - feeSol;
-          if (remainingSol > 1e-9 && remainingSol < 0.00089088) {
-            throw new Error(t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.'));
-          }
-        }
+        const rent = typeof domain.checkSolRentExemption === 'function'
+          ? domain.checkSolRentExemption({ chain: asset.blockchain, isNative: isNativeGas, available: effectiveAvail, amount: amountNum, gasBuffer: gasBuf })
+          : { ok: true };
+        if (!rent.ok) throw new Error(describeSendDomainError(rent));
       }
-
-      const isEvmOrigin = EVM_CHAIN_KEYS.includes(asset.blockchain);
-      const targetEvmChain = detectedNet === 'evm'
-        ? (_sendTargetEvmChain || (isEvmOrigin ? asset.blockchain : 'eth'))
-        : detectedNet;
-      const isSameChain =
-        (asset.blockchain === 'near' && detectedNet === 'near') ||
-        (asset.blockchain === 'sol' && detectedNet === 'sol') ||
-        (isEvmOrigin && detectedNet === 'evm' && asset.blockchain === targetEvmChain) ||
-        (asset.blockchain === 'prl' && detectedNet === 'prl') ||
-        (asset.blockchain === 'btc' && detectedNet === 'btc');
 
       let exactAmt = rawAmtStr || amountNum;
       let preQuotedCross = null;
-      let preDestAsset = null;
-      let authReason = `${t('确认发送', 'Confirm send')} ${exactAmt} ${asset.symbol}`;
+      let authReason = '';
 
       if (!isSameChain) {
-        const existingOrder = st.swap && st.swap.activeOrder;
-        const hasPendingMultiStage = existingOrder && existingOrder.walletId === wallet.id &&
-          hasPendingSwapFollowUp(existingOrder) && !existingOrder.followUpExecuted && (
-          existingOrder.followUpFailed ||
-          !['SUCCESS', 'COMPLETED', 'FAILED', 'REFUNDED'].includes(String(existingOrder.status || '').toUpperCase())
-        );
-        if (hasPendingMultiStage) {
-          throw new Error(t('当前有一笔多段闪兑正在执行，请等待完成后再发起跨链发送', 'A multi-step swap is in progress. Please wait for it to finish before sending cross-chain.'));
-        }
-        const canBroadcastOrigin =
-          asset.blockchain === 'near' ||
-          asset.blockchain === 'sol' ||
-          asset.blockchain === 'prl' ||
-          asset.blockchain === 'btc' ||
-          (isEvmOrigin && asset.blockchain !== 'arc' && asset.blockchain !== 'hype');
-        if (!canBroadcastOrigin || !isOneClickAsset(asset, asset.blockchain)) {
-          throw new Error(t('所选源链或代币暂不支持跨链直转，请使用闪兑', 'Cross-chain send is unavailable for this source chain/token; please use Swap'));
-        }
-        preDestAsset = resolveDestinationAssetForNetwork(asset.symbol, detectedNet, asset.assetId, targetEvmChain);
-        if (!preDestAsset) {
-          throw new Error(t('该代币暂不支持跨链直转到目标网络，请使用闪兑', 'This token cannot be sent directly to the target network; please use Swap'));
-        }
         await contracts.ensureWalletSigningKeysAsync(wallet);
         const preQuotePlan = planSendCrossQuote(asset, preDestAsset, exactAmt, recipient, wallet, true);
         if (!preQuotePlan) throw new Error(t('跨链金额无效，请重新输入', 'Invalid cross-chain amount'));
@@ -866,9 +760,11 @@
         if (!preQuotedCross.ok) {
           throw new Error(toUserFriendlyError(preQuotedCross.error, '获取跨链转账路由失败，请重试', 'Failed to obtain cross-chain route'));
         }
-        const outHuman = preQuotedCross.amountOutFormatted || intents.fromBaseUnits(String(preQuotedCross.amountOut || '0'), preDestAsset.decimals ?? 8);
-        authReason = `${t('确认跨链发送', 'Confirm cross-chain send')} ${exactAmt} ${asset.symbol} → ~${formatBal(Number(outHuman), 6)} ${preDestAsset.symbol || asset.symbol}`;
       }
+      const outHuman = preQuotedCross && (preQuotedCross.amountOutFormatted || intents.fromBaseUnits(String(preQuotedCross.amountOut || '0'), (preDestAsset && preDestAsset.decimals) ?? 8));
+      authReason = typeof domain.buildSendAuthReason === 'function'
+        ? domain.buildSendAuthReason({ isCrossChain: !isSameChain, amountText: exactAmt, asset, destAsset: preDestAsset, outHuman, t, formatAmount: (v, d) => formatBal(v, d) })
+        : `${t('确认发送', 'Confirm send')} ${exactAmt} ${asset.symbol}`;
 
       const sendPlan = typeof buildSendTxFlowPlan === 'function'
         ? buildSendTxFlowPlan({ asset, exactAmt, amountNum, recipient, isSameChain, detectedNet, targetEvmChain, preDestAsset, preQuotedCross, gasPlan })
@@ -894,13 +790,12 @@
           amountNum = postGas.amt;
           if (postGas.toastMsg) showToast(postGas.toastMsg);
         }
-        if (asset.blockchain === 'sol') {
-          const feeSol = typeof gasBuf === 'number' ? gasBuf : 0.00001;
-          const remainingSol = effectiveAvail - amountNum - feeSol;
-          if (remainingSol > 1e-9 && remainingSol < 0.00089088) {
-            if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-            throw new Error(t('Solana 账户剩余 SOL 低于免租阈值 (0.000891 SOL)，请点击「全部」或减少发送金额', 'Remaining SOL would fall below rent-exempt minimum (0.000891 SOL). Tap Max or send less.'));
-          }
+        const rent = typeof domain.checkSolRentExemption === 'function'
+          ? domain.checkSolRentExemption({ chain: asset.blockchain, isNative: isNativeGas, available: effectiveAvail, amount: amountNum, gasBuffer: gasBuf })
+          : { ok: true };
+        if (!rent.ok) {
+          if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
+          throw new Error(describeSendDomainError(rent));
         }
       }
       sendStepper = sendPlan && typeof createTxStepperController === 'function'
@@ -926,20 +821,12 @@
           throw new Error(t('暂不支持该代币的同链转账', 'Direct transfer is not supported for this token yet'));
         }
         const isUtxo = asset.blockchain === 'prl' || asset.blockchain === 'btc';
-        const feeVal = isUtxo ? (sent.fee || 0) : null;
-        const netSent = isUtxo ? (sent.netSent || amountNum) : amountNum;
-        if (isUtxo) applyOptimisticChainSpend(wallet, asset.blockchain, netSent, feeVal, sent.txHash);
-        const activityItem = {
-          type: 'send',
-          symbol: asset.symbol,
-          chain: asset.blockchain,
-          amount: netSent,
-          fee: feeVal && feeVal > 0 ? feeVal : null,
-          netAmount: isUtxo ? -(netSent + feeVal) : null,
-          counterparty: isUtxo ? recipient : undefined,
-          txHash: sent.txHash,
-          title: `${t('转账至', 'Sent to')} ${shortenAddr(recipient)}`
-        };
+        const activityItem = typeof domain.buildSendActivityItem === 'function'
+          ? domain.buildSendActivityItem({ asset, recipient, txHash: sent.txHash, amount: amountNum, fee: sent.fee, netSent: sent.netSent, t, shortenAddress: (address) => shortenAddr(address) })
+          : null;
+        if (!activityItem) throw new Error('SEND_ACTIVITY_DOMAIN_UNAVAILABLE');
+        const netSent = activityItem.amount;
+        if (isUtxo) applyOptimisticChainSpend(wallet, asset.blockchain, netSent, activityItem.fee || 0, sent.txHash);
         recordWalletActivity(wallet, activityItem);
         const sentMsg = t('转账已发出', 'Transfer sent');
         if (sendStepper) {
@@ -983,32 +870,17 @@
         nearSenderAccount
       }).catch(() => {});
 
-      st.swap.activeOrder = {
-        walletId: wallet.id,
-        depositAddress: quote.depositAddress,
-        memo: quote.memo || null,
-        status: 'PENDING_DEPOSIT',
-        fromSymbol: asset.symbol,
-        toSymbol: destAsset.symbol || asset.symbol,
-        originTxHash: depositTxHash,
-        autoBroadcasted: true,
-        createdAt: Date.now()
-      };
+      st.swap.activeOrder = typeof domain.buildCrossChainSendOrder === 'function'
+        ? domain.buildCrossChainSendOrder({ wallet, asset, destAsset, quote, depositTxHash })
+        : st.swap.activeOrder;
       if (typeof st.saveActiveSwapOrder === 'function') st.saveActiveSwapOrder(st.swap.activeOrder);
       renderSwapOrderCard();
       startOrderStatusPolling();
 
-      const crossActivityItem = {
-        type: 'send',
-        symbol: asset.symbol,
-        chain: asset.blockchain,
-        amount: amountNum,
-        fee: depositFeeNum,
-        netAmount: depositFeeNum !== null ? -(amountNum + depositFeeNum) : null,
-        counterparty: recipient,
-        txHash: depositTxHash,
-        title: `${t('跨链转账至', 'Cross-chain to')} ${shortenAddr(recipient)}`
-      };
+      const crossActivityItem = typeof domain.buildCrossChainSendActivityItem === 'function'
+        ? domain.buildCrossChainSendActivityItem({ asset, recipient, txHash: depositTxHash, amount: amountNum, fee: depositFeeNum, t, shortenAddress: (address) => shortenAddr(address) })
+        : null;
+      if (!crossActivityItem) throw new Error('SEND_ACTIVITY_DOMAIN_UNAVAILABLE');
       recordWalletActivity(wallet, crossActivityItem);
       const crossMsg = t('已从源链转出，目标链预计 1–3 分钟到账', 'Sent from origin chain. Arriving in ~1–3 min');
       if (sendStepper) {

@@ -132,6 +132,34 @@ export function evaluateSendPreflight({
 }
 
 /**
+ * 签名前实时 Gas 校准后的 Solana 免租复核（Max 自动微调可能改变剩余 SOL）。
+ * 返回稳定 code + 参数；非 Solana 原生转账一律放行。
+ */
+export function checkSolRentExemption({
+  chain = '',
+  isNative = false,
+  available = 0,
+  amount = 0,
+  gasBuffer = null,
+  solRentExemptMin = SOL_RENT_EXEMPT_MIN
+} = {}) {
+  const chainKey = String(chain || '').toLowerCase();
+  if (chainKey !== 'sol' || !isNative) return { ok: true, code: '', params: {} };
+  const avail = toFinite(available, 0);
+  const amt = toFinite(amount, 0);
+  const feeSol = toFinite(gasBuffer, 0) > 0 ? toFinite(gasBuffer, 0) : 0.00001;
+  const remaining = avail - amt - feeSol;
+  if (remaining > SOL_BALANCE_EPSILON && remaining < Number(solRentExemptMin)) {
+    return {
+      ok: false,
+      code: SEND_PREFLIGHT_ERRORS.SOL_RENT_EXEMPT,
+      params: { remaining, min: Number(solRentExemptMin) }
+    };
+  }
+  return { ok: true, code: '', params: { remaining } };
+}
+
+/**
  * Gas 不足时“设为最大可用”提示条的数据（旧层只负责渲染）。
  * feePlan 由调用方用 Domain 的 resolveNativeFeeDeductPlan 计算后传入。
  */

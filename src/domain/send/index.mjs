@@ -2,6 +2,7 @@
 // 过渡期：把表单/前置校验/执行编排的纯函数发布到 globalThis.NearCAExecution.send，
 // 供旧分片（080/081/082）薄 delegate 调用；删除 src/parts 后移除这里的 publish。
 import * as sendForm from './input.mjs';
+import * as sendAsset from './send-asset.mjs';
 import * as sendPreflight from './preflight.mjs';
 import * as sendGasReconcile from './gas-reconcile.mjs';
 import * as sendExecute from './execute.mjs';
@@ -9,6 +10,11 @@ import * as sendPreview from './preview.mjs';
 import * as sendRoute from './route.mjs';
 import * as sendCrossQuote from './cross-quote.mjs';
 import * as sendReceipt from './receipt.mjs';
+import * as sendSubmission from './submission.mjs';
+import * as sendErrors from './errors.mjs';
+import * as sendActivity from './activity.mjs';
+import * as sendRoutePreview from './route-preview.mjs';
+import * as sendSheet from './sheet.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 // 旧分片（070-evm / 071-evm-transfers）的薄 delegate 在浏览器通过 globalThis.NearCAExecution.evm
 // 取到 EVM Chains 唯一实现（链配置/RPC 选择、gas、回执与 revert 解码、余额/allowance 整形、Arc 归一）。
@@ -35,16 +41,27 @@ export * from './preview.mjs';
 export * from './route.mjs';
 export * from './cross-quote.mjs';
 export * from './receipt.mjs';
+export * from './submission.mjs';
+export * from './errors.mjs';
+export * from './activity.mjs';
+export * from './route-preview.mjs';
+export * from './sheet.mjs';
 
 publishExecutionBridge('send', {
   ...sendForm,
+  ...sendAsset,
   ...sendPreflight,
   ...sendGasReconcile,
   ...sendExecute,
   ...sendPreview,
   ...sendRoute,
   ...sendCrossQuote,
-  ...sendReceipt
+  ...sendReceipt,
+  ...sendSubmission,
+  ...sendErrors,
+  ...sendActivity,
+  ...sendRoutePreview,
+  ...sendSheet
 });
 
 // EVM Chains 唯一实现（旧分片 070/071 的薄 delegate 用；删除 src/parts 后一并删除）。

@@ -29,11 +29,18 @@ export function buildSendReceiptModel({
   const amountKey = ports.amountKey || 'amount';
   const recipientKey = ports.recipientKey || 'recipient';
   const txHashKey = ports.txHashKey || 'txHash';
+  const t = typeof ports.t === 'function' ? ports.t : (zh) => zh;
   return {
     chain: String(chain || '').toLowerCase(),
     statusText: String(statusText || ''),
     explorerUrl: String(explorerUrl || ''),
     txHash: String(txHash || ''),
+    labels: {
+      status: t('状态', 'Status'),
+      amount: t('数量', 'Amount'),
+      recipient: t('收款地址', 'Recipient'),
+      txHash: t('交易哈希', 'Transaction ID')
+    },
     rows: [
       { key: statusKey, value: `✅ ${String(statusText || '')}`, mono: false, tone: 'emerald' },
       { key: amountKey, value: `${formatAmount(amount, 6)} ${String(symbol || '')}`, mono: true, tone: '' },

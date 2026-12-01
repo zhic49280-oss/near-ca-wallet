@@ -58,36 +58,28 @@ let _sendCrossQuoteTimer = null;
     const addrCheck = checkChainAddressValid(crypto, net, addr);
     if (!net || !addrCheck.valid) return hidePreview();
 
-    const domain = getSendDomainModule();
-    const isEvmOrigin = EVM_CHAIN_KEYS.includes(asset.blockchain);
-    const route = domain && typeof domain.classifySendRoute === 'function'
-      ? domain.classifySendRoute({ asset, network: net, evmChainKeys: EVM_CHAIN_KEYS, targetEvmChain: _sendTargetEvmChain })
-      : {
-        targetChain: net === 'evm' ? (_sendTargetEvmChain || (isEvmOrigin ? asset.blockchain : 'eth')) : net,
-        isSameChain: asset.blockchain === net || (isEvmOrigin && net === 'evm' && asset.blockchain === _sendTargetEvmChain)
-      };
-    if (route.isSameChain) return hidePreview();
-    const showWarn = (msg) => {
+    const domain = requireSendDomain('planSendRoutePreview');
+    if (!domain || typeof domain.planSendRoutePreview !== 'function' || typeof domain.buildSendRoutePreviewProps !== 'function') {
+      return hidePreview();
+    }
+    const routePlan = domain.planSendRoutePreview({
+      asset,
+      network: net,
+      evmChainKeys: EVM_CHAIN_KEYS,
+      targetEvmChain: _sendTargetEvmChain,
+      oneClickSupported: isOneClickAsset(asset, asset.blockchain),
+      resolveDestAsset: ({ symbol, network, assetId, targetChain }) => resolveDestinationAssetForNetwork(symbol, network, assetId, targetChain)
+    });
+    if (routePlan.hidden) return hidePreview();
+    if (routePlan.warningCode) {
       previewEl.classList.remove('hidden');
-      showSendRouteSummary({ visible: true, errorText: msg, isEn: st.lang === 'en' }, msg);
-    };
-    const oneClickOk = domain && typeof domain.isOneClickSendAsset === 'function'
-      ? domain.isOneClickSendAsset(asset, asset.blockchain, {
-        intents,
-        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : []
-      })
-      : isOneClickAsset(asset, asset.blockchain);
-    if (asset.blockchain === 'arc' || asset.blockchain === 'hype' || !oneClickOk) {
-      return showWarn(t('该网络或代币暂不支持跨链直转，请使用闪兑', 'Cross-chain send is unavailable for this network/token; please use Swap'));
+      const view = domain.buildSendRoutePreviewProps({ warningCode: routePlan.warningCode, isEn: st.lang === 'en', t });
+      return showSendRouteSummary(view.props, view.fallbackText);
     }
-    const destAsset = resolveDestinationAssetForNetwork(asset.symbol, net, asset.assetId, route.targetChain);
-    if (!destAsset) {
-      return showWarn(t('该代币暂不支持跨链直转到目标网络，请使用闪兑', 'This token cannot be sent directly to the target network; please use Swap'));
-    }
-    const feeBps = domain && typeof domain.resolveSendCrossAppFeeBps === 'function'
+    const destAsset = routePlan.destAsset;
+    const feeBps = domain.resolveSendCrossAppFeeBps
       ? domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG)
       : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 25);
-    const feePctText = `${(feeBps / 100).toFixed(2)}%`;
     const rawAmtStr = String($('send-amount-input')?.value || '').trim();
     const amt = Number(rawAmtStr || 0);
     const quotePlan = planSendCrossQuote(asset, destAsset, rawAmtStr, addr, wallet, true);
@@ -104,72 +96,48 @@ let _sendCrossQuoteTimer = null;
         scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient: addr, rawAmtStr, feeBps, cacheKey: quotePlan.key });
       }
     }
-    const estOutLabel = estOutNum !== null && estOutNum > 0
-      ? `${t('预估到账', 'Est. Receive')}: ~${formatBal(estOutNum, 6)} ${destAsset.symbol || asset.symbol}`
-      : '';
-    const estText = estOutLabel ? ` · ${estOutLabel}` : warnText;
-    const fromChain = String(asset.blockchain || '').toUpperCase();
-    const toChain = String(destAsset.blockchain || route.targetChain).toUpperCase();
+    const view = domain.buildSendRoutePreviewProps({
+      fromChain: asset.blockchain,
+      toChain: destAsset.blockchain || routePlan.route.targetChain,
+      feeBps,
+      estOutNum,
+      destSymbol: destAsset.symbol || asset.symbol,
+      symbol: asset.symbol,
+      warnText,
+      isEn: st.lang === 'en',
+      t,
+      formatAmount: (v, d) => formatBal(v, d)
+    });
     previewEl.classList.remove('hidden');
-    showSendRouteSummary(
-      {
-        visible: true,
-        fromChain,
-        toChain,
-        feePctText,
-        estOutText: estOutLabel,
-        warnText: warnText ? warnText.replace(/^ · /, '') : '',
-        isEn: st.lang === 'en'
-      },
-      `${fromChain} ➔ ${toChain} · ${t('跨链服务费', 'Cross-Chain Fee')}: ${feePctText}${estText}`
-    );
+    showSendRouteSummary(view.props, view.fallbackText);
   }
 
-  // 1Click 资产 ID / 目标资产解析在 Domain（src/domain/send/route.mjs）。
-  function resolve1ClickId(tok, chain) {
-    const domain = getSendDomainModule();
-    if (domain && typeof domain.resolveOneClickAssetId === 'function') {
-      return domain.resolveOneClickAssetId(tok, chain, getIntents());
-    }
-    const raw = String((tok && tok.assetId) || '');
-    return /^(nep141:|nep245:|1cs_v1:)/i.test(raw) ? raw : '';
-  }
-
+  // 1Click 资产解析在 Domain（src/domain/send/route.mjs）；这里只注入 intents 目录。
   function isOneClickAsset(tok, chain) {
     const domain = getSendDomainModule();
-    if (domain && typeof domain.isOneClickSendAsset === 'function') {
-      const intents = getIntents();
-      return domain.isOneClickSendAsset(tok, chain, {
-        intents,
-        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : []
-      });
-    }
-    const bc = String(chain || (tok && tok.blockchain) || '').toLowerCase();
-    return Boolean(resolve1ClickId(tok, chain)) && bc !== 'arc' && bc !== 'hype';
+    if (!domain || typeof domain.isOneClickSendAsset !== 'function') return false;
+    const intents = getIntents();
+    return domain.isOneClickSendAsset(tok, chain, {
+      intents,
+      cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : []
+    });
   }
 
   function resolveDestinationAssetForNetwork(symbol, detectedNet, fallbackAssetId, preferredEvmChain = 'eth') {
     const domain = getSendDomainModule();
-    if (domain && typeof domain.resolveDestinationSendAsset === 'function') {
-      const intents = getIntents();
-      return domain.resolveDestinationSendAsset({
-        symbol,
-        detectedNet,
-        fallbackAssetId,
-        preferredEvmChain,
-        evmChainKeys: EVM_CHAIN_KEYS,
-        coreTokens: getTokens().UNIFIED_CORE_TOKENS || [],
-        cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : [],
-        swapCatalog: typeof getSwapTokenCatalog === 'function' ? getSwapTokenCatalog() : [],
-        intents
-      });
-    }
-    // 显式回退：只在核心代币表里找同链同名资产，找不到就明确拒绝（不猜资产/不猜地址）。
-    const symUpper = String(symbol || '').toUpperCase();
-    const targetChain = detectedNet === 'evm' ? (EVM_CHAIN_KEYS.includes(preferredEvmChain) ? preferredEvmChain : 'eth') : detectedNet;
-    const hit = (getTokens().UNIFIED_CORE_TOKENS || [])
-      .find((c) => c.blockchain === targetChain && String(c.symbol).toUpperCase() === symUpper);
-    return hit || null;
+    if (!domain || typeof domain.resolveDestinationSendAsset !== 'function') return null;
+    const intents = getIntents();
+    return domain.resolveDestinationSendAsset({
+      symbol,
+      detectedNet,
+      fallbackAssetId,
+      preferredEvmChain,
+      evmChainKeys: EVM_CHAIN_KEYS,
+      coreTokens: getTokens().UNIFIED_CORE_TOKENS || [],
+      cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : [],
+      swapCatalog: typeof getSwapTokenCatalog === 'function' ? getSwapTokenCatalog() : [],
+      intents
+    });
   }
 
   async function dispatchOnChainSend(args) {

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:13:55.646Z",
-  "totalLines": 36691,
+  "generatedAt": "2026-12-01T11:36:11.649Z",
+  "totalLines": 36506,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -172,15 +172,15 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 1053
+      "lines": 925
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
-      "lines": 90
+      "lines": 65
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
-      "lines": 179
+      "lines": 147
     },
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
