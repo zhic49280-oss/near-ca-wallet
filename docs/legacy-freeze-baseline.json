@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T11:07:07.128Z",
-  "totalLines": 36864,
+  "generatedAt": "2026-12-01T11:13:55.646Z",
+  "totalLines": 36691,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -148,7 +148,7 @@
     },
     {
       "path": "src/parts/ui-controller/030-onboarding.part.js",
-      "lines": 639
+      "lines": 637
     },
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
@@ -200,11 +200,11 @@
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
-      "lines": 364
+      "lines": 221
     },
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
-      "lines": 1065
+      "lines": 1037
     },
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
