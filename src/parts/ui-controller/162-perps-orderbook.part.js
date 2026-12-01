@@ -4,81 +4,34 @@
     if (el.value !== val) el.value = val;
   }
 
-  function updateOrderbookSidePool(containerEl, rows, side, maxSz, fmtObSz) {
-    if (!containerEl) return false;
-    if (typeof document === 'undefined' || typeof document.createElement !== 'function' || typeof containerEl.appendChild !== 'function') {
-      return false;
+  let _perpLegacyOrderbookWarned = false;
+
+  // Preact 不可用（无框架 bundle / Node 单测）时的兜底渲染；浏览器里永远走不到这里。
+  function renderPerpOrderbookLegacySide(el, ob, side, szDec) {
+    if (!_perpLegacyOrderbookWarned) {
+      _perpLegacyOrderbookWarned = true;
+      console.warn('[perps] mountPerpOrderbookSide 不可用，盘口回退旧 innerHTML 渲染（仅 Node/无框架环境）');
     }
-    let pool = containerEl._obPool;
-    if (!Array.isArray(pool) || pool.length !== 8 || pool[0].parentNode !== containerEl) {
-      containerEl.textContent = '';
-      pool = [];
-      for (let i = 0; i < 8; i++) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `perp-ob-row ${side}`;
-        btn.setAttribute('data-action', 'fill-perp-ob-px');
-        const depth = document.createElement('div');
-        depth.className = 'perp-ob-row-depth';
-        const pxSpan = document.createElement('span');
-        pxSpan.className = 'perp-ob-px';
-        const szSpan = document.createElement('span');
-        szSpan.className = 'perp-ob-sz';
-        btn.appendChild(depth);
-        btn.appendChild(pxSpan);
-        btn.appendChild(szSpan);
-        containerEl.appendChild(btn);
-        pool.push(btn);
-      }
-      containerEl._obPool = pool;
-    }
-    for (let i = 0; i < 8; i++) {
-      const btn = pool[i];
-      const r = rows[i];
-      if (!r) {
-        if (btn.style.display !== 'none') btn.style.display = 'none';
-        continue;
-      }
-      if (btn.style.display !== '') btn.style.display = '';
-      const pxRaw = String(r.px);
-      if (btn.getAttribute('data-px') !== pxRaw) btn.setAttribute('data-px', pxRaw);
+    const buildView = perpDomainFn('buildOrderbookView');
+    const formatObSz = perpDomainFn('formatOrderbookSize');
+    const hasLevels = Boolean(ob && ((ob.bids && ob.bids.length) || (ob.asks && ob.asks.length)));
+    const view = buildView && hasLevels
+      ? buildView({ bids: ob.bids, asks: ob.asks, rows: 8, bidRatioPct: Number.isFinite(ob.bidRatioPct) ? ob.bidRatioPct : 50 })
+      : null;
+    const rows = view ? (side === 'ask' ? view.askRows : view.bidRows) : [];
+    const maxSz = view ? (side === 'ask' ? view.maxAskSz : view.maxBidSz) : 0;
+    const fmtObSz = (v) => (formatObSz ? formatObSz(v, szDec) : Number(v || 0).toFixed(3));
+    el.innerHTML = rows.map((r) => {
       const pct = maxSz > 0 ? Math.max(6, (r.sz / maxSz) * 100) : 0;
-      const scaleStr = `scaleX(${(pct / 100).toFixed(3)})`;
-      const depthEl = btn.firstChild;
-      if (depthEl && depthEl.style.transform !== scaleStr) depthEl.style.transform = scaleStr;
-      const pxText = formatPerpPx(r.px);
-      const pxEl = btn.childNodes[1];
-      if (pxEl && pxEl.textContent !== pxText) pxEl.textContent = pxText;
-      const szText = fmtObSz(r.sz);
-      const szEl = btn.childNodes[2];
-      if (szEl && szEl.textContent !== szText) szEl.textContent = szText;
-    }
-    return true;
+      return `<button type="button" class="perp-ob-row ${side}" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(pct / 100).toFixed(3)})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(fmtObSz(r.sz))}</span></button>`;
+    }).join('') || `<div class="perp-ob-row"><span>--</span><span>--</span></div>`;
   }
 
-  function renderPerpOrderbook() {
-    const st = getState();
-    const hl = getHyperliquid();
-    const ob = st.perp.orderbook;
-    const rawCoin = (st.perp && st.perp.selectedCoin) || 'BTC';
-    const coin = (hl && typeof hl.extractPerpBaseSymbol === 'function')
-      ? hl.extractPerpBaseSymbol(rawCoin)
-      : (rawCoin.includes(':') ? rawCoin.split(':').slice(1).join(':') : rawCoin);
-    const bidsEl = $('perp-ob-bids');
-    const asksEl = $('perp-ob-asks');
-    const midEl = $('perp-ob-mid-badge');
-    const bidSumEl = $('perp-ob-bid-summary');
-    const askSumEl = $('perp-ob-ask-summary');
-    const bidBarEl = $('perp-ob-bid-bar');
-    const askBarEl = $('perp-ob-ask-bar');
-    const szLabel = `${t('数量', 'Size')} (${coin})`;
-    if ($('perp-ob-bid-sz-hdr')) $('perp-ob-bid-sz-hdr').textContent = szLabel;
-    if (!bidsEl || !asksEl) return;
-
+  // 中间价 / 24h 涨跌 / 买卖占比条：这些节点属于 PerpsView 静态外壳（本卡不改 PerpsView），仍在分片就地写入。
+  function renderPerpOrderbookHeader(ob, szDec) {
     const market = getSelectedPerpMarket();
-    if (midEl) {
-      midEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
-    }
+    const midEl = $('perp-ob-mid-badge');
+    if (midEl) midEl.textContent = market && market.markPx ? `$${formatPerpPx(market.markPx)}` : '--';
     const midSubEl = $('perp-ob-mid-sub');
     if (midSubEl) {
       if (market && typeof market.change24hPct === 'number') {
@@ -90,55 +43,84 @@
         midSubEl.style.color = 'var(--text-muted)';
       }
     }
-
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const bidSumEl = $('perp-ob-bid-summary');
+    const askSumEl = $('perp-ob-ask-summary');
+    const bidBarEl = $('perp-ob-bid-bar');
+    const askBarEl = $('perp-ob-ask-bar');
     if (!ob || (!ob.bids.length && !ob.asks.length)) {
-      if (!updateOrderbookSidePool(bidsEl, [], 'bid', 0, () => '--')) {
-        if (fw && typeof fw.mountPerpOrderbookSide === 'function') fw.mountPerpOrderbookSide(bidsEl, { rows: [], side: 'bid', maxSz: 0, fmtObSz: () => '--', formatPerpPx });
-        else bidsEl.innerHTML = `<div class="perp-ob-row"><span>--</span><span>--</span></div>`;
-      }
-      if (!updateOrderbookSidePool(asksEl, [], 'ask', 0, () => '--')) {
-        if (fw && typeof fw.mountPerpOrderbookSide === 'function') fw.mountPerpOrderbookSide(asksEl, { rows: [], side: 'ask', maxSz: 0, fmtObSz: () => '--', formatPerpPx });
-        else asksEl.innerHTML = `<div class="perp-ob-row"><span>--</span><span>--</span></div>`;
-      }
       if (bidSumEl) bidSumEl.textContent = '--';
       if (askSumEl) askSumEl.textContent = '--';
       if (bidBarEl) bidBarEl.style.transform = 'scaleX(0.5)';
       if (askBarEl) askBarEl.style.transform = 'scaleX(0.5)';
       return;
     }
-
-    // 盘口聚合（深度分组/累计量/中间价/买卖占比）在 Domain（buildOrderbookView）；这里只写 DOM。
+    // 聚合口径（分组/累计量/买卖占比/深度比例）仍由 Domain orderbook.mjs 计算；这里只负责写占比条。
     const buildView = perpDomainFn('buildOrderbookView');
-    const formatObSz = perpDomainFn('formatOrderbookSize');
-    const szDec = getSelectedPerpMarket()?.szDecimals;
     const view = buildView
       ? buildView({ bids: ob.bids, asks: ob.asks, rows: 8, bidRatioPct: Number.isFinite(ob.bidRatioPct) ? ob.bidRatioPct : 50, szDecimals: szDec })
       : null;
     if (!view) return;
-    const { bidRows, askRows, maxBidSz, maxAskSz, bidPct, askPct, bidFrac, askFrac } = view;
-    if (bidSumEl) bidSumEl.textContent = `B ${bidPct}%`;
-    if (askSumEl) askSumEl.textContent = `${askPct}% S`;
-    if (bidBarEl) bidBarEl.style.transform = `scaleX(${bidFrac.toFixed(3)})`;
-    if (askBarEl) askBarEl.style.transform = `scaleX(${askFrac.toFixed(3)})`;
+    if (bidSumEl) bidSumEl.textContent = `B ${view.bidPct}%`;
+    if (askSumEl) askSumEl.textContent = `${view.askPct}% S`;
+    if (bidBarEl) bidBarEl.style.transform = `scaleX(${view.bidFrac.toFixed(3)})`;
+    if (askBarEl) askBarEl.style.transform = `scaleX(${view.askFrac.toFixed(3)})`;
+  }
 
-    const fmtObSz = (v) => (formatObSz ? formatObSz(v, szDec) : Number(v || 0).toFixed(3));
-    const canMountFw = fw && typeof fw.mountPerpOrderbookSide === 'function' && typeof document !== 'undefined' && typeof document.createElement === 'function';
-    const bidsUpdated = updateOrderbookSidePool(bidsEl, bidRows, 'bid', maxBidSz, fmtObSz);
-    const asksUpdated = updateOrderbookSidePool(asksEl, askRows, 'ask', maxAskSz, fmtObSz);
-    if (!bidsUpdated) {
-      if (canMountFw) fw.mountPerpOrderbookSide(bidsEl, { rows: bidRows, side: 'bid', maxSz: maxBidSz, fmtObSz, formatPerpPx });
-      else bidsEl.innerHTML = bidRows.map((r) => {
-        const pct = maxBidSz > 0 ? Math.max(6, (r.sz / maxBidSz) * 100) : 0;
-        return `<button type="button" class="perp-ob-row bid" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(pct / 100).toFixed(3)})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(fmtObSz(r.sz))}</span></button>`;
-      }).join('');
+  function renderPerpOrderbook() {
+    const st = getState();
+    const ob = st.perp ? st.perp.orderbook : null;
+    const szDec = getSelectedPerpMarket()?.szDecimals;
+    const szHdrEl = $('perp-ob-bid-sz-hdr');
+    if (szHdrEl) {
+      szHdrEl.textContent = `${t('数量', 'Size')} (${getPerpBaseCoinSymbol((st.perp && st.perp.selectedCoin) || 'BTC')})`;
     }
-    if (!asksUpdated) {
-      if (canMountFw) fw.mountPerpOrderbookSide(asksEl, { rows: askRows, side: 'ask', maxSz: maxAskSz, fmtObSz, formatPerpPx });
-      else asksEl.innerHTML = askRows.map((r) => {
-        const pct = maxAskSz > 0 ? Math.max(6, (r.sz / maxAskSz) * 100) : 0;
-        return `<button type="button" class="perp-ob-row ask" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(pct / 100).toFixed(3)})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(fmtObSz(r.sz))}</span></button>`;
-      }).join('');
+    const bidsEl = $('perp-ob-bids');
+    const asksEl = $('perp-ob-asks');
+    if (!bidsEl || !asksEl) return;
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    if (fw && typeof fw.mountPerpOrderbookSide === 'function') {
+      // 档位数量 / class / 深度条 / Domain 聚合全部由 Preact PerpOrderbookSidePanel 独占渲染：
+      // 这里只下发原始盘口数据，绝不再插入第二份 DOM。
+      fw.mountPerpOrderbookSide(bidsEl, { side: 'bid', orderbook: ob, szDecimals: szDec, formatPerpPx });
+      fw.mountPerpOrderbookSide(asksEl, { side: 'ask', orderbook: ob, szDecimals: szDec, formatPerpPx });
+    } else {
+      renderPerpOrderbookLegacySide(bidsEl, ob, 'bid', szDec);
+      renderPerpOrderbookLegacySide(asksEl, ob, 'ask', szDec);
+    }
+    renderPerpOrderbookHeader(ob, szDec);
+  }
+
+  // 底部持仓/委托/成交：tab 高亮与「一键全平/全部撤单」按钮仍属 PerpsView 静态外壳（本卡不改 PerpsView），
+  // 列表行本身（pair / 实时 markPx / 空态文案 / 卡片结构）全部由 PerpBottomListPanel 独占渲染。
+  function syncPerpBottomTabs(tab, posCount, ordCount) {
+    const posTab = $('perp-tab-positions');
+    if (posTab) {
+      posTab.classList.toggle('active', tab === 'positions');
+      posTab.textContent = `${t('当前持仓', 'Positions')}${posCount > 0 ? ` (${posCount})` : ''}`;
+    }
+    const ordTab = $('perp-tab-orders');
+    if (ordTab) {
+      ordTab.classList.toggle('active', tab === 'orders');
+      ordTab.textContent = `${t('当前委托', 'Open Orders')}${ordCount > 0 ? ` (${ordCount})` : ''}`;
+    }
+    const fillsTab = $('perp-tab-fills');
+    if (fillsTab) fillsTab.classList.toggle('active', tab === 'fills');
+  }
+
+  function syncPerpBatchActionBtn(tab, posCount, ordCount, busyKey) {
+    const batchBtn = $('btn-perp-batch-action');
+    if (!batchBtn) return;
+    if (tab === 'positions' && posCount > 0) {
+      batchBtn.classList.remove('hidden');
+      batchBtn.disabled = busyKey === 'batch';
+      batchBtn.textContent = busyKey === 'batch' ? t('平仓中...', 'Closing...') : t('一键全平', 'Close All');
+    } else if (tab === 'orders' && ordCount > 0) {
+      batchBtn.classList.remove('hidden');
+      batchBtn.disabled = busyKey === 'batch';
+      batchBtn.textContent = busyKey === 'batch' ? t('撤单中...', 'Cancelling...') : t('全部撤单', 'Cancel All');
+    } else {
+      batchBtn.classList.add('hidden');
+      batchBtn.disabled = false;
     }
   }
 
@@ -150,62 +132,20 @@
     const acct = st.perp.account;
     const posCount = acct && Array.isArray(acct.positions) ? acct.positions.length : 0;
     const ordCount = acct && Array.isArray(acct.openOrders) ? acct.openOrders.length : 0;
-
-    if ($('perp-tab-positions')) {
-      $('perp-tab-positions').classList.toggle('active', tab === 'positions');
-      $('perp-tab-positions').textContent = `${t('当前持仓', 'Positions')}${posCount > 0 ? ` (${posCount})` : ''}`;
-    }
-    if ($('perp-tab-orders')) {
-      $('perp-tab-orders').classList.toggle('active', tab === 'orders');
-      $('perp-tab-orders').textContent = `${t('当前委托', 'Open Orders')}${ordCount > 0 ? ` (${ordCount})` : ''}`;
-    }
-    if ($('perp-tab-fills')) {
-      $('perp-tab-fills').classList.toggle('active', tab === 'fills');
-    }
-
+    syncPerpBottomTabs(tab, posCount, ordCount);
     const busyKey = (st.perp && st.perp.actionBusyKey) || '';
-    const batchBtn = $('btn-perp-batch-action');
-    if (batchBtn) {
-      if (tab === 'positions' && posCount > 0) {
-        batchBtn.classList.remove('hidden');
-        batchBtn.disabled = busyKey === 'batch';
-        batchBtn.textContent = busyKey === 'batch' ? t('平仓中...', 'Closing...') : t('一键全平', 'Close All');
-      } else if (tab === 'orders' && ordCount > 0) {
-        batchBtn.classList.remove('hidden');
-        batchBtn.disabled = busyKey === 'batch';
-        batchBtn.textContent = busyKey === 'batch' ? t('撤单中...', 'Cancelling...') : t('全部撤单', 'Cancel All');
-      } else {
-        batchBtn.classList.add('hidden');
-        batchBtn.disabled = false;
-      }
-    }
-
+    syncPerpBatchActionBtn(tab, posCount, ordCount, busyKey);
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     if (!fw || typeof fw.mountPerpBottomList !== 'function') return;
-    if (!acct) {
-      fw.mountPerpBottomList(listEl, { items: [], tab, emptyText: '--', isEn: st.lang === 'en', formatPerpPx, busyKey });
-      return;
-    }
-    if (tab === 'positions') {
-      const mktByName = new Map((st.perp.markets || []).map((m) => [m.name, m]));
-      const items = (acct.positions || []).map((p) => {
-        const mkt = mktByName.get(p.coin);
-        return {
-          ...p,
-          pair: formatPerpDisplayPair(p.coin || ''),
-          markPx: (mkt && mkt.markPx) ? mkt.markPx : p.markPx
-        };
-      });
-      fw.mountPerpBottomList(listEl, { items, tab, emptyText: t('暂无持仓', 'No open positions'), isEn: st.lang === 'en', formatPerpPx, busyKey });
-      return;
-    }
-    if (tab === 'orders') {
-      const items = (acct.openOrders || []).slice(0, 25).map((o) => ({ ...o, pair: formatPerpDisplayPair(o.coin || '') }));
-      fw.mountPerpBottomList(listEl, { items, tab, emptyText: t('暂无委托', 'No open orders'), isEn: st.lang === 'en', formatPerpPx, busyKey });
-      return;
-    }
-    const items = (acct.fills || []).slice(0, 20).map((f) => ({ ...f, pair: formatPerpDisplayPair(f.coin || '') }));
-    fw.mountPerpBottomList(listEl, { items, tab, emptyText: t('暂无成交记录', 'No recent fills'), isEn: st.lang === 'en', formatPerpPx, busyKey });
+    // 行映射已迁入 Preact PerpBottomListPanel：这里只下发原始账户/市场数据（含 busyKey 供按钮禁用态）。
+    fw.mountPerpBottomList(listEl, {
+      account: acct,
+      markets: st.perp.markets,
+      tab,
+      busyKey,
+      formatPair: formatPerpDisplayPair,
+      formatPerpPx
+    });
   }
 
   function evaluatePerpOrderUI(syncFromDom = true) {
@@ -289,37 +229,23 @@
     if (overviewPanel) overviewPanel.classList.toggle('hidden', isTradeView);
     if (tradePanel) tradePanel.classList.toggle('hidden', !isTradeView);
 
+    // 首页持仓卡片：原始持仓字段 → 展示串的映射已迁入 Preact PerpOverviewPositionsPanel。
     const posWrap = $('perp-overview-positions-wrap');
     if (posWrap) {
       const positions = acct && Array.isArray(acct.positions) ? acct.positions : [];
       posWrap.classList.toggle('hidden', positions.length === 0);
       const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
       if (fw && typeof fw.mountPerpOverviewPositionsPanel === 'function') {
-        const mappedPositions = positions.map((p) => {
-          const upnl = Number(p.unrealizedPnl || 0);
-          const szi = Math.abs(Number(p.szi || 0));
-          const entryPx = Number(p.entryPx || 0);
-          const liqPx = Number(p.liquidationPx || 0);
-          return {
-            coin: p.coin,
-            isLong: Boolean(p.isLong),
-            leverage: String(p.leverageValue || '--'),
-            sizeDisplay: `${szi} ${getPerpBaseCoinSymbol(p.coin)}`,
-            pnlDisplay: `${upnl >= 0 ? '+' : ''}$${upnl.toFixed(2)}`,
-            pnlColor: upnl >= 0 ? '#34d399' : '#fb7185',
-            entryDisplay: entryPx > 0 ? `$${formatPerpPx(entryPx)}` : '--',
-            liqDisplay: liqPx > 0 ? `$${formatPerpPx(liqPx)}` : '--'
-          };
-        });
         fw.mountPerpOverviewPositionsPanel(posWrap, {
-          positions: mappedPositions,
+          positions,
+          formatPair: formatPerpDisplayPair,
+          formatPerpPx,
           onSelectCoin: (coin) => {
             if (typeof openPerpTrade === 'function') openPerpTrade(coin);
           }
         });
       }
     }
-
     const favCoins = getPerpFavoriteCoins();
     const favSet = new Set(favCoins);
     const activeCat = st.perp.overviewCategory || 'crypto';
