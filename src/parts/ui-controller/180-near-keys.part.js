@@ -1,12 +1,16 @@
   // ==================== Hub: .near Domain, MPC v1.signer, Contacts, WC ====================
 
   // ==================== NEAR Access Keys & Key Rotation Sheet ====================
-  // 密钥列表整形（权限标签 / 公钥引用解析 / 可删除判定 / 状态徽标 / 授权密钥解析）
-  // 唯一实现：src/domain/wallet/near-keys.mjs。旧分片只保留 DOM 与事件；
-  // 桥接缺失时 console.warn 一次并明确失败（Node 旧测试走 safeRequire 加载同一模块）。
+  // 视图唯一实现：src/app/components/NearKeysPanel.jsx（账户摘要、状态徽标、引导/注册/换钥卡显隐、密钥行、
+  // 权限标签、删除按钮）。本分片只保留事件编排与链上请求：RPC → Domain(src/domain/wallet/near-keys.mjs) → 推 props。
+  // 桥缺失时（Node 旧测试 / 无 Preact 的极旧 WebView）走 renderNearKeysPanelFallback 兜底：与面板互斥，
+  // 浏览器里 #near-keys-list 只有 Preact 一棵子树，旧分片零 innerHTML 写入。
 
   let _nearKeysView = null;
   let _nearKeysViewWarned = false;
+  let _nearKeysPanelWarned = false;
+  let _nearKeysPanelState = { keys: [], loading: false, unactivated: null, busyKey: '', errorMsg: '', summary: null, namedAccount: '', domainAvailability: null };
+
   function requireNearKeysView(feature) {
     if (!_nearKeysView) {
       _nearKeysView = (globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeysView) || safeRequire('./domain/wallet/near-keys.mjs') || null;
@@ -22,6 +26,48 @@
     throw err;
   }
 
+  /** 推 props 到 Preact 面板（账户区 + 密钥列表的唯一写入口；浏览器里旧分片不再直写这些节点）。 */
+  function pushNearKeysPanel(patch = {}) {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const listEl = $('near-keys-list');
+    Object.assign(_nearKeysPanelState, patch);
+    const view = { ..._nearKeysPanelState, isEn: getState().lang === 'en', shortenAddr };
+    if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') return Boolean(fw.mountNearKeysPanel(listEl, view));
+    if (!_nearKeysPanelWarned) {
+      _nearKeysPanelWarned = true;
+      console.warn('[legacy] Preact NEAR keys panel unavailable; legacy fallback render in use (Node tests / ancient WebView only)');
+    }
+    renderNearKeysPanelFallback(view);
+    return false;
+  }
+
+  /** 兜底渲染：仅当 Preact 桥缺失（Node 旧测试 / 极旧 WebView）时执行，与面板互斥，绝不双渲染。 */
+  function renderNearKeysPanelFallback(view) {
+    const summary = view.summary || null;
+    const status = typeof view.unactivated === 'boolean'
+      ? requireNearKeysView('renderNearAccessKeys').nearAccountKeyStatusBadge({ namedAccount: view.namedAccount, unactivated: view.unactivated, t })
+      : null;
+    const text = (id, val) => { const el = val === null || val === undefined ? null : $(id); if (el) el.textContent = val; };
+    const toggle = (id, show) => { if (show !== null && show !== undefined) $(id)?.classList.toggle('hidden', !show); };
+    text('near-keys-account-id', summary ? summary.accountLabel : null);
+    text('near-acct-balance-val', summary ? summary.balanceText : null);
+    text('near-acct-status-badge', status ? status.text : null);
+    const badge = status ? $('near-acct-status-badge') : null;
+    if (badge) badge.className = status.className;
+    toggle('near-acct-unactivated-guide', status ? status.showGuide : (summary ? summary.showGuide : null));
+    toggle('hub-near-domain-card', status ? status.showRegisterCard : (summary ? summary.showRegisterCard : null));
+    toggle('near-keys-rotate-card', Boolean(status && status.showRotateCard));
+    const avail = view.domainAvailability;
+    const availEl = avail ? $('near-domain-avail-status') : null;
+    if (availEl) {
+      availEl.classList.toggle('hidden', avail.visible === false);
+      if (avail.visible !== false) { availEl.style.color = avail.color; availEl.textContent = avail.text; }
+    }
+    const listEl = $('near-keys-list');
+    if (!listEl || view.loading || view.errorMsg || view.unactivated === true) return;
+    listEl.innerHTML = view.keys.map((k) => `<div class="ios-glass-card flex items-center justify-between gap-2" style="padding:10px 12px;"><div class="min-w-0 flex-1"><div class="flex items-center gap-1" style="flex-wrap:wrap;"><span class="badge ${k.isFull ? 'badge-emerald' : 'badge-cyan'}">${escapeHtml(k.permissionLabel)}</span>${k.isCurrent ? `<span class="ca-badge">${t('当前使用', 'In Use')}</span>` : ''}</div><div class="mono" style="font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;margin-top:4px;">${escapeHtml(shortenAddr(k.publicKey, 14, 8))}</div></div>${k.canDelete ? `<button type="button" class="btn-danger" data-action="delete-near-key" data-pk="${escapeHtml(k.publicKey)}">${t('删除', 'Delete')}</button>` : ''}</div>`).join('');
+  }
+
   function generateRotateMnemonicInSheet() {
     const crypto = getCrypto();
     if (!crypto || typeof crypto.generateMnemonic !== 'function') return;
@@ -35,27 +81,20 @@
   function renderNearAccountSummary(wallet) {
     if (!wallet) return;
     const summary = requireNearKeysView('renderNearAccountSummary').nearAccountSummaryDisplay({ wallet, formatBal, shortenAddr, t });
-    if ($('near-keys-account-id')) $('near-keys-account-id').textContent = summary.accountLabel;
-    if ($('near-acct-balance-val')) $('near-acct-balance-val').textContent = summary.balanceText;
-    $('near-acct-unactivated-guide')?.classList.toggle('hidden', !summary.showGuide);
-    $('hub-near-domain-card')?.classList.toggle('hidden', !summary.showRegisterCard);
+    pushNearKeysPanel({ summary });
   }
 
   async function openNearAccountSheet() {
     const st = getState();
     const wallet = st.getActiveWallet();
     if (!wallet) return;
+    // 重置为「激活状态未知」：徽标与换钥卡保持隐藏，引导/注册卡按 summary 落（与原直写顺序等价）。
+    pushNearKeysPanel({ unactivated: null, namedAccount: wallet.nearNamedAccount || '', domainAvailability: { visible: false, text: '', color: '' } });
     renderNearAccountSummary(wallet);
     if ($('hub-near-domain-input')) $('hub-near-domain-input').value = '';
     if ($('near-keys-rotate-mnemonic')) $('near-keys-rotate-mnemonic').value = '';
     if ($('hub-near-bind-auth-input')) $('hub-near-bind-auth-input').value = '';
     $('near-bind-drawer')?.classList.add('hidden');
-    $('near-keys-rotate-card')?.classList.add('hidden');
-    const availEl = $('near-domain-avail-status');
-    if (availEl) {
-      availEl.textContent = '';
-      availEl.classList.add('hidden');
-    }
     openSheet('sheet-near-account');
     await refreshNearAccessKeysSheet();
   }
@@ -72,16 +111,7 @@
     const creds = contracts.getWalletNearSignerCredentials(wallet);
     const accountId = creds.accountId;
     renderNearAccountSummary(wallet);
-
-    const rotateCard = $('near-keys-rotate-card');
-    if (rotateCard) rotateCard.classList.add('hidden');
-    const statusBadge = $('near-acct-status-badge');
-    const guideEl = $('near-acct-unactivated-guide');
-    const listEl = $('near-keys-list');
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') {
-      fw.mountNearKeysPanel(listEl, { keys: [], loading: true, isEn: st.lang === 'en', shortenAddr });
-    }
+    pushNearKeysPanel({ loading: true, unactivated: null, errorMsg: '', keys: [], busyKey: '', namedAccount: wallet.nearNamedAccount || '' });
 
     const refreshBtn = $('btn-refresh-near-keys');
     const prevRefreshTxt = refreshBtn ? refreshBtn.textContent : '';
@@ -93,51 +123,20 @@
     try {
       const res = await contracts.fetchNearAccessKeysAsync(accountId);
       const view = requireNearKeysView('renderNearAccessKeys');
-      const status = view.nearAccountKeyStatusBadge({
-        namedAccount: wallet.nearNamedAccount,
-        unactivated: !res.exists || res.keys.length === 0,
-        t
-      });
-      if (rotateCard) rotateCard.classList.toggle('hidden', !status.showRotateCard);
-      if (guideEl) guideEl.classList.toggle('hidden', !status.showGuide);
-      if (statusBadge) {
-        statusBadge.textContent = status.text;
-        statusBadge.className = status.className;
-      }
-      const registerCard = $('hub-near-domain-card');
-      if (registerCard) registerCard.classList.toggle('hidden', !status.showRegisterCard);
-      if (!res.exists || res.keys.length === 0) {
-        if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') {
-          fw.mountNearKeysPanel(listEl, { keys: [], loading: false, unactivated: true, isEn: st.lang === 'en', shortenAddr });
-        }
+      const unactivated = !res.exists || res.keys.length === 0;
+      if (unactivated) {
+        pushNearKeysPanel({ loading: false, unactivated: true, keys: [] });
         return;
       }
-      if (!listEl) return;
-
       const normalized = view.normalizeNearKeysForDisplay({
         keys: res.keys,
         currentPublicKeys: [creds.publicKeyStr, creds.publicKeyHandleStr],
         t
       });
       _lastNearKeysNormalized = normalized.items;
-      if (fw && typeof fw.mountNearKeysPanel === 'function') {
-        fw.mountNearKeysPanel(listEl, {
-          keys: normalized.items,
-          loading: false,
-          unactivated: false,
-          busyKey: _deletingNearAccessKey,
-          isEn: st.lang === 'en',
-          shortenAddr
-        });
-      } else {
-        listEl.innerHTML = normalized.items.map((k) => `<div class="ios-glass-card flex items-center justify-between gap-2" style="padding:10px 12px;"><div class="min-w-0 flex-1"><div class="flex items-center gap-1" style="flex-wrap:wrap;"><span class="badge ${k.isFull ? 'badge-emerald' : 'badge-cyan'}">${escapeHtml(k.permissionLabel)}</span>${k.isCurrent ? `<span class="ca-badge">${t('当前使用', 'In Use')}</span>` : ''}</div><div class="mono" style="font-size:11px;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;margin-top:4px;">${escapeHtml(shortenAddr(k.publicKey, 14, 8))}</div></div>${k.canDelete ? `<button type="button" class="btn-danger" data-action="delete-near-key" data-pk="${escapeHtml(k.publicKey)}">${t('删除', 'Delete')}</button>` : ''}</div>`).join('');
-      }
+      pushNearKeysPanel({ loading: false, unactivated: false, keys: normalized.items, busyKey: _deletingNearAccessKey, namedAccount: wallet.nearNamedAccount || '' });
     } catch (e) {
-      if (rotateCard) rotateCard.classList.add('hidden');
-      if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') {
-        const errText = toUserFriendlyError(e, '查询失败', 'Query failed');
-        fw.mountNearKeysPanel(listEl, { keys: [], loading: false, errorMsg: errText, isEn: st.lang === 'en', shortenAddr });
-      }
+      pushNearKeysPanel({ loading: false, unactivated: null, keys: [], errorMsg: toUserFriendlyError(e, '查询失败', 'Query failed') });
     } finally {
       if (refreshBtn) {
         refreshBtn.disabled = false;
@@ -151,19 +150,21 @@
   let _lastNearKeysNormalized = [];
 
   function renderNearKeysBusyState(busyKey) {
-    const st = getState();
-    const listEl = $('near-keys-list');
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    if (listEl && fw && typeof fw.mountNearKeysPanel === 'function' && _lastNearKeysNormalized.length > 0) {
-      fw.mountNearKeysPanel(listEl, {
-        keys: _lastNearKeysNormalized,
-        loading: false,
-        unactivated: false,
-        busyKey: busyKey || '',
-        isEn: st.lang === 'en',
-        shortenAddr
-      });
-    }
+    if (_lastNearKeysNormalized.length === 0) return;
+    pushNearKeysPanel({ keys: _lastNearKeysNormalized, loading: false, unactivated: false, busyKey: busyKey || '' });
+  }
+
+  /** 删除前置本地校验（红线）：删自己 / 删最后一把 full-access 必须在任何 RPC 与确认弹窗之前拒绝；返回空串=可删。 */
+  function resolveNearKeyDeleteBlockage(targetPublicKeyStr) {
+    const target = String(targetPublicKeyStr || '').trim();
+    const rows = Array.isArray(_lastNearKeysNormalized) ? _lastNearKeysNormalized : [];
+    if (!target) return t('请选择要删除的访问密钥', 'Select an access key to delete');
+    if (rows.length === 0) return t('密钥列表尚未加载，请先刷新后再删除', 'Key list not loaded yet; refresh before deleting');
+    const row = rows.find((k) => String(k.publicKey || '') === target || String(k.keyHandle || '') === target);
+    if (!row) return t('未找到该访问密钥，请刷新后重试', 'Access key not found; refresh and retry');
+    if (row.isCurrent) return t('不能删除当前钱包正在使用的密钥', 'Cannot delete the key currently in use by this wallet');
+    if (row.isFull && rows.filter((k) => k.isFull).length <= 1) return t('必须至少保留一把完全权限密钥，已阻止删除', 'At least one full-access key must remain; deletion blocked');
+    return '';
   }
 
   async function deleteNearAccessKeyFromSheet(targetPublicKeyStr) {
@@ -172,6 +173,8 @@
     const contracts = getContracts();
     const wallet = st.getActiveWallet();
     if (!wallet || !contracts) return;
+    const blocked = resolveNearKeyDeleteBlockage(targetPublicKeyStr);
+    if (blocked) { showToast(blocked); return; }
     _nearKeyActionBusy = true;
     _deletingNearAccessKey = String(targetPublicKeyStr || '');
     renderNearKeysBusyState(_deletingNearAccessKey);
@@ -547,7 +550,6 @@
 
   async function checkNearDomainAvailabilityUI() {
     const contracts = getContracts();
-    const statusEl = $('near-domain-avail-status');
     const domain = ($('hub-near-domain-input')?.value || '').trim().toLowerCase();
     if (!contracts || typeof contracts.checkNearAccountAvailability !== 'function') return;
     const chkBtn = $('btn-check-near-domain');
@@ -556,25 +558,13 @@
       chkBtn.disabled = true;
       chkBtn.textContent = t('检测中...', 'Checking...');
     }
-    if (statusEl) {
-      statusEl.classList.remove('hidden');
-      statusEl.style.color = 'var(--text-secondary)';
-      statusEl.textContent = t('正在检测域名...', 'Checking availability...');
-    }
+    pushNearKeysPanel({ domainAvailability: { visible: true, text: t('正在检测域名...', 'Checking availability...'), color: 'var(--text-secondary)' } });
     try {
       const res = await contracts.checkNearAccountAvailability(domain);
       const availView = requireNearKeysView('domainAvailabilityStatus').nearDomainAvailabilityStatus({ result: res, t });
-      if (statusEl) {
-        statusEl.classList.remove('hidden');
-        statusEl.style.color = availView.color;
-        statusEl.textContent = availView.text;
-      }
+      pushNearKeysPanel({ domainAvailability: { visible: true, text: availView.text, color: availView.color } });
     } catch (e) {
-      if (statusEl) {
-        statusEl.classList.remove('hidden');
-        statusEl.style.color = 'var(--rose-alert)';
-        statusEl.textContent = toUserFriendlyError(e, '检测失败', 'Check failed');
-      }
+      pushNearKeysPanel({ domainAvailability: { visible: true, text: toUserFriendlyError(e, '检测失败', 'Check failed'), color: 'var(--rose-alert)' } });
     } finally {
       if (chkBtn) {
         chkBtn.disabled = false;

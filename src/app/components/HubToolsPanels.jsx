@@ -1,111 +1,15 @@
 import { h } from 'preact';
 import { useLang } from '../store/useWalletStore.js';
 
-function defaultShortenAddr(addr, head = 14, tail = 8) {
-  const s = String(addr || '');
-  if (s.length <= head + tail + 3) return s;
-  return `${s.slice(0, head)}...${s.slice(-tail)}`;
-}
-
 function defaultFormatBal(val, dp = 6) {
   const n = Number(val);
   if (!Number.isFinite(n)) return '--';
   return Number(n.toFixed(dp)).toString();
 }
 
-export function NearKeysPanel({
-  keys = [],
-  loading = false,
-  unactivated = false,
-  errorMsg = '',
-  busyKey = '',
-  isEn: isEnProp,
-  shortenAddr
-}) {
-  const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
-    ? ctxIsEn
-    : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
-  if (loading) {
-    return (
-      <div className="text-muted" style={{ fontSize: '12px', padding: '8px' }}>
-        {isEn ? 'Loading account keys...' : '正在查询账户密钥...'}
-      </div>
-    );
-  }
-
-  if (errorMsg) {
-    return (
-      <div style={{ fontSize: '12px', color: 'var(--rose-alert)', padding: '8px' }}>
-        {errorMsg}
-      </div>
-    );
-  }
-
-  if (unactivated || !keys || keys.length === 0) {
-    return (
-      <div className="text-muted" style={{ fontSize: '12px', padding: '8px' }}>
-        {isEn
-          ? 'Account not yet activated (keys appear after first deposit or activation)'
-          : '账户尚未激活（首次收款或激活后可见密钥）'}
-      </div>
-    );
-  }
-
-  const fmtAddr = typeof shortenAddr === 'function' ? shortenAddr : defaultShortenAddr;
-
-  return (
-    <div className="flex flex-col gap-2">
-      {keys.map((k, idx) => {
-        const pk = String(k.publicKey || k.public_key || '');
-        const isFull = Boolean(k.isFull);
-        const isCurrent = Boolean(k.isCurrent);
-        const canDelete = Boolean(k.canDelete);
-        const isBusy = Boolean(busyKey && pk === busyKey);
-
-        return (
-          <div
-            key={pk || idx}
-            className="ios-glass-card flex items-center justify-between gap-2"
-            style={{ padding: '10px 12px' }}
-          >
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1" style={{ flexWrap: 'wrap' }}>
-                <span className={`badge ${isFull ? 'badge-emerald' : 'badge-cyan'}`}>
-                  {isFull
-                    ? (isEn ? 'Full Key' : '完全权限密钥')
-                    : (isEn ? 'App Key' : '应用授权密钥')}
-                </span>
-                {isCurrent && (
-                  <span className="ca-badge">
-                    {isEn ? 'In Use' : '当前使用'}
-                  </span>
-                )}
-              </div>
-              <div
-                className="mono"
-                style={{ fontSize: '11px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '4px' }}
-              >
-                {fmtAddr(pk, 14, 8)}
-              </div>
-            </div>
-            {canDelete && (
-              <button
-                type="button"
-                className="btn-danger"
-                data-action="delete-near-key"
-                data-pk={pk}
-                disabled={isBusy}
-              >
-                {isBusy ? (isEn ? 'Deleting...' : '删除中...') : (isEn ? 'Delete' : '删除')}
-              </button>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+// NEAR 账户与访问密钥面板已迁到 ./NearKeysPanel.jsx（视图唯一实现 + Domain 整形）；
+// 这里保持导出路径不变，main.jsx / sheets 的既有 import 无需改动。
+export { NearKeysPanel } from './NearKeysPanel.jsx';
 
 export function SolRentPanel({
   accounts = [],
