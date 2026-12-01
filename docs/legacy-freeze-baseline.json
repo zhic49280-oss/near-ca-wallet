@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T08:04:35.089Z",
-  "totalLines": 43095,
+  "generatedAt": "2026-12-01T08:34:22.433Z",
+  "totalLines": 42739,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -84,7 +84,7 @@
     },
     {
       "path": "src/parts/near-intents/010-near-tokens.part.js",
-      "lines": 510
+      "lines": 406
     },
     {
       "path": "src/parts/near-intents/020-prices.part.js",
@@ -92,7 +92,7 @@
     },
     {
       "path": "src/parts/near-intents/030-ref-dex.part.js",
-      "lines": 301
+      "lines": 250
     },
     {
       "path": "src/parts/near-intents/040-oneclick.part.js",
@@ -100,19 +100,19 @@
     },
     {
       "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
-      "lines": 743
+      "lines": 637
     },
     {
       "path": "src/parts/near-intents/050-near-pair-swap.part.js",
-      "lines": 272
+      "lines": 245
     },
     {
       "path": "src/parts/near-intents/060-bridges.part.js",
-      "lines": 110
+      "lines": 91
     },
     {
       "path": "src/parts/near-intents/070-smart-hub.part.js",
-      "lines": 403
+      "lines": 364
     },
     {
       "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
@@ -292,7 +292,7 @@
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
-      "lines": 930
+      "lines": 920
     },
     {
       "path": "src/parts/ui-controller/190-mining.part.js",
