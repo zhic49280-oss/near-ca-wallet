@@ -22,7 +22,7 @@ test('Phase 4.2: computeEstimatedLiqPrice uses dynamic MMR from maxLeverage', ()
   assert.ok(liq10 > liq100, 'Lower maxLeverage (higher MMR) must produce higher long liquidation price');
 });
 
-test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validation, and chart rAF fix', () => {
+test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validation, and chart rAF fix', async () => {
   const hlCode = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
   assert.ok(hlCode.includes('leverage: curLev'), 'reverseHlPositionMarket must pass actual position leverage instead of null');
   assert.ok(hlCode.includes('warn.oldCancelled = true'), 'updateHlPositionTpSl must flag when old triggers cancelled before new order failure');
@@ -43,6 +43,23 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   const obCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
   assert.ok(obCode.includes('evaluatePerpOrderUI(false)'), 'renderPerpView must not reverse-sync DOM input into state');
 
-  const fundingCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/164-perps-funding.part.js'), 'utf8');
-  assert.ok(fundingCode.includes('_perpQuoteSeq'));
+  // 报价防抖/过期响应丢弃已下沉 Domain（createPerpQuoteScheduler），这里断言真实行为而非源码字符串：
+  // 第二次输入必须取消第一次请求，过期的报价结果绝不能落 state。
+  const { createPerpQuoteScheduler } = require('../src/domain/perps/funding-transfer.mjs');
+  const pending = [];
+  const results = [];
+  const scheduler = createPerpQuoteScheduler({
+    quote: async ({ amount }) => ({ status: 'quoted', quote: { amountOutFormatted: String(amount) } }),
+    onResult: (res) => results.push(res.quote.amountOutFormatted),
+    delayMs: 360,
+    setTimer: (fn) => { pending.push(fn); return { unref() {} }; },
+    clearTimer: () => {}
+  });
+  scheduler.schedule({ amount: '1' });
+  scheduler.schedule({ amount: '2' });
+  assert.equal(pending.length, 2, '每次输入都排一次防抖任务');
+  await pending[0]();
+  assert.deepEqual(results, [], '被取代的第一次请求不得回写结果');
+  await pending[1]();
+  assert.deepEqual(results, ['2'], '只有最后一次输入的结果生效');
 });

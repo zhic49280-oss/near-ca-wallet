@@ -1,0 +1,334 @@
+// Domain 层 · Perps 跨链资金通道（1Click 报价 / 到账轮询 / Max 取值）。
+//
+// 报价与轮询的所有「状态机」都在这里，网络与定时器由调用方注入：
+// - `quoteDeposit`：Hyperliquid 1Click 报价端口（`hl.quoteOneClickDepositToHlSpot`）；
+// - `fetchStatus`：跨链订单状态端口（`intents.fetchSwapOrderStatus`）；
+// - `setTimer` / `clearTimer`：定时器端口（旧层注入 setTimeout/clearTimeout，测试注入手动推进）；
+// - `isPaused` / `getWalletKey` / 状态回写回调：暂停、切换钱包失效、state 写入。
+//
+// 本模块不发网络请求、不读写 DOM、不读全局定时器，也不做国际化（`tr` 注入）。
+// 依赖规则：只用 Domain 内纯函数与 domain/amounts 的金额工具。
+
+import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/index.mjs';
+import { classifyPerpDepositStatus, parsePerpAmountInput } from './funding.mjs';
+
+/** 报价失败的稳定码：调用方据此区分「端口缺失 / 空数量 / 真失败」。 */
+export const PERP_QUOTE_SKIPPED = Object.freeze({ NO_PORT: 'no-port', NO_CONTEXT: 'no-context', EMPTY_AMOUNT: 'empty-amount' });
+export const PERP_QUOTE_FAILED = 'perp_funding_quote_failed';
+
+const pickTr = (fn) => (typeof fn === 'function' ? fn : (zh) => String(zh === undefined ? '' : zh));
+
+/**
+ * 一次 1Click 报价（dry 模式不落单）。
+ * 返回 `{ status: 'quoted' | 'failed' | 'skipped', ... }`，永不向调用方抛错：
+ * 端口抛错与 `{ ok: false }` 都归一成可展示文案，旧层只写 state + 推视图。
+ */
+export async function runPerpOneClickQuote({ quoteDeposit, wallet = null, entry = null, amount = 0, dry = true, tr, formatError } = {}) {
+  const T = pickTr(tr);
+  if (typeof quoteDeposit !== 'function' || !entry) return { status: 'skipped', reason: entry ? PERP_QUOTE_SKIPPED.NO_PORT : PERP_QUOTE_SKIPPED.NO_CONTEXT };
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0) return { status: 'skipped', reason: PERP_QUOTE_SKIPPED.EMPTY_AMOUNT };
+  const fallback = T('暂无跨链报价', 'Quote unavailable');
+  const fmt = typeof formatError === 'function'
+    ? formatError
+    : (_err, zh, en) => T(zh, en);
+  try {
+    const quote = await quoteDeposit({ wallet, originToken: entry, amount: amt, dry });
+    if (quote && quote.ok) return { status: 'quoted', quote };
+    return {
+      status: 'failed',
+      code: PERP_QUOTE_FAILED,
+      error: quote && quote.error ? fmt(quote.error, '暂无跨链报价', 'Quote unavailable') : fallback
+    };
+  } catch (err) {
+    return { status: 'failed', code: PERP_QUOTE_FAILED, error: fmt(err, '询价失败，请稍后重试', 'Quote failed. Please try again.') };
+  }
+}
+
+/**
+ * 一键充值 Max 取值计划。
+ *
+ * - 非原生资产：按余额精确截断（`rawBaseUnits` 由调用方提供，可为 null）；
+ * - 原生资产：扣掉实时 Gas 预留（`liveGas.gasReserve` 缺失时用链缓冲，Solana 有固定下限）。
+ *
+ * `isNative` / `rawBaseUnits` 由调用方从链规则注入（send 层 `isNativeSendAsset`、
+ * `getWalletTokenRawBaseUnits`），本函数不猜链；`contracts` 只用于精确进制换算。
+ * 返回 `{ text, gasReserve }`，`text` 为空串表示「没有可用余额」，绝不填 0 冒充。
+ */
+export function planPerpOneClickMaxAmount({
+  entry = null,
+  isNative = false,
+  rawBaseUnits = null,
+  liveGas = null,
+  defaultBuffers = {},
+  contracts = null,
+  solGasReserve = 0.000005,
+  solExactFeeBaseUnits = '5000'
+} = {}) {
+  if (!entry || !(Number(entry.balance) > 0)) return { text: '', gasReserve: 0 };
+  const bc = String(entry.blockchain || '').toLowerCase();
+  const decimals = entry.decimals || 6;
+  if (!isNative) {
+    return { text: formatMaxDecimalString(Number(entry.balance) || 0, decimals, rawBaseUnits, contracts), gasReserve: 0 };
+  }
+  const buffers = defaultBuffers && typeof defaultBuffers === 'object' ? defaultBuffers : {};
+  const gasReserve = liveGas && Number.isFinite(Number(liveGas.gasReserve)) && Number(liveGas.gasReserve) >= 0
+    ? Number(liveGas.gasReserve)
+    : (bc === 'sol' ? solGasReserve : Number(buffers[bc] || 0));
+  let effectiveBal = Number(entry.balance || 0);
+  let effectiveRawUnits = null;
+  if (liveGas && liveGas.liveBalanceBaseUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
+    const liveNum = Number(contracts.fromBaseUnits(liveGas.liveBalanceBaseUnits, entry.decimals || 18));
+    if (Number.isFinite(liveNum) && liveNum > 0 && liveNum <= effectiveBal + 1e-12) {
+      effectiveBal = liveNum;
+      effectiveRawUnits = liveGas.liveBalanceBaseUnits;
+    }
+  }
+  const maxInfo = computeExactMaxSpendable({
+    balance: effectiveBal,
+    rawBaseUnits: effectiveRawUnits,
+    decimals,
+    isNative: true,
+    gasReserve,
+    exactFeeBaseUnits: (liveGas && liveGas.exactFeeBaseUnits) || (bc === 'sol' ? solExactFeeBaseUnits : null),
+    contracts: contracts || null
+  });
+  return { text: maxInfo.maxAmountStr || '0', gasReserve };
+}
+
+/**
+ * 1Click 到账轮询状态机（单实例，可 start/stop/pause/resume）。
+ *
+ * 语义与旧实现逐条对齐：
+ * - `start` 先停旧任务、写 PENDING_DEPOSIT、首个 tick 用 `min(intervalMs, 150)` 立即探测；
+ * - 每次 tick 前判失效（seq / 换钱包）与暂停；`inFlight` 去重；
+ * - 状态分类走 `classifyPerpDepositStatus`：success / failure 立刻终止，processing 只提示一次；
+ * - 到达 `maxAttempts` 自动失活，不写第二份 state。
+ */
+export function createPerpDepositPoller(ctx = {}) {
+  const {
+    fetchStatus,
+    classify = classifyPerpDepositStatus,
+    isPaused = () => false,
+    getWalletKey = () => '',
+    onState = () => {},
+    toast = () => {},
+    refreshPerp = null,
+    refreshBalances = null,
+    onError = () => {},
+    intervalMs = 5000,
+    maxAttempts = 24,
+    setTimer = (fn, ms) => setTimeout(fn, ms),
+    clearTimer = (h) => clearTimeout(h),
+    tr
+  } = ctx;
+  const T = pickTr(tr);
+
+  /** 终态提示文案（到账 / 失败 / 处理中）集中在 Domain，旧层只注入 toast 端口。 */
+  function announce(meta) {
+    if (meta.kind === 'success') {
+      toast(`✅ ${T('跨链充值已到账，请点击「一键转入合约」', 'Cross-chain deposit arrived; click Move to Trading')}`);
+      if (typeof refreshPerp === 'function') Promise.resolve(refreshPerp()).catch(() => {});
+      if (meta.refreshBalances && typeof refreshBalances === 'function') refreshBalances();
+      return;
+    }
+    if (meta.kind === 'failure') {
+      toast(`⚠️ ${T('跨链充值未完成或已退回，请查看交易记录', 'Cross-chain deposit failed or refunded; check activity')}`);
+      return;
+    }
+    if (meta.notify) toast(`⏳ ${T('跨链充值处理中，正在等待到账...', 'Cross-chain deposit processing...')}`);
+  }
+
+  let timer = null;
+  let active = null;
+  let seq = 0;
+  let lastNotifiedStatus = '';
+
+  const isInvalid = () => {
+    if (!active) return true;
+    if (active.seq !== seq) return true;
+    return Boolean(active.walletKey && getWalletKey() !== active.walletKey);
+  };
+
+  function clearPending() {
+    if (!timer) return;
+    clearTimer(timer);
+    timer = null;
+  }
+
+  function stop() {
+    seq += 1;
+    active = null;
+    lastNotifiedStatus = '';
+    clearPending();
+  }
+
+  function schedule(cur, ms) {
+    timer = setTimer(() => cur.tick(), ms);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+  }
+
+  function pause() {
+    if (!active) return;
+    clearPending();
+    active.paused = true;
+  }
+
+  function resume() {
+    const cur = active;
+    if (!cur || isPaused()) return;
+    if (isInvalid()) return stop();
+    if (cur.inFlight || timer) return;
+    if (cur.attempts >= cur.maxAttempts) {
+      active = null;
+      return;
+    }
+    cur.paused = false;
+    schedule(cur, 150);
+  }
+
+  async function tick() {
+    const cur = active;
+    timer = null;
+    if (!cur) return undefined;
+    if (isInvalid()) {
+      stop();
+      return undefined;
+    }
+    if (isPaused()) {
+      cur.paused = true;
+      return undefined;
+    }
+    if (cur.inFlight) return undefined;
+    cur.paused = false;
+    cur.inFlight = true;
+    cur.attempts += 1;
+    try {
+      if (typeof fetchStatus !== 'function') return undefined;
+      const res = await fetchStatus(cur.depositAddress);
+      if (isInvalid()) {
+        stop();
+        return undefined;
+      }
+      if (res && res.ok && res.status) {
+        const status = String(res.status).toUpperCase();
+        onState(status, cur.depositAddress);
+        const cls = classify(status);
+        const meta = {
+          status,
+          depositAddress: cur.depositAddress,
+          kind: cls.kind,
+          terminal: Boolean(cls.terminal),
+          refreshBalances: Boolean(cls.refreshBalances),
+          notify: Boolean(cls.notify),
+          attempts: cur.attempts
+        };
+        if (cls.kind === 'success' || cls.kind === 'failure') {
+          announce(meta);
+          stop();
+          return meta;
+        }
+        if (cls.notify && lastNotifiedStatus !== status) {
+          lastNotifiedStatus = status;
+          announce(meta);
+        }
+      }
+    } catch (err) {
+      onError(err);
+    } finally {
+      cur.inFlight = false;
+    }
+    if (isInvalid()) return undefined;
+    if (cur.attempts < cur.maxAttempts) {
+      if (isPaused()) cur.paused = true;
+      else schedule(cur, cur.intervalMs);
+    } else if (active === cur) {
+      active = null;
+    }
+    return undefined;
+  }
+
+  function start(depositAddress, opts = {}) {
+    const addr = String(depositAddress || '').trim();
+    if (!addr) return { ok: false, reason: 'empty-address' };
+    stop();
+    const cur = {
+      seq,
+      depositAddress: addr,
+      walletKey: String(opts.walletKey || ''),
+      intervalMs: Number(opts.intervalMs) > 0 ? Number(opts.intervalMs) : intervalMs,
+      maxAttempts: Number(opts.maxAttempts) > 0 ? Number(opts.maxAttempts) : maxAttempts,
+      attempts: 0,
+      paused: false,
+      inFlight: false,
+      tick: null
+    };
+    cur.tick = tick;
+    active = cur;
+    onState('PENDING_DEPOSIT', addr);
+    if (isPaused()) {
+      cur.paused = true;
+      return { ok: true, started: false, reason: 'paused' };
+    }
+    schedule(cur, Math.min(cur.intervalMs, 150));
+    return { ok: true, started: true };
+  }
+
+  return {
+    start,
+    stop,
+    pause,
+    resume,
+    tick: () => tick(),
+    isActive: () => Boolean(active),
+    snapshot: () => ({
+      active: Boolean(active),
+      paused: Boolean(active && active.paused),
+      attempts: active ? active.attempts : 0,
+      intervalMs: active ? active.intervalMs : intervalMs,
+      maxAttempts: active ? active.maxAttempts : maxAttempts,
+      depositAddress: active ? active.depositAddress : ''
+    })
+  };
+}
+
+/** 报价输入归一化（旧层读 DOM，Domain 只做解析）。 */
+export function parsePerpQuoteAmount(raw) {
+  const parsed = parsePerpAmountInput(raw);
+  return { text: parsed.text, amount: parsed.amount, exact: parsed.exact };
+}
+
+/**
+ * 1Click 报价防抖调度器（360ms）：只保留最后一次请求，过期响应直接丢弃。
+ * `quote(args)` 由调用方提供（通常是 `runPerpOneClickQuote` 的封装），
+ * `onResult` 在「仍是最后一次请求」时才回调；定时器与 seq 都在这里，旧层不再持有。
+ */
+export function createPerpQuoteScheduler({ quote, onResult = () => {}, delayMs = 360, setTimer, clearTimer } = {}) {
+  const timerFn = typeof setTimer === 'function' ? setTimer : (fn, ms) => setTimeout(fn, ms);
+  const clearFn = typeof clearTimer === 'function' ? clearTimer : (h) => clearTimeout(h);
+  let timer = null;
+  let seq = 0;
+
+  function cancel() {
+    seq += 1;
+    if (timer) {
+      clearFn(timer);
+      timer = null;
+    }
+  }
+
+  function schedule(args) {
+    cancel();
+    const mine = seq;
+    timer = timerFn(async () => {
+      timer = null;
+      const res = typeof quote === 'function' ? await quote(args) : { status: 'skipped' };
+      if (mine !== seq) return;
+      onResult(res, args);
+    }, delayMs);
+    if (timer && typeof timer.unref === 'function') timer.unref();
+    return mine;
+  }
+
+  return { schedule, cancel, pending: () => Boolean(timer), seq: () => seq };
+}

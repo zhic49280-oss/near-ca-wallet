@@ -20,6 +20,9 @@ import * as liveFeed from './live-feed.mjs';
 import * as marketData from './market-data.mjs';
 import * as tradePreviews from './trade-previews.mjs';
 import * as tradeFlow from './trade-flow.mjs';
+import * as fundingView from './funding-view.mjs';
+import * as fundingTransfer from './funding-transfer.mjs';
+import * as fundingExec from './funding-exec.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './format.mjs';
@@ -41,5 +44,8 @@ export * from './live-feed.mjs';
 export * from './market-data.mjs';
 export * from './trade-previews.mjs';
 export * from './trade-flow.mjs';
+export * from './funding-view.mjs';
+export * from './funding-transfer.mjs';
+export * from './funding-exec.mjs';
 
-publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets, ...favorites, ...fills, ...liveFeed, ...marketData, ...tradePreviews, ...tradeFlow });
+publishExecutionBridge('perps', { ...format, ...orders, ...positions, ...tpsl, ...orderbook, ...chart, ...chartSvgScene, ...chartSvgMarkup, ...chartCanvasScene, ...chartInteraction, ...funding, ...transfer, ...markets, ...favorites, ...fills, ...liveFeed, ...marketData, ...tradePreviews, ...tradeFlow, ...fundingView, ...fundingTransfer, ...fundingExec });
