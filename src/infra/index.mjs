@@ -32,6 +32,9 @@ export * from './hyperliquid/perp-ws-feed.mjs';
 // WalletConnect SDK 生命周期 / 超时 / 元数据 / 会话钱包缓存（旧分片 229/230 只做薄接线）。
 // 229/230 是经典脚本，只能通过本 bundle 的 globalThis.NearCAInfra 取用。
 export * from './walletconnect/index.mjs';
+// Hyperliquid 永续快照刷新执行器（并发去重 / 钱包切换强制新建 / 序号过期丢弃 / 行情 TTL）。
+// 旧分片 162 只做按钮 loading、toast 与 state 写入。
+export * from './hyperliquid/perp-refresh.mjs';
 // 密码学原语（原 src/parts/crypto-engine/ 的唯一实现）。旧分片通过 src/crypto-engine.js 的薄 shim
 // 读取 globalThis.NearCAInfra.crypto；新层直接 import '../infra/crypto/index.mjs'，不读全局。
 export { crypto, clearPbkdf2Cache } from './crypto/index.mjs';

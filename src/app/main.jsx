@@ -5,6 +5,12 @@ import { AssetListPanel } from './components/AssetListPanel.jsx';
 import { TokenPickerPanel } from './components/TokenPickerPanel.jsx';
 import { PerpOverviewPanel } from './components/PerpOverviewPanel.jsx';
 import { PerpOrderbookSidePanel, PerpBottomListPanel, PerpOverviewPositionsPanel } from './components/PerpOrderbookAndPositions.jsx';
+import {
+  PerpOrderbookSizeLabelPanel,
+  PerpOrderbookMidPanel,
+  PerpOrderbookPowerPanel,
+  PerpFundingCountdownPanel
+} from './components/PerpOrderbookPanels.jsx';
 import { LimitOrdersPanel } from './components/LimitOrdersPanel.jsx';
 import { EarnPoolsPanel } from './components/EarnPoolsPanel.jsx';
 import { TokenHistoryPanel } from './components/TokenHistoryPanel.jsx';
@@ -161,6 +167,22 @@ export function mountPerpOverview(containerEl, props = {}) {
 
 export function mountPerpOrderbookSide(containerEl, props = {}) {
   return mountOrDispatch(containerEl, PerpOrderbookSidePanel, props);
+}
+
+export function mountPerpOrderbookSizeLabel(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpOrderbookSizeLabelPanel, props);
+}
+
+export function mountPerpOrderbookMid(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpOrderbookMidPanel, props);
+}
+
+export function mountPerpOrderbookPower(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpOrderbookPowerPanel, props);
+}
+
+export function mountPerpFundingCountdown(containerEl, props = {}) {
+  return mountOrDispatch(containerEl, PerpFundingCountdownPanel, props);
 }
 
 export function mountPerpBottomList(containerEl, props = {}) {
@@ -491,6 +513,10 @@ const NearCAFramework = {
   mountTokenPicker,
   mountPerpOverview,
   mountPerpOrderbookSide,
+  mountPerpOrderbookSizeLabel,
+  mountPerpOrderbookMid,
+  mountPerpOrderbookPower,
+  mountPerpFundingCountdown,
   mountPerpBottomList,
   mountPerpOverviewPositionsPanel,
   mountLimitOrdersPanel,

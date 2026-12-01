@@ -272,35 +272,23 @@ export function PerpView() {
             <div className="perp-okx-ob-col flex flex-col gap-1">
               <div className="perp-ob-funding-row">
                 <span className="meta-key" data-i18n="perp.fundingCountdownLabel">{tr('perp.fundingCountdownLabel', '资金费率(1h)/倒计时')}</span>
-                <span id="perp-ob-funding-countdown" className="mono">--</span>
+                <span id="perp-ob-funding-countdown" className="mono" />
               </div>
 
               <div id="perp-ob-header" className="perp-ob-header" style={{ gridTemplateColumns: '1fr' }}>
                 <div className="perp-ob-hcol">
                   <span data-i18n="perp.obPriceShort">{tr('perp.obPriceShort', '价格 (USDC)')}</span>
-                  <span id="perp-ob-bid-sz-hdr" data-i18n="perp.obSizeHdr">{tr('perp.obSizeHdr', '数量')}</span>
+                  <span id="perp-ob-bid-sz-hdr" data-i18n="perp.obSizeHdr" data-i18n-dynamic="1" />
                 </div>
               </div>
 
               <div className="perp-ob-grid perp-ob-stacked">
                 <div className="perp-ob-col" id="perp-ob-asks" />
-                <div className="perp-ob-mid-wrap">
-                  <div id="perp-ob-mid-badge" className="perp-ob-mid-badge mono">--</div>
-                  <div id="perp-ob-mid-sub" className="perp-ob-mid-sub mono">--</div>
-                </div>
+                <div id="perp-ob-mid-wrap" className="perp-ob-mid-wrap" />
                 <div className="perp-ob-col" id="perp-ob-bids" />
               </div>
 
-              <div id="perp-ob-power-wrap" className="perp-ob-power-wrap">
-                <div className="flex items-center gap-1" style={{ fontSize: '9.5px' }}>
-                  <span id="perp-ob-bid-summary" className="mono text-emerald">B 50%</span>
-                  <div className="perp-ob-power-track flex-1">
-                    <div id="perp-ob-bid-bar" className="perp-ob-power-bid" style={{ transform: 'scaleX(0.5)' }}></div>
-                    <div id="perp-ob-ask-bar" className="perp-ob-power-ask" style={{ transform: 'scaleX(0.5)' }}></div>
-                  </div>
-                  <span id="perp-ob-ask-summary" className="mono text-rose">50% S</span>
-                </div>
-              </div>
+              <div id="perp-ob-power-wrap" className="perp-ob-power-wrap" />
             </div>
           </div>
         </div>
