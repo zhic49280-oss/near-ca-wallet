@@ -9,6 +9,9 @@ export * from './rent.mjs';
 export * from './staking.mjs';
 export * from './balances.mjs';
 export * from './signers.mjs';
+export * from './errors.mjs';
+export * from './ops.mjs';
+export * from './dex-exec.mjs';
 // accounts.mjs 复用了 transfer.mjs 的常量，这里显式列名避免 export * 名称冲突（歧义导出会被静默丢弃）。
 export {
   SOLANA_RENT_DUST_USD,

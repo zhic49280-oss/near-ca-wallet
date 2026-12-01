@@ -16,3 +16,7 @@ export * from './provider.mjs';
 export * from './gas.mjs';
 export * from './typed-data.mjs';
 export * from './arc-usdc.mjs';
+export * from './errors.mjs';
+export * from './send-bridge.mjs';
+export * from './dex-quote.mjs';
+export * from './dex-exec.mjs';

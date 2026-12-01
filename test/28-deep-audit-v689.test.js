@@ -95,9 +95,29 @@ test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays gua
     );
   });
 
-  // 3-scale timestamp handling in oRHEA position/claim parsers
-  const rpcBalSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/030-rpc-balances.part.js'), 'utf8');
-  assert.ok(rpcBalSrc.includes('1000000000000000n'), '030-rpc-balances must distinguish ms vs ns timestamps');
+  // 3-scale timestamp handling in oRHEA position/claim parsers (behavioral check via fetchNearAccountStakingPositionsAsync)
+  await withMockedFetch(async (url, opts) => {
+    if (url.includes('fastnear.com')) return jsonResponse({ pools: [] });
+    if (opts && opts.body) {
+      const b = JSON.parse(opts.body);
+      if (b.params && b.params.account_id === 'orhea-conv.rhealab.near' && b.params.method_name === 'get_account') {
+        const nowMs = Date.now();
+        const payload = {
+          conversions: {
+            ms_past: { conversion_detail: { source_amount: (5n * 10n ** 18n).toString(), claimed_amount: '0', release_timestamp: nowMs - 60_000 } },
+            ns_future: { conversion_detail: { source_amount: (7n * 10n ** 18n).toString(), claimed_amount: '0', release_timestamp: (BigInt(nowMs + 3600_000) * 1_000_000n).toString() } }
+          }
+        };
+        return jsonResponse({ jsonrpc: '2.0', result: { result: [...Buffer.from(JSON.stringify(payload))] } });
+      }
+    }
+    return jsonResponse({}, 404, 'Not Found');
+  }, async () => {
+    const positions = await chainContracts.fetchNearAccountStakingPositionsAsync('alice.near');
+    const convPos = positions.find((p) => p.type === 'lock_convert');
+    assert.ok(convPos, 'Expected oRHEA lock_convert position');
+    assert.deepEqual(convPos.claimableIds, ['ms_past'], 'ms-scale past release_timestamp must be claimable while ns-scale future stays locked');
+  });
   // oRHEA 到期判定已迁到 Domain（src/domain/earn/exit.mjs）：直接调用真函数验证 3 尺度时间戳与
   // startMs + lockDays 到期口径，而不是在旧分片里找字符串。
   const rheaExit = require('../src/domain/earn/exit.mjs');
