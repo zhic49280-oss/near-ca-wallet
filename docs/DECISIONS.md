@@ -355,3 +355,16 @@
 - 后果：`020` 872→64、`040` 718→595、`080` 899→842，legacy 48,249→47,261（冻结基线只减不增）；新增 3 个 Vitest 文件 104 例 + 真实 `src/near-intents.js` 接线断言；`npm run check` 全绿（Vitest 70 文件 / 997 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均还原：TTL 90s→180s 2 红、429 分类改 REJECTED 2 红（分类与重试同源后连重试用例一起红）、状态机放行 PENDING→CONFIRMED 1 红、阶段容忍 0.3%→20% 2 红、去重恒放行 2 红。
 - 仍留旧层：`080` 的 `quoteCrossChainWithDexRelayLegacy`（跨链组合路由决策树，约 558 行）与 `070-smart-hub`/`045-nearcom-confidential` 的报价拼装；`020` 的 `_livePricesCache`/`_livePricesInFlight`/`_ftIconBgStarted` 三个旧变量已无写入方（在 010 分片内，本卡文件范围外），删除随 010 切片处理；缓存版本 6 处未递增（文件均在禁止触碰清单内）。
 - 剩余风险：`020` 的行情源 URL 与超时仍是硬编码（未来若要做用户可配置的行情源，需要先抽成配置）；`080` 报价侧对 Smart Hub 仍保留 2s 软上限，超时后按 legacy 结果返回，若上游长期变慢会持续偏向 legacy（有 `console` 无告警，属既有行为）。
+
+## 2026-12-01 · C4-EARN-REDEEM-01：135 赎回/退出/持仓整形进 Domain
+
+- 背景：`135-near-storage-misc` 的存储扫描已迁走，剩下 8 个赎回/退出函数仍把「选哪条退出路径、最小输出、冷却/到期判定、数量换算」与 RPC、calldata、签名广播混在一起，共 927 行。
+- 决定一（纯决策进 Domain，calldata/指令留 Chains 端口）：`redeem.mjs` 收 `planAaveWithdraw`/`planBurrowWithdraw`/`planErc4626Redeem`/`assertEarnEvmGas`，`exit.mjs` 收 NEAR LST 动作表、`planLiquidStakeExit` 三链路径、`planJupiterDaoExit` 冷却状态机、Rhea 领取判定，`positions.mjs` 收 EVM 持仓阈值/状态/文案整形。Domain 只抛稳定 `EARN_*` code，用户可见中英文案与 `toFixed` 位数仍由旧层 `localizeEarnError` 决定。
+- 决定二（先本地校验再发网络请求）：Aave/ERC-4626 的链原生 Gas 下限、Burrow 0.05 NEAR、LST/Rhea 0.03 NEAR、验证人 0.02 NEAR 全部在计划阶段判定；Burrow 非 max 提取仅当 Gas 足够才读 `get_asset`，避免「余额不足仍打 RPC」。
+- 决定三（验证人提取不做假就绪）：`planValidatorWithdraw` 只有在调用方提供 `canWithdraw`/`unstakedNear` 时才强制冷却门；旧层拿不到冷却数据时只做 Gas 校验并发出 `withdraw_all`，由合约自身拒绝——不伪造「已就绪」，也不新增一次 RPC 读取改变交互。
+- 决定四（sUSDe 三态判定唯一来源）：`mode=unstake` 未到期 → `EARN_COOLDOWN_ACTIVE`（附 `remainHours`）；到期 → `unstake`；有份额未冷却 → `cooldownShares`；否则 `redeem`/`EARN_NO_REDEEMABLE_SHARES`。旧层只按 `op` 编码对应 calldata。
+- 决定五（桥接用 NearCAExecution 而非 main.jsx）：`src/domain/earn/index.mjs` 用既有 `publishExecutionBridge` 发布 `earnRedeem`/`earnExit`/`earnPositions`；旧分片三级解析（`NearCAExecution` → `safeRequire('./domain/earn/*.mjs')` → 一次性 `console.warn` + 显式失败）。`main.jsx` 与 `legacy-bridge.mjs` 未改。
+- 决定六（测试）：`test/28` 的「135 源码含 `startMs + lockDays`」是源码字符串断言，改为直接调用 `resolveRheaClaimableIds` 验证 3 尺度时间戳与 lockDays 到期；不降低覆盖（同时新增独立 Vitest 断言）。
+- 后果：`135` 927→796 行，legacy 46,912→46,781；新增 `earn-{redeem,exit,positions}.spec.mjs` 39 例；3 组变异（退出路径、最小输出、冷却步骤）全红并还原；`npm run build` 通过、`npm run check` 全绿（Vitest 80 文件 1111 例、`node --test` 312 例）。
+- 仍留旧层：`findStakingPool` 池表、`DEFAULT_GAS_BUFFERS`、`ethReadCall`/`callEvmRpc`/Multicall3 编解码、NEAR view/sign、Solana PDA 与指令字节、ethers ABI 编码、i18n 与 toast。
+- 剩余风险：验证人 `withdraw_all` 仍无冷却期读取（沿用旧行为）；`planNearLstAction` 在无有效报价时保留 `min_expected_near: '1'` 的旧兜底（等于不设最小输出保护），需产品确认是否改为拒绝；JUP escrow 账户布局偏移（105/121/161）仍硬编码在旧层解码处。

@@ -52,9 +52,25 @@ test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays gua
 
   // 3-scale timestamp handling in oRHEA position/claim parsers
   const rpcBalSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/030-rpc-balances.part.js'), 'utf8');
-  const miscSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/135-near-storage-misc.part.js'), 'utf8');
   assert.ok(rpcBalSrc.includes('1000000000000000n'), '030-rpc-balances must distinguish ms vs ns timestamps');
-  assert.ok(miscSrc.includes('startMs + lockDays * 86400_000'), '135-near-storage-misc must compute startMs + lockDays');
+  // oRHEA 到期判定已迁到 Domain（src/domain/earn/exit.mjs）：直接调用真函数验证 3 尺度时间戳与
+  // startMs + lockDays 到期口径，而不是在旧分片里找字符串。
+  const rheaExit = require('../src/domain/earn/exit.mjs');
+  const nowMs = 1_700_000_000_000;
+  assert.equal(rheaExit.normalizeRheaReleaseTimestampMs('1700000000'), nowMs, 'seconds-scale release timestamp -> ms');
+  assert.equal(rheaExit.normalizeRheaReleaseTimestampMs('1700000000000000000'), nowMs, 'ns-scale release timestamp -> ms');
+  const lockEntry = (days, elapsedDays) => ({
+    account: {
+      conversions: [{
+        conversion_id: 'lock15',
+        conversion_strategy: { Oneshot: { lock_period_days: days } },
+        conversion_detail: { start_time_ms: nowMs - elapsedDays * 86_400_000, source_amount: '1', claimed_amount: '0' }
+      }]
+    },
+    nowMs
+  });
+  assert.deepEqual(rheaExit.resolveRheaClaimableIds(lockEntry(15, 16)), ['lock15'], 'startMs + lockDays must decide maturity');
+  assert.deepEqual(rheaExit.resolveRheaClaimableIds(lockEntry(15, 14)), [], 'unmatured lock must stay unclaimable');
 
   // CoW x402 handling across chains in limit-orders.js
   const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/limit-orders.js'), 'utf8');

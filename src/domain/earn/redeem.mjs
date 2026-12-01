@@ -5,24 +5,29 @@
 import {
   EarnExecuteError,
   WRAP_NEAR_CONTRACT,
-  assertNativeGas
+  assertNativeGas,
+  toRawUnits
 } from './execute.mjs';
+import { NEAR_LST_CONTRACTS, planLiquidStakeExit } from './exit.mjs';
 
 export const BURROW_CONTRACT = 'contract.main.burrow.near';
 export const NEAR_GAS_RESERVE_VALIDATOR = 0.02;
 export const NEAR_GAS_VALIDATOR = '80000000000000';
 export const NEAR_GAS_BURROW_EXECUTE = '120000000000000';
-
-const NEAR_LST_CONTRACTS = Object.freeze({
-  rhea_rnear: 'lst.rhealab.near',
-  metapool_stnear: 'meta-pool.near',
-  linear_near: 'linear-protocol.near',
-  stader_nearx: 'v2-nearx.stader-labs.near'
-});
+/** Ethena sUSDe cooldownDuration() 读取失败时的协议默认值（7 天），仅用于状态判定。 */
+export const ETHENA_COOLDOWN_FALLBACK_SEC = 604800;
 
 function asFinite(value, fallback = 0) {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
+}
+
+function asBigInt(value) {
+  try {
+    return BigInt(String(value === undefined || value === null ? '0' : value));
+  } catch (_) {
+    return 0n;
+  }
 }
 
 /** NEAR 验证节点解质押（unstake_all）；提取已在冷却期的余额请用 planValidatorWithdraw。 */
@@ -44,12 +49,23 @@ export function planValidatorUnstake({ validatorId, nearBalance = 0, chainLabel 
   };
 }
 
-/** NEAR 验证节点提取已冷却余额（withdraw_all）：未解锁/无余额一律拒绝，不做假成功。 */
-export function planValidatorWithdraw({ validatorId, canWithdraw = false, unstakedNear = 0, nearBalance = 0, chainLabel = 'NEAR' } = {}) {
+/**
+ * NEAR 验证节点提取已冷却余额（withdraw_all）：有冷却/余额数据时必须先判定可提取，未解锁/无余额一律拒绝。
+ * 调用方拿不到冷却数据（旧层现状）时可省略 canWithdraw / unstakedNear，仅做 Gas 前置校验后发出
+ * withdraw_all，由合约自身拒绝无余额提取——不在此处伪造“已就绪”。
+ */
+export function planValidatorWithdraw({
+  validatorId,
+  canWithdraw,
+  unstakedNear,
+  nearBalance = 0,
+  chainLabel = 'NEAR'
+} = {}) {
   const vid = String(validatorId || '').trim();
   if (!vid) throw new EarnExecuteError('EARN_VALIDATOR_REQUIRED', 'Missing validator contract ID');
+  const readinessProvided = canWithdraw !== undefined || unstakedNear !== undefined;
   const claimable = asFinite(unstakedNear, 0);
-  if (!canWithdraw || claimable <= 0) {
+  if (readinessProvided && (!canWithdraw || claimable <= 0)) {
     throw new EarnExecuteError('EARN_WITHDRAW_NOT_READY', 'Validator balance is not withdrawable yet', {
       validatorId: vid,
       canWithdraw: Boolean(canWithdraw),
@@ -60,6 +76,7 @@ export function planValidatorWithdraw({ validatorId, canWithdraw = false, unstak
   return {
     validatorId: vid,
     claimable,
+    readinessChecked: readinessProvided,
     steps: [{
       kind: 'nearCall',
       op: 'withdraw_all',
@@ -128,7 +145,8 @@ export function planEarnRedeem({ pool, amount = 'max', nearBalance = 0, chainBal
 
 /**
  * 解质押 / 流动性质押退出步骤计划。
- * NEAR LST 走 Ref 市价换回 wNEAR；Solana/EVM LST 走各自 DEX 端口。
+ * NEAR LST 走 Ref 市价换回 wNEAR；Solana/EVM LST 走各自 DEX 端口。路径选择本身在 exit.mjs，
+ * 这里只把它包成旧层既有的步骤形状（不含 calldata / 签名）。
  */
 export function planEarnUnstake({ pool, amount, nearBalance = 0 } = {}) {
   if (!pool) throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Earn pool is required for unstake');
@@ -137,37 +155,204 @@ export function planEarnUnstake({ pool, amount, nearBalance = 0 } = {}) {
     throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Unstake amount must be positive', { amount });
   }
   if (pool.chain === 'near') {
-    const lstContract = NEAR_LST_CONTRACTS[pool.id];
-    if (!lstContract) {
+    if (!NEAR_LST_CONTRACTS[pool.id]) {
       throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Instant unstake unsupported for this NEAR pool', { poolId: pool.id });
     }
     assertNativeGas({ chainLabel: pool.chainLabel, available: nearBalance, required: 0.05 });
+  } else if (!(pool.chain === 'sol' && pool.mintOut) && pool.chain !== 'eth' && pool.chain !== 'hype') {
+    throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Unsupported unstake pool', { poolId: pool.id, chain: pool.chain });
+  }
+
+  const exit = planLiquidStakeExit({ pool, amount: amt });
+  if (exit.venue === 'near-ref') {
     return {
       poolId: pool.id,
       kind: 'near-lst-exit',
       steps: [{
         kind: 'nearSwap',
         op: 'ref-swap',
-        tokenIn: lstContract,
-        tokenOut: WRAP_NEAR_CONTRACT,
-        amount: amt,
-        inputDecimals: pool.decimals || 24
+        tokenIn: exit.tokenIn,
+        tokenOut: exit.tokenOut,
+        amount: exit.amount,
+        inputDecimals: exit.decimals,
+        amountRaw: exit.amountRaw
       }]
     };
   }
-  if (pool.chain === 'sol' && pool.mintOut) {
+  if (exit.venue === 'sol-jupiter') {
     return {
       poolId: pool.id,
       kind: 'solana-lst-exit',
-      steps: [{ kind: 'solanaSwap', op: 'jupiter-swap', inputMint: pool.mintOut, amount: amt, inputDecimals: pool.decimals || 9 }]
+      steps: [{
+        kind: 'solanaSwap',
+        op: 'jupiter-swap',
+        inputMint: exit.inputMint,
+        amount: exit.amount,
+        inputDecimals: exit.decimals,
+        amountRaw: exit.amountRaw
+      }]
     };
   }
-  if (pool.chain === 'eth' || pool.chain === 'hype') {
-    return {
-      poolId: pool.id,
-      kind: 'evm-lst-exit',
-      steps: [{ kind: 'evmSwap', op: 'evm-dex-swap', chain: pool.chain, tokenOut: WRAP_NEAR_CONTRACT, amount: amt }]
-    };
+  return {
+    poolId: pool.id,
+    kind: 'evm-lst-exit',
+    steps: [{ kind: 'evmSwap', op: 'evm-dex-swap', chain: exit.chain, tokenOut: WRAP_NEAR_CONTRACT, amount: exit.amount, amountRaw: exit.amountRaw }]
+  };
+}
+
+/**
+ * Aave V3 提取计划：Gas 前置校验 + 提取数量换算（'max' 交给调用方映射成 MaxUint256）。
+ * calldata（withdraw(address,uint256,address)）编码与广播由 Chains 端口完成。
+ */
+export function planAaveWithdraw({ pool, amount = 'max', chainBalance = 0, minGas = 0.001 } = {}) {
+  if (!pool || !pool.isAaveV3) {
+    throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Aave V3 pool not found', { poolId: pool && pool.id });
   }
-  throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Unsupported unstake pool', { poolId: pool.id, chain: pool.chain });
+  assertNativeGas({
+    chainLabel: pool.chainLabel,
+    available: chainBalance,
+    required: asFinite(minGas, 0.001),
+    symbol: pool.chainLabel || pool.chain
+  });
+  const decimals = pool.decimals || 6;
+  const isMax = String(amount).trim().toLowerCase() === 'max';
+  let rawAmount = 'max';
+  if (!isMax) {
+    rawAmount = toRawUnits(amount, decimals);
+    if (!/^\d+$/.test(rawAmount) || BigInt(rawAmount) <= 0n) {
+      throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Withdraw amount must be positive', { amount, decimals });
+    }
+  }
+  return {
+    poolId: pool.id,
+    op: 'aave-withdraw',
+    asset: pool.tokenContract,
+    to: pool.contract,
+    isMax,
+    rawAmount,
+    decimals
+  };
+}
+
+/**
+ * Burrow 提取计划：'max' 省略 max_amount（提取全部），否则按 extra_decimals 换算内部记账精度。
+ * assetInfo 由调用方通过 get_asset view 读取后注入（本层不发 RPC）。
+ */
+export function resolveBurrowInternalDecimals({ tokenId, decimals = 24, assetInfo = null } = {}) {
+  const baseDec = Number(decimals) || (tokenId === 'wrap.near' ? 24 : 6);
+  const rawExtra = assetInfo && assetInfo.config ? assetInfo.config.extra_decimals : undefined;
+  const extraDec = rawExtra === undefined || rawExtra === null ? null : Number(rawExtra);
+  if (extraDec !== null && Number.isFinite(extraDec)) return baseDec + extraDec;
+  return (tokenId === 'wrap.near' || baseDec === 24) ? 24 : 18;
+}
+
+/** Burrow 提取的 NEAR Gas 下限（0.05 NEAR）。 */
+export const NEAR_GAS_RESERVE_BURROW_WITHDRAW = 0.05;
+
+/** EVM 赎回的链原生 Gas 前置校验（Aave / ERC-4626 共用）。 */
+export function assertEarnEvmGas({ pool, chainBalance = 0, minGas = 0.001, symbol } = {}) {
+  const label = (pool && pool.chainLabel) || (pool && pool.chain) || '';
+  return assertNativeGas({
+    chainLabel: label,
+    available: chainBalance,
+    required: asFinite(minGas, 0.001),
+    symbol: symbol || label || 'ETH'
+  });
+}
+
+export function planBurrowWithdraw({ tokenContract, amount = 'max', decimals = 24, assetInfo = null, nearBalance = null } = {}) {
+  const tokenId = String(tokenContract || '').trim();
+  if (!tokenId) throw new EarnExecuteError('EARN_TOKEN_REQUIRED', 'Missing Burrow token contract', {});
+  const isMax = typeof amount === 'string' && amount.trim().toLowerCase() === 'max';
+  const internalDecimals = resolveBurrowInternalDecimals({ tokenId, decimals, assetInfo });
+  if (nearBalance !== null && nearBalance !== undefined) {
+    assertNativeGas({ chainLabel: 'NEAR', available: nearBalance, required: NEAR_GAS_RESERVE_BURROW_WITHDRAW });
+  }
+  let withdrawAction = { token_id: tokenId };
+  let maxAmountRaw = null;
+  if (!isMax) {
+    maxAmountRaw = toRawUnits(amount, internalDecimals);
+    if (!/^\d+$/.test(maxAmountRaw) || BigInt(maxAmountRaw) <= 0n) {
+      throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Withdraw amount must be positive', { amount, internalDecimals });
+    }
+    withdrawAction = { token_id: tokenId, max_amount: maxAmountRaw };
+  }
+  return {
+    tokenId,
+    isMax,
+    internalDecimals,
+    maxAmountRaw,
+    withdrawAction,
+    receiverId: BURROW_CONTRACT,
+    methodName: 'execute',
+    argsJson: JSON.stringify({ actions: [{ Withdraw: withdrawAction }] }),
+    gas: NEAR_GAS_BURROW_EXECUTE,
+    depositYocto: '1'
+  };
+}
+
+/** 冷却剩余小时数（向上取整，最小 1 小时，用于“还要等多久”的提示）。 */
+export function resolveCooldownRemainHours(cooldownEnd, nowSec) {
+  return Math.max(1, Math.ceil((asFinite(cooldownEnd) - asFinite(nowSec)) / 3600));
+}
+
+/**
+ * ERC-4626 / Ethena sUSDe 赎回决策：
+ * - sUSDe 且 cooldownDuration > 0：已到期 -> unstake；未到期且有待领取 -> 明确拒绝；有份额 -> cooldownShares；
+ * - 其余走标准 redeem(shares, receiver, owner)。
+ * 返回 op + 份额原始值；calldata 编码与广播在 Chains 端口。
+ */
+export function planErc4626Redeem({
+  pool,
+  shares = 'max',
+  currentSharesRaw = '0',
+  sharesDecimals = null,
+  mode = 'auto',
+  nowSec = 0,
+  cooldown = null
+} = {}) {
+  if (!pool || !pool.isErc4626) {
+    throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'ERC-4626 vault pool not found', { poolId: pool && pool.id });
+  }
+  const dec = Number.isInteger(sharesDecimals) ? sharesDecimals : (pool.outDecimals || 18);
+  const requestedShares = String(shares).trim().toLowerCase() === 'max'
+    ? asBigInt(currentSharesRaw)
+    : asBigInt(toRawUnits(shares, dec));
+
+  if (pool.id === 'ethena_susde' && cooldown) {
+    const duration = Number(cooldown.duration === undefined ? ETHENA_COOLDOWN_FALLBACK_SEC : cooldown.duration);
+    const endsAt = asFinite(cooldown.end, 0);
+    const underlying = asBigInt(cooldown.underlyingRaw);
+    const now = asFinite(nowSec, 0);
+    if (duration > 0) {
+      if (mode === 'unstake') {
+        if (underlying <= 0n || now < endsAt) {
+          if (underlying > 0n && now < endsAt) {
+            throw new EarnExecuteError('EARN_COOLDOWN_ACTIVE', 'sUSDe cooldown active', {
+              remainHours: resolveCooldownRemainHours(endsAt, now)
+            });
+          }
+          throw new EarnExecuteError('EARN_NO_MATURED_COOLDOWN', 'No matured USDe cooldown to unstake', {});
+        }
+        return { poolId: pool.id, op: 'unstake', step: 'unstaked', sharesRaw: null };
+      }
+      if (underlying > 0n && now >= endsAt) {
+        return { poolId: pool.id, op: 'unstake', step: 'unstaked', sharesRaw: null };
+      }
+      if (requestedShares > 0n) {
+        return { poolId: pool.id, op: 'cooldownShares', step: 'cooldown_started', sharesRaw: requestedShares.toString() };
+      }
+      if (underlying > 0n && now < endsAt) {
+        throw new EarnExecuteError('EARN_COOLDOWN_ACTIVE', 'sUSDe cooldown active', {
+          remainHours: resolveCooldownRemainHours(endsAt, now)
+        });
+      }
+      throw new EarnExecuteError('EARN_NO_SUSDE_POSITION', 'No sUSDe balance or matured cooldown to claim', {});
+    }
+  }
+
+  if (requestedShares <= 0n) {
+    throw new EarnExecuteError('EARN_NO_REDEEMABLE_SHARES', 'No vault shares available to redeem', { poolId: pool.id });
+  }
+  return { poolId: pool.id, op: 'redeem', step: 'redeemed', sharesRaw: requestedShares.toString() };
 }
