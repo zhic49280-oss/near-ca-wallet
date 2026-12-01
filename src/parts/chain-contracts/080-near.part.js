@@ -170,19 +170,14 @@
       actionsBytes: encoded.bytes,
       actionCount: encoded.count
     });
-    const rawRes = out && out.result && typeof out.result === 'object' ? out.result : {};
-    const txObj = rawRes.transaction && typeof rawRes.transaction === 'object' ? rawRes.transaction : {};
-    const finalOutcome = {
-      ...rawRes,
-      status: rawRes.status || { SuccessValue: out.successValueB64 || '' },
-      transaction: {
-        signer_id: sender,
-        receiver_id: receiverId,
-        ...txObj,
-        hash: txObj.hash || out.txHash || ''
-      },
-      receipts_outcome: Array.isArray(rawRes.receipts_outcome) ? rawRes.receipts_outcome : []
-    };
+    // FinalExecutionOutcome 整形（status/transaction/receipts_outcome 缺省补空值）唯一实现在 Chains。
+    const finalOutcome = chains.shapeNearBatchOutcome({
+      result: out && out.result,
+      txHash: out.txHash,
+      successValueB64: out.successValueB64,
+      signerId: sender,
+      receiverId
+    });
     return {
       txHash: out.txHash,
       explorerUrl: out.txHash ? `${NEAR_EXPLORER_TX}${out.txHash}` : '',
@@ -237,25 +232,14 @@
       throw new Error(t('转账数量过小', 'Transfer amount too small'));
     }
 
-    const framework = (typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null);
-    if (framework && typeof framework.sendNearNativeTransfer === 'function') {
-      const out = await framework.sendNearNativeTransfer({ rpcPost: nearRpcPostAsync, accountId: sender, publicKeyStr: pub, privateKeyStr: priv, receiverId, amountNear, explorerBase: NEAR_EXPLORER_TX });
-      return { txHash: out.txHash, explorerUrl: out.explorerUrl || `${NEAR_EXPLORER_TX}${out.txHash}` };
-    }
+    // 交易构建/签名/广播的唯一实现在 Chains（createNearTransferAdapter：access key → 签名 → broadcast_tx_commit，
+    // 超时后按 hash 轮询终态；不再在旧层用 encodeActionList 手写第二份 Transfer 交易）。
     const chains = requireNearAccountChains('signAndSendNearTransfer');
-    const actionBytes = chains.encodeActionList([{ type: 'Transfer', amountYocto: yoctoAmount }], {
-      receiverId,
-      defaultPublicKeyStr: pub
-    });
-    const outcome = await buildSignAndBroadcastNearActionsWithOutcome({
-      accountId: sender,
-      publicKeyStr: pub,
-      privateKeyStr: priv,
-      receiverId,
-      actionsBytes: actionBytes.bytes,
-      actionCount: actionBytes.count
-    });
-    return { txHash: outcome.txHash, explorerUrl: `${NEAR_EXPLORER_TX}${outcome.txHash}` };
+    const out = await chains.createNearTransferAdapter({
+      rpcPost: nearRpcPostAsync,
+      explorerBase: NEAR_EXPLORER_TX
+    }).sendTransfer({ accountId: sender, publicKeyStr: pub, privateKeyStr: priv, receiverId, amountNear });
+    return { txHash: out.txHash, explorerUrl: out.explorerUrl || `${NEAR_EXPLORER_TX}${out.txHash}` };
   }
 
   async function executeNearNep141Transfer({
@@ -269,12 +253,19 @@
     skipStorageCheck = false
   } = {}) {
     if (!wallet) throw new Error(t('钱包对象不可用', 'Wallet is required'));
-    const contract = String(tokenContract || '').trim();
-    const dest = String(receiverId || '').trim().toLowerCase();
-    if (!contract) throw new Error(t('缺少 NEAR 代币合约地址', 'Missing NEAR token contract'));
-    if (!dest) throw new Error(t('缺少 NEAR 收款账户', 'Missing NEAR recipient account'));
-
     const chains = requireNearAccountChains('executeNearNep141Transfer');
+    // 账户归一/校验（代币合约 + 收款方，含隐式账户与非法字符）唯一实现在 Chains。
+    let targets;
+    try {
+      targets = chains.assertNearFtTransferTargets({ contractId: tokenContract, receiverId });
+    } catch (err) {
+      throw new Error(
+        String((err && err.code) || '').endsWith('_REQUIRED')
+          ? t('缺少 NEAR 代币合约地址或收款账户', 'Missing NEAR token contract or recipient account')
+          : t('NEAR 代币合约或收款账户格式无效', 'Invalid NEAR token contract or recipient account ID')
+      );
+    }
+    const { contract, dest } = targets;
     const cachedBal =
       tokenBalance !== null && tokenBalance !== undefined
         ? tokenBalance
@@ -342,21 +333,19 @@
           accountId: dest,
           timeoutMs: 6000
         });
-        // 只有确认“未注册”（storage_balance_of 返回 null）才补押金；查询失败保持原样跳过（绝不凭失败猜测后广播）。
-        if (storage.fetched && storage.total === null) {
-          let minStorageYocto = '1250000000000000000000';
-          const minBound = await chains.queryNearStorageMinimum({
-            rpcPost: nearRpcPostAsync,
-            contractId: contract,
-            methodName: 'storage_balance_bounds'
-          }).catch(() => null);
-          if (minBound && /^\d+$/.test(String(minBound)) && BigInt(String(minBound)) > 0n) {
-            minStorageYocto = String(minBound);
-          }
-          const minNearNeeded = Number(fromBaseUnits(minStorageYocto, 24)) + 0.003;
-          const curNearBal = resolveWalletChainBalance(wallet, 'near');
-          if (curNearBal !== null && curNearBal < minNearNeeded) {
-            throw new Error(t(`NEAR 余额不足以支付收款方代币存储押金 (需约 ${minNearNeeded.toFixed(4)} NEAR)`, `Insufficient NEAR for recipient token storage deposit (~${minNearNeeded.toFixed(4)} NEAR)`));
+        const curNearBal = resolveWalletChainBalance(wallet, 'near');
+        // 存储押金判定在 Chains：确认「未注册」才补押金，查询失败保持原样跳过（绝不凭失败猜测后广播）。
+        const minBound = storage.fetched && storage.total === null
+          ? await chains.queryNearStorageMinimum({
+              rpcPost: nearRpcPostAsync,
+              contractId: contract,
+              methodName: 'storage_balance_bounds'
+            }).catch(() => null)
+          : null;
+        const plan = chains.planNearFtTransferStorage({ storage, storageMinBound: minBound, nearBalance: curNearBal });
+        if (plan.needsStorageDeposit) {
+          if (curNearBal !== null && plan.nearRequired !== null && curNearBal < plan.nearRequired) {
+            throw new Error(t(`NEAR 余额不足以支付收款方代币存储押金 (需约 ${plan.nearRequired.toFixed(4)} NEAR)`, `Insufficient NEAR for recipient token storage deposit (~${plan.nearRequired.toFixed(4)} NEAR)`));
           }
           const creds = getWalletNearSignerCredentials(resolvedWallet);
           storageDepositAttempted = true;
@@ -367,8 +356,8 @@
             receiverId: contract,
             methodName: 'storage_deposit',
             argsJson: JSON.stringify({ account_id: dest, registration_only: true }),
-            gas: '30000000000000',
-            depositYocto: minStorageYocto
+            gas: chains.NEAR_FT_STORAGE_DEPOSIT_GAS,
+            depositYocto: plan.storageDepositYocto
           });
         }
       } catch (storageErr) {
@@ -386,8 +375,8 @@
       receiverId: contract,
       methodName: 'ft_transfer',
       argsJson: JSON.stringify({ receiver_id: dest, amount: rawAmount }),
-      gas: '30000000000000',
-      depositYocto: '1'
+      gas: chains.NEAR_FT_TRANSFER_GAS,
+      depositYocto: chains.NEAR_FT_TRANSFER_ATTACHED_YOCTO
     });
 
     return {

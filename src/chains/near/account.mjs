@@ -20,8 +20,10 @@ export {
   nearAmountToYoctoString,
   nearSeedHex,
   queryNearAccessKey,
-  sendNearActions
+  sendNearActions,
+  shapeNearBatchOutcome
 } from './actions.mjs';
+export * from './ft-transfer.mjs';
 export {
   NEAR_LOCK_CONVERT_TARGET,
   NEAR_STAKE_GAS,

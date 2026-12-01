@@ -81,65 +81,32 @@
     const chains = getSolanaChains();
     if (!chains) return null;
     try {
-      const [balRes, splRes, t22Res] = await Promise.all([
+      // 整形（lamports→SOL、代币账户聚合、请求过但无 ATA 的 mint 补零、splFetchFailed）唯一实现在 Chains。
+      const [balanceRes, splRes, token2022Res] = await Promise.all([
         callSolanaRpc('getBalance', [addr], 5000),
         callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_PROGRAM_ID }, { encoding: 'jsonParsed' }], 5000).catch(() => null),
         callSolanaRpc('getTokenAccountsByOwner', [addr, { programId: SPL_TOKEN_2022_PROGRAM_ID }, { encoding: 'jsonParsed' }], 5000).catch(() => null)
       ]);
-
-      const lamports = balRes && typeof balRes.value === 'number' ? balRes.value : 0;
-      const nativeSol = Number(fromBaseUnits(String(lamports), 9));
-      const holdings = chains.aggregateTokenHoldings([
-        chains.parseOwnedTokenAccounts(splRes),
-        chains.parseOwnedTokenAccounts(t22Res)
-      ]);
-
-      const tokens = {};
-      for (const [mint, entry] of Object.entries(holdings.tokens)) {
-        tokens[mint] = {
-          raw: entry.raw,
-          decimals: entry.decimals,
-          formatted: Number(fromBaseUnits(entry.raw, entry.decimals)),
-          hasAta: true
-        };
-      }
-
-      const splFetchOk = splRes !== null || t22Res !== null;
-      if (splFetchOk && Array.isArray(mintAddresses)) {
-        for (const mint of mintAddresses) {
-          if (mint && !tokens[mint]) tokens[mint] = { raw: '0', decimals: 0, formatted: 0, hasAta: false };
-        }
-      }
-
-      return {
+      return chains.shapeSolanaNativeAndSplBalances({
         solAddress: addr,
-        nativeLamports: String(lamports),
-        nativeSol,
-        tokens,
-        ataMints: holdings.ataMints,
-        splFetchFailed: !splFetchOk
-      };
+        balanceRes,
+        splRes,
+        token2022Res,
+        mintAddresses,
+        toUiAmount: (raw, decimals) => Number(fromBaseUnits(raw, decimals))
+      });
     } catch (_) {
       return null;
     }
   }
 
   async function resolveSolanaFeeAta(outputMint, owner = DEFAULT_SOL_FEE_RECIPIENT) {
-    if (!owner || !outputMint) return null;
-    const cacheKey = `${owner}:${outputMint}`;
-    if (cacheKey in _solFeeAtaCache) return _solFeeAtaCache[cacheKey];
-    try {
-      const res = await callSolanaRpc(
-        'getTokenAccountsByOwner',
-        [owner, { mint: outputMint }, { encoding: 'jsonParsed' }],
-        6000
-      );
-      const ata = requireSolanaChains('resolveSolanaFeeAta').firstTokenAccountPubkey(res);
-      _solFeeAtaCache[cacheKey] = ata;
-      return ata;
-    } catch (_) {
-      return null;
-    }
+    return requireSolanaChains('resolveSolanaFeeAta').resolveSolanaFeeAta({
+      runRpc: callSolanaRpc,
+      owner,
+      mint: outputMint,
+      cache: _solFeeAtaCache
+    });
   }
 
   /**
@@ -199,33 +166,25 @@
     });
   }
 
-  /** 解析 Solana 签名能力（本地 seed 或 NEAR MPC）；私钥只在闭包内交给 Chains，不进上层对象。 */
+  /** 解析 Solana 签名能力（本地 seed 或 NEAR MPC）：地址推导与签名器构造在 Chains，私钥不进上层对象。 */
   async function resolveSolanaSignerCapability(solSeedHex, mpcWallet = null, mpcPath = 'solana-1') {
     const chains = requireSolanaChains('resolveSolanaSignerCapability');
-    const cryptoEngine = getCryptoEngine();
-    let signerAddr = String((mpcWallet && mpcWallet.solAddress) || '').trim();
-    if (!signerAddr && solSeedHex && cryptoEngine && typeof cryptoEngine.ed25519PublicKeyFromSeedAsync === 'function') {
-      signerAddr = base58Encode(await cryptoEngine.ed25519PublicKeyFromSeedAsync(solSeedHex));
-    }
-    if (!signerAddr && mpcWallet && typeof ensureWalletSigningKeysAsync === 'function') {
-      const resolved = await ensureWalletSigningKeysAsync(mpcWallet);
-      signerAddr = String((resolved && resolved.solAddress) || '').trim();
-    }
-    if (!signerAddr) {
-      throw new Error(t('缺少 Solana 钱包地址', 'Missing Solana wallet address'));
-    }
-    if (solSeedHex) {
-      return chains.createLocalSolanaSigner({ cryptoEngine, seedHex: solSeedHex, address: signerAddr });
-    }
-    if (mpcWallet) {
-      return chains.createMpcSolanaSigner({
+    try {
+      return await chains.resolveSolanaSignerCapability({
+        seedHex: solSeedHex || null,
+        mpcAddress: (mpcWallet && mpcWallet.solAddress) || '',
+        mpcWallet,
+        cryptoEngine: getCryptoEngine(),
         requestMpcSignature: (req) => api.requestNearMpcChainSignature(req),
-        wallet: mpcWallet,
-        address: signerAddr,
-        path: mpcPath || 'solana-1'
+        path: mpcPath || 'solana-1',
+        resolveAddress: (wallet) => ensureWalletSigningKeysAsync(wallet)
       });
+    } catch (err) {
+      if (err && err.code === 'SOLANA_SIGNER_ADDRESS_INVALID') {
+        throw new Error(t('缺少 Solana 钱包地址', 'Missing Solana wallet address'));
+      }
+      throw err;
     }
-    throw new Error(t('缺少 Solana 签名凭据', 'Solana signing credentials unavailable'));
   }
 
   // Chains 抛稳定 code；这里只做双语文案映射（用户可见）。

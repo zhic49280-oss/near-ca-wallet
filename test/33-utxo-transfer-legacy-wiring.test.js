@@ -160,18 +160,18 @@ test('C2-BTC-PRL-01: 桥接缺失时显式报错，绝不在旧分片重建假�
       }),
       /转账模块不可用|unavailable/i
     );
-    assert.throws(
-      () =>
-        chainContracts.buildSignedPearlTaprootTx({
-          fromAddress: sender.address,
-          toAddress: sender.address,
-          amountGrains: '500000',
-          feeGrains: '10000',
-          utxos: [{ txid: '11'.repeat(32), vout: 0, value: '1000000' }],
-          tweakedPrivateKeyHex: sender.tweakedPrivateKeyHex
-        }),
-      /转账模块不可用|unavailable/i
-    );
+    // 交易构建**只有** Chains 一份实现：Domain 桥接缺失时也必须由 Chains 真实构建（不是旧层伪造/重建），
+    // 因此这里不再抛“模块不可用”，而是返回真实签名交易。
+    const built = chainContracts.buildSignedPearlTaprootTx({
+      fromAddress: sender.address,
+      toAddress: sender.address,
+      amountGrains: '500000',
+      feeGrains: '10000',
+      utxos: [{ txid: '11'.repeat(32), vout: 0, value: '1000000' }],
+      tweakedPrivateKeyHex: sender.tweakedPrivateKeyHex
+    });
+    assert.match(built.rawHex, /^020000000001/);
+    assert.equal(/^[0-9a-f]+$/.test(built.rawHex), true);
   } finally {
     bridge.executePearlTransferOnChain = savedPearlExecute;
     bridge.buildPearlTaprootTx = savedPearlBuild;

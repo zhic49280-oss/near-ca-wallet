@@ -126,7 +126,7 @@ test('C2-SOL-02: 余额整形合并 SPL/Token-2022 账户，token RPC 失败时�
     () => chainContracts.fetchSolanaNativeAndSplBalances(SOL_ADDR, [])
   );
 
-  assert.ok(bridgeCalls.includes('aggregateTokenHoldings'), '代币账户聚合必须由 Chains 完成');
+  assert.ok(bridgeCalls.includes('shapeSolanaNativeAndSplBalances'), '代币账户聚合/整形必须由 Chains 完成');
   assert.equal(ok.nativeSol, 1.5);
   assert.equal(ok.splFetchFailed, false);
   assert.equal(ok.tokens[USDC_MINT].raw, '2500000');
