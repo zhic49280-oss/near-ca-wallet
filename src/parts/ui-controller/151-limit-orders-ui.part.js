@@ -1,39 +1,35 @@
   function renderLimitOrderView() {
     const st = getState();
-    const wallet = st.getActiveWallet();
-    if (!wallet) return;
+    if (!st.getActiveWallet()) return;
 
-    // 币种按钮内容（图标 + 符号 + ▾）仍由旧分片写：它属于静态控件 chrome，读面文本与胶囊高亮已归 Preact。
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const tokens = getTokens();
-    const renderTokBtn = (id, tok) => {
-      const btn = $(id);
-      if (!btn || !tok) return;
-      btn.innerHTML = `${tokens.renderTokenIconWithBadge(tok, 24, true)}<span>${escapeHtml(tok.symbol)}</span><span style="opacity:0.55;font-size:10px;">▾</span>`;
-    };
-    renderTokBtn('limit-sell-token-btn', sellToken);
-    renderTokBtn('limit-buy-token-btn', buyToken);
-
+    // 表单（币种按钮品类/图标、金额、目标价、预计获得、拆档开关）的 DOM 落笔已全部交给 Preact
+    // （LimitOrderFormPanel.applyLimitFormPanel）；本函数只刷新 State 派生值并把视图模型推过去。
     st.limit.expiryDays = limitCall('normalizeLimitExpiryDays', st.limit.expiryDays || 7, Number(st.limit.expiryDays) || 7);
-
-    if ($('limit-amount-in') && $('limit-amount-in').value !== String(st.limit.amountIn || '')) {
-      $('limit-amount-in').value = st.limit.amountIn || '';
-    }
-    const rateInputEl = $('limit-target-rate');
-    const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    if (rateInputEl && (typeof document === 'undefined' || document.activeElement !== rateInputEl)) {
-      const dispTarget = toLimitDisplayPrice(st.limit.targetRate, inverted);
-      if (rateInputEl.value !== dispTarget) rateInputEl.value = dispTarget;
-    }
-    if ($('limit-split-toggle')) $('limit-split-toggle').checked = Boolean(st.limit.splitTwoTicks);
-
     renderLimitOrderCalculations();
   }
 
   let _limitCtxSeq = 0;
   let _limitOrdSeq = 0;
-  let _limitRefreshBaseText = '';
   let _limitOrderActionInFlight = false;
+
+  // 限价表单固定节点的唯一写入者是 src/app/components/LimitOrderFormPanel.jsx（`applyLimitFormPanel`）。
+  // 经典脚本不能 import ESM，按 HomePanel / TokenDetailPanel 的既有约定读全局通道；
+  // 「刷新 / 封装」按钮必须同帧反馈（AGENTS §4 移动端必查第 1 条），所以走桥的同步落笔，不等 Preact 微任务。
+  function limitFormPanelBridge() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridge = g ? g.__NEARCA_LIMIT_FORM_PANEL__ : null;
+    return bridge && typeof bridge.apply === 'function' ? bridge : null;
+  }
+
+  // 文案（中英）唯一来源仍是本层，Preact 只负责禁用与落字。
+  function setLimitButtonBusy(kind, busy) {
+    const bridge = limitFormPanelBridge();
+    const apply = bridge && typeof bridge[kind] === 'function' ? bridge[kind] : null;
+    if (!apply) return;
+    apply(kind === 'setRefreshBusy'
+      ? { busy, busyText: t('刷新中...', 'Refreshing...'), idleText: t('刷新', 'Refresh') }
+      : { busy, busyText: t('封装中...', 'Wrapping...'), idleText: t('封装', 'Wrap') });
+  }
 
   async function refreshLimitMarketContextAsync() {
     const st = getState();
@@ -149,18 +145,9 @@
     }
 
     if (isStaleCtx()) return;
-    if (liveRate !== null && Number.isFinite(liveRate) && liveRate > 0) {
-      st.limit.liveMarketRate = liveRate;
-      if (!st.limit.targetRate) {
-        st.limit.targetRate = limitPlainRate(liveRate);
-        st.limit.snappedPoint = null;
-        const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-        const rateEl = $('limit-target-rate');
-        if (rateEl && (typeof document === 'undefined' || document.activeElement !== rateEl)) {
-          rateEl.value = toLimitDisplayPrice(st.limit.targetRate, inverted);
-        }
-      }
-    }
+    // 只记录实时参考价；目标价必须由用户显式设定（点「现价」偏移胶囊或手输），
+    // 不再静默预填 —— 否则关闭面板再打开会把上一次的草稿「复活」成非空目标价（AGENTS §4 双清红线）。
+    if (liveRate !== null && Number.isFinite(liveRate) && liveRate > 0) st.limit.liveMarketRate = liveRate;
     renderLimitOrderCalculations();
   }
 
@@ -179,19 +166,8 @@
       && (!Array.isArray(st.limit.ordersHistory) || st.limit.ordersHistory.length === 0)) {
       renderLimitOrdersList();
     }
-    const refreshBtn = $('btn-refresh-limit-orders');
-    const loadingTextZh = '刷新中...';
-    const loadingTextEn = 'Refreshing...';
-    if (refreshBtn && !refreshBtn.disabled) {
-      const rawText = String(refreshBtn.textContent || '').trim();
-      if (rawText && rawText !== loadingTextZh && rawText !== loadingTextEn) {
-        _limitRefreshBaseText = rawText;
-      }
-    }
-    if (refreshBtn && showFeedback) {
-      refreshBtn.disabled = true;
-      refreshBtn.textContent = t(loadingTextZh, loadingTextEn);
-    }
+    // 刷新按钮的禁用与 loading 文案由 Preact（LimitOrderFormPanel.setRefreshBusy）同帧落笔。
+    if (showFeedback) setLimitButtonBusy('setRefreshBusy', true);
     try {
       let res;
       if (chain === 'near') {
@@ -230,11 +206,8 @@
         const wasLoading = Boolean(st.limit.ordersLoading);
         st.limit.ordersLoading = false;
         if (wasLoading) renderLimitOrdersList();
-        const curRefreshBtn = $('btn-refresh-limit-orders') || refreshBtn;
-        if (curRefreshBtn && (showFeedback || curRefreshBtn.disabled || curRefreshBtn.textContent === loadingTextZh || curRefreshBtn.textContent === loadingTextEn)) {
-          curRefreshBtn.disabled = false;
-          curRefreshBtn.textContent = _limitRefreshBaseText || t('刷新', 'Refresh');
-        }
+        // 请求结束必定恢复按钮（并发刷新里只有最后一次序列号负责收尾，杜绝死锁）。
+        setLimitButtonBusy('setRefreshBusy', false);
       }
     }
   }
@@ -265,12 +238,8 @@
 
     if (_limitOrderActionInFlight) return;
     _limitOrderActionInFlight = true;
-    const wrapBtn = $('btn-limit-wrap');
-    const prevWrapTxt = wrapBtn ? wrapBtn.textContent : '';
-    if (wrapBtn) {
-      wrapBtn.disabled = true;
-      wrapBtn.textContent = t('封装中...', 'Wrapping...');
-    }
+    // 封装按钮的即时反馈同样交给 Preact 落笔（同步禁用 + loading 文案）。
+    setLimitButtonBusy('setWrapBusy', true);
     st.limit.submitting = true;
     renderLimitOrderCalculations();
     try {
@@ -294,10 +263,7 @@
     } finally {
       _limitOrderActionInFlight = false;
       st.limit.submitting = false;
-      if (wrapBtn) {
-        wrapBtn.disabled = false;
-        if (prevWrapTxt) wrapBtn.textContent = prevWrapTxt;
-      }
+      setLimitButtonBusy('setWrapBusy', false);
       renderLimitOrderCalculations();
     }
   }
