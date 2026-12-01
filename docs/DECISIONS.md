@@ -1509,3 +1509,13 @@
 - 决定四（测试口径）：先写已知答案测试再改代码——3.5s/2s/0、45s/1.5s、13 个超时预算、401 表、精度兜底表 14 条、池比价同额保序、PRL 四分支文案；接线测试加载真实 `src/near-intents.js`，用 950000 > 900000 断言 LI.FI 被选中、relay 请求体 `destinationCurrency` 是 Arc USDC、0 额度零网络请求、dry 报价向 infra 传 7000ms。禁止源码字符串断言。
 - 后果：四片 2,377→2,290 行（080 789→753、045 636→620、040 537→531、000 415→386），legacy 36,691→36,604；新增 102 例 Vitest，5 组变异（3500→3000、池比价取最小、quoteDry 7000→9000、PRL 精度 8→18、放行 0 额度）全部变红并还原。`npm run build` + `npm run check` 全绿。
 - 剩余风险：① `080` 缺 Domain 时仍保留 NEP-413 兼容构造（~20 行，属发布端口）；② 45s 轮询节拍由旧层 `setTimeout` 执行（Domain 只给步进，不持定时器/abort）；③ `confidential.mjs` 已到 597 行（硬上限 600），下一次再加能力必须先拆模块；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
+## 2026-12-01 · C-Perps-Chart-Perf：161 图表表现层（SVG 属性模板/样式表/十字线气泡）进 Domain
+
+- 背景：上一卡已把 K 线几何下沉 `domain/perps/chart*`，但 `161-perps-chart.part.js` 仍保留 ~70 行 SVG 模板：`toFixed(1)` 坐标格式化、图例/网格/轴/K线/量柱/均线/极值/现价线/十字线/命中区的属性字面量、十字线增量 `setAttribute` 的属性映射。表现层与 Domain 各存一份格式化规则，改样式要同时改两处。
+- 决定一（模板进 Domain，旧层只拼装）：新增 `src/domain/perps/chart-svg-markup.mjs`：`PERP_SVG_STYLES` 为唯一样式表；每个图层一个 `buildPerpSvg*Parts(...)` 返回字符串数组；`buildPerpSvgFragments(scene)` 返回 `{openTag, parts, closeTag}`，旧层只 `openTag + parts.join('') + closeTag`；`serializePerpSvgMarkup(scene)` 是同一拼装的权威整串（供测试/未来调用方）。`buildPerpSvgRootAttrs` 返回 viewBox/preserveAspectRatio/class/style 属性对象。
+- 决定二（增量十字线走属性对象）：`buildPerpCrosshairOverlayAttrs(layout)` 输出 `{visible, display, parts:[{key, attrs, text}]}`，`attrs` 的格式化与整组序列化完全一致（该 `toFixed(1)` 的才 `toFixed(1)`，`xPill.y`/`yPill.x`/`width` 保持原值），旧层只做「7 个节点齐备性检查 → `setAttribute` → `textContent`」，不再自带任何坐标格式化；单测把增量属性与整串 `<g>` 的对应 `data-ch` 属性逐字段比对。
+- 决定三（文本转义随模板走）：`escapePerpSvgText` 与旧 `escapeHtml` 同序同实体（`& < > " '`），Domain 不 import UI；旧层 `escapeHtml` 仍服务其它 HUD 文案。
+- 决定四（几何常量不搬）：`PERP_CHART_GEOM` 留在 `161`（`161b` 同作用域直接引用，禁改），Domain 序列化默认用自己的 `CANDLE_GEOMETRY`，两者数值同源。
+- 后果：`161` 1,177→1,106（-71），legacy 35,433→35,362；无 DOM/class/尺寸变化。逐字节证据：临时探针（未提交）导出 23 组 `renderPerpCandleSvg` 输出（默认/选中/现价/overscan±/interactive-only/平盘零量/空/单根/大价/极小价/跨年/1M/可视 20·140/负价），重构前后 JSON sha256 相同（`4dbd3ec8…f1d70852`）、`cmp` 0 差异。新增 `test/unit/perps-chart-svg-markup.spec.mjs` 19 例真调用已知答案；5 组变异（坐标小数位、均线宽、圆点半径、轴标签 y、量柱透明度）全部变红并还原。`npm run build` + `npm run check` 全绿（Vitest 169 文件 2,528 例、`node --test` 336 例含 E2E）。
+- 剩余风险：① 事件/rAF/触摸与惯性时序仍全在旧层（本卡范围外）；② 十字线增量与首帧整串是两次独立计算（几何同源，单测已对齐字段）；③ 缺 Domain 桥时序列化返回空串（生产/Node 均由同模块 `safeRequire` 提供，正常不触发）；④ `?v=` 缓存版本未递增（`sw.js`/index-html 在禁改清单）。
+
