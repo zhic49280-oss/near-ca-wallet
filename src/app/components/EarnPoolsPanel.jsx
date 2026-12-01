@@ -1,6 +1,7 @@
 import { h } from 'preact';
-import { useWalletState } from '../store/useWalletStore.js';
+import { useWalletState, useI18n } from '../store/useWalletStore.js';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
+import { formatPoolApyText, getPoolCategoryMeta } from '../../domain/earn/index.mjs';
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);
@@ -8,36 +9,12 @@ function defaultFormatBal(val, dp = 4) {
   return Number(n.toFixed(dp)).toString();
 }
 
-function defaultApyText(p, isEn) {
-  if (!p) return '--';
-  if (p.isLockConvert) {
-    if (Array.isArray(p.lockTiers) && p.lockTiers.length > 0) {
-      const minPct = Math.round(p.lockTiers[0].rate * 100);
-      const maxPct = Math.round(p.lockTiers[p.lockTiers.length - 1].rate * 100);
-      return isEn ? `${minPct}%~${maxPct}%` : `${minPct}%~${maxPct}% 兑换`;
-    }
-    return '--';
-  }
-  if (typeof p.apy === 'number' && Number.isFinite(p.apy)) {
-    if (p.isJupiterDao || p.isAsrEstimated) {
-      return isEn ? `ASR Est. ~${p.apy.toFixed(2)}%` : `ASR 估算 ~${p.apy.toFixed(2)}%`;
-    }
-    return `${p.apy.toFixed(2)}%`;
-  }
-  return '--';
-}
-
-function defaultCategoryMeta(p, isEn) {
-  if (!p) return { label: '', cls: 'cat-staking' };
-  if (p.isAaveV3 || p.isBurrowSupply) {
-    return { label: isEn ? 'Lending' : '借贷 Lending', cls: 'cat-lending' };
-  }
-  if (p.isErc4626 || p.isLockConvert || p.category === 'lending') {
-    return { label: isEn ? 'Vault' : '金库 Vault', cls: 'cat-vault' };
-  }
-  return { label: isEn ? 'Staking' : '质押 Staking', cls: 'cat-staking' };
-}
-
+/**
+ * 池列表（#staking-pools-list）唯一渲染者。
+ *
+ * 数值口径全部来自 Domain（formatPoolApyText / getPoolCategoryMeta），组件内不重算 APY、
+ * 不兜底默认值：上游缺值就是 `--`。class / DOM 顺序 / 内联样式与迁移前一致，无新增 class。
+ */
 export function EarnPoolsPanel({
   pools = [],
   selectedPoolId = '',
@@ -47,6 +24,7 @@ export function EarnPoolsPanel({
   formatBal = defaultFormatBal
 }) {
   const st = useWalletState(['earn', 'lang']);
+  const { t } = useI18n();
   const isEn = typeof isEnProp === 'boolean' ? isEnProp : Boolean(st && st.lang === 'en');
   const list = Array.isArray(pools) ? pools : [];
 
@@ -71,7 +49,7 @@ export function EarnPoolsPanel({
       {list.map((p, idx) => {
         const selected = selectedPoolId === p.id;
         const meta = typeof getPoolData === 'function' ? getPoolData(p) : null;
-        const apyStr = meta && meta.apyText !== undefined ? meta.apyText : defaultApyText(p, isEn);
+        const apyStr = meta && meta.apyText !== undefined ? meta.apyText : formatPoolApyText(p, t);
         const avail = meta && meta.availBalance !== undefined ? meta.availBalance : null;
         const tvlStr = meta && meta.tvlText !== undefined ? meta.tvlText : (p.tvlText || '--');
         const stakersStr = meta && meta.stakersText !== undefined
@@ -79,7 +57,7 @@ export function EarnPoolsPanel({
           : (typeof p.stakersCount === 'number' && Number.isFinite(p.stakersCount) && p.stakersCount > 0
             ? p.stakersCount.toLocaleString('en-US')
             : '--');
-        const catMeta = (meta && meta.catMeta) || defaultCategoryMeta(p, isEn);
+        const catMeta = (meta && meta.catMeta) || getPoolCategoryMeta(p, t);
         const iconUrl = (meta && meta.iconUrl) || p.icon || '';
         const lockBadgeText = p.isLockConvert
           ? (isEn ? '🔒 15–181 days' : '🔒 15~181 天')
