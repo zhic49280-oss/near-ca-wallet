@@ -13,55 +13,45 @@
   const _solRpcCooldownUntil = {};
   const _aggCooldownUntil = {};
   const _evmRpcCooldownUntil = {};
-  const _quoteCacheMap = new Map();
-  const _quoteInFlightMap = new Map();
 
+  // 传输层「是否冷却该节点」的唯一实现在 Infra（src/infra/rpc-pool.mjs 的 shouldCooldownHttpError）：
+  // 本分片不再自带第二份 401/403/408/410/429/5xx 判定。Infra 缺失时节点池本身已不可用，
+  // 这里不伪造判定（返回 false，不冷却），由调用方的失败路径显式报错。
   function shouldCooldownRpcError(err) {
-    if (!err) return true;
-    if (err.name === 'AbortError') return true;
-    const status = Number(err.status || 0);
-    if (!status) return true; // Network / CORS TypeError
-    return status === 401 || status === 403 || status === 408 || status === 410 || status === 429 || status >= 500;
+    const infra = getInfra();
+    const judge = infra && infra.shouldCooldownHttpError;
+    return typeof judge === 'function' ? judge(err) : false;
   }
 
-  function isDeterministicJsonRpcError(rpcErr) {
-    if (!rpcErr) return false;
-    const code = Number(rpcErr.code);
-    const msg = String(rpcErr.message || rpcErr.data || '').toLowerCase();
-    if (/rate|limit|429|403|timeout|unavailable|too many|header not found|missing trie/i.test(msg)) {
-      return false;
+  // 单飞 + 成功缓存：去重器（createSingleFlight）与冷却表都在 Infra，本分片只保留「成功报价才缓存」
+  // 的业务规则（失败/降级结果不缓存，避免 10s 内无法重试）。
+  const _quoteCacheMap = new Map();
+  let _quoteDedup = null;
+  function getQuoteDedup() {
+    if (!_quoteDedup) {
+      const infra = getInfra();
+      _quoteDedup = infra && typeof infra.createSingleFlight === 'function'
+        ? infra.createSingleFlight({ ttlMs: 0, maxEntries: 80 })
+        : null;
     }
-    return (
-      code === -32000 ||
-      code === -32602 ||
-      code === 3 ||
-      /revert|invalid|insufficient|out of gas|unknown_account|methodnotfound|contractexecutionerror/i.test(msg)
-    );
+    return _quoteDedup;
   }
 
   async function withQuoteCacheAndDedup(cacheKey, ttlMs, fn) {
-    const curFetch = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
-    const hit = _quoteCacheMap.get(cacheKey);
-    if (hit && hit.fetchRef === curFetch && Date.now() - hit.ts < ttlMs) {
+    const fetchRef = (typeof globalThis !== 'undefined' && globalThis.fetch) || null;
+    const key = String(cacheKey);
+    const hit = _quoteCacheMap.get(key);
+    if (hit && hit.fetchRef === fetchRef && Date.now() - hit.ts < ttlMs) {
       return { ...hit.val };
     }
-    const inflight = _quoteInFlightMap.get(cacheKey);
-    if (inflight && inflight.fetchRef === curFetch) {
-      return inflight.promise.then((res) => (res && typeof res === 'object' ? { ...res } : res));
+    const dedup = getQuoteDedup();
+    const promise = dedup ? dedup.run(key, fn, { scope: fetchRef }) : Promise.resolve().then(fn);
+    const val = await promise;
+    if (val && (val.ok || val.outAmount)) {
+      _quoteCacheMap.set(key, { ts: Date.now(), fetchRef, val });
+      if (_quoteCacheMap.size > 80) _quoteCacheMap.delete(_quoteCacheMap.keys().next().value);
     }
-    const promise = Promise.resolve().then(fn);
-    _quoteInFlightMap.set(cacheKey, { fetchRef: curFetch, promise });
-    try {
-      const val = await promise;
-      if (val && (val.ok || val.outAmount)) {
-        _quoteCacheMap.set(cacheKey, { ts: Date.now(), fetchRef: curFetch, val });
-        if (_quoteCacheMap.size > 80) _quoteCacheMap.delete(_quoteCacheMap.keys().next().value);
-      }
-      return val;
-    } finally {
-      const cur = _quoteInFlightMap.get(cacheKey);
-      if (cur && cur.promise === promise) _quoteInFlightMap.delete(cacheKey);
-    }
+    return val;
   }
 
   function resolveWalletEvmSender(wallet, ethersLib = null) {
@@ -104,143 +94,84 @@
   const V1_SIGNER_ROOT_PK_BASE58 = '3tFRbMqmoa6AAALMrEFAYCEoHcqKxeW38YptwowBVBtXK1vo36HDbUWuR6EZmoK4JcH6HDkNMGGqP1ouV7VZUWya';
   const DEFAULT_TIMEOUT_MS = 10000;
 
-  const EVM_CHAINS = {
-    eth: {
-      chainId: 1,
-      name: 'Ethereum',
-      symbol: 'ETH',
-      rpc: 'https://ethereum-rpc.publicnode.com',
-      rpcs: ['https://ethereum-rpc.publicnode.com', 'https://eth.drpc.org', 'https://rpc.flashbots.net'],
-      supportsMulticall3: true,
-      kyber: 'ethereum',
-      openOcean: null,
-      explorer: 'https://etherscan.io/tx/',
-      gasReserve: 0.0015
-    },
-    base: {
-      chainId: 8453,
-      name: 'Base',
-      symbol: 'ETH',
-      rpc: 'https://mainnet.base.org',
-      rpcs: ['https://mainnet.base.org', 'https://base-rpc.publicnode.com', 'https://base.drpc.org'],
-      supportsMulticall3: true,
-      kyber: 'base',
-      openOcean: null,
-      explorer: 'https://basescan.org/tx/',
-      gasReserve: 0.0002
-    },
-    arb: {
-      chainId: 42161,
-      name: 'Arbitrum',
-      symbol: 'ETH',
-      rpc: 'https://arb1.arbitrum.io/rpc',
-      rpcs: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com', 'https://arbitrum.drpc.org'],
-      supportsMulticall3: true,
-      kyber: 'arbitrum',
-      openOcean: null,
-      explorer: 'https://arbiscan.io/tx/',
-      gasReserve: 0.0002
-    },
-    bsc: {
-      chainId: 56,
-      name: 'BSC',
-      symbol: 'BNB',
-      rpc: 'https://bsc-rpc.publicnode.com',
-      rpcs: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://bsc-dataseed1.defibit.io', 'https://bsc-dataseed1.ninicoin.io'],
-      supportsMulticall3: true,
-      kyber: 'bsc',
-      openOcean: null,
-      explorer: 'https://bscscan.com/tx/',
-      gasReserve: 0.0005
-    },
-    op: {
-      chainId: 10,
-      name: 'Optimism',
-      symbol: 'ETH',
-      rpc: 'https://mainnet.optimism.io',
-      rpcs: ['https://mainnet.optimism.io', 'https://optimism-rpc.publicnode.com', 'https://optimism.drpc.org'],
-      supportsMulticall3: true,
-      kyber: 'optimism',
-      openOcean: null,
-      explorer: 'https://optimistic.etherscan.io/tx/',
-      gasReserve: 0.0002
-    },
-    pol: {
-      chainId: 137,
-      name: 'Polygon',
-      symbol: 'POL',
-      rpc: 'https://polygon-bor-rpc.publicnode.com',
-      rpcs: ['https://polygon-bor-rpc.publicnode.com', 'https://polygon.drpc.org'],
-      supportsMulticall3: true,
-      kyber: 'polygon',
-      openOcean: null,
-      explorer: 'https://polygonscan.com/tx/',
-      gasReserve: 0.05
-    },
-    avax: {
-      chainId: 43114,
-      name: 'Avalanche',
-      symbol: 'AVAX',
-      rpc: 'https://api.avax.network/ext/bc/C/rpc',
-      rpcs: ['https://api.avax.network/ext/bc/C/rpc', 'https://avalanche-c-chain-rpc.publicnode.com'],
-      supportsMulticall3: true,
-      kyber: 'avalanche',
-      openOcean: null,
-      explorer: 'https://snowtrace.io/tx/',
-      gasReserve: 0.005
-    },
-    hype: {
-      chainId: 999,
-      name: 'HyperEVM',
-      symbol: 'HYPE',
-      rpc: 'https://rpc.hyperliquid.xyz/evm',
-      rpcs: ['https://rpc.hyperliquid.xyz/evm'],
-      supportsMulticall3: true,
-      kyber: 'hyperevm',
-      explorer: 'https://purrsec.com/tx/',
-      gasReserve: 0.0005
-    },
-    hood: {
-      chainId: 4663,
-      name: 'Robinhood',
-      symbol: 'ETH',
-      rpc: 'https://rpc.mainnet.chain.robinhood.com',
-      rpcs: ['https://rpc.mainnet.chain.robinhood.com'],
-      supportsMulticall3: false,
-      kyber: 'robinhood',
-      explorer: 'https://robinhoodchain.blockscout.com/tx/',
-      gasReserve: 0.0002
-    },
-    arc: {
-      chainId: 5042,
-      name: 'Arc',
-      symbol: 'USDC',
-      rpc: 'https://rpc.mainnet.arc.io',
-      rpcs: ['https://rpc.mainnet.arc.io'],
-      supportsMulticall3: false,
-      kyber: 'arc',
-      openOcean: null,
-      explorer: 'https://explorer.arc.io/tx/',
-      gasReserve: 0.02
+  // ==================== C2-EVM-CONFIG-01：EVM 链注册表唯一实现在 Chains ====================
+  // 唯一实现：src/chains/evm/registry.mjs（纯数据：chainId / RPC / 浏览器 URL / 聚合器 slug / gas 预留）。
+  // 旧分片曾自带 11 条链的字面量副本，已删除；本分片只保留 lazy 代理与常量委托。
+  // 浏览器取 globalThis.NearCAExecution.evm（Domain 出口发布），Node 旧测试用 safeRequire 加载真实模块。
+  // 分片是经典脚本且先于 framework-ui.js 执行，因此 EVM_CHAINS 用 lazy 代理按需读表：
+  // 注册表不可用时读到 undefined（调用方按「不支持的 EVM 链」显式失败），绝不回退到内置表或伪造链参数。
+  let _evmRegistry = null;
+  let _evmRegistryWarned = false;
+  function getEvmRegistry() {
+    if (_evmRegistry) return _evmRegistry;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
+    const mod = bridge && bridge.EVM_CHAINS ? bridge : safeRequire('./chains/evm/registry.mjs');
+    if (!mod || !mod.EVM_CHAINS) {
+      if (!_evmRegistryWarned) {
+        _evmRegistryWarned = true;
+        console.warn('[legacy] EVM chain registry unavailable (NearCAExecution.evm / src/chains/evm/registry.mjs)');
+      }
+      return null;
     }
-  };
+    _evmRegistry = mod;
+    return mod;
+  }
 
-  const DEFAULT_GAS_BUFFERS = {
-    near: 0.002,
-    sol: 0.002,
-    eth: 0.0015,
-    base: 0.0002,
-    arb: 0.0002,
-    bsc: 0.0005,
-    op: 0.0002,
-    pol: 0.05,
-    avax: 0.005,
-    hype: 0.0005,
-    hood: 0.0002,
-    arc: 0.02,
-    btc: 0.00005,
-    prl: 0.003
-  };
+  /**
+   * 只读 lazy 表：每次访问都取当前值（注册表可能在 framework-ui.js 之后才发布），
+   * 键枚举 / 展开 / hasOwnProperty / JSON 行为与普通冻结对象一致。
+   */
+  function createLazyTable(read) {
+    return new Proxy(Object.create(null), {
+      get(_target, prop) {
+        const table = read();
+        return table ? table[prop] : undefined;
+      },
+      has(_target, prop) {
+        const table = read();
+        return Boolean(table && prop in table);
+      },
+      ownKeys() {
+        const table = read();
+        return table ? Reflect.ownKeys(table) : [];
+      },
+      getOwnPropertyDescriptor(_target, prop) {
+        const table = read();
+        if (!table || !Object.prototype.hasOwnProperty.call(table, prop)) return undefined;
+        return { value: table[prop], enumerable: true, configurable: true, writable: false };
+      },
+      set() {
+        return false;
+      },
+      deleteProperty() {
+        return false;
+      }
+    });
+  }
+
+  const EVM_CHAINS = createLazyTable(() => {
+    const registry = getEvmRegistry();
+    return registry ? registry.EVM_CHAINS : null;
+  });
+
+  // 非 EVM 链的 Gas 预留（EVM 链的 gasReserve 只在注册表里，这里按需合并，禁止两份数字漂移）。
+  // 注册表不可用时只剩非 EVM 项：EVM 预留读到 0，由上层余额校验显式失败，绝不用默认值伪装真实值。
+  const NON_EVM_GAS_BUFFERS = { near: 0.002, sol: 0.002, btc: 0.00005, prl: 0.003 };
+  let _gasBuffersCache = null;
+  function readGasBuffers() {
+    if (_gasBuffersCache) return _gasBuffersCache;
+    const registry = getEvmRegistry();
+    const evm = registry ? registry.EVM_CHAINS : null;
+    const merged = Object.assign({}, NON_EVM_GAS_BUFFERS);
+    if (!evm) return merged;
+    for (const key of Object.keys(evm)) {
+      const reserve = registry.getEvmChainGasReserve(key);
+      if (typeof reserve === 'number') merged[key] = reserve;
+    }
+    _gasBuffersCache = Object.freeze(merged);
+    return _gasBuffersCache;
+  }
+  const DEFAULT_GAS_BUFFERS = createLazyTable(readGasBuffers);
 
   const GAS_CHAIN_ALIASES = Object.assign(Object.create(null), {
     bnb: 'bsc',
@@ -262,12 +193,7 @@
   function getNativeGasReserve(chainKey) {
     const raw = String(chainKey || '').trim().toLowerCase();
     const key = Object.prototype.hasOwnProperty.call(GAS_CHAIN_ALIASES, raw) ? GAS_CHAIN_ALIASES[raw] : raw;
-    if (Object.prototype.hasOwnProperty.call(DEFAULT_GAS_BUFFERS, key)) {
-      return DEFAULT_GAS_BUFFERS[key];
-    }
-    if (Object.prototype.hasOwnProperty.call(EVM_CHAINS, key) && EVM_CHAINS[key] && typeof EVM_CHAINS[key].gasReserve === 'number') {
-      return EVM_CHAINS[key].gasReserve;
-    }
-    return 0;
+    const value = DEFAULT_GAS_BUFFERS[key];
+    return typeof value === 'number' ? value : 0;
   }
 

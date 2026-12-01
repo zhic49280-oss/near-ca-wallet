@@ -1,30 +1,27 @@
 // Chains 层 · EVM 原生 / ERC-20 转账：EIP-1559 交易字段构建、签名、广播与回执校验。
 // 依赖规则：只使用注入的 ethers / provider 执行器 / 签名器 / 回执查询；不依赖 UI / Domain / 旧全局。
 // 不产生假签名或假哈希：签名器与广播必须由调用方真实注入。
+// ERC-20 calldata、地址/金额校验、原生哨兵与统一错误类型都在 ./erc20.mjs（唯一实现），本模块 re-export。
+import {
+  ARC_USDC_PRECOMPILE,
+  EVM_ERC20_TRANSFER_ABI,
+  EVM_NATIVE_TOKEN_SENTINEL,
+  EvmTransferError,
+  encodeErc20TransferCalldata,
+  isNativeEvmToken,
+  isValidEvmAddress
+} from './erc20.mjs';
 
-export const EVM_NATIVE_TOKEN_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
-export const ARC_USDC_PRECOMPILE = '0x3600000000000000000000000000000000000000';
+export {
+  ARC_USDC_PRECOMPILE,
+  EVM_ERC20_TRANSFER_ABI,
+  EVM_NATIVE_TOKEN_SENTINEL,
+  EvmTransferError,
+  isNativeEvmToken,
+  isValidEvmAddress
+};
+
 export const EVM_DEFAULT_GAS_PRICE_WEI = 1000000000n;
-export const EVM_ERC20_TRANSFER_ABI = Object.freeze(['function transfer(address to, uint256 value) returns (bool)']);
-const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
-
-export class EvmTransferError extends Error {
-  constructor(code, message, extra = {}) {
-    super(message || code);
-    this.name = 'EvmTransferError';
-    this.code = code;
-    Object.assign(this, extra);
-  }
-}
-
-export function isValidEvmAddress(value) {
-  return EVM_ADDRESS_RE.test(String(value || '').trim());
-}
-
-export function isNativeEvmToken(tokenContract) {
-  const raw = String(tokenContract || '').trim().toLowerCase();
-  return !raw || raw === EVM_NATIVE_TOKEN_SENTINEL || raw === ARC_USDC_PRECOMPILE;
-}
 
 export function hexToBytes(hex) {
   const clean = String(hex || '').replace(/^0x/i, '');
@@ -126,21 +123,13 @@ export function buildEvmTxRequest({
   return txRequest;
 }
 
-/** ERC-20 transfer(address,uint256) calldata；金额必须为正整数最小单位。 */
+/**
+ * ERC-20 transfer(address,uint256) calldata；金额必须为正整数最小单位。
+ * 编码唯一实现在 ./erc20.mjs（不再依赖 ethers）；ethers 参数保留只为兼容既有调用点。
+ */
 export function encodeErc20TransferData({ ethers, to, amountRaw } = {}) {
-  if (!ethers || typeof ethers.Interface !== 'function') {
-    throw new EvmTransferError('EVM_ETHERS_REQUIRED', 'ethers library is required');
-  }
-  if (!isValidEvmAddress(to)) throw new EvmTransferError('EVM_TO_INVALID', 'Invalid EVM recipient address');
-  let raw;
-  try {
-    raw = BigInt(amountRaw);
-  } catch (_) {
-    throw new EvmTransferError('EVM_AMOUNT_INVALID', 'Invalid EVM transfer amount');
-  }
-  if (raw <= 0n) throw new EvmTransferError('EVM_AMOUNT_TOO_SMALL', 'Transfer amount too small');
-  const iface = new ethers.Interface([...EVM_ERC20_TRANSFER_ABI]);
-  return iface.encodeFunctionData('transfer', [String(to).trim(), raw]);
+  void ethers;
+  return encodeErc20TransferCalldata({ to, amountRaw });
 }
 
 export function isEvmReceiptSuccess(receipt) {

@@ -7,8 +7,9 @@ import {
   isValidEvmAddress,
   sendEvmTransfer
 } from './transfer.mjs';
+import { encodeErc20ApproveCalldata } from './erc20.mjs';
 
-export const EVM_APPROVE_ABI = Object.freeze(['function approve(address spender, uint256 amount) returns (bool)']);
+export { EVM_APPROVE_ABI } from './erc20.mjs';
 export const EVM_ALLOWANCE_ABI = Object.freeze([
   'function allowance(address owner, address spender) view returns (uint256)'
 ]);
@@ -39,16 +40,13 @@ export function needsErc20Approval({ approvalToken = null, spender = null, appro
   return String(approvalToken).trim().toLowerCase() !== EVM_NATIVE_TOKEN_SENTINEL;
 }
 
-/** ERC-20 approve(spender, amount) calldata；amountRaw 允许 '0'（USDT 归零授权）。 */
+/**
+ * ERC-20 approve(spender, amount) calldata；amountRaw 允许 '0'（USDT 归零授权）。
+ * 编码唯一实现在 ./erc20.mjs（不再依赖 ethers）；ethers 参数保留只为兼容既有调用点。
+ */
 export function encodeErc20ApproveData({ ethers, spender, amountRaw = '0' } = {}) {
-  requireEthers(ethers);
-  if (!isValidEvmAddress(spender)) {
-    throw new EvmTransferError('EVM_SPENDER_INVALID', 'Invalid ERC-20 spender address');
-  }
-  const amount = toUint256(amountRaw, 'EVM_APPROVAL_AMOUNT_INVALID', 'Invalid ERC-20 approve amount');
-  if (amount < 0n) throw new EvmTransferError('EVM_APPROVAL_AMOUNT_INVALID', 'ERC-20 approve amount cannot be negative');
-  const iface = new ethers.Interface([...EVM_APPROVE_ABI]);
-  return iface.encodeFunctionData('approve', [String(spender).trim(), amount]);
+  void ethers;
+  return encodeErc20ApproveCalldata({ spender, amountRaw });
 }
 
 /** 读取 ERC-20 allowance（BigInt）。owner / spender 必须是合法地址。 */
@@ -84,7 +82,7 @@ export function planEvmApproval({
   currentAllowance = 0n,
   zeroResetTokens = EVM_ZERO_RESET_APPROVE_TOKENS
 } = {}) {
-  requireEthers(ethers);
+  void ethers;
   if (!isValidEvmAddress(tokenAddress)) {
     throw new EvmTransferError('EVM_TOKEN_ADDRESS_INVALID', 'Invalid ERC-20 token address');
   }

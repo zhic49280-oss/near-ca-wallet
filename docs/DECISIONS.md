@@ -408,3 +408,11 @@
 - 决定五（文件名沿用历史分片名）：`check-legacy-freeze.js` 禁止新增 `.part.js` 文件名，因此 shim 复用 `000-core-icon-data.part.js`（内容与旧名无关，文件头写明）。同理不能把 shim 换目录。
 - 后果：token-registry 目录 2,211→65 行，legacy 总量 40,587（冻结基线 42,739，只减不增）；`src/token-registry.js` 由 100KB+ 降到 2.5KB，`src/infra.js` 承接全部图标/表格数据（`data:` 内联图标与 base64 图片仍随首屏下载，体积基本持平）。新增 `test/unit/token-catalog.spec.mjs` 20 例已知答案；`npm run build` + `npm run check` 全绿（Vitest 100 文件 1547 例、`node --test` 322 例含 E2E 1–33）。3 组变异（JUP 精度 6→9、打包图标与 CDN 映射顺序对调、arbitrum 别名指向 eth）各 1 红并还原。
 - 剩余风险：① 旧分片仍通过 `globalThis.NearCATokens` 读注册表（17 处），本卡不迁移消费者，目录要真正删除需先迁移这些调用点与两个 `src/app` 组件；② `src/app/components/{TokenIconBadge,SwapHistoryPanel}.jsx` 直接读全局，属 UI 读全局的历史欠账（`check:ui-globals` 已锁死不许新增）；③ 6 处 `?v=` 缓存版本未在本地递增（相关文件在本卡禁改清单内），集成提交时必须一起递增，否则手机会继续命中旧 `token-registry.js`；④ 图标的 `eip55ChecksumAddress` 仍从 `globalThis.NearCACrypto` 取（Node/ESM 直调时为原始小写地址），与旧行为一致，但依赖全局，后续应由调用方注入。
+
+## 2026-12-01 · EVM 链配置/ERC-20 ABI 的唯一实现位置
+
+- **链配置是数据，不是逻辑**：`EVM_CHAINS`（chainId/RPC/浏览器/聚合器 slug/gas 预留）只在 `src/chains/evm/registry.mjs` 保存一份；旧分片（经典脚本、先于 `framework-ui.js` 执行）用**只读 lazy 代理**在每次访问时读注册表，而不是复制字面量或提前快照。
+- **注册表不可用即失败**：代理读到 `undefined`，调用方按「不支持的 EVM 链」显式报错；绝不回退到内置表或默认链参数（红线条：不伪造链/余额）。
+- **ERC-20 ABI 编码不依赖 ethers**：`erc20.mjs` 手写 32 字节字（transfer `0xa9059cbb` / approve `0x095ea7b3`），测试与 ethers `Interface` 逐字节对照；`transfer.mjs`/`call.mjs` 只 re-export，避免出现第三份编码（`src/chains/legacy/evm-send.mjs` 属白名单外的历史实现，待其分片删除时一并收敛）。
+- **十进制↔最小单位只有一套**：`src/domain/amounts/base-units.mjs`（`normalizeDecimalInput`/`toBaseUnits`/`fromBaseUnits`），`decimalToBaseUnits` 是其保留 `null` 契约的旧接口包装；旧分片 `020` 只做 delegate。`gas-plan.baseUnitsToNumber` 与 `base-units.baseUnitsToNumber` 语义不同（精确/null vs 展示/0），因此 `domain/amounts/index.mjs` 不整体 `export *` base-units，只显式导出换算入口。
+- **单飞/冷却判定不在旧层重写**：报价去重与 TTL 缓存用 Infra `createSingleFlight`（旧层只保留「成功报价才缓存」），节点冷却判定用 Infra `shouldCooldownHttpError`。

@@ -360,47 +360,42 @@
     return cleaned;
   }
 
-  function normalizeDecimalInput(value) {
-    const str = String(value === undefined || value === null ? '' : value).trim();
-    if (!str) return '';
-    if (!/[eE]/.test(str)) return str;
-    const match = str.match(/^([+-]?)(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/);
-    if (!match) return str;
-    const sign = match[1] === '-' ? '-' : '';
-    const intPart = match[2];
-    const fracPart = match[3] || '';
-    const exp = parseInt(match[4], 10);
-    const digits = intPart + fracPart;
-    const pointPos = intPart.length + exp;
-    if (pointPos <= 0) return sign + '0.' + '0'.repeat(-pointPos) + digits;
-    if (pointPos >= digits.length) return sign + digits + '0'.repeat(pointPos - digits.length);
-    return sign + digits.slice(0, pointPos) + '.' + digits.slice(pointPos);
+  // ==================== C2-UTILS-04：金额换算的唯一实现在 Domain ====================
+  // 唯一实现：src/domain/amounts/base-units.mjs（normalizeDecimalInput / toBaseUnits / fromBaseUnits）。
+  // 旧分片曾自带整份十进制↔最小单位算法，与 Domain 的金额换算语义重复，已删除（AGENTS §7 禁止重复实现）。
+  // 浏览器取 globalThis.NearCAExecution.amounts（Domain 出口发布），Node 旧测试用 safeRequire 加载真实模块；
+  // 桥接缺失时显式抛错——金额换算绝不返回猜测值。
+  let _amountsMathBridge = null;
+  let _amountsMathWarned = false;
+  function getAmountsMathBridge() {
+    if (_amountsMathBridge) return _amountsMathBridge;
+    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null;
+    const mod = bridge || safeRequire('./domain/amounts/base-units.mjs');
+    if (!mod) {
+      if (!_amountsMathWarned) {
+        _amountsMathWarned = true;
+        console.warn('[legacy] Domain amounts bridge unavailable; amount conversion will throw');
+      }
+      return null;
+    }
+    _amountsMathBridge = mod;
+    return mod;
   }
-
+  function amountsMathCall(name, args) {
+    const mod = getAmountsMathBridge();
+    const fn = mod && mod[name];
+    if (typeof fn !== 'function') {
+      const err = new Error(`Domain amounts bridge missing: ${name}`);
+      err.code = 'DOMAIN_AMOUNTS_UNAVAILABLE';
+      throw err;
+    }
+    return fn(...args);
+  }
   function toBaseUnits(amountInput, decimals) {
-    const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
-    const normalized = normalizeDecimalInput(amountInput);
-    if (!normalized || normalized.startsWith('-')) return '0';
-    const num = Number(normalized);
-    if (!Number.isFinite(num) || num <= 0) return '0';
-    const parts = normalized.replace(/^\+/, '').split('.');
-    const whole = (parts[0] || '0').replace(/\D/g, '') || '0';
-    const fracRaw = (parts[1] || '').replace(/\D/g, '');
-    const frac = fracRaw.slice(0, dec).padEnd(dec, '0');
-    const combined = (whole + frac).replace(/^0+/, '');
-    return combined || '0';
+    return amountsMathCall('toBaseUnits', [amountInput, decimals]);
   }
-
   function fromBaseUnits(baseStr, decimals) {
-    const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
-    const raw = String(baseStr === undefined || baseStr === null ? '0' : baseStr).trim();
-    if (!/^\d+$/.test(raw) || /^0+$/.test(raw)) return '0';
-    if (dec === 0) return raw.replace(/^0+/, '') || '0';
-    const padded = raw.padStart(dec + 1, '0');
-    const splitIdx = padded.length - dec;
-    const whole = padded.slice(0, splitIdx).replace(/^0+/, '') || '0';
-    const frac = padded.slice(splitIdx).replace(/0+$/, '');
-    return frac ? `${whole}.${frac}` : whole;
+    return amountsMathCall('fromBaseUnits', [baseStr, decimals]);
   }
 
   // ==================== C2-UTILS-02：字节/编码工具已迁到 Chains（唯一实现） ====================
