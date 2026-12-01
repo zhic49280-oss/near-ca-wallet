@@ -40,12 +40,11 @@
     const st = getState();
     const el = $('mining-network-bar');
     if (!el) return;
-    const net = st.mining.networkStats && st.mining.networkStats.network;
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = miningFw();
     if (!fw || typeof fw.mountMiningTelemetryPanel !== 'function') return;
     fw.mountMiningTelemetryPanel(el, {
       mode: 'network',
-      network: net || null,
+      network: (st.mining.networkStats && st.mining.networkStats.network) || null,
       isEn: st.lang === 'en'
     });
   }
@@ -69,12 +68,11 @@
     const mining = getMining();
     const wrap = $('mining-watchlist');
     if (!wrap || !mining) return;
-    const list = mining.getSavedMinerAddresses();
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = miningFw();
     if (!fw || typeof fw.mountMiningTelemetryPanel !== 'function') return;
     fw.mountMiningTelemetryPanel(wrap, {
       mode: 'watchlist',
-      watchlist: list,
+      watchlist: mining.getSavedMinerAddresses(),
       isEn: getState().lang === 'en',
       shortenAddr
     });
@@ -158,79 +156,77 @@
     }
   }
 
+  // 挖矿 KPI/阈值/打款记录的口径全部在 src/domain/tools/mining.mjs（浏览器走 NearCAExecution.tools，
+  // Node 旧测试 require 直连同一模块）；本分片只留 DOM 写入、事件与链上查询编排。
+  let _miningToolsDomain;
+  function getMiningToolsDomain() {
+    if (_miningToolsDomain === undefined) {
+      _miningToolsDomain = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.tools)
+        || safeRequire('./domain/tools/mining.mjs')
+        || null;
+      if (!_miningToolsDomain) console.warn('[mining] Domain buildMiningTelemetryView unavailable (NearCAExecution.tools)');
+    }
+    return _miningToolsDomain;
+  }
+
+  function miningFw() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  }
+
+  function setMiningText(id, text) {
+    const el = $(id);
+    if (el) el.textContent = text;
+  }
+
+  // 视图模型全部来自 Domain，这里只按 id 写节点。
   function renderMiningTelemetry() {
-    const tel = getState().mining.telemetry;
-    if ($('mining-kpi-30m')) $('mining-kpi-30m').textContent = tel ? (tel.hashrateCurrentFormatted || '--') : '--';
-    if ($('mining-kpi-3h')) $('mining-kpi-3h').textContent = tel ? (tel.hashrateAvg3hFormatted || '--') : '--';
     const st = getState();
-    const isOnChainMode = (st && st.mining && st.mining.poolKey === 'onchain') || Boolean(tel && tel.poolSource === 'onchain');
+    const domain = getMiningToolsDomain();
+    if (!domain || typeof domain.buildMiningTelemetryView !== 'function') return;
+    const view = domain.buildMiningTelemetryView({
+      telemetry: st.mining.telemetry,
+      poolKey: st.mining.poolKey,
+      t,
+      formatAmount: formatBal
+    });
+    setMiningText('mining-kpi-30m', view.hashrateCurrentText);
+    setMiningText('mining-kpi-3h', view.hashrate3hText);
+    setMiningText('mining-kpi-24h', view.hashrate24hText);
+    setMiningText('mining-kpi-unpaid', view.unpaidText);
+    setMiningText('mining-kpi-share-rate', view.shareRateText);
+    setMiningText('mining-kpi-share-counts', view.shareCountsText);
+    setMiningText('mining-threshold-label', view.thresholdLabel);
+    if ($('mining-payout-progress')) $('mining-payout-progress').style.width = `${view.payoutProgressPct}%`;
 
-    if ($('mining-kpi-24h')) $('mining-kpi-24h').textContent = tel ? (tel.hashrateAvg24hFormatted || '--') : '--';
-    if ($('mining-kpi-unpaid')) $('mining-kpi-unpaid').textContent = tel && tel.unpaidBalancePrl !== null ? `${formatBal(tel.unpaidBalancePrl, 4)} PRL` : '--';
-    if ($('mining-payout-progress')) $('mining-payout-progress').style.width = `${tel && tel.payoutProgressPct !== null ? tel.payoutProgressPct : 0}%`;
-    if ($('mining-threshold-label')) {
-      $('mining-threshold-label').textContent = tel && tel.payoutThresholdPrl !== null
-        ? `${t('阈值', 'Threshold')}: ${tel.payoutThresholdPrl} PRL (${tel.payoutProgressPct ?? '--'}%)`
-        : (isOnChainMode
-          ? `${t('链上累计转入', 'On-Chain In')}: ${tel && tel.totalPaidPrl !== null ? tel.totalPaidPrl + ' PRL' : '--'}`
-          : `${t('已支付', 'Paid')}: ${tel && tel.totalPaidPrl !== null ? tel.totalPaidPrl + ' PRL' : '--'}`);
-    }
-    if ($('mining-kpi-share-rate')) $('mining-kpi-share-rate').textContent = tel && tel.shareAcceptRatePct !== null ? `${tel.shareAcceptRatePct}%` : '--';
-    if ($('mining-kpi-share-counts')) {
-      $('mining-kpi-share-counts').textContent = tel && tel.sharesValid !== null
-        ? `${t('有效', 'Valid')}: ${tel.sharesValid} / ${t('无效', 'Invalid')}: ${tel.sharesInvalid ?? 0}`
-        : '--';
-    }
-
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = miningFw();
     const tbody = $('mining-workers-tbody');
     if (tbody && fw && typeof fw.mountMiningWorkersPanel === 'function') {
-      const workers = tel && Array.isArray(tel.workers) ? tel.workers : [];
       fw.mountMiningWorkersPanel(tbody, {
-        workers,
-        loading: Boolean(st && st.mining && st.mining.loading),
+        workers: view.workers,
+        loading: Boolean(st.mining && st.mining.loading),
         isEn: st.lang === 'en'
       });
     }
 
     const payoutsTitleEl = $('mining-payouts-title');
-    if (payoutsTitleEl) {
-      payoutsTitleEl.textContent = isOnChainMode ? t('链上转入记录', 'On-Chain Transfers') : t('近期打款记录', 'Recent Payouts');
-    }
+    if (payoutsTitleEl) payoutsTitleEl.textContent = view.payoutsTitle;
 
     const payoutsEl = $('mining-payouts-list');
     const payoutsAllBtn = $('mining-payouts-all-btn');
-    if (payoutsEl) {
-      const payouts = tel && Array.isArray(tel.payoutHistory) ? tel.payoutHistory : [];
-      _lastMiningNormalizedPayouts = payouts.map((p, idx) => {
-        const tsSec = p.timestamp ? Math.floor(new Date(p.timestamp).getTime() / 1000) : null;
-        return {
-          id: `mine_${p.txid || idx}`,
-          type: isOnChainMode ? 'receive' : 'mine',
-          symbol: 'PRL',
-          chain: 'prl',
-          amount: p.amountPrl !== null && Number.isFinite(Number(p.amountPrl)) ? Number(p.amountPrl) : null,
-          netAmount: p.amountPrl !== null && Number.isFinite(Number(p.amountPrl)) ? Number(p.amountPrl) : null,
-          txHash: p.txid || '',
-          status: p.status || 'confirmed',
-          counterparty: (tel && tel.address) || getState().mining.minerAddress || '',
-          title: isOnChainMode ? t('链上转入', 'On-Chain Transfer') : t('矿池打款', 'Pool Payout'),
-          timestamp: Number.isFinite(tsSec) ? tsSec : null
-        };
+    if (!payoutsEl) return;
+    _lastMiningNormalizedPayouts = view.payouts;
+    if (payoutsAllBtn) payoutsAllBtn.classList.toggle('hidden', _lastMiningNormalizedPayouts.length === 0);
+    if (fw && typeof fw.mountMiningTelemetryPanel === 'function') {
+      fw.mountMiningTelemetryPanel(payoutsEl, {
+        mode: 'payouts',
+        payouts: _lastMiningNormalizedPayouts,
+        isOnChainMode: view.isOnChainMode,
+        isEn: st.lang === 'en'
       });
-      if (payoutsAllBtn) payoutsAllBtn.classList.toggle('hidden', _lastMiningNormalizedPayouts.length === 0);
-      if (fw && typeof fw.mountMiningTelemetryPanel === 'function') {
-        fw.mountMiningTelemetryPanel(payoutsEl, {
-          mode: 'payouts',
-          payouts: _lastMiningNormalizedPayouts,
-          isOnChainMode,
-          isEn: st.lang === 'en'
-        });
-      } else if (_lastMiningNormalizedPayouts.length === 0) {
-        payoutsEl.innerHTML = `<div class="text-muted" style="font-size:11.5px;text-align:center;padding:8px;">${isOnChainMode ? t('暂无链上转入记录', 'No incoming transfers') : t('暂无打款记录', 'No payout history')}</div>`;
-      } else {
-        payoutsEl.innerHTML = renderCompactTxPreviewHtml(_lastMiningNormalizedPayouts, 'mining', 'PRL');
-      }
+    } else if (_lastMiningNormalizedPayouts.length === 0) {
+      payoutsEl.innerHTML = `<div class="text-muted" style="font-size:11.5px;text-align:center;padding:8px;">${view.isOnChainMode ? t('暂无链上转入记录', 'No incoming transfers') : t('暂无打款记录', 'No payout history')}</div>`;
+    } else {
+      payoutsEl.innerHTML = renderCompactTxPreviewHtml(_lastMiningNormalizedPayouts, 'mining', 'PRL');
     }
   }
 

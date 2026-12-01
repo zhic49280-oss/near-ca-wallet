@@ -1,3 +1,22 @@
+  // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（浏览器 NearCAExecution.contacts，Node 旧测试 require 同一模块）；其余链编码校验由 crypto 引擎作 fallback 注入。
+  let _contactsDomain;
+  const contactsDomain = () => (_contactsDomain === undefined
+    ? (_contactsDomain = ((typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.contacts) || safeRequire('./domain/contacts/address.mjs') || null))
+    : _contactsDomain);
+  const detectContactFallback = (addr) => {
+    const c = getCrypto() || {};
+    const net = typeof c.detectAddressNetwork === 'function' ? c.detectAddressNetwork(addr) : null;
+    if (!net) return null;
+    const chk = typeof c.validateChainAddress === 'function' ? c.validateChainAddress(net, addr) : { valid: true };
+    return { network: net, valid: typeof chk === 'boolean' ? chk : Boolean(chk && chk.valid) };
+  };
+  const checkContactAddress = (address) => {
+    const d = contactsDomain();
+    const c = getCrypto() || {};
+    return d && typeof d.validateContactAddress === 'function'
+      ? d.validateContactAddress({ address, keccak256: c.keccak256Bytes, base58Decode: c.base58Decode, fallbackValidate: detectContactFallback })
+      : (detectContactFallback(address) || { network: null, valid: false });
+  };
   function openContactsSheet() {
     _contactsPickerTarget = null;
     renderContactsList();
@@ -31,36 +50,18 @@
       });
     }
   }
-
   function addContactFromSheet() {
     const st = getState();
-    const crypto = getCrypto();
     const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
     const name = ($('contact-name-input')?.value || '').trim();
     const address = ($('contact-addr-input')?.value || '').trim();
-    if (!name || !address) {
-      showToast(t('请填写备注名和地址', 'Enter contact name and address'));
-      return;
-    }
-    const net = crypto.detectAddressNetwork(address);
-    const addrCheck = (net && typeof crypto.validateChainAddress === 'function')
-      ? crypto.validateChainAddress(net, address)
-      : { valid: Boolean(net) };
-    const isAddrValid = typeof addrCheck === 'boolean' ? addrCheck : Boolean(addrCheck && addrCheck.valid);
-    if (!net || !isAddrValid) {
-      showToast(t('地址格式或校验和无效', 'Invalid wallet address or checksum'));
-      return;
-    }
-    if (!fw || fw.isDuplicateContact(st.contacts, address)) {
-      showToast(t('该地址已在联系人列表中', 'Address already in contacts'));
-      return;
-    }
+    if (!name || !address) return showToast(t('请填写备注名和地址', 'Enter contact name and address'));
+    const check = checkContactAddress(address);
+    if (!check.valid) return showToast(t('地址格式或校验和无效', 'Invalid wallet address or checksum'));
+    if (!fw || fw.isDuplicateContact(st.contacts, address)) return showToast(t('该地址已在联系人列表中', 'Address already in contacts'));
     st.contacts.unshift(fw.createContactRecord({
       id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name,
-      address,
-      network: net,
-      createdAt: new Date().toISOString()
+      name, address, network: check.network, createdAt: new Date().toISOString()
     }));
     st.saveContacts();
     if ($('contact-name-input')) $('contact-name-input').value = '';
@@ -80,7 +81,6 @@
     st.saveContacts();
     renderContactsList();
   }
-
   function pickContactAddress(address) {
     const st = getState();
     const target = _contactsPickerTarget;
@@ -95,14 +95,12 @@
       if ($('send-recipient-input')) $('send-recipient-input').value = address;
       handleSendRecipientInput();
     } else if (target === 'swap') {
-      const crypto = getCrypto();
       const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+      const addrNet = checkContactAddress(address).network;
       const ft = resolveSwapToken(st.swap.fromAssetId, 0);
       const tt = resolveSwapToken(st.swap.toAssetId, 1);
-      const addrNet = crypto.detectAddressNetwork(address);
       const destBc = String(tt?.blockchain || '').toLowerCase();
-      const isCompatible = fw
-        ? fw.isContactCompatibleWithNetwork(addrNet, destBc, EVM_CHAIN_KEYS)
+      const isCompatible = fw ? fw.isContactCompatibleWithNetwork(addrNet, destBc, EVM_CHAIN_KEYS)
         : (addrNet === destBc || (addrNet === 'evm' && EVM_CHAIN_KEYS.includes(destBc)));
       if (!isCompatible) {
         showToast(t(`该联系人地址不属于目标网络 (${destBc.toUpperCase()})`, `Contact address does not match destination network (${destBc.toUpperCase()})`));
@@ -118,4 +116,3 @@
       closeAllSheets();
     }
   }
-

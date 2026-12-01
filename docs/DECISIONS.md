@@ -453,3 +453,13 @@
 - 决定三（阈值与文案只有一套）：价格影响 5%/15% 与横幅文案、`余额不足 (当前可用: …)`、NEAR Gas 0.02/0.03/0.005 与 MPC 叠加 0.01 全部收敛到 Domain 常量/函数，旧层不再复制字符串或数字。
 - 后果：三片 1,784→1,480 行（-304），legacy 冻结只减不增；新增 6 个 Vitest 文件 71 例（切币清金额、余额不足文案、4%/5%/15%/22% 价差、NEAR Gas 已知答案、Arc 取整、桥接符号齐全），5 组变异全部变红并还原；`npm run build` + `npm run check` 全绿（Vitest 1,867 例、`node --test` 327 例）。
 - 剩余风险：① `140-token-picker` 的换币选择（`selectSwapToken`）不在本卡白名单，仍由旧层 `resetFormFields` 清金额；换币选择的状态补丁尚未下沉（Domain 目前只覆盖翻币对/金额/重置），需在 140 迁移时统一收敛。② `110` 的 `buildSwapQuoteView`/路由徽标仍走 `getSwapPlanDomain()`（framework 优先、缺失时旧表达式兜底 + `console.warn`），因为 `test/35` 明确要求该回退留痕；浏览器里 framework 无此符号时继续走兜底。③ 6 处 `?v=` 缓存版本未在本卡递增（相关文件在禁改清单内），集成提交时必须一起升版。
+
+## 2026-12-01 · 工具类四片（190-mining / 200-solana-rent / 220-contacts / 169-earn-helpers）下沉：挖矿/租金/联系人/质押前置进 Domain/Chains
+
+- 背景：`190-mining`/`200-solana-rent`/`220-contacts`/`169-earn-helpers` 共 900 行里，KPI 文案、阈值行三元表达式、打款记录 map、销毁清单 `reduce`、WSOL 常量、质押最低量与原生 Gas 两支判断、APY/锁定期/手续费文案都写在分片里，同一口径在不同函数中各写一遍（如 `totalSol` 在 200 的两处各 reduce 一次）。
+- 决定一（展示整形进 Domain，文案仍靠注入的 `t`）：`domain/tools/mining.mjs` 的 `buildMiningTelemetryView` 一次产出 KPI 文案/阈值行/份额计数/打款记录，`domain/tools/solana-rent.mjs` 的 `buildRentReclaimView` 一次产出鉴权提示、预览弹窗 `detailRows` 与销毁二次确认文案。分片只按 id 写节点、只调 `openTxPreviewModalAsync`。缺值一律 `--`/`null`，`amount === 0` 与「没有金额」严格区分。
+- 决定二（链语义留在 Chains）：`chains/solana/rent.mjs` 增 `selectReclaimAccounts`/`defaultRentSelection`（空账户/粉尘计数、选中集合、可回收 SOL、WSOL 以外的销毁清单）。分片里本地的 `WSOL_MINT` 字面量与两处 `reduce(rentSol)` 删除，复用 `SOLANA_WSOL_MINT`（`transfer.mjs` 唯一实现）。
+- 决定三（联系人地址校验：Domain 定规则、Infra 供原语）：`domain/contacts/address.mjs` 负责 EIP-55（混合大小写必须命中校验和）与 Solana（base58 解码必须 32 字节）判定，`keccak256`/`base58Decode` 由调用方注入；BTC/TRON/PRL/NEAR/QTC 的编码校验仍由 crypto 引擎以 `fallbackValidate` 端口注入——不把编码层搬进 Domain（会与 `domain/contacts` 既有的「不依赖 Chains/Infra」约定冲突）。缺原语时显式失败（`CONTACT_EVM_CHECKSUM_UNAVAILABLE`/`CONTACT_SOL_DECODER_UNAVAILABLE`），绝不放行。
+- 决定四（质押前置与预览只有一套）：`assertStakePreconditions`（最低质押量 + wrap-supply 原生缺口 + 链级 Gas buffer）落在 `domain/earn/execute.mjs`，错误码文案落 `errors.mjs`；`buildStakePreviewView` 落 `domain/earn/pools.mjs`。169 的 6 个 `fw.*` 直读包装改为复用 170 已声明的 `earnUiFn`（同一解析链：`NearCAExecution.earnUi` → `NearCAFramework` → `safeRequire`），不再各写一份 `window.NearCAFramework` 探测。
+- 后果：四片 900→829 行（`190` 236→232、`200` 244→235、`220` 121→118、`169` 299→244），legacy 37,671→37,600。新增 4 个 Vitest 文件 45 例真调用断言（EIP-55 官方向量、Solana 31/32 字节反例、租金选中/销毁已知答案、挖矿时间戳 1795184040、质押 8+0.12 缺口）。5 组变异全部变红并还原。`npm run check` 全绿。
+- 剩余风险：① `220-contacts` 只减 3 行——地址校验的真实实现搬到 Domain 后需要一层「Domain + crypto 原语」适配器，行数被抵掉，后续随 Preact `ContactsPanel` 接管校验可整段删除；② 挖矿的 RPC 抓取仍在 `mining-pro.js`（白名单外，属 Chains/Infra 范围的下一张卡）；③ `npm run check` 里 `test/93` 的 USD 断言存在**既有**竞态（后台刷新用空响应覆盖行情），本卡在空闲机器上全绿、基线 HEAD `f6b2b62` 在同样负载下也能复现 327/1，非本卡引入，需另开卡把该断言改为等待终态。

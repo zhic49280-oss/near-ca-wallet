@@ -1,9 +1,37 @@
   // ==================== Solana Rent Reclaim & Dust Burn ====================
+  // 选择计划（空账户/粉尘/WSOL 判定、可回收 SOL）在 src/chains/solana/rent.mjs；
+  // 确认文案/预览/销毁警告在 src/domain/tools/solana-rent.mjs（浏览器走 NearCAExecution，Node 旧测试 require 同一模块）。
+  // 本分片只留扫描编排、选择态、执行编排（预览/鉴权/步进器/toast）与 DOM。
 
   let _solRentScanAccounts = [];
   let _solRentSelectedAtas = new Set();
   let _solRentScanSeq = 0;
   let _solRentReclaimInFlight = false;
+
+  let _solRentDomain;
+  function getSolRentDomain() {
+    if (_solRentDomain === undefined) {
+      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
+      const chains = (bridge && bridge.solana) || safeRequire('./chains/solana/rent.mjs') || null;
+      const tools = (bridge && bridge.tools) || safeRequire('./domain/tools/solana-rent.mjs') || null;
+      if (!chains || !tools) console.warn('[sol-rent] Domain/Chains rent helpers unavailable (NearCAExecution.solana / .tools)');
+      _solRentDomain = { chains, tools };
+    }
+    return _solRentDomain;
+  }
+
+  function solRentFw() {
+    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  }
+
+  function solRentPlan(selectedOverride) {
+    const { chains } = getSolRentDomain();
+    if (!chains || typeof chains.selectReclaimAccounts !== 'function') return null;
+    return chains.selectReclaimAccounts({
+      accounts: _solRentScanAccounts,
+      selectedAtas: selectedOverride || _solRentSelectedAtas
+    });
+  }
 
   function openSolRentReclaimSheet() {
     const st = getState();
@@ -26,7 +54,7 @@
     const sumEl = $('sol-rent-summary');
     if (!wallet || !wallet.solAddress || !contracts || typeof contracts.scanSolanaReclaimableAccounts !== 'function') return;
 
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = solRentFw();
     const refreshBtn = $('btn-refresh-sol-rent');
     const execBtn = $('btn-execute-sol-rent');
     const loadingZh = '扫描中...';
@@ -53,9 +81,9 @@
       fw.mountSolRentPanel(listEl, { accounts: [], selectedAtas: [], loading: true, isEn: st.lang === 'en', formatBal });
     }
 
-    const solTokens = getSwapTokenCatalog().filter((tk) => String(tk.blockchain || '').toLowerCase() === 'sol' && tk.contractAddress);
-    const tokenByMint = new Map();
-    for (const tk of solTokens) tokenByMint.set(tk.contractAddress, tk);
+    const tokenByMint = new Map(getSwapTokenCatalog()
+      .filter((item) => String(item.blockchain || '').toLowerCase() === 'sol' && item.contractAddress)
+      .map((item) => [item.contractAddress, item]));
 
     const scanSeq = ++_solRentScanSeq;
     const activeWalletId = wallet.id;
@@ -81,16 +109,11 @@
       if (isStaleScan()) return;
       _solRentScanAccounts = (res.accounts || []).map((acc) => {
         const tk = tokenByMint.get(acc.mint);
-        return {
-          ...acc,
-          symbol: tk ? tk.symbol : shortenAddr(acc.mint)
-        };
+        return { ...acc, symbol: tk ? tk.symbol : shortenAddr(acc.mint) };
       });
-      _solRentSelectedAtas = new Set(
-        _solRentScanAccounts
-          .filter((acc) => acc.isEmpty)
-          .map((acc) => acc.ataAddress)
-      );
+      const { chains } = getSolRentDomain();
+      const defaults = chains && typeof chains.defaultRentSelection === 'function' ? chains.defaultRentSelection(_solRentScanAccounts) : [];
+      _solRentSelectedAtas = new Set(defaults);
       renderSolRentList();
     } catch (err) {
       if (isStaleScan()) return;
@@ -114,33 +137,26 @@
 
   function renderSolRentList() {
     const listEl = $('sol-rent-list');
+    if (!listEl) return;
+    const { tools } = getSolRentDomain();
+    const plan = solRentPlan();
+    if (!plan || !tools) return;
+
     const sumEl = $('sol-rent-summary');
     const execBtn = $('btn-execute-sol-rent');
-    if (!listEl) return;
-
-    const emptyCount = _solRentScanAccounts.filter((a) => a.isEmpty).length;
-    const dustCount = _solRentScanAccounts.filter((a) => a.isDust).length;
-    const selectedList = _solRentScanAccounts.filter((a) => _solRentSelectedAtas.has(a.ataAddress));
-    const selectedSol = selectedList.reduce((s, a) => s + Number(a.rentSol || 0), 0);
-
-    if (sumEl) {
-      sumEl.textContent = `${t('空账户', 'Empty')}: ${emptyCount} · ${t('粉尘', 'Dust')}: ${dustCount}`;
-    }
+    if (sumEl) sumEl.textContent = tools.buildRentSummaryText({ emptyCount: plan.emptyCount, dustCount: plan.dustCount, t });
     if (execBtn) {
-      execBtn.disabled = selectedList.length === 0;
-      execBtn.textContent = selectedList.length > 0
-        ? `${t('一键回收并领取', 'Reclaim Selected')} (+${selectedSol.toFixed(4)} SOL)`
-        : t('无可回收账户', 'Nothing Selected');
+      execBtn.disabled = plan.selectedCount === 0;
+      execBtn.textContent = tools.buildRentExecuteLabel({ selection: plan, t });
     }
 
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = solRentFw();
     if (fw && typeof fw.mountSolRentPanel === 'function') {
-      const st = getState();
       fw.mountSolRentPanel(listEl, {
         accounts: _solRentScanAccounts,
         selectedAtas: Array.from(_solRentSelectedAtas),
         loading: false,
-        isEn: st.lang === 'en',
+        isEn: getState().lang === 'en',
         formatBal
       });
     }
@@ -157,31 +173,12 @@
     const st = getState();
     const wallet = st.getActiveWallet();
     const contracts = getContracts();
-    const selected = _solRentScanAccounts.filter((a) => _solRentSelectedAtas.has(a.ataAddress));
-    if (!wallet || selected.length === 0 || !contracts || typeof contracts.executeSolanaRentReclaim !== 'function') return;
+    const { tools } = getSolRentDomain();
+    const plan = solRentPlan();
+    if (!wallet || !plan || plan.selectedCount === 0 || !contracts || typeof contracts.executeSolanaRentReclaim !== 'function') return;
+    if (!tools) return;
 
-    const totalSol = selected.reduce((s, a) => s + Number(a.rentSol || 0), 0);
-    const WSOL_MINT = 'So11111111111111111111111111111111111111112';
-    const burnItems = selected.filter((a) => !a.isEmpty && a.mint !== WSOL_MINT);
-    const burnSummary = burnItems.slice(0, 3).map((a) => `${a.symbol}(${formatBal(a.uiAmount, 4)})`).join(', ') + (burnItems.length > 3 ? ` +${burnItems.length - 3}` : '');
-    const promptText = burnItems.length > 0
-      ? `${t('⚠️ 危险：将永久销毁有余额代币', '⚠️ WARNING: Permanently BURN')} [${burnSummary}] ${t('以回收', 'to reclaim')} +${totalSol.toFixed(4)} SOL`
-      : `${t('回收', 'Reclaim')} ${selected.length} ${t('个空账户/WSOL 租金', 'empty/WSOL accounts')} (+${totalSol.toFixed(4)} SOL)`;
-
-    const solSteps = [{ title: t('关闭 Solana 空账户并回收租金', 'Close Solana accounts & reclaim rent'), chain: 'sol' }];
-    const solPreview = {
-      title: burnItems.length > 0 ? t('确认销毁代币并回收租金', 'Confirm Burn & Reclaim') : t('确认回收 Solana 租金', 'Confirm Solana Rent Reclaim'),
-      subtitle: `${selected.length} ${t('个账户', 'accounts')} · +${totalSol.toFixed(4)} SOL`,
-      networkPath: 'Solana',
-      detailRows: [
-        { label: t('选中账户数', 'Selected Accounts'), value: String(selected.length), mono: true },
-        { label: t('预计回收', 'Estimated Reclaim'), value: `+${totalSol.toFixed(4)} SOL`, mono: true, tone: 'emerald' },
-        ...(burnItems.length > 0 ? [{ label: t('销毁含余额代币', 'Tokens to Burn'), value: burnSummary, mono: true, tone: 'rose' }] : [])
-      ],
-      confirmLabel: t('确认回收', 'Reclaim Rent'),
-      steps: solSteps
-    };
-
+    const view = tools.buildRentReclaimView({ selection: plan, t, formatAmount: formatBal });
     _solRentReclaimInFlight = true;
     const btn = $('btn-execute-sol-rent');
     const prevTxt = btn ? btn.textContent : '';
@@ -190,22 +187,17 @@
       btn.textContent = t('回收中...', 'Reclaiming...');
     }
     let stepper = null;
+    const solSteps = view.preview.steps;
     try {
-      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(solPreview))) return;
-      if (burnItems.length > 0) {
-        const confirmMsg = t(
-          `所选账户包含仍有余额的代币 [${burnSummary}]，销毁后资产将永久丢失且无法找回！是否确认销毁并回收 +${totalSol.toFixed(4)} SOL 租金？`,
-          `Selected accounts still hold tokens [${burnSummary}]. Burning them will permanently destroy those assets! Continue to burn and reclaim +${totalSol.toFixed(4)} SOL?`
-        );
-        if (!(await showConfirmDialogAsync(confirmMsg, {
-          danger: true,
-          title: t('确认销毁代币并回收租金', 'Confirm Burn & Reclaim')
-        }))) {
-          if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
-          return;
-        }
+      if (typeof openTxPreviewModalAsync === 'function' && !(await openTxPreviewModalAsync(view.preview))) return;
+      if (view.hasBurn && !(await showConfirmDialogAsync(view.burnConfirmMessage, {
+        danger: true,
+        title: view.preview.title
+      }))) {
+        if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
+        return;
       }
-      if (!(await verifySecurityAuthAsync(wallet, promptText))) {
+      if (!(await verifySecurityAuthAsync(wallet, view.promptText))) {
         if (typeof closeTxFlowModal === 'function') closeTxFlowModal();
         return;
       }
@@ -213,7 +205,7 @@
         ? createTxStepperController(t('正在回收 Solana 租金', 'Reclaiming Solana Rent'), solSteps)
         : null;
       if (stepper) stepper.setStep(0, 'active');
-      const res = await contracts.executeSolanaRentReclaim({ wallet, accounts: selected });
+      const res = await contracts.executeSolanaRentReclaim({ wallet, accounts: plan.selected });
       const firstHash = res.txHashes && res.txHashes[0] ? res.txHashes[0] : '';
       const successMsg = `${t('已回收', 'Reclaimed')} +${res.reclaimedSol.toFixed(4)} SOL (${res.closedCount} ${t('个账户', 'accounts')})`;
       if (stepper) {
@@ -241,4 +233,3 @@
       }
     }
   }
-
