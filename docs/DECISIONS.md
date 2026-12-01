@@ -1478,4 +1478,14 @@
 - 决定四（单一解析入口）：169 删除自己的 `earnPreflight()` 双模块解析，改用 170 的 `earnUiFn`（候选清单加入 `execute.mjs`/`errors.mjs`/`position-items.mjs`/`actions.mjs`，并改成「按名字逐个候选查找」，不再要求 `mergeStakingPoolSnapshot` 同款，修掉浏览器裁剪集合导致整组 Domain 不可见的隐患）；`describeEarnError(err, t, ctx)` 改回正确签名。
 - 后果：两片 1,130 → 726 行（`170` 886→496、`169` 244→230），legacy 36,691→36,287，冻结基线重锚；DOM/class/文案/事件零改动（E2E 31 照常）。新增 `test/unit/earn-position-actions.spec.mjs` 31 例真调用断言（混合仓位分区与冷却门、oRHEA 领取目标、粉尘剔除、NEAR LST 目标串、Solana 冷却行只读、EVM 去重与扁平/嵌套余额两存法、13 类动作的方法与流水金额、未知动作→null、空 txHash→稳定码、赎回预览、锁仓提示、人数口径、最低质押 1/0.05、wrap 缺口 3+0.12、APY 佣金权重 9.13/8.01、TVL `123万 NEAR ($457万)`、奖励预估 63.07%）。
 - 剩余风险：① `planEarnPositionAction` 的 `calls` 仍按旧 contracts 方法名寻址（方法名是过渡期紧耦合，Chains 适配器接口落地后需换成端口调用）；② 质押执行本体（`executeOnChainStaking` 的签名/广播）仍在 `110-staking-execute`（白名单外），本卡只把前置与预览口径收进 Domain；③ `refreshStakingMetrics` 的请求序号/按钮 loading 仍属 UI 编排，未下沉；④ 缓存版本 `?v=` 未递增（`sw.js`/index-html 在禁改清单）。
+## 2026-12-01 · 限价单两片（150/151）表单/币种/动作闸门下沉，关闭面板双清补齐
+
+- 背景：`150-limit-orders-core`(723) 与 `151-limit-orders-ui`(728) 里，币种目录派生、默认币对补位、wrap.near 可卖余额、DCL 档位/双档预览、劣于市价百分比、封装缺口、终态撤单判定、表单清理清单都是一段段内联代码；`setSwapPanelMode('market')`（关闭限价面板）完全不清金额与委托价，违反 AGENTS §4 双清红线；撤单入口也没有本地闸门，已成交/已撤单的订单仍会走到签名与广播。
+- 决定一（币种/余额口径进 Domain）：`src/domain/limit/selection.mjs` 承载「目录 → 选择器过滤 → 默认币对 → 可卖余额 → Max 计划」。价格、图标、Solana 可卖资格、EVM 原生哨兵全部由调用方注入；取不到价格保留 `null`（UI `--`），绝不补 0。`computeLimitNearTokenBalance` 明确「押金只在确认未注册时扣，未知状态按未注册保守处理」。
+- 决定二（价格提示分两个百分比）：`evaluateLimitPriceNotice` 的阈值用 canonical 口径 `pct=(市价−目标)/市价`（与旧公式、既有 0.5%/5% 阈值完全一致），文案用显示口径 `displayPct=(1/rate−1/市价)/(1/市价)`。于是同一份判定能同时说清「卖单价低于市价 -5.0%」与「买单价高于市价 +5.3%」，不会出现方向正确但数字对不上的提示。方向由 `inverted` 决定，文案仍由旧层 `t(zh,en)` 生成。
+- 决定三（本地闸门前移）：`decideLimitOrderAction` 按订单状态判定可撤销性（Filled/Cancelled/Expired/Done 终态 + 在途请求一律拒绝，`action='claim'` 时 Filled 仍可领取），`cancelLimitOrderUI`/`claimLimitOrderUI` 在弹预览/鉴权前先查本地订单表，命中终态直接 toast 返回——零签名、零网络请求。订单对象缺失时放行（由链上给出真相），不误伤乐观插入的行。
+- 决定四（双清补丁统一出口）：`buildLimitFlipPatch`/`buildLimitChainResetPatch`/`buildLimitDraftClearPatch` 是「翻币对/切链/关闭面板」三类清理的唯一清单，旧层只做 `resetFormFields(domIds, state, patch)`。关闭面板只清金额+委托价+错误+点位，保留币对偏好（AGENTS §4：偏好可持久化，交易金额与委托价不可）。
+- 决定五（桥的解析顺序）：`limitUiFn` 改为多源查找「`NearCAExecution.limitUi`（浏览器，`index.mjs` 合并发布 5 个模块）→ `price/selection/form-model.mjs` 的 `safeRequire`（Node 旧单测）→ `NearCAFramework`」。缺桥时返回空态而不是同值旧公式：币对不猜、余额提示不出现、档位 `--`、不产生假价格。
+- 后果：`150` 723→641、`151` 728→714（-96 行，legacy 只减不增）。新增 3 个 Vitest 文件 58 例真调用断言；5 组变异全部变红并还原——其中「旧层绕过提交闸门」必须 `npm run build` 后才会红，因为接线测试读的是生成的 `src/ui-controller.js`，这是本项目接线测试的通用陷阱。
+- 剩余风险：① `150` 仍保留 `evaluateLimitOrderState` 的 code→文案 switch（判定已在 `eligibility.mjs`，这里只是 i18n 映射）；② 151 的授权后轮询节奏（8 个毫秒值）留在旧层，只有「额度是否覆盖卖出量」的 BigInt 判定下沉；③ 缓存版本 `?v=` 未递增（`sw.js`/index-html 在禁改清单，留发布卡）。
 

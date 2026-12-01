@@ -10,10 +10,13 @@ const {
   chainContracts,
   uiController,
   TEST_MNEMONIC,
-  withMockedStorage
+  jsonResponse,
+  withMockedFetch,
+  withMockedStorage,
+  createMockDomElement
 } = require('./helpers.js');
 
-test('Phase 3.1: Limit order flip clears amountIn and targetRate & evaluates solUnavailable', async () => {
+test('Phase 3.1: Limit order flip clears amountIn/targetRate (state + DOM) & retry-allowance code maps to a retry button', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
     const w = state.normalizeWalletRecord({
@@ -24,18 +27,59 @@ test('Phase 3.1: Limit order flip clears amountIn and targetRate & evaluates sol
     });
     state.wallets = [w];
     state.activeWalletId = w.id;
-    state.limit.chain = 'sol';
-    state.limit.solUnavailable = true;
-    state.limit.amountIn = '1';
-    state.limit.targetRate = '150';
 
-    const btn = uiController.evaluateLimitOrderState();
-    assert.equal(btn.disabled, true);
+    const prevDoc = globalThis.document;
+    const domMap = new Map([
+      ['limit-amount-in', createMockDomElement('limit-amount-in', { value: '1' })],
+      ['limit-target-rate', createMockDomElement('limit-target-rate', { value: '150' })]
+    ]);
+    globalThis.document = { activeElement: null, getElementById: (id) => domMap.get(id) || null, querySelectorAll: () => [] };
+    try {
+      await withMockedFetch(async () => jsonResponse({}, 404), async () => {
+        state.limit.chain = 'sol';
+        state.limit.sellContract = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+        state.limit.buyContract = 'So11111111111111111111111111111111111111112';
+        state.limit.solUnavailable = true;
+        state.limit.amountIn = '1';
+        state.limit.targetRate = '150';
 
-    const limitCore = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/150-limit-orders-core.part.js'), 'utf8');
-    assert.ok(limitCore.includes("st.limit.amountIn = '';"));
-    assert.ok(limitCore.includes("st.limit.targetRate = '';"));
-    assert.ok(limitCore.includes('retry_allowance'));
+        // 服务不可用时提交按钮必须先被本地拦下（不发任何请求）
+        const btn = uiController.evaluateLimitOrderState();
+        assert.equal(btn.disabled, true);
+        assert.equal(btn.action, 'submit');
+
+        // 翻币对必须同时清空 State 与 DOM 输入框（AGENTS §4 双清红线），并作废派生缓存
+        const flip = uiController.flipLimitTokens || globalThis.flipLimitTokens;
+        assert.equal(typeof flip, 'function');
+        flip();
+        assert.equal(state.limit.sellContract, 'So11111111111111111111111111111111111111112', 'sell/buy contracts must be swapped');
+        assert.equal(state.limit.buyContract, 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+        assert.equal(state.limit.amountIn, '');
+        assert.equal(state.limit.targetRate, '');
+        assert.equal(domMap.get('limit-amount-in').value, '');
+        assert.equal(domMap.get('limit-target-rate').value, '');
+        assert.equal(state.limit.solUnavailable, false, 'derived chain flags are invalidated on flip');
+        assert.equal(state.limit.errorMsg, '');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    } finally {
+      globalThis.document = prevDoc;
+    }
+
+    // Domain 判定 retry_allowance 时，旧层必须映射成「点击重试」按钮而不是直接提交
+    const prevBridge = globalThis.NearCAExecution;
+    globalThis.NearCAExecution = {
+      limitUi: { evaluateLimitSubmitState: () => ({ code: 'retry_allowance', disabled: false, action: 'retry_allowance', params: {} }) }
+    };
+    try {
+      const retry = uiController.evaluateLimitOrderState();
+      assert.equal(retry.action, 'retry_allowance');
+      assert.equal(retry.disabled, false);
+      assert.match(retry.text, /重试|Retry/);
+    } finally {
+      if (prevBridge === undefined) delete globalThis.NearCAExecution;
+      else globalThis.NearCAExecution = prevBridge;
+    }
   });
 });
 

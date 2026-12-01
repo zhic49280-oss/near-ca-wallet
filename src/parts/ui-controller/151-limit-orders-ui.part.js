@@ -14,8 +14,7 @@
     renderTokBtn('limit-sell-token-btn', sellToken);
     renderTokBtn('limit-buy-token-btn', buyToken);
 
-    const normalizeExpiry = limitUiFn('normalizeLimitExpiryDays');
-    st.limit.expiryDays = normalizeExpiry ? normalizeExpiry(st.limit.expiryDays || 7) : (Number(st.limit.expiryDays) || 7);
+    st.limit.expiryDays = limitCall('normalizeLimitExpiryDays', st.limit.expiryDays || 7, Number(st.limit.expiryDays) || 7);
 
     if ($('limit-amount-in') && $('limit-amount-in').value !== String(st.limit.amountIn || '')) {
       $('limit-amount-in').value = st.limit.amountIn || '';
@@ -144,8 +143,8 @@
     }
 
     if (liveRate === null) {
-      const sp = (typeof sellToken.price === 'number' && sellToken.price > 0) ? sellToken.price : getSymbolPrice(sellToken.symbol === 'wNEAR' ? 'NEAR' : sellToken.symbol);
-      const bp = (typeof buyToken.price === 'number' && buyToken.price > 0) ? buyToken.price : getSymbolPrice(buyToken.symbol === 'wNEAR' ? 'NEAR' : buyToken.symbol);
+      const sp = limitTokenPrice(sellToken);
+      const bp = limitTokenPrice(buyToken);
       if (sp && bp && bp > 0) liveRate = sp / bp;
     }
 
@@ -255,19 +254,14 @@
     const { sellToken } = resolveLimitSelectedTokens();
     if (!sellToken) return;
 
-    const currentSellBal = Number(getLimitTokenBalance(wallet, sellToken) || 0);
-    const entered = Number(st.limit.amountIn);
-    let targetAmt = (Number.isFinite(entered) && entered > 0)
-      ? (entered > currentSellBal ? (entered - currentSellBal) : entered)
-      : (chain === 'near' ? 1 : 0.01);
-    if (chain === 'near' && sellToken.contractAddress === 'wrap.near') {
-      const wnearEntry = wallet.nearNep141Balances && wallet.nearNep141Balances['wrap.near'];
-      const wnearOnly = Number((wnearEntry && typeof wnearEntry === 'object') ? (wnearEntry.formatted ?? 0) : (wnearEntry || 0));
-      if (Number.isFinite(entered) && entered > 0) {
-        targetAmt = entered > wnearOnly ? (entered - wnearOnly) : entered;
-      }
-    }
-    targetAmt = Math.max(0.0001, Number(targetAmt.toFixed(6)));
+    const wnearEntry = wallet.nearNep141Balances && wallet.nearNep141Balances['wrap.near'];
+    const targetAmt = limitCall('planLimitWrapAmount', {
+      chain,
+      sellContract: sellToken.contractAddress,
+      entered: st.limit.amountIn,
+      sellBalance: getLimitTokenBalance(wallet, sellToken),
+      wrappedOnly: Number((wnearEntry && typeof wnearEntry === 'object') ? (wnearEntry.formatted ?? 0) : (wnearEntry || 0))
+    }, { amount: 0 }).amount;
 
     if (_limitOrderActionInFlight) return;
     _limitOrderActionInFlight = true;
@@ -308,6 +302,43 @@
     }
   }
 
+  // 终态订单不可撤销：先在本地用 Domain 判定，命中就直接提示，零签名、零网络请求。
+  function findLimitOrderRecord(orderId) {
+    const st = getState();
+    const key = String(orderId);
+    const matches = (order) => Boolean(order) && [order.orderKey, order.uid, order.orderId, order.order_id, order.id]
+      .some((value) => value !== undefined && value !== null && String(value) === key);
+    const active = (st.limit.ordersActive || []).find(matches);
+    if (active) return { order: active, isHistory: false };
+    const history = (st.limit.ordersHistory || []).find(matches);
+    if (history) return { order: history, isHistory: true };
+    return { order: null, isHistory: false };
+  }
+
+  function blockClosedLimitOrder(orderId, action) {
+    const { order, isHistory } = findLimitOrderRecord(orderId);
+    const decision = limitCall('decideLimitOrderAction', { order, isHistory, action }, { allowed: true, code: 'LIMIT_ACTION_ALLOWED' });
+    if (decision.allowed) return false;
+    showToast(action === 'claim'
+      ? t('该挂单已结束，无可领取资产', 'Nothing left to claim for this order')
+      : t('该挂单已结束，无法撤销', 'Order already closed; cannot cancel'));
+    return true;
+  }
+
+  // 劣于市价提示（方向感知）：卖单提示「卖单价低于市价」，反向显示时提示「买单价高于市价」。
+  function limitWorsePromptSuffix({ chain, sellToken, buyToken, rate }) {
+    const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
+    const tick = chain === 'near' ? limitTickContext(sellToken, buyToken) : null;
+    const effRate = chain === 'near'
+      ? limitCall('resolveLimitEffectiveRate', { rate, snappedPoint: getState().limit.snappedPoint, pointToRate: tick ? tick.pointToPrice : null }, Number(rate))
+      : Number(rate);
+    const notice = limitPriceNotice({ rate: effRate, marketRate: limitWorseMarketRate(chain, tick), inverted, warnPct: 5 });
+    if (notice.level === 'none') return '';
+    return notice.side === 'buy'
+      ? ` (⚠️ ${t(`买单价高于市价 +${notice.displayPct.toFixed(1)}%`, `Buy price +${notice.displayPct.toFixed(1)}% above market`)})`
+      : ` (⚠️ ${t(`卖单价低于市价 -${notice.pct.toFixed(1)}%`, `Sell price -${notice.pct.toFixed(1)}% below market`)})`;
+  }
+
   async function executeLimitOrderAction() {
     if (_limitOrderActionInFlight) return;
     const st = getState();
@@ -316,6 +347,7 @@
     const wallet = st.getActiveWallet();
     if (!wallet || !lo || !contracts) return;
 
+    // 本地前置校验（余额 / 授权 / Gas / 最低额）全部在 Domain，未通过就不发任何网络请求。
     const btnState = evaluateLimitOrderState();
     if (btnState.disabled) {
       showToast(btnState.text);
@@ -325,38 +357,9 @@
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     if (!sellToken || !buyToken) return;
 
-    let worsePromptSuffix = '';
-    if (chain === 'near' && btnState.action !== 'approve') {
-      const activePoolId = (st.limit.poolInfo && st.limit.poolInfo.poolId) || lo.resolveNearLimitPoolId(sellToken.contractAddress, buyToken.contractAddress);
-      let effRate = Number(st.limit.targetRate);
-      if (activePoolId && st.limit.snappedPoint !== null && st.limit.snappedPoint !== undefined) {
-        try {
-          effRate = lo.dclPointToPrice({
-            point: st.limit.snappedPoint,
-            sellToken: sellToken.contractAddress,
-            poolId: activePoolId,
-            poolInfo: st.limit.poolInfo,
-            sellDecimals: sellToken.decimals,
-            buyDecimals: buyToken.decimals
-          });
-        } catch (_) {}
-      }
-      const worsePct = computeNearLimitWorseMarketPct({ sellToken, buyToken, rate: effRate, poolId: activePoolId });
-      if (worsePct >= 5) {
-        worsePromptSuffix = ` (⚠️ ${t('劣于盘口', 'Worse than market')} -${worsePct.toFixed(1)}%)`;
-      }
-    }
-
-    if (chain !== 'near' && btnState.action !== 'approve' && Number.isFinite(Number(st.limit.liveMarketRate)) && Number(st.limit.liveMarketRate) > 0) {
-      const r = Number(st.limit.targetRate);
-      const m = Number(st.limit.liveMarketRate);
-      if (Number.isFinite(r) && r > 0 && r < m) {
-        const wPct = ((m - r) / m) * 100;
-        if (wPct >= 5) {
-          worsePromptSuffix = ` (⚠️ ${t('劣于市价', 'Worse than market')} -${wPct.toFixed(1)}%)`;
-        }
-      }
-    }
+    const worsePromptSuffix = btnState.action === 'approve'
+      ? ''
+      : limitWorsePromptSuffix({ chain, sellToken, buyToken, rate: st.limit.targetRate });
 
     if (btnState.action === 'retry_allowance') {
       st.limit.evmAllowanceFailed = false;
@@ -371,9 +374,9 @@
       : `${t(`提交 ${sellToken.symbol} → ${buyToken.symbol} 限价单`, `Place ${sellToken.symbol} → ${buyToken.symbol} Limit Order`)}${worsePromptSuffix}`;
     const sellAmtNum = Number(st.limit.amountIn);
     const rateNum = Number(st.limit.targetRate);
-    const sellPrice = (typeof sellToken.price === 'number' && sellToken.price > 0) ? sellToken.price : getSymbolPrice(sellToken.symbol === 'wNEAR' ? 'NEAR' : sellToken.symbol);
+    const sellPrice = limitTokenPrice(sellToken);
     const sellUsd = sellPrice ? sellAmtNum * sellPrice : null;
-    const buyPrice = (typeof buyToken.price === 'number' && buyToken.price > 0) ? buyToken.price : getSymbolPrice(buyToken.symbol === 'wNEAR' ? 'NEAR' : buyToken.symbol);
+    const buyPrice = limitTokenPrice(buyToken);
     const buyAmtNum = sellAmtNum > 0 && rateNum > 0 ? sellAmtNum * rateNum : 0;
     const buyUsd = buyPrice && buyAmtNum > 0 ? buyAmtNum * buyPrice : null;
     const chainName = typeof getTxFlowChainName === 'function' ? getTxFlowChainName(chain) : String(chain || '').toUpperCase();
@@ -457,13 +460,8 @@
         }
         showToast(t(`${sellToken.symbol} 授权已提交，正在确认额度...`, `${sellToken.symbol} approval submitted, confirming...`));
         const owner = (contracts.resolveWalletEvmSender && contracts.resolveWalletEvmSender(wallet)) || wallet.mpcEvmAddress || wallet.evmAddress;
-        const sellBaseNeeded = (() => {
-          try {
-            return BigInt(contracts.toBaseUnits(String(st.limit.amountIn || '0'), sellToken.decimals));
-          } catch (_) {
-            return 1n;
-          }
-        })();
+        let sellBaseNeeded = 1n;
+        try { sellBaseNeeded = BigInt(contracts.toBaseUnits(String(st.limit.amountIn || '0'), sellToken.decimals)); } catch (_) { sellBaseNeeded = 1n; }
         let allowanceConfirmed = false;
         if (owner && typeof lo.checkEvmCowAllowance === 'function') {
           const pollDelays = [250, 350, 1000, 1500, 2000, 2000, 2000, 2000];
@@ -478,7 +476,9 @@
               st.limit.evmAllowanceRaw = nextAllow.toString();
               st.limit.evmAllowanceFailed = false;
               renderLimitOrderCalculations();
-              if (BigInt(nextAllow) >= (sellBaseNeeded > 0n ? sellBaseNeeded : 1n)) {
+              // 额度是否已覆盖本次卖出量由 Domain 判定（BigInt 比较，0 需要量按 1 wei 兜底）。
+              const confirmed = limitCall('isLimitAllowanceConfirmed', { allowanceRaw: nextAllow, neededRaw: sellBaseNeeded }, false);
+              if (confirmed) {
                 allowanceConfirmed = true;
                 showToast(t(`${sellToken.symbol} 授权已确认`, `${sellToken.symbol} allowance confirmed`));
                 break;
@@ -573,15 +573,8 @@
         stepper.finish(true, t('限价单已提交', 'Limit order placed'));
       }
 
-      if (typeof resetFormFields === 'function') {
-        resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit, { amountIn: '', targetRate: '', snappedPoint: null });
-      } else {
-        st.limit.amountIn = '';
-        st.limit.targetRate = '';
-        st.limit.snappedPoint = null;
-        if ($('limit-amount-in')) $('limit-amount-in').value = '';
-        if ($('limit-target-rate')) $('limit-target-rate').value = '';
-      }
+      // 下单成功后清空金额 + 委托价（AGENTS §4：不允许跨单残留）。
+      clearLimitDraft();
       showToast(t('限价单已提交', 'Limit order placed'));
       await refreshAllBalancesAsync(true).catch(() => {});
       await refreshLimitMarketContextAsync().catch(() => {});
@@ -594,15 +587,7 @@
       }
       showToast(st.limit.errorMsg);
       if (err && Array.isArray(err.partialTxHashes) && err.partialTxHashes.length > 0) {
-        if (typeof resetFormFields === 'function') {
-          resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit, { amountIn: '', targetRate: '', snappedPoint: null });
-        } else {
-          st.limit.amountIn = '';
-          st.limit.targetRate = '';
-          st.limit.snappedPoint = null;
-          if ($('limit-amount-in')) $('limit-amount-in').value = '';
-          if ($('limit-target-rate')) $('limit-target-rate').value = '';
-        }
+        clearLimitDraft();
         refreshAllBalancesAsync(true).catch(() => {});
         refreshLimitOrdersAsync(false).catch(() => {});
       }
@@ -619,6 +604,7 @@
     const lo = getLimitOrders();
     const wallet = st.getActiveWallet();
     if (!wallet || !lo || !orderId) return;
+    if (blockClosedLimitOrder(orderId, 'claim')) return;
     _limitOrderActionInFlight = true;
     st.limit.claimingOrderId = String(orderId);
     renderLimitOrdersList();
@@ -671,6 +657,7 @@
     const lo = getLimitOrders();
     const wallet = st.getActiveWallet();
     if (!wallet || !lo || !orderId) return;
+    if (blockClosedLimitOrder(orderId, 'cancel')) return;
     _limitOrderActionInFlight = true;
     st.limit.cancellingOrderId = String(orderId);
     renderLimitOrdersList();
@@ -725,4 +712,3 @@
       renderLimitOrdersList();
     }
   }
-

@@ -5,6 +5,8 @@ import * as limitExecution from './execute.mjs';
 import * as limitPrice from './price.mjs';
 import * as limitEligibility from './eligibility.mjs';
 import * as limitTokenSelect from './token-select.mjs';
+import * as limitSelection from './selection.mjs';
+import * as limitFormModel from './form-model.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './price.mjs';
@@ -12,6 +14,8 @@ export * from './eligibility.mjs';
 export * from './dcl.mjs';
 export * from './execute.mjs';
 export * from './token-select.mjs';
+export * from './selection.mjs';
+export * from './form-model.mjs';
 
 publishExecutionBridge('limit', limitExecution);
-publishExecutionBridge('limitUi', { ...limitPrice, ...limitEligibility, ...limitTokenSelect });
+publishExecutionBridge('limitUi', { ...limitPrice, ...limitEligibility, ...limitTokenSelect, ...limitSelection, ...limitFormModel });
