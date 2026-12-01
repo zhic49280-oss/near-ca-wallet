@@ -1,32 +1,76 @@
   // ==================== Onboarding & Multi-Wallet ====================
+  //
+  // 首屏「创建 / 导入钱包」的流程状态机、面板显隐计划、助记词结构分类与导入落点判定
+  // 全部在 Domain（src/domain/wallet/onboarding.mjs，唯一实现）。本层只保留：
+  // - DOM 写入 / 双语文案 / toast；
+  // - crypto 引擎调用（助记词原文只在本作用域内流转，绝不进 Domain 返回值）；
+  // - 钱包落盘与派生编排（Chains / Vault）。
+  let _onboardingDomain = null;
+  function onboardingDomainFn(name) {
+    if (_onboardingDomain === null) {
+      _onboardingDomain = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.onboarding)
+        || safeRequire('./domain/wallet/onboarding.mjs') || null;
+      if (!_onboardingDomain) console.warn('[legacy] onboarding domain bridge unavailable (NearCAExecution.onboarding / src/domain/wallet/onboarding.mjs)');
+    }
+    const fn = _onboardingDomain ? _onboardingDomain[name] : null;
+    if (typeof fn !== 'function') {
+      const err = new Error(`Onboarding domain unavailable: ${name}`);
+      err.code = 'ONBOARDING_DOMAIN_UNAVAILABLE';
+      throw err;
+    }
+    return fn;
+  }
 
-  let _isAddingAdditionalWallet = false;
+  // 用户动作走 Domain 状态机（createOnboardingFlow）；非法转换由 Domain 拒绝，这里只留痕并保持原状态。
+  // 延迟创建：旧单测会在没有 require / 桥接的沙箱里加载本分片，模块顶层绝不触碰 Domain。
+  let _onboardFlow = null;
+  function onboardFlow() { return (_onboardFlow = _onboardFlow || onboardingDomainFn('createOnboardingFlow')()); }
+  function safeOnboard(action) {
+    try { return action(); } catch (e) { console.warn('[legacy] onboarding transition ignored:', (e && e.code) || ''); return null; }
+  }
+
+  function setHiddenById(id, hidden) {
+    const el = $(id);
+    if (el) el.classList[hidden ? 'add' : 'remove']('hidden');
+  }
+
+  function applyOnboardPanels(step) {
+    const plan = onboardingDomainFn('buildOnboardingPanelPlan')(step);
+    setHiddenById('onboard-choice-panel', plan.choiceHidden);
+    setHiddenById('onboard-create-panel', plan.createHidden);
+    setHiddenById('onboard-import-panel', plan.importHidden);
+  }
+
+  function clearOnboardingInputs(ids) {
+    (Array.isArray(ids) ? ids : []).forEach((elId) => { const el = $(elId); if (el) el.value = ''; });
+  }
+
+  // 助记词结论码 → 双语提示的唯一实现在 Domain（t 注入）；这里只把原文词汇数一并传下去。
+  function describeMnemonicCode(raw, result) {
+    const check = onboardingDomainFn('classifyMnemonicValidation')(result, { wordCount: onboardingDomainFn('countMnemonicWords')(raw) });
+    return { check, text: onboardingDomainFn('describeMnemonicCheck')(check, t) };
+  }
 
   function renderOnboardingVisibility() {
     const st = getState();
-    const wallet = st.getActiveWallet();
-    const hasWallet = Boolean(wallet);
-    const onboard = $('view-onboarding');
-    const nav = $('bottom-nav');
+    const plan = onboardingDomainFn('buildOnboardingVisibilityPlan')({
+      hasWallet: Boolean(st.getActiveWallet()),
+      isAddingAdditionalWallet: Boolean(onboardFlow().isAddingAdditionalWallet)
+    });
 
-    if (hasWallet && _isAddingAdditionalWallet) {
-      if (onboard) onboard.classList.remove('hidden');
-      if (nav) nav.classList.add('hidden');
-      return;
-    }
+    setHiddenById('view-onboarding', !plan.showOnboarding);
+    setHiddenById('bottom-nav', !plan.showNav);
 
-    if (onboard) onboard.classList.toggle('hidden', hasWallet);
-    if (nav) nav.classList.toggle('hidden', !hasWallet);
-
-    if (!hasWallet) {
+    if (plan.hideAppViews) {
       ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => {
         const el = $(`view-${v}`);
         if (el) el.classList.add('hidden');
       });
+    }
+    if (plan.resetSubPanel) {
       cancelOnboardSubPanel();
-    } else {
-      const active = ['wallet', 'swap', 'perp', 'earn', 'hub'].includes(st.activeTab) ? st.activeTab : 'wallet';
-      st.activeTab = active;
+    } else if (plan.syncActiveTab) {
+      const active = (st.activeTab = onboardingDomainFn('resolveAppTab')(st.activeTab));
       ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => {
         const el = $(`view-${v}`);
         if (el) el.classList.toggle('hidden', v !== active);
@@ -47,24 +91,20 @@
     if (grid) unmountPreactContainer(grid);
     if (st.wallets.length > 0 && $('view-onboarding') && !$('view-onboarding').classList.contains('hidden')) {
       const choice = $('onboard-choice-panel');
-      const createP = $('onboard-create-panel');
-      const importP = $('onboard-import-panel');
       if (choice && choice.classList.contains('hidden')) {
-        choice.classList.remove('hidden');
-        if (createP) createP.classList.add('hidden');
-        if (importP) importP.classList.add('hidden');
+        // 从创建/导入面板「返回」：只回到选择面板，仍处于追加钱包流程。
+        safeOnboard(() => onboardFlow().back());
+        applyOnboardPanels(onboardFlow().step);
         return;
       }
-      _isAddingAdditionalWallet = false;
-      $('view-onboarding').classList.add('hidden');
-      $('bottom-nav')?.classList.remove('hidden');
+      safeOnboard(() => onboardFlow().cancel());
+      setHiddenById('view-onboarding', true);
+      setHiddenById('bottom-nav', false);
       switchTab(st.activeTab || 'wallet');
       return;
     }
-    _isAddingAdditionalWallet = false;
-    $('onboard-choice-panel')?.classList.remove('hidden');
-    $('onboard-create-panel')?.classList.add('hidden');
-    $('onboard-import-panel')?.classList.add('hidden');
+    safeOnboard(() => onboardFlow().cancel());
+    applyOnboardPanels('choice');
   }
 
   function openCreateWalletFlow() {
@@ -84,8 +124,7 @@
     const words = Array.isArray(rawGenerated)
       ? rawGenerated
       : String(rawGenerated || '').trim().split(/\s+/).filter(Boolean);
-    const phrase = words.join(' ');
-    st.pendingMnemonic = phrase;
+    st.pendingMnemonic = words.join(' ');
     const grid = $('onboard-seed-grid');
     if (grid) {
       const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
@@ -99,9 +138,8 @@
     }
     const hintEl = $('onboard-create-hint');
     if (hintEl) hintEl.textContent = t('请妥善离线保存以下 12 个单词，它是恢复所有链上资产的唯一凭证', 'Store these 12 words safely offline. They control all derived chain accounts.');
-    $('onboard-choice-panel')?.classList.add('hidden');
-    $('onboard-import-panel')?.classList.add('hidden');
-    $('onboard-create-panel')?.classList.remove('hidden');
+    safeOnboard(() => onboardFlow().openCreate());
+    applyOnboardPanels(onboardFlow().step);
     const createBtn = $('btn-confirm-create-wallet');
     if (createBtn) createBtn.disabled = false;
   }
@@ -111,7 +149,7 @@
     if (st.pendingMnemonic) copyText(st.pendingMnemonic, t('助记词', 'Seed Phrase'));
   }
 
-  async function buildWalletFromMnemonic(mnemonic, name = '') {
+  async function buildWalletFromMnemonic(mnemonic, name = '', { awaitDiscoveryMs = 0 } = {}) {
     const crypto = getCrypto();
     const contracts = getContracts();
     const st = getState();
@@ -137,19 +175,26 @@
       btcPrivateKeyHex: derived.btcPrivateKeyHex,
       btcTweakedPrivateKeyHex: derived.btcTweakedPrivateKeyHex
     });
-    // Non-blocking background discovery of linked .near domain
-    if (contracts && typeof contracts.discoverNearAccountsByPublicKeyAsync === 'function' && derived.nearPublicKey) {
-      contracts.discoverNearAccountsByPublicKeyAsync(derived.nearPublicKey).then((discovered) => {
-        if (Array.isArray(discovered) && discovered.length > 0 && !wallet.nearNamedAccount) {
-          wallet.nearNamedAccount = discovered[0];
-          wallet.discoveredNearAccounts = discovered;
-          if (!String(name || '').trim()) wallet.name = discovered[0];
-          contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-          st.saveWalletsDebounced();
-          if (st.activeWalletId === wallet.id) renderHeaderAndHero();
-        }
-      }).catch(() => {});
+    // 关联 .near 命名账户发现：导入时必须等到（最多 1.5s 竞速），创建时后台补齐不阻塞首屏。
+    if (!contracts || typeof contracts.discoverNearAccountsByPublicKeyAsync !== 'function' || !derived.nearPublicKey) return wallet;
+    const discovery = contracts.discoverNearAccountsByPublicKeyAsync(derived.nearPublicKey).catch(() => []);
+    const applyDiscovered = async (discovered) => {
+      if (!Array.isArray(discovered) || discovered.length === 0 || wallet.nearNamedAccount) return false;
+      wallet.nearNamedAccount = discovered[0];
+      wallet.discoveredNearAccounts = discovered;
+      if (!String(name || '').trim()) wallet.name = discovered[0];
+      await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
+      return true;
+    };
+    if (awaitDiscoveryMs > 0) {
+      await applyDiscovered(await Promise.race([discovery, new Promise((resolve) => setTimeout(() => resolve(null), awaitDiscoveryMs))]));
+      return wallet;
     }
+    discovery.then(async (discovered) => {
+      if (!(await applyDiscovered(discovered))) return;
+      st.saveWalletsDebounced();
+      if (st.activeWalletId === wallet.id) renderHeaderAndHero();
+    }).catch(() => {});
     return wallet;
   }
 
@@ -164,9 +209,10 @@
     _onboardingBusy = true;
     const btn = $('btn-confirm-create-wallet');
     const prevBtnText = btn ? btn.textContent : '';
+    const busy = onboardingDomainFn('buildOnboardingSubmitButtonPlan')('create');
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('正在创建钱包...', 'Creating wallet...');
+      btn.disabled = busy.disabled;
+      btn.textContent = onboardingDomainFn('describeOnboardingSubmitLabel')(busy, t);
     }
     try {
       const wallet = await buildWalletFromMnemonic(phrase, name);
@@ -177,7 +223,7 @@
       if (grid) unmountPreactContainer(grid);
       if ($('onboard-create-name')) $('onboard-create-name').value = '';
       resetPerWalletTransientState(wallet);
-      _isAddingAdditionalWallet = false;
+      onboardFlow().reset();
       st.activeTab = 'wallet';
       await ensureWalletVaultAsync(st);
       st.saveWallets();
@@ -196,9 +242,8 @@
   }
 
   function openImportWalletFlow() {
-    $('onboard-choice-panel')?.classList.add('hidden');
-    $('onboard-create-panel')?.classList.add('hidden');
-    $('onboard-import-panel')?.classList.remove('hidden');
+    safeOnboard(() => onboardFlow().openImport());
+    applyOnboardPanels(onboardFlow().step);
     const importBtn = $('btn-confirm-import-wallet');
     if (importBtn) importBtn.disabled = false;
     const ta = $('onboard-import-phrase');
@@ -220,13 +265,9 @@
       return null;
     }
     const res = crypto.validateMnemonic(phrase);
-    if (res.valid) {
-      statusEl.style.color = 'var(--near-emerald)';
-      statusEl.textContent = t(`✓ 有效 ${res.words.length} 词助记词`, `✓ Valid ${res.words.length}-word phrase`);
-    } else {
-      statusEl.style.color = 'var(--rose-alert)';
-      statusEl.textContent = res.error || t('助记词格式无效', 'Invalid mnemonic');
-    }
+    const { check, text } = describeMnemonicCode(phrase, res);
+    statusEl.style.color = check.tone === 'ok' ? 'var(--near-emerald)' : 'var(--rose-alert)';
+    statusEl.textContent = text;
     return res;
   }
 
@@ -236,10 +277,11 @@
     const st = getState();
     const raw = ($('onboard-import-phrase')?.value || '').trim();
     const name = $('onboard-import-name')?.value || '';
+    const submitPlan = onboardingDomainFn('buildImportSubmitPlan');
 
     const check = crypto.validateMnemonic(raw);
     if (!check.valid) {
-      showToast(check.error || t('无效助记词', 'Invalid recovery phrase'));
+      showToast(describeMnemonicCode(raw, check).text || check.error || t('无效助记词', 'Invalid recovery phrase'));
       return;
     }
     const normalizedPhrase = check.words.join(' ');
@@ -247,10 +289,10 @@
     if (preExisting) {
       if (String(name || '').trim()) preExisting.name = String(name).trim();
       st.activeWalletId = preExisting.id;
-      ['onboard-import-phrase', 'onboard-import-name'].forEach((elId) => { const el = $(elId); if (el) el.value = ''; });
+      clearOnboardingInputs(submitPlan({ existingByMnemonic: true }).clearInputIds);
       resetPerWalletTransientState(preExisting);
       st.saveWallets();
-      _isAddingAdditionalWallet = false;
+      onboardFlow().reset();
       st.activeTab = 'wallet';
       renderAll();
       refreshAllBalancesAsync(true);
@@ -260,28 +302,17 @@
     _onboardingBusy = true;
     const btn = $('btn-confirm-import-wallet');
     const prevBtnText = btn ? btn.textContent : '';
+    const busy = onboardingDomainFn('buildOnboardingSubmitButtonPlan')('import');
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = t('正在导入...', 'Importing...');
+      btn.disabled = busy.disabled;
+      btn.textContent = onboardingDomainFn('describeOnboardingSubmitLabel')(busy, t);
     }
     try {
-      const wallet = await buildWalletFromMnemonic(normalizedPhrase, name, '');
-      const contracts = getContracts();
-      if (!wallet.nearNamedAccount && wallet.nearPublicKey && contracts && typeof contracts.discoverNearAccountsByPublicKeyAsync === 'function') {
-        const discovered = await Promise.race([
-          contracts.discoverNearAccountsByPublicKeyAsync(wallet.nearPublicKey).catch(() => []),
-          new Promise((resolve) => setTimeout(() => resolve(null), 1500))
-        ]);
-        if (Array.isArray(discovered) && discovered.length > 0) {
-          wallet.nearNamedAccount = discovered[0];
-          wallet.discoveredNearAccounts = discovered;
-          if (!String(name || '').trim()) wallet.name = discovered[0];
-          await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => {});
-        }
-      }
+      const wallet = await buildWalletFromMnemonic(normalizedPhrase, name, { awaitDiscoveryMs: 1500 });
       const existing = st.wallets.find((w) => w.nearAddress && w.nearAddress === wallet.nearAddress);
+      const plan = submitPlan({ existingByAddress: Boolean(existing) });
       let activeTarget = wallet;
-      if (existing) {
+      if (plan.action === 'switch_existing') {
         if (String(name || '').trim()) existing.name = String(name).trim();
         st.activeWalletId = existing.id;
         activeTarget = existing;
@@ -291,11 +322,11 @@
         st.activeWalletId = wallet.id;
         showToast(t('全链钱包导入成功', 'Multi-chain wallet imported'));
       }
-      ['onboard-import-phrase', 'onboard-import-name'].forEach((elId) => { const el = $(elId); if (el) el.value = ''; });
+      clearOnboardingInputs(plan.clearInputIds);
       resetPerWalletTransientState(activeTarget);
       await ensureWalletVaultAsync(st);
       st.saveWallets();
-      _isAddingAdditionalWallet = false;
+      onboardFlow().reset();
       st.activeTab = 'wallet';
       renderAll();
       refreshAllBalancesAsync(true);
@@ -310,22 +341,22 @@
     }
   }
 
-  function startAdditionalWalletCreate() {
+  function startAdditionalWalletFlow(mode) {
     closeAllSheets();
-    _isAddingAdditionalWallet = true;
+    safeOnboard(() => onboardFlow.startAdditional(mode));
     ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => $(`view-${v}`)?.classList.add('hidden'));
     $('bottom-nav')?.classList.add('hidden');
     $('view-onboarding')?.classList.remove('hidden');
-    openCreateWalletFlow();
+    if (mode === 'create') openCreateWalletFlow();
+    else openImportWalletFlow();
+  }
+
+  function startAdditionalWalletCreate() {
+    startAdditionalWalletFlow('create');
   }
 
   function startAdditionalWalletImport() {
-    closeAllSheets();
-    _isAddingAdditionalWallet = true;
-    ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => $(`view-${v}`)?.classList.add('hidden'));
-    $('bottom-nav')?.classList.add('hidden');
-    $('view-onboarding')?.classList.remove('hidden');
-    openImportWalletFlow();
+    startAdditionalWalletFlow('import');
   }
 
   function openWalletSwitcherSheet() {
@@ -348,17 +379,24 @@
     }
   }
 
+  // 每块瞬时表单清成什么由 Domain 计划给出（buildWalletSwitchResetPlan）；这里只负责写回与副作用调用。
+  function assignPatch(target, patch) {
+    if (!target || !patch) return;
+    Object.keys(patch).forEach((k) => { target[k] = patch[k]; });
+  }
+
   function resetPerWalletTransientState(nextWallet) {
     const st = getState();
-    st.expandedSymbol = null;
+    const plan = onboardingDomainFn('buildWalletSwitchResetPlan')({
+      hasWallet: Boolean(nextWallet),
+      walletId: (nextWallet && nextWallet.id) || '',
+      walletAddress: (nextWallet && nextWallet.address) || ''
+    });
+    st.expandedSymbol = plan.expandedSymbol;
     if (typeof stopPerpLiveFeed === 'function') stopPerpLiveFeed();
     if (st.swap) {
-      st.swap.quoteData = null;
-      st.swap.recipientAddress = '';
-      st.swap.amountIn = '';
-      if ($('swap-amount-in')) $('swap-amount-in').value = '';
+      assignPatch(st.swap, plan.swap);
       if (typeof stopOrderStatusPolling === 'function') stopOrderStatusPolling();
-      st.swap.activeOrder = null;
       if (nextWallet && typeof st.loadActiveSwapOrder === 'function') {
         const resumedOrder = st.loadActiveSwapOrder();
         if (resumedOrder && resumedOrder.depositAddress) {
@@ -370,31 +408,18 @@
         }
       }
     }
-    if (st.mining) {
-      st.mining.minerAddress = (nextWallet && nextWallet.address) || '';
-      st.mining.telemetry = null;
-      st.mining.sweepQuote = null;
-      st.mining._boundWalletId = nextWallet ? nextWallet.id : '';
-    }
-    if ($('mining-address-input')) {
-      $('mining-address-input').value = (nextWallet && nextWallet.address) || '';
-    }
-    if ($('swap-recipient-input')) {
-      $('swap-recipient-input').value = '';
-    }
+    if (st.mining) assignPatch(st.mining, plan.mining);
+    Object.keys(plan.domValues).forEach((id) => {
+      const el = $(id);
+      if (el) el.value = plan.domValues[id];
+    });
     if (st.limit) {
-      st.limit.ordersActive = [];
-      st.limit.ordersHistory = [];
-      st.limit.evmAllowanceRaw = null;
-      st.limit.dclStorageRegistered = null;
+      assignPatch(st.limit, plan.limit);
       if (typeof resetFormFields === 'function') {
-        resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit, { amountIn: '', targetRate: '', errorMsg: '' });
+        resetFormFields(plan.limitFormIds, st.limit, plan.limitFormDefaults);
       } else {
-        st.limit.amountIn = '';
-        st.limit.targetRate = '';
-        st.limit.errorMsg = '';
-        if ($('limit-amount-in')) $('limit-amount-in').value = '';
-        if ($('limit-target-rate')) $('limit-target-rate').value = '';
+        assignPatch(st.limit, plan.limitFormDefaults);
+        plan.limitFormIds.forEach((id) => { const el = $(id); if (el) el.value = ''; });
       }
     }
     if (st.perp) {
@@ -403,15 +428,8 @@
       } else if (typeof globalThis !== 'undefined' && globalThis.NearCAUI && typeof globalThis.NearCAUI.stopPerpOneClickDepositPolling === 'function') {
         globalThis.NearCAUI.stopPerpOneClickDepositPolling();
       }
-      st.perp.account = null;
-      st.perp.lastAccountSyncTs = 0;
-      st.perp.oneClickDepositStatus = null;
-      st.perp.fundingQuote = null;
-      st.perp.fundingQuoteError = '';
-      st.perp.fundingQuoting = false;
-      if (typeof resetPerpOrderForm === 'function') {
-        resetPerpOrderForm({ clearPrice: true, clearMargin: true, clearTpSl: true });
-      }
+      assignPatch(st.perp, plan.perp);
+      if (typeof resetPerpOrderForm === 'function') resetPerpOrderForm(plan.perpOrderFormReset);
       if (nextWallet && typeof st.loadCachedPerpSnapshot === 'function') {
         const contracts = typeof getContracts === 'function' ? getContracts() : null;
         const perpAddr = (typeof resolveWalletEvmAddress === 'function' && resolveWalletEvmAddress(nextWallet))
@@ -422,16 +440,13 @@
       }
     }
     if (st.wc) {
-      st.wc.pendingProposal = null;
-      st.wc.pendingRequest = null;
+      assignPatch(st.wc, plan.wc);
       if (st.wc.client && typeof st.wc.client._nexusClearAllPendingRequests === 'function') {
         st.wc.client._nexusClearAllPendingRequests();
       } else if (typeof renderWcCards === 'function') {
         renderWcCards();
       }
-      if (typeof renderWcSessions === 'function') {
-        renderWcSessions();
-      }
+      if (typeof renderWcSessions === 'function') renderWcSessions();
     }
     if (st.txModal) st.txModal.currentItem = null;
     if (typeof _tokenDetailState !== 'undefined' && _tokenDetailState) {
@@ -439,18 +454,20 @@
       _tokenDetailState.mergedItems = [];
       _tokenDetailState.fetchSeq = (_tokenDetailState.fetchSeq || 0) + 1;
     }
-    if (typeof syncDAppSessionForWallet === 'function') {
-      syncDAppSessionForWallet(nextWallet);
-    }
+    if (typeof syncDAppSessionForWallet === 'function') syncDAppSessionForWallet(nextWallet);
+  }
+
+  function clearPbkdf2CacheIfAny() {
+    const crypto = getCrypto();
+    if (crypto && typeof crypto.clearPbkdf2Cache === 'function') crypto.clearPbkdf2Cache();
+    else if (typeof globalThis !== 'undefined' && typeof globalThis.__clearPbkdf2Cache === 'function') globalThis.__clearPbkdf2Cache();
   }
 
   function switchActiveWallet(walletId) {
     const st = getState();
     const found = st.wallets.find((w) => w.id === walletId);
     if (!found) return;
-    const crypto = getCrypto();
-    if (crypto && typeof crypto.clearPbkdf2Cache === 'function') crypto.clearPbkdf2Cache();
-    else if (typeof globalThis !== 'undefined' && typeof globalThis.__clearPbkdf2Cache === 'function') globalThis.__clearPbkdf2Cache();
+    clearPbkdf2CacheIfAny();
     st.activeWalletId = found.id;
     resetPerWalletTransientState(found);
     st.saveWallets();
@@ -468,12 +485,13 @@
   async function deleteWalletById(walletId) {
     if (_deletingWalletBusy) return;
     const st = getState();
-    if (st.wallets.length <= 1) {
-      showToast(t('至少保留一个钱包', 'Keep at least one wallet'));
+    const planRemoval = onboardingDomainFn('planWalletRemoval');
+    const plan = planRemoval({ wallets: st.wallets, activeWalletId: st.activeWalletId, walletId });
+    if (!plan.allowed) {
+      if (plan.reason === 'last_wallet') showToast(t('至少保留一个钱包', 'Keep at least one wallet'));
       return;
     }
     const target = st.wallets.find((w) => w.id === walletId);
-    if (!target) return;
     _deletingWalletBusy = true;
     try {
       const delMsg = t(
@@ -487,26 +505,23 @@
       });
       if (!confirmed) return;
       if (target && !(await verifySecurityAuthAsync(target, t('删除钱包账户', 'Delete wallet account')))) return;
-      if (st.wallets.length <= 1 || !st.wallets.some((w) => w.id === walletId)) return;
-      const crypto = getCrypto();
-      if (crypto && typeof crypto.clearPbkdf2Cache === 'function') crypto.clearPbkdf2Cache();
-      else if (typeof globalThis !== 'undefined' && typeof globalThis.__clearPbkdf2Cache === 'function') globalThis.__clearPbkdf2Cache();
-      const deletedActive = st.activeWalletId === walletId;
+      // 二次确认期间状态可能已变（其它设备/并发删除）：重新判定，绝不再删到最后一个钱包。
+      const recheck = planRemoval({ wallets: st.wallets, activeWalletId: st.activeWalletId, walletId });
+      if (!recheck.allowed) return;
+      clearPbkdf2CacheIfAny();
       st.wallets = st.wallets.filter((w) => w.id !== walletId);
-      if (typeof clearDAppWalletConnections === 'function') {
-        clearDAppWalletConnections(walletId);
-      }
+      if (typeof clearDAppWalletConnections === 'function') clearDAppWalletConnections(walletId);
       if (typeof cleanupWalletConnectForDeletedWalletAsync === 'function') {
-        await cleanupWalletConnectForDeletedWalletAsync(target, deletedActive).catch(() => {});
+        await cleanupWalletConnectForDeletedWalletAsync(target, recheck.deletedActive).catch(() => {});
       }
-      if (deletedActive) {
-        st.activeWalletId = st.wallets[0] ? st.wallets[0].id : null;
+      if (recheck.deletedActive) {
+        st.activeWalletId = recheck.nextActiveWalletId;
         resetPerWalletTransientState(st.wallets[0] || null);
       }
       st.saveWallets();
       renderWalletSwitcherList();
       renderAll();
-      if (deletedActive) refreshAllBalancesAsync(true);
+      if (recheck.deletedActive) refreshAllBalancesAsync(true);
       showToast(t('已移除钱包', 'Wallet removed'));
     } finally {
       _deletingWalletBusy = false;
@@ -524,6 +539,19 @@
     }
   }
 
+  // 备份面板唯一挂载点：显示/隐藏切换与首次打开共用同一份 props，避免两处漂移。
+  function mountBackupPanel(rows, revealed) {
+    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const container = $('backup-keys-content');
+    if (!container || !rows || !fw || typeof fw.mountBackupSecretsPanel !== 'function') return;
+    fw.mountBackupSecretsPanel(container, {
+      rows,
+      revealed: Boolean(revealed),
+      isEn: getState().lang === 'en',
+      onToggleReveal: toggleBackupKeysReveal
+    });
+  }
+
   function setBackupRevealState(revealed) {
     _backupRevealActive = Boolean(revealed);
     clearBackupAutoHideTimer();
@@ -532,16 +560,7 @@
         setBackupRevealState(false);
       }, 30000);
     }
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-    const container = $('backup-keys-content');
-    if (container && _lastBackupRows && fw && typeof fw.mountBackupSecretsPanel === 'function') {
-      fw.mountBackupSecretsPanel(container, {
-        rows: _lastBackupRows,
-        revealed: _backupRevealActive,
-        isEn: getState().lang === 'en',
-        onToggleReveal: toggleBackupKeysReveal
-      });
-    }
+    mountBackupPanel(_lastBackupRows, _backupRevealActive);
   }
 
   function toggleBackupKeysReveal() {
@@ -576,12 +595,8 @@
 
       const rows = [
         { label: t('助记词 (12/24词)', 'Recovery Phrase'), val: wallet.mnemonic, secret: true },
-        ...(wallet.prlMnemonic && wallet.prlMnemonic !== wallet.mnemonic
-          ? [{ label: t('Pearl (PRL) 专用助记词 (独立绑定)', 'Pearl (PRL) Custom Seed Phrase'), val: wallet.prlMnemonic, secret: true }]
-          : []),
-        ...(wallet.btcMnemonic && wallet.btcMnemonic !== wallet.mnemonic && wallet.btcMnemonic !== wallet.prlMnemonic
-          ? [{ label: t('Bitcoin (BTC) 专用助记词', 'Bitcoin (BTC) Custom Seed Phrase'), val: wallet.btcMnemonic, secret: true }]
-          : []),
+        ...(wallet.prlMnemonic && wallet.prlMnemonic !== wallet.mnemonic ? [{ label: t('Pearl (PRL) 专用助记词 (独立绑定)', 'Pearl (PRL) Custom Seed Phrase'), val: wallet.prlMnemonic, secret: true }] : []),
+        ...(wallet.btcMnemonic && wallet.btcMnemonic !== wallet.mnemonic && wallet.btcMnemonic !== wallet.prlMnemonic ? [{ label: t('Bitcoin (BTC) 专用助记词', 'Bitcoin (BTC) Custom Seed Phrase'), val: wallet.btcMnemonic, secret: true }] : []),
         { label: t('NEAR 主账户', 'NEAR Master Account'), val: wallet.nearNamedAccount || wallet.nearAddress, secret: false },
         { label: t('NEAR 主私钥', 'NEAR Master Private Key'), val: wallet.nearPrivateKey, secret: true },
         { label: t('Bitcoin (BTC) 地址', 'Bitcoin (BTC) Address'), val: wallet.btcAddress, secret: false },
@@ -594,41 +609,24 @@
       _backupRevealActive = false;
       _lastBackupRows = rows;
       openSheet('sheet-backup');
-      const container = $('backup-keys-content');
-      if (container) {
-        const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-        if (fw && typeof fw.mountBackupSecretsPanel === 'function') {
-          fw.mountBackupSecretsPanel(container, {
-            rows,
-            revealed: false,
-            isEn: st.lang === 'en',
-            onToggleReveal: toggleBackupKeysReveal
-          });
-        }
-      }
+      mountBackupPanel(rows, false);
     } finally {
       _backupSheetOpening = false;
     }
   }
 
   function copyTextValue(val, label, evOrEl = null) {
-    const btn = (evOrEl && typeof evOrEl.closest === 'function')
-      ? evOrEl.closest('button')
-      : ((evOrEl && evOrEl.target && typeof evOrEl.target.closest === 'function')
-          ? evOrEl.target.closest('button')
-          : ((typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.closest === 'function')
-              ? document.activeElement.closest('button')
-              : null));
-    const isUnrevealedBackupSecret = Boolean(
-      !_backupRevealActive &&
-      val &&
-      $('sheet-backup')?.classList?.contains('open') &&
-      typeof document !== 'undefined' &&
-      typeof document.querySelectorAll === 'function' &&
-      Array.from(document.querySelectorAll('#backup-keys-content .backup-secret-val')).some(
-        (el) => (el.dataset?.secret || el.getAttribute?.('data-secret') || '') === String(val)
-      )
-    );
+    const src = evOrEl && typeof evOrEl === 'object' ? (typeof evOrEl.closest === 'function' ? evOrEl : evOrEl.target) : null;
+    const fallbackEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const picker = src && typeof src.closest === 'function' ? src : (fallbackEl && typeof fallbackEl.closest === 'function' ? fallbackEl : null);
+    const btn = picker ? picker.closest('button') : null;
+    const sheetOpen = Boolean($('sheet-backup')?.classList?.contains('open'));
+    const onScreenSecrets = sheetOpen && typeof document !== 'undefined' && typeof document.querySelectorAll === 'function'
+      ? Array.from(document.querySelectorAll('#backup-keys-content .backup-secret-val'))
+      : [];
+    const isUnrevealedBackupSecret = Boolean(!_backupRevealActive && val && sheetOpen && onScreenSecrets.some(
+      (el) => (el.dataset?.secret || el.getAttribute?.('data-secret') || '') === String(val)
+    ));
     if ((btn && btn.getAttribute('data-secret-copy') === '1' && !_backupRevealActive) || isUnrevealedBackupSecret) {
       showToast(t('请先点击「显示助记词与私钥」后再复制', 'Reveal phrase & keys first before copying'));
       return;
