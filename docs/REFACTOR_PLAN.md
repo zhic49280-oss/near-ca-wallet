@@ -104,6 +104,11 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **Swarm Batch 4 合入收口（2026-12-02，Swap 执行/报价、代币详情、引导与导航整体下沉 + 缓存升 7.23 + legacy 27,827→23,044，−4,783 行）**：
+  - **mig-swap-exec（`120/121/122` 闪兑执行编排，`13f3b37`）**：三片合计 2,257→360 行（`120` 1,036→320、`121` 497→22、`122` 724→18，−1,897），拆出 `src/domain/swap/exec-runner-{shared,smart,core,prl,arc,relay}.mjs`（各 ≤405 行）经 `exec-bridge.mjs` 发布；保留 `requireSwapTxHash`/`requireBridgeDeposit`/余额前置校验，将 `test/10` 源码 grep 转为行为测试并新增 `test/unit/swap-exec-runners.spec.mjs`。
+  - **mig-swap-quote（`100/101/110/130` 闪兑目录/报价/订单控制，`1cfb952`）**：四片合计 1,864→526 行（`100` 427→176、`101` 485→148、`110` 545→143、`130` 407→59，−1,338），拆出 `src/domain/swap/{catalog-controller,quote-controller,order-controller}.mjs`（各 ≤431 行）经 `swap-bridge.mjs` 发布；保留 `SwapOrdersPanel` 与前台续查机制并新增 `test/unit/swap-controllers.spec.mjs`。
+  - **mig-token-detail（`060/061` 代币详情与流水，`865f4a0`）**：两片合计 1,238→382 行（`060` 509→165、`061` 729→217，−856），拆出 `src/domain/wallet/token-detail-{format,history,flow}.mjs`（各 ≤358 行）经 `NearCAExecution.tokenDetail` 发布；保持 `TokenDetailPanel` 独占渲染零 `innerHTML` 并新增 `test/unit/token-detail-flow.spec.mjs`。
+  - **mig-onboard-nav（`020/030` 导航与引导，`5f934e2`）**：两片合计 1,086→394 行（`020` 450→203、`030` 636→191，−692），拆出 `src/domain/wallet/{navigation-flow,onboarding-flow}.mjs`（各 ≤399 行）；助记词保留在 `030` 闭包且 `ensureWalletVaultAsync` 严格先于 `saveWallets()`，保留 7px 拖拽死区并新增 `test/unit/onboarding-navigation-flow.spec.mjs`。
 - **Swarm Batch 3 合入收口（2026-12-02，4 大 `ui-controller` 重片下沉 + 缓存升 7.22 + legacy 30,531→27,827，−2,704 行）**：
   - **mig-161（`161/161b` 永续图表控制器与画布编排，`a892ee2`）**：`161-perps-chart.part.js` 1,106→181 行、`161b-perps-chart-canvas.part.js` 366→45 行（合计 1,472→226，−1,246），拆出 `src/domain/perps/{chart-canvas-renderer,chart-viewport,chart-controller}.mjs`（各 ≤436 行）与 `chart-svg-markup.mjs`（254 行）；保留 6px 触摸死区、5px 鼠标拖拽与惯性缩放；将 `test/{12,17,26,28}` 源码 grep 转为行为测试并新增 `test/unit/perps-chart-controller.spec.mjs`。
   - **mig-235（`235` DApp 浏览器编排，`964b2e4`）**：`235-dapp-browser.part.js` 679→278 行（−401），提取 RPC 分发、授权门控、书签与 `.near` 会话编排到 `src/domain/wallet/dapp-browser-flow.mjs`（436 行），签名仍严格留在 `chains/` 侧 `buildWcPorts`/`runWcRequest`（Domain 仅见布尔与公钥地址）；改写 `test/10` P1-3 为真实行为断言并新增 `test/unit/dapp-browser-flow.spec.mjs`。

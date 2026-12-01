@@ -2580,7 +2580,11 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     );
     const sandbox = {
       globalThis: null,
-      NearCAExecution: { wcDomain: wcDomainForVm },
+      NearCAExecution: {
+        wcDomain: wcDomainForVm,
+        navigationFlow: require('../src/domain/wallet/navigation-flow.mjs'),
+        uiNav: require('../src/domain/ui/navigation.mjs')
+      },
       // Infra 出口（SDK 生命周期/超时/元数据/会话钱包缓存）：浏览器由 src/infra.js 先于 ui-controller 装载，
       // VM 沙箱没有 ESM loader，按同样方式注入同一份 bundle。
       NearCAInfra: require('../src/infra.js'),

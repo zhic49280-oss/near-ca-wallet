@@ -142,25 +142,42 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
   assert.equal(subBOrder.followUpFailed, true);
   assert.equal(subBOrder.followUpDclSwap.tokenIn, 'usdc.near', 'Sub-route B DCL failure must persist followUpDclSwap recovery');
 
-  const ordersPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
   // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs）；此处断言真实行为。
   const swapExecution = require('../src/domain/swap/execution.mjs');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpDclSwap: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({}), false);
-  // Arc->Base->PRL stage 3 must call quoteIntentSwapOrWithdraw with dry: false instead of quoteCompositePrlSwap
-  const s3Idx = ordersPart.indexOf('followUpBaseOneClick');
-  assert.ok(s3Idx > 0);
-  assert.ok(!ordersPart.slice(s3Idx).includes('quoteCompositePrlSwap('), 'Stage 3 must call quoteIntentSwapOrWithdraw with dry:false');
-  assert.ok(ordersPart.includes('_orderPollInFlight'), 'Polling must have concurrency lock');
-  assert.ok(ordersPart.includes('function startOrderStatusPolling(immediate = true)'));
+  // 订单轮询并发锁与 Stage 3 续接已迁入 Domain（src/domain/swap/order-controller.mjs）；断言并发锁真实阻止重入。
+  const { createSwapOrderController } = require('../src/domain/swap/order-controller.mjs');
+  let fetchCalls = 0;
+  let resolveFetch = null;
+  const orderState = { activeOrder: { depositAddress: '0xdep_lock', status: 'PENDING_DEPOSIT', walletId: 'w1' } };
+  const orderCtrl = createSwapOrderController({
+    getSwapState: () => orderState,
+    getActiveWallet: () => ({ id: 'w1' }),
+    fetchSwapOrderStatus: () => new Promise((r) => { fetchCalls += 1; resolveFetch = r; }),
+    renderOrderCard: () => {},
+    saveActiveSwapOrder: () => {}
+  });
+  const p1 = orderCtrl.refreshStatus(false);
+  const p2 = orderCtrl.refreshStatus(false);
+  assert.equal(fetchCalls, 1, 'Polling concurrency lock must block overlapping auto refreshes');
+  resolveFetch({ status: 'PENDING_DEPOSIT' });
+  await Promise.all([p1, p2]);
+  orderCtrl.stopPolling();
 });
 
 test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework activity notification', async () => {
-  const quotePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/110-swap-quote.part.js'), 'utf8');
-  assert.ok(quotePart.includes('_quoteReqSeq'));
-  assert.ok(quotePart.includes('quotedAt: Date.now()'));
-  assert.ok(quotePart.includes('const isExec = Boolean(st.swap._executing);'));
+  // 报价序号防竞态已迁入 Domain（src/domain/swap/quote-select.mjs + quote-controller.mjs）；断言真实防竞态行为。
+  const quoteSelect = require('../src/domain/swap/quote-select.mjs');
+  assert.equal(
+    quoteSelect.isSwapQuoteRequestStale(
+      { reqSeq: 1, fromAssetId: 'a', toAssetId: 'b', amtStr: '1', slippageBps: 100 },
+      { reqSeq: 2, fromAssetId: 'a', toAssetId: 'b', amtStr: '1', slippageBps: 100 }
+    ),
+    true,
+    'Older quote sequence must be rejected as stale'
+  );
 
   const { runSwapExecutionCore } = require('../src/domain/swap/exec-runner-core.mjs');
   const { runSmartHubSwapRoute } = require('../src/domain/swap/exec-runner-smart.mjs');

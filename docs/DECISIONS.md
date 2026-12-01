@@ -1584,3 +1584,10 @@
 - **决定三（`040` 多链余额同步流进 Domain）**：多链扇出、防切钱包串台、乐观扣减对账进 `balance-sync-flow.mjs`，后台静默刷新与用户手动下拉解耦，失败链严守 `null`/`--`。
 - **决定四（`180` 业务流进 Domain，密钥派生隔离到新建 `chains/near/keys-ops.mjs`）**：因 `chains/near/keys.mjs` 已达 593 行接近 600 行硬上限，将助记词/私钥派生与绑定操作放进新建 `keys-ops.mjs`（294 行），业务流与校验规则进 `near-keys-flow.mjs`（446 行）。
 - **后果**：缓存升级至 `7.22`，legacy 总行数由 `30,531` 降至 **27,827**（单批净减 **2,704 行**，累计较交接基线净减 **5,709 行**）。
+
+## 2026-12-02 · Swarm Batch 4：闪兑全链路（100–130）、代币详情（060/061）与引导导航（020/030）下沉 Domain
+
+- **决定一（`120/121/122` 拆为 6 个 ≤405 行执行器）**：把跨三片拼接的 `executeActiveSwap` 按职责拆为 `exec-runner-{shared,smart,core,prl,arc,relay}.mjs`，旧三片收敛为 360 行纯端口注入壳；私钥与链上签名继续留在注入的链端口内。
+- **决定二（`100/101/110/130` 拆为目录/报价/订单三控制器）**：将报价防抖/多路由比价、目录缓存/收款锁、订单轮询与二次确认关闭分别迁入 `catalog-controller`/`quote-controller`/`order-controller`，四片合并降至 526 行。
+- **决定三（`060/061` 与 `020/030` 下沉 Wallet Domain）**：代币详情拆为 `token-detail-{format,history,flow}.mjs`，导航与引导拆为 `navigation-flow.mjs` 与 `onboarding-flow.mjs`；原始助记词严禁进 Domain/State，`ensureWalletVaultAsync` 严格早于 `saveWallets()`。
+- **后果**：缓存升级至 `7.23`，legacy 总行数由 `27,827` 降至 **23,044**（单批净减 **4,783 行**，累计较交接基线净减 **10,492 行**）。

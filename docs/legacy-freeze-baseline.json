@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T16:01:03.803Z",
-  "totalLines": 27827,
+  "generatedAt": "2026-12-01T16:37:06.542Z",
+  "totalLines": 23044,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -144,11 +144,11 @@
     },
     {
       "path": "src/parts/ui-controller/020-navigation.part.js",
-      "lines": 451
+      "lines": 204
     },
     {
       "path": "src/parts/ui-controller/030-onboarding.part.js",
-      "lines": 637
+      "lines": 192
     },
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
@@ -160,11 +160,11 @@
     },
     {
       "path": "src/parts/ui-controller/060-token-detail-core.part.js",
-      "lines": 510
+      "lines": 166
     },
     {
       "path": "src/parts/ui-controller/061-token-detail-ui.part.js",
-      "lines": 730
+      "lines": 218
     },
     {
       "path": "src/parts/ui-controller/070-home.part.js",
@@ -188,15 +188,15 @@
     },
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
-      "lines": 428
+      "lines": 177
     },
     {
       "path": "src/parts/ui-controller/101-swap-catalog.part.js",
-      "lines": 486
+      "lines": 149
     },
     {
       "path": "src/parts/ui-controller/110-swap-quote.part.js",
-      "lines": 546
+      "lines": 144
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
@@ -204,19 +204,19 @@
     },
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
-      "lines": 1037
+      "lines": 321
     },
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
-      "lines": 498
+      "lines": 23
     },
     {
       "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
-      "lines": 725
+      "lines": 19
     },
     {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
-      "lines": 408
+      "lines": 60
     },
     {
       "path": "src/parts/ui-controller/131-swap-orders-followup.part.js",
