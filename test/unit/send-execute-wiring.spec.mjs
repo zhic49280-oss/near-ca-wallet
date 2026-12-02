@@ -223,3 +223,30 @@ describe('send wiring · 余额不足时零网络/零签名', () => {
     }
   });
 });
+
+describe('send wiring · 余额不足文案（本地拦截口径）', () => {
+  it('中文环境：toast 含「余额不足 (当前可用:」，零 fetch/签名/报价', async () => {
+    selectNearSource();
+    const prevLang = state.lang;
+    state.lang = 'zh';
+    const fetchSpy = vi.fn(async () => { throw new Error('network must not be touched'); });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = fetchSpy;
+    const signSpy = vi.spyOn(contracts, 'signAndSendNearTransfer').mockResolvedValue({ txHash: 'should_not_happen' });
+    const quoteSpy = vi.spyOn(intents, 'quoteIntentSwapOrWithdraw').mockResolvedValue({ ok: true });
+    try {
+      domMap.get('send-recipient-input').value = 'bob.near';
+      domMap.get('send-amount-input').value = '2';
+      await ui.executeUnifiedSend();
+      expect(fetchSpy).toHaveBeenCalledTimes(0);
+      expect(signSpy).toHaveBeenCalledTimes(0);
+      expect(quoteSpy).toHaveBeenCalledTimes(0);
+      // 唯一文案实现在 Domain（balance-guard）：`<币种> 余额不足 (当前可用: X 币种)`。
+      expect(domMap.get('toast').textContent).toContain('余额不足 (当前可用:');
+      expect(domMap.get('toast').textContent).toContain('NEAR');
+    } finally {
+      state.lang = prevLang;
+      globalThis.fetch = origFetch;
+    }
+  });
+});

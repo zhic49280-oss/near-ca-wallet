@@ -3,7 +3,8 @@
 // 返回值只给 code + 参数与建议金额，绝不直接写 DOM 或全局状态。
 
 import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from './preflight.mjs';
-import { SEND_LIVE_GAS_TTL_MS } from './send-asset.mjs';
+import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset } from './send-asset.mjs';
+import { isSendCrossQuoteFresh } from './cross-quote.mjs';
 
 /** 实时 Gas 暴涨、超出自动微调范围（余额已无法覆盖或涨幅过大）。 */
 export const SEND_GAS_SPIKE = 'SEND_GAS_SPIKE';
@@ -221,4 +222,81 @@ export function resolveEffectiveSendBalance({ gasPlan = null, avail = null, from
   const liveNum = Number(fromBaseUnits(rawUnits, decimals));
   if (Number.isFinite(liveNum) && liveNum > 0) return { effectiveAvail: liveNum, rawUnits };
   return { effectiveAvail, rawUnits: null };
+}
+
+/** 重算触发原因（稳定字符串，便于 UI 提示与测试断言）。 */
+export const SEND_GAS_RECOMPUTE_REASONS = Object.freeze({
+  NOT_NATIVE: 'not_native',
+  FORCED: 'forced',
+  MAX_SWEEP: 'max_sweep',
+  MISSING: 'cache_missing',
+  AMOUNT_CHANGED: 'amount_changed',
+  CHAIN_CHANGED: 'chain_changed',
+  TTL_EXPIRED: 'ttl_expired',
+  FRESH: 'fresh'
+});
+
+function amountKey(value) {
+  const n = Number(String(value === undefined || value === null ? '' : value).trim() || 0);
+  return Number.isFinite(n) ? String(n) : String(value || '');
+}
+
+/**
+ * 「何时重算实时 Gas」的唯一判定（链变 / 金额变 / TTL 过期 / 强制）。
+ * 不发起网络：只回答 shouldFetch 与原因，真实估算由调用方按此结果执行一次。
+ * - 链或钱包变了 → 缓存键不匹配，必须重算（即使 TTL 未到也不能复用别条链的 Gas）；
+ * - 金额变了 → 只在缓存已缺失/过期时重算，避免每次按键都打网络；
+ * - force / Max 扫单 → 直接重算。
+ */
+export function planSendGasRecompute({
+  asset = null,
+  walletKey = 'default',
+  amountStr = '',
+  prevAmountStr = '',
+  liveGasCache = null,
+  force = false,
+  isMaxSweep = false,
+  now = Date.now(),
+  ttlMs = SEND_LIVE_GAS_TTL_MS
+} = {}) {
+  if (!asset || !isNativeSendAsset(asset)) {
+    return { shouldFetch: false, reason: SEND_GAS_RECOMPUTE_REASONS.NOT_NATIVE, chain: '', cacheKey: '', amountChanged: false };
+  }
+  const chain = String(asset.blockchain || '').toLowerCase();
+  const cacheKey = `${walletKey || 'default'}:${chain}:transfer`;
+  const amountChanged = amountKey(amountStr) !== amountKey(prevAmountStr);
+  const cached = liveGasCache && liveGasCache.data ? liveGasCache : null;
+  const base = { chain, cacheKey, amountChanged };
+  if (force) return { shouldFetch: true, reason: SEND_GAS_RECOMPUTE_REASONS.FORCED, ...base };
+  if (isMaxSweep) return { shouldFetch: true, reason: SEND_GAS_RECOMPUTE_REASONS.MAX_SWEEP, ...base };
+  if (!cached) {
+    return { shouldFetch: true, reason: amountChanged ? SEND_GAS_RECOMPUTE_REASONS.AMOUNT_CHANGED : SEND_GAS_RECOMPUTE_REASONS.MISSING, ...base };
+  }
+  if (String(cached.key || '') !== cacheKey) return { shouldFetch: true, reason: SEND_GAS_RECOMPUTE_REASONS.CHAIN_CHANGED, ...base };
+  const fresh = (Number(now) - Number(cached.ts || 0)) < Number(ttlMs);
+  if (!fresh) return { shouldFetch: true, reason: SEND_GAS_RECOMPUTE_REASONS.TTL_EXPIRED, ...base };
+  return { shouldFetch: false, reason: SEND_GAS_RECOMPUTE_REASONS.FRESH, ...base };
+}
+
+/** 跨链报价过期判定：缓存键命中 + TTL 内 + 上游报价 ok，三者同时成立才可复用。 */
+export function planSendCrossQuoteReuse({ cached = null, key = '', now = Date.now(), ttlMs = SEND_LIVE_GAS_TTL_MS } = {}) {
+  if (!cached || !cached.quote) return { reusable: false, reason: 'missing' };
+  if (!isSendCrossQuoteFresh({ cached, key, now, ttlMs })) return { reusable: false, reason: 'expired' };
+  if (cached.quote.ok !== true) return { reusable: false, reason: 'quote_failed' };
+  return { reusable: true, reason: 'fresh' };
+}
+
+/**
+ * 「设为最大可花」的落值判定：只取 Gas 抵扣计划给出的最大可花，且不得超过当前可用余额。
+ * 为零/缺失/超余额一律不落值（UI 只执行，不自行裁剪数字）。
+ */
+export function planSendMaxFixAmount({ feePlan = null, avail = null } = {}) {
+  const raw = feePlan && feePlan.maxSpendableStr ? String(feePlan.maxSpendableStr).trim() : '';
+  const num = Number(raw || 0);
+  if (!raw || !Number.isFinite(num) || num <= 0) return { apply: false, amountStr: '', reason: 'empty' };
+  const availNum = Number(avail);
+  if (Number.isFinite(availNum) && availNum > 0 && num > availNum + 1e-12) {
+    return { apply: false, amountStr: '', reason: 'exceeds_available' };
+  }
+  return { apply: true, amountStr: raw, reason: '' };
 }

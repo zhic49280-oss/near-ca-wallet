@@ -1,4 +1,4 @@
-  // 执行序列/订单状态/执行编排器 Domain（src/domain/swap/exec-{sequence,order,guard,runner-*}.mjs）：
+  // 执行序列/订单状态/执行编排器/入口守卫/端口装配 Domain（src/domain/swap/exec-*.mjs）：
   // 浏览器从 NearCAExecution.swapExec / NearCAFramework 读取，Node 单测通过 safeRequire 加载。
   let _swapExecDomainCache;
   function getSwapExecDomain() {
@@ -9,20 +9,11 @@
       return (_swapExecDomainCache = exec);
     }
     const merged = { ...(exec || {}) };
-    [
-      './domain/swap/exec-sequence.mjs',
-      './domain/swap/exec-order.mjs',
-      './domain/swap/exec-guard.mjs',
-      './domain/swap/exec-runner-shared.mjs',
-      './domain/swap/exec-runner-smart.mjs',
-      './domain/swap/exec-runner-core.mjs',
-      './domain/swap/exec-runner-prl.mjs',
-      './domain/swap/exec-runner-arc.mjs',
+    ['./domain/swap/exec-sequence.mjs', './domain/swap/exec-order.mjs', './domain/swap/exec-guard.mjs',
+      './domain/swap/exec-ports.mjs', './domain/swap/exec-runner-shared.mjs', './domain/swap/exec-runner-smart.mjs',
+      './domain/swap/exec-runner-core.mjs', './domain/swap/exec-runner-prl.mjs', './domain/swap/exec-runner-arc.mjs',
       './domain/swap/exec-runner-relay.mjs'
-    ].forEach((rel) => {
-      const mod = safeRequire(rel);
-      if (mod) Object.assign(merged, mod);
-    });
+    ].forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
     const ready = typeof merged.createSwapExecJournal === 'function' && typeof merged.runSwapExecutionCore === 'function';
     return (_swapExecDomainCache = ready ? merged : null);
   }
@@ -37,6 +28,7 @@
     if (order && order.depositAddress) startOrderStatusPolling();
   }
 
+  // 源链充值发送：只做链上调用（Chains），路径选择与端口可用性判定在 Domain（origin-deposit.mjs）。
   async function broadcastOriginDepositTx({ wallet, fromToken, amt, avail, depositAddress, gasOverride = null }) {
     const contracts = getContracts();
     const bc = String(fromToken.blockchain || '').toLowerCase();
@@ -46,10 +38,8 @@
     if (!(domain && typeof domain.planOriginDeposit === 'function')) warnSwapDomainFallback('planOriginDeposit');
     const plan = domain && typeof domain.planOriginDeposit === 'function'
       ? domain.planOriginDeposit({ fromToken, evmChainKeys: contracts && contracts.EVM_CHAINS ? Object.keys(contracts.EVM_CHAINS) : undefined })
-      : { kind: bc === 'near'
-            ? (fromToken.symbol === 'NEAR' ? 'near_native' : 'near_nep141')
-            : bc === 'sol'
-              ? ((!fromToken.contractAddress || fromToken.contractAddress === 'So11111111111111111111111111111111111111112' || fromToken.symbol === 'SOL') ? 'sol_native' : 'sol_spl')
+      : { kind: bc === 'near' ? (fromToken.symbol === 'NEAR' ? 'near_native' : 'near_nep141')
+            : bc === 'sol' ? ((!fromToken.contractAddress || fromToken.contractAddress === 'So11111111111111111111111111111111111111112' || fromToken.symbol === 'SOL') ? 'sol_native' : 'sol_spl')
               : (bc === 'prl' || bc === 'btc') ? bc : 'evm' };
     if (plan.kind === 'prl' || plan.kind === 'btc') {
       const res = plan.kind === 'prl'
@@ -85,108 +75,6 @@
     });
   }
 
-  function buildSwapExecBasePorts({ st, wallet, intents, contracts, fromToken, toToken, isThirdParty }) {
-    const nearId = wallet.nearNamedAccount || wallet.nearAddress;
-    return {
-      t,
-      shortenAddr,
-      now: () => Date.now(),
-      toUserFriendlyError,
-      toBaseUnits: (amtStr, dec) => intents.toBaseUnits(amtStr, dec),
-      fromBaseUnits: (raw, dec) => intents.fromBaseUnits(raw, dec),
-      getNativeGasReserve: (chain, fallback = 0.002) => (typeof contracts.getNativeGasReserve === 'function' ? contracts.getNativeGasReserve(chain) : fallback),
-      getEvmChainId: (chain, fallback = 8453) => (contracts.EVM_CHAINS && contracts.EVM_CHAINS[chain] ? contracts.EVM_CHAINS[chain].chainId : fallback),
-      getQuoteData: () => st.swap.quoteData || null,
-      clearQuoteData: () => { st.swap.quoteData = null; },
-      getLastError: () => st.swap._lastError || '',
-      setSwapError,
-      showToast,
-      setExecuting: (flag) => { st.swap._executing = Boolean(flag); },
-      setControlsDisabled: setSwapControlsDisabled,
-      updatePrimaryButtonState: updateSwapPrimaryButtonState,
-      clearSwapAmountAndQuote: () => { if (typeof clearSwapAmountAndQuote === 'function') clearSwapAmountAndQuote(); },
-      fetchLiveQuote: async () => { if (typeof fetchLiveSwapQuoteAsync === 'function') await fetchLiveSwapQuoteAsync(); },
-      computePriceImpact: () => computeSwapPriceImpact(st.swap._usdInVal, st.swap._usdOutVal),
-      doesRouteRequireSelfRecipient: (q) => doesSwapRouteRequireSelfRecipient(fromToken, toToken, q),
-      reconcileLiveGas: typeof reconcileSwapLiveGasBeforeSignAsync === 'function'
-        ? (args) => reconcileSwapLiveGasBeforeSignAsync({ wallet, fromToken, toToken, ...args })
-        : null,
-      buildTxFlowPlan: (args) => buildSwapTxFlowPlan({
-        wallet, fromToken, toToken, usdInVal: st.swap._usdInVal, usdOutVal: st.swap._usdOutVal,
-        slippageBps: st.swap.slippageBps, ...args
-      }),
-      openTxPreviewModalAsync,
-      showConfirmDialogAsync,
-      closeTxFlowModal,
-      verifySecurityAuthAsync: (prompt) => verifySecurityAuthAsync(wallet, prompt),
-      createTxStepperController,
-      validateSufficientChainBalance: (args) => contracts.validateSufficientChainBalance({ wallet, ...args }),
-      validateNearGasRequirement: (args) => validateSwapNearGasRequirement({ wallet, fromToken, toToken, ...args }),
-      ensureWalletSigningKeysAsync: () => contracts.ensureWalletSigningKeysAsync(wallet),
-      ensureEthersLoaded,
-      getTargetChainGasReserveInfo: (gasMode, quote) => getTargetChainGasReserveInfo(wallet, fromToken, toToken, gasMode, quote),
-      recordActivity: (rec) => recordWalletActivity(wallet, rec),
-      setActiveOrder: (order) => { st.swap.activeOrder = order; },
-      saveActiveOrder: (order, ownerId) => {
-        if (typeof st.saveActiveSwapOrder === 'function') {
-          if (ownerId !== undefined) st.saveActiveSwapOrder(order, ownerId);
-          else st.saveActiveSwapOrder(order);
-        }
-      },
-      isActiveOrderResumable: () => Boolean(st.swap.activeOrder && st.swap.activeOrder.followUpFailed),
-      isCurrentActiveWallet: (walletId) => st.getActiveWallet()?.id === walletId,
-      renderOrderCard: renderSwapOrderCard,
-      startPolling: startSwapPolling,
-      refreshBalances: (force) => refreshAllBalancesAsync(force),
-      syncWalletNativeBalance: (chain, val) => {
-        wallet.nativeBalances = wallet.nativeBalances || {};
-        wallet.nativeBalances[chain] = val;
-        if (typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(wallet);
-      },
-      readNearNep141Balance: async (tokenContract, decimals) => {
-        const map = await intents.fetchNearNep141Balances(nearId, { [tokenContract]: decimals }).catch(() => null);
-        const live = map && map[tokenContract];
-        if (live && live.formatted !== undefined) return Number(live.formatted);
-        const cached = wallet.nearNep141Balances && wallet.nearNep141Balances[tokenContract];
-        return cached && cached.formatted !== undefined ? Number(cached.formatted) : null;
-      },
-      fetchNearNep141Balances: (accountId, map) => intents.fetchNearNep141Balances(accountId, map),
-      fetchSolanaBalances: (addr, mints) => contracts.fetchSolanaNativeAndSplBalances(addr, mints),
-      fetchEvmBalances: (chain, addr, token, dec) => contracts.fetchEvmNativeAndErc20Balance(chain, addr, token, dec),
-      quoteNearRefFinanceSwap: (args) => contracts.quoteNearRefFinanceSwap(args),
-      executeNearRefFinanceSwap: (args) => contracts.executeNearRefFinanceSwap({ wallet, ...args }),
-      quoteSolanaJupiterSwap: (args) => contracts.quoteSolanaJupiterSwap(args),
-      executeSolanaJupiterSwap: (args) => contracts.executeSolanaJupiterSwap({ wallet, ...args }),
-      quoteEvmDexSwap: (args) => contracts.quoteEvmDexSwap(args),
-      executeEvmDexSwap: (args) => contracts.executeEvmDexSwap({ wallet, ...args }),
-      executeNearNep141Transfer: (args) => contracts.executeNearNep141Transfer({ wallet, ...args }),
-      broadcastOriginDepositTx: (args) => broadcastOriginDepositTx({ wallet, ...args }),
-      quoteIntentSwapOrWithdraw: (args) => intents.quoteIntentSwapOrWithdraw(args),
-      submitExternalDepositTxHash: (args) => intents.submitExternalDepositTxHash(args),
-      quoteCrossChainWithDexRelay: typeof intents.quoteCrossChainWithDexRelay === 'function'
-        ? (args) => intents.quoteCrossChainWithDexRelay({
-            ...args,
-            nearAccountId: nearId,
-            nearImplicitAddress: wallet.nearAddress,
-            nearPrivateSeedHex: wallet.nearPrivateSeedHex,
-            nearPublicKey: wallet.nearPublicKey,
-            availNearBalance: Number(wallet.nativeBalances?.near ?? wallet.nearBalance ?? 0),
-            solAddress: wallet.solAddress,
-            evmAddress: resolveWalletEvmAddress(wallet),
-            requireThirdPartyRecipient: isThirdParty
-          })
-        : null,
-      hasConfidentialDeposit: typeof intents.requestNearcomConfidentialDeposit === 'function',
-      requestNearcomConfidentialDeposit: (args) => intents.requestNearcomConfidentialDeposit({ wallet, ...args }),
-      hasWaitForSolanaTxConfirmation: typeof contracts.waitForSolanaTxConfirmation === 'function',
-      waitForSolanaTxConfirmation: (hash, ms) => contracts.waitForSolanaTxConfirmation(hash, ms),
-      hasWaitForEvmTxConfirmation: typeof contracts.waitForEvmTxConfirmation === 'function',
-      waitForEvmTxConfirmation: (chain, hash, ms) => contracts.waitForEvmTxConfirmation(chain, hash, ms),
-      hasEnsureNearNep141StorageRegistered: typeof contracts.ensureNearNep141StorageRegistered === 'function',
-      ensureNearNep141StorageRegistered: (args) => contracts.ensureNearNep141StorageRegistered({ resolvedWallet: wallet, ...args })
-    };
-  }
-
   async function executeActiveSwap() {
     const st = getState();
     if (st.swap._executing) return;
@@ -195,94 +83,91 @@
     const wallet = st.getActiveWallet();
     if (!wallet) return;
 
-    const domain = getSwapPlanDomain();
-    const existingOrder = st.swap.activeOrder;
-    const hasPendingMultiStage = domain && typeof domain.shouldBlockNewSwap === 'function'
-      ? domain.shouldBlockNewSwap({ activeOrder: existingOrder, walletId: wallet.id })
-      : Boolean(existingOrder && existingOrder.walletId === wallet.id &&
-        hasPendingSwapFollowUp(existingOrder) && !existingOrder.followUpExecuted && (
-        existingOrder.followUpFailed ||
-        !['SUCCESS', 'COMPLETED', 'FAILED', 'REFUNDED'].includes(String(existingOrder.status || '').toUpperCase())
-      ));
-    if (hasPendingMultiStage) {
-      showToast(t('当前有一笔多段闪兑正在执行，请等待完成后再发起新兑换', 'A multi-step swap is in progress. Please wait for it to finish.'));
-      return;
+    const execDomain = getSwapExecDomain();
+    if (!execDomain || typeof execDomain.runSwapExecutionCore !== 'function' || typeof execDomain.planSwapExecutionEntry !== 'function') {
+      throw new Error(t('兑换执行模块未加载，请刷新页面后重试', 'Swap execution module unavailable; please reload'));
     }
-
-    const rawAmt = Number(st.swap.amountIn);
-    if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
-      showToast(t('请输入兑换数量', 'Enter swap amount'));
-      return;
-    }
-    const fromToken = resolveSwapToken(st.swap.fromAssetId, 0);
-    const toToken = resolveSwapToken(st.swap.toAssetId, 1);
-    if (!fromToken || !toToken || fromToken.assetId === toToken.assetId) return;
-
-    if (!isSwapOriginSupported(fromToken)) {
-      const unsupMsg = t(`暂不支持从 ${String(fromToken.blockchain || '').toUpperCase()} 发起闪兑`, `Swaps from ${String(fromToken.blockchain || '').toUpperCase()} are not supported yet`);
-      resetSwapQuoteDisplay();
-      setSwapError(unsupMsg);
-      showToast(unsupMsg);
+    const amountNum = Number(st.swap.amountIn);
+    // 金额非法时不再碰目录：与旧顺序一致（先判金额，再解析币对）。
+    const fromToken = Number.isFinite(amountNum) && amountNum > 0 ? resolveSwapToken(st.swap.fromAssetId, 0) : null;
+    const toToken = fromToken ? resolveSwapToken(st.swap.toAssetId, 1) : null;
+    // 入口准入（多段在途 → 金额为空 → 币对无效 → 源链不支持）唯一实现在 Domain，命中即本地中止、零网络。
+    const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+    const blockNewSwap = fw && typeof fw.shouldBlockNewSwap === 'function' ? fw.shouldBlockNewSwap : execDomain.shouldBlockNewSwap;
+    const entry = execDomain.planSwapExecutionEntry({
+      activeOrder: st.swap.activeOrder,
+      walletId: wallet.id,
+      amountIn: amountNum,
+      fromToken,
+      toToken,
+      isOriginSupported: fromToken ? isSwapOriginSupported(fromToken) : false,
+      blockNewSwap: typeof blockNewSwap === 'function' ? blockNewSwap : null
+    });
+    if (entry.blocked) {
+      const msg = execDomain.describeSwapEntryError(entry, t);
+      if (entry.code === 'SWAP_ENTRY_ORIGIN_UNSUPPORTED') resetSwapQuoteDisplay();
+      if (msg) {
+        setSwapError(msg);
+        showToast(msg);
+      }
       return;
     }
 
     const avail = getSwapTokenAvailableBalance(fromToken);
     const isNative = isSwapTokenNative(fromToken);
     const gasPlan = resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, st.swap.gasReserveMode || 'auto', st.swap.quoteData || null);
-    let effectiveAvail = avail !== null ? avail : 0;
-    if (isNative && gasPlan.liveGas && gasPlan.liveGas.liveBalanceBaseUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-      const liveScaled = scaleSwapLiveGasUnits(fromToken, gasPlan.liveGas.liveBalanceBaseUnits, null);
-      const liveNum = Number(contracts.fromBaseUnits(liveScaled.balanceUnits, fromToken.decimals || 18));
-      if (Number.isFinite(liveNum) && liveNum > 0 && liveNum <= effectiveAvail + 1e-12) {
-        effectiveAvail = liveNum;
-      }
-    }
-    const amtStr = String(st.swap.amountIn);
+    const chainKey = String(fromToken.blockchain || '').toLowerCase();
     const sameChainDex = isSameChainContractSwap(fromToken, toToken);
     const isThirdParty = isCustomThirdPartySwapRecipient(wallet, toToken);
-    const deferExpiredLiveGasCheck = Boolean(
-      isNative && (
-        (typeof isSwapMaxSweepActive === 'function' && isSwapMaxSweepActive(st, fromToken, amtStr)) ||
-        (st.swap && st.swap._liveGas && st.swap._liveGas.data &&
-          typeof buildSwapLiveGasCacheKey === 'function' &&
-          st.swap._liveGas.key === buildSwapLiveGasCacheKey(wallet, fromToken.blockchain, sameChainDex ? 'dex_swap' : 'transfer', fromToken, toToken, st.swap.quoteData || null))
-      )
-    );
-    const chainKey = String(fromToken.blockchain || '').toLowerCase();
-    const minNativeGas = !isNative && contracts
-      ? (typeof contracts.getNativeGasReserve === 'function'
-          ? contracts.getNativeGasReserve(chainKey)
-          : Number((contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[chainKey]) || 0))
-      : 0;
+    // 「何时推迟过期 Gas 检查 / 主链 Gas 预留多少」在 Domain（planSwapEntryGas）。
+    const gasGate = execDomain.planSwapEntryGas({
+      isNative,
+      isMaxSweep: isSwapMaxSweepActive(st, fromToken, String(st.swap.amountIn)),
+      liveGas: st.swap._liveGas || null,
+      expectedLiveGasKey: buildSwapLiveGasCacheKey(wallet, fromToken.blockchain, sameChainDex ? 'dex_swap' : 'transfer', fromToken, toToken, st.swap.quoteData || null),
+      chain: chainKey,
+      getNativeGasReserve: (ck) => (typeof contracts.getNativeGasReserve === 'function'
+        ? contracts.getNativeGasReserve(ck)
+        : Number((contracts.DEFAULT_GAS_BUFFERS && contracts.DEFAULT_GAS_BUFFERS[ck]) || 0))
+    });
+    // 可用余额口径（原生币实时链上余额与缓存取小，Arc 18→6 换算）在 Domain（resolveSwapEntryAvailability）。
+    const availability = execDomain.resolveSwapEntryAvailability({
+      avail,
+      isNative,
+      liveGas: gasPlan.liveGas,
+      token: fromToken,
+      fromBaseUnits: contracts && typeof contracts.fromBaseUnits === 'function' ? (raw, dec) => contracts.fromBaseUnits(raw, dec) : null,
+      scaleLiveGasUnits: scaleSwapLiveGasUnits
+    });
 
-    const execDomain = getSwapExecDomain();
-    if (!execDomain || typeof execDomain.runSwapExecutionCore !== 'function') {
-      throw new Error(t('兑换执行模块未加载，请刷新页面后重试', 'Swap execution module unavailable; please reload'));
-    }
-    const basePorts = buildSwapExecBasePorts({ st, wallet, intents, contracts, fromToken, toToken, isThirdParty });
-    const prlPorts = buildSwapPrlPorts({ wallet, contracts, basePorts });
-    const relayPorts = buildSwapRelayPorts({ wallet, intents, contracts, basePorts });
-
+    const basePorts = execDomain.buildSwapExecBasePorts({
+      wallet, st, contracts, intents, fromToken, toToken, isThirdParty,
+      fx: {
+        t, shortenAddr, toUserFriendlyError, setSwapError, showToast, updatePrimaryButtonState: updateSwapPrimaryButtonState,
+        clearSwapAmountAndQuote, fetchLiveSwapQuoteAsync, computeSwapPriceImpact, doesSwapRouteRequireSelfRecipient,
+        reconcileSwapLiveGasBeforeSignAsync: typeof reconcileSwapLiveGasBeforeSignAsync === 'function' ? reconcileSwapLiveGasBeforeSignAsync : null,
+        buildSwapTxFlowPlan, openTxPreviewModalAsync, showConfirmDialogAsync, closeTxFlowModal, verifySecurityAuthAsync,
+        createTxStepperController, validateSwapNearGasRequirement, ensureEthersLoaded, getTargetChainGasReserveInfo,
+        recordWalletActivity, renderSwapOrderCard, startSwapPolling, refreshAllBalancesAsync,
+        resolveWalletEvmAddress, broadcastOriginDepositTx, setControlsDisabled: setSwapControlsDisabled
+      }
+    });
     const input = {
       wallet: {
-        id: wallet.id,
-        name: wallet.name || '',
-        nearNamedAccount: wallet.nearNamedAccount || '',
-        nearAddress: wallet.nearAddress || '',
-        solAddress: wallet.solAddress || '',
-        evmAddress: resolveWalletEvmAddress(wallet) || ''
+        id: wallet.id, name: wallet.name || '', nearNamedAccount: wallet.nearNamedAccount || '',
+        nearAddress: wallet.nearAddress || '', solAddress: wallet.solAddress || '', evmAddress: resolveWalletEvmAddress(wallet) || ''
       },
       fromToken,
       toToken,
-      amt: rawAmt,
-      amtStr,
+      amt: Number(st.swap.amountIn),
+      amtStr: String(st.swap.amountIn),
       avail,
-      effectiveAvail,
+      effectiveAvail: availability.available,
       isNative,
       gasBuf: isNative ? gasPlan.gasBuffer : null,
       originGasOverride: isNative ? { gasBuffer: gasPlan.gasBuffer, meta: (gasPlan.liveGas && gasPlan.liveGas.meta) || {} } : null,
-      deferExpiredLiveGasCheck,
-      minNativeGas,
+      deferExpiredLiveGasCheck: gasGate.deferExpiredLiveGasCheck,
+      minNativeGas: gasGate.minNativeGas,
       nativeGasBal: Number((wallet.nativeBalances && wallet.nativeBalances[chainKey]) ?? 0),
       baseEthBal: Number((wallet.nativeBalances && wallet.nativeBalances.base) ?? 0),
       slippageBps: st.swap.slippageBps,
@@ -294,27 +179,17 @@
       sameChainDex,
       originIsPrl: isPrlSwapToken(fromToken),
       destIsPrl: isPrlSwapToken(toToken),
-      constants: {
-        DEFAULT_REFERRAL_ACCOUNT: intents.DEFAULT_REFERRAL_ACCOUNT,
-        PRL_NEAR_ASSET_ID: intents.PRL_NEAR_ASSET_ID,
-        PRL_NEAR_CONTRACT: intents.PRL_NEAR_CONTRACT,
-        PRL_PEARL_ASSET_ID: intents.PRL_PEARL_ASSET_ID,
-        NEAR_USDC_ASSET_ID: intents.NEAR_USDC_ASSET_ID,
-        NEAR_USDC_CONTRACT: intents.NEAR_USDC_CONTRACT,
-        QTC_NEAR_ASSET_ID: intents.QTC_NEAR_ASSET_ID,
-        QTC_NEAR_CONTRACT: intents.QTC_NEAR_CONTRACT,
-        ARC_USDC_CONTRACT: intents.ARC_USDC_CONTRACT,
-        BASE_USDC_EVM: intents.BASE_USDC_EVM,
-        BASE_USDC_1CLICK_ID: intents.BASE_USDC_1CLICK_ID
-      }
+      constants: Object.fromEntries(['DEFAULT_REFERRAL_ACCOUNT', 'PRL_NEAR_ASSET_ID', 'PRL_NEAR_CONTRACT', 'PRL_PEARL_ASSET_ID',
+        'NEAR_USDC_ASSET_ID', 'NEAR_USDC_CONTRACT', 'QTC_NEAR_ASSET_ID', 'QTC_NEAR_CONTRACT',
+        'ARC_USDC_CONTRACT', 'BASE_USDC_EVM', 'BASE_USDC_1CLICK_ID'].map((k) => [k, intents[k]]))
     };
 
     return execDomain.runSwapExecutionCore({
       input,
       ports: {
         ...basePorts,
-        runPrlRoutes: (ctx) => runPrlSwapRoutesViaDomain(ctx, prlPorts),
-        runRelayRoutes: (ctx) => runRelaySwapRoutesViaDomain(ctx, relayPorts)
+        runPrlRoutes: (ctx) => runPrlSwapRoutesViaDomain(ctx, buildSwapPrlPorts({ wallet, contracts, basePorts })),
+        runRelayRoutes: (ctx) => runRelaySwapRoutesViaDomain(ctx, buildSwapRelayPorts({ wallet, intents, contracts, basePorts }))
       }
     });
   }
