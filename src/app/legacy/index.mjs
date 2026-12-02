@@ -5,5 +5,10 @@
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
 import './modules/earn-helpers.mjs';
 import './modules/send-sheet.mjs';
+import './modules/perps-chart.mjs';
+import './modules/perps-chart-canvas.mjs';
+import './modules/perps-orderbook.mjs';
+import './modules/perps-trade.mjs';
+import './modules/perps-funding.mjs';
 
 export {};

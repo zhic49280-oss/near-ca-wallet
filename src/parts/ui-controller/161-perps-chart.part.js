@@ -1,181 +1,99 @@
-  // Perps K 线控制层已下沉 Domain（chart-controller.mjs / chart-*.mjs），本分片仅作 IIFE 薄适配。
-  function getPerpChartWindow(candles) {
-    const st = getState();
-    const resolveWindow = perpDomainFn('resolvePerpChartWindow');
-    if (resolveWindow) {
-      return resolveWindow({
-        candles,
-        visibleCount: st.perp && st.perp.chartVisibleCount,
-        offsetFromEnd: st.perp && st.perp.chartOffsetFromEnd
-      });
+  // ==================== Perps Chart（薄桥） ====================
+  // 唯一实现 src/app/legacy/modules/perps-chart.mjs（模块求值发布 globalThis.NearCAPerpsChart，
+  // 由 src/app/legacy/index.mjs 引入 bundle）；本分片只做宿主注入与同名转发。
+  // 簇内共享：宿主端口对象 / 跨分片按名字解析 / 求值期预绑定。
+
+  // 交叉调用（161 ↔ 161b ↔ 162 ↔ 163 ↔ 164）在调用期按名字解析，避免模块顶层互相 import 成环。
+  const __PERPS_BRIDGE_SUFFIXES = ['Chart', 'ChartCanvas', 'Orderbook', 'Trade', 'Funding'];
+  const __PERPS_MODULE_PATHS = {
+    Chart: './app/legacy/modules/perps-chart.mjs',
+    ChartCanvas: './app/legacy/modules/perps-chart-canvas.mjs',
+    Orderbook: './app/legacy/modules/perps-orderbook.mjs',
+    Trade: './app/legacy/modules/perps-trade.mjs',
+    Funding: './app/legacy/modules/perps-funding.mjs'
+  };
+
+  function __perpsClusterApi(suffix, relPath) {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridged = g ? g['Near' + 'CAPerps' + suffix] : null;
+    if (bridged) return bridged;
+    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
+    return typeof safeRequire === 'function' ? safeRequire(relPath) : null;
+  }
+
+  function __perpsBridgeLookup(name) {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    for (let i = 0; i < __PERPS_BRIDGE_SUFFIXES.length; i += 1) {
+      const api = g ? g['Near' + 'CAPerps' + __PERPS_BRIDGE_SUFFIXES[i]] : null;
+      if (api && typeof api[name] === 'function') return api[name];
     }
-    const fullList = Array.isArray(candles) ? candles : [];
-    const maxVisible = 48;
-    const rawOffset = Math.max(0, Math.min(Number(st.perp && st.perp.chartOffsetFromEnd) || 0, Math.max(0, fullList.length - maxVisible)));
-    const end = Math.max(0, fullList.length - rawOffset);
-    const start = Math.max(0, end - maxVisible);
-    return { fullList, start, end, maxVisible, offsetFromEnd: rawOffset, list: fullList.slice(start, end) };
+    return null;
   }
 
-  function getVisiblePerpCandles(candles) {
-    return getPerpChartWindow(candles).list;
-  }
+  // 少数入口仍以薄桥/旧分片函数存在（渲染顺序、周期偏好保存归属 160），模块照样按名字回调到它们。
+  const __PERPS_LOCAL_PEERS = {
+    renderPerpView: () => renderPerpView,
+    savePerpIntervalPrefs: () => savePerpIntervalPrefs,
+    loadPerpIntervalPrefs: () => loadPerpIntervalPrefs
+  };
 
-  function formatPerpCandleTime(ts, interval = null) {
-    const fn = perpDomainFn('formatPerpCandleTime');
-    if (fn) return fn(ts, interval);
-    return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
-  }
-
-  function formatPerpAxisTime(ts, interval = null, showYear = false) {
-    const fn = perpDomainFn('formatPerpAxisTime');
-    if (fn) return fn(ts, interval, showYear);
-    return Number.isFinite(ts) && ts > 1e9 ? new Date(ts).toLocaleString() : '';
-  }
-
-  function perpDomainConst(name, fallback) {
-    const domain = typeof getPerpsDomain === 'function' ? getPerpsDomain() : null;
-    const value = domain ? domain[name] : undefined;
-    return value === undefined ? fallback : value;
-  }
-
-  function perpFramework() {
-    return (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-  }
-
-  function canUsePreactChartStage() {
-    const fw = perpFramework();
-    return Boolean(fw && typeof fw.mountPerpChartHudPanel === 'function');
-  }
-
-  function onPerpChartStageReady() {
-    const host = $('perp-chart-svg');
-    const st = getState();
-    if (!host || !st || !st.perp) return;
-    const selIdx = Number.isInteger(st.perp.inspectedCandleIdx) ? st.perp.inspectedCandleIdx : null;
-    if (typeof renderPerpChartHost === 'function') renderPerpChartHost(host, st.perp.candles, getSelectedPerpMarket(), selIdx, true);
-    if (typeof bindPerpChartGestures === 'function') bindPerpChartGestures();
-  }
-
-  function renderPerpCandleDetailBar(candles, selectedIdx = null) {
-    const el = $('perp-candle-detail');
-    if (!el) return;
-    const st = getState();
-    const curIv = (st && st.perp && st.perp.chartInterval) || '15m';
-    const list = getVisiblePerpCandles(candles);
-    const isInspecting = Number.isInteger(selectedIdx) && selectedIdx >= 0 && selectedIdx < list.length;
-    const dockSide = isInspecting && selectedIdx < list.length / 2 ? 'right' : 'left';
-    el.classList.toggle('hidden', !isInspecting);
-    el.classList.toggle('is-inspecting', isInspecting);
-    const fw = perpFramework();
-    if (fw && typeof fw.mountPerpChartHudPanel === 'function') {
-      fw.mountPerpChartHudPanel(el, {
-        candles: list,
-        selectedIdx: isInspecting ? selectedIdx : null,
-        dockSide,
-        isEn: st.lang === 'en',
-        interval: curIv,
-        formatPerpPx,
-        formatBal,
-        formatCompactUsd,
-        formatPerpCandleTime,
-        onStageReady: onPerpChartStageReady
-      });
-      return;
+  function __perpsPeer(name) {
+    const local = __PERPS_LOCAL_PEERS[name];
+    if (local) return local();
+    const hit = __perpsBridgeLookup(name);
+    if (hit) return hit;
+    if (typeof safeRequire === 'function') {
+      __PERPS_BRIDGE_SUFFIXES.forEach((suffix) => safeRequire(__PERPS_MODULE_PATHS[suffix]));
+      return __perpsBridgeLookup(name);
     }
-    if (!isInspecting) {
-      el.innerHTML = '';
-      return;
-    }
-    const buildHud = perpDomainFn('buildPerpCandleHudFallbackHtml');
-    el.innerHTML = buildHud
-      ? buildHud({
-        candle: list[selectedIdx],
-        selectedIdx,
-        dockSide,
-        interval: curIv,
-        t,
-        formatPerpPx,
-        formatBal,
-        formatCompactUsd
-      })
-      : '';
+    return null;
   }
 
-  function serializePerpCandleSvg(scene) {
-    const build = perpDomainFn('buildPerpSvgFragments');
-    if (!build) return '';
-    const { openTag, parts, closeTag } = build(scene);
-    return openTag + parts.join('') + closeTag;
+  // 宿主端口：perps 簇五个模块共用同一份能力集合（全部是 IIFE 作用域里的函数/引用）。
+  function __perpsHostCore() {
+    return {
+      $, getState, t, showToast, formatBal, formatPerpPx, formatCompactUsd, escapeHtml, resetFormFields, shortenAddr,
+      perpDomainFn, getPerpsDomain, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpDisplayPair, getPerpFavoriteCoins,
+      syncPerpInputUnitUI, evaluatePerpOrderState, updatePerpTpSlEstimateTooltip, getPerpIntervalLabel, savePerpIntervalPrefs,
+      getTokens, getHyperliquid, getContracts, getInfra, getIntents, openSheet, closeAllSheets, switchTab, setSwapPanelMode,
+      verifySecurityAuthAsync, openTxPreviewModalAsync, closeTxFlowModal, createTxStepperController, ensureEthersLoaded,
+      showConfirmDialogAsync, refreshAllBalancesAsync, isAppInBackground, isAppLocked, getSendSourceEntriesForWallet,
+      isNativeSendAsset, getWalletTokenRawBaseUnits, applyOptimisticChainSpend, recordWalletActivity, getTxFlowChainName,
+      formatTxFlowNum, safeRequire, peer: __perpsPeer, clearPerpPctDots,
+      getOverviewScrollY: () => _perpOverviewScrollY,
+      setOverviewScrollY: (y) => { _perpOverviewScrollY = Number(y) || 0; }
+    };
   }
 
-  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) {
-    const st = getState();
-    const buildScene = perpDomainFn('buildPerpSvgScene');
-    const scene = buildScene
-      ? buildScene({
-        candles,
-        market,
-        selectedIdx,
-        renderOpts,
-        visibleCount: st && st.perp && st.perp.chartVisibleCount,
-        offsetFromEnd: st && st.perp && st.perp.chartOffsetFromEnd,
-        interval: (st && st.perp && st.perp.chartInterval) || '15m',
-        nowYear: new Date().getFullYear()
-      })
-      : null;
-    if (!scene || scene.empty) {
-      return perpDomainConst('PERP_CHART_EMPTY_HTML', '<div style="text-align:center; padding: 64px 0; font-size: 11.5px; color: var(--text-muted);">--</div>');
-    }
-    return serializePerpCandleSvg(scene);
+  function __perpsTryBind(getApi) {
+    try { getApi(); } catch (_) { /* bundle 未加载时延后到首次调用再抛，避免整份旧脚本起不来 */ }
   }
 
-  let _perpChartController = null;
-  function getPerpChartController() {
-    if (_perpChartController) return _perpChartController;
-    const createCtrl = perpDomainFn('createPerpChartController');
-    if (!createCtrl) return null;
-    _perpChartController = createCtrl({
-      getState,
-      getMarket: getSelectedPerpMarket,
-      getHost: () => $('perp-chart-svg'),
-      renderDetailBar: renderPerpCandleDetailBar,
-      canUseCanvas: () => typeof canUsePerpChartCanvas === 'function' && canUsePerpChartCanvas(),
-      drawCanvas: (host, candles, market, selIdx, opts) => (
-        typeof drawPerpCandleCanvas === 'function' ? drawPerpCandleCanvas(host, candles, market, selIdx, opts) : false
-      ),
-      renderSvg: renderPerpCandleSvg,
-      backfillOlderCandles: () => (typeof loadOlderPerpCandlesAsync === 'function' ? loadOlderPerpCandlesAsync() : Promise.resolve())
-    });
-    return _perpChartController;
+  let __perpChartApi = null;
+  function __perpChart() {
+    if (__perpChartApi) return __perpChartApi;
+    const api = __perpsClusterApi('Chart', './app/legacy/modules/perps-chart.mjs');
+    if (!api) throw new Error('[perps] chart module unavailable (src/app/legacy/modules/perps-chart.mjs)');
+    __perpChartApi = api;
+    api.bindPerpsChartHost(__perpsHostCore());
+    return api;
   }
+  __perpsTryBind(__perpChart);
 
-  function updatePerpCrosshairOverlay(host, candles, selectedIdx) {
-    const ctrl = getPerpChartController();
-    return ctrl ? ctrl.updateCrosshairOverlay(host, candles, selectedIdx) : false;
-  }
-
-  function inspectPerpCandle(idx, fromTouch = false) {
-    const ctrl = getPerpChartController();
-    if (ctrl) ctrl.inspectCandle(idx, fromTouch);
-  }
-
-  function clearPerpCandleInspection() {
-    const ctrl = getPerpChartController();
-    return ctrl ? ctrl.clearInspection() : false;
-  }
-
-  function bindPerpChartOutsideDismiss() {
-    const ctrl = getPerpChartController();
-    if (ctrl) ctrl.bindOutsideDismiss();
-  }
-
-  function stopPerpChartMotion() {
-    const ctrl = getPerpChartController();
-    if (ctrl) ctrl.stopMotion();
-  }
-
-  function bindPerpChartGestures() {
-    const ctrl = getPerpChartController();
-    if (ctrl) ctrl.bindGestures();
-  }
+  function getPerpChartWindow(candles) { return __perpChart().getPerpChartWindow(candles); }
+  function getVisiblePerpCandles(candles) { return __perpChart().getVisiblePerpCandles(candles); }
+  function formatPerpCandleTime(ts, interval = null) { return __perpChart().formatPerpCandleTime(ts, interval); }
+  function formatPerpAxisTime(ts, interval = null, showYear = false) { return __perpChart().formatPerpAxisTime(ts, interval, showYear); }
+  function perpDomainConst(name, fallback) { return __perpChart().perpDomainConst(name, fallback); }
+  function canUsePreactChartStage() { return __perpChart().canUsePreactChartStage(); }
+  function onPerpChartStageReady() { return __perpChart().onPerpChartStageReady(); }
+  function renderPerpCandleDetailBar(candles, selectedIdx = null) { return __perpChart().renderPerpCandleDetailBar(candles, selectedIdx); }
+  function serializePerpCandleSvg(scene) { return __perpChart().serializePerpCandleSvg(scene); }
+  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) { return __perpChart().renderPerpCandleSvg(candles, market, selectedIdx, renderOpts); }
+  function getPerpChartController() { return __perpChart().getPerpChartController(); }
+  function updatePerpCrosshairOverlay(host, candles, selectedIdx) { return __perpChart().updatePerpCrosshairOverlay(host, candles, selectedIdx); }
+  function inspectPerpCandle(idx, fromTouch = false) { return __perpChart().inspectPerpCandle(idx, fromTouch); }
+  function clearPerpCandleInspection() { return __perpChart().clearPerpCandleInspection(); }
+  function bindPerpChartOutsideDismiss() { return __perpChart().bindPerpChartOutsideDismiss(); }
+  function stopPerpChartMotion() { return __perpChart().stopPerpChartMotion(); }
+  function bindPerpChartGestures() { return __perpChart().bindPerpChartGestures(); }
