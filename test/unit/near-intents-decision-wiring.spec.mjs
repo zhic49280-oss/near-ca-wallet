@@ -1,28 +1,25 @@
-// 真实接线测试：本轮下沉后的决策在旧分片里被真实调用（不读源码字符串，只断言运行结果）。
+// 真实接线测试：Domain 决策在 intents-api / 客户端端口注入下被真实调用（不读源码字符串，只断言运行结果）。
 // 1) 080「任意链 → Arc」：Relay vs LI.FI 比价取高、Arc 原生哨兵归一成 USDC、18→6 位换算；
 // 2) 040「0 额度直接拒」：校验在发网络请求前完成；
 // 3) 045「dry 报价超时预算来自 Domain」：/api/swap/quote 收到 7000ms，净额/手续费由 Domain 拼装。
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, expect, it, vi } from 'vitest';
+import * as realInfra from '../../src/infra/index.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.mjs';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
+import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
+import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 
-const require = createRequire(import.meta.url);
-const INTENTS_PATH = require.resolve('../../src/app-bundle.js');
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_USDC = '0x3600000000000000000000000000000000000000';
 const EVM_USER = '0x1111111111111111111111111111111111111111';
 
 function loadIntents({ requestJson }) {
-  delete require.cache[INTENTS_PATH];
-  const realInfra = require('../../src/app-bundle.js').infra;
-  globalThis.NearCAInfra = Object.assign({}, realInfra, { requestJson });
-  return require(INTENTS_PATH);
+  return createIntentsApi({
+    root: {},
+    getInfra: () => ({ ...realInfra, requestJson })
+  });
 }
-
-afterEach(() => {
-  delete globalThis.NearCAInfra;
-  delete globalThis.NearCAFramework;
-  delete require.cache[INTENTS_PATH];
-});
 
 describe('080：任意链 → Arc 的双桥比价与 Arc 资产归一（真实调用）', () => {
   it('LI.FI 输出更高时选中 LI.FI；原生哨兵地址按 USDC 处理（6 位）', async () => {
@@ -117,12 +114,17 @@ describe('045：dry 报价超时预算来自 Domain（7000ms）+ 净额由 Domai
       }
       return { ok: false, status: 404, data: {} };
     });
-    const intents = loadIntents({ requestJson });
-    // loadIntents 会重载产物（重新发布 NearCACrypto），引擎桩必须在其后安装。
-    const cryptoEngine = require('../../src/app-bundle.js').crypto;
-    cryptoEngine.signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
+    const signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
+    const client = createNearcomConfidentialClient({
+      getChains: () => nearConfidentialChains,
+      getCryptoEngine: () => ({ signNep413IntentMessageAsync }),
+      fetchJson: (url, options, timeoutMs) => requestJson(url, options, timeoutMs),
+      resolveOneClickAssetId,
+      resolveTokenDecimals: () => 6,
+      fromBaseUnits
+    });
 
-    const res = await intents.quoteNearcomConfidentialSwap({
+    const res = await client.quoteSwap({
       fromToken: { blockchain: 'near', assetId: 'nep141:wrap.near', decimals: 24 },
       toToken: { blockchain: 'near', assetId: 'nep141:usdc', decimals: 6 },
       amountRaw: '1000000',

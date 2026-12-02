@@ -7,7 +7,8 @@ import * as execRunnerCore from '../../src/domain/swap/exec-runner-core.mjs';
 import * as execRunnerPrl from '../../src/domain/swap/exec-runner-prl.mjs';
 import * as execRunnerArc from '../../src/domain/swap/exec-runner-arc.mjs';
 import * as execRunnerRelay from '../../src/domain/swap/exec-runner-relay.mjs';
-import '../../src/domain/swap/exec-bridge.mjs';
+import * as swapIndex from '../../src/domain/swap/index.mjs';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
 
 const ROOT = resolve(process.cwd());
 
@@ -158,17 +159,18 @@ function makeHarness(overrides = {}) {
 }
 
 describe('Swap execution Domain runners', () => {
-  it('NearCAExecution.swapExec exposes exact exec-runner function references', () => {
-    const bridge = globalThis.NearCAExecution && globalThis.NearCAExecution.swapExec;
-    expect(bridge).toBeTruthy();
-    expect(bridge.runSwapExecutionCore).toBe(execRunnerCore.runSwapExecutionCore);
-    expect(bridge.runPrlSwapRoutes).toBe(execRunnerPrl.runPrlSwapRoutes);
-    expect(bridge.runRelaySwapRoutes).toBe(execRunnerRelay.runRelaySwapRoutes);
-    expect(bridge.runSameChainSwapRoute).toBe(execRunnerSmart.runSameChainSwapRoute);
-    expect(bridge.runConfidentialSwapRoute).toBe(execRunnerSmart.runConfidentialSwapRoute);
-    expect(bridge.runSmartHubSwapRoute).toBe(execRunnerSmart.runSmartHubSwapRoute);
-    expect(bridge.commitInTransitSwapOrder).toBe(execRunnerShared.commitInTransitSwapOrder);
-    expect(bridge.runEvmToArcMainnet).toBe(execRunnerArc.runEvmToArcMainnet);
+  it('SWAP_EXEC_DOMAIN and domain/swap/index.mjs expose exact exec-runner function references', () => {
+    expect(SWAP_EXEC_DOMAIN).toBeTruthy();
+    for (const target of [SWAP_EXEC_DOMAIN, swapIndex]) {
+      expect(target.runSwapExecutionCore).toBe(execRunnerCore.runSwapExecutionCore);
+      expect(target.runPrlSwapRoutes).toBe(execRunnerPrl.runPrlSwapRoutes);
+      expect(target.runRelaySwapRoutes).toBe(execRunnerRelay.runRelaySwapRoutes);
+      expect(target.runSameChainSwapRoute).toBe(execRunnerSmart.runSameChainSwapRoute);
+      expect(target.runConfidentialSwapRoute).toBe(execRunnerSmart.runConfidentialSwapRoute);
+      expect(target.runSmartHubSwapRoute).toBe(execRunnerSmart.runSmartHubSwapRoute);
+      expect(target.commitInTransitSwapOrder).toBe(execRunnerShared.commitInTransitSwapOrder);
+      expect(target.runEvmToArcMainnet).toBe(execRunnerArc.runEvmToArcMainnet);
+    }
   });
 
   it('runSwapExecutionCore aborts on preflight error before locking UI or fetching quotes', async () => {

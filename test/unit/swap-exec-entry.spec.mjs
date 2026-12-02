@@ -14,7 +14,8 @@ import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/sw
 import { scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
 import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
 import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.mjs';
-import * as execBridge from '../../src/domain/swap/exec-bridge.mjs';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
+import * as swapIndex from '../../src/domain/swap/index.mjs';
 
 const tEn = (zh, en) => en || zh;
 const tZh = (zh) => zh;
@@ -184,12 +185,12 @@ describe('端口装配与 Domain 桥接线', () => {
     expect(typeof ports.broadcastOriginDepositTx).toBe('function');
   });
 
-  it('exec-bridge 发布的是同一批函数引用', () => {
-    const bridge = globalThis.NearCAExecution && globalThis.NearCAExecution.swapExec;
-    expect(bridge).toBeTruthy();
-    expect(bridge.planSwapExecutionEntry).toBe(planSwapExecutionEntry);
-    expect(bridge.buildSwapExecBasePorts).toBe(buildSwapExecBasePorts);
-    expect(execBridge).toBeTruthy();
+  it('SWAP_EXEC_DOMAIN 与 domain/swap/index.mjs 暴露同一批函数引用', () => {
+    expect(SWAP_EXEC_DOMAIN).toBeTruthy();
+    expect(SWAP_EXEC_DOMAIN.planSwapExecutionEntry).toBe(planSwapExecutionEntry);
+    expect(SWAP_EXEC_DOMAIN.buildSwapExecBasePorts).toBe(buildSwapExecBasePorts);
+    expect(swapIndex.planSwapExecutionEntry).toBe(planSwapExecutionEntry);
+    expect(swapIndex.buildSwapExecBasePorts).toBe(buildSwapExecBasePorts);
   });
 });
 

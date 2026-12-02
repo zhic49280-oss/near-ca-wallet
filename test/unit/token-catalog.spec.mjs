@@ -2,10 +2,8 @@
 // 覆盖：已知代币精度/合约地址、同一地址不同链不混淆、图标回退顺序、索引与价格回填、兼容层引用转发。
 // 断言全部是已知答案（公开合约地址与链上 decimals），不做源码字符串断言。
 import { describe, it, expect } from 'vitest';
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import * as infraIndex from '../../src/infra/index.mjs';
 
 import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.mjs';
 import { DEX_CHAIN_TOKENS } from '../../src/infra/token-catalog-dex.mjs';
@@ -30,9 +28,6 @@ import {
   NEAR_ASSET_DECIMALS,
   isRejectedNearFtIcon
 } from '../../src/infra/token-catalog.mjs';
-
-const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const core = (blockchain, symbol) =>
   UNIFIED_CORE_TOKENS.find((t) => t.blockchain === blockchain && t.symbol === symbol);
@@ -268,35 +263,30 @@ describe('目录访问器与价格回填', () => {
   });
 });
 
-describe('兼容层 NearCATokens 只转发引用（数据表只有一份）', () => {
-  const legacyPath = path.join(ROOT, 'src', 'app-bundle.js');
-  const infraPath = path.join(ROOT, 'src', 'app-bundle.js');
-  const built = fs.existsSync(legacyPath) && fs.existsSync(infraPath);
-
-  it.skipIf(!built)('window.NearCATokens 暴露的是 Infra 打包产物的原对象而非副本', () => {
-    const legacy = require(legacyPath).tokens;
-    const bundle = require(infraPath).infra;
-    expect(legacy.UNIFIED_CORE_TOKENS).toBe(bundle.UNIFIED_CORE_TOKENS);
-    expect(legacy.DEX_CHAIN_TOKENS).toBe(bundle.DEX_CHAIN_TOKENS);
-    expect(legacy.TOKEN_ICON_MAP).toBe(bundle.TOKEN_ICON_MAP);
-    expect(legacy.LOCAL_TOKEN_ICON_MAP).toBe(bundle.LOCAL_TOKEN_ICON_MAP);
-    expect(legacy.CHAIN_META).toBe(bundle.CHAIN_META);
-    expect(legacy.resolveTokenIcon).toBe(bundle.resolveTokenIcon);
-    expect(legacy.setLiveDefuseTokens).toBe(bundle.setLiveDefuseTokens);
-    expect(legacy.renderTokenIconWithBadge).toBe(bundle.renderTokenIconWithBadge);
-    expect(legacy.findTokenByAssetId).toBe(bundle.findTokenByAssetId);
+describe('TOKEN_REGISTRY 只转发 Infra 导出引用（数据表只有一份）', () => {
+  it('TOKEN_REGISTRY 暴露的是 Infra 出口的原对象而非副本', () => {
+    expect(TOKEN_REGISTRY.UNIFIED_CORE_TOKENS).toBe(infraIndex.UNIFIED_CORE_TOKENS);
+    expect(TOKEN_REGISTRY.DEX_CHAIN_TOKENS).toBe(infraIndex.DEX_CHAIN_TOKENS);
+    expect(TOKEN_REGISTRY.TOKEN_ICON_MAP).toBe(infraIndex.TOKEN_ICON_MAP);
+    expect(TOKEN_REGISTRY.LOCAL_TOKEN_ICON_MAP).toBe(infraIndex.LOCAL_TOKEN_ICON_MAP);
+    expect(TOKEN_REGISTRY.CHAIN_META).toBe(infraIndex.CHAIN_META);
+    expect(TOKEN_REGISTRY.resolveTokenIcon).toBe(infraIndex.resolveTokenIcon);
+    expect(TOKEN_REGISTRY.setLiveDefuseTokens).toBe(infraIndex.setLiveDefuseTokens);
+    expect(TOKEN_REGISTRY.renderTokenIconWithBadge).toBe(infraIndex.renderTokenIconWithBadge);
+    expect(TOKEN_REGISTRY.findTokenByAssetId).toBe(infraIndex.findTokenByAssetId);
   });
 
-  it.skipIf(!built)('兼容层改价对旧消费者引用的同一对象可见', () => {
-    const legacy = require(legacyPath);
-    const same = legacy.UNIFIED_CORE_TOKENS.find((t) => t.assetId === 'nep141:wrap.near');
+  it('经 TOKEN_REGISTRY 改价对直接导入的 UNIFIED_CORE_TOKENS 同一对象可见', () => {
+    const same = infraIndex.UNIFIED_CORE_TOKENS.find((t) => t.assetId === 'nep141:wrap.near');
+    const prevPrice = same.price;
     try {
-      legacy.setLiveDefuseTokens([
+      TOKEN_REGISTRY.setLiveDefuseTokens([
         { assetId: 'nep141:wrap.near', symbol: 'NEAR', blockchain: 'near', price: 9.99 }
       ]);
       expect(same.price).toBe(9.99);
     } finally {
-      legacy.setLiveDefuseTokens([]);
+      TOKEN_REGISTRY.setLiveDefuseTokens([]);
+      same.price = prevPrice;
     }
   });
 });

@@ -1,7 +1,10 @@
 // 真实行为测试：Smart Hub 路由下沉后的 Domain 唯一实现（腿判定 / 组合剪枝 / 候选排序 / 阶段明细 / 服务费）
-// + 070 旧分片薄 delegate 端到端接线（注入的 1Click 与 Ref 报价端口，已知答案金额）。
+// + 客户端端到端接线（注入的 1Click 与 Ref 报价端口，已知答案金额）。
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { quoteSmartHubRouteClient } from '../../src/domain/swap/intents-smarthub-client.mjs';
+import { quoteRawOneClickClient } from '../../src/domain/swap/intents-oneclick-client.mjs';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
+import { fromBaseUnits, resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';
 import {
   SMART_HUB_POOLS,
   SMART_HUB_USDC_CONTRACT,
@@ -26,7 +29,6 @@ import {
   isDirectHubBridge
 } from '../../src/domain/swap/smart-hub.mjs';
 
-const require = createRequire(import.meta.url);
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const EVM_CHAINS = ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'];
@@ -228,33 +230,30 @@ describe('阶段明细与服务费', () => {
   });
 });
 
-// ---- 070 薄 delegate 端到端（注入 1Click / Ref 报价端口，已知答案） ----
-function loadNearIntentsWithHubStubs({ oneClickRate = 95n } = {}) {
-  const realInfra = require('../../src/app-bundle.js').infra;
-  globalThis.NearCAInfra = Object.assign({}, realInfra, {
-    createOneClickService: () => ({
-      quote: vi.fn(async (params) => ({ ok: true, amountOut: String((BigInt(params.amountRaw) * oneClickRate) / 100n) }))
-    })
-  });
-  globalThis.NearCAContracts = {
-    quoteNearRefFinanceSwap: vi.fn(async ({ amountRaw }) => ({ ok: true, amountOut: String((BigInt(amountRaw) * 99n) / 100n), label: 'Ref v2' }))
+// ---- Smart Hub 客户端端到端（注入 1Click / Ref 报价端口，已知答案） ----
+function loadNearIntentsWithHubStubs({ oneClickRate = 95n, extraContracts = {} } = {}) {
+  const oneClickService = {
+    quote: vi.fn(async (params) => ({ ok: true, amountOut: String((BigInt(params.amountRaw) * oneClickRate) / 100n) }))
   };
-  const intentsPath = require.resolve('../../src/app-bundle.js');
-  delete require.cache[intentsPath];
-  const surface = require('../../src/app-bundle.js');
-  // 产物求值会发布真实 NearCAInfra/NearCAContracts：端口桩必须在 require 之后装上。
-  globalThis.NearCAInfra = Object.assign({}, globalThis.NearCAInfra || {}, {
-    createOneClickService: () => ({
-      quote: vi.fn(async (params) => ({ ok: true, amountOut: String((BigInt(params.amountRaw) * oneClickRate) / 100n) }))
-    })
-  });
-  globalThis.NearCAContracts = {
-    quoteNearRefFinanceSwap: vi.fn(async ({ amountRaw }) => ({ ok: true, amountOut: String((BigInt(amountRaw) * 99n) / 100n), label: 'Ref v2' }))
+  const contracts = {
+    quoteNearRefFinanceSwap: vi.fn(async ({ amountRaw }) => ({ ok: true, amountOut: String((BigInt(amountRaw) * 99n) / 100n), label: 'Ref v2' })),
+    ...extraContracts
   };
-  return surface.intents;
+  return {
+    contracts,
+    quoteSmartHubRoute: (params) => quoteSmartHubRouteClient(params, {
+      contracts,
+      resolveOneClickAssetId,
+      resolveTokenDecimals: (id) => resolveAssetDecimals(id),
+      fromBaseUnits,
+      quoteRawOneClick: (p) => quoteRawOneClickClient(p, { getOneClickService: () => oneClickService }),
+      safeRaceWithGraceWindow: (ps) => Promise.allSettled(ps),
+      translate: (_zh, en) => en
+    })
+  };
 }
 
-describe('070 薄 delegate 端到端（路径选择 + 已知答案金额）', () => {
+describe('Smart Hub 客户端端到端（路径选择 + 已知答案金额）', () => {
   const baseParams = {
     fromToken: { blockchain: 'near', symbol: 'USDC', assetId: 'nep141:usdc', contractAddress: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', decimals: 6 },
     toToken: { blockchain: 'sol', symbol: 'SOL', assetId: 'nep141:sol.omft.near', decimals: 9 },
@@ -287,8 +286,12 @@ describe('070 薄 delegate 端到端（路径选择 + 已知答案金额）', ()
   });
 
   it('目标链 DEX-only 时桥出后接本链 DEX，阶段数与金额按真实报价', async () => {
-    const nearIntents = loadNearIntentsWithHubStubs({ oneClickRate: 100n });
-    globalThis.NearCAContracts.quoteSolanaJupiterSwap = vi.fn(async ({ amountRaw }) => ({ outAmount: String((BigInt(amountRaw) * 50n) / 100n), bestSource: 'Jupiter' }));
+    const nearIntents = loadNearIntentsWithHubStubs({
+      oneClickRate: 100n,
+      extraContracts: {
+        quoteSolanaJupiterSwap: vi.fn(async ({ amountRaw }) => ({ outAmount: String((BigInt(amountRaw) * 50n) / 100n), bestSource: 'Jupiter' }))
+      }
+    });
     const res = await nearIntents.quoteSmartHubRoute({
       ...baseParams,
       toToken: { blockchain: 'sol', symbol: 'BONK', assetId: 'solana:BonkMint', contractAddress: 'BonkMint', decimals: 5 },

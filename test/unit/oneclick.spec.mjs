@@ -1,7 +1,7 @@
 // 真实行为测试：src/infra/oneclick.mjs（参数归一 / dry·real / 错误分类 / 重试与冷却 / 轮询判定 / 接线）。
 // 红线断言：任何失败都必须 ok:false + errorCode，绝不返回占位报价或 0 金额。
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 import {
   normalizeQuoteParams,
   buildQuoteRequestBody,
@@ -17,8 +17,6 @@ import {
   ONECLICK_ERROR,
   ONECLICK_QUOTE_CACHE_TTL_MS
 } from '../../src/infra/oneclick.mjs';
-
-const require = createRequire(import.meta.url);
 
 const RESOLVE = (asset, hint) => {
   if (asset === 'NEAR') return `${hint ? `${hint}:` : ''}nep141:wrap.near`;
@@ -309,18 +307,15 @@ describe('createOneClickService：真实请求编排', () => {
   });
 });
 
-describe('旧分片接线：040-oneclick 必须调用 Infra 1Click 服务', () => {
+describe('Intents 1Click 接线：必须调用注入的 Infra 1Click 服务', () => {
   function loadIntents(infra) {
-    const intentsPath = require.resolve('../../src/app-bundle.js');
-    delete require.cache[intentsPath];
-    const surface = require(intentsPath);
-    // 产物求值会发布真实 NearCAInfra；注入的桩必须在 require 之后安装（模块按调用期解析）。
-    if (infra === undefined) delete globalThis.NearCAInfra;
-    else globalThis.NearCAInfra = infra;
-    return surface;
+    return createIntentsApi({
+      root: {},
+      getInfra: () => infra
+    });
   }
 
-  it('报价由 Infra 服务产生，金额过低提示在旧层翻译成文案', async () => {
+  it('报价由 Infra 服务产生，金额过低提示在 Domain 层翻译成文案', async () => {
     const quote = vi.fn(async () => ({
       ok: false,
       quote: null,
@@ -347,7 +342,6 @@ describe('旧分片接线：040-oneclick 必须调用 Infra 1Click 服务', () =
     expect(quote).toHaveBeenCalledTimes(1);
     expect(res.ok).toBe(false);
     expect(res.error).toContain('1.5');
-    delete globalThis.NearCAInfra;
   });
 
   it('缺少 Infra 1Click 服务时返回明确失败（绝不给假报价）', async () => {
@@ -364,6 +358,5 @@ describe('旧分片接线：040-oneclick 必须调用 Infra 1Click 服务', () =
     expect(res.quote).toBeNull();
     expect(warn.mock.calls.some((c) => String(c[0]).includes('[oneclick]'))).toBe(true);
     warn.mockRestore();
-    delete globalThis.NearCAInfra;
   });
 });

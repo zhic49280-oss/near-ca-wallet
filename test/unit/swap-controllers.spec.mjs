@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as swapIndex from '../../src/domain/swap/index.mjs';
-import '../../src/domain/swap/swap-bridge.mjs';
 import {
   resolveCachedSwapCatalog,
   doesSwapRouteRequireSelfRecipient,
@@ -37,16 +36,14 @@ const WALLET = {
   nativeBalances: { near: 5, sol: 1, base: 0.5 }
 };
 
-describe('swap-bridge & index controller exports', () => {
-  it('publishes identical controller function references on NearCAExecution.swap and domain/swap/index.mjs', () => {
-    const bridge = globalThis.NearCAExecution && globalThis.NearCAExecution.swap;
-    expect(bridge).toBeTruthy();
-    expect(bridge.resolveCachedSwapCatalog).toBe(swapIndex.resolveCachedSwapCatalog);
-    expect(bridge.reconcileSwapLiveGasBeforeSign).toBe(swapIndex.reconcileSwapLiveGasBeforeSign);
-    expect(bridge.buildSwapRenderModel).toBe(swapIndex.buildSwapRenderModel);
-    expect(bridge.executeSetSwapMaxAmount).toBe(swapIndex.executeSetSwapMaxAmount);
-    expect(bridge.createSwapQuoteController).toBe(swapIndex.createSwapQuoteController);
-    expect(bridge.createSwapOrderController).toBe(swapIndex.createSwapOrderController);
+describe('domain/swap/index controller exports', () => {
+  it('publishes identical controller function references on domain/swap/index.mjs and source modules', () => {
+    expect(swapIndex.resolveCachedSwapCatalog).toBe(resolveCachedSwapCatalog);
+    expect(swapIndex.reconcileSwapLiveGasBeforeSign).toBe(reconcileSwapLiveGasBeforeSign);
+    expect(swapIndex.buildSwapRenderModel).toBe(buildSwapRenderModel);
+    expect(swapIndex.executeSetSwapMaxAmount).toBe(executeSetSwapMaxAmount);
+    expect(swapIndex.createSwapQuoteController).toBe(createSwapQuoteController);
+    expect(swapIndex.createSwapOrderController).toBe(createSwapOrderController);
   });
 });
 

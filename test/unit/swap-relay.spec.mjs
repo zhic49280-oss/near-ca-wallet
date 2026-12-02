@@ -1,7 +1,8 @@
 // 真实行为测试：src/domain/swap/relay.mjs（阶段判定 / 候选选择 / 金额与手续费对账 /
-// 状态机与超时恢复 / 幂等去重 / NEP-413 发布决策）+ 080 旧分片接线。
-import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+// 状态机与超时恢复 / 幂等去重 / NEP-413 发布决策）+ 跨链中继接线。
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as realInfra from '../../src/infra/index.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 import * as relay from '../../src/domain/swap/relay.mjs';
 import {
   RELAY_STAGE,
@@ -27,7 +28,7 @@ import {
   nextRelayCooldownUntil
 } from '../../src/domain/swap/relay.mjs';
 
-const require = createRequire(import.meta.url);
+vi.mock('../../src/domain/swap/relay.mjs', { spy: true });
 const SOL_NATIVE = 'So11111111111111111111111111111111111111112';
 const EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const RESOLVE = (token) => (token && token.assetId) || '';
@@ -417,35 +418,38 @@ describe('NEP-413 发布决策与编排', () => {
   });
 });
 
-describe('080 旧分片接线：跨链中继必须调用 Domain 决策', () => {
-  const intentsPath = require.resolve('../../src/app-bundle.js');
+describe('跨链中继接线：必须调用 Domain 决策', () => {
+  const origFetch = globalThis.fetch;
 
-  function loadIntents(framework, fetchImpl) {
-    delete require.cache[intentsPath];
-    const surface = require(intentsPath);
-    // 产物求值会重新发布 NearCAFramework：Domain 桩必须在 require 之后安装（调用期解析）。
-    globalThis.NearCAFramework = framework;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    globalThis.fetch = origFetch;
+  });
+
+  function loadIntents(fetchImpl) {
     globalThis.fetch = fetchImpl;
-    if (globalThis.NearCAExecution) delete globalThis.NearCAExecution.nearIntents;
-  return surface;
+    return createIntentsApi({
+      root: {},
+      getInfra: () => realInfra
+    });
   }
 
   const jsonResponse = (obj, status = 200) =>
     new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
 
   it('selectRelayQuote 的决定被直接返回；分析收到真实代币参数', async () => {
-    const analyzeRelayQuoteContext = vi.fn(() => ({
+    const analyzeSpy = vi.spyOn(relay, 'analyzeRelayQuoteContext').mockImplementation(() => ({
       fastDirectPair: false,
       tryConfidential: false,
       prlInvolved: false,
       lowNearGas: false
     }));
-    const selectRelayQuote = vi.fn(() => ({
+    const selectSpy = vi.spyOn(relay, 'selectRelayQuote').mockImplementation(() => ({
       quote: { ok: true, amountOut: '777', compositeType: 'SMART_HUB_ROUTE' },
       picked: 'smart',
       reason: 'best'
     }));
-    const intents = loadIntents({ ...relay, analyzeRelayQuoteContext, selectRelayQuote }, async () => jsonResponse({}, 404));
+    const intents = loadIntents(async () => jsonResponse({}, 404));
     const fromToken = { blockchain: 'sol', assetId: 'nep141:origin.test', contractAddress: null };
     const toToken = { blockchain: 'eth', assetId: 'nep141:dest.test', contractAddress: null };
     const res = await intents.quoteCrossChainWithDexRelay({
@@ -455,14 +459,14 @@ describe('080 旧分片接线：跨链中继必须调用 Domain 决策', () => {
       slippageBps: 100,
       recipient: '0xabc'
     });
-    expect(analyzeRelayQuoteContext).toHaveBeenCalledTimes(1);
-    expect(analyzeRelayQuoteContext.mock.calls[0][0]).toMatchObject({ fromToken, toToken, requireThirdPartyRecipient: false });
-    expect(selectRelayQuote).toHaveBeenCalledTimes(1);
+    expect(analyzeSpy).toHaveBeenCalledTimes(1);
+    expect(analyzeSpy.mock.calls[0][0]).toMatchObject({ fromToken, toToken, requireThirdPartyRecipient: false });
+    expect(selectSpy).toHaveBeenCalledTimes(1);
     expect(res).toMatchObject({ ok: true, amountOut: '777', compositeType: 'SMART_HUB_ROUTE' });
   });
 
   it('订单状态轮询判定来自 Domain（终态不再轮询）', async () => {
-    const intents = loadIntents({ ...relay }, async (url) => {
+    const intents = loadIntents(async (url) => {
       if (String(url).includes('/status')) return jsonResponse({ status: 'SUCCESS' });
       return jsonResponse({}, 404);
     });
@@ -474,7 +478,7 @@ describe('080 旧分片接线：跨链中继必须调用 Domain 决策', () => {
 
   it('同一充值 txHash 重复提交只打一次接口（幂等去重）', async () => {
     const posts = [];
-    const intents = loadIntents({ ...relay }, async (url, opts) => {
+    const intents = loadIntents(async (url, opts) => {
       posts.push({ url: String(url), body: opts && opts.body });
       if (String(url).includes('/deposit/submit')) return jsonResponse({ ok: true });
       return jsonResponse({}, 404);

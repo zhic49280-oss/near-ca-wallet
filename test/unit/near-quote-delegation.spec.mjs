@@ -1,18 +1,19 @@
-// 旧分片 030/050/060 的薄 delegate 行为测试：证明它们调用的就是唯一实现，且响应与实现本身一致。
+// 030/050/060 的 Domain/Chains 客户端行为测试：证明通过 intents-api 与客户端端口调用的就是唯一实现。
 // 全部真实调用（假 RPC / 假 HTTP 只替换网络，不替换算法），不读源码文本。
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createRequire } from 'node:module';
 import * as refDexChains from '../../src/chains/near/ref-dex.mjs';
+import * as realInfra from '../../src/infra/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.mjs';
+import { resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';
 import { parseNearSmartRouterData, buildNearSmartRouterUrl, quoteNearSmartRouterPath } from '../../src/domain/swap/near-smart-router.mjs';
 import { pickBestNearPairQuote } from '../../src/domain/swap/near-pair.mjs';
 
-const require = createRequire(import.meta.url);
-const surface = require('../../src/app-bundle.js');
-const intents = surface.intents;
-// 本测试的错误文案断言为英文：显式把语言设为 en（浏览器同款读取路径 NearCAState.lang）。
-surface.state.lang = 'en';
-// 旧分片在 Node 里走 require 拿 Chains/Domain 实现；这里用同一条 require 缓存取实例，才能断言“同一份对象”。
-const refDexViaRequire = require('../../src/chains/near/ref-dex.mjs');
+const intents = createIntentsApi({
+  root: {},
+  getInfra: () => realInfra
+});
 
 const USDC = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 const QTC = 'qtc.omft.near';
@@ -56,10 +57,7 @@ afterEach(() => {
 
 describe('030：DCL 池表与报价只有 Chains 一份实现', () => {
   it('NEAR_DCL_POOLS 逐键指向 Chains 的同一对象（不是第二份副本）', () => {
-    // 产物与测试各自一份 ESM 实例（跨加载器不能比对象身份）：逐值相等 + 两个旧出口同引用。
-    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toEqual(refDexViaRequire.NEAR_DCL_POOLS[DCL_PAIR]);
-    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toBe(surface.contracts.NEAR_DCL_POOLS[DCL_PAIR]);
-    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toEqual(refDexChains.NEAR_DCL_POOLS[DCL_PAIR]);
+    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toBe(refDexChains.NEAR_DCL_POOLS[DCL_PAIR]);
     expect(Object.keys(intents.NEAR_DCL_POOLS).sort()).toEqual(Object.keys(refDexChains.NEAR_DCL_POOLS).sort());
     expect(refDexChains.NEAR_DCL_POOLS[DCL_PAIR]).toEqual([DCL_POOL]);
   });
@@ -132,37 +130,40 @@ describe('030：SmartRouter 报价委托 Domain（唯一一份解析/回退）',
 
 describe('050：NEAR 同链比价委托 Domain（唯一一份归一/排序）', () => {
   it('只有 Ref 有价时按 Domain 规则归一金额与费率', async () => {
-    const contracts = globalThis.NearCAContracts || require('../../src/app-bundle.js').contracts;
-    const original = contracts.quoteNearRefFinanceSwap;
-    const originalDcl = contracts.quoteNearDclPoolSwap;
-    contracts.quoteNearRefFinanceSwap = async () => ({ ok: true, amountOut: '9900', serviceFeeBps: 0, routeSource: 'Ref Finance' });
-    contracts.quoteNearDclPoolSwap = async () => ({ ok: false, error: 'no dcl' });
-    stubFetch(() => ({ status: 404, data: {} }));
-    try {
-      const res = await intents.quoteBestNearPairSwap({
-        fromToken: { assetId: `nep141:${USDC}`, contractAddress: USDC, decimals: 6, blockchain: 'near' },
-        toToken: { assetId: 'nep141:wrap.near', contractAddress: 'wrap.near', decimals: 24, blockchain: 'near' },
-        amountRaw: '12000000',
-        slippageBps: 100,
-        recipient: 'alice.near',
-        nearAccountId: 'alice.near'
-      });
-      const expected = pickBestNearPairQuote({
-        outDecimals: 24,
-        entries: [{ source: 'Ref Finance V2', quote: { ok: true, amountOut: '9900', serviceFeeBps: 0, routeSource: 'Ref Finance' }, defaultFeeBps: 0 }]
-      });
-      expect(res.ok).toBe(true);
-      expect(res.bestSource).toBe('Ref Finance V2');
-      expect(res.amountOut).toBe('9900');
-      expect(res.amountOutFormatted).toBe(expected.best.payload.amountOutFormatted);
-      expect(res.amountOutFormatted).toBe('0.0000000000000000000099');
-      expect(res.serviceFeeBps).toBe(0);
-      expect(res.comparedRoutesCount).toBe(1);
-      expect(res.routeLabel).toBe('Ref Finance V2');
-    } finally {
-      contracts.quoteNearRefFinanceSwap = original;
-      contracts.quoteNearDclPoolSwap = originalDcl;
-    }
+    const contracts = {
+      quoteNearRefFinanceSwap: async () => ({ ok: true, amountOut: '9900', serviceFeeBps: 0, routeSource: 'Ref Finance' }),
+      quoteNearDclPoolSwap: async () => ({ ok: false, error: 'no dcl' })
+    };
+    const res = await quoteBestNearPairSwapClient({
+      fromToken: { assetId: `nep141:${USDC}`, contractAddress: USDC, decimals: 6, blockchain: 'near' },
+      toToken: { assetId: 'nep141:wrap.near', contractAddress: 'wrap.near', decimals: 24, blockchain: 'near' },
+      amountRaw: '12000000',
+      slippageBps: 100,
+      recipient: 'alice.near',
+      nearAccountId: 'alice.near'
+    }, {
+      contracts,
+      resolveTokenDecimals: (id) => resolveAssetDecimals(id),
+      quoteRawOneClick: async () => ({ ok: false }),
+      quoteNearcomConfidentialSwap: async () => ({ ok: false }),
+      quoteRefSmartRouterPath: async () => ({ ok: false }),
+      quoteNearDclPoolSwap: contracts.quoteNearDclPoolSwap,
+      quoteCompositePrlSwap: async () => ({ ok: false }),
+      safeRaceWithGraceWindow: (ps) => Promise.allSettled(ps),
+      translate: (_zh, en) => en
+    });
+    const expected = pickBestNearPairQuote({
+      outDecimals: 24,
+      entries: [{ source: 'Ref Finance V2', quote: { ok: true, amountOut: '9900', serviceFeeBps: 0, routeSource: 'Ref Finance' }, defaultFeeBps: 0 }]
+    });
+    expect(res.ok).toBe(true);
+    expect(res.bestSource).toBe('Ref Finance V2');
+    expect(res.amountOut).toBe('9900');
+    expect(res.amountOutFormatted).toBe(expected.best.payload.amountOutFormatted);
+    expect(res.amountOutFormatted).toBe('0.0000000000000000000099');
+    expect(res.serviceFeeBps).toBe(0);
+    expect(res.comparedRoutesCount).toBe(1);
+    expect(res.routeLabel).toBe('Ref Finance V2');
   });
 });
 
@@ -224,25 +225,20 @@ describe('060：桥接报价走 Infra 的请求/响应归一', () => {
   });
 });
 
-describe('浏览器桥接：旧分片取到的就是 Domain/Chains 的同一份实现', () => {
-  it('NearCAExecution.nearPair / .nearSmartRouter 指向模块导出本身', async () => {
-    await import('../../src/domain/swap/index.mjs');
-    const host = globalThis.NearCAExecution || {};
-    expect(host.nearPair).toBeTruthy();
-    expect(host.nearPair.pickBestNearPairQuote).toBe(pickBestNearPairQuote);
-    expect(host.nearPair.formatBaseUnitsExact).toBeTypeOf('function');
-    expect(host.nearSmartRouter.quoteNearSmartRouterPath).toBe(quoteNearSmartRouterPath);
-    expect(host.nearSmartRouter.parseNearSmartRouterData).toBe(parseNearSmartRouterData);
-    // 既有 Chains 桥接不能被本次新增覆盖
-    expect(host.nearRefDex.quoteNearDclPoolSwap).toBe(refDexChains.quoteNearDclPoolSwap);
+describe('Domain / Chains 出口一致性：引用唯一且无敏感字段', () => {
+  it('domain/swap/index.mjs 导出指向 nearPair / nearSmartRouter 源模块本身', () => {
+    expect(swapIndex.pickBestNearPairQuote).toBe(pickBestNearPairQuote);
+    expect(swapIndex.formatBaseUnitsExact).toBeTypeOf('function');
+    expect(swapIndex.quoteNearSmartRouterPath).toBe(quoteNearSmartRouterPath);
+    expect(swapIndex.parseNearSmartRouterData).toBe(parseNearSmartRouterData);
+    expect(refDexChains.quoteNearDclPoolSwap).toBeTypeOf('function');
   });
 
-  it('桥接里没有钱包/私钥字段（只发布函数与常量）', async () => {
-    await import('../../src/domain/swap/index.mjs');
+  it('Domain / Chains 出口没有钱包/私钥字段（只发布函数与常量）', () => {
     const forbidden = new Set(['privateKey', 'nearPrivateKey', 'mnemonic', 'wallet', 'secretKey', 'seed', 'nearPrivateSeedHex']);
-    for (const name of ['nearPair', 'nearSmartRouter']) {
-      for (const key of Object.keys(globalThis.NearCAExecution[name] || {})) {
-        expect(forbidden.has(key), `${name}.${key} 不应出现在桥接里`).toBe(false);
+    for (const [name, ns] of [['swapIndex', swapIndex], ['refDexChains', refDexChains]]) {
+      for (const key of Object.keys(ns)) {
+        expect(forbidden.has(key), `${name}.${key} 不应出现在导出里`).toBe(false);
       }
     }
   });

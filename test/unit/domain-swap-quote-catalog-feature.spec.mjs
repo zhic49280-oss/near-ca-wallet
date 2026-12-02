@@ -137,7 +137,10 @@ describe('createSwapQuoteFeature · 端口 fail-closed、框架选择与滑点�
       getState: () => ({ swap: { amountIn: '', slippageBps: 100 }, getActiveWallet: () => null }),
       getTokens: () => ({}),
       getSwapStateApi: () => ({ getSwapDomain: () => ({ normalizeSwapSlippageBps }) }),
-      getSwapCatalogApi: () => ({ getNearCAFramework: () => null, updateSwapPrimaryButtonState: () => {} }),
+      getSwapCatalogApi: () => ({
+        ...createSwapCatalogFeature({ getFramework: () => null }),
+        updateSwapPrimaryButtonState: () => {}
+      }),
       ...overrides
     });
   }
@@ -206,8 +209,8 @@ describe('createSwapQuoteFeature · 端口 fail-closed、框架选择与滑点�
     const quote = makeQuoteFeature({
       $: (id) => (id === 'swap-quote-route' ? routeEl : null),
       getState: () => state,
-      getSwapCatalogApi: () => ({
-        getNearCAFramework: () => ({
+      getSwapCatalogApi: () => createSwapCatalogFeature({
+        getFramework: () => ({
           mountSwapRouteInfoPanel: (el, args) => { panelArgs = { el, args }; }
         })
       })
@@ -237,7 +240,10 @@ describe('createSwapQuoteFeature · 端口 fail-closed、框架选择与滑点�
       $: (id) => (id === 'swap-error-banner' ? banner : null),
       getState: () => state,
       toUserFriendlyError: (msg) => `友好:${msg}`,
-      getSwapCatalogApi: () => ({ getNearCAFramework: () => null, updateSwapPrimaryButtonState: refresh })
+      getSwapCatalogApi: () => ({
+        ...createSwapCatalogFeature({ getFramework: () => null }),
+        updateSwapPrimaryButtonState: refresh
+      })
     });
 
     quote.setSwapError('boom');

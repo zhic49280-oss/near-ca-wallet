@@ -1,10 +1,16 @@
-// 真实行为测试：120 分片（executeActiveSwap）的入口准入必须调用 Domain 判定并在本地中止 ——
+// 真实行为测试：兑换执行入口准入必须调用 Domain 判定并在本地中止 ——
 // 零金额 / 多段在途 都不得触发任何网络请求，也不得进入执行态。
-// 通过加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码）触发。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
+import { createSwapState } from '../../src/app/store/swap-state.mjs';
+import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.mjs';
+import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { normalizeWalletRecord, setCryptoEngineResolver } from '../../src/app/store/state-core.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
+import { showToast, resetToastState } from '../../src/app/store/toast.mjs';
+import { formatBal, formatUsd, formatTokenPrice, shortenAddr } from '../../src/domain/shared/format.mjs';
 
-const require = createRequire(import.meta.url);
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 function makeClassList(el) {
@@ -40,7 +46,7 @@ function makeElement(id, tag = 'div') {
 
 const domMap = new Map();
 let env = null;
-let ui;
+let execCore;
 let state;
 
 beforeAll(() => {
@@ -66,16 +72,8 @@ beforeAll(() => {
   globalThis.window = globalThis;
   env = () => { delete globalThis.document; delete globalThis.window; };
 
-  state = require('../../src/app-bundle.js').state;
-  require('../../src/domain/swap/index.mjs');
-  ui = require('../../src/app-bundle.js').ui;
-  // 假 DOM：摘掉产物自带框架的 Preact 挂载入口，保留纯函数。
-  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
-  for (const k of Object.keys(globalThis.NearCAFramework)) {
-    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
-  }
-  state.initState();
-  const wallet = state.normalizeWalletRecord({
+  setCryptoEngineResolver(() => cryptoEngine);
+  const wallet = normalizeWalletRecord({
     id: 'w_swap_wiring',
     mnemonic: MNEMONIC,
     nearNamedAccount: 'alice.near',
@@ -84,12 +82,122 @@ beforeAll(() => {
     splBalances: {},
     solAtaMints: {}
   });
-  state.wallets = [wallet];
-  state.activeWalletId = wallet.id;
-  state.lang = 'zh';
+  state = {
+    wallets: [wallet],
+    activeWalletId: wallet.id,
+    lang: 'zh',
+    liveTokens: [],
+    dynamicSolTokens: [],
+    swap: {
+      fromAssetId: 'nep141:wrap.near',
+      toAssetId: 'nep141:sol.omft.near',
+      amountIn: '0',
+      amountOut: '',
+      slippageBps: 100,
+      gasReserveMode: 'auto',
+      recipientAddress: '',
+      quoteData: null,
+      activeOrder: null,
+      _executing: false,
+      _lastError: ''
+    },
+    getActiveWallet: () => state.wallets[0] || null
+  };
+
+  const $ = (id) => domMap.get(id) || null;
+  const t = (zh, en) => (state.lang === 'zh' ? zh : en);
+  let swapCatalog;
+  let swapQuote;
+  const swapState = createSwapState({
+    $,
+    getState: () => state,
+    getTokens: () => TOKEN_REGISTRY,
+    getContracts: () => ({}),
+    getIntents: () => ({}),
+    t,
+    evmChainKeys: ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'],
+    getSymbolPrice: () => null,
+    formatBal,
+    formatUsd,
+    getTokenUnitPrice: () => null,
+    getWalletNativeBalanceForToken: () => 10,
+    getSwapCatalogApi: () => swapCatalog
+  });
+  swapCatalog = createSwapCatalogFeature({
+    $,
+    getState: () => state,
+    getContracts: () => ({}),
+    t,
+    formatBal,
+    formatUsd,
+    evmChainKeys: ['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood'],
+    getFramework: () => null,
+    getDocument: () => globalThis.document,
+    getTokenUnitPrice: () => null,
+    getWalletNativeBalanceForToken: () => 10,
+    getWalletChainNativeBalance: () => 10,
+    getSwapStateApi: () => swapState,
+    getSwapQuoteApi: () => swapQuote
+  });
+  swapQuote = createSwapQuoteFeature({
+    $,
+    getState: () => state,
+    getTokens: () => TOKEN_REGISTRY,
+    getContracts: () => ({}),
+    getIntents: () => ({}),
+    t,
+    formatBal,
+    formatUsd,
+    formatTokenPrice,
+    getTokenUnitPrice: () => null,
+    escapeHtml: (s) => String(s || ''),
+    getFramework: () => null,
+    getDocument: () => globalThis.document,
+    toUserFriendlyError: (err, zh) => (err && err.message) || zh || String(err || ''),
+    resetFormFields: () => {},
+    getSwapStateApi: () => swapState,
+    getSwapCatalogApi: () => swapCatalog,
+    getSwapOrdersApi: () => ({ renderSwapOrderCard: () => {}, renderSwapHistoryCard: () => {} })
+  });
+  execCore = createSwapExecCore({
+    $,
+    getState: () => state,
+    getContracts: () => ({}),
+    getIntents: () => ({}),
+    t,
+    showToast,
+    shortenAddr,
+    toUserFriendlyError: (err, zh) => (err && err.message) || zh || String(err || ''),
+    getFramework: () => null,
+    resolveSwapToken: swapState.resolveSwapToken,
+    isSwapOriginSupported: swapState.isSwapOriginSupported,
+    resetSwapQuoteDisplay: swapQuote.resetSwapQuoteDisplay,
+    setSwapError: swapQuote.setSwapError,
+    getSwapTokenAvailableBalance: swapState.getSwapTokenAvailableBalance,
+    isSwapTokenNative: swapState.isSwapTokenNative,
+    resolveEffectiveSwapGasPlan: swapCatalog.resolveEffectiveSwapGasPlan,
+    isSameChainContractSwap: swapState.isSameChainContractSwap,
+    isCustomThirdPartySwapRecipient: swapState.isCustomThirdPartySwapRecipient,
+    isSwapMaxSweepActive: swapCatalog.isSwapMaxSweepActive,
+    buildSwapLiveGasCacheKey: swapState.buildSwapLiveGasCacheKey,
+    scaleSwapLiveGasUnits: swapCatalog.scaleSwapLiveGasUnits,
+    updateSwapPrimaryButtonState: swapCatalog.updateSwapPrimaryButtonState,
+    clearSwapAmountAndQuote: swapQuote.clearSwapAmountAndQuote,
+    fetchLiveSwapQuoteAsync: swapQuote.fetchLiveSwapQuoteAsync,
+    computeSwapPriceImpact: swapState.computeSwapPriceImpact,
+    doesSwapRouteRequireSelfRecipient: swapState.doesSwapRouteRequireSelfRecipient,
+    reconcileSwapLiveGasBeforeSignAsync: swapCatalog.reconcileSwapLiveGasBeforeSignAsync,
+    validateSwapNearGasRequirement: swapState.validateSwapNearGasRequirement,
+    getTargetChainGasReserveInfo: swapState.getTargetChainGasReserveInfo,
+    resolveWalletEvmAddress: swapState.resolveWalletEvmAddress,
+    getWalletDefaultRecipientForChain: swapState.getWalletDefaultRecipientForChain,
+    isPrlSwapToken: swapState.isPrlSwapToken
+  });
 });
 
 afterAll(() => {
+  resetToastState();
+  setCryptoEngineResolver(null);
   vi.restoreAllMocks();
   if (env) env();
 });
@@ -111,7 +219,7 @@ describe('swap wiring · 入口准入在本地拦截（0 网络）', () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = fetchSpy;
     try {
-      await ui.executeActiveSwap();
+      await execCore.executeActiveSwap();
       expect(fetchSpy).toHaveBeenCalledTimes(0);
       expect(state.swap._executing).toBe(false);
       expect(domMap.get('toast').textContent).toContain('请输入兑换数量');
@@ -132,7 +240,7 @@ describe('swap wiring · 入口准入在本地拦截（0 网络）', () => {
     const origFetch = globalThis.fetch;
     globalThis.fetch = fetchSpy;
     try {
-      await ui.executeActiveSwap();
+      await execCore.executeActiveSwap();
       expect(fetchSpy).toHaveBeenCalledTimes(0);
       expect(state.swap._executing).toBe(false);
       expect(domMap.get('toast').textContent).toContain('多段闪兑');
