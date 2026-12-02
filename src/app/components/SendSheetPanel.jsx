@@ -5,7 +5,7 @@ import { useLang } from '../store/useWalletStore.js';
  * 发送 sheet 的纯展示层（Preact 单一 owner）。
  *
  * 旧分片（src/parts/ui-controller/080/081/082）只负责算视图模型并通过
- * `NearCAFramework.setPanelProps(slotId, props)` 推送，不再直写这些节点的
+ * `框架桥.setPanelProps(slotId, props)` 推送，不再直写这些节点的
  * innerHTML / textContent，避免双 owner 互相覆盖（历史行为：pills 与回执被
  * 两组代码轮流重建）。
  *

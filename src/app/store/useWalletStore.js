@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'preact/hooks';
+// 框架桥：活跃状态对象的唯一读取入口（计算属性读宿主，UI 不再直接摸全局）。
+import { getState } from './core-host.mjs';
 
-// i18n 词典的 ESM 唯一副本（src/app/i18n/dict.mjs）在求值时把 { dict, t } 发布到 globalThis.NearCAI18n，
+// i18n 词典的 ESM 唯一副本（src/app/i18n/dict.mjs）在求值时把 { dict, t } 发布到宿主桥，
 // 供拼接后的旧分片 010-i18n-dict 惰性读取。这条 import 是词典进入 framework-ui.js 的唯一入口。
 import '../i18n/dict.mjs';
 // NearCAState 记录整形/余额视图/主题派发的 ESM 唯一副本（src/app/store/state-core.mjs）在求值时
@@ -38,11 +40,28 @@ function flushFrameworkNotifications() {
 }
 
 /**
- * Topic-scoped reactive bridge to window.NearCAState for Preact components.
+ * 当前活跃钱包状态对象：唯一读取入口是框架桥 `getState()`。
+ * 本模块与 Preact 组件都不再直接访问宿主全局；无状态（Node / 未启动）时返回 null。
+ */
+export function resolveWalletState() {
+  return getState() || null;
+}
+
+/**
+ * 浏览器里状态桥是否已就绪。
+ * 等价于迁移前的「存在 window 且状态桥已发布」判定：
+ * 浏览器里 window === globalThis，Node/SSR（无 window）恒为 false，组件因此继续用显式 prop。
+ */
+export function isBrowserStateActive() {
+  return typeof window !== 'undefined' && Boolean(resolveWalletState());
+}
+
+/**
+ * Topic-scoped reactive bridge to the active wallet state for Preact components.
  * Only triggers re-renders when a matching topic (or '*') is notified.
  */
 export function useWalletState(topics = ['*']) {
-  const getSt = () => (typeof window !== 'undefined' && window.NearCAState) || globalThis.NearCAState || null;
+  const getSt = () => resolveWalletState();
   const [, setTick] = useState(0);
   const topicKey = Array.isArray(topics) ? topics.join('|') : String(topics || '*');
 
@@ -126,7 +145,7 @@ export function useLang() {
 export function useI18n() {
   const { lang, isEn, t } = useLang();
   const tr = (key, fallback = '') => {
-    const st = (typeof window !== 'undefined' && window.NearCAState) || globalThis.NearCAState || null;
+    const st = resolveWalletState();
     return (st && st.i18nDict && st.i18nDict[lang] && st.i18nDict[lang][key])
       || (st && st.i18nDict && st.i18nDict.zh && st.i18nDict.zh[key])
       || fallback;

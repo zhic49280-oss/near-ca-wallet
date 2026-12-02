@@ -1,9 +1,7 @@
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
-
-function getTokensMod() {
-  return (typeof window !== 'undefined' && window.NearCATokens) || globalThis.NearCATokens || {};
-}
+// 代币注册表经框架桥取回（与旧全局同一份对象）：组件不直接 import infra、也不读宿主全局。
+import { getTokens } from '../store/core-host.mjs';
 
 function normalizeSymbolLabel(symbol) {
   let clean = String(symbol || '?').trim().toUpperCase().replace(/^\$/, '');
@@ -81,7 +79,7 @@ function getCachedChainBadgeUri(meta) {
 }
 
 export function TokenIconBadge({ symbol = '?', blockchain = '', logoURI = '', contractAddress = '', size = 36, showChainBadge = true }) {
-  const tokens = getTokensMod();
+  const tokens = getTokens() || {};
   const s = Number(size) || 36;
   const cleanSym = normalizeSymbolLabel(symbol);
   const resolved = typeof tokens.resolveTokenIcon === 'function'

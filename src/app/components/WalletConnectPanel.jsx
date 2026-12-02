@@ -1,7 +1,7 @@
 import { h, Fragment, render } from 'preact';
 import { ActionButton } from './ui/ActionButton.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
-import { useLang } from '../store/useWalletStore.js';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
 import {
   WC_TEXT,
   buildWcDappLabel,
@@ -14,7 +14,7 @@ export function WcSessionsPanel({
   isEn: isEnProp
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   const list = Array.isArray(sessions) ? sessions : [];
@@ -120,7 +120,7 @@ export function WcProposalPanel({
   onReject
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   const info = resolveProposalInfo(proposal);

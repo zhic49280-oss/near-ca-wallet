@@ -2143,3 +2143,13 @@
 - **决定三（兑换执行编排进 Domain）**：`swap-exec-core` 落 `domain/swap/exec-core.mjs`，导出 `createSwapExecCore(deps)`；纯编排经 `exec-bridge.mjs` 导出的 `SWAP_EXEC_DOMAIN` 静态取用（同一份对象也继续发布给旧全局）。链上调用仍只经注入的 contracts/Chains 端口，Domain 不持私钥、不直接发 RPC。
 - **后果**：4 个 legacy 模块（1,490 行）删除，`legacy/modules` 21→17；新增 7 个文件均 ≤462 行。`legacy/index.mjs` 与 4 个 surface 的全局桥/safeRequire 加载链清零（模块内 `safeRequire` 52→39 处）。测试改为直接断言新落点、真实 DOM/State 与活动历史；`npm run build` + `npm run check` 全绿（Vitest 3,427 / node 357）。
 - **剩余风险**：① `core-host.mjs` 仍读过渡期旧全局（这是框架桥的唯一定位，随旧全局删除）；② `token-detail`/`onboarding` 的 UI 端口仍是显式 deps 注入，surface 侧转发函数数量未减，只是解析路径从桥变静态；③ `docs/REFACTOR_PLAN.md` 与本文档在基线 HEAD 已含未解决的合并冲突标记（非本卡引入），本卡只在冲突块之前/之后追加，未改动冲突区。
+
+## 2026-12-02 · L3-E3：UI 组件与 store 的旧全局读取清理（87 → 65，components 归零）
+
+- **背景**：迁移期 Preact 组件直接读 `window.NearCAState`（语言判定）、`window.NearCATokens`（图标/链元信息）、`window.NearCAUI`（打开交易详情）。这些读法让 UI 层与「即将删除的旧全局出口面」隐式耦合，删 surface 时无处可查。
+- **决定一（状态读取收口到一处，而不是换成另一种全局读法）**：`useWalletStore.js` 的 `useWalletState` / `useI18n` 改调新增的 `resolveWalletState()`，其实现是 `core-host.getState()`——框架桥是本仓库唯一被批准"按需取回旧全局"的模块（计算属性读键，不参与 `check:ui-globals` 统计）。选择这条而不是 `import { state } from legacy/surface/state.mjs`，是因为 L3-C5 已决定「store 不得反向依赖 legacy surface，避免成环」。
+- **决定二（浏览器判定抽成共享函数，保住 Node/无状态分支）**：11 处组件的 `isEn` 都是「浏览器里以 State 语言为准，否则用显式 prop」。抽成 `isBrowserStateActive()`（= 有 window 且状态桥已发布）后各组件只换判定来源，三分支语义逐字保留：Node 里 `window` 不存在 → 仍走 prop，因此 node 旧测试与 E2E 渲染行为零变化。
+- **决定三（层规则优先于"零全局"的字面目标）**：`.dependency-cruiser.cjs` 的 `ui-no-chains-or-infra` 禁止 `src/app` 直接 import `src/infra`，因此代币注册表不能由组件 import `TOKEN_REGISTRY`，改为框架桥 `getTokens()`（返回对象与旧全局、与 `src/infra/tokens/index.mjs` 是同一引用，无副本）。
+- **决定四（交易详情入口改为组合根注册，消掉循环依赖）**：`openTxDetailSheet` 的唯一实现是 surface 装配的 token-detail 单例，组件直接 import `surface/wallet.mjs` 会被 `no-circular` 判违规（surface → store → components 已成环）。新增 `src/app/store/tx-detail-actions.mjs` 作为 UI 层接线点（`register/get/clear`，未注册时 no-op），由 `main.jsx` 在求值时注册 surface 的同一份函数；面板只 import 接线点。
+- **后果**：`check:ui-globals` 87→65 处、24→14 文件，`src/app/{components,views,sheets}` 的 `NearCA*` 字面量 0；新增 2 文件（`tx-detail-actions.mjs` 33 行、`test/unit/ui-store-globals.spec.mjs` 16 例）。`npm run build` + `npm run check` 全绿（Vitest 3,475 / node 357，含浏览器 E2E）。
+- **剩余风险**：① 状态与代币注册表仍经由 `core-host` 框架桥读取旧全局（唯一批准入口，随旧全局一起删除）；② 组合根 `main.jsx` 仍 import `legacy/surface/wallet.mjs`（为了取得 token-detail 单例），删 surface 时该行与 `tx-detail-actions` 注册需一并改到新归属；③ 面板点击打开交易详情只由「接线点持有 surface 同一引用」的单测 + E2E 渲染覆盖，尚无专门的浏览器点击断言。

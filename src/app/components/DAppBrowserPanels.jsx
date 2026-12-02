@@ -1,7 +1,7 @@
 import { h, Fragment } from 'preact';
 import { ActionButton } from './ui/ActionButton.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
-import { useLang } from '../store/useWalletStore.js';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
 
 export function DAppBookmarksPanel({
   mode = 'catalog',
@@ -11,7 +11,7 @@ export function DAppBookmarksPanel({
   isEn: isEnProp
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   if (mode === 'connected') {
@@ -139,7 +139,7 @@ export function DAppApprovePanel({
   onReject
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   return (

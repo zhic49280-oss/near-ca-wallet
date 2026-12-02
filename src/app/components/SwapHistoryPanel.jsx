@@ -1,13 +1,9 @@
 import { h } from 'preact';
 import { useWalletState } from '../store/useWalletStore.js';
-
-function getUiHelpers() {
-  return (typeof window !== 'undefined' && window.NearCAUI) || globalThis.NearCAUI || {};
-}
-
-function getTokensMod() {
-  return (typeof window !== 'undefined' && window.NearCATokens) || globalThis.NearCATokens || {};
-}
+// 代币注册表经框架桥取回（与旧全局同一份对象），组件不直接 import infra、也不读宿主全局。
+import { getTokens } from '../store/core-host.mjs';
+// 交易详情弹窗入口：由组合根注册的 UI 层接线点，不再经旧 UI 全局。
+import { openTxDetailSheet } from '../store/tx-detail-actions.mjs';
 
 function formatBalShort(val, dp = 6) {
   const n = Number(val);
@@ -48,8 +44,7 @@ export function SwapHistoryPanel({ getStatusLabel }) {
   }
 
   const activeOrder = st.swap && st.swap.activeOrder;
-  const tokens = getTokensMod();
-  const ui = getUiHelpers();
+  const tokens = getTokens() || {};
 
   return (
     <div className="flex flex-col gap-2">
@@ -75,7 +70,7 @@ export function SwapHistoryPanel({ getStatusLabel }) {
             type="button"
             className="tx-compact-row"
             onClick={() => {
-              if (typeof ui.openTxDetailSheet === 'function') ui.openTxDetailSheet(it, '');
+              openTxDetailSheet(it, '');
             }}
           >
             <div className="flex items-center gap-2" style={{ minWidth: 0, flex: 1 }}>

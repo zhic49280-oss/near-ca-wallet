@@ -7,7 +7,7 @@ import { StatusBadge } from './ui/StatusBadge.jsx';
 /**
  * 进行中闪兑订单卡（唯一写入者）。
  *
- * 数据来源：`NearCAState.swap.activeOrder` → Domain `buildSwapActiveOrderView`（状态文案、阶段进度、
+ * 数据来源：`state.swap.activeOrder` → Domain `buildSwapActiveOrderView`（状态文案、阶段进度、
  * 是否显示继续按钮/手动充值盒/二维码）。旧层 `130-swap-orders` 只负责落盘订单、轮询与链上调用，
  * 每次状态变化只 `emitStateTopic('swap')`，不再触碰任何 DOM（无 innerHTML / textContent / classList）。
  *

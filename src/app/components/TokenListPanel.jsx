@@ -10,7 +10,7 @@ import { useLang } from '../store/useWalletStore.js';
  * 排序与小额资产拆分，金额/价格/USD 一律用旧层注入的格式化函数（未知值 `--`，绝不写 0 冒充）。
  *
  * 外壳：`#home-unified-asset-list` 是 `AppShellViews.jsx` 里注册的 PanelSlot
- * （slotId 与容器 id 同名），因此 `NearCAFramework.mountAssetList` 走 setPanelProps，
+ * （slotId 与容器 id 同名），因此 `框架挂载入口.mountAssetList` 走 setPanelProps，
  * 本组件是这块 DOM 的唯一写入者；切语言由 `useLang()` 跟随 `applyLanguage()` 的 lang topic。
  */
 function AssetGroupCard({ g, formatBal, formatTokenPrice, formatUsd }) {
