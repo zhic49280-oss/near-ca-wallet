@@ -45,7 +45,7 @@
         config: {
           timeoutMs: WC_TIMEOUT_MS,
           wcHost: WC_HOST,
-          sdkUrl: 'walletconnect.umd.min.js?v=7.27',
+          sdkUrl: 'walletconnect.umd.min.js?v=7.28',
           uiText: WC_UI_TEXT,
           sessionWalletsStorageKey: WC_SESSION_WALLETS_STORAGE_KEY
         }

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T07:06:21.280Z",
-  "totalLines": 6990,
+  "generatedAt": "2026-12-02T07:38:58.467Z",
+  "totalLines": 5000,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -144,15 +144,15 @@
     },
     {
       "path": "src/parts/ui-controller/020-navigation.part.js",
-      "lines": 204
+      "lines": 69
     },
     {
       "path": "src/parts/ui-controller/030-onboarding.part.js",
-      "lines": 192
+      "lines": 73
     },
     {
       "path": "src/parts/ui-controller/040-balance-sync.part.js",
-      "lines": 308
+      "lines": 59
     },
     {
       "path": "src/parts/ui-controller/050-token-list.part.js",
@@ -168,7 +168,7 @@
     },
     {
       "path": "src/parts/ui-controller/070-home.part.js",
-      "lines": 56
+      "lines": 30
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
@@ -176,7 +176,7 @@
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
-      "lines": 65
+      "lines": 31
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
@@ -188,55 +188,55 @@
     },
     {
       "path": "src/parts/ui-controller/100-swap-state.part.js",
-      "lines": 177
+      "lines": 47
     },
     {
       "path": "src/parts/ui-controller/101-swap-catalog.part.js",
-      "lines": 149
+      "lines": 38
     },
     {
       "path": "src/parts/ui-controller/110-swap-quote.part.js",
-      "lines": 144
+      "lines": 38
     },
     {
       "path": "src/parts/ui-controller/115-tx-flow-ui.part.js",
-      "lines": 70
+      "lines": 32
     },
     {
       "path": "src/parts/ui-controller/120-swap-execute-core.part.js",
-      "lines": 196
+      "lines": 74
     },
     {
       "path": "src/parts/ui-controller/121-swap-execute-prl.part.js",
-      "lines": 23
-    },
-    {
-      "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
       "lines": 19
     },
     {
+      "path": "src/parts/ui-controller/122-swap-execute-relay.part.js",
+      "lines": 17
+    },
+    {
       "path": "src/parts/ui-controller/130-swap-orders.part.js",
-      "lines": 60
+      "lines": 38
     },
     {
       "path": "src/parts/ui-controller/131-swap-orders-followup.part.js",
-      "lines": 189
+      "lines": 6
     },
     {
       "path": "src/parts/ui-controller/140-token-picker.part.js",
-      "lines": 95
+      "lines": 39
     },
     {
       "path": "src/parts/ui-controller/150-limit-orders-core.part.js",
-      "lines": 453
+      "lines": 120
     },
     {
       "path": "src/parts/ui-controller/151-limit-orders-ui.part.js",
-      "lines": 370
+      "lines": 102
     },
     {
       "path": "src/parts/ui-controller/160-perps-core.part.js",
-      "lines": 103
+      "lines": 51
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
