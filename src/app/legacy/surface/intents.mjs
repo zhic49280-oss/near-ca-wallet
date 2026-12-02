@@ -3,60 +3,58 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
+import { createIntentsApi } from '../../../domain/swap/intents-api.mjs';
 const root = globalThis;
 
 
-  // 薄桥（C-SHELL 收口）：唯一实现在 src/app/legacy/modules/near-intents.mjs。
-  // 本片只做两件事：宿主注入（root / safeRequire / Infra）+ 惰性取桥
-  // （浏览器读 framework-ui.js 发布的 globalThis.NearCAIntentsMjs，Node 用 safeRequire 回退）。
-  // 常量由 090 出口以惰性 getter 转发（模块求值晚于本片），函数由各片同名转发。
+  // ESM 直连（L3-B4）：唯一实现在 src/domain/swap/intents-api.mjs（常量装配 + 转发）与
+  // 同目录 intents-*.mjs（报价/订单/桥接宿主）；不再经 globalThis.NearCAIntentsMjs / safeRequire 取桥。
+  // 本片只做两件事：宿主依赖注入（root / safeRequire / Infra）+ 惰性单例。
+  // 常量由下方出口以安全 getter 转发（Infra 常量在首次调用时才解析），函数由各片同名转发。
   function safeRequire(relPath) {
     try { return typeof require === 'function' ? require(relPath) : null; } catch (_) { return null; }
   }
   let _intentsCore = null;
   function __intentsCore() {
     if (_intentsCore) return _intentsCore;
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = host ? host['Near' + 'CAIntentsMjs'] : null;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/near-intents.mjs';
-    const mod = bridged || (typeof require === 'function' ? safeRequire(rel) : null);
-    const bridge = mod ? (mod.INTENTS_BRIDGE || mod) : null;
-    if (!bridge) throw new Error('[intents] 唯一实现不可用（src/app/legacy/modules/near-intents.mjs 随 framework-ui.js 发布）；请先 npm run build');
-    bridge.bindIntentsHost({ root, safeRequire, getInfra: () => (root && root.NearCAInfra) || safeRequire('./infra.js') });
-    return (_intentsCore = bridge);
+    _intentsCore = createIntentsApi({
+      root,
+      safeRequire,
+      getInfra: () => (root && root.NearCAInfra) || safeRequire('./infra.js')
+    });
+    return _intentsCore;
   }
   // 迁移前本片末五行的同名转发（精度换算 / NEAR 余额 / 价格缓存），保留在 000 以维持分片职责。
   const toBaseUnits = (...a) => __intentsCore().toBaseUnits(...a); const fromBaseUnits = (...a) => __intentsCore().fromBaseUnits(...a);
   const fetchNearNativeBalance = (...a) => __intentsCore().fetchNearNativeBalance(...a); const fetchLiveDefuseTokenPrices = (...a) => __intentsCore().fetchLiveDefuseTokenPrices(...a);
   const seedLivePricesCache = (...a) => __intentsCore().seedLivePricesCache(...a); const getCachedDefuseTokens = (...a) => __intentsCore().getCachedDefuseTokens(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   // 代币目录常量（DEFAULT_NEAR_NEP141_CONTRACTS 等）随模块迁移，由 090 出口惰性转发。
   const fetchNearNep141Balances = (...a) => __intentsCore().fetchNearNep141Balances(...a); const fetchIntentsUnifiedBalances = (...a) => __intentsCore().fetchIntentsUnifiedBalances(...a);
   const searchJupiterTokensV2 = (...a) => __intentsCore().searchJupiterTokensV2(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   // Ref / DCL 常量（REF_SMART_ROUTER_URL / DCL_CONTRACT_ID / NEAR_DCL_POOLS / PRL·QTC 资产 ID）随模块迁移，
   // NEAR_DCL_POOLS 仍是只读 lazy 代理，指向 Chains 的 ref-dex 唯一实现（不复制表）。
   const quoteNearDclPoolSwap = (...a) => __intentsCore().quoteNearDclPoolSwap(...a); const requestCrossChainDepositAddress = (...a) => __intentsCore().requestCrossChainDepositAddress(...a);
   const resolveOneClickAssetId = (...a) => __intentsCore().resolveOneClickAssetId(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   const quoteCompositePrlSwap = (...a) => __intentsCore().quoteCompositePrlSwap(...a); const quoteIntentSwapOrWithdraw = (...a) => __intentsCore().quoteIntentSwapOrWithdraw(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   const authenticateNearcomConfidentialSession = (...a) => __intentsCore().authenticateNearcomConfidentialSession(...a); const fetchNearcomConfidentialBalances = (...a) => __intentsCore().fetchNearcomConfidentialBalances(...a);
   const quoteNearcomConfidentialSwap = (...a) => __intentsCore().quoteNearcomConfidentialSwap(...a); const requestNearcomConfidentialDeposit = (...a) => __intentsCore().requestNearcomConfidentialDeposit(...a);
   const fetchNearcomConfidentialDepositStatus = (...a) => __intentsCore().fetchNearcomConfidentialDepositStatus(...a); const executeNearcomConfidentialSwapAndWithdraw = (...a) => __intentsCore().executeNearcomConfidentialSwapAndWithdraw(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   const quoteBestNearPairSwap = (...a) => __intentsCore().quoteBestNearPairSwap(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   // 桥接常量（ARC_BRIDGE_EVM_CHAINS / ARC_USDC_CONTRACT / BASE_USDC_*）随模块迁移，由 090 出口惰性转发。
   const quoteRelayBridge = (...a) => __intentsCore().quoteRelayBridge(...a); const quoteLifiBridge = (...a) => __intentsCore().quoteLifiBridge(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   const quoteSmartHubRoute = (...a) => __intentsCore().quoteSmartHubRoute(...a); const quoteCrossChainWithDexRelay = (...a) => __intentsCore().quoteCrossChainWithDexRelay(...a);
-  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 薄桥：转发 src/domain/swap/intents-api.mjs（唯一实现在 Domain）。
   const signAndPublishNep413Intent = (...a) => __intentsCore().signAndPublishNep413Intent(...a); const fetchSwapOrderStatus = (...a) => __intentsCore().fetchSwapOrderStatus(...a);
   const submitExternalDepositTxHash = (...a) => __intentsCore().submitExternalDepositTxHash(...a);
   // 全局出口：只组装指针（键集合 + 顺序 + typeof 与迁移前逐字一致，见 test/unit/legacy-shells.spec.mjs）。
-  // 常量走惰性 getter：唯一实现（src/app/legacy/modules/near-intents.mjs）随 framework-ui.js 求值，晚于本片；
+  // 常量走惰性 getter：唯一实现（src/domain/swap/intents-api.mjs）首次取用时才解析 Infra 常量；
   // 函数走各片同名转发；意图构造器由模块转发到 Domain 唯一实现（src/domain/swap/intents.mjs）。
   const __CONST_EXPORT_KEYS = [
     'APP_FEE_CONFIG', 'ARC_USDC_CONTRACT', 'BASE_USDC_1CLICK_ID', 'BASE_USDC_EVM', 'DCL_CONTRACT_ID', 'DEFAULT_NEAR_NEP141_CONTRACTS',

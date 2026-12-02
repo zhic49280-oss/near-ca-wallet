@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/app/legacy/modules/chain-contracts.mjs';
-import { INTENTS_BRIDGE, bindIntentsHost } from '../../src/app/legacy/modules/near-intents.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -26,7 +26,7 @@ describe('模块未注入宿主时 fail-closed（不返回假值）', () => {
   });
 
   it('near-intents：getCachedDefuseTokens 抛 INTENTS_HOST_MISSING，而不是返回空数组冒充"已加载"', () => {
-    expect(() => INTENTS_BRIDGE.getCachedDefuseTokens()).toThrow('INTENTS_HOST_MISSING');
+    expect(() => createIntentsApi({}).getCachedDefuseTokens()).toThrow('INTENTS_HOST_MISSING');
   });
 });
 
@@ -53,12 +53,12 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
   }, 20_000);
 
   it('near-intents：精度换算已知答案，getCachedDefuseTokens 返回防御性副本', () => {
-    bindIntentsHost({ root: globalThis, safeRequire: intentsRequire, getInfra: () => globalThis.NearCAInfra });
-    expect(INTENTS_BRIDGE.toBaseUnits('2', 24)).toBe('2' + '0'.repeat(24));
-    expect(INTENTS_BRIDGE.fromBaseUnits('1500000', 6)).toBe('1.5');
-    expect(INTENTS_BRIDGE.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);
-    const first = INTENTS_BRIDGE.getCachedDefuseTokens();
+    const intentsApi = createIntentsApi({ root: globalThis, safeRequire: intentsRequire, getInfra: () => globalThis.NearCAInfra });
+    expect(intentsApi.toBaseUnits('2', 24)).toBe('2' + '0'.repeat(24));
+    expect(intentsApi.fromBaseUnits('1500000', 6)).toBe('1.5');
+    expect(intentsApi.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);
+    const first = intentsApi.getCachedDefuseTokens();
     first.push({ assetId: 'nep141:probe' });
-    expect(INTENTS_BRIDGE.getCachedDefuseTokens()).toEqual([]);
+    expect(intentsApi.getCachedDefuseTokens()).toEqual([]);
   }, 20_000);
 });

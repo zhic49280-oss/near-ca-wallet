@@ -5,7 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as tokenDetail from '../../src/app/legacy/modules/token-detail.mjs';
-import * as receive from '../../src/app/legacy/modules/receive.mjs';
+import { createReceiveFeature } from '../../src/domain/wallet/receive.mjs';
+import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import { createNearStorageReclaimController } from '../../src/chains/near/storage.mjs';
 import * as earn from '../../src/app/legacy/modules/earn.mjs';
 
@@ -51,20 +52,20 @@ function fakeElement(id, attributes = {}) {
 const t = (zh, en) => (en === undefined ? zh : en);
 const formatBal = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : `${Number(v).toFixed(d || 2)}`);
 
-describe('ESM 桥：模块求值即发布计算属性桥，未绑宿主 fail-closed', () => {
-  it('三个模块各自发布 globalThis[计算键] 且导出同一份 API 对象', () => {
+describe('ESM 模块：迁移后不再发布旧全局桥，未注入端口 fail-closed', () => {
+  it('token-detail / earn 仍发布 globalThis[计算键]；receive 已下沉 Domain，旧桥不存在', () => {
     expect(globalThis[BRIDGE_KEYS[0]]).toBe(tokenDetail.TOKEN_DETAIL_API);
-    expect(globalThis[BRIDGE_KEYS[1]]).toBe(receive.RECEIVE_API);
     expect(globalThis[BRIDGE_KEYS[2]]).toBe(earn.EARN_API);
     expect(typeof globalThis[BRIDGE_KEYS[0]].openTokenDetailSheet).toBe('function');
-    expect(typeof globalThis[BRIDGE_KEYS[1]].renderReceiveSheet).toBe('function');
     expect(typeof globalThis[BRIDGE_KEYS[2]].getEarnCtrl).toBe('function');
+    // receive 已迁入 src/domain/wallet/receive.mjs，不再有 legacy 模块/全局桥。
+    expect(globalThis[BRIDGE_KEYS[1]]).toBeUndefined();
     // near-storage 已迁入 Chains（createNearStorageReclaimController），不再发布旧全局桥。
     expect(globalThis['Near' + 'CANearStorage']).toBeUndefined();
   });
 
-  it('未绑宿主时抛 HOST_MISSING，不静默跑空', () => {
-    receive.bindReceiveHost(null);
+  it('未注入端口时抛 HOST_MISSING，不静默跑空', () => {
+    const receive = createReceiveFeature({});
     earn.bindEarnHost(null);
     tokenDetail.bindTokenDetailHost(null);
     expect(() => receive.renderReceiveSheet()).toThrow(/RECEIVE_HOST_MISSING/);
@@ -73,8 +74,8 @@ describe('ESM 桥：模块求值即发布计算属性桥，未绑宿主 fail-clo
   });
 });
 
-describe('090 receive · 收款视图模型与 QTC 编排', () => {
-  function setup({ options, network = 'near', wallet = { id: 'w1', nearNamedAccount: 'bob.near' } } = {}) {
+describe('receive（Domain）· 收款视图模型与 QTC 编排', () => {
+  function setup({ network = 'near', wallet = { id: 'w1', nearNamedAccount: 'bob.near' } } = {}) {
     const state = {
       receive: { selectedNetwork: network },
       lang: 'en',
@@ -91,15 +92,8 @@ describe('090 receive · 收款视图模型与 QTC 编排', () => {
       QTC_NEAR_ASSET_ID: '1cs_v1:near:nep141:qtc.omft.near',
       requestCrossChainDepositAddress: vi.fn(async () => ({ ok: true, depositAddress: 'qtc-addr-1' }))
     };
-    globalThis['Near' + 'CAFramework'] = {
-      normalizeReceiveNetwork: (k) => String(k || 'near').trim().toLowerCase(),
-      isQtcDepositExpired: () => true,
-      getActiveReceiveOption: (list, sel) => list.find((o) => o.key === sel) || list[0] || null,
-      resolveReceiveNetworkOptions: () => options.map((o) => (o.key === 'qtc' ? { ...o, addr: wallet.qtcDepositAddress || '' } : o)),
-      canCopyReceiveAddress: (opt) => Boolean(opt && String(opt.addr || '').trim())
-    };
     globalThis['__NEARCA_RECEIVE_PANEL__'] = { apply: (vm) => pushed.push(vm) };
-    receive.bindReceiveHost({
+    const feature = createReceiveFeature({
       $: () => null,
       getState: () => state,
       getIntents: () => intents,
@@ -108,24 +102,26 @@ describe('090 receive · 收款视图模型与 QTC 编排', () => {
       toUserFriendlyError: (err, zh, en) => en,
       copyText: (text, label) => copied.push([text, label]),
       openSheet: (id) => opened.push(id),
-      renderQrInto: (...args) => qr.push(args)
+      renderQrInto: (...args) => qr.push(args),
+      getPanelBridge: () => globalThis['__NEARCA_RECEIVE_PANEL__'] || null
     });
-    return { state, opened, toasts, copied, pushed, qr, intents, wallet };
+    return { state, opened, toasts, copied, pushed, qr, intents, wallet, feature };
   }
 
-  it('地址就绪时推 address 模型，二维码走共享画布端口', async () => {
-    const ctx = setup({ options: [{ key: 'near', label: 'NEAR (.near)', addr: 'bob.near' }] });
-    const vm = receive.openReceiveSheet('NEAR');
+  it('地址就绪时推 address 模型，二维码走共享画布端口', () => {
+    const ctx = setup();
+    const vm = ctx.feature.openReceiveSheet('NEAR');
     expect(ctx.state.receive.selectedNetwork).toBe('near');
     expect(ctx.opened).toEqual(['sheet-receive']);
     expect(ctx.pushed.at(-1)).toMatchObject({ mode: 'address', addrText: 'bob.near', qrText: 'bob.near', qrSize: 172 });
+    expect(vm).toBe(ctx.pushed.at(-1));
     ctx.pushed.at(-1).drawQr('x', 10);
     expect(ctx.qr).toEqual([['receive-qr-container', 'x', 10]]);
   });
 
   it('地址缺失时不写 0、不写占位地址：模型留空由面板渲染 `--`', () => {
-    const ctx = setup({ options: [{ key: 'near', label: 'NEAR (.near)', addr: '' }] });
-    receive.openReceiveSheet('near');
+    const ctx = setup({ wallet: { id: 'w1' } });
+    ctx.feature.openReceiveSheet('near');
     const vm = ctx.pushed.at(-1);
     expect(vm.mode).toBe('qtc-error');
     expect(vm.addrText).toBe('');
@@ -133,10 +129,10 @@ describe('090 receive · 收款视图模型与 QTC 编排', () => {
     expect(JSON.stringify(vm)).not.toContain('"0"');
   });
 
-  it('QTC 存款地址缺失 → qtc-error 模型；拿到地址后写回钱包并重绘', async () => {
+  it('QTC 存款地址缺失 → qtc-loading 模型；拿到地址后写回钱包并重绘', async () => {
     const wallet = { id: 'w1', nearNamedAccount: 'bob.near' };
-    const ctx = setup({ options: [{ key: 'qtc', label: 'QTC', addr: '' }], network: 'qtc', wallet });
-    receive.openReceiveSheet('qtc');
+    const ctx = setup({ network: 'qtc', wallet });
+    ctx.feature.openReceiveSheet('qtc');
     expect(ctx.pushed.at(-1).mode).toBe('qtc-loading');
     await new Promise((r) => setTimeout(r, 0));
     expect(ctx.pushed.at(-1)).toMatchObject({ mode: 'address', addrText: 'qtc-addr-1' });
@@ -149,9 +145,44 @@ describe('090 receive · 收款视图模型与 QTC 编排', () => {
   });
 
   it('复制地址：地址为空（错误态）时不写剪贴板', () => {
-    const ctx = setup({ options: [{ key: 'near', label: 'NEAR (.near)', addr: '' }] });
-    receive.copyReceiveAddress();
+    const ctx = setup({ wallet: { id: 'w1' } });
+    ctx.feature.copyReceiveAddress();
     expect(ctx.copied).toEqual([]);
+  });
+
+  it('收款地址与真实地址派生逐链对照（NEAR hex / EVM EIP-55 / SOL base58 / BTC·PRL taproot）', async () => {
+    const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const keys = await deriveAllChainKeysAsync(MNEMONIC);
+    const wallet = {
+      id: 'w-derived',
+      nearAddress: keys.nearAddress,
+      nearNamedAccount: '',
+      evmPrivateKey: keys.nearPrivateKey,
+      evmAddress: keys.evmAddress,
+      mpcEvmAddress: keys.mpcEvmAddress,
+      solAddress: keys.solAddress,
+      btcAddress: keys.btcAddress,
+      address: keys.pearlAddress
+    };
+    const ctx = setup({ wallet });
+    const options = ctx.feature.resolveReceiveNetworkOptions(wallet);
+    const byKey = Object.fromEntries(options.map((o) => [o.key, o.addr]));
+
+    // NEAR 地址是 ed25519 公钥 hex（派生实现同源）
+    expect(byKey.near).toBe(keys.nearAddress);
+    expect(byKey.near).toMatch(/^[0-9a-f]{64}$/);
+    // 本地 EVM 私钥存在时优先 wallet.evmAddress，必须是 EIP-55 校验和格式且等于派生结果
+    expect(byKey.evm).toBe(keys.evmAddress);
+    expect(byKey.evm).toMatch(/^0x[0-9a-fA-F]{40}$/);
+    expect(byKey.evm).toMatch(/[A-F]/);
+    // Solana base58（32 字节公钥编码）
+    expect(byKey.sol).toBe(keys.solAddress);
+    expect(byKey.sol).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+    // BTC / PRL 都是 taproot（bech32m，不同 HRP 前缀）
+    expect(byKey.btc).toBe(keys.btcAddress);
+    expect(byKey.btc.startsWith('bc1p')).toBe(true);
+    expect(byKey.prl).toBe(keys.pearlAddress);
+    expect(byKey.prl.startsWith('prl1p')).toBe(true);
   });
 });
 
