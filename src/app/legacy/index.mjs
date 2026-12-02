@@ -4,6 +4,7 @@
 //
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
 import './modules/near-keys.mjs';
+import './modules/core-helpers.mjs';
 import './modules/wc-core.mjs';
 import './modules/wc-flow.mjs';
 import './modules/qr-scanner.mjs';
