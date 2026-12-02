@@ -1,9 +1,34 @@
-// 真实接线测试：Earn / 限价单旧分片必须先走 Domain 纯函数（状态文案、进度、撤单可用性、Max 上限），
-// 加载真实产物 src/ui-controller.js（与浏览器同一份代码），只注入 Domain 模块与最小 DOM。
+// 真实接线测试：Earn / 限价单必须先走 Domain 纯函数（状态文案、进度、撤单可用性、Max 上限），
+// 直接加载 ESM store 模块（createLimitCore / createLimitOrdersUi / EARN_API），只注入端口与最小 DOM。
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
+import * as limitPriceDomain from '../../src/domain/limit/price.mjs';
+import * as dclMath from '../../src/domain/limit/dcl.mjs';
+import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
+import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
+import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
+import { EVM_CHAINS } from '../../src/chains/evm/registry.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { STAKING_POOLS, findStakingPool } from '../../src/infra/staking-pools.mjs';
+import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.mjs';
+import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
+import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.mjs';
+import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.mjs';
+import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.mjs';
+import { escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr } from '../../src/domain/shared/format.mjs';
+import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
+import { resetFormFields, setHtmlIfChanged } from '../../src/app/store/dom.mjs';
+import { EARN_API } from '../../src/app/store/earn.mjs';
+import * as earnDomain from '../../src/domain/earn/index.mjs';
+import {
+  formatLockTierLabel as domainFormatLockTierLabel,
+  formatPoolApyText as domainFormatPoolApyText,
+  formatPoolStakersText as domainFormatPoolStakersText
+} from '../../src/domain/earn/ui-helpers.mjs';
+import { LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS } from '../../src/app/store/limit-ui.mjs';
 
-const require = createRequire(import.meta.url);
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 function makeElement(id, tag = 'div') {
@@ -59,8 +84,10 @@ function makeElement(id, tag = 'div') {
 
 const domMap = new Map();
 let restoreEnv = null;
-let ui;
+let limitUi;
+let earnApi;
 let state;
+let capturedPanel = null;
 
 beforeAll(() => {
   for (const id of [
@@ -88,24 +115,8 @@ beforeAll(() => {
     delete globalThis.window;
   };
 
-  state = require('../../src/app-bundle.js').state;
-  require('../../src/app-bundle.js').crypto;
-  require('../../src/app-bundle.js').tokens;
-  require('../../src/app-bundle.js').intents;
-  require('../../src/app-bundle.js').contracts;
-  require('../../src/app-bundle.js').limitOrders;
-
-  // 浏览器里 main.jsx 会把 Domain 平铺挂到 NearCAFramework；这里挂真实模块（不含任何 mock 逻辑）。
-  globalThis.NearCAFramework = Object.assign(
-    {},
-    require('../../src/domain/earn/pools.mjs'),
-    require('../../src/domain/earn/available.mjs'),
-    require('../../src/domain/limit/price.mjs')
-  );
-
-  ui = require('../../src/app-bundle.js').ui;
-  state.initState();
-  const wallet = state.normalizeWalletRecord({
+  const $ = (id) => domMap.get(id) || null;
+  const wallet = normalizeWalletRecord({
     id: 'w_earn_limit_ui',
     mnemonic: MNEMONIC,
     nearNamedAccount: 'alice.near',
@@ -113,9 +124,117 @@ beforeAll(() => {
     nearNep141Balances: {},
     splBalances: {}
   });
-  state.wallets = [wallet];
-  state.activeWalletId = wallet.id;
-  state.lang = 'zh';
+  state = {
+    lang: 'zh',
+    wallets: [wallet],
+    activeWalletId: wallet.id,
+    limit: {
+      chain: 'near',
+      sellContract: 'token.rhealab.near',
+      buyContract: 'otoken.rhealab.near',
+      amountIn: '',
+      targetRate: '',
+      priceInverted: null,
+      snappedPoint: null,
+      splitTwoTicks: false,
+      expiryDays: 7,
+      ordersTab: 'active',
+      pickerSide: null,
+      liveMarketRate: null,
+      poolInfo: null,
+      dclStorageRegistered: null,
+      evmAllowanceRaw: null,
+      ordersActive: [],
+      ordersHistory: [],
+      ordersLoading: false,
+      rateLimited: false,
+      submitting: false,
+      errorMsg: ''
+    },
+    staking: { selectedPoolId: 'rhea_rnear', filter: 'featured', search: '', lockDays: 181, amountIn: '', pools: null, updatedAt: null, lastTx: null, loading: false },
+    getActiveWallet: () => state.wallets.find((w) => w && w.id === state.activeWalletId) || state.wallets[0] || null
+  };
+  const t = (zh, en) => (state.lang === 'en' ? en : zh);
+  const showToast = (msg) => { const el = $('toast'); if (el) el.textContent = String(msg || ''); };
+  const contracts = {
+    EVM_CHAINS,
+    STAKING_POOLS,
+    findStakingPool,
+    toBaseUnits,
+    fromBaseUnits,
+    resolveWalletChainBalance,
+    quoteNearRefFinanceSwap: async () => null,
+    quoteSolanaJupiterSwap: async () => null,
+    quoteEvmDexSwap: async () => null
+  };
+  const limitErrors = {
+    create: (code, params) => createLimitError(code, params, { translate: t }),
+    text: (code, params) => formatLimitError(code, params, t)
+  };
+  const limitOrders = {
+    ...createNearLimitOrders({ getContracts: () => contracts, translate: t, errors: limitErrors, math: dclMath }),
+    ...createSolanaLimitOrders({ getContracts: () => contracts, requestJson: async () => ({ ok: false }), getCryptoEngine: () => null, errors: limitErrors }),
+    ...createEvmLimitOrders({ getContracts: () => contracts, getEthers: () => null, getState: () => state, requestJson: async () => ({ ok: false }), errors: limitErrors })
+  };
+
+  const limitHostCore = {
+    $, getState: () => state, t, showToast, resetFormFields,
+    getTokens: () => TOKEN_REGISTRY,
+    getContracts: () => contracts,
+    getLimitOrders: () => limitOrders,
+    getSwapTokenCatalog: () => [],
+    getSymbolPrice: () => null,
+    getTokenUnitPrice: () => null,
+    getWalletNativeBalanceForToken: (w, bc, sym, contractAddr) => resolveWalletNativeBalanceForToken({ wallet: w, blockchain: bc, symbol: sym, contractAddress: contractAddr, contracts }),
+    getWalletTokenRawBaseUnits: () => null,
+    formatBal, formatTokenPrice, formatUsd, formatMaxDecimalString, isStablecoinSymbol,
+    ensureEthersLoaded: async () => null,
+    renderSwapView: () => {},
+    showConfirmDialogAsync: async () => true,
+    adapterPortPairs: LIMIT_ADAPTER_PORTS,
+    contractPortPairs: LIMIT_CONTRACT_PORTS,
+    pushPanel: (formVm) => {
+      capturedPanel = { slotId: 'limit-orders-list', props: limitCore.buildLimitPanelProps(formVm) };
+      return true;
+    },
+    peer: (name) => (name === 'renderLimitOrderView' ? () => limitUi.renderLimitOrderView() : null)
+  };
+  const limitCore = createLimitCore(limitHostCore);
+  limitUi = createLimitOrdersUi({
+    ...limitHostCore,
+    core: limitCore,
+    refreshOrders: async () => {},
+    renderList: () => limitHostCore.pushPanel()
+  });
+
+  EARN_API.bindEarnHost({
+    $,
+    getState: () => state,
+    getContracts: () => contracts,
+    getTokens: () => TOKEN_REGISTRY,
+    t,
+    escapeHtml,
+    shortenAddr,
+    formatBal,
+    isValidHttpsUrl,
+    earnUiFn: (name) => (typeof earnDomain[name] === 'function' ? earnDomain[name] : null),
+    getPoolIconUrl: () => '',
+    formatPoolTvlDisplay: () => '--',
+    formatPoolApyText: (p) => domainFormatPoolApyText(p, t),
+    formatPoolStakersText: (p) => domainFormatPoolStakersText(p),
+    formatLockTierLabel: (tier) => domainFormatLockTierLabel(tier, t),
+    setHtmlIfChanged,
+    openSheet: () => {},
+    showToast,
+    refreshAllBalancesAsync: async () => {},
+    recordWalletActivity: () => {},
+    ensureEthersLoaded: async () => null,
+    getTxFlowChainName: (bc) => String(bc || '').toUpperCase(),
+    verifySecurityAuthAsync: async () => true,
+    renderTokenDetailSheet: () => {},
+    renderPoolsList: () => {}
+  });
+  earnApi = EARN_API;
 });
 
 afterAll(() => {
@@ -151,19 +270,17 @@ const SOL_FILLED = {
   status: 'Fulfilled'
 };
 
-describe('限价单列表 · 旧分片走 Domain（列表 DOM 已由 Preact 独占）', () => {
-  // 旧分片不再拼 HTML：只把「订单 + 表单视图模型」推给 #limit-orders-list 的 Preact 岛。
+describe('限价单列表 · store 走 Domain（列表 DOM 已由 Preact 独占）', () => {
   function captureLimitPanelProps() {
-    let captured = null;
-    globalThis.NearCAFramework.setPanelProps = (slotId, props) => { captured = { slotId, props }; };
-    return () => captured;
+    capturedPanel = null;
+    return () => capturedPanel;
   }
 
   it('pushes active SOL orders plus a Domain-derived form view model instead of writing list HTML', () => {
     setSolOrders([SOL_OPEN], []);
     state.limit.ordersTab = 'active';
     const read = captureLimitPanelProps();
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
     const call = read();
     expect(call.slotId).toBe('limit-orders-list');
     expect(call.props.chain).toBe('sol');
@@ -182,7 +299,7 @@ describe('限价单列表 · 旧分片走 Domain（列表 DOM 已由 Preact 独�
     setSolOrders([], [SOL_FILLED, SOL_OPEN]);
     state.limit.ordersTab = 'history';
     const read = captureLimitPanelProps();
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
     const call = read();
     expect(call.props.isHistory).toBe(true);
     expect(call.props.items.map((item) => item.orderKey)).toEqual(['order-open', 'order-filled']);
@@ -194,12 +311,11 @@ describe('限价单列表 · 旧分片走 Domain（列表 DOM 已由 Preact 独�
     state.limit.ordersTab = 'active';
     state.limit.cancellingOrderId = 'order-open';
     const read = captureLimitPanelProps();
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
     const call = read();
     expect(call.props.cancellingOrderId).toBe('order-open');
     // 判定仍是 Domain 单源：在途请求下该订单不可撤（按钮只是置灰）
-    const domain = require('../../src/domain/limit/price.mjs');
-    expect(domain.canCancelLimitOrder({
+    expect(limitPriceDomain.canCancelLimitOrder({
       orderId: call.props.items[0].orderKey,
       isHistory: call.props.isHistory,
       inFlight: Boolean(call.props.cancellingOrderId)
@@ -208,11 +324,11 @@ describe('限价单列表 · 旧分片走 Domain（列表 DOM 已由 Preact 独�
   });
 });
 
-describe('Earn · 旧分片走 Domain', () => {
+describe('Earn · store 走 Domain', () => {
   it('fills Max with balance minus gas reserve, floored to 6 decimals', () => {
     state.staking.selectedPoolId = 'metapool_stnear';
     state.staking.pools = null;
-    globalThis.setEarnMaxAmount();
+    earnApi.setEarnMaxAmount();
     expect(domMap.get('earn-amount-in').value).toBe('1.234567');
   });
 
@@ -220,12 +336,12 @@ describe('Earn · 旧分片走 Domain', () => {
     state.staking.selectedPoolId = 'rate_missing_pool';
     state.staking.pools = [{ id: 'rate_missing_pool', name: 'A', inSymbol: 'AAA', outSymbol: 'BBB', chain: 'near', rate: null }];
     domMap.get('earn-amount-in').value = '2';
-    globalThis.updateEarnEstimatedOut();
+    earnApi.updateEarnEstimatedOut();
     expect(domMap.get('earn-est-out').textContent).toBe('--');
   });
 
   it('maps the lock notice through the domain kind code', () => {
-    ui.selectStakingPool('rhea_orhea_convert');
+    earnApi.selectStakingPool('rhea_orhea_convert');
     expect(domMap.get('earn-lockup-notice').textContent).toContain('15~181');
   });
 });

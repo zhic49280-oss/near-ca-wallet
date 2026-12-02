@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createRequire } from 'node:module';
+import * as tdFormatModule from '../../src/domain/wallet/token-detail-format.mjs';
+import * as tdFlowModule from '../../src/domain/wallet/token-detail-flow.mjs';
+import * as tokenListModule from '../../src/domain/wallet/token-list.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 import {
   getExplorerAddressUrl,
   getExplorerTxUrl,
@@ -28,8 +31,6 @@ import {
   createTokenDetailController,
   createAutoPriceAndBalanceSyncController
 } from '../../src/domain/wallet/token-detail-flow.mjs';
-
-const require = createRequire(import.meta.url);
 
 const zh = (z) => z;
 const en = (_z, e) => e;
@@ -419,17 +420,18 @@ describe('token-detail-flow: ViewModel, actions, stale guards & controllers', ()
   });
 });
 
-describe('Wiring · 060/061 delegates to NearCAExecution.tokenDetail with zero innerHTML on #sheet-token-detail', () => {
+describe('Wiring · store/token-detail delegates to Domain with zero innerHTML on #sheet-token-detail', () => {
   const saved = {};
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const k of Object.keys(saved)) {
       if (saved[k] === undefined) delete globalThis[k];
       else globalThis[k] = saved[k];
     }
   });
 
-  it('ui-controller delegates getExplorerTxUrl, recordWalletActivity, openTokenDetailSheet & renderTokenDetailSheet via bridge', async () => {
-    for (const k of ['document', 'window', 'localStorage', 'NearCAExecution', '__NEARCA_TOKEN_DETAIL_SHEET__']) {
+  it('createTokenDetailFeature delegates getExplorerTxUrl, recordWalletActivity, openTokenDetailSheet & renderTokenDetailSheet to Domain', async () => {
+    for (const k of ['document', 'window', 'localStorage', '__NEARCA_TOKEN_DETAIL_SHEET__']) {
       saved[k] = globalThis[k];
     }
     const htmlWrites = [];
@@ -472,42 +474,84 @@ describe('Wiring · 060/061 delegates to NearCAExecution.tokenDetail with zero i
       removeItem(k) { this._m.delete(k); }
     };
 
-    const walletIndex = await import('../../src/domain/wallet/index.mjs');
-    const spyCalls = [];
-    const tokenDetailProxy = new Proxy(walletIndex, {
-        get(target, prop) {
-          const v = target[prop];
-          if (typeof v === 'function') {
-            return (...args) => { spyCalls.push(String(prop)); return v(...args); };
-          }
-          return v;
-        }
-    });
-    globalThis.NearCAExecution = { ...globalThis.NearCAExecution, tokenDetail: tokenDetailProxy };
-    const pushedViews = [];
-    const tokenSheet = { apply: (vm) => { pushedViews.push(vm); return true; } };
+    const explorerSpy = vi.spyOn(tdFormatModule, 'getExplorerTxUrl');
+    const recordSpy = vi.spyOn(tdFormatModule, 'recordWalletActivity');
+    const buildVmSpy = vi.spyOn(tdFlowModule, 'buildTokenDetailViewModel');
 
-    const state = require('../../src/app-bundle.js').state;
-    require('../../src/app-bundle.js').intents;
-    require('../../src/app-bundle.js').contracts;
-    const ui = require('../../src/app-bundle.js').ui;
-    // 产物求值会重新发布 NearCAExecution.tokenDetail 桥与面板槽全局，桩必须在 require 之后重新装回。
-    globalThis.NearCAExecution.tokenDetail = tokenDetailProxy;
-    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = tokenSheet;
-    state.initState();
+    const { createTokenDetailFeature } = await import('../../src/app/store/token-detail.mjs');
+
+    const pushedViews = [];
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (vm) => { pushedViews.push(vm); return true; } };
+
     const w = {
       id: 'w_wire', name: 'Wire', nearAddress: 'a'.repeat(64), address: 'prl1w',
       nativeBalances: { near: 2, prl: 5 }, nearNep141Balances: {}, splBalances: {}, erc20Balances: {},
       activityHistory: []
     };
-    state.wallets = [w];
-    state.activeWalletId = w.id;
+    const st = {
+      lang: 'en',
+      wallets: [w],
+      activeWalletId: w.id,
+      liveTokens: [],
+      staking: { pools: [] },
+      txModal: { listTitle: '', items: [], sourceSheetId: 'sheet-token-detail', detailBackSheetId: 'sheet-token-detail', currentItem: null },
+      getActiveWallet: () => w,
+      saveWallets: () => true,
+      getWalletErc20Balance: () => 0
+    };
+    const detailState = createTokenDetailState();
+    let mergedItems = [];
+    const td = createTokenDetailFeature({
+      getState: () => st,
+      getTokens: () => TOKEN_REGISTRY,
+      getContracts: () => ({ STAKING_POOLS: [] }),
+      getDetailState: () => detailState,
+      getLastMergedItems: () => mergedItems,
+      setLastMergedItems: (items) => { mergedItems = Array.isArray(items) ? items : []; },
+      getLastMiningPayouts: () => [],
+      $: (id) => domMap.get(id) || null,
+      t: en,
+      copyText: () => {},
+      unmountPreactContainer: () => {},
+      getWalletDefaultRecipientForChain: (wallet, bc) => (bc === 'prl' ? wallet.address : wallet.nearAddress),
+      buildAllOnChainAssetGroups: (wallet) => tokenListModule.buildAllOnChainAssetGroups(wallet, {
+        dexChainTokens: TOKEN_REGISTRY.DEX_CHAIN_TOKENS || {},
+        unifiedCoreTokens: TOKEN_REGISTRY.UNIFIED_CORE_TOKENS || [],
+        liveTokens: [],
+        priceFor: () => null,
+        chainNameFor: (bc) => TOKEN_REGISTRY.getChainMeta(bc)?.name || '',
+        erc20BalanceFor: () => 0
+      }),
+      getSwapTokenCatalog: () => [],
+      getPoolCategoryMeta: () => ({ label: '', cls: 'cat-staking' }),
+      getPoolIconUrl: () => '',
+      formatPoolApyText: () => '--',
+      openSheet: () => {},
+      closeAllSheets: () => {},
+      switchTab: () => {},
+      selectStakingPool: () => {},
+      openReceiveSheet: () => {},
+      quickActionSendFromEntry: () => {},
+      quickActionSwapFromEntry: () => {},
+      renderSwapView: () => {},
+      refreshAllBalancesAsync: async () => {},
+      ensureStakingMetricsFresh: () => {},
+      isAppInBackground: () => false,
+      isAppLocked: () => false,
+      isRefreshing: () => false,
+      setCapAppBackgrounded: () => {},
+      clearSheetScrollPositions: () => {},
+      saveSheetScrollPosition: () => {}
+    });
 
-    expect(ui.getExplorerTxUrl('prl', 'tx99')).toBe('https://prlscan.com/tx/tx99');
-    ui.recordWalletActivity(w, { type: 'send', symbol: 'PRL', chain: 'prl', amount: 1, txHash: 'tx99' });
+    expect(td.getExplorerTxUrl('prl', 'tx99')).toBe('https://prlscan.com/tx/tx99');
+    expect(explorerSpy).toHaveBeenCalledWith('prl', 'tx99');
+    td.recordWalletActivity(w, { type: 'send', symbol: 'PRL', chain: 'prl', amount: 1, txHash: 'tx99' });
+    expect(recordSpy).toHaveBeenCalledTimes(1);
     expect(w.activityHistory.length).toBe(1);
     expect(w.activityHistory[0]).toMatchObject({ type: 'send', symbol: 'PRL', txHash: 'tx99' });
-    ui.openTokenDetailSheet('PRL');
+    td.openTokenDetailSheet('PRL');
+    expect(buildVmSpy).toHaveBeenCalled();
     expect(pushedViews.at(-1).symbol).toBe('PRL');
     expect(htmlWrites).toEqual([]);
   });

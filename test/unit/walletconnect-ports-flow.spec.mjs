@@ -2,22 +2,19 @@
 // 与 Infra（timeout / session-wallets / module-bridge / client-lifecycle）真实行为测试。
 // 核心安全断言：NEAR privateKeyStr 只在 src/chains/near/ 内消费，绝不透传给 rpcPost、contracts 或返回值。
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
 import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.mjs';
 import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.mjs';
 import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.mjs';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.mjs';
 import { createWcSessionOps, normalizeTopicWalletMap, pruneTopicWalletMap } from '../../src/domain/wallet/wc-session.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
 import {
   wcWithTimeout,
   createWcSessionWalletStore,
   createWcModuleBridge,
   createWcClientLifecycle
 } from '../../src/infra/walletconnect/index.mjs';
-
-const require = createRequire(import.meta.url);
-const cryptoEngine = require('../../src/app-bundle.js').infra.crypto;
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const TEST_NEAR_PRIV = 'ed25519:3D4YudUahN1nawWv3q1r3vR5V7h7tC4W6vG5Q8xP9jK2mN4pQ6rS8tU1vW2xY3zA4bC5dE6fG7hJ8kL9mN1pQ2r';
@@ -274,19 +271,25 @@ describe('Infra walletconnect 原语（timeout / session-wallets / module-bridge
 
   it('createWcModuleBridge 晚就绪时不缓存空值并在 Node 回退中加载 wc-request-flow', () => {
     const fakeHost = {};
+    let chainsReady = false;
+    let domainTag = 'v1';
     const bridge = createWcModuleBridge({
       host: fakeHost,
-      requireModule: (id) => (id.includes('wc-request-flow') ? { createWcRequestFlow } : null)
+      requireModule: (id) => {
+        if (id.includes('wc-request-flow')) return { createWcRequestFlow, version: domainTag };
+        if (chainsReady && id.includes('wc-signer.mjs')) return { ready: true };
+        return null;
+      }
     });
     const domain = bridge.requireDomain('test');
     expect(typeof domain.createWcRequestFlow).toBe('function');
+    expect(domain.version).toBe('v1');
     expect(() => bridge.requireChains('test')).toThrow();
-    fakeHost.NearCAExecution = {
-      wcDomain: { ok: true },
-      wcChains: { evm: {}, solana: {}, near: {} }
-    };
+    chainsReady = true;
+    expect(bridge.requireChains('test')).toHaveProperty('evm');
+    domainTag = 'v2';
     bridge.reset();
-    expect(bridge.requireDomain('test')).toEqual({ ok: true });
+    expect(bridge.requireDomain('test').version).toBe('v2');
     expect(bridge.requireChains('test')).toHaveProperty('evm');
   });
 

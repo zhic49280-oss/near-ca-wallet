@@ -1,18 +1,36 @@
-// 真实接线测试：限价单旧分片（150/151）必须把「余额/授权预检、终态闸门、表单双清、价格方向提示」
-// 交给 Domain（src/domain/limit/*），失败时在本地下手、零网络请求。加载真实产物 src/ui-controller.js，
-// 只注入最小 DOM 与 Domain 模块，不 mock 任何 Domain 逻辑。
+// 真实接线测试：限价单（limit-core / limit-orders）必须把「余额/授权预检、终态闸门、表单双清、价格方向提示」
+// 交给 Domain（src/domain/limit/*），失败时在本地下手、零网络请求。直接加载 ESM 模块并注入端口与最小 DOM。
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
+import * as dclMath from '../../src/domain/limit/dcl.mjs';
+import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
+import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
+import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
+import { EVM_CHAINS } from '../../src/chains/evm/registry.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.mjs';
+import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
+import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.mjs';
+import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.mjs';
+import { buildSwapTokenCatalog } from '../../src/domain/swap/catalog.mjs';
+import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.mjs';
+import { formatBal, formatTokenPrice, formatUsd, shortenAddr } from '../../src/domain/shared/format.mjs';
+import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
+import { resetFormFields } from '../../src/app/store/dom.mjs';
+import { LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS } from '../../src/app/store/limit-ui.mjs';
 
-const require = createRequire(import.meta.url);
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 let domMap;
 let restoreEnv = null;
-let ui;
+let limitCore;
+let limitUi;
 let state;
 let limitOrders;
 let fetchCalls = 0;
+let latestLimitVm = null;
 
 function makeElement(id, tag = 'div') {
   const el = {
@@ -50,12 +68,11 @@ function makeElement(id, tag = 'div') {
   return el;
 }
 
-/** ui-controller 通过 globalThis.NearCALimitOrders 取链适配层；patch 必须打在同一个对象上。 */
+/** patch 限价单链适配层对象上的指定方法。 */
 function patchLimitAdapter(name, impl) {
-  const target = globalThis.NearCALimitOrders || limitOrders;
-  const original = target[name];
-  target[name] = impl;
-  return () => { target[name] = original; };
+  const original = limitOrders[name];
+  limitOrders[name] = impl;
+  return () => { limitOrders[name] = original; };
 }
 
 beforeAll(() => {
@@ -86,24 +103,99 @@ beforeAll(() => {
     delete globalThis.fetch;
   };
 
-  state = require('../../src/app-bundle.js').state;
-  require('../../src/app-bundle.js').crypto;
-  require('../../src/app-bundle.js').tokens;
-  require('../../src/app-bundle.js').intents;
-  require('../../src/app-bundle.js').contracts;
-  limitOrders = require('../../src/app-bundle.js').limitOrders;
+  const $ = (id) => domMap.get(id) || null;
+  state = {
+    lang: 'zh',
+    wallets: [],
+    activeWalletId: null,
+    swap: { panelMode: 'market' },
+    limit: {
+      chain: 'near', sellContract: 'token.rhealab.near', buyContract: 'otoken.rhealab.near',
+      amountIn: '', targetRate: '', priceInverted: null, snappedPoint: null, splitTwoTicks: false,
+      expiryDays: 7, ordersTab: 'active', pickerSide: null, liveMarketRate: null, poolInfo: null,
+      dclStorageRegistered: true, evmAllowanceRaw: null, ordersActive: [], ordersHistory: [],
+      ordersLoading: false, rateLimited: false, submitting: false, errorMsg: ''
+    },
+    getActiveWallet: () => state.wallets.find((w) => w && w.id === state.activeWalletId) || state.wallets[0] || null
+  };
+  const t = (zh, en) => (state.lang === 'en' ? en : zh);
+  const showToast = (msg) => { const el = $('toast'); if (el) el.textContent = String(msg || ''); };
+  const contracts = {
+    EVM_CHAINS,
+    toBaseUnits,
+    fromBaseUnits,
+    resolveWalletChainBalance,
+    quoteNearRefFinanceSwap: async () => null,
+    quoteSolanaJupiterSwap: async () => null,
+    quoteEvmDexSwap: async () => null
+  };
+  const limitErrors = {
+    create: (code, params) => createLimitError(code, params, { translate: t }),
+    text: (code, params) => formatLimitError(code, params, t)
+  };
+  limitOrders = {
+    ...createNearLimitOrders({ getContracts: () => contracts, translate: t, errors: limitErrors, math: dclMath }),
+    ...createSolanaLimitOrders({ getContracts: () => contracts, requestJson: async () => ({ ok: false }), getCryptoEngine: () => null, errors: limitErrors }),
+    ...createEvmLimitOrders({ getContracts: () => contracts, getEthers: () => null, getState: () => state, requestJson: async () => ({ ok: false }), errors: limitErrors })
+  };
 
-  // 浏览器里 main.jsx 只挂了少量 Domain 符号；这里挂真实模块（不含 mock 逻辑），
-  // 同时验证 150 的 limitUiFn 能同时吃 NearCAFramework 与 safeRequire 两条路径。
-  globalThis.NearCAFramework = Object.assign({},
-    require('../../src/domain/limit/price.mjs'),
-    require('../../src/domain/limit/selection.mjs'),
-    require('../../src/domain/limit/form-model.mjs'),
-    { setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') globalThis.__limitVm = props; } });
-
-  ui = require('../../src/app-bundle.js').ui;
-  state.initState();
-  state.lang = 'zh';
+  const swapCatalog = buildSwapTokenCatalog({
+    coreTokens: TOKEN_REGISTRY.UNIFIED_CORE_TOKENS || [],
+    prlToken: null,
+    dexTokens: Object.values(TOKEN_REGISTRY.DEX_CHAIN_TOKENS || {}).flat(),
+    dynamicTokens: [],
+    liveTokens: []
+  });
+  const hostCore = {
+    $, getState: () => state, t, showToast, resetFormFields,
+    getTokens: () => TOKEN_REGISTRY,
+    getContracts: () => contracts,
+    getLimitOrders: () => limitOrders,
+    getSwapTokenCatalog: () => swapCatalog,
+    getSymbolPrice: () => null,
+    getTokenUnitPrice: () => null,
+    getWalletNativeBalanceForToken: (w, bc, sym, contractAddr) => resolveWalletNativeBalanceForToken({ wallet: w, blockchain: bc, symbol: sym, contractAddress: contractAddr, contracts }),
+    getWalletTokenRawBaseUnits: () => null,
+    formatBal, formatTokenPrice, formatUsd, formatMaxDecimalString, isStablecoinSymbol,
+    ensureEthersLoaded: async () => null,
+    renderSwapView: () => {},
+    showConfirmDialogAsync: async () => true,
+    adapterPortPairs: LIMIT_ADAPTER_PORTS,
+    contractPortPairs: LIMIT_CONTRACT_PORTS,
+    pushPanel: (formVm) => {
+      latestLimitVm = limitCore.buildLimitPanelProps(formVm);
+      return true;
+    },
+    peer: (name) => {
+      if (name === 'renderLimitOrdersList') return () => limitUi.renderLimitOrdersList();
+      if (name === 'refreshLimitOrdersAsync') return (show) => limitUi.refreshLimitOrdersAsync(show);
+      if (name === 'renderLimitOrderView') return () => limitUi.renderLimitOrderView();
+      if (name === 'refreshLimitMarketContextAsync') return () => limitUi.refreshLimitMarketContextAsync();
+      return null;
+    }
+  };
+  limitCore = createLimitCore(hostCore);
+  limitUi = createLimitOrdersUi({
+    ...hostCore,
+    shortenAddr,
+    verifySecurityAuthAsync: async () => true,
+    refreshAllBalancesAsync: async () => {},
+    toUserFriendlyError: (err, zh) => String((err && err.message) || zh),
+    core: limitCore,
+    refreshOrders: async () => {
+      const chain = state.limit.chain || 'near';
+      const wallet = state.getActiveWallet();
+      if (!wallet) return;
+      state.limit.ordersLoading = true;
+      try {
+        const res = await limitCore.limitCall('loadLimitOrders', { chain, wallet, ports: limitCore.limitChainPorts(chain) }, null);
+        if (res) Object.assign(state.limit, limitCore.limitCall('buildLimitOrdersLoadPatch', { chain, res }, null) || {});
+      } finally {
+        state.limit.ordersLoading = false;
+      }
+    },
+    renderList: () => hostCore.pushPanel()
+  });
 });
 
 afterAll(() => { if (restoreEnv) restoreEnv(); });
@@ -111,7 +203,7 @@ afterAll(() => { if (restoreEnv) restoreEnv(); });
 beforeEach(() => {
   fetchCalls = 0;
   globalThis.fetch = async () => { fetchCalls += 1; throw new Error('network blocked in test'); };
-  const wallet = state.normalizeWalletRecord({
+  const wallet = normalizeWalletRecord({
     id: 'w_limit_wiring',
     mnemonic: MNEMONIC,
     nearNamedAccount: 'alice.near',
@@ -148,12 +240,12 @@ describe('余额不足 · 本地拦截（0 次 RPC）', () => {
   it('blocks a 100 RHEA order against a 1 RHEA balance before any request or signature', async () => {
     const place = patchLimitAdapter('placeNearDclLimitOrder', async () => { throw new Error('must not place'); });
     try {
-      const btn = ui.evaluateLimitOrderState();
+      const btn = limitCore.evaluateLimitOrderState();
       expect(btn.disabled).toBe(true);
       expect(btn.text).toContain('余额不足');
       expect(btn.text).toContain('RHEA');
 
-      await ui.executeLimitOrderAction();
+      await limitUi.executeLimitOrderAction();
 
       expect(fetchCalls).toBe(0);
       expect(domMap.get('toast').textContent).toContain('余额不足');
@@ -165,8 +257,8 @@ describe('余额不足 · 本地拦截（0 次 RPC）', () => {
   });
 
   it('keeps the submit button disabled in the pushed form view model', () => {
-    ui.renderLimitOrderView();
-    const vm = globalThis.__limitVm;
+    limitUi.renderLimitOrderView();
+    const vm = latestLimitVm;
     expect(vm.form.submitDisabled).toBe(true);
     expect(vm.form.submitText).toContain('余额不足');
   });
@@ -177,7 +269,7 @@ describe('订单终态闸门', () => {
     const cancel = patchLimitAdapter('cancelNearDclOrder', async () => { throw new Error('must not cancel'); });
     state.limit.ordersActive = [{ orderKey: 'ord-filled', status: 'Fulfilled', makingAmount: '100', remainingMakingAmount: '0' }];
     try {
-      await ui.cancelLimitOrderUI('near', 'ord-filled', '0', 'token.rhealab.near', 'otoken.rhealab.near');
+      await limitUi.cancelLimitOrderUI('near', 'ord-filled', '0', 'token.rhealab.near', 'otoken.rhealab.near');
       expect(fetchCalls).toBe(0);
       expect(domMap.get('toast').textContent).toMatch(/已结束|无法撤销/);
       expect(state.limit.cancellingOrderId).toBe('');
@@ -191,7 +283,7 @@ describe('订单终态闸门', () => {
     let adapterCalls = 0;
     const fetchOrders = patchLimitAdapter('fetchNearDclOrders', async () => { adapterCalls += 1; return { active: [], history: [] }; });
     try {
-      await ui.refreshLimitOrdersAsync(false);
+      await limitUi.refreshLimitOrdersAsync(false);
       expect(adapterCalls).toBe(1);
       expect(fetchCalls).toBe(0);
       expect(state.limit.ordersLoading).toBe(false);
@@ -211,7 +303,7 @@ describe('表单生命周期双清（AGENTS §4）', () => {
     domMap.get('limit-target-rate').value = '3';
     state.swap.panelMode = 'limit';
 
-    ui.setSwapPanelMode('market');
+    limitCore.setSwapPanelMode('market');
 
     expect(state.swap.panelMode).toBe('market');
     expect(state.limit.amountIn).toBe('');
@@ -233,7 +325,7 @@ describe('表单生命周期双清（AGENTS §4）', () => {
     domMap.get('limit-amount-in').value = '5';
     domMap.get('limit-target-rate').value = '3';
 
-    ui.setLimitChain('base');
+    limitCore.setLimitChain('base');
 
     expect(state.limit.chain).toBe('base');
     expect(state.limit.amountIn).toBe('');
@@ -266,9 +358,9 @@ describe('劣于市价提示 · 方向感知（Domain 判定 + 旧层文案）',
     state.limit.liveMarketRate = 1;
     state.limit.targetRate = '0.95';
 
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
 
-    const form = globalThis.__limitVm.form;
+    const form = latestLimitVm.form;
     expect(form.warningTone).toBe('critical');
     expect(form.warning).toContain('卖单价低于市价 -5.0%');
   });
@@ -279,9 +371,9 @@ describe('劣于市价提示 · 方向感知（Domain 判定 + 旧层文案）',
     state.limit.liveMarketRate = 1;
     state.limit.targetRate = '0.95';
 
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
 
-    const form = globalThis.__limitVm.form;
+    const form = latestLimitVm.form;
     expect(form.warningTone).toBe('critical');
     // 反向显示：1 SOL = 1.0526 USDC → 买单价高于市价 +5.3%
     expect(form.warning).toContain('买单价高于市价 +5.3%');
@@ -293,9 +385,9 @@ describe('劣于市价提示 · 方向感知（Domain 判定 + 旧层文案）',
     state.limit.liveMarketRate = 1;
     state.limit.targetRate = '1.05';
 
-    ui.renderLimitOrderView();
+    limitUi.renderLimitOrderView();
 
-    expect(globalThis.__limitVm.form.warning).toBe('');
-    expect(globalThis.__limitVm.form.warningTone).toBe('');
+    expect(latestLimitVm.form.warning).toBe('');
+    expect(latestLimitVm.form.warningTone).toBe('');
   });
 });

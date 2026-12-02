@@ -1,6 +1,5 @@
 // Infra · 质押/理财池静态表真实行为测试（原 010-staking-pools-data 分片下沉）。
 // 断言真实数据与查表结果（21 个池、别名、legacyIds、共享引用），不读源码文本。
-import { createRequire } from 'node:module';
 import { describe, it, expect } from 'vitest';
 import {
   STAKING_POOLS,
@@ -8,12 +7,22 @@ import {
   findStakingPool,
   listStakingPoolIds
 } from '../../src/infra/staking-pools.mjs';
+import * as infra from '../../src/infra/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.mjs';
+import { CONTRACTS_BRIDGE } from '../../src/chains/shared/contracts.mjs';
+import { createNearStakingContractsHost } from '../../src/chains/near/staking-contracts-host.mjs';
 
-const require = createRequire(import.meta.url);
-const contracts = require('../../src/app-bundle.js').contracts;
-// Node 下 src/infra.js（esbuild 打包产物）与 src/infra/*.mjs（ESM 源）是两个模块实例：
-// 旧分片的引用必须指向「打包产物」那一份；ESM 源只用来做数据一致性对照。
-const infraBundle = require('../../src/app-bundle.js').infra;
+CONTRACTS_BRIDGE.bindContractsHost({
+  root: globalThis,
+  solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
+  getInfra: () => infra,
+  getChainsShared: () => chainsShared,
+  getApi: () => CONTRACTS_BRIDGE
+});
+
+const stakingHost = createNearStakingContractsHost({
+  rt: { _stakingPoolsInfra: infra, STAKING_POOLS: infra.STAKING_POOLS }
+}, {});
 
 const POOL_IDS = [
   'rhea_rnear', 'rhea_xrhea', 'rhea_orhea_convert', 'metapool_stnear', 'linear_near', 'stader_nearx',
@@ -79,22 +88,23 @@ describe('findStakingPool 别名与容错', () => {
   });
 });
 
-describe('旧分片 010 只做引用转发', () => {
-  it('NearCAContracts.STAKING_POOLS 与 Infra 打包产物是同一个数组（指标回填对旧消费者立即可见）', () => {
-    expect(contracts.STAKING_POOLS).toBe(infraBundle.STAKING_POOLS);
-    const target = contracts.STAKING_POOLS.find((p) => p.id === 'metapool_stnear');
+describe('Contracts 只做引用转发', () => {
+  it('CONTRACTS_BRIDGE.STAKING_POOLS 与 Infra 导出是同一个数组（指标回填对消费者立即可见）', () => {
+    expect(CONTRACTS_BRIDGE.STAKING_POOLS).toBe(infra.STAKING_POOLS);
+    const target = CONTRACTS_BRIDGE.STAKING_POOLS.find((p) => p.id === 'metapool_stnear');
     target.stakersCount = 1234;
-    expect(infraBundle.findStakingPool('metapool_stnear').stakersCount).toBe(1234);
-    expect(contracts.findStakingPool('metapool_stnear').stakersCount).toBe(1234);
+    expect(infra.findStakingPool('metapool_stnear').stakersCount).toBe(1234);
+    expect(stakingHost.findStakingPool('metapool_stnear').stakersCount).toBe(1234);
+    expect(findStakingPool('metapool_stnear').stakersCount).toBe(1234);
     target.stakersCount = null;
   });
 
-  it('ESM 源与打包产物数据逐项一致（同一份表，无第二份副本漂移）', () => {
-    expect(STAKING_POOLS).toStrictEqual(infraBundle.STAKING_POOLS);
+  it('ESM 源与 Infra 汇总出口数据逐项一致（同一份表，无第二份副本漂移）', () => {
+    expect(STAKING_POOLS).toStrictEqual(infra.STAKING_POOLS);
     for (const id of POOL_IDS) {
-      expect(infraBundle.findStakingPool(id)).toStrictEqual(findStakingPool(id));
+      expect(infra.findStakingPool(id)).toStrictEqual(findStakingPool(id));
     }
-    expect(infraBundle.findStakingPool('near').id).toBe(findStakingPool('metapool_stnear').id);
-    expect(infraBundle.findStakingPool('nope')).toBeNull();
+    expect(infra.findStakingPool('near').id).toBe(findStakingPool('metapool_stnear').id);
+    expect(infra.findStakingPool('nope')).toBeNull();
   });
 });
