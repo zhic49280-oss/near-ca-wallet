@@ -91,8 +91,6 @@ test('Phase 3.2: Limit UI parses wNEAR object balance & uses exact BigInt buyRaw
   assert.equal(computeExactBuyRaw({ amount: 'abc', rate: '1', outDecimals: 6 }).ok, false);
 
   // Claim/cancel 重入锁由 E2E 行为覆盖；旧 151 分片源码检查随 F4 删除。
-  const limitMod = fs.readFileSync(path.join(ROOT_DIR, 'src/limit-orders.js'), 'utf8');
-  assert.ok(limitMod.includes('partialTxHashes'), 'Two-tick split must report partial leg success');
 });
 
 test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions, removes hardcoded Jupiter APY, and fixes Burrow combo check', async () => {

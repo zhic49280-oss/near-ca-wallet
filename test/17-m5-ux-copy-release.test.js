@@ -35,6 +35,7 @@ test('M5.1: cache version parity across shipped entry points', () => {
   extractVersions(wcText, 'surface/wc.mjs');
 });
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('M5.2: style.css has pan-y chart touch-action, badge-rose & 375px narrow-screen rules', () => {
   const css = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   assert.match(css, /\.perp-chart-svg\s*\{[^}]*touch-action:\s*pan-y;/s);

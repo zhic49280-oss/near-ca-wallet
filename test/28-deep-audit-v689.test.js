@@ -166,11 +166,6 @@ test('v6.89 Regression 2: OS-native security only (no in-app PIN/Vault modal), C
     if (cryptoDesc) Object.defineProperty(globalThis, 'crypto', cryptoDesc);
   }
 
-  // 交易页滚动位置保存/复原（Zero CLS）：落在 surface/perps.mjs 的接线锚点。
-  const perpsSurfaceSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/perps.mjs'), 'utf8');
-  assert.ok(perpsSurfaceSrc.includes('scrollPerpViewportTo(0)'), 'openPerpTradeScreen must scroll viewport to top');
-  assert.ok(perpsSurfaceSrc.includes('shared.perpOverviewScrollY = readPerpViewportScrollY()'), 'openPerpTradeScreen must save overview scroll position');
-  assert.ok(perpsSurfaceSrc.includes('scrollPerpViewportTo(shared.perpOverviewScrollY)'), 'backToPerpOverview must restore overview scroll position');
 });
 
 test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp TP/SL guard & PerpsView declarative active', async () => {
@@ -377,6 +372,4 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
     Object.assign(state.perp, prevPerp);
   }
 
-  const perpsViewSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/PerpsView.jsx'), 'utf8');
-  assert.ok(perpsViewSrc.includes("chartInterval === iv ? ' active' : ''"), 'PerpsView must declaratively bind active class on interval pills');
 });

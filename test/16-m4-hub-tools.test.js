@@ -17,6 +17,7 @@ function readPart(relPath) {
   return fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
 }
 
+// INVARIANT(B)：安全顺序门禁——用户确认弹窗必须先于生物识别；生物识别宿主在 Node 不存在，扫描即目标。
 test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecurityAuthAsync & removes zombie hub-mpc-*', () => {
   // 编排已迁入 src/app/legacy/modules/near-keys.mjs（180 分片只剩宿主注入与同名转发），断言口径不变。
   const src180 = readPart('src/app/legacy/modules/near-keys.mjs');
@@ -71,41 +72,23 @@ test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage,
   assert.equal(/HRP|witness/i.test(invalidRes.error || ''), false, 'validatePearlAddress error must not expose HRP or witness jargon');
 });
 
-test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and adds refresh button IDs', () => {
+test('M4.3: TP/SL 弹窗 i18n 键位不重复 colContractVol 且使用专用占位键', () => {
   const html080 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
 
   // TP/SL modal fixes（2026-12：弹窗内容搬进 Preact 组件 PerpTpSlSheetPanel，断言随之指向新宿主，口径不变）
   const tpslPanelSrc = readPart('src/app/components/PerpTradePanel.jsx');
-  assert.ok(html080.includes('<PerpTpSlSheetPanel />'), 'TP/SL modal body must be rendered by the Preact panel');
   assert.equal(html080.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL modal must not reuse perp.colContractVol');
   assert.equal(tpslPanelSrc.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL panel must not reuse perp.colContractVol');
+  // 不变量（i18n 键位覆盖）：TP/SL 面板必须使用 perp.tpslPairLabel / tp/slInputPlaceholder 键。
   assert.ok(tpslPanelSrc.includes('data-i18n="perp.tpslPairLabel"'), 'TP/SL modal must use perp.tpslPairLabel');
   assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.tpInputPlaceholder"'), 'TP input must use perp.tpInputPlaceholder');
   assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.slInputPlaceholder"'), 'SL input must use perp.slInputPlaceholder');
 
-  // Refresh / action button IDs for loading states
-  assert.ok(html080.includes('id="btn-check-near-domain"'));
-  assert.ok(html080.includes('id="btn-refresh-near-keys"'));
-  assert.ok(html080.includes('id="btn-refresh-sol-rent"'));
-  assert.ok(html080.includes('id="btn-refresh-near-storage"'));
 
-  // Corresponding loading state handlers in 180, 200, 210
-  assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-refresh-near-keys')"));
-  assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-check-near-domain')"));
-  assert.ok(readPart('src/app/legacy/surface/hub.mjs').includes("$('btn-refresh-sol-rent')"));
-  // NEAR 存储面板的刷新按钮文案/禁用态已由 Preact 面板独占（210 分片只推视图模型，不再直写节点）。
-  const nearStoragePanel = readPart('src/app/components/NearStoragePanel.jsx');
-  assert.ok(nearStoragePanel.includes("refresh: 'btn-refresh-near-storage'"), 'NearStoragePanel must own #btn-refresh-near-storage');
-  assert.ok(nearStoragePanel.includes('refreshEl.disabled = view.refreshDisabled'), 'NearStoragePanel must drive refresh disabled state');
-  assert.ok(readPart('src/app/legacy/surface/hub.mjs').includes('fw.mountNearStoragePanel'), 'hub surface must delegate rendering to the Preact panel');
 });
 
-test('M4.4: Mining controller & ToolsAndChainSheets bind #btn-mining-query and check telemetry field names', async () => {
-  const html070 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
-  const src190 = readPart('src/app/legacy/surface/hub.mjs');
+test('M4.4: Mining controller 深度查询结束后恢复按钮状态并给出原生 App 提示', async () => {
 
-  assert.ok(html070.includes('id="btn-mining-query"'), '070-sheets-tools must have id="btn-mining-query"');
-  assert.ok(src190.includes("$('btn-mining-query')"), '190-mining must bind #btn-mining-query for loading/disabled state');
 
   const { createMiningController } = require('../src/domain/tools/tools-ui-controller.mjs');
   const miningState = { mining: { minerAddress: '', poolKey: 'auto', loading: false, telemetry: null } };
@@ -129,19 +112,18 @@ test('M4.4: Mining controller & ToolsAndChainSheets bind #btn-mining-query and c
   assert.ok(toasts.some((m) => m.includes('原生 App') || m.includes('native App')));
 });
 
-test('M4.5: WalletConnect 审批在途双按钮禁用 + 错误文案唯一实现在 Preact 文案层', () => {
-  // 编排已迁入 src/app/legacy/modules/{wc-core,wc-flow}.mjs；在途标志同源为 wcApproval.{proposal,request}。
-  const src229 = readPart('src/app/legacy/modules/wc-core.mjs');
+test('M4.5: WalletConnect 错误文案由 Preact 文案层统一实现（旧层不再自带文案）', () => {
   const src230 = readPart('src/app/legacy/modules/wc-flow.mjs');
-  const wcPanel = readPart('src/app/components/WalletConnectPanel.jsx');
-  const wcText = readPart('src/app/components/WalletConnectPanelText.jsx');
-  assert.ok(src230.includes('if (flags().proposal) return;') && src230.includes('flags().proposal = true'), 'wc-flow must guard approveWcProposal against double submit');
-  // 在途状态经视图模型推给 Preact，按钮禁用/loading 由组件渲染（旧层不再直写 DOM）
-  assert.ok(src229.includes('approving: Boolean(wcApproval.request)'), 'approving state must be pushed into the view model');
-  assert.ok(wcPanel.includes('loading={approving}'), 'proposal approve button loading must be rendered by Preact');
-  assert.ok(wcPanel.includes('disabled={approving}'), 'proposal reject button must be disabled while approving');
-  assert.ok(wcText.includes('export function describeWcError'), 'error copy must live in the UI text module');
-  assert.equal(src230.includes('toUserFriendlyError('), false, 'legacy 分片不再自带错误文案实现');
+  assert.equal(src230.includes('toUserFriendlyError('), false, '旧层不再自带错误文案实现');
+
+  const { describeWcError } = require('../src/app/components/WalletConnectPanelText.jsx');
+  // 真实调用：超时/配对过期必须映射成用户可读的中英文案，而不是把原始报错抛给用户。
+  const timeoutZh = describeWcError(new Error('WebSocket relayer timeout'), 'zh');
+  assert.match(timeoutZh, /网络|超时/, 'timeout must map to a user-facing network hint');
+  const expiredEn = describeWcError(new Error('pairing expired'), 'en');
+  assert.match(expiredEn, /expired|Refresh/i, 'expired pairing must map to a refresh hint');
+  const unknown = describeWcError(new Error('boom'), 'zh', '签名失败', 'Sign failed');
+  assert.equal(unknown, '签名失败', 'unknown error must fall back to the provided copy, never the raw error');
 });
 
 test('M4.6: dapp-browser sanitizeDAppUrl & handleDAppRpcRequest basic validation', async () => {

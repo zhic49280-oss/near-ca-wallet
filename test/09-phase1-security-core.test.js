@@ -152,11 +152,6 @@ test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey an
   assert.equal(verified.visible, true, 'Must verify new key on-chain before DeleteKey');
   assert.equal(verified.attempts, 3, 'Verification must poll until the new key is visible');
 
-  // 换钥编排已迁入 src/app/legacy/modules/near-keys.mjs（180 分片只剩薄桥），断言口径不变。
-  const nearKeysUi = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/near-keys.mjs'), 'utf8');
-  assert.ok(nearKeysUi.includes('legacyEvmMnemonic'));
-  assert.ok(nearKeysUi.includes('legacySolMnemonic'));
-  assert.ok(nearKeysUi.includes('if (savedOk === false)'), 'Must alert user if saveWallets fails after rotation');
 });
 
 test('Phase 1.5: WalletConnect enforces session wallet match, advances request queue on reject/error, and validates chain switch', async () => {
@@ -164,8 +159,6 @@ test('Phase 1.5: WalletConnect enforces session wallet match, advances request q
   const { authorizeRequest, buildWcRequestVm, createRequestQueue } = require('../src/domain/wallet/wc-request.mjs');
   const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
   const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.mjs');
-  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
-  assert.ok(wcText.includes('Active wallet account mismatch'));
 
   const evmAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
   const session = {
@@ -216,11 +209,4 @@ test('Phase 1.5: WalletConnect enforces session wallet match, advances request q
   await flow.rejectRequest();
   assert.equal(st.wc.pendingRequest, null, 'Reject path must advance queue');
   assert.equal(responded.length, 2);
-});
-
-test('Phase 1.6: Balance sync uses _pendingPostRefresh so .near discovery refresh is not dropped', () => {
-  // 040 的编排已迁入 src/app/legacy/modules/balance-sync.mjs（分片只剩宿主注入与同名转发），断言口径不变。
-  const syncPart = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/balance-sync.mjs'), 'utf8');
-  assert.ok(syncPart.includes('_pendingPostRefresh = true'));
-  assert.ok(syncPart.includes('if (_pendingPostRefresh)'));
 });

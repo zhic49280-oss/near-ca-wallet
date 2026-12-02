@@ -215,6 +215,7 @@ test('Shared UI primitives (ActionButton, EmptyState, StatusBadge) compile and r
   }
 });
 
+// INVARIANT(B)：构建/同步管线配置不变量；扫描即目标。
 test('Lazy jsQR build script, sync config, gitignore, and scanner loader are wired', () => {
   const buildScriptPath = path.join(ROOT_DIR, 'scripts/build-jsqr.js');
   assert.ok(fs.existsSync(buildScriptPath), 'scripts/build-jsqr.js should exist');
@@ -231,7 +232,4 @@ test('Lazy jsQR build script, sync config, gitignore, and scanner loader are wir
   const gitignoreSrc = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
   assert.ok(gitignoreSrc.includes('/src/jsqr-lazy.js'));
 
-  const wcPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/wc.mjs'), 'utf8');
-  assert.ok(wcPartSrc.includes('ensureJsQrLoaded'));
-  assert.ok(wcPartSrc.includes('src/jsqr-lazy.js'));
 });

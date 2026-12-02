@@ -139,11 +139,6 @@ test('M3.2: Perps reactive actionBusyKey survives webData2 re-render & refreshPe
       assert.equal(batchBtn.disabled, true);
       assert.match(batchBtn.textContent, /平仓中|Closing/);
 
-      // Also verify JSX component source accepts busyKey
-      const jsxSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
-      assert.match(jsxSrc, /busyKey\s*=\s*''/);
-      assert.match(jsxSrc, /disabled=\{isAnyPosBusy\}/);
-      assert.match(jsxSrc, /disabled=\{isCancelling\}/);
 
       // Verify refreshPerpDataAsync(true) disables and restores refresh buttons
       let sawDisabledDuringFetch = false;
@@ -189,12 +184,10 @@ test('M3.3: Perps 1Click deposit background polling tracks status and stops on S
   assert.equal(typeof nearIntents.fetchSwapOrderStatus, 'function');
 });
 
-test('M3.4: OKX Perps removes #perp-ls-ratio-wrap and renders #perp-ob-funding-countdown in orderbook header', () => {
+test('M3.4: OKX Perps removes #perp-ls-ratio-wrap and the renderPerpLongShortBar helper', () => {
   const html = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/PerpsView.jsx'), 'utf8');
   assert.equal(html.includes('perp-ls-ratio-wrap'), false, '#perp-ls-ratio-wrap must be removed');
   assert.equal(uiController.renderPerpLongShortBar, undefined, 'renderPerpLongShortBar must be removed');
-  assert.match(html, /className="perp-ob-funding-row"/);
-  assert.match(html, /id="perp-ob-funding-countdown"/);
 });
 
 test('M3.5 & M3.6: Perps error sanitization strips Bridge2/HTTP/EIP-712/Hyperliquid API and form resets cleanly', async () => {

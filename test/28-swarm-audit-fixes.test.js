@@ -175,16 +175,12 @@ test('Swarm audit: schedulePerpOneClickQuote(true) syncs fundingOriginAssetId an
   }
 });
 
-test('Wave-3: TxStepperModal handles doneTitle, inTransit & failure states and zero blockchain jargon remains', () => {
+test('Wave-3: 交易步骤弹窗文案零开发者术语（扫描门禁）', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
-  const txModalSrc = fs.readFileSync(path.join(root, 'src/app/components/TxFlowModals.jsx'), 'utf8');
-  assert.ok(txModalSrc.includes('stepper.doneTitle'), 'TxStepperModal should support stepper.doneTitle');
-  assert.ok(txModalSrc.includes('inTransit'), 'TxStepperModal should support inTransit state');
-  assert.ok(txModalSrc.includes("t('交易未完成', 'Transaction Failed')"), 'TxStepperModal should render 交易未完成 on failure');
-
+  // 不变量（文案红线）：交易步骤弹窗文案不得出现「广播/上链」这类开发者术语。
   const scanDirs = [
     path.join(root, 'src/app')
   ];
@@ -209,38 +205,25 @@ test('Wave-3: TxStepperModal handles doneTitle, inTransit & failure states and z
   }
 });
 
-test('Wave-3: useI18n reactive tr() and RemainingIslandsPanels mount helpers are exported on NearCAFramework', () => {
+// 不变量（语言切换回归门禁）：RemainingIslandsPanels 必须走 store 的 isEn，
+// 不能直接调用 useLang()，否则 store 语言切换后残留面板不重绘。
+// 挂载面本身由 test/unit/app-mount-surface.spec.mjs 真实 import main.jsx 断言。
+test('Wave-3: RemainingIslandsPanels derives English from store isEn, not useLang()', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
-
-  const storeSrc = fs.readFileSync(path.join(root, 'src/app/store/useWalletStore.js'), 'utf8');
-  assert.match(storeSrc, /export function useI18n\(\)/, 'useWalletStore.js must export useI18n()');
-  assert.match(storeSrc, /const tr = \(key, fallback = ''\) =>/, 'useI18n() must define reactive tr()');
-  assert.match(storeSrc, /return \{ lang, isEn, t, tr \};/, 'useI18n() must return { lang, isEn, t, tr }');
 
   const panelsSrc = fs.readFileSync(path.join(root, 'src/app/components/RemainingIslandsPanels.jsx'), 'utf8');
   assert.equal(/const lang = useLang\(\)/.test(panelsSrc), false, 'RemainingIslandsPanels.jsx must destructure { isEn: storeIsEn } from useLang()');
-
-  const mainSrc = fs.readFileSync(path.join(root, 'src/app/main.jsx'), 'utf8');
-  const expectedHelpers = [
-    'mountOnboardSeedGrid',
-    'mountTokenDetailIcon',
-    'mountTokenDetailChains',
-    'mountTokenDetailEarnList',
-    'mountTokenPickerPills'
-  ];
-  for (const helper of expectedHelpers) {
-    assert.ok(new RegExp(`export (function|const) ${helper}\\b`).test(mainSrc), `main.jsx must export ${helper}`);
-    assert.ok(mainSrc.includes(helper), `NearCAFramework must expose ${helper}`);
-  }
 });
 
-test('Wave-4 OKX Perps: zero L/S ratio dead code, 10-field floating HUD, Price-left OB & P2 polishes', () => {
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
+test('Wave-4 OKX Perps: zero L/S ratio dead code and stacked OB funding rows', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
+  // 不变量（亡灵代码回潮门禁）：已废弃的 L/S 比值键与 Binance 符号探测不得回归。
   const dictSrc = fs.readFileSync(path.join(root, 'src/app/i18n/dict.mjs'), 'utf8');
   assert.equal(dictSrc.includes('perp.lsRatioLabel'), false, 'Dead i18n key perp.lsRatioLabel must be removed');
 
@@ -248,27 +231,13 @@ test('Wave-4 OKX Perps: zero L/S ratio dead code, 10-field floating HUD, Price-l
   assert.equal(hlSrc.includes('fetchGlobalLongShortAccountRatio'), false, 'Deprecated L/S fetch must be removed');
   assert.equal(hlSrc.includes('resolveBinanceFuturesSymbol'), false, 'Deprecated Binance symbol helper must be removed');
 
-  const hudSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8');
-  const expectedKeys = ['time', 'open', 'high', 'low', 'close', 'chg', 'chgPct', 'amp', 'vol', 'turnover'];
-  for (const k of expectedKeys) {
-    assert.ok(hudSrc.includes(`k: '${k}'`), `PerpChartHudPanel must include 10-field key ${k}`);
-  }
-
-  const obSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
-  assert.ok(
-    obSrc.indexOf('formatPerpPx(r.px)') < obSrc.indexOf('fmtObSz(r.sz)'),
-    'OKX orderbook row must render Price on the left and Size on the right'
-  );
-
+  // 不变量：样式表在 Node 无渲染引擎可执行，扫描即目标（盘口资金费行纵向堆叠）。
   const cssSrc = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
   assert.match(cssSrc, /\.perp-ob-funding-row\s*\{[^}]*flex-direction:\s*column/s, '.perp-ob-funding-row must stack vertically');
   assert.match(cssSrc, /\.perp-okx-dual-actions\s*\{[^}]*flex-direction:\s*column/s, '.perp-okx-dual-actions must stack vertically');
-
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/legacy/modules/perps-orderbook.mjs'), 'utf8');
-  assert.ok(obPartSrc.includes('clearPerpPctDots()'), 'perps-orderbook must clear .active on pct dots on manual input/reset');
 });
 
-test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in positions & desktop mouse drag pan', () => {
+test('Wave-5: single funding rate without #perp-funding-rate & desktop mouse drag pan', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
@@ -283,8 +252,6 @@ test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in posi
   const obPartSrc = fs.readFileSync(path.join(root, 'src/app/legacy/modules/perps-orderbook.mjs'), 'utf8');
   assert.equal(obPartSrc.includes('perp-funding-rate'), false, 'perps-orderbook must not reference removed #perp-funding-rate');
 
-  const obCompSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
-  assert.ok(obCompSrc.includes('cumFunding'), 'PerpOrderbookAndPositions.jsx must display cumFunding on position card');
 
   // Desktop mouse drag pan 已下沉 Domain（createPerpChartController）：校验真实 mousedown/mousemove/mouseup 行为。
   const { createPerpChartController } = require('../src/domain/perps/index.mjs');

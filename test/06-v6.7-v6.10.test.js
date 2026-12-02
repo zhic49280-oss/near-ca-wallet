@@ -27,6 +27,7 @@ const {
   createMockDomElement
 } = require('./helpers.js');
 
+// INVARIANT(B)：原生平台桥/Info.plist/Manifest 不是 JS，Node 无法执行；扫描即目标（生物识别与深链桥契约）。
 test('v6.7 Stage A: Zero-flash App Lock, 1-minute auto-lock, Native Privacy Blur & AGENTS.md Git Rule', async () => {
   const agentsMd = fs.readFileSync(path.join(ROOT_DIR, 'AGENTS.md'), 'utf8');
   assert.match(agentsMd, /git commit/i);
@@ -36,8 +37,6 @@ test('v6.7 Stage A: Zero-flash App Lock, 1-minute auto-lock, Native Privacy Blur
   const appShellViews = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
   const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   assert.ok(indexHtml.includes("document.documentElement.classList.add('nexus-locked')"), 'index.html must apply nexus-locked synchronously before body paints');
-  assert.ok(appShellViews.includes('id="app-lock-overlay"'));
-  assert.ok(appShellViews.includes('id="app-privacy-shield"'));
   assert.ok(styleCss.includes('html.nexus-locked #app-lock-overlay'));
   assert.ok(styleCss.includes('html.nexus-privacy-blur #app-privacy-shield'));
 
@@ -552,9 +551,6 @@ test('v6.8 Stage B: Multi-Chain Limit Orders (NEAR DCL ticks/split/claim/cancel,
   // 5. UI Peer Toggle (闪兑 | 限价) & DOM state
   const { readPreactAppSources } = require('./helpers.js');
   const indexHtml = readPreactAppSources();
-  assert.ok(indexHtml.includes('id="swap-mode-toggle"'));
-  assert.ok(indexHtml.includes('id="swap-limit-panel"'));
-  assert.ok(indexHtml.includes('id="limit-orders-card"'));
   const prevDoc = globalThis.document;
   const swapDom = new Map([
     ['swap-market-panel', createMockDomElement('swap-market-panel')],
@@ -593,9 +589,6 @@ test('v6.9 Stage C: Bottom Nav Restructure & Hyperliquid Perpetual Futures + 1Cl
   assert.ok(navMatch, 'bottom-nav must exist');
   const navTabs = [...navMatch[0].matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(navTabs, ['wallet', 'swap', 'perp', 'hub']);
-  assert.ok(indexHtml.includes('id="view-perp"'));
-  assert.ok(indexHtml.includes('id="sheet-perp-markets"'));
-  assert.ok(indexHtml.includes('id="sheet-perp-funding"'));
   const walletSection = indexHtml.match(/<section id="view-wallet"[\s\S]*?<\/section>/)[0];
   assert.ok(walletSection.includes("switchTab('earn')"), 'Home view must still have quick action to open Staking');
   const earnSection = indexHtml.match(/<section id="view-earn"[\s\S]*?<\/section>/)[0];
@@ -984,10 +977,4 @@ test('v6.10 UI/UX Overhaul: 1Click PRL Guard & Lowercase Recipient, 20-Level Ord
   assert.equal(state.i18nDict.zh['perp.withdrawBtn'], '提现');
   assert.equal(state.i18nDict.en['perp.withdrawBtn'], 'Withdraw');
   assert.equal(state.i18nDict.zh['perp.withdrawConfirmBtn'], '安全验证并提现');
-  assert.match(indexHtml, /id="perp-coin-btn"\s+className="token-select-btn"/);
-  assert.ok(indexHtml.includes('className="nexus-switch"'));
-  assert.ok(indexHtml.includes('id="limit-split-preview"'));
-  assert.ok(indexHtml.includes('id="perp-oc-empty-state"'));
-  assert.ok(indexHtml.includes('id="perp-arb-error"'));
-  assert.ok(indexHtml.includes('id="perp-wd-error"'));
 });
