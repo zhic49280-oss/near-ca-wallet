@@ -58,8 +58,8 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
     ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
     ['src/parts/ui-controller/210-near-storage.part.js', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
     ['src/parts/ui-controller/151-limit-orders-ui.part.js', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
-    ['src/parts/ui-controller/180-near-keys.part.js', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
-    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcProposal'], '_wcApprovingProposal = true']
+    ['src/app/legacy/modules/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
+    ['src/app/legacy/modules/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
   ];
   for (const [relPath, fnNames, lockAssign] of checks) {
     const src = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');

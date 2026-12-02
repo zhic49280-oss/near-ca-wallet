@@ -135,7 +135,8 @@ test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey an
   assert.equal(verified.visible, true, 'Must verify new key on-chain before DeleteKey');
   assert.equal(verified.attempts, 3, 'Verification must poll until the new key is visible');
 
-  const nearKeysUi = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/180-near-keys.part.js'), 'utf8');
+  // 换钥编排已迁入 src/app/legacy/modules/near-keys.mjs（180 分片只剩薄桥），断言口径不变。
+  const nearKeysUi = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/near-keys.mjs'), 'utf8');
   assert.ok(nearKeysUi.includes('legacyEvmMnemonic'));
   assert.ok(nearKeysUi.includes('legacySolMnemonic'));
   assert.ok(nearKeysUi.includes('if (savedOk === false)'), 'Must alert user if saveWallets fails after rotation');

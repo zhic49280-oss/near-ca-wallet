@@ -2606,7 +2606,9 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
       NearCAState: state,
       NearCACrypto: cryptoEngine,
       NearCAContracts: chainContracts,
-      NearCAFramework: { mountWcProposalPanel() {}, mountWcSessionsPanel() {}, mountToastBanner() {} }
+      NearCAFramework: { mountWcProposalPanel() {}, mountWcSessionsPanel() {}, mountToastBanner() {} },
+      // 沙箱没有 ESM loader：分片薄桥的 safeRequire 回退按 src/ 为根解析（与拼接产物同基址）。
+      require: (relPath) => { try { return require(path.join(ROOT_DIR, 'src', relPath)); } catch (_) { return null; } }
     };
     sandbox.globalThis = sandbox;
     vm.runInNewContext(assembledUi, sandbox);
