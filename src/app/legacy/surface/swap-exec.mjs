@@ -12,6 +12,7 @@ import { createSwapExecAdapters } from '../../../domain/swap/exec-adapters.mjs';
 import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap.mjs';
 import { applyOptimisticChainSpend, getSymbolPrice, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
 import { createTokenPickerFeature } from '../../../domain/tokens/picker.mjs';
+import { createSwapOrders } from '../../store/swap-orders.mjs';
 const root = globalThis;
 
   // ==================== Swap Execute Core（薄桥） ====================
@@ -107,28 +108,27 @@ const root = globalThis;
   function buildSwapRelayPorts(args) { return __swapExecAdapters().buildSwapRelayPorts(args); }
   function runRelaySwapRoutesViaDomain(ctx, ports) { return __swapExecAdapters().runRelaySwapRoutesViaDomain(ctx, ports); }
   // ==================== Swap Orders / History（薄桥，与 131 同簇共享一份解析器） ====================
-  // 唯一实现：src/app/legacy/modules/swap-orders.mjs（视图模型 src/domain/swap/order-view.mjs）。
-  // 本片只做宿主注入与同名转发；二维码画布仍由 000-core 的 renderQrInto 注入给 Preact 面板。
+  // 唯一实现：src/app/store/swap-orders.mjs（状态机 src/domain/swap/order-controller.mjs、
+  // 后续交付引擎 src/domain/swap/orders.mjs、视图模型 src/domain/swap/order-view.mjs）。
+  // 本片只做宿主端口注入与同名转发；二维码画布仍由 000-core 的 renderQrInto 注入给 Preact 面板。
   if (typeof globalThis !== 'undefined') globalThis.__NEARCA_SWAP_QR__ = (containerId, text, size) => renderQrInto(containerId, text, size);
   let __swapOrdersBound = false;
+  let __swapOrdersApi = null;
   function __swapOrders() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapOrders']) || (safeRequire('./app/legacy/modules/swap-orders.mjs') || {}).SWAP_ORDERS_API;
-    if (!api) throw new Error('[swap] orders module unavailable (src/app/legacy/modules/swap-orders.mjs)');
     if (!__swapOrdersBound) {
       __swapOrdersBound = true;
       const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindSwapOrdersHost({
-        $, getState, getContracts, getIntents, t, safeRequire, showToast, shortenAddr, copyText,
+      __swapOrdersApi = createSwapOrders({
+        $, getState, getContracts, getIntents, t, showToast, shortenAddr, copyText,
         toUserFriendlyError: fn(typeof toUserFriendlyError === 'function' ? toUserFriendlyError : null),
         refreshAllBalancesAsync: fn(typeof refreshAllBalancesAsync === 'function' ? refreshAllBalancesAsync : null),
         isAppInBackground: fn(typeof isAppInBackground === 'function' ? isAppInBackground : null),
         ensureEthersLoaded: fn(typeof ensureEthersLoaded === 'function' ? ensureEthersLoaded : null),
-        getSwapStateApi: () => __swapState(),
-        getSwapCatalogApi: () => __swapCatalog()
+        resolveWalletEvmAddress: (wallet) => __swapState().resolveWalletEvmAddress(wallet)
       });
     }
-    return api;
+    if (!__swapOrdersApi) throw new Error('[swap] orders module unavailable (src/app/store/swap-orders.mjs)');
+    return __swapOrdersApi;
   }
 
   function getSwapOrderStatusLabel(rawStatus) { return __swapOrders().getSwapOrderStatusLabel(rawStatus); }
@@ -143,7 +143,7 @@ const root = globalThis;
   function stopOrderStatusPolling() { return __swapOrders().stopOrderStatusPolling(); }
   function startOrderStatusPolling(immediate = true) { return __swapOrders().startOrderStatusPolling(immediate); }
   function clearActiveSwapOrder(force = false) { return __swapOrders().clearActiveSwapOrder(force); }
-  // 后续交付（Stage 2/3）薄桥：唯一实现 src/app/legacy/modules/swap-orders.mjs；
+  // 后续交付（Stage 2/3）薄桥：唯一实现 src/app/store/swap-orders.mjs → src/domain/swap/orders.mjs；
   // 模块解析器与宿主注入与 130 同簇共享（__swapOrders 由 130 分片声明并被提升），
   // 「按描述符读链 → 调子 → 落盘 → 轮询」全部在模块内，本片不再持有业务分支。
   function getSwapFollowUpDomain() { return __swapOrders().getSwapFollowUpDomain(); }

@@ -20,7 +20,9 @@ const MIGRATED = {
   'tx-flow-ui': 'NearCATxFlowUi',
   'token-picker': 'NearCATokenPicker',
   'near-storage': 'NearCANearStorage',
-  'qr-scanner': 'NearCAQrScanner'
+  'qr-scanner': 'NearCAQrScanner',
+  'swap-state': 'NearCASwapState',
+  'swap-orders': 'NearCASwapOrders'
 };
 
 describe('legacy 模块下沉契约', () => {
@@ -50,7 +52,10 @@ describe('legacy 模块下沉契约', () => {
       '../../src/domain/wallet/tx-flow/ui-controller.mjs',
       '../../src/domain/tokens/picker.mjs',
       '../../src/chains/near/storage.mjs',
-      '../../src/infra/qr/scanner.mjs'
+      '../../src/infra/qr/scanner.mjs',
+      '../../src/app/store/swap-state.mjs',
+      '../../src/app/store/swap-orders.mjs',
+      '../../src/domain/swap/orders.mjs'
     ];
     for (const rel of targets) {
       const mod = await import(rel);

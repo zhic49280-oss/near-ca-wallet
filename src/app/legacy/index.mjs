@@ -16,10 +16,9 @@ import './modules/chain-contracts.mjs';
 import './modules/send-sheet.mjs';
 // 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
 // 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
-import './modules/swap-state.mjs';
+// state/orders 已下沉：src/app/store/swap-{state,orders}.mjs（由 surface/swap.mjs、surface/swap-exec.mjs 直接构造）。
 import './modules/swap-catalog.mjs';
 import './modules/swap-quote.mjs';
-import './modules/swap-orders.mjs';
 import './modules/perps-core.mjs';
 import './modules/limit-orders-core.mjs';
 import './modules/limit-orders-ui.mjs';

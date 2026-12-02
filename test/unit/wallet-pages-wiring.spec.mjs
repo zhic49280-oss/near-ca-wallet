@@ -232,11 +232,11 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.swap._isMaxSweep = true;
     state.swap.pickerSide = 'from';
     element('swap-amount-in').value = '42';
-    const before = bridgeCalls.swapSelect;
 
     globalThis.selectSwapToken('nep141:sol.omft.near'); // 选中项正是当前目标币 → 自动翻转
 
-    expect(bridgeCalls.swapSelect).toBe(before + 1);
+    // swap-state 已下沉为 src/app/store/swap-state.mjs 并静态 import Domain，不再经可插桩的
+    // NearCAExecution.swap 桥；下面「翻转 + 金额/旧报价/DOM 三清」即 planSwapTokenSelect 的真实行为。
     expect(state.swap.fromAssetId).toBe('nep141:sol.omft.near');
     expect(state.swap.toAssetId).toBe('nep141:wrap.near');
     expect(state.swap.amountIn).toBe('');
