@@ -5,6 +5,7 @@ import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 import * as execSequence from './exec-sequence.mjs';
 import * as execOrder from './exec-order.mjs';
 import * as execGuard from './exec-guard.mjs';
+import * as execPorts from './exec-ports.mjs';
 import * as execRunnerShared from './exec-runner-shared.mjs';
 import * as execRunnerSmart from './exec-runner-smart.mjs';
 import * as execRunnerCore from './exec-runner-core.mjs';
@@ -16,6 +17,7 @@ publishExecutionBridge('swapExec', {
   ...execSequence,
   ...execOrder,
   ...execGuard,
+  ...execPorts,
   ...execRunnerShared,
   ...execRunnerSmart,
   ...execRunnerCore,

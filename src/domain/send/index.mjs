@@ -17,6 +17,7 @@ import * as sendRoutePreview from './route-preview.mjs';
 import * as sendSheet from './sheet.mjs';
 import * as sendFlow from './flow.mjs';
 import * as sendAvailability from './availability.mjs';
+import * as sendSheetFlow from './sheet-flow.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 // 旧分片（070-evm / 071-evm-transfers）的薄 delegate 在浏览器通过 globalThis.NearCAExecution.evm
 // 取到 EVM Chains 唯一实现（链配置/RPC 选择、gas、回执与 revert 解码、余额/allowance 整形、Arc 归一）。
@@ -51,6 +52,7 @@ export * from './route-preview.mjs';
 export * from './sheet.mjs';
 export * from './flow.mjs';
 export * from './availability.mjs';
+export * from './sheet-flow.mjs';
 
 publishExecutionBridge('send', {
   ...sendForm,
@@ -68,7 +70,8 @@ publishExecutionBridge('send', {
   ...sendRoutePreview,
   ...sendSheet,
   ...sendFlow,
-  ...sendAvailability
+  ...sendAvailability,
+  ...sendSheetFlow
 });
 
 // EVM Chains 唯一实现（旧分片 070/071 的薄 delegate 用；删除 src/parts 后一并删除）。

@@ -17,6 +17,7 @@ export * from './origin-deposit.mjs';
 export * from './exec-sequence.mjs';
 export * from './exec-order.mjs';
 export * from './exec-guard.mjs';
+export * from './exec-ports.mjs';
 export * from './relay.mjs';
 export * from './amounts.mjs';
 export * from './intents.mjs';

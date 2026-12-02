@@ -148,16 +148,27 @@ test('v6.38-v6.40 UX Audit Fixes: Swap flip & origin change clear swap-amount-in
     assert.equal(state.swap.amountIn, '', 'Changing swap from token must clear amountIn');
     assert.equal(getOrMake('swap-amount-in').value, '', 'Changing swap from token must clear DOM input');
 
-    // 多段路由守卫委托给 hasPendingSwapFollowUp（行为已迁入 src/domain/swap/execution.mjs）
-    const coreSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/120-swap-execute-core.part.js'), 'utf8');
+    // 多段路由守卫的字段口径由 Domain 唯一实现（shouldBlockNewSwap → hasPendingSwapFollowUp）；
+    // 这里断言真实判定结果，而不是读 120 分片源码文本。
     const swapExecution = require('../src/domain/swap/execution.mjs');
-    assert.ok(coreSrc.includes('hasPendingSwapFollowUp(existingOrder)'));
+    const swapRecovery = require('../src/domain/swap/recovery.mjs');
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolDexSwap: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpEvmDexSwap: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolDexSwap: {} }), false);
-    assert.ok(coreSrc.includes('!existingOrder.followUpExecuted'));
-    assert.ok(coreSrc.includes("'COMPLETED'"));
+    // 在途多段订单 → 阻断；终态（COMPLETED）或已执行后续段 → 放行。
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'PENDING_DEPOSIT', followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), true);
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'COMPLETED', followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), false);
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'PENDING_DEPOSIT', followUpExecuted: true, followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), false);
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
