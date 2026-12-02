@@ -12,16 +12,15 @@ export function createPearlContractsHost(opts, peers) {
     // C-PRL-NODE-02：节点地址构造（直连 / 本地代理）与余额整形也在 Chains（src/chains/pearl/{api,balances}.mjs）。
     // 本分片只保留宿主传输（Capacitor Http / 本地代理 fetch）、余额请求与 i18n 错误映射。
 
-    let _pearlChains = null;
+    let _pearlChains = pearlChainsModule;
     let _pearlChainsWarned = false;
     function getPearlChains() {
       if (_pearlChains) return _pearlChains;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.pearl) || null;
-      const mod = bridge || pearlChainsModule;
+      const mod = pearlChainsModule;
       if (!mod) {
         if (!_pearlChainsWarned) {
           _pearlChainsWarned = true;
-          console.warn('[legacy] Pearl Chains bridge unavailable (NearCAExecution.pearl / src/chains/pearl/index.mjs); Pearl calls will fail explicitly');
+          console.warn('[chains] Pearl Chains module unavailable (src/chains/pearl/index.mjs); Pearl calls will fail explicitly');
         }
         return null;
       }
@@ -168,7 +167,11 @@ export function createPearlContractsHost(opts, peers) {
         throw new Error(t('缺少 Pearl 签名私钥', 'Pearl signing key unavailable'));
       }
 
-      const bridge = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+      const sendPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('send') : null;
+      const uiPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('ui') : null;
+      const bridge = (sendPort && typeof sendPort.executePearlTransferOnChain === 'function')
+        ? sendPort
+        : (uiPort && typeof uiPort.executePearlTransferOnChain === 'function' ? uiPort : null);
       if (!bridge || typeof bridge.executePearlTransferOnChain !== 'function') {
         throw new Error(t('转账模块不可用，请刷新页面后重试', 'Transfer module unavailable; please reload'));
       }

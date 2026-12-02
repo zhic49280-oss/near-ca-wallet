@@ -9,6 +9,7 @@ import {
   HL_SIGNATURE_CHAIN_ID
 } from './constants.mjs';
 import { writeU64BE, msgpackEncode } from './msgpack.mjs';
+import { api as contractsApi } from '../shared/contracts-surface.mjs';
 
 function readGlobal(name) {
   try {
@@ -23,11 +24,11 @@ function defaultGetEthers() {
 }
 
 function defaultGetContracts() {
-  return readGlobal('NearCAContracts');
+  return contractsApi;
 }
 
 function defaultTranslate(zh, en) {
-  const st = readGlobal('NearCAState');
+  const st = readGlobal('state');
   const lang = (st && (st.lang || st.currentLang)) || 'zh';
   return lang === 'en' ? en : zh;
 }

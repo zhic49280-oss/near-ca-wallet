@@ -30,8 +30,10 @@ export function createNearStorageContractsHost(opts, peers) {
     // NEAR NEP-145 存储押金扫描/回收 + 多链 Earn 退出/持仓薄 delegate。
     // 唯一实现：Domain (tools / earn) + Chains src/chains/near/{storage-misc,earn-multichain-exit}.mjs。
     function requireNearStorageTools() {
-      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (fw && fw.nearStorageTools && typeof fw.nearStorageTools.scanNearStorageDeposits === 'function') return fw.nearStorageTools;
+      const port = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('nearStorageTools') : null;
+      if (port && typeof port.scanNearStorageDeposits === 'function') return port;
+      const uiPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('ui') : null;
+      if (uiPort && uiPort.nearStorageTools && typeof uiPort.nearStorageTools.scanNearStorageDeposits === 'function') return uiPort.nearStorageTools;
       const bridged = (typeof globalThis !== 'undefined' && globalThis.__NEARCA_NEAR_STORAGE_TOOLS__) || null;
       if (bridged && typeof bridged.scanNearStorageDeposits === 'function') return bridged;
       if (typeof requireLegacyModule === 'function') {
@@ -56,8 +58,7 @@ export function createNearStorageContractsHost(opts, peers) {
     }
 
     function requireStorageMiscChains() {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStorageMisc) || null;
-      const mod = bridge || nearStorageMiscModule;
+      const mod = nearStorageMiscModule;
       if (mod) return mod;
       const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
       err.code = 'NEAR_STORAGE_MISC_UNAVAILABLE';
@@ -65,8 +66,7 @@ export function createNearStorageContractsHost(opts, peers) {
     }
 
     function requireEarnMultichainExitChains() {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearEarnMultichainExit) || null;
-      const mod = bridge || earnMultichainExitModule;
+      const mod = earnMultichainExitModule;
       if (mod) return mod;
       const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
       err.code = 'EARN_MULTICHAIN_EXIT_UNAVAILABLE';
@@ -74,7 +74,8 @@ export function createNearStorageContractsHost(opts, peers) {
     }
 
     async function scanNearReclaimableStorageAsync(nearAccountId) {
-      const registry = (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || null;
+      const registry = (typeof rt.getTokenRegistry === 'function' ? rt.getTokenRegistry() : null)
+        || (typeof rt.getDomainPort === 'function' ? rt.getDomainPort('tokens') : null);
       return requireStorageMiscChains().executeNearStorageScan({
         tools: requireNearStorageTools(),
         nearAccountId,

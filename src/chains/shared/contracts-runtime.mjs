@@ -4,9 +4,13 @@
 
 import * as evmRegistryModule from '../evm/registry.mjs';
 import * as chainsBytesModule from '../utils/bytes.mjs';
+import * as infraNamespace from '../../infra/index.mjs';
+import * as stakingPoolsModule from '../../infra/staking-pools.mjs';
+import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
 
 export function createContractsRuntime(opts, peers) {
-  const { root, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
+  const { root, getInfra: hostGetInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
   function getDomainPort(name) {
     if (!name) return null;
     if (opts && typeof opts.getDomainPort === 'function') {
@@ -18,6 +22,7 @@ export function createContractsRuntime(opts, peers) {
     }
     return null;
   }
+  const getInfra = () => getDomainPort('infra') || (typeof hostGetInfra === 'function' ? hostGetInfra() : null) || infraNamespace;
   const { NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS } = consts || {};
   const viewNearContractCall = (...args) => peers.viewNearContractCall(...args);
   const findStakingPool = (...args) => peers.findStakingPool(...args);
@@ -79,12 +84,11 @@ export function createContractsRuntime(opts, peers) {
     let _evmRegistryWarned = false;
     function getEvmRegistry() {
       if (_evmRegistry) return _evmRegistry;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
-      const mod = bridge && bridge.EVM_CHAINS ? bridge : evmRegistryModule;
+      const mod = evmRegistryModule;
       if (!mod || !mod.EVM_CHAINS) {
         if (!_evmRegistryWarned) {
           _evmRegistryWarned = true;
-          console.warn('[legacy] EVM chain registry unavailable (NearCAExecution.evm / src/chains/evm/registry.mjs)');
+          console.warn('[chains] EVM chain registry unavailable (src/chains/evm/registry.mjs)');
         }
         return null;
       }
@@ -118,18 +122,14 @@ export function createContractsRuntime(opts, peers) {
     function getNativeGasReserve(chainKey) {
       return getChainsShared().resolveNativeGasReserve(chainKey, DEFAULT_GAS_BUFFERS, GAS_CHAIN_ALIASES);
     }
-    // 质押/理财池静态表（21 个池 + 图标）的唯一实现已迁到 Infra：`src/infra/staking-pools.mjs`。
-    // 本分片只保留引用转发：同一数组引用（不是副本），指标回填 Object.assign 后旧消费者（state/169/170/030）立即可见。
-    // 加载顺序：index.html 先加载 src/infra.js；Node/CommonJS 直接 require 拼接产物时在这里自举 src/infra.js。
-    // 图标与池字段不再在旧层维护第二份（旧 POOL_ICON_* 常量已删除，只存在于 Infra 表内）。
-    const _stakingPoolsInfra = (function (root) {
-      var infra = (root && root.NearCAInfra) || null;
-      if (!infra || !Array.isArray(infra.STAKING_POOLS)) {
-        throw new Error('NearCAInfra.STAKING_POOLS unavailable: load src/infra.js before src/chain-contracts.js');
+    // 质押/理财池静态表（21 个池 + 图标）的唯一实现在 Infra：`src/infra/staking-pools.mjs`。
+    const _stakingPoolsInfra = (() => {
+      const infra = getInfra();
+      if (infra && Array.isArray(infra.STAKING_POOLS) && typeof infra.findStakingPool === 'function') {
+        return infra;
       }
-      if (root && !root.NearCAInfra) root.NearCAInfra = infra;
-      return infra;
-    })(typeof globalThis !== 'undefined' ? globalThis : this);
+      return stakingPoolsModule;
+    })();
     const _solFeeAtaCache = {};
 
     let _rpcPoolRegistry = null;
@@ -161,19 +161,11 @@ export function createContractsRuntime(opts, peers) {
     }
 
     function getCryptoEngine() {
-      return (
-        (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
-        (typeof window !== 'undefined' && window.NearCACrypto) ||
-        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto)
-      );
+      return getDomainPort('crypto') || (opts && opts.crypto) || infraCrypto;
     }
 
     function getTokenRegistry() {
-      return (
-        (typeof globalThis !== 'undefined' && globalThis.NearCATokens) ||
-        (typeof window !== 'undefined' && window.NearCATokens) ||
-        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens)
-      );
+      return getDomainPort('tokens') || (opts && opts.tokens) || TOKEN_REGISTRY;
     }
 
     function getEthersLib() {
@@ -196,8 +188,9 @@ export function createContractsRuntime(opts, peers) {
     }
 
     function getConfiguredLang() {
+      const statePort = getDomainPort('state');
       const lang =
-        (typeof globalThis !== 'undefined' && globalThis.NearCAState && globalThis.NearCAState.lang) ||
+        (statePort && (statePort.lang || statePort.currentLang)) ||
         (typeof globalThis !== 'undefined' && globalThis.state && globalThis.state.currentLang) ||
         null;
       if (!lang) return null;
@@ -245,9 +238,9 @@ export function createContractsRuntime(opts, peers) {
     const fromBaseUnits = (baseStr, decimals) => requireAmountsPort('fromBaseUnits').fromBaseUnits(baseStr, decimals);
 
     const chainsBytesCall = createBridgeDispatcher(
-      () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bytes) || null,
+      () => null,
       chainsBytesModule,
-      '[legacy] Chains bytes bridge unavailable; encoding helpers will throw',
+      '[chains] Chains bytes bridge unavailable; encoding helpers will throw',
       'CHAINS_BYTES_UNAVAILABLE',
       'Chains bytes bridge missing'
     );

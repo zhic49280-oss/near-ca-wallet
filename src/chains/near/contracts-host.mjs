@@ -13,9 +13,8 @@ export function createNearContractsHost(opts, peers) {
   const { getInfra, V1_SIGNER_CONTRACT, NEAR_EXPLORER_TX, getNearRpcPool, translateInfraRequestError, getCryptoEngine, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
     // ==================== NEAR Native & MPC v1.signer Execution ====================
     // 唯一实现：src/chains/near/account.mjs + src/chains/near/tx-exec.mjs。
-    function _resolveNearChainMod(bridgeKey, mod, warnFlag, warnMsg, errCode, errPair, feature) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeKey]) || null;
-      const resolved = bridge || mod;
+    function _resolveNearChainMod(_bridgeKey, mod, warnFlag, warnMsg, errCode, errPair, feature) {
+      const resolved = mod;
       if (resolved) return resolved;
       if (!warnFlag.seen) {
         warnFlag.seen = true;
@@ -32,7 +31,7 @@ export function createNearContractsHost(opts, peers) {
     function requireNearAccountChains(feature) {
       return _resolveNearChainMod(
         'nearAccount', nearAccountModule, _nearAccountWarn,
-        '[legacy] NEAR account Chains bridge unavailable (NearCAExecution.nearAccount / src/chains/near/account.mjs); NEAR account ops will fail explicitly',
+        '[chains] NEAR account Chains module unavailable (src/chains/near/account.mjs); NEAR account ops will fail explicitly',
         'NEAR_ACCOUNT_CHAINS_UNAVAILABLE',
         ['NEAR 账户模块不可用，请更新应用后重试', 'NEAR account module unavailable; please update the app'],
         feature
@@ -42,7 +41,7 @@ export function createNearContractsHost(opts, peers) {
     function requireNearTxExec(feature) {
       return _resolveNearChainMod(
         'nearTxExec', nearTxExecModule, _nearTxExecWarn,
-        '[legacy] NEAR tx exec Chains bridge unavailable (NearCAExecution.nearTxExec / src/chains/near/tx-exec.mjs); NEAR tx ops will fail explicitly',
+        '[chains] NEAR tx exec Chains module unavailable (src/chains/near/tx-exec.mjs); NEAR tx ops will fail explicitly',
         'NEAR_TX_EXEC_UNAVAILABLE',
         ['NEAR 交易执行模块不可用，请更新应用后重试', 'NEAR tx execution module unavailable; please update the app'],
         feature
@@ -141,13 +140,12 @@ export function createNearContractsHost(opts, peers) {
     // ======================== NEAR Access Keys Management & Key Rotation ========================
     // 唯一实现：src/chains/near/{keys,account,mpc,keys-exec}.mjs；旧分片仅做桥接解析与端口注入。
     let _nearChainsWarned = false;
-    function requireNearChainsModule(bridgeName, mod, feature, msgPair, validator) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeName]) || null;
-      const resolved = bridge || mod;
+    function requireNearChainsModule(_bridgeName, mod, feature, msgPair, validator) {
+      const resolved = mod;
       if (resolved && (!validator || validator(resolved))) return resolved;
       if (!_nearChainsWarned) {
         _nearChainsWarned = true;
-        console.warn(`[legacy] NEAR Chains bridge unavailable (${feature}); NEAR key operations will fail explicitly`);
+        console.warn(`[chains] NEAR Chains module unavailable (${feature}); NEAR key operations will fail explicitly`);
       }
       const err = new Error(t(msgPair[0], msgPair[1]));
       err.code = 'NEAR_KEYS_CHAINS_UNAVAILABLE';
@@ -164,8 +162,7 @@ export function createNearContractsHost(opts, peers) {
     }
 
     function getNearMpcChains(feature = 'mpc') {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
-      const mod = (bridge && (bridge.nearMpc || bridge.nearKeys)) || nearMpcModule;
+      const mod = nearMpcModule;
       if (mod && typeof mod.buildMpcSignRequest === 'function') return mod;
       return requireNearChainsModule('nearMpc', nearMpcModule, feature, ['NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app']);
     }

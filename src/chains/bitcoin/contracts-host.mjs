@@ -13,16 +13,15 @@ export function createBitcoinContractsHost(opts, peers) {
     //   Chains（src/chains/bitcoin/{api,fees,balances}.mjs）。
     // 本分片只保留宿主传输（Capacitor Http / fetch）、钱包校验与 i18n 错误映射。
 
-    let _bitcoinChains = null;
+    let _bitcoinChains = bitcoinChainsModule;
     let _bitcoinChainsWarned = false;
     function getBitcoinChains() {
       if (_bitcoinChains) return _bitcoinChains;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bitcoin) || null;
-      const mod = bridge || bitcoinChainsModule;
+      const mod = bitcoinChainsModule;
       if (!mod) {
         if (!_bitcoinChainsWarned) {
           _bitcoinChainsWarned = true;
-          console.warn('[legacy] Bitcoin Chains bridge unavailable (NearCAExecution.bitcoin / src/chains/bitcoin/index.mjs); Bitcoin calls will fail explicitly');
+          console.warn('[chains] Bitcoin Chains module unavailable (src/chains/bitcoin/index.mjs); Bitcoin calls will fail explicitly');
         }
         return null;
       }
@@ -40,8 +39,10 @@ export function createBitcoinContractsHost(opts, peers) {
     }
 
     function getBitcoinDomainBridge() {
-      const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
-      return framework && typeof framework === 'object' ? framework : null;
+      const sendPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('send') : null;
+      if (sendPort && typeof sendPort.executeBitcoinTransferOnChain === 'function') return sendPort;
+      const uiPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('ui') : null;
+      return uiPort && typeof uiPort.executeBitcoinTransferOnChain === 'function' ? uiPort : null;
     }
 
     function bitcoinNativeRequest() {

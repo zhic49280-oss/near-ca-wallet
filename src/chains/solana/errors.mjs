@@ -15,7 +15,7 @@ export function mapSolanaSignError(err, translate) {
     case 'SOLANA_TX_ACCOUNTS_INVALID':
       return new Error(t('Solana 交易账户列表无效', 'Invalid Solana staticAccountKeys'));
     case 'SOLANA_CRYPTO_UNAVAILABLE':
-      return new Error(t('Ed25519 签名引擎不可用', 'NearCACrypto.ed25519SignAsync unavailable'));
+      return new Error(t('Ed25519 签名引擎不可用', 'crypto.ed25519SignAsync unavailable'));
     case 'SOLANA_MPC_SIGNATURE_INVALID':
       return new Error(t('NEAR MPC 未返回有效的 64 字节 Ed25519 签名', 'NEAR MPC did not return a valid 64-byte Ed25519 signature'));
     case 'SOLANA_SIGNER_ADDRESS_INVALID':

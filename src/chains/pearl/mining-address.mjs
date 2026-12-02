@@ -18,14 +18,6 @@ export function cleanMinerAddress(rawAddress) {
   return trimmed.split(/[:/]/)[0].trim();
 }
 
-function resolveValidator() {
-  const host = typeof globalThis !== 'undefined' ? globalThis : null;
-  const ext = host && host.NearCACrypto && typeof host.NearCACrypto.validatePearlAddress === 'function'
-    ? host.NearCACrypto.validatePearlAddress
-    : null;
-  return ext || cryptoValidatePearlAddress;
-}
-
 /**
  * 校验 Pearl（prl1p…）Taproot Bech32m 地址。
  * 返回 `{ valid:true, decoded }` 或 `{ valid:false, error }`；空输入保持旧文案。
@@ -35,5 +27,5 @@ export function validatePearlAddress(address) {
   if (!clean) {
     return { valid: false, error: 'Pearl address is empty' };
   }
-  return resolveValidator()(clean);
+  return cryptoValidatePearlAddress(clean);
 }

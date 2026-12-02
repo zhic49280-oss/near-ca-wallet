@@ -3,22 +3,15 @@
 // 桥接 Uint8Array 标记还原、签名密钥自愈。本模块不含任何链特定逻辑，也不持有私钥；
 // wallet/contracts/crypto 一律由调用方通过 ctx 注入，默认值仅回退到宿主公开全局。
 
-// 依赖规则：不 import UI/Domain，链/加密能力由调用方经 ctx 注入，浏览器 ethers 走宿主全局或 ctx.ethers。
+// 依赖规则：不 import UI/Domain，链/加密能力由调用方经 ctx 注入（crypto 默认回退 Infra），浏览器 ethers 走宿主全局或 ctx.ethers。
+import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
 
-function pickGlobal(name) {
-  if (typeof globalThis !== 'undefined' && globalThis[name]) return globalThis[name];
-  if (typeof window !== 'undefined' && window[name]) return window[name];
-  return null;
+function getCryptoLib(ctx) {
+  return (ctx && ctx.crypto) || infraCrypto;
 }
 
-function getCryptoLib() {
-  return (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
-    (typeof window !== 'undefined' && window.NearCACrypto);
-}
-
-function getContractsLib() {
-  return (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) ||
-    (typeof window !== 'undefined' && window.NearCAContracts);
+function getContractsLib(ctx) {
+  return (ctx && ctx.contracts) || null;
 }
 
 function getEthersLib(ctx) {

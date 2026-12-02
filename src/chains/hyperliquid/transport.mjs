@@ -1,16 +1,9 @@
 /**
  * Chains · Hyperliquid HTTP 传输（Info / Exchange 请求）。
- * 依赖规则：Chains 不依赖 UI / Domain / Infra；curl 端口由适配器注入，缺省读宿主 NearCAInfra。
+ * 依赖规则：Chains 不依赖 UI / Domain；HTTP 传输支持端口注入，默认回退同层以下 Infra http.mjs。
  */
+import { requestJson as infraRequestJson, ERR_TIMEOUT, ERR_ABORTED } from '../../infra/http.mjs';
 import { HL_API_URL, HL_DEFAULT_TIMEOUT_MS } from './constants.mjs';
-
-function readInfra() {
-  return (
-    (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) ||
-    (typeof window !== 'undefined' && window.NearCAInfra) ||
-    null
-  );
-}
 
 function defaultTranslate(zh) {
   return zh;
@@ -19,9 +12,7 @@ function defaultTranslate(zh) {
 export function createHyperliquidTransport({ requestJson = null } = {}) {
   function resolveRequestJson() {
     if (typeof requestJson === 'function') return requestJson;
-    const infra = readInfra();
-    if (!infra || typeof infra.requestJson !== 'function') return null;
-    return infra.requestJson.bind(infra);
+    return infraRequestJson;
   }
 
   async function fetchJsonWithTimeout(url, options = {}, timeoutMs = HL_DEFAULT_TIMEOUT_MS, translate = defaultTranslate) {
@@ -30,11 +21,10 @@ export function createHyperliquidTransport({ requestJson = null } = {}) {
     try {
       return await request(url, options, timeoutMs);
     } catch (err) {
-      const infra = readInfra();
-      if (infra && err && err.code === infra.ERR_TIMEOUT) {
+      if (err && err.code === ERR_TIMEOUT) {
         throw new Error(translate('网络请求超时', 'Request timed out'));
       }
-      if (infra && err && err.code === infra.ERR_ABORTED) {
+      if (err && err.code === ERR_ABORTED) {
         throw new Error(translate('请求已取消', 'Request cancelled'));
       }
       throw err;

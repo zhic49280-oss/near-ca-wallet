@@ -9,15 +9,14 @@ export function createEvmContractsHost(opts, peers) {
   const { EVM_CHAINS, _aggCooldownUntil, withQuoteCacheAndDedup, OPENOCEAN_API_URL, DEFAULT_EVM_FEE_RECEIVER, getEvmRpcPool, getEthersLib, t, toUserFriendlyError, toBaseUnits, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
   const raceWithGraceWindow = (...args) => peers.raceWithGraceWindow(...args);
     // ==================== EVM RPC & Smart Contract Execution（薄 delegate） ====================
-    let _evmChainsBridge = null;
+    let _evmChainsBridge = evmChainsModule;
     let _evmChainsWarned = false;
     function getEvmChains() {
       if (_evmChainsBridge) return _evmChainsBridge;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
-      _evmChainsBridge = bridge || evmChainsModule;
+      _evmChainsBridge = evmChainsModule;
       if (!_evmChainsBridge && !_evmChainsWarned) {
         _evmChainsWarned = true;
-        console.warn('[legacy] EVM Chains bridge unavailable (NearCAExecution.evm / src/chains/evm/index.mjs); EVM reads degrade to null');
+        console.warn('[chains] EVM Chains module unavailable (src/chains/evm/index.mjs); EVM reads degrade to null');
       }
       return _evmChainsBridge;
     }
@@ -154,9 +153,16 @@ export function createEvmContractsHost(opts, peers) {
       });
     }
 
+    function getEvmSendDomain() {
+      const sendPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('send') : null;
+      if (sendPort && typeof sendPort.createEvmSignerCapability === 'function') return sendPort;
+      const uiPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('ui') : null;
+      return uiPort && typeof uiPort.createEvmSignerCapability === 'function' ? uiPort : null;
+    }
+
     function evmSendBaseDeps() {
       return {
-        framework: typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null,
+        framework: getEvmSendDomain(),
         ethersLib: getEthersLib(),
         evmChains: EVM_CHAINS,
         createReceiptGetter: createEvmChainReceiptGetter,

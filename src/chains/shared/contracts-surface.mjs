@@ -5,6 +5,7 @@
 
 import { CONTRACTS_BRIDGE } from './contracts.mjs';
 import * as chainsSharedModule from './index.mjs';
+import * as infraNamespace from '../../infra/index.mjs';
 const root = globalThis;
 
 
@@ -33,10 +34,10 @@ const root = globalThis;
       root,
       requireLegacyModule,
       solanaRpcEndpoints: SOLANA_RPC_ENDPOINTS,
-      getInfra: () => (root && root.NearCAInfra),
-      getChainsShared: () => (root && root.NearCAExecution && root.NearCAExecution.chainsShared) || chainsSharedModule,
+      getInfra: () => (_domainPorts && _domainPorts.infra) || infraNamespace,
+      getChainsShared: () => chainsSharedModule,
       getDomainPort: (name) => (_domainPorts && _domainPorts[name]) || null,
-      getApi: () => (root && root.NearCAContracts) || null
+      getApi: () => api
     });
     return (_contractsCore = CONTRACTS_BRIDGE);
   }

@@ -11,6 +11,7 @@
 
 import * as evmRegistryModule from '../evm/registry.mjs';
 import * as refDexModule from '../near/ref-dex.mjs';
+import { STAKING_POOLS as STAKING_POOLS_INFRA } from '../../infra/staking-pools.mjs';
 
 let _host = null;
 let _hosts = null;
@@ -52,9 +53,7 @@ function getChainsShared() {
 
 function getEvmRegistry() {
   if (_evmRegistry) return _evmRegistry;
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const bridge = (g && g['Near' + 'CAExecution'] && g['Near' + 'CAExecution'].evm) || null;
-  const mod = (bridge && bridge.EVM_CHAINS) ? bridge : evmRegistryModule;
+  const mod = evmRegistryModule;
   return (mod && mod.EVM_CHAINS) ? (_evmRegistry = mod) : null;
 }
 
@@ -93,19 +92,19 @@ export let KNOWN_REF_V2_POOLS = null;
 export let NEAR_DCL_POOLS = null;
 
 function readStakingPools() {
-  const infra = getInfra() || null;
-  if (!infra || !Array.isArray(infra.STAKING_POOLS)) {
-    throw new Error('NearCAInfra.STAKING_POOLS unavailable: load src/infra.js before src/chain-contracts.js');
-  }
-  return infra.STAKING_POOLS;
+  const portInfra = typeof host().getDomainPort === 'function' ? host().getDomainPort('infra') : null;
+  const hostInfra = getInfra() || null;
+  const infra = (hostInfra && Array.isArray(hostInfra.STAKING_POOLS) ? hostInfra : null)
+    || (portInfra && Array.isArray(portInfra.STAKING_POOLS) ? portInfra : null);
+  if (infra) return infra.STAKING_POOLS;
+  return STAKING_POOLS_INFRA;
 }
 
-/** Ref / DCL 常量：先在 near-intents 出口取（同一份字面量），再回退 Chains 的 ref-dex 唯一实现。 */
+/** Ref / DCL 常量：先在 intents 端口取（同一份字面量），再回退 Chains 的 ref-dex 唯一实现。 */
 function nearIntentsExports() {
   if (_sharedNearIntents) return _sharedNearIntents;
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const bridged = (g && g['Near' + 'CAIntents']) || null;
-  if (bridged) return (_sharedNearIntents = bridged);
+  const intentsPort = typeof host().getDomainPort === 'function' ? host().getDomainPort('intents') : null;
+  if (intentsPort) return (_sharedNearIntents = intentsPort);
   const mod = refDexModule;
   return (_sharedNearIntents = mod || {}); // 两路都没有时保持 {}（与迁移前一致：常量为空回退字面量）
 }
