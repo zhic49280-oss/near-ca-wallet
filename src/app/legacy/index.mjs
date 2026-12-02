@@ -23,5 +23,9 @@ import './modules/perps-funding.mjs';
 import './modules/security.mjs';
 import './modules/crypto-engine.mjs';
 import './modules/token-registry.mjs';
+import './modules/token-detail.mjs';
+import './modules/receive.mjs';
+import './modules/near-storage.mjs';
+import './modules/earn.mjs';
 
 export {};
