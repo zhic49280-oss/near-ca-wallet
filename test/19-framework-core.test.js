@@ -141,7 +141,7 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
   const partsDir = path.join(ROOT_DIR, 'src/parts/state');
   const combined = ['000-store.part.js', '010-i18n-dict.part.js', '020-i18n-render.part.js']
     .map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8'))
-    .join('\n');
+    .join(String.fromCharCode(10));
 
   const storageMap = new Map();
   // 主题广播的唯一实现在 src/app/store/state-core.mjs（宿主 realm 的 ESM 模块），
@@ -151,27 +151,6 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
   const prevHostTopics = globalThis.NearCAStateTopics;
   const prevHostLegacyTopics = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
   globalThis.NearCAFramework = { notifyFrameworkState: (topic) => emittedTopics.push(topic) };
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    localStorage: {
-      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-      setItem: (k, v) => storageMap.set(k, String(v)),
-      removeItem: (k) => storageMap.delete(k)
-    },
-    NearCAFramework: {
-      notifyFrameworkState: (topic) => emittedTopics.push(topic)
-    }
-  };
-  sandbox.globalThis = sandbox;
-  sandbox.window = sandbox;
-  // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
-  const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
-  sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
-  // 020 已把钱包/缓存持久化装配下沉到 src/app/store/state-publish.mjs（ESM 模块求值即发布全局桥），
-  // 沙箱里没有 require，只能显式注入（与词典桥同一处理方式）。
-  sandbox.__NEARCA_STATE_PUBLISH__ = require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
 
   try {
     const sandbox = {
@@ -189,8 +168,9 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
     // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
     const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
     sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
-    // 000-store 的钱包整形/主题广播唯一实现在 src/app/store/state-core.mjs（随 framework-ui.js 发布），
-    // 沙箱里没有 require，与词典一样显式注入同一份桥（不是第二份实现）。
+    // 020 的钱包/缓存持久化装配（src/app/store/state-publish.mjs）同样是求值即发布全局桥。
+    sandbox.__NEARCA_STATE_PUBLISH__ = require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
+    // 000-store 的钱包整形/主题广播唯一实现在 src/app/store/state-core.mjs，同样显式注入同一份桥。
     const stateCoreModule = require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
     sandbox.NearCAStateCore = stateCoreModule.STATE_CORE_BRIDGE;
 
@@ -212,7 +192,7 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
     assert.ok(emittedTopics.includes('swap'));
     assert.ok(emittedTopics.includes('balances'));
 
-    // Must not throw when NearCAFramework is absent
+    // Must not throw when every bridge is absent
     delete globalThis.NearCAFramework;
     delete globalThis.NearCAStateTopics;
     delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
