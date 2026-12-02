@@ -8,6 +8,7 @@
 // 具体编排仍依赖 Domain：Domain 的判定（lifecycle / boot-plan / app-bootstrap）经 NearCAExecution 桥
 // 或 Node require 解析，缺桥时不恢复、不轮询、不重载并留痕一次（与原实现一致）。
 
+import { legacyExecution, legacyFramework, legacyUI } from './legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, getInfra, getState, renderConfirmDialogSheet, showToast, t } from './legacy-core.mjs';
 
@@ -115,7 +116,7 @@ function requireDomainModule(specifier) {
 let _walletLifecycleDomain = undefined;
 function domainModules() {
   if (_walletLifecycleDomain === undefined) {
-    const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
+    const bridge = legacyExecution();
     _walletLifecycleDomain = ['walletLifecycle', 'walletBootPlan', 'walletAppBootstrap']
       .map((name) => (bridge && bridge[name]) || null).filter(Boolean);
     if (!_walletLifecycleDomain.length && typeof require === 'function') {
@@ -275,7 +276,7 @@ function resolveLifecycleHandler(name) {
   if (typeof local === 'function') return local;
   const host = typeof globalThis !== 'undefined' ? globalThis : null;
   if (host && typeof host[name] === 'function') return host[name];
-  const ui = host && host.NearCAUI;
+  const ui = legacyUI();
   return ui && typeof ui[name] === 'function' ? ui[name] : null;
 }
 function initDelegatedEventListeners() {
@@ -322,8 +323,7 @@ function renderAll() {
 }
 async function ensureWalletVaultAsync(st) {
   const infra = getInfra();
-  const fw = (typeof window !== 'undefined' && window.NearCAFramework) ||
-    (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  const fw = legacyFramework();
   // 建/迁移 vault 的编排在 Domain（lifecycle.bootstrapWalletVault）；这里只注入 infra 与 dev 开关。
   const bootstrap = lifecycleFn('bootstrapWalletVault');
   if (!infra || !fw || typeof fw.splitWalletState !== 'function' || !bootstrap) return;

@@ -5,6 +5,7 @@
 // shared.backupRevealActive / shared.lastBackupRows 留在本模块作用域（lifecycle 直接读 reveal 状态），
 // 由模块经访问器读写。
 
+import { legacyFramework, legacyUI } from './legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, copyText, escapeHtml, getContracts, getCrypto, getState, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError, unmountPreactContainer } from './legacy-core.mjs';
 import { ensureWalletVaultAsync, renderAll } from './lifecycle.mjs';
@@ -57,11 +58,11 @@ function __onboard() {
     escapeHtml, shortenAddr, unmountPreactContainer, copyText, openSheet, closeAllSheets, switchTab,
     renderAll, renderHeaderAndHero, refreshAllBalancesAsync, ensureWalletVaultAsync, verifySecurityAuthAsync,
     showConfirmDialogAsync, resetFormFields, clearDAppWalletConnections, syncDAppSessionForWallet,
-    getFramework: () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null,
+    getFramework: () => legacyFramework(),
     stopPerpLiveFeed: fn(typeof stopPerpLiveFeed === 'function' ? stopPerpLiveFeed : null),
     stopOrderStatusPolling: fn(typeof stopOrderStatusPolling === 'function' ? stopOrderStatusPolling : null),
     stopPerpOneClickDepositPolling: fn(typeof stopPerpOneClickDepositPolling === 'function' ? stopPerpOneClickDepositPolling : null),
-    stopPerpOneClickDepositPollingFallback: () => (typeof globalThis !== 'undefined' && globalThis.NearCAUI?.stopPerpOneClickDepositPolling ? globalThis.NearCAUI.stopPerpOneClickDepositPolling() : undefined),
+    stopPerpOneClickDepositPollingFallback: () => (legacyUI() && legacyUI().stopPerpOneClickDepositPolling ? legacyUI().stopPerpOneClickDepositPolling() : undefined),
     hasPendingSwapFollowUp: fn(typeof hasPendingSwapFollowUp === 'function' ? hasPendingSwapFollowUp : null),
     startOrderStatusPolling: fn(typeof startOrderStatusPolling === 'function' ? startOrderStatusPolling : null),
     resetPerpOrderForm: fn(typeof resetPerpOrderForm === 'function' ? resetPerpOrderForm : null),

@@ -4,6 +4,7 @@
 // （src/app/composition/nearca-ui.mjs）通过 installNavigationHostPorts 注入，避免 store ↔ surface 成环。
 // shared.contactsPickerTarget / _sheetScrollPositions 留在本模块作用域，供其它 surface 直接读写。
 
+import { legacyExecution, legacyFramework } from './legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, dismissConfirmDialog, getState, resetFormFields, showToast, unmountPreactContainer } from './legacy-core.mjs';
 import * as navigationModule from './navigation.mjs';
@@ -60,8 +61,8 @@ function __nav() {
     const fn = (n) => (typeof n === 'function' ? n : null);
     api.bindNavigationHost({
       $, getState, showToast, renderAll,
-      getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null,
-      getFramework: () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null,
+      getExecution: () => legacyExecution(),
+      getFramework: () => legacyFramework(),
       dismissConfirmDialog: fn(typeof dismissConfirmDialog === 'function' ? dismissConfirmDialog : null),
       closeTxFlowModal: fn(typeof closeTxFlowModal === 'function' ? closeTxFlowModal : null),
       isTxFlowBusy: fn(typeof isTxFlowBusy === 'function' ? isTxFlowBusy : null),

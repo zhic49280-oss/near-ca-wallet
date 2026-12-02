@@ -4,6 +4,7 @@
 // 跨表面依赖（导航/安全/发送/兑换/钱包视图/生命周期）不静态 import 其它 legacy surface——那会与
 // surface→store 形成双向环（no-circular 门禁变红）；改由组合根 composition/nearca-ui.mjs 调 bindHubWiringPorts 注入。
 
+import { legacyExecution, legacyFramework } from '../store/legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';
@@ -38,7 +39,7 @@ const root = globalThis;
     checkNearRotationSameKey: (newMnemonic) => {
       const wallet = getState().getActiveWallet();
       const g = typeof globalThis !== 'undefined' ? globalThis : null;
-      const execution = g && g.NearCAExecution ? g.NearCAExecution : null;
+      const execution = legacyExecution();
       const rel = './chains/near/keys-ops.mjs';
       const ops = (execution && execution.nearKeysOps) || safeRequire(rel);
       if (!ops || typeof ops.checkNearRotationSameKey !== 'function') throw new Error('NEAR_KEYS_OPS_UNAVAILABLE');
@@ -60,7 +61,7 @@ const root = globalThis;
         detectDeviceBiometricProfileAsync: __hubPorts.detectDeviceBiometricProfileAsync, requestBiometricAuth: __hubPorts.requestBiometricAuth, getNativeSecurityPlugin: __hubPorts.getNativeSecurityPlugin,
         getCachedBioProfile: () => (typeof __hubPorts.getCachedBioProfile === 'function' ? __hubPorts.getCachedBioProfile() : null),
         openBackupKeysSheet: typeof __hubPorts.openBackupKeysSheet === 'function' ? __hubPorts.openBackupKeysSheet : null,
-        getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null,
+        getExecution: () => legacyExecution(),
         ...__nearKeysSecretPorts
       };
     }
@@ -96,13 +97,13 @@ const root = globalThis;
   // 本分片仅保留 DOM 读写、Preact 面板挂载与静态 Web 环境检测端口。
 
   let _miningCtrl = null;
-  const miningFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  const miningFw = () => legacyFramework();
   const setMiningText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
 
   function getMiningCtrl() {
     if (_miningCtrl) return _miningCtrl;
     const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const mod = (host && host.NearCAExecution && host.NearCAExecution.toolsUi)
+    const mod = (legacyExecution() && legacyExecution().toolsUi)
       || safeRequire('./domain/tools/tools-ui-controller.mjs')
       || null;
     if (!mod || typeof mod.createMiningController !== 'function') {
@@ -205,12 +206,12 @@ const root = globalThis;
   let _solRentRefreshPrev = '';
   let _solRentExecPrev = '';
 
-  const solRentFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+  const solRentFw = () => legacyFramework();
 
   function getSolRentCtrl() {
     if (_solRentCtrl) return _solRentCtrl;
     const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const mod = (host && host.NearCAExecution && host.NearCAExecution.toolsUi)
+    const mod = (legacyExecution() && legacyExecution().toolsUi)
       || safeRequire('./domain/tools/tools-ui-controller.mjs')
       || null;
     if (!mod || typeof mod.createSolRentController !== 'function') {
@@ -219,7 +220,7 @@ const root = globalThis;
     _solRentCtrl = mod.createSolRentController({
       getState,
       getContracts,
-      getChains: () => (host && host.NearCAExecution && host.NearCAExecution.solana) || safeRequire('./chains/solana/rent.mjs') || null,
+      getChains: () => (legacyExecution() && legacyExecution().solana) || safeRequire('./chains/solana/rent.mjs') || null,
       t,
       formatBal,
       shortenAddr,
@@ -292,7 +293,7 @@ const root = globalThis;
     return __nearStorageApi;
   }
 
-  const getNearStorageFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  const getNearStorageFw = () => legacyFramework();
 
   // 单次推送：面板只吃 Domain 扫描结果 + 选择态 + 阶段标志，文案/计数由组件（含 Domain 汇总）自行派生。
   function pushNearStoragePanelProps(extra) {
@@ -327,7 +328,7 @@ const root = globalThis;
   // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（浏览器 NearCAExecution.contacts，Node 旧测试 require 同一模块）；其余链编码校验由 crypto 引擎作 fallback 注入。
   let _contactsDomain;
   const contactsDomain = () => (_contactsDomain === undefined
-    ? (_contactsDomain = ((typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.contacts) || safeRequire('./domain/contacts/address.mjs') || null))
+    ? (_contactsDomain = (legacyExecution() && legacyExecution().contacts || safeRequire('./domain/contacts/address.mjs') || null))
     : _contactsDomain);
   const detectContactFallback = (addr) => {
     const c = getCrypto() || {};
@@ -366,7 +367,7 @@ const root = globalThis;
     const st = getState();
     const listEl = $('contacts-list');
     if (!listEl) return;
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = legacyFramework();
     if (fw && typeof fw.mountContactsPanel === 'function') {
       fw.mountContactsPanel(listEl, {
         contacts: Array.isArray(st.contacts) ? st.contacts : [],
@@ -378,7 +379,7 @@ const root = globalThis;
   }
   function addContactFromSheet() {
     const st = getState();
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = legacyFramework();
     const name = ($('contact-name-input')?.value || '').trim();
     const address = ($('contact-addr-input')?.value || '').trim();
     if (!name || !address) return showToast(t('请填写备注名和地址', 'Enter contact name and address'));
@@ -402,7 +403,7 @@ const root = globalThis;
     );
     if (!confirmed) return;
     const st = getState();
-    const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+    const fw = legacyFramework();
     st.contacts = fw ? fw.removeContactById(st.contacts, id) : st.contacts.filter((c) => c.id !== id);
     st.saveContacts();
     renderContactsList();
@@ -421,7 +422,7 @@ const root = globalThis;
       if ($('send-recipient-input')) $('send-recipient-input').value = address;
       __hubPorts.handleSendRecipientInput();
     } else if (target === 'swap') {
-      const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
+      const fw = legacyFramework();
       const addrNet = checkContactAddress(address).network;
       const ft = __hubPorts.resolveSwapToken(st.swap.fromAssetId, 0);
       const tt = __hubPorts.resolveSwapToken(st.swap.toAssetId, 1);
