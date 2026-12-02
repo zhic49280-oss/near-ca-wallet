@@ -6,6 +6,9 @@ import '../i18n/dict.mjs';
 // NearCAState 记录整形/余额视图/主题派发的 ESM 唯一副本（src/app/store/state-core.mjs）在求值时
 // 把桥发布到宿主全局（键名 NearCAStateCore），供拼接后的旧分片 state/000-store 惰性读取。这条 import 同理。
 import './state-core.mjs';
+// 钱包/缓存持久化装配的唯一实现（src/app/store/state-publish.mjs）在求值时发布 __NEARCA_STATE_PUBLISH__，
+// 供拼接后的旧分片 020-i18n-render 惰性取用；同样是 side-effect import。
+import './state-publish.mjs';
 
 const _pendingTopics = new Set();
 let _flushScheduled = false;
