@@ -20,5 +20,8 @@ import './modules/perps-chart-canvas.mjs';
 import './modules/perps-orderbook.mjs';
 import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
+import './modules/security.mjs';
+import './modules/crypto-engine.mjs';
+import './modules/token-registry.mjs';
 
 export {};
