@@ -1598,3 +1598,10 @@
 - **决定二（`near-intents` 9 片拆入 12 个 `domain/swap/intents-*.mjs`）**：将跨链中继、机密意图、1Click、SmartHub、PRL 与 NEAR 币对客户端拆分为 12 个 ≤381 行模块经 `near-intents-bridge.mjs` 发布，`near-intents` 整体降至 847 行薄代理，并同步剪枝 `check-dep-boundary.js` 中 1 条失效的旧拼接引用（`2/2 → 1/1`）。
 - **决定三（`ui-controller` 剩余 8 个功能页下沉 Domain 控制器）**：Earn/Perps-Core/选币/扫码/Solana 租金/挖矿/交易流程弹窗全部迁入 4 个 ≤447 行 Domain 控制器，保持 `src/app/main.jsx` 不越 600 行红线（当前 599 行）。
 - **后果**：缓存升级至 `7.24`，legacy 总行数由 `23,044` 骤降至 **15,062**（单批净减 **7,982 行**，累计较交接前 `33,536` 净减 **18,474 行**，较重构起点 `50,292` 累计压减 **70.1%**）；下一步已具备直接进入 **F2/F4 终局（拆 IIFE、迁 `state` 三片、删 `src/parts/`、切单次 Vite 构建）** 的条件。
+
+## 2026-12-02 · C-SHELL：`chain-contracts` / `near-intents` 28 片收口成可删除薄壳
+
+- **决定一（旧片退化为「常量 + 转发」，不再逐函数找归宿）**：盘点发现 28 片剩余内容只有端口装配、加载期常量与 i18n 错误映射，没有独立算法；把每片整块搬进「过渡宿主」模块（`src/chains/**/contracts-host.mjs`、`src/domain/swap/intents-*-host.mjs`），旧片只留 `const f = (...a) => host().f(...a)`。好处是搬迁逐字进行、行为零漂移，且旧片从此可直接删除。
+- **决定二（宿主只吃注入的 `rt` / `peers` / `consts`，不 import 上层）**：`rt` 是运行时（端点、常量、工具、RPC 池、余额校验），`peers` 是其它宿主（调用期解析，允许 `070↔080` 互相引用），`consts` 是旧片在加载期算好的常量引用。这样 Chains 宿主不依赖 Domain/UI，Domain 宿主不依赖 infra/UI，删除 `src/parts` 时只需把 `rt` 换成正式构造参数。
+- **决定三（全局出口形状冻结成测试资产）**：把迁移前的 `NearCAContracts`(107 键) / `NearCAIntents`(53 键) 真实对象快照写入 `test/fixtures/legacy-exports-baseline.json`，由 `test/unit/legacy-shells.spec.mjs` 比对键集合 + typeof，并钉住别名同一函数、`NearCA.contracts/intents` 同引用、`STAKING_POOLS` 与 Infra 同数组引用（禁止复制）。任何「顺手改出口」都会红。
+- **后果**：`chain-contracts` 2,502→247 行、`near-intents` 857→157 行（28 片合计 3,359→404，−2,955；单片最大 55 行），legacy 总量 15,062→12,135；新增 11 个 Chains 宿主（≤365 行）与 10 个 Domain 宿主（≤218 行），`npm run build` + `npm run check` 全绿（vitest 2,875 例、`node --test` 363 例含浏览器 E2E）。

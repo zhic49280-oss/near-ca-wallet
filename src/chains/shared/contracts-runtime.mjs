@@ -1,0 +1,359 @@
+// Chains 层 · 旧分片 src/parts/chain-contracts/000 + src/parts/chain-contracts/010 + src/parts/chain-contracts/020 + src/parts/chain-contracts/030 的过渡宿主（C-SHELL 收口）。
+// 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
+// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+
+export function createContractsRuntime(opts, peers) {
+  const { root, safeRequire, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
+  const { NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS } = consts || {};
+  const viewNearContractCall = (...args) => peers.viewNearContractCall(...args);
+  const findStakingPool = (...args) => peers.findStakingPool(...args);
+  const getSolanaChains = (...args) => peers.getSolanaChains(...args);
+  const callSolanaRpc = (...args) => peers.callSolanaRpc(...args);
+
+    const NEXUS_ENDPOINTS = (root && root.NEXUS_ENDPOINTS) || (root ? (root.NEXUS_ENDPOINTS = {}) : {});
+    const _nearRpc429Until = root.__nearRpc429Until || (root.__nearRpc429Until = Object.create(null));
+    const _solRpcCooldownUntil = {};
+    const _aggCooldownUntil = {};
+    const _evmRpcCooldownUntil = {};
+
+    function shouldCooldownRpcError(err) {
+      const infra = getInfra();
+      const judge = infra && infra.shouldCooldownHttpError;
+      return typeof judge === 'function' ? judge(err) : false;
+    }
+
+    let _quoteRunner = null;
+    function withQuoteCacheAndDedup(cacheKey, ttlMs, fn) {
+      if (!_quoteRunner) {
+        const shared = getChainsShared();
+        _quoteRunner = shared.createQuoteCacheAndDedup({
+          getSingleFlight: (opts) => {
+            const infra = getInfra();
+            return infra && typeof infra.createSingleFlight === 'function' ? infra.createSingleFlight(opts) : null;
+          }
+        });
+      }
+      return _quoteRunner(cacheKey, ttlMs, fn);
+    }
+
+    function resolveWalletEvmSender(wallet, ethersLib = null) {
+      return getChainsShared().resolveWalletEvmSender(wallet, ethersLib || getEthersLib());
+    }
+
+    const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
+    const _sharedInit = getChainsShared();
+    if (_sharedInit && typeof _sharedInit.appendLocalSolanaProxyEndpoint === 'function') {
+      _sharedInit.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+    }
+    const SOLSCAN_TX = 'https://solscan.io/tx/';
+    const JUPITER_BASE_URL = (root && root.NEXUS_JUPITER_BASE_URL) || NEXUS_ENDPOINTS.JUPITER_BASE_URL || (NEXUS_ENDPOINTS.JUPITER_BASE_URL = 'https://lite-rt.api.jup.ag');
+    const JUPITER_API_URL = `${JUPITER_BASE_URL}/swap/v1`;
+    const JUPITER_API_FALLBACK_URLS = Array.from(new Set([JUPITER_API_URL, 'https://lite-rt.api.jup.ag/swap/v1']));
+    const RAYDIUM_API_URL = 'https://transaction-v1.raydium.io';
+    const OPENOCEAN_API_URL = 'https://open-rt.api.openocean.finance/v4';
+    const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+    const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+    const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+    const DEFAULT_SOL_FEE_RECIPIENT = 'ANB4P6mVYUMVuznmt6zkkctB6kjzrQydXG34ZqJqSYGD';
+    const DEFAULT_EVM_FEE_RECEIVER = '0x00dCBFDe63933Dc710Dd804dE58602d267BCCE34';
+    const NATIVE_EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+    const V1_SIGNER_ROOT_PK_BASE58 = '3tFRbMqmoa6AAALMrEFAYCEoHcqKxeW38YptwowBVBtXK1vo36HDbUWuR6EZmoK4JcH6HDkNMGGqP1ouV7VZUWya';
+    const DEFAULT_TIMEOUT_MS = 10000;
+
+    let _evmRegistry = null;
+    let _evmRegistryWarned = false;
+    function getEvmRegistry() {
+      if (_evmRegistry) return _evmRegistry;
+      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
+      const mod = bridge && bridge.EVM_CHAINS ? bridge : safeRequire('./chains/evm/registry.mjs');
+      if (!mod || !mod.EVM_CHAINS) {
+        if (!_evmRegistryWarned) {
+          _evmRegistryWarned = true;
+          console.warn('[legacy] EVM chain registry unavailable (NearCAExecution.evm / src/chains/evm/registry.mjs)');
+        }
+        return null;
+      }
+      _evmRegistry = mod;
+      return mod;
+    }
+
+    function createConfigLazyTable(read) {
+      const shared = getChainsShared();
+      if (shared && typeof shared.createLazyTable === 'function') return shared.createLazyTable(read);
+      return new Proxy(Object.create(null), {
+        get(_target, prop) { const table = read(); return table ? table[prop] : undefined; },
+        has(_target, prop) { const table = read(); return Boolean(table && prop in table); },
+        ownKeys() { const table = read(); return table ? Reflect.ownKeys(table) : []; },
+        getOwnPropertyDescriptor(_target, prop) {
+          const table = read();
+          if (!table || !Object.prototype.hasOwnProperty.call(table, prop)) return undefined;
+          return { value: table[prop], enumerable: true, configurable: true, writable: false };
+        },
+        set() { return false; },
+        deleteProperty() { return false; }
+      });
+    }
+
+    let _gasBuffersCache = null;
+    const GAS_CHAIN_ALIASES = createConfigLazyTable(() => {
+      const shared = getChainsShared();
+      return shared ? shared.GAS_CHAIN_ALIASES : null;
+    });
+
+    function getNativeGasReserve(chainKey) {
+      return getChainsShared().resolveNativeGasReserve(chainKey, DEFAULT_GAS_BUFFERS, GAS_CHAIN_ALIASES);
+    }
+    // 质押/理财池静态表（21 个池 + 图标）的唯一实现已迁到 Infra：`src/infra/staking-pools.mjs`。
+    // 本分片只保留引用转发：同一数组引用（不是副本），指标回填 Object.assign 后旧消费者（state/169/170/030）立即可见。
+    // 加载顺序：index.html 先加载 src/infra.js；Node/CommonJS 直接 require 拼接产物时在这里自举 src/infra.js。
+    // 图标与池字段不再在旧层维护第二份（旧 POOL_ICON_* 常量已删除，只存在于 Infra 表内）。
+    const _stakingPoolsInfra = (function (root) {
+      var infra = (root && root.NearCAInfra) || null;
+      if (!infra && typeof safeRequire === 'function') {
+        infra = safeRequire('./infra.js');
+      }
+      if (!infra || !Array.isArray(infra.STAKING_POOLS)) {
+        throw new Error('NearCAInfra.STAKING_POOLS unavailable: load src/infra.js before src/chain-contracts.js');
+      }
+      if (root && !root.NearCAInfra) root.NearCAInfra = infra;
+      return infra;
+    })(typeof globalThis !== 'undefined' ? globalThis : this);
+    const _solFeeAtaCache = {};
+
+    let _rpcPoolRegistry = null;
+    function getRpcPoolRegistry() {
+      if (!_rpcPoolRegistry) {
+        const shared = getChainsShared();
+        if (shared && typeof shared.appendLocalSolanaProxyEndpoint === 'function') {
+          shared.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
+        }
+        _rpcPoolRegistry = shared.createChainRpcPoolRegistry({
+          getInfra,
+          shouldCooldown: shouldCooldownRpcError,
+          solanaEndpoints: SOLANA_RPC_ENDPOINTS,
+          solanaCooldownStore: _solRpcCooldownUntil,
+          nearEndpoints: NEAR_RPC_ENDPOINTS,
+          nearCooldownStore: _nearRpc429Until,
+          getEvmChain: (key) => EVM_CHAINS[key],
+          evmCooldownStore: _evmRpcCooldownUntil
+        });
+      }
+      return _rpcPoolRegistry;
+    }
+    const getSolanaRpcPool = () => getRpcPoolRegistry().getSolanaRpcPool();
+    const getNearRpcPool = () => getRpcPoolRegistry().getNearRpcPool();
+    const getEvmRpcPool = (chainKey) => getRpcPoolRegistry().getEvmRpcPool(chainKey);
+
+    function translateInfraRequestError(err, infra) {
+      return getChainsShared().translateInfraRequestError(err, infra, t);
+    }
+
+    function getCryptoEngine() {
+      return (
+        (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
+        (typeof window !== 'undefined' && window.NearCACrypto) ||
+        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto) ||
+        safeRequire('./crypto-engine.js')
+      );
+    }
+
+    function getTokenRegistry() {
+      return (
+        (typeof globalThis !== 'undefined' && globalThis.NearCATokens) ||
+        (typeof window !== 'undefined' && window.NearCATokens) ||
+        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens) ||
+        safeRequire('./token-registry.js')
+      );
+    }
+
+    function getEthersLib() {
+      return (
+        (typeof window !== 'undefined' && window.ethers) ||
+        (typeof globalThis !== 'undefined' && globalThis.ethers) ||
+        safeRequire('../ethers.umd.min.js')
+      );
+    }
+
+    function getConfiguredLang() {
+      const lang =
+        (typeof globalThis !== 'undefined' && globalThis.NearCAState && globalThis.NearCAState.lang) ||
+        (typeof globalThis !== 'undefined' && globalThis.state && globalThis.state.currentLang) ||
+        null;
+      if (!lang) return null;
+      return String(lang).toLowerCase().startsWith('zh') ? 'zh' : 'en';
+    }
+
+    function t(zh, en) {
+      return getConfiguredLang() === 'en' ? en : zh;
+    }
+
+    function toUserFriendlyError(err, fallbackZh = '操作失败，请稍后重试', fallbackEn = 'Operation failed. Please try again.') {
+      return getChainsShared().toUserFriendlyError(err, fallbackZh, fallbackEn, { lang: getConfiguredLang() || 'zh' });
+    }
+
+    function createBridgeDispatcher(readBridge, relPath, warnMsg, errCode, errPrefix) {
+      let cached = null;
+      let warned = false;
+      return (name, args) => {
+        if (!cached) {
+          cached = readBridge() || safeRequire(relPath);
+          if (!cached && !warned) {
+            warned = true;
+            console.warn(warnMsg);
+          }
+        }
+        const fn = cached && cached[name];
+        if (typeof fn !== 'function') {
+          const err = new Error(`${errPrefix}: ${name}`);
+          err.code = errCode;
+          throw err;
+        }
+        return fn(...args);
+      };
+    }
+
+    const amountsMathCall = createBridgeDispatcher(
+      () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null,
+      './domain/amounts/base-units.mjs',
+      '[legacy] Domain amounts bridge unavailable; amount conversion will throw',
+      'DOMAIN_AMOUNTS_UNAVAILABLE',
+      'Domain amounts bridge missing'
+    );
+    const toBaseUnits = (amountInput, decimals) => amountsMathCall('toBaseUnits', [amountInput, decimals]);
+    const fromBaseUnits = (baseStr, decimals) => amountsMathCall('fromBaseUnits', [baseStr, decimals]);
+
+    const chainsBytesCall = createBridgeDispatcher(
+      () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bytes) || null,
+      './chains/utils/bytes.mjs',
+      '[legacy] Chains bytes bridge unavailable; encoding helpers will throw',
+      'CHAINS_BYTES_UNAVAILABLE',
+      'Chains bytes bridge missing'
+    );
+    const base58Encode = (bytes) => chainsBytesCall('base58Encode', [bytes]);
+    const base58Decode = (str) => chainsBytesCall('base58Decode', [str]);
+    const bytesToBase64 = (bytes) => chainsBytesCall('bytesToBase64', [bytes]);
+    const base64ToBytes = (b64) => chainsBytesCall('base64ToBytes', [b64]);
+    const bytesToHex = (bytes) => chainsBytesCall('bytesToHex', [bytes]);
+    const hexToBytes = (hexStr) => chainsBytesCall('hexToBytes', [hexStr]);
+    const concatUint8Arrays = (arrs) => chainsBytesCall('concatBytes', [arrs]);
+    const decodeCompactU16 = (bytes, offset) => chainsBytesCall('decodeCompactU16', [bytes, offset]);
+    const encodeCompactU16 = (n) => chainsBytesCall('encodeCompactU16', [n]);
+    const encodeU32LE = (n) => chainsBytesCall('encodeU32LE', [n]);
+    const encodeU64LE = (n) => chainsBytesCall('encodeU64LE', [n]);
+    const encodeU128LE = (n) => chainsBytesCall('encodeU128LE', [n]);
+    const encodeBorshString = (str) => chainsBytesCall('encodeBorshString', [str]);
+    const sha256BytesAsync = (data) => chainsBytesCall('sha256BytesAsync', [data]);
+
+    async function deriveMpcEvmAddressAsync(nearAccountId, path = 'ethereum-1') {
+      return getChainsShared().deriveMpcEvmAddress({
+        nearAccountId,
+        path,
+        cryptoEngine: getCryptoEngine(),
+        translate: t
+      });
+    }
+    async function fetchJsonWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
+      return getChainsShared().fetchJsonWithTimeout({
+        url,
+        options,
+        timeoutMs,
+        infra: getInfra(),
+        translate: t
+      });
+    }
+
+    let _fastNearFtFetcher = null;
+    async function fetchFastNearAccountFt(acct, timeoutMs = 4000) {
+      if (!_fastNearFtFetcher) {
+        _fastNearFtFetcher = getChainsShared().createFastNearFtFetcher({
+          getInfra,
+          fetchJson: fetchJsonWithTimeout
+        });
+      }
+      return _fastNearFtFetcher(acct, timeoutMs);
+    }
+
+    async function runWithConcurrency(items, limit, worker) {
+      return getChainsShared().runWithConcurrency(items, limit, worker, getInfra());
+    }
+
+    async function discoverNearAccountsByPublicKeyAsync(publicKeyStr) {
+      return getChainsShared().discoverNearAccountsByPublicKey({
+        publicKeyStr,
+        fetchJson: fetchJsonWithTimeout
+      });
+    }
+
+    async function fetchNearAccountStakingPositionsAsync(nearAccountId) {
+      return getChainsShared().fetchNearAccountStakingPositions({
+        nearAccountId,
+        fetchJson: fetchJsonWithTimeout,
+        viewNear: viewNearContractCall,
+        runWithConcurrency,
+        fromBaseUnits,
+        findStakingPool,
+        stakingPools: STAKING_POOLS,
+        translate: t
+      });
+    }
+
+    async function fetchSolanaAccountStakingPositionsAsync(solAddress) {
+      const chains = getSolanaChains();
+      if (!chains) return [];
+      return chains.fetchSolanaAccountStakingPositions({
+        solAddress,
+        chains,
+        base58Decode,
+        base64ToBytes,
+        runRpc: callSolanaRpc
+      });
+    }
+
+    async function ensureWalletSigningKeysAsync(wallet) {
+      return getChainsShared().ensureWalletSigningKeys({
+        wallet,
+        cryptoEngine: getCryptoEngine(),
+        translate: t
+      });
+    }
+
+    let _amountsBridge = null;
+    let _amountsWarned = false;
+    function getAmountsBridge() {
+      if (_amountsBridge) return _amountsBridge;
+      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null;
+      const mod = bridge || safeRequire('./domain/amounts/balance-guard.mjs');
+      if (!mod) {
+        if (!_amountsWarned) {
+          _amountsWarned = true;
+          console.warn('[legacy] amounts balance-guard bridge unavailable; balance pre-checks are fail-closed');
+        }
+        return null;
+      }
+      _amountsBridge = mod;
+      return mod;
+    }
+
+    function resolveWalletChainBalance(wallet, chain) {
+      const mod = getAmountsBridge();
+      if (!mod) return null;
+      return mod.resolveWalletChainBalance(wallet, chain, { aliases: GAS_CHAIN_ALIASES });
+    }
+
+    function validateSufficientChainBalance(opts = {}) {
+      const mod = getAmountsBridge();
+      if (!mod) {
+        const err = new Error(t('余额校验模块不可用，请更新应用后重试', 'Balance guard unavailable; please update the app'));
+        err.code = 'BALANCE_GUARD_UNAVAILABLE';
+        throw err;
+      }
+      return mod.validateSufficientChainBalance(opts, {
+        aliases: GAS_CHAIN_ALIASES,
+        gasReserve: getNativeGasReserve,
+        translate: t,
+        lang: getConfiguredLang()
+      });
+    }
+  return { root, safeRequire, getInfra, getChainsShared, requireLegacyModule, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS, NEXUS_ENDPOINTS, _nearRpc429Until, _solRpcCooldownUntil, _aggCooldownUntil, _evmRpcCooldownUntil, shouldCooldownRpcError, _quoteRunner, withQuoteCacheAndDedup, resolveWalletEvmSender, NEAR_EXPLORER_TX, _sharedInit, SOLSCAN_TX, JUPITER_BASE_URL, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, OPENOCEAN_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_EVM_FEE_RECEIVER, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, V1_SIGNER_ROOT_PK_BASE58, DEFAULT_TIMEOUT_MS, _evmRegistry, _evmRegistryWarned, getEvmRegistry, createConfigLazyTable, _gasBuffersCache, GAS_CHAIN_ALIASES, getNativeGasReserve, _stakingPoolsInfra, _solFeeAtaCache, _rpcPoolRegistry, getRpcPoolRegistry, getSolanaRpcPool, getNearRpcPool, getEvmRpcPool, translateInfraRequestError, getCryptoEngine, getTokenRegistry, getEthersLib, getConfiguredLang, t, toUserFriendlyError, createBridgeDispatcher, amountsMathCall, toBaseUnits, fromBaseUnits, chainsBytesCall, base58Encode, base58Decode, bytesToBase64, base64ToBytes, bytesToHex, hexToBytes, concatUint8Arrays, decodeCompactU16, encodeCompactU16, encodeU32LE, encodeU64LE, encodeU128LE, encodeBorshString, sha256BytesAsync, deriveMpcEvmAddressAsync, fetchJsonWithTimeout, _fastNearFtFetcher, fetchFastNearAccountFt, runWithConcurrency, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, _amountsBridge, _amountsWarned, getAmountsBridge, resolveWalletChainBalance, validateSufficientChainBalance };
+}

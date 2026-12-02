@@ -20,6 +20,7 @@ import * as intentsRelay from './intents-relay-client.mjs';
 import * as intentsRelayPublish from './intents-relay-publish.mjs';
 import * as intentsConfidential from './intents-confidential-client.mjs';
 import * as intentsConfidentialExec from './intents-confidential-exec.mjs';
+import * as intentsHosts from './intents-hosts.mjs';
 
 publishExecutionBridge('nearIntents', {
   ...relay,
@@ -37,5 +38,6 @@ publishExecutionBridge('nearIntents', {
   ...intentsRelay,
   ...intentsRelayPublish,
   ...intentsConfidential,
-  ...intentsConfidentialExec
+  ...intentsConfidentialExec,
+  ...intentsHosts
 });

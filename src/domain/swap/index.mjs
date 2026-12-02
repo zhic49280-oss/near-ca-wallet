@@ -25,6 +25,7 @@ export * from './near-pair.mjs';
 export * from './near-smart-router.mjs';
 export * from './confidential.mjs';
 export * from './smart-hub.mjs';
+export * from './intents-hosts.mjs';
 import './near-intents-bridge.mjs';
 import './exec-bridge.mjs';
 // 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。

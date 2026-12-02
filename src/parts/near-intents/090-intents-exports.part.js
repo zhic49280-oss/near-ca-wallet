@@ -1,86 +1,31 @@
-  // 意图构造唯一实现：src/domain/swap/intents.mjs（浏览器走 NearCAFramework，Node 走 safeRequire）。
-  let _swapIntentsDomainCache;
+  // 全局出口：只组装指针；intents 构造器仍走 Domain 唯一实现（src/domain/swap/intents.mjs）。
   function requireSwapIntentsDomain() {
-    if (_swapIntentsDomainCache) return _swapIntentsDomainCache;
     const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-    if (bridge && typeof bridge.createTransferIntent === 'function') return (_swapIntentsDomainCache = bridge);
+    if (bridge && typeof bridge.createTransferIntent === 'function') return bridge;
     const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-    if (fw && typeof fw.createTransferIntent === 'function') return (_swapIntentsDomainCache = fw);
+    if (fw && typeof fw.createTransferIntent === 'function') return fw;
     const mod = safeRequire('./domain/swap/intents.mjs');
-    if (mod && typeof mod.createTransferIntent === 'function') return (_swapIntentsDomainCache = mod);
+    if (mod && typeof mod.createTransferIntent === 'function') return mod;
     throw new Error('Intents builders unavailable (src/domain/swap/intents.mjs missing); run npm run build');
   }
 
-  function createTransferIntent(params) {
-    return requireSwapIntentsDomain().createTransferIntent(params);
-  }
-
-  function createTokenDiffIntent(params) {
-    return requireSwapIntentsDomain().createTokenDiffIntent(params);
-  }
-
-  function createFtWithdrawIntent(params) {
-    return requireSwapIntentsDomain().createFtWithdrawIntent(params);
-  }
-
-  function createNativeWithdrawIntent(params) {
-    return requireSwapIntentsDomain().createNativeWithdrawIntent(params);
-  }
-
   const NearCAIntents = {
-    NEAR_RPC_URL,
-    ONECLICK_API_URL,
-    SOLVER_RELAY_URL,
-    REF_SMART_ROUTER_URL,
-    DCL_CONTRACT_ID,
-    NEAR_DCL_POOLS,
-    INTENTS_CONTRACT_ID,
-    DEFAULT_REFERRAL_ACCOUNT,
-    APP_FEE_CONFIG,
-    DEFAULT_NEAR_NEP141_CONTRACTS,
-    PRL_PEARL_ASSET_ID,
-    PRL_NEAR_ASSET_ID,
-    PRL_NEAR_CONTRACT,
-    QTC_ORIGIN_ASSET_ID,
-    QTC_NEAR_ASSET_ID,
-    QTC_NEAR_CONTRACT,
-    NEAR_USDC_ASSET_ID,
-    NEAR_USDC_CONTRACT,
-    ARC_USDC_CONTRACT,
-    BASE_USDC_1CLICK_ID,
-    BASE_USDC_EVM,
-    fetchNearNativeBalance,
-    fetchNearNep141Balances,
-    fetchIntentsUnifiedBalances,
-    fetchLiveDefuseTokenPrices,
-    seedLivePricesCache,
-    searchJupiterTokensV2,
-    quoteNearDclPoolSwap,
-    requestCrossChainDepositAddress,
-    quoteRelayBridge,
-    quoteLifiBridge,
-    quoteBestNearPairSwap,
-    quoteCompositePrlSwap,
-    quoteCrossChainWithDexRelay,
-  quoteSmartHubRoute,
-    quoteIntentSwapOrWithdraw,
-    authenticateNearcomConfidentialSession,
-    fetchNearcomConfidentialBalances,
-    quoteNearcomConfidentialSwap,
-    requestNearcomConfidentialDeposit,
-    fetchNearcomConfidentialDepositStatus,
-    executeNearcomConfidentialSwapAndWithdraw,
-    resolveOneClickAssetId,
-    signAndPublishNep413Intent,
-    fetchSwapOrderStatus,
-    submitExternalDepositTxHash,
-    createTransferIntent,
-    createTokenDiffIntent,
-    createFtWithdrawIntent,
-    createNativeWithdrawIntent,
-    getCachedDefuseTokens: () => _cachedDefuseTokens.slice(),
-    toBaseUnits,
-    fromBaseUnits
+    APP_FEE_CONFIG, ARC_USDC_CONTRACT, BASE_USDC_1CLICK_ID, BASE_USDC_EVM, DCL_CONTRACT_ID,
+    DEFAULT_NEAR_NEP141_CONTRACTS, DEFAULT_REFERRAL_ACCOUNT, INTENTS_CONTRACT_ID, NEAR_DCL_POOLS, NEAR_RPC_URL,
+    NEAR_USDC_ASSET_ID, NEAR_USDC_CONTRACT, ONECLICK_API_URL, PRL_NEAR_ASSET_ID, PRL_NEAR_CONTRACT,
+    PRL_PEARL_ASSET_ID, QTC_NEAR_ASSET_ID, QTC_NEAR_CONTRACT, QTC_ORIGIN_ASSET_ID, REF_SMART_ROUTER_URL,
+    SOLVER_RELAY_URL, authenticateNearcomConfidentialSession,
+    createFtWithdrawIntent: (...args) => requireSwapIntentsDomain().createFtWithdrawIntent(...args),
+    createNativeWithdrawIntent: (...args) => requireSwapIntentsDomain().createNativeWithdrawIntent(...args),
+    createTokenDiffIntent: (...args) => requireSwapIntentsDomain().createTokenDiffIntent(...args),
+    createTransferIntent: (...args) => requireSwapIntentsDomain().createTransferIntent(...args),
+    executeNearcomConfidentialSwapAndWithdraw, fetchIntentsUnifiedBalances, fetchLiveDefuseTokenPrices, fetchNearNativeBalance, fetchNearNep141Balances,
+    fetchNearcomConfidentialBalances, fetchNearcomConfidentialDepositStatus, fetchSwapOrderStatus, fromBaseUnits,
+    getCachedDefuseTokens: () => intentsHosts().rt.getCachedDefuseTokens().slice(),
+    quoteBestNearPairSwap, quoteCompositePrlSwap, quoteCrossChainWithDexRelay, quoteIntentSwapOrWithdraw, quoteLifiBridge,
+    quoteNearDclPoolSwap, quoteNearcomConfidentialSwap, quoteRelayBridge, quoteSmartHubRoute, requestCrossChainDepositAddress,
+    requestNearcomConfidentialDeposit, resolveOneClickAssetId, searchJupiterTokensV2, seedLivePricesCache, signAndPublishNep413Intent,
+    submitExternalDepositTxHash, toBaseUnits,
   };
 
   if (root) {
