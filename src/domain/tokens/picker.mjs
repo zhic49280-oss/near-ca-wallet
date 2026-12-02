@@ -11,7 +11,7 @@ import { createTokenPickerController } from '../wallet/picker-qr-controller.mjs'
 import * as tokenPickerDomain from '../wallet/token-picker.mjs';
 import * as limitTokenSelect from '../limit/token-select.mjs';
 
-/** 控制器依赖的 Domain 单例（静态 import；迁移前的 safeRequire/全局桥回退已删除）。 */
+/** 控制器依赖的 Domain 单例（静态 import；迁移前的 运行期 require/全局桥回退已删除）。 */
 export function resolvePickerQrModule() {
   return { createTokenPickerController, tokenPicker: tokenPickerDomain, limitTokenSelect };
 }
@@ -36,7 +36,7 @@ export function createTokenPickerFeature(ports = {}) {
       getTokens: p.getTokens,
       getIntents: p.getIntents,
       getSwapDomain: p.getSwapDomain,
-      // 迁移前这两个端口经 execution 全局或 safeRequire 解析；现在同层静态 import 直接给实现。
+      // 迁移前这两个端口经 execution 全局或 运行期 require 解析；现在同层静态 import 直接给实现。
       getLimitTokenSelectDomain: () => limitTokenSelect,
       getTokenPickerDomain: () => tokenPickerDomain,
       t: p.t,

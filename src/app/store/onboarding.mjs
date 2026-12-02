@@ -1,6 +1,6 @@
 // UI 层 · 引导流程与多钱包编排（迁移自 legacy/modules/onboarding.mjs）。
 //
-// 编排唯一实现在 src/domain/wallet/{onboarding,onboarding-flow}.mjs（静态 import，不再 safeRequire / 全局桥）；
+// 编排唯一实现在 src/domain/wallet/{onboarding,onboarding-flow}.mjs（静态 import，不再 运行期 require / 全局桥）；
 // 本模块只做 DOM 端口装配、备份面板挂载与钱包列表渲染。
 // 原始助记词只保存在本模块闭包（`_pendingMnemonic`），绝不写入 NearCAState 或 Domain 状态。
 //

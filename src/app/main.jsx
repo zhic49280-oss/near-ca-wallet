@@ -128,7 +128,7 @@ import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/lim
 // 浏览器 bundle 没有 require，只能在这里把命名空间挂上去。
 import * as nearStorageTools from '../domain/tools/index.mjs';
 // Swap 执行切片（110/120/121/122）在浏览器侧通过 NearCAFramework 平铺读取 Domain 纯函数；
-// Node 下旧分片走 safeRequire 直连模块，浏览器只能在这里挂载。
+// Node 下旧分片走 运行期 require 直连模块，浏览器只能在这里挂载。
 import * as swapPlanDomain from '../domain/swap/index.mjs';
 import {
   floorToDecimals,

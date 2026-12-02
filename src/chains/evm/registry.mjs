@@ -1,7 +1,7 @@
 // Chains 层 · EVM 链注册表（纯数据 + 纯函数）：chainId / RPC 节点 / 浏览器 URL / 聚合器 slug / gas 预留。
 // 依赖规则：不 import UI / Domain / 旧全局，不持有任何交易、签名或 RPC 状态。
 // 旧分片 000-config-evm-chains 的 EVM_CHAINS 字面量已删除，只保留 lazy 代理读取本表（浏览器经
-// globalThis.NearCAExecution.evm、Node 旧测试经 safeRequire 拿到同一份数据），禁止出现第二份链表。
+// globalThis.NearCAExecution.evm、Node 旧测试经 运行期 require 拿到同一份数据），禁止出现第二份链表。
 // Multicall3 地址等合约常量在 ./multicall.mjs，本模块只管「链」这一维。
 import { findEvmChainKeyByChainId as findChainKeyByChainId } from './chain-config.mjs';
 

@@ -7,6 +7,7 @@
 
 import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
 import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
+import { loadSrcModule } from './src-module-loader.mjs';
 
 let _host = null;
 let _nearKeysOpsModule = null;
@@ -65,7 +66,7 @@ const requireNearKeysFlow = () => nearKeysFlowModule;
 const requireNearKeysOps = (feature) => {
   if (_nearKeysOpsModule) return _nearKeysOpsModule;
   const execution = typeof host().getExecution === 'function' ? host().getExecution() : null;
-  const mod = (execution && execution.nearKeysOps) || host().safeRequire('./chains/near/keys-ops.mjs') || null;
+  const mod = (execution && execution.nearKeysOps) || loadSrcModule('./chains/near/keys-ops.mjs') || null;
   if (mod) return (_nearKeysOpsModule = mod);
   if (!_nearKeysWarned) { _nearKeysWarned = true; console.warn(`[legacy] NEAR keys bridge unavailable (nearKeysOps); feature=${feature}`); }
   const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));

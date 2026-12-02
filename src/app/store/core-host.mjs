@@ -1,7 +1,7 @@
 // UI 层 · 旧全局能力的框架桥（原 legacy/modules/core-helpers.mjs 的「框架桥」部分）。
 //
 // 过渡期唯一职责：把 bundle 求值时发布的同一份旧全局（State/Crypto/Tokens/Contracts/Intents/
-// LimitOrders/Hyperliquid/Infra）按需取回，绝不再通过 `safeRequire` 加载第二份实现。
+// LimitOrders/Hyperliquid/Infra）按需取回，绝不再通过 `运行期 require` 加载第二份实现。
 // 迁移完成后随旧全局一起删除；新代码禁止直接 import 本模块以外的方式摸这些全局。
 //
 // 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。

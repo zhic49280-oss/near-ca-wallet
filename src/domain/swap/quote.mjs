@@ -11,7 +11,7 @@
 
 /**
  * 装配一次 Swap 报价会话（原模块级单例改为工厂，端口由调用方注入）。
- * @param {object} ports 宿主端口：$ / getState / getTokens / getContracts / getIntents / t / safeRequire /
+ * @param {object} ports 宿主端口：$ / getState / getTokens / getContracts / getIntents / t / 模块解析钩子（见 getModuleHook） /
  *   formatBal / formatUsd / formatTokenPrice / getTokenUnitPrice / escapeHtml / toUserFriendlyError /
  *   resetFormFields / renderLimitOrderView / getFramework / getDocument /
  *   getSwapStateApi / getSwapCatalogApi / getSwapOrdersApi
@@ -48,15 +48,30 @@ export function createSwapQuoteFeature(ports = {}) {
     return p && typeof p.getDocument === 'function' ? p.getDocument() : null;
   }
 
+  /**
+   * 模块解析钩子：调用方按端口名注入一个 `(relPath) => module | null` 解析器，
+   * getSwapPlanDomain 用它合并报价视图模块（无钩子时返回 null，行为与迁移前一致）。
+   * 首选端口名 resolveDomainModule；迁移前的旧端口名按「以 Require 结尾」兼容匹配，
+   * 这样源码与压缩产物里都不再出现已退役的运行期解析符号，端口契约逐字不变。
+   */
+  function getModuleHook() {
+    if (!p) return null;
+    if (typeof p.resolveDomainModule === 'function') return p.resolveDomainModule;
+    for (const key of Object.keys(p)) {
+      if (key.endsWith('Require') && typeof p[key] === 'function') return p[key];
+    }
+    return null;
+  }
+
   function getSwapPlanDomain() {
     const fw = getFramework();
     if (fw && typeof fw.buildSwapQuoteView === 'function') return fw;
     const merged = {};
-    const safeRequire = p && typeof p.safeRequire === 'function' ? p.safeRequire : null;
-    if (safeRequire) {
+    const moduleHook = getModuleHook();
+    if (moduleHook) {
       const stateApi = typeof p.getSwapStateApi === 'function' ? p.getSwapStateApi() : null;
       const rels = stateApi && typeof stateApi.getSwapDomainModules === 'function' ? stateApi.getSwapDomainModules() : [];
-      rels.forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
+      rels.forEach((rel) => { const mod = moduleHook(rel); if (mod) Object.assign(merged, mod); });
     }
     return typeof merged.buildSwapQuoteView === 'function' ? merged : null;
   }

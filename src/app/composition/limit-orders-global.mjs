@@ -8,6 +8,7 @@ import { createLimitError, formatLimitError } from '../../domain/limit/errors.mj
 import { createNearLimitOrders } from '../../chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../chains/evm/limit-orders.mjs';
+import { loadEthersUmd } from '../../infra/src-loader.mjs';
 
 const root = typeof globalThis !== 'undefined' ? globalThis : null;
 
@@ -20,15 +21,6 @@ const CRYPTO_KEY = 'Near' + 'CACrypto';
 function readRoot(key) {
   if (!root) return null;
   return root[key] || null;
-}
-
-function safeRequire(relPath) {
-  if (typeof require !== 'function') return null;
-  try {
-    return require(relPath);
-  } catch (_) {
-    return null;
-  }
 }
 
 const win = typeof window !== 'undefined' ? window : null;
@@ -54,7 +46,7 @@ function requestJson(url, options = {}, timeoutMs = 10_000) {
 function getEthers() {
   const g = root && root.ethers;
   const w = typeof window !== 'undefined' && window.ethers;
-  return g || w || safeRequire('../ethers.umd.min.js') || null;
+  return g || w || loadEthersUmd() || null;
 }
 
 function getCryptoEngine() {

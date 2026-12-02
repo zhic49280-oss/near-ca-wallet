@@ -1,10 +1,12 @@
 // Domain 层 · 旧分片 src/parts/near-intents/040 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
+
+import * as relayExecDomainModule from './relay-exec.mjs';
 
 export function createIntentsOneClickHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getInfra, ONECLICK_API_URL, DEFAULT_REFERRAL_ACCOUNT, requireNearIntentsClient, getContractsHelper, t, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals } = rt;
+  const { getInfra, ONECLICK_API_URL, DEFAULT_REFERRAL_ACCOUNT, requireNearIntentsClient, getContractsHelper, t, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals } = rt;
   const { consts } = opts || {};
   const { NEAR_ASSET_DECIMALS } = consts || {};
   const quoteNearDclPoolSwap = (...args) => peers.quoteNearDclPoolSwap(...args);
@@ -39,7 +41,7 @@ export function createIntentsOneClickHost(opts, peers) {
     let _relayExecWarned = false;
     function getOneClickRelayExecDomain() {
       if (_oneClickRelayExecCache !== undefined) return _oneClickRelayExecCache;
-      const mod = safeRequire('./domain/swap/relay-exec.mjs');
+      const mod = relayExecDomainModule;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
       const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
       const host = [bridge, fw].find((m) => m && typeof m.pickPreferredCompositeQuote === 'function') || null;

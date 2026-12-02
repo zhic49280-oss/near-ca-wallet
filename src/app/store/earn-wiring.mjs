@@ -4,7 +4,7 @@
 // no-circular 门禁直接红），改为组合根 composition/nearca-ui.mjs 调用 bindEarnWiringPorts 注入。
 
 import { legacyFramework } from './legacy-globals.mjs';
-import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, safeRequire, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
+import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
 import * as earnDomain from '../../domain/earn/index.mjs';
 import { EARN_API } from './earn.mjs';
 import {
@@ -62,7 +62,7 @@ const root = globalThis;
     const api = EARN_API;
     __earnApi = api;
     api.bindEarnHost({
-      $, getState, getContracts, getTokens, t, escapeHtml, shortenAddr, formatBal, isValidHttpsUrl, earnUiFn, safeRequire,
+      $, getState, getContracts, getTokens, t, escapeHtml, shortenAddr, formatBal, isValidHttpsUrl, earnUiFn,
       getPoolIconUrl: __earnPorts.getPoolIconUrl, formatPoolTvlDisplay: __earnPorts.formatPoolTvlDisplay, formatPoolApyText, formatPoolStakersText, formatLockTierLabel, setHtmlIfChanged,
       openSheet: __earnPorts.openSheet, showToast, refreshAllBalancesAsync: __earnPorts.refreshAllBalancesAsync, recordWalletActivity: __earnPorts.recordWalletActivity, ensureEthersLoaded, getTxFlowChainName: __earnPorts.getTxFlowChainName,
       verifySecurityAuthAsync: __earnPorts.verifySecurityAuthAsync, renderTokenDetailSheet: __earnPorts.renderTokenDetailSheet, renderPoolsList: renderEarnPoolsList,

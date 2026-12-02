@@ -4,18 +4,16 @@
 // 唯一实现仍是 src/chains/shared/contracts.mjs；本文件只绑定宿主、转发同名函数并发布旧全局。
 
 import { CONTRACTS_BRIDGE } from './contracts.mjs';
+import * as chainsSharedModule from './index.mjs';
 const root = globalThis;
 
 
   // Chains 层唯一实现：src/chains/shared/contracts.mjs（本片静态 import，不再经 globalThis 全局桥）。
-  // 本片只做三件事：宿主注入（root / safeRequire / Infra / Chains 桥 / 旧模块解析 / 出口指针）、
+  // 本片只做三件事：宿主注入（root / Infra / Chains 桥 / 旧模块解析 / 出口指针）、
   // 首次调用时绑定宿主、为下游分片提供同名转发入口。常量由 140 出口以惰性 getter 转发（模块求值晚于本片），函数由各片转发。
   // Solana RPC 端点：本片是唯一数据来源（test/21 以源码文本钉住 api.mainnet-beta 优先），
   // 经宿主注入模块；模块不再内置第二份，公共出口与宿主持同一数组引用。
   const SOLANA_RPC_ENDPOINTS = ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'];
-  function safeRequire(relPath) {
-    try { return typeof require === 'function' ? require(relPath) : null; } catch (_) { return null; }
-  }
   function requireLegacyModule(relParts) {
     if (typeof require !== 'function' || typeof __dirname !== 'string') return null;
     try { return require(require('path').join(__dirname, ...relParts)); } catch (_) { return null; }
@@ -25,11 +23,10 @@ const root = globalThis;
     if (_contractsCore) return _contractsCore;
     CONTRACTS_BRIDGE.bindContractsHost({
       root,
-      safeRequire,
       requireLegacyModule,
       solanaRpcEndpoints: SOLANA_RPC_ENDPOINTS,
       getInfra: () => (root && root.NearCAInfra),
-      getChainsShared: () => (root && root.NearCAExecution && root.NearCAExecution.chainsShared) || safeRequire('./chains/shared/index.mjs'),
+      getChainsShared: () => (root && root.NearCAExecution && root.NearCAExecution.chainsShared) || chainsSharedModule,
       getApi: () => (root && root.NearCAContracts) || null
     });
     return (_contractsCore = CONTRACTS_BRIDGE);
@@ -145,4 +142,4 @@ const root = globalThis;
     window.NearCA.contracts = api;
   }
 
-export { SOLANA_RPC_ENDPOINTS, safeRequire, requireLegacyModule, _contractsCore, __contractsCore, getNativeGasReserve, resolveWalletEvmSender, toUserFriendlyError, deriveMpcEvmAddressAsync, toBaseUnits, fromBaseUnits, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance, callSolanaRpc, waitForSolanaTxConfirmation, raceWithGraceWindow, fetchSolanaNativeAndSplBalances, quoteSolanaJupiterSwap, signSolanaBase64Tx, signAndBroadcastSolanaBase64Tx, findSolanaPdaAsync, executeSolanaJupiterSwap, executeSolanaNativeTransfer, executeSolanaSplTransfer, buildSolanaCloseOrBurnInstructions, scanSolanaReclaimableAccounts, executeSolanaRentReclaim, buildSolanaStakeDeactivateInstruction, buildSolanaStakeWithdrawInstruction, deactivateSolanaStakeAccount, withdrawSolanaStakeAccount, pearlOutputScriptPubKey, buildSignedPearlTaprootTx, executePearlTransfer, fetchPearlNativeBalance, bitcoinOutputScriptPubKey, buildSignedBitcoinTaprootTx, fetchBitcoinNativeBalance, executeBitcoinTransfer, encodeMulticall3Aggregate3, decodeMulticall3Aggregate3Result, callEvmRpc, waitForEvmTxConfirmation, fetchEvmNativeAndErc20Balance, fetchEvmChainBalancesBatch, sendEvmContractCall, sendEvmMpcSignedTransaction, signEvmTypedDataUnified, executeEvmTransfer, quoteArcNetworkDexSwap, quoteEvmDexSwap, executeEvmDexSwap, executeEvmRawSteps, getWalletNearSignerCredentials, encodeNearPublicKeyBorsh, nearRpcPostAsync, signAndSendNearFunctionCall, signAndSendNearActionsBatch, signAndSendNearTransfer, executeNearNep141Transfer, fetchNearAccessKeysAsync, buildAddKeyActionBytes, buildDeleteKeyActionBytes, buildDeleteAccountActionBytes, checkNearAccountAvailability, addNearAccessKeyAsync, deleteNearAccessKeyAsync, rotateNearAccountKeyAsync, registerNearNamedAccountOnChain, requestNearMpcChainSignature, findStakingPool, fetchLiveStakingMetrics, resolveWalletPoolTokenBalance, executeOnChainStaking, fetchAllStakingRates, executePoolStake, viewNearContractCall, quoteNearDclPoolSwap, quoteNearRefFinanceSwap, ensureNearNep141StorageRegistered, unwrapNearToNativeAsync, executeNearDclPoolSwap, executeNearRefFinanceSwap, estimateLiveNativeGasAsync, estimateDestDexGasAsync, scanNearReclaimableStorageAsync, executeNearStorageReclaim, unstakeFromNearValidator, withdrawFromNearValidator, withdrawFromBurrow, unstakeFromNearLst, claimRheaOrheaConversion, withdrawFromAaveV3, fetchEvmAccountStakingPositionsAsync, redeemErc4626Vault, unstakeJupiterDao, exitLiquidStakingToken, __CONST_EXPORT_KEYS, api };
+export { SOLANA_RPC_ENDPOINTS, requireLegacyModule, _contractsCore, __contractsCore, getNativeGasReserve, resolveWalletEvmSender, toUserFriendlyError, deriveMpcEvmAddressAsync, toBaseUnits, fromBaseUnits, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance, callSolanaRpc, waitForSolanaTxConfirmation, raceWithGraceWindow, fetchSolanaNativeAndSplBalances, quoteSolanaJupiterSwap, signSolanaBase64Tx, signAndBroadcastSolanaBase64Tx, findSolanaPdaAsync, executeSolanaJupiterSwap, executeSolanaNativeTransfer, executeSolanaSplTransfer, buildSolanaCloseOrBurnInstructions, scanSolanaReclaimableAccounts, executeSolanaRentReclaim, buildSolanaStakeDeactivateInstruction, buildSolanaStakeWithdrawInstruction, deactivateSolanaStakeAccount, withdrawSolanaStakeAccount, pearlOutputScriptPubKey, buildSignedPearlTaprootTx, executePearlTransfer, fetchPearlNativeBalance, bitcoinOutputScriptPubKey, buildSignedBitcoinTaprootTx, fetchBitcoinNativeBalance, executeBitcoinTransfer, encodeMulticall3Aggregate3, decodeMulticall3Aggregate3Result, callEvmRpc, waitForEvmTxConfirmation, fetchEvmNativeAndErc20Balance, fetchEvmChainBalancesBatch, sendEvmContractCall, sendEvmMpcSignedTransaction, signEvmTypedDataUnified, executeEvmTransfer, quoteArcNetworkDexSwap, quoteEvmDexSwap, executeEvmDexSwap, executeEvmRawSteps, getWalletNearSignerCredentials, encodeNearPublicKeyBorsh, nearRpcPostAsync, signAndSendNearFunctionCall, signAndSendNearActionsBatch, signAndSendNearTransfer, executeNearNep141Transfer, fetchNearAccessKeysAsync, buildAddKeyActionBytes, buildDeleteKeyActionBytes, buildDeleteAccountActionBytes, checkNearAccountAvailability, addNearAccessKeyAsync, deleteNearAccessKeyAsync, rotateNearAccountKeyAsync, registerNearNamedAccountOnChain, requestNearMpcChainSignature, findStakingPool, fetchLiveStakingMetrics, resolveWalletPoolTokenBalance, executeOnChainStaking, fetchAllStakingRates, executePoolStake, viewNearContractCall, quoteNearDclPoolSwap, quoteNearRefFinanceSwap, ensureNearNep141StorageRegistered, unwrapNearToNativeAsync, executeNearDclPoolSwap, executeNearRefFinanceSwap, estimateLiveNativeGasAsync, estimateDestDexGasAsync, scanNearReclaimableStorageAsync, executeNearStorageReclaim, unstakeFromNearValidator, withdrawFromNearValidator, withdrawFromBurrow, unstakeFromNearLst, claimRheaOrheaConversion, withdrawFromAaveV3, fetchEvmAccountStakingPositionsAsync, redeemErc4626Vault, unstakeJupiterDao, exitLiquidStakingToken, __CONST_EXPORT_KEYS, api };

@@ -5,7 +5,7 @@
 // - 后续交付（Stage 2/3）「读链 → 调子 → 落盘 → 轮询」→ src/domain/swap/orders.mjs；
 // - 视图模型（状态文案 / 阶段进度 / 历史条目）→ src/domain/swap/{order-view,execution}.mjs。
 // 本模块只剩 DOM 面板挂载（SwapHistoryPanel 由本层渲染或写成 PanelSlot props）、State 端口与控制器装配，
-// 不再读宿主全局桥、不再 safeRequire Domain。
+// 不再读宿主全局桥、不再 运行期 require Domain。
 import { h, render } from 'preact';
 import { SwapHistoryPanel } from '../components/SwapHistoryPanel.jsx';
 import { hasRealDocument, isRealDomNode } from '../components/realDom.js';

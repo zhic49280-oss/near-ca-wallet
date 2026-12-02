@@ -46,12 +46,10 @@ export const NEAR_DCL_POOLS = new Proxy({}, {
  * 组装 near-intents API（常量 + 转发函数）。
  * @param {object} opts
  * @param {object} opts.root       宿主全局（NEXUS_ENDPOINTS / NEXUS_JUPITER_BASE_URL）
- * @param {Function} [opts.safeRequire]
  * @param {Function} [opts.getInfra]  读 Infra 公开常量（代币目录/桥接地址/精度表）
  */
 export function createIntentsApi(opts = {}) {
   const root = opts.root || null;
-  const safeRequire = (relPath) => (typeof opts.safeRequire === 'function' ? opts.safeRequire(relPath) : null);
   const getInfra = () => (typeof opts.getInfra === 'function' ? opts.getInfra() : null);
 
   let _hosts = null;
@@ -89,7 +87,7 @@ export function createIntentsApi(opts = {}) {
   function intentsHosts() {
     if (_hosts) return _hosts;
     if (!root) throw new Error('INTENTS_HOST_MISSING');
-    _hosts = createIntentsHosts({ root, safeRequire, getInfra, consts: buildConsts() });
+    _hosts = createIntentsHosts({ root, getInfra, consts: buildConsts() });
     return _hosts;
   }
 

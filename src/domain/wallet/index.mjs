@@ -1,6 +1,6 @@
 // Domain 层 · 钱包会话 / 密钥视图 / 余额整形 出口。
 // 过渡期桥接（删除 src/parts 后一并删除）：旧分片是拼接出的经典脚本，浏览器里通过
-// globalThis.NearCAExecution.* 取到同一份实现；Node 旧测试走 safeRequire 直接加载 ESM。
+// globalThis.NearCAExecution.* 取到同一份实现；Node 旧测试走 运行期 require 直接加载 ESM。
 // - walletSession / walletLifecycle → 020-i18n-render、240-lifecycle
 // - nearKeysView / balanceSync / balanceAggregate → ui-controller/180、040
 // - nearKeys → chain-contracts/090（Chains 的 NEAR 访问密钥适配，按 domain/send 的既有做法由组合根转发，

@@ -15,7 +15,7 @@ import { createGasContractsHost } from './gas-contracts-host.mjs';
 /**
  * 组装旧分片需要的全部 contracts 宿主。
  * 顺序即依赖顺序：后面的宿主只通过 peers 引用前面宿主（peers 由本函数逐步填充，调用期解析）。
- * @param {{root:object, safeRequire:Function, getInfra:Function, getChainsShared:Function,
+ * @param {{root:object, getInfra:Function, getChainsShared:Function,
  *          requireLegacyModule?:Function, consts?:object, getApi?:Function}} opts
  */
 export function createContractsHosts(opts = {}) {

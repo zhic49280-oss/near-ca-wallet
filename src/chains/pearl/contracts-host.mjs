@@ -1,10 +1,12 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/050 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as pearlChainsModule from './index.mjs';
 
 export function createPearlContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getCryptoEngine, t, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, validateSufficientChainBalance } = rt;
+  const { getCryptoEngine, t, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, validateSufficientChainBalance } = rt;
     // ==================== Pearl Network (Taproot UTXO) Execution ====================
     // C2-BTC-PRL-01：交易构建/签名/广播/核验已迁移到 Chains + Domain；
     // C-PRL-NODE-02：节点地址构造（直连 / 本地代理）与余额整形也在 Chains（src/chains/pearl/{api,balances}.mjs）。
@@ -15,7 +17,7 @@ export function createPearlContractsHost(opts, peers) {
     function getPearlChains() {
       if (_pearlChains) return _pearlChains;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.pearl) || null;
-      const mod = bridge || safeRequire('./chains/pearl/index.mjs');
+      const mod = bridge || pearlChainsModule;
       if (!mod) {
         if (!_pearlChainsWarned) {
           _pearlChainsWarned = true;

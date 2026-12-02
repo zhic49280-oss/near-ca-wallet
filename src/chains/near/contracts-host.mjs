@@ -1,16 +1,22 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/080 + src/parts/chain-contracts/090 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as nearAccountModule from './account.mjs';
+import * as nearTxExecModule from './tx-exec.mjs';
+import * as nearKeysModule from './keys.mjs';
+import * as nearKeysExecModule from './keys-exec.mjs';
+import * as nearMpcModule from './mpc.mjs';
 
 export function createNearContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getInfra, V1_SIGNER_CONTRACT, NEAR_EXPLORER_TX, getNearRpcPool, translateInfraRequestError, getCryptoEngine, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
+  const { getInfra, V1_SIGNER_CONTRACT, NEAR_EXPLORER_TX, getNearRpcPool, translateInfraRequestError, getCryptoEngine, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
     // ==================== NEAR Native & MPC v1.signer Execution ====================
     // 唯一实现：src/chains/near/account.mjs + src/chains/near/tx-exec.mjs。
-    function _resolveNearChainMod(bridgeKey, relPath, warnFlag, warnMsg, errCode, errPair, feature) {
+    function _resolveNearChainMod(bridgeKey, mod, warnFlag, warnMsg, errCode, errPair, feature) {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeKey]) || null;
-      const mod = bridge || safeRequire(relPath);
-      if (mod) return mod;
+      const resolved = bridge || mod;
+      if (resolved) return resolved;
       if (!warnFlag.seen) {
         warnFlag.seen = true;
         console.warn(warnMsg);
@@ -25,7 +31,7 @@ export function createNearContractsHost(opts, peers) {
 
     function requireNearAccountChains(feature) {
       return _resolveNearChainMod(
-        'nearAccount', './chains/near/account.mjs', _nearAccountWarn,
+        'nearAccount', nearAccountModule, _nearAccountWarn,
         '[legacy] NEAR account Chains bridge unavailable (NearCAExecution.nearAccount / src/chains/near/account.mjs); NEAR account ops will fail explicitly',
         'NEAR_ACCOUNT_CHAINS_UNAVAILABLE',
         ['NEAR 账户模块不可用，请更新应用后重试', 'NEAR account module unavailable; please update the app'],
@@ -35,7 +41,7 @@ export function createNearContractsHost(opts, peers) {
 
     function requireNearTxExec(feature) {
       return _resolveNearChainMod(
-        'nearTxExec', './chains/near/tx-exec.mjs', _nearTxExecWarn,
+        'nearTxExec', nearTxExecModule, _nearTxExecWarn,
         '[legacy] NEAR tx exec Chains bridge unavailable (NearCAExecution.nearTxExec / src/chains/near/tx-exec.mjs); NEAR tx ops will fail explicitly',
         'NEAR_TX_EXEC_UNAVAILABLE',
         ['NEAR 交易执行模块不可用，请更新应用后重试', 'NEAR tx execution module unavailable; please update the app'],
@@ -135,10 +141,10 @@ export function createNearContractsHost(opts, peers) {
     // ======================== NEAR Access Keys Management & Key Rotation ========================
     // 唯一实现：src/chains/near/{keys,account,mpc,keys-exec}.mjs；旧分片仅做桥接解析与端口注入。
     let _nearChainsWarned = false;
-    function requireNearChainsModule(bridgeName, relPath, feature, msgPair, validator) {
+    function requireNearChainsModule(bridgeName, mod, feature, msgPair, validator) {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeName]) || null;
-      const mod = bridge || safeRequire(relPath);
-      if (mod && (!validator || validator(mod))) return mod;
+      const resolved = bridge || mod;
+      if (resolved && (!validator || validator(resolved))) return resolved;
       if (!_nearChainsWarned) {
         _nearChainsWarned = true;
         console.warn(`[legacy] NEAR Chains bridge unavailable (${feature}); NEAR key operations will fail explicitly`);
@@ -150,18 +156,18 @@ export function createNearContractsHost(opts, peers) {
     }
 
     function requireNearKeysChains(feature) {
-      return requireNearChainsModule('nearKeys', './chains/near/keys.mjs', feature, ['NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app']);
+      return requireNearChainsModule('nearKeys', nearKeysModule, feature, ['NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app']);
     }
 
     function requireNearKeysExec(feature) {
-      return requireNearChainsModule('nearKeysExec', './chains/near/keys-exec.mjs', feature, ['NEAR 密钥执行模块不可用，请更新应用后重试', 'NEAR key execution module unavailable; please update the app']);
+      return requireNearChainsModule('nearKeysExec', nearKeysExecModule, feature, ['NEAR 密钥执行模块不可用，请更新应用后重试', 'NEAR key execution module unavailable; please update the app']);
     }
 
     function getNearMpcChains(feature = 'mpc') {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null;
-      const mod = (bridge && (bridge.nearMpc || bridge.nearKeys)) || safeRequire('./chains/near/mpc.mjs');
+      const mod = (bridge && (bridge.nearMpc || bridge.nearKeys)) || nearMpcModule;
       if (mod && typeof mod.buildMpcSignRequest === 'function') return mod;
-      return requireNearChainsModule('nearMpc', './chains/near/mpc.mjs', feature, ['NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app']);
+      return requireNearChainsModule('nearMpc', nearMpcModule, feature, ['NEAR MPC 模块不可用，请更新应用后重试', 'NEAR MPC module unavailable; please update the app']);
     }
 
     async function fetchNearAccessKeysAsync(accountId) {

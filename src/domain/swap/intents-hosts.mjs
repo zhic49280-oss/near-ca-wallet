@@ -13,7 +13,7 @@ import { createIntentsRelayHost } from './intents-relay-host.mjs';
 /**
  * 组装旧分片需要的全部 near-intents 宿主。
  * 顺序即依赖顺序：后面的宿主只通过 peers 引用前面宿主（peers 逐步填充，调用期解析，可容忍 070↔080 互引）。
- * @param {{root:object, safeRequire:Function, getInfra:Function, consts?:object}} opts
+ * @param {{root:object, getInfra:Function, consts?:object}} opts
  */
 export function createIntentsHosts(opts = {}) {
   const peers = Object.create(null);
