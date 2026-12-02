@@ -1,74 +1,74 @@
 {
-  "generatedAt": "2026-12-02T06:08:39.648Z",
-  "totalLines": 9637,
+  "generatedAt": "2026-12-02T07:06:21.280Z",
+  "totalLines": 6990,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
-      "lines": 56
+      "lines": 41
     },
     {
       "path": "src/parts/chain-contracts/010-staking-pools-data.part.js",
-      "lines": 11
+      "lines": 3
     },
     {
       "path": "src/parts/chain-contracts/020-utils-crypto.part.js",
-      "lines": 7
+      "lines": 4
     },
     {
       "path": "src/parts/chain-contracts/030-rpc-balances.part.js",
-      "lines": 9
+      "lines": 5
     },
     {
       "path": "src/parts/chain-contracts/040-solana.part.js",
-      "lines": 22
+      "lines": 12
     },
     {
       "path": "src/parts/chain-contracts/050-pearl.part.js",
-      "lines": 8
+      "lines": 5
     },
     {
       "path": "src/parts/chain-contracts/060-bitcoin.part.js",
-      "lines": 8
+      "lines": 5
     },
     {
       "path": "src/parts/chain-contracts/070-evm.part.js",
-      "lines": 14
+      "lines": 8
     },
     {
       "path": "src/parts/chain-contracts/071-evm-transfers.part.js",
-      "lines": 8
+      "lines": 5
     },
     {
       "path": "src/parts/chain-contracts/080-near.part.js",
-      "lines": 11
+      "lines": 7
     },
     {
       "path": "src/parts/chain-contracts/090-near-keys.part.js",
-      "lines": 14
-    },
-    {
-      "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
-      "lines": 6
-    },
-    {
-      "path": "src/parts/chain-contracts/110-staking-execute.part.js",
       "lines": 8
     },
     {
+      "path": "src/parts/chain-contracts/100-staking-metrics.part.js",
+      "lines": 3
+    },
+    {
+      "path": "src/parts/chain-contracts/110-staking-execute.part.js",
+      "lines": 5
+    },
+    {
       "path": "src/parts/chain-contracts/120-near-ref-dex.part.js",
-      "lines": 18
+      "lines": 6
     },
     {
       "path": "src/parts/chain-contracts/130-near-ref-dcl-swap.part.js",
-      "lines": 6
+      "lines": 3
     },
     {
       "path": "src/parts/chain-contracts/135-live-gas-estimator.part.js",
-      "lines": 6
+      "lines": 3
     },
     {
       "path": "src/parts/chain-contracts/135-near-storage-misc.part.js",
-      "lines": 16
+      "lines": 9
     },
     {
       "path": "src/parts/chain-contracts/140-exports.part.js",
@@ -76,47 +76,47 @@
     },
     {
       "path": "src/parts/crypto-engine/000-core-hash-bip39.part.js",
-      "lines": 40
+      "lines": 14
     },
     {
       "path": "src/parts/near-intents/000-core-utils.part.js",
-      "lines": 37
+      "lines": 27
     },
     {
       "path": "src/parts/near-intents/010-near-tokens.part.js",
-      "lines": 12
+      "lines": 5
     },
     {
       "path": "src/parts/near-intents/030-ref-dex.part.js",
-      "lines": 33
-    },
-    {
-      "path": "src/parts/near-intents/040-oneclick.part.js",
-      "lines": 5
-    },
-    {
-      "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
-      "lines": 9
-    },
-    {
-      "path": "src/parts/near-intents/050-near-pair-swap.part.js",
-      "lines": 4
-    },
-    {
-      "path": "src/parts/near-intents/060-bridges.part.js",
-      "lines": 11
-    },
-    {
-      "path": "src/parts/near-intents/070-smart-hub.part.js",
-      "lines": 5
-    },
-    {
-      "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
       "lines": 6
     },
     {
+      "path": "src/parts/near-intents/040-oneclick.part.js",
+      "lines": 3
+    },
+    {
+      "path": "src/parts/near-intents/045-nearcom-confidential.part.js",
+      "lines": 5
+    },
+    {
+      "path": "src/parts/near-intents/050-near-pair-swap.part.js",
+      "lines": 3
+    },
+    {
+      "path": "src/parts/near-intents/060-bridges.part.js",
+      "lines": 4
+    },
+    {
+      "path": "src/parts/near-intents/070-smart-hub.part.js",
+      "lines": 3
+    },
+    {
+      "path": "src/parts/near-intents/080-cross-chain-relay.part.js",
+      "lines": 4
+    },
+    {
       "path": "src/parts/near-intents/090-intents-exports.part.js",
-      "lines": 45
+      "lines": 38
     },
     {
       "path": "src/parts/state/000-store.part.js",
@@ -132,7 +132,7 @@
     },
     {
       "path": "src/parts/token-registry/000-core-icon-data.part.js",
-      "lines": 65
+      "lines": 15
     },
     {
       "path": "src/parts/ui-controller/000-core.part.js",
@@ -140,7 +140,7 @@
     },
     {
       "path": "src/parts/ui-controller/010-security.part.js",
-      "lines": 298
+      "lines": 80
     },
     {
       "path": "src/parts/ui-controller/020-navigation.part.js",
@@ -172,7 +172,7 @@
     },
     {
       "path": "src/parts/ui-controller/080-send.part.js",
-      "lines": 196
+      "lines": 64
     },
     {
       "path": "src/parts/ui-controller/081-send-receipt.part.js",
@@ -180,7 +180,7 @@
     },
     {
       "path": "src/parts/ui-controller/082-send-execute.part.js",
-      "lines": 147
+      "lines": 11
     },
     {
       "path": "src/parts/ui-controller/090-receive.part.js",
@@ -240,23 +240,23 @@
     },
     {
       "path": "src/parts/ui-controller/161-perps-chart.part.js",
-      "lines": 182
+      "lines": 100
     },
     {
       "path": "src/parts/ui-controller/161b-perps-chart-canvas.part.js",
-      "lines": 46
+      "lines": 19
     },
     {
       "path": "src/parts/ui-controller/162-perps-orderbook.part.js",
-      "lines": 387
+      "lines": 72
     },
     {
       "path": "src/parts/ui-controller/163-perps-trade.part.js",
-      "lines": 236
+      "lines": 38
     },
     {
       "path": "src/parts/ui-controller/164-perps-funding.part.js",
-      "lines": 391
+      "lines": 120
     },
     {
       "path": "src/parts/ui-controller/169-earn-helpers.part.js",
@@ -268,7 +268,7 @@
     },
     {
       "path": "src/parts/ui-controller/180-near-keys.part.js",
-      "lines": 348
+      "lines": 75
     },
     {
       "path": "src/parts/ui-controller/190-mining.part.js",
@@ -288,19 +288,19 @@
     },
     {
       "path": "src/parts/ui-controller/229-walletconnect-core.part.js",
-      "lines": 274
+      "lines": 83
     },
     {
       "path": "src/parts/ui-controller/230-walletconnect.part.js",
-      "lines": 325
+      "lines": 56
     },
     {
       "path": "src/parts/ui-controller/231-qr-scanner.part.js",
-      "lines": 148
+      "lines": 44
     },
     {
       "path": "src/parts/ui-controller/235-dapp-browser.part.js",
-      "lines": 279
+      "lines": 89
     },
     {
       "path": "src/parts/ui-controller/240-lifecycle.part.js",
