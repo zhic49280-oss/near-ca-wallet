@@ -84,7 +84,7 @@
 
 - **每批并行卡合并完成后必须清理**：`npm run clean:dev`（先 `--dry-run` 看清单）。
 - **worktree 删除前必须先解除 `node_modules` 链接**：脚本已处理；手动删除时务必先 `cmd /c rmdir <worktree>\node_modules`，否则递归删除会穿透清空主仓依赖。
-- **并行度上限 3**（本机磁盘与 CPU 约束）。不要再用 8 卡并行。
-- **不要重复跑全量 `npm run check`**：一次约 90–120s 且会起多个 Chrome；改一个模块先跑对应的 `npx vitest run test/unit/<x>.spec.mjs`，收尾再跑全量。
+- **并行度上限 6**（本机可行）；磁盘爆满的主因是**长跑积存**（worktree 累积 + 各 worktree 的 `dist/`/temp），不是并行数本身。所以关键在**每批必清理**，而非压低并行。
+- **不要无意义重复跑全量 `npm run check`**：一次约 90–120s 且会起多个 Chrome；改一个模块先跑对应的 `npx vitest run test/unit/<x>.spec.mjs`，收尾（合入前）必须跑一次全量。
 - **worktree 内不要 `npm ci`**：一律建 `node_modules` junction 指向主仓；`check:deps` 需要的 `dependency-cruiser` 也只在主仓装。
 - 每批结束顺手删掉 `dist/` 副本与 `$TMPDIR` 下自建的变异备份目录。
