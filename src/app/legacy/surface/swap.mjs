@@ -9,21 +9,20 @@ import { EVM_CHAIN_KEYS, getWalletNativeBalanceForToken } from './send.mjs';
 import { __swapOrders } from './swap-exec.mjs';
 import { getExplorerTxUrl, getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
 import { createTxFlowUi } from '../../store/tx-flow-ui.mjs';
+import { createSwapState } from '../../store/swap-state.mjs';
 const root = globalThis;
 
   // ==================== Unified Any-Chain Swap Controller（薄桥） ====================
-  // 唯一实现：src/app/legacy/modules/swap-state.mjs（规则全在 src/domain/swap/*）。
-  // 本片只做 Domain/控制器桥的宿主注入与同名转发；目录/报价/订单三簇经 getSwapStateApi 访问本模块。
+  // 唯一实现：src/app/store/swap-state.mjs（规则全在 src/domain/swap/*，真 ESM import）。
+  // 本片只做宿主端口注入与同名转发；目录/报价/订单三簇经 getSwapStateApi 访问本模块。
   let __swapStateBound = false;
+  let __swapStateApi = null;
   function __swapState() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapState']) || (safeRequire('./app/legacy/modules/swap-state.mjs') || {}).SWAP_STATE_API;
-    if (!api) throw new Error('[swap] state module unavailable (src/app/legacy/modules/swap-state.mjs)');
     if (!__swapStateBound) {
       __swapStateBound = true;
       const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindSwapStateHost({
-        $, getState, getTokens, getContracts, getIntents, t, safeRequire, evmChainKeys: EVM_CHAIN_KEYS,
+      __swapStateApi = createSwapState({
+        $, getState, getTokens, getContracts, getIntents, t, evmChainKeys: EVM_CHAIN_KEYS,
         getSymbolPrice: fn(typeof getSymbolPrice === 'function' ? getSymbolPrice : null),
         formatBal: fn(typeof formatBal === 'function' ? formatBal : null),
         formatUsd: fn(typeof formatUsd === 'function' ? formatUsd : null),
@@ -32,7 +31,8 @@ const root = globalThis;
         getSwapCatalogApi: () => __swapCatalog()
       });
     }
-    return api;
+    if (!__swapStateApi) throw new Error('[swap] state module unavailable (src/app/store/swap-state.mjs)');
+    return __swapStateApi;
   }
 
   function getSwapDomain() { return __swapState().getSwapDomain(); }
