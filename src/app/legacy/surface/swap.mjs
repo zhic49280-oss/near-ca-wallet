@@ -9,12 +9,9 @@ import { EVM_CHAIN_KEYS, getWalletNativeBalanceForToken } from './send.mjs';
 import { __swapOrders } from './swap-exec.mjs';
 import { getExplorerTxUrl, getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
 import { createTxFlowUi } from '../../store/tx-flow-ui.mjs';
-<<<<<<< HEAD
 import { createSwapState } from '../../store/swap-state.mjs';
-=======
 import { createSwapCatalogFeature } from '../../../domain/swap/catalog.mjs';
 import { createSwapQuoteFeature } from '../../../domain/swap/quote.mjs';
->>>>>>> 08544d6
 const root = globalThis;
 
   /** 框架实例：旧全局出口在浏览器里由 framework-ui.js 发布，Node 单测可注入 globalThis。 */

@@ -12,19 +12,9 @@ import './modules/dapp-browser.mjs';
 // near-intents 已下沉到 src/domain/swap（intents-api.mjs + intents-* 宿主），不再有 legacy 模块注册。
 import './modules/chain-contracts.mjs';
 import './modules/send-sheet.mjs';
-<<<<<<< HEAD
-// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
-// 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
-// state/orders 已下沉：src/app/store/swap-{state,orders}.mjs（由 surface/swap.mjs、surface/swap-exec.mjs 直接构造）。
-=======
 // 兑换簇：state（100）/ orders（130+131）互相经宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；
 // 分片薄桥负责首次调用时绑定宿主。目录（101）与报价（110）已下沉 src/domain/swap/{catalog,quote}.mjs，
 // 由 surface/swap.mjs 静态 import 装配。
-<<<<<<< HEAD
->>>>>>> 08544d6
-import './modules/perps-core.mjs';
-=======
->>>>>>> 2a0a437
 import './modules/limit-orders-core.mjs';
 import './modules/limit-orders-ui.mjs';
 import './modules/navigation.mjs';
