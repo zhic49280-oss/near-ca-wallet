@@ -1,45 +1,18 @@
-  // Canvas 2D 渲染编排已下沉 Domain（chart-canvas-renderer.mjs），本分片仅作 IIFE 薄适配。
-  function canUsePerpChartCanvas() {
-    const fn = perpDomainFn('canUsePerpChartCanvas');
-    const doc = typeof document !== 'undefined' ? document : null;
-    return fn ? fn(doc) : false;
+  // ==================== Perps Chart Canvas（薄桥） ====================
+  // Canvas 2D 渲染编排在 Domain（chart-canvas-renderer.mjs），唯一实现
+  // src/app/legacy/modules/perps-chart-canvas.mjs；本分片只做宿主注入与同名转发。
+  let __perpChartCanvasApi = null;
+  function __perpChartCanvas() {
+    if (__perpChartCanvasApi) return __perpChartCanvasApi;
+    const api = __perpsClusterApi('ChartCanvas', './app/legacy/modules/perps-chart-canvas.mjs');
+    if (!api) throw new Error('[perps] chart-canvas module unavailable (src/app/legacy/modules/perps-chart-canvas.mjs)');
+    __perpChartCanvasApi = api;
+    api.bindPerpsChartCanvasHost(__perpsHostCore());
+    return api;
   }
+  __perpsTryBind(__perpChartCanvas);
 
-  function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) {
-    const fn = perpDomainFn('ensurePerpChartCanvasState');
-    if (!fn) return null;
-    return fn(host, {
-      cachedRect,
-      skipResize,
-      doc: typeof document !== 'undefined' ? document : null,
-      win: typeof window !== 'undefined' ? window : null,
-      hasPreactStage: typeof canUsePreactChartStage === 'function' && canUsePreactChartStage()
-    });
-  }
-
-  function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) {
-    const fn = perpDomainFn('drawPerpCandleCanvas');
-    if (!fn) return false;
-    const st = getState();
-    return fn(host, candles, market, selectedIdx, Object.assign({}, opts || {}, {
-      perp: (st && st.perp) || {},
-      doc: typeof document !== 'undefined' ? document : null,
-      win: typeof window !== 'undefined' ? window : null,
-      hasPreactStage: typeof canUsePreactChartStage === 'function' && canUsePreactChartStage()
-    }));
-  }
-
-  function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) {
-    const fn = perpDomainFn('renderPerpChartHost');
-    if (!fn) return;
-    const st = getState();
-    fn(host, candles, market, selectedIdx, forceRedraw, {
-      perp: (st && st.perp) || {},
-      lang: st && st.lang,
-      doc: typeof document !== 'undefined' ? document : null,
-      win: typeof window !== 'undefined' ? window : null,
-      hasPreactStage: typeof canUsePreactChartStage === 'function' && canUsePreactChartStage(),
-      renderSvg: renderPerpCandleSvg,
-      visibleLength: (list) => getVisiblePerpCandles(list).length
-    });
-  }
+  function canUsePerpChartCanvas() { return __perpChartCanvas().canUsePerpChartCanvas(); }
+  function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) { return __perpChartCanvas().ensurePerpChartCanvasState(host, cachedRect, skipResize); }
+  function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) { return __perpChartCanvas().drawPerpCandleCanvas(host, candles, market, selectedIdx, opts); }
+  function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) { return __perpChartCanvas().renderPerpChartHost(host, candles, market, selectedIdx, forceRedraw); }
