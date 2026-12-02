@@ -1,17 +1,13 @@
-// legacy surface module: state
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
-
-import { shared } from './shared-state.mjs';
-import * as STATE_SHELL_MODULE from '../../store/state-shell.mjs';
-const root = globalThis;
-
-// GENERATED FILE: assembled by scripts/build-parts.js from src/parts/state/*.part.js. Edit the parts, then run npm run build.
+// UI 层 · 旧 NearCAState 出口面（原 src/app/legacy/surface/state.mjs，构造已上提到 store）。
+// 存储键 / 存储读写 / 状态核心桥（经典脚本宿主）。
 /**
  * NEAR Chain Abstraction Wallet - 存储键 / 存储读写 / 状态核心桥（经典脚本宿主）。
- * 键常量与 safeStorage* 必须首帧同步求值（state.js 是 index.html 第 9 个 defer，早于 framework-ui.js），因此留在
- * 本分片；钱包整形、余额视图与主题广播的唯一实现在 src/app/store/state-core.mjs，这里只做惰性 delegate。
+ * 键常量与 safeStorage* 必须首帧同步求值；钱包整形、余额视图与主题广播的唯一实现在
+ * src/app/store/state-core.mjs，这里只做惰性 delegate。
  */
+
+import * as STATE_SHELL_MODULE from './state-shell.mjs';
+const root = globalThis;
 
   const WALLETS_STORAGE_KEY = 'near_ca_wallets_v1', LEGACY_WALLETS_STORAGE_KEY = 'pearl_user_wallets_v4';
   const CONTACTS_STORAGE_KEY = 'near_ca_contacts_v1', LEGACY_CONTACTS_STORAGE_KEY = 'pearl_contacts_v1';

@@ -6,8 +6,8 @@
 // 本分片只做宿主注入、链适配器端口表、UI 边界重入锁与挂单列表刷新并发状态机；挂单列表/表单的 DOM
 // 落笔仍由 Preact（LimitOrder*.jsx）独占。
 
-import { shared } from './shared-state.mjs';
-import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
+import { shared } from '../../store/legacy-shared-state.mjs';
+import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
 import { getWalletNativeBalanceForToken } from './send.mjs';
 import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap.mjs';
 import { getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';

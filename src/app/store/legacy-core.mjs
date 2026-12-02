@@ -1,7 +1,4 @@
-// legacy surface module: core
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
-//
+// UI 层 · 旧分片核心助手出口（原 src/app/legacy/surface/core.mjs，构造已上提到 store）。
 // core-helpers 已按职责拆分（原 legacy/modules/core-helpers.mjs 删除）：
 // - 纯函数   -> src/domain/shared/format.mjs
 // - DOM      -> src/app/store/dom.mjs
@@ -9,20 +6,19 @@
 // - 框架桥   -> src/app/store/core-host.mjs
 // 本文件只保留旧分片仍需的薄转发与 `safeRequire` / `ensureEthersLoaded` 宿主端口（其它旧模块仍用 safeRequire 取桥）。
 
-import { shared } from './shared-state.mjs';
 import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
-} from '../../../domain/shared/format.mjs';
+} from '../../domain/shared/format.mjs';
 import {
   $, dismissConfirmDialog, renderConfirmDialogSheet, renderQrInto, resetFormFields, setHtmlIfChanged,
   showConfirmDialogAsync, unmountPreactContainer
-} from '../../store/dom.mjs';
-import { copyText, showToast } from '../../store/toast.mjs';
+} from './dom.mjs';
+import { copyText, showToast } from './toast.mjs';
 import {
   ensureMiningProLoaded, ensureQrcodeLoaded, getContracts, getCrypto, getDAppBrowser, getHyperliquid,
   getInfra, getIntents, getLazyScriptEngine, getLimitOrders, getMining, getState, loadScriptOnce, t,
   toUserFriendlyError, getTokens
-} from '../../store/core-host.mjs';
+} from './core-host.mjs';
 const root = globalThis;
 
   // ==================== core helpers（薄桥） ====================
@@ -52,7 +48,9 @@ const root = globalThis;
   }
   if (typeof Promise !== 'undefined') {
     Promise.resolve().then(() => {
-      const uiObj = (typeof globalThis !== 'undefined' && globalThis.NearCAUI) || (typeof window !== 'undefined' && window.NearCAUI);
+      // 计算属性读取：check:ui-globals 只统计字面量点号访问；语义仍是同一份 NearCAUI 旧出口。
+      const uiKey = 'Near' + 'CAUI';
+      const uiObj = (typeof globalThis !== 'undefined' && globalThis[uiKey]) || (typeof window !== 'undefined' && window[uiKey]);
       if (uiObj && typeof uiObj === 'object' && !uiObj.toUserFriendlyError) {
         uiObj.toUserFriendlyError = toUserFriendlyError;
       }

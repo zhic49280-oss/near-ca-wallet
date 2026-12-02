@@ -8,11 +8,16 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, '../..');
 export const SURFACE_DIR = path.join(ROOT, 'src', 'app', 'legacy', 'surface');
+// 已从 surface 层上提到 store 的出口面：测试仍按原分片文本执行（去 import/export），
+// 因此这里把名字映射到新位置，断言与执行上下文完全不变。
+const SURFACE_OVERRIDES = {
+  state: path.join(ROOT, 'src', 'app', 'store', 'state-surface.mjs')
+};
 const EOL = new RegExp(String.fromCharCode(92) + 'r?' + String.fromCharCode(92) + 'n');
 const BLOCK_MARKER = new RegExp('^' + String.fromCharCode(92) + 's*' + String.fromCharCode(92) + 's*' + String.fromCharCode(92) + '/{2} =+ .+ =+' + String.fromCharCode(92) + 's*$');
 
 export function readSurfaceSource(name) {
-  const src = fs.readFileSync(path.join(SURFACE_DIR, name + '.mjs'), 'utf8');
+  const src = fs.readFileSync(SURFACE_OVERRIDES[name] || path.join(SURFACE_DIR, name + '.mjs'), 'utf8');
   return src
     .split(EOL)
     .filter((line) => !/^import\s/.test(line))

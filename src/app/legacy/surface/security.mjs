@@ -9,7 +9,7 @@
 // 红线（AGENTS §9）：验证方式只有设备原生生物识别 / 系统锁屏凭据；无锁屏仅提示后优雅放行，
 // 不存在应用内 PIN 或独立密码分支。CSPRNG 走 crypto.getRandomValues，绝不非 CSPRNG 兜底。
 
-import { $, getCrypto, getState, showToast, t, toUserFriendlyError } from './core.mjs';
+import { $, getCrypto, getState, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
 import { handleForegroundResume, isAppInBackground, renderAll, setCapAppBackgrounded } from './lifecycle.mjs';
 import { pausePerpOneClickDepositPolling, pausePerpRealtime, refreshPerpDataAsync, stopPerpLiveFeed } from './perps.mjs';
 import { stopOrderStatusPolling } from './swap-exec.mjs';

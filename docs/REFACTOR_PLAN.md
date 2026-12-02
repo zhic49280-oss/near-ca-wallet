@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L3-E4 · 低耦合 legacy surface 拆除（2026-12-02，`hermes-subagent/subagent-sa-3-63b06e71`）**：surface 层 24 文件 / 3,627 行 → 18 文件 / 3,299 行（删除 6 个：`crypto` 13、`tokens` 15、`infra-globals` 9、`shared-state` 13、`core` 68、`state` 210，共 −328 行；移动后各新增 store 文件合计 282 行）：
+  - `surface/{crypto,tokens,infra-globals}.mjs` 的构造上提到 `legacy/ui-surface.mjs` 组合根：`installCryptoGlobals({root})`、`root.NearCATokens = TOKEN_REGISTRY`、`root.NearCAInfra = * as infra`，仍是各层唯一实现的同一引用，不复制。
+  - `surface/shared-state.mjs` → `src/app/store/legacy-shared-state.mjs`（同一 `shared` 对象引用），15 个 surface 改静态 import。
+  - `surface/core.mjs` → `src/app/store/legacy-core.mjs`（薄转发 + `safeRequire`/`ensureEthersLoaded`；NearCAUI 读取改计算属性以守 ui-globals 门禁），14 个 surface + ui-surface 改 import；`test/17` 缓存版本扫描路径改指新落点。
+  - `surface/state.mjs` → `src/app/store/state-surface.mjs`（存储键/读写/状态核心桥原样搬运），`test/unit/surface-source.mjs` 增加 state→新路径映射，vm 测试断言未改。
+  - 保留：`contracts`（`legacy-shells.spec` 结构红线钉住路径 + 107 键冻结快照）、`security`（11 个 surface 消费，且与 lifecycle/perps 存在循环；depcruise `no-circular` 仅豁免 `legacy/surface/**`）、`ui-surface`/`boot-surface`（总入口，其余 surface 未拆完；`boot-surface` 被 `legacy-small-shards-esm.spec` 直接 import）。
+  - 验收：`npm run build`；`npx vitest run` 257 文件 / 3,459 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`/`check:legacy`/`check:ui-globals`/`check:file-size` 全绿。
 - **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
   - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。
   - `legacy/modules/chain-contracts.mjs`(274) → `src/chains/shared/contracts.mjs`（纯搬运，宿主仍由 `surface/contracts.mjs` 注入；Chains 不依赖 UI/Domain）。

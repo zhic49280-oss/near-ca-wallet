@@ -2143,3 +2143,13 @@
 - **决定三（兑换执行编排进 Domain）**：`swap-exec-core` 落 `domain/swap/exec-core.mjs`，导出 `createSwapExecCore(deps)`；纯编排经 `exec-bridge.mjs` 导出的 `SWAP_EXEC_DOMAIN` 静态取用（同一份对象也继续发布给旧全局）。链上调用仍只经注入的 contracts/Chains 端口，Domain 不持私钥、不直接发 RPC。
 - **后果**：4 个 legacy 模块（1,490 行）删除，`legacy/modules` 21→17；新增 7 个文件均 ≤462 行。`legacy/index.mjs` 与 4 个 surface 的全局桥/safeRequire 加载链清零（模块内 `safeRequire` 52→39 处）。测试改为直接断言新落点、真实 DOM/State 与活动历史；`npm run build` + `npm run check` 全绿（Vitest 3,427 / node 357）。
 - **剩余风险**：① `core-host.mjs` 仍读过渡期旧全局（这是框架桥的唯一定位，随旧全局删除）；② `token-detail`/`onboarding` 的 UI 端口仍是显式 deps 注入，surface 侧转发函数数量未减，只是解析路径从桥变静态；③ `docs/REFACTOR_PLAN.md` 与本文档在基线 HEAD 已含未解决的合并冲突标记（非本卡引入），本卡只在冲突块之前/之后追加，未改动冲突区。
+
+## 2026-12-02 · L3-E4：低耦合 legacy surface 拆除（6 个，surface 24→18 文件）
+
+- **背景**：`src/app/legacy/surface/*.mjs`（24 文件 / 3,627 行）是旧全局出口面。`crypto` / `tokens` / `infra-globals` 只是「构造 + 发布全局」，`core` 是纯转发，`state` 是存储键 + 状态发布，`shared-state` 只是一个共享 holder，均无业务实现，适合直接上提到 store / 组合根。
+- **决定一（发布逻辑归组合根，不复制引用）**：`installCryptoGlobals({root})`、`root.NearCATokens = TOKEN_REGISTRY`、`root.NearCAInfra = infra 命名空间` 三条发布移入 `legacy/ui-surface.mjs` 的自有体（`root` 变量），仍是各层唯一实现的同一对象引用；`NearCA.contracts/intents` 保持原有惰性桥不变。
+- **决定二（core / state / shared-state 平移进 store）**：`surface/core.mjs` → `app/store/legacy-core.mjs`（`safeRequire` / `ensureEthersLoaded` 宿主端口与同名 re-export 原样保留；`NearCAUI` 读取改计算属性键，避免新增 ui-globals 字面量耦合）；`surface/state.mjs` → `app/store/state-surface.mjs`（75 键发布顺序与 vm 同步兜底路径不变）；`surface/shared-state.mjs` → `app/store/legacy-shared-state.mjs`（同一对象引用）。15 个 surface 改 shared import、14 个 surface 改 core import，只改说明符、无逻辑改动。
+- **决定三（结构测试只改进口、不改断言）**：`test/unit/surface-source.mjs` 为 `state` 增加 `store/state-surface.mjs` 路径映射，`test/17` 的缓存版本扫描改读 `store/legacy-core.mjs`；断言内容与前缀语义未改。
+- **保留原因**：`contracts` 被 `legacy-shells.spec` 结构红线钉住路径且承载 107 键冻结快照；`security` 被 11 个 surface 消费并与 lifecycle/perps 构成调用环，而 depcruise `no-circular` 只豁免 `legacy/surface/**`；`ui-surface` / `boot-surface` 是总入口（其余 18 个 surface 未拆完，且 `boot-surface` 被 `legacy-small-shards-esm.spec` 直接 import）。
+- **后果**：删除 6 个 surface（−328 行），新增 3 个 store 文件（282 行）；`npm run build` + `npx vitest run`（257 文件 / 3,459 例）+ `npm test`（357 例）+ 四项门禁全绿。
+- **剩余风险**：① `ui-surface.mjs` 里的三行发布语句随总入口删除一并消失；② `store/legacy-core.mjs` 的 `safeRequire` 仍是过渡端口，等旧 surface 全部拆完后删除；③ `state-surface.mjs` 的 `require('./app/store/state-publish.mjs')` 相对路径依赖 bundle 位于 `src/`，移动文件未改变 bundle 位置，Node 单测已验证。
