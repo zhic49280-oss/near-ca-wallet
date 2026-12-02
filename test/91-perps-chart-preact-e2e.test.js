@@ -338,7 +338,7 @@ test.describe('E2E 28 · Preact 独占 K 线容器与十字线信息栏', { skip
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e28 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 

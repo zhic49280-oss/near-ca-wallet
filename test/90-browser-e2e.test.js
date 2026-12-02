@@ -298,7 +298,7 @@ async function waitForToastText(cdp, needle, timeoutMs, label) {
  */
 async function resetToCleanDevice(cdp, baseUrl) {
   await cdp.send('Page.navigate', { url: `${baseUrl}/__e2e_blank.html` });
-  await waitForEval(cdp, `document.readyState === 'complete' && !window.NearCAState && document.title === 'e2e clean device'`, 8000, 'same-origin blank device page');
+  await waitForEval(cdp, `document.readyState === 'complete' && !(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && document.title === 'e2e clean device'`, 8000, 'same-origin blank device page');
 
   const storageLeft = await cdp.evalJs(`(() => {
     localStorage.clear();
@@ -335,7 +335,7 @@ async function resetToCleanDevice(cdp, baseUrl) {
 
   await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
   await cdp.send('Page.navigate', { url: baseUrl });
-  await waitForEval(cdp, `Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 10000, 'app boot on clean device');
+  await waitForEval(cdp, `Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 10000, 'app boot on clean device');
 }
 
 const browserBin = findBrowserBin();
@@ -617,7 +617,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const cleared = await cdp.evalJs(`(() => {
       const rec = document.getElementById('send-recipient-input');
       const amt = document.getElementById('send-amount-input');
-      return Boolean(rec && amt && rec.value === '' && amt.value === '' && window.NearCAState.send.recipient === '' && window.NearCAState.send.amount === '');
+      return Boolean(rec && amt && rec.value === '' && amt.value === '' && window.__TEST_HOOKS__.state.send.recipient === '' && window.__TEST_HOOKS__.state.send.amount === '');
     })()`);
     assert.equal(cleared, true, 'Closing Send sheet must dual-clear State and DOM inputs');
     await cdp.clickReal('#sheet-backdrop');
@@ -649,7 +649,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.match(swapBtnState.text, /余额不足|insufficient/i, `Swap execute button must guard insufficient balance, got "${swapBtnState.text}"`);
 
     await cdp.clickReal('#swap-market-panel .swap-flip-btn');
-    const flipCleared = await cdp.evalJs(`document.getElementById('swap-amount-in').value === '' && document.getElementById('swap-amount-out').value === '' && window.NearCAState.swap.amountIn === ''`);
+    const flipCleared = await cdp.evalJs(`document.getElementById('swap-amount-in').value === '' && document.getElementById('swap-amount-out').value === '' && window.__TEST_HOOKS__.state.swap.amountIn === ''`);
     assert.equal(flipCleared, true, 'Swap flip must clear amountIn, amountOut, and state');
 
     await cdp.clickReal('#swap-mode-limit-btn');
@@ -914,7 +914,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const spender = '0x2222222222222222222222222222222222222222';
     const approveCalldata = '0x095ea7b3' + '2222222222222222222222222222222222222222'.padStart(64, '0') + 'f'.repeat(64);
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       w.nativeBalances = w.nativeBalances || {};
       window.__e2ePrevEthBal = w.nativeBalances.eth;
       w.nativeBalances.eth = 1.0;
@@ -956,7 +956,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     const digest = '0x' + 'ab'.repeat(32);
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       window.__e2eEmitDAppBridge({
         id: 'e2e-eth-sign-1',
         namespace: 'evm',
@@ -983,7 +983,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const blindResp = await cdp.evalJs(`window.__e2eDAppResponses.find((r) => r.id === 'e2e-eth-sign-1')`);
     assert.ok(blindResp && blindResp.errorJson && !blindResp.resultJson, 'Cancelled eth_sign must reject with errorJson and never sign');
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       if (w && w.nativeBalances) w.nativeBalances.eth = window.__e2ePrevEthBal;
     })()`);
   });
@@ -1025,7 +1025,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // Real user click FIRST (showFeedback=true, smaller reqSeq), then concurrent silent refresh (showFeedback=false, larger reqSeq)
     await cdp.clickReal('#btn-refresh-limit-orders');
-    await cdp.evalJs(`window.NearCAUI.refreshLimitOrdersAsync(false)`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.refreshLimitOrdersAsync(false)`);
     await cdp.waitFor(`(() => {
       const btn = document.getElementById('btn-refresh-limit-orders');
       return Boolean(btn && !btn.disabled && !/刷新中|Refreshing/i.test(btn.textContent || ''));
@@ -1375,7 +1375,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('.bottom-nav .nav-item[data-tab="wallet"]');
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 2000, 'home view visible for E2E 18');
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       w.activityHistory = Array.from({ length: 8 }, (_, i) => ({
         id: 'e2e_tx_' + i,
         type: 'send',
@@ -1447,7 +1447,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('.bottom-nav .nav-item[data-tab="hub"]');
     await cdp.evalJs(`(() => {
       window.__e2eDAppResponses = [];
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       if (w) {
         w.nativeBalances = w.nativeBalances || {};
         window.__e2ePrevEthBal18 = w.nativeBalances.eth;
@@ -1460,7 +1460,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-dapp-open');
     await cdp.waitFor(`!document.getElementById('sheet-dapp-browser')?.classList.contains('open')`, 2000, 'dapp sheet closed');
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       window.__e2eEmitDAppBridge({
         id: 'e2e-switch-release-1',
         namespace: 'evm',
@@ -1478,7 +1478,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const releasedResp = await cdp.evalJs(`window.__e2eDAppResponses.find((r) => r.id === 'e2e-switch-release-1')`);
     assert.ok(releasedResp && releasedResp.errorJson && !releasedResp.resultJson, 'Switching away from #sheet-dapp-approve must reject & release bridge');
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       if (w && w.nativeBalances) w.nativeBalances.eth = window.__e2ePrevEthBal18;
     })()`);
     await cdp.clickReal('#sheet-backdrop');
@@ -1499,7 +1499,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
     await cdp.send('Page.reload');
     await cdp.waitFor(`Boolean(localStorage.getItem('near_ca_vault_v1'))`, 10000, 'vault created after legacy migration');
-    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault runtime initialized');
+    await cdp.waitFor(`window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state && window.__TEST_HOOKS__.state.vaultInitialized === true`, 10000, 'vault runtime initialized');
     await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 8000, 'vault dev unlock');
 
     const migrated = await cdp.evalJs(`(() => {
@@ -1522,15 +1522,15 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(migrated.hasMnemonicInPublic, false, 'public state must not contain mnemonic');
     assert.equal(migrated.address, before.address, 'public address must survive migration');
 
-    const unlockedSecret = await cdp.evalJs(`Boolean(window.NearCAState.getActiveWallet() && window.NearCAState.getActiveWallet().mnemonic)`);
+    const unlockedSecret = await cdp.evalJs(`Boolean(window.__TEST_HOOKS__.state.getActiveWallet() && window.__TEST_HOOKS__.state.getActiveWallet().mnemonic)`);
     assert.equal(unlockedSecret, true, 'unlocked state should merge secrets for signing');
 
     await cdp.send('Page.reload');
     await cdp.waitFor(`Boolean(document.querySelector('#app-root')?.children.length)`, 8000, 'app remounted after vault reload');
-    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault runtime initialized after reload');
+    await cdp.waitFor(`window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state && window.__TEST_HOOKS__.state.vaultInitialized === true`, 10000, 'vault runtime initialized after reload');
     await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 8000, 'vault auto unlock after reload');
     const afterReload = await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       return {
         address: w ? (w.nearAddress || w.address || '') : '',
         hasMnemonic: !!(w && w.mnemonic),
@@ -1557,7 +1557,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-confirm-import-wallet');
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home visible after vault onboarding');
     await cdp.waitFor(`Boolean(localStorage.getItem('near_ca_vault_v1'))`, 8000, 'vault created by onboarding');
-    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 8000, 'vault initialized after onboarding');
+    await cdp.waitFor(`window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state && window.__TEST_HOOKS__.state.vaultInitialized === true`, 8000, 'vault initialized after onboarding');
 
     const created = await cdp.evalJs(`(() => {
       const vault = localStorage.getItem('near_ca_vault_v1');
@@ -1578,7 +1578,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         address: w ? (w.nearAddress || w.address || '') : '',
         hasMnemonicInPublic: !!(w && w.mnemonic),
         mnemonicAnywhere,
-        hasSecretInLiveState: !!(window.NearCAState.getActiveWallet() && window.NearCAState.getActiveWallet().mnemonic)
+        hasSecretInLiveState: !!(window.__TEST_HOOKS__.state.getActiveWallet() && window.__TEST_HOOKS__.state.getActiveWallet().mnemonic)
       };
     })()`);
     assert.equal(created.hasVault, true, 'onboarding must create the vault');
@@ -1593,10 +1593,10 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 重载：只读 public，锁定后解锁再合并 secret
     await cdp.send('Page.reload');
-    await cdp.waitFor(`window.NearCAState && window.NearCAState.vaultInitialized === true`, 10000, 'vault initialized after reload');
+    await cdp.waitFor(`window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state && window.__TEST_HOOKS__.state.vaultInitialized === true`, 10000, 'vault initialized after reload');
     await cdp.waitFor(`!document.documentElement.classList.contains('nexus-locked')`, 10000, 'vault auto unlock after reload');
     const afterReload = await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       return {
         address: w ? (w.nearAddress || w.address || '') : '',
         hasMnemonic: !!(w && w.mnemonic),
@@ -1612,7 +1612,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
   test('E2E 21: EVM transfer bridge is exposed on the real bundle namespace with real guards', async () => {
     const shape = await cdp.evalJs(`(() => {
-      const fw = window.NearCAFramework || {};
+      const fw = (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.domain && window.__TEST_HOOKS__.domain.send) || {};
       return {
         transfer: typeof fw.executeEvmTransferOnChain,
         contractCall: typeof fw.executeEvmContractCallOnChain,
@@ -1636,7 +1636,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(shape.dispatch, 'function', 'send dispatch must stay on the namespace');
 
     const guards = await cdp.evalJs(`(async () => {
-      const fw = window.NearCAFramework;
+      const fw = window.__TEST_HOOKS__.domain.send;
       const out = {};
       // Domain 只接受注入的 ChainAdapter：缺适配器必须显式拒绝；适配器工厂缺 ethers/signer 同样拒绝。
       try { await fw.executeEvmTransferOnChain({}); } catch (e) { out.transferNoAdapter = e && e.code; }
@@ -1663,7 +1663,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
   test('E2E 22: Pearl/Bitcoin transfer bridge + pure builders are on the real bundle namespace', async () => {
     const shape = await cdp.evalJs(`(() => {
-      const fw = window.NearCAFramework || {};
+      const fw = (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.domain && window.__TEST_HOOKS__.domain.send) || {};
       return {
         pearlExecute: typeof fw.executePearlTransferOnChain,
         btcExecute: typeof fw.executeBitcoinTransferOnChain,
@@ -1681,7 +1681,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(shape.btcBuild, 'function', 'legacy delegate needs buildBitcoinTaprootTx on the namespace');
 
     const guards = await cdp.evalJs(`(async () => {
-      const fw = window.NearCAFramework;
+      const fw = window.__TEST_HOOKS__.domain.send;
       const out = {};
       try { await fw.executePearlTransferOnChain({}); } catch (e) { out.pearlNoFrom = e && e.code; }
       try { await fw.executeBitcoinTransferOnChain({}); } catch (e) { out.btcNoFrom = e && e.code; }
@@ -1695,7 +1695,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
   test('E2E 23: Solana transfer bridge is exposed on the bundle namespace with real guards', async () => {
     const shape = await cdp.evalJs(`(() => {
-      const fw = window.NearCAFramework || {};
+      const fw = (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.domain && window.__TEST_HOOKS__.domain.send) || {};
       return {
         native: typeof fw.executeSolanaNativeTransferOnChain,
         spl: typeof fw.executeSolanaSplTransferOnChain
@@ -1705,7 +1705,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(shape.spl, 'function', 'legacy IIFE namespace must expose executeSolanaSplTransferOnChain');
 
     const guards = await cdp.evalJs(`(async () => {
-      const fw = window.NearCAFramework;
+      const fw = window.__TEST_HOOKS__.domain.send;
       const out = {};
       try { await fw.executeSolanaNativeTransferOnChain({}); } catch (e) { out.noWallet = e && e.code; }
       try {
@@ -1723,7 +1723,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
   test('E2E 24: swap 执行序列/订单状态 Domain 在真实 bundle 上，且顺序/重放/终态判定生效', async () => {
     const out = await cdp.evalJs(`(() => {
-      const fw = (window.NearCAExecution && window.NearCAExecution.swapExec) || {};
+      const fw = (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.domain && window.__TEST_HOOKS__.domain.swapExec) || {};
       try {
       const res = {
         plan: typeof fw.planSwapExecSequence,
@@ -1834,7 +1834,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.match(header.cats[0], /^⭐ 自选 \(\d+\)$/, `favorites pill must keep "⭐ 自选 (n)", got "${header.cats[0]}"`);
 
     // 4) 自选筛选：切到 favorites 只剩自选币，且数量与 star 一致
-    const favCoins = await cdp.evalJs(`JSON.parse(localStorage.getItem('near_ca_perp_favorites_v1') || 'null') || window.NearCAState.perp.favoriteCoins`);
+    const favCoins = await cdp.evalJs(`JSON.parse(localStorage.getItem('near_ca_perp_favorites_v1') || 'null') || window.__TEST_HOOKS__.state.perp.favoriteCoins`);
     const visibleCoins = await cdp.evalJs(`Array.from(document.querySelectorAll('#perp-overview-list .perp-overview-row')).map((r) => r.getAttribute('data-coin'))`);
     const expectedFavRows = favCoins.filter((c) => visibleCoins.includes(c)).length;
     assert.ok(expectedFavRows > 0, `need watchlist coins present in mock markets, got ${JSON.stringify(favCoins)}`);
@@ -1864,7 +1864,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 6) 自选切换：点星即刻反映（Preact 单源），数量/持久化同步
     const before = await cdp.evalJs(`(() => {
-      const api = window.NearCAFramework && window.NearCAFramework.perpFavorites;
+      const api = window.__TEST_HOOKS__ && window.__TEST_HOOKS__.framework && window.__TEST_HOOKS__.framework.perpFavorites;
       const rows = Array.from(document.querySelectorAll('#perp-overview-list .perp-overview-row'));
       const target = rows.find((r) => !/★/.test(r.querySelector('.perp-fav-btn')?.textContent || ''));
       return {
@@ -1884,7 +1884,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       const row = document.querySelector('#perp-overview-list .perp-overview-row[data-coin="${before.coin}"]');
       if (!row) return false;
       const star = (row.querySelector('.perp-fav-btn')?.textContent || '').trim();
-      const list = window.NearCAFramework.perpFavorites.read();
+      const list = window.__TEST_HOOKS__.framework.perpFavorites.read();
       const pill = (document.querySelector('#perp-overview-cats [data-cat="favorites"]')?.textContent || '').trim();
       return star === '★' && list.includes('${before.coin}') && pill.endsWith('(' + list.length + ')');
     })()`, 3000, 'favorite toggle reflects in Preact list, store and pill count');
@@ -1899,14 +1899,14 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       if (row && /★/.test(row.querySelector('.perp-fav-btn')?.textContent || '')) row.querySelector('.perp-fav-btn').click();
       return true;
     })()`);
-    await cdp.waitFor(`(window.NearCAFramework.perpFavorites.read() || []).length === ${before.favCount}`, 3000, 'watchlist restored');
+    await cdp.waitFor(`(window.__TEST_HOOKS__.framework.perpFavorites.read() || []).length === ${before.favCount}`, 3000, 'watchlist restored');
 
     // 7) 点击行进入 trade 详情（行为不变）
     const entry = await cdp.evalJs(`document.querySelectorAll('#perp-overview-list .perp-overview-row')[0].getAttribute('data-coin')`);
     await cdp.clickReal('#perp-overview-list .perp-overview-row');
     await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible after row click');
     const trade = await cdp.evalJs(`(() => ({
-      coin: window.NearCAState.perp.selectedCoin,
+      coin: window.__TEST_HOOKS__.state.perp.selectedCoin,
       title: (document.getElementById('perp-coin-name')?.textContent || '').trim(),
       overviewHidden: document.getElementById('perp-overview-panel')?.classList.contains('hidden')
     }))()`);
@@ -2070,8 +2070,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       return Boolean(inp) && inp.value === ${JSON.stringify(targetPx)};
     })()`, 3000, 'limit price filled from orderbook click');
     const filled = await cdp.evalJs(`(() => ({
-      orderType: window.NearCAState.perp.orderType,
-      limitPriceInput: window.NearCAState.perp.limitPriceInput,
+      orderType: window.__TEST_HOOKS__.state.perp.orderType,
+      limitPriceInput: window.__TEST_HOOKS__.state.perp.limitPriceInput,
       value: document.getElementById('perp-limit-price-input').value,
       limitActive: document.getElementById('perp-type-limit').classList.contains('active'),
       inputDisabled: document.getElementById('perp-limit-price-input').disabled,
@@ -2086,7 +2086,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 3) 持仓面板：行结构 / 文案 / class / 操作按钮（账户数据 → 卡片映射在 Preact 内）
     await cdp.evalJs(`(() => {
-      window.NearCAState.perp.account = {
+      window.__TEST_HOOKS__.state.perp.account = {
         accountValue: 1000,
         availableMargin: 800,
         positions: [{
@@ -2099,7 +2099,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         }],
         fills: [{ coin: 'BTC', tid: 909090, side: 'B', sz: '0.2', px: '94100.0', closedPnl: 3.25, fee: 0.0123, time: 1795400000000 }]
       };
-      window.setPerpBottomTab('positions');
+      window.__TEST_HOOKS__.ui.setPerpBottomTab('positions');
       return true;
     })()`);
     await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 1`, 3000, 'positions card rendered by Preact');
@@ -2170,7 +2170,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(posPanel.batchText, '一键全平', `batch button copy must stay 一键全平, got "${posPanel.batchText}"`);
 
     // 4) 委托 tab：卡片结构走同一 Preact 组件（限价委托标签 + 撤单按钮）
-    await cdp.evalJs(`window.setPerpBottomTab('orders')`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.setPerpBottomTab('orders')`);
     await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 1 && document.querySelectorAll('#perp-bottom-list [data-action="cancel-perp-order"]').length === 1`, 3000, 'orders card rendered by Preact');
     const ordPanel = await cdp.evalJs(`(() => {
       const card = document.querySelector('#perp-bottom-list .perp-pos-card');
@@ -2195,7 +2195,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(ordPanel.batchText, '全部撤单', `batch copy must stay 全部撤单, got "${ordPanel.batchText}"`);
 
     // 5) 空态：账户为 null 时列表只剩单行空态文案，不再由旧分片塞 innerHTML
-    await cdp.evalJs(`(() => { window.NearCAState.perp.account = null; window.setPerpBottomTab('positions'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.perp.account = null; window.__TEST_HOOKS__.ui.setPerpBottomTab('positions'); return true; })()`);
     await cdp.waitFor(`document.querySelectorAll('#perp-bottom-list .perp-pos-card').length === 0`, 3000, 'positions cleared');
     const emptyPanel = await cdp.evalJs(`(() => {
       const list = document.getElementById('perp-bottom-list');
@@ -2213,7 +2213,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const emptySlots = await cdp.evalJs(`(() => {
       const el = document.createElement('div');
       document.body.appendChild(el);
-      window.NearCAFramework.mountPerpOrderbookSide(el, { side: 'bid', orderbook: null });
+      window.__TEST_HOOKS__.framework.mountPerpOrderbookSide(el, { side: 'bid', orderbook: null });
       const out = { children: el.childElementCount, hidden: Array.from(el.children).filter((c) => c.style.display === 'none').length };
       el.remove();
       return out;
@@ -2224,7 +2224,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const shortSlots = await cdp.evalJs(`(() => {
       const el = document.createElement('div');
       document.body.appendChild(el);
-      window.NearCAFramework.mountPerpOrderbookSide(el, {
+      window.__TEST_HOOKS__.framework.mountPerpOrderbookSide(el, {
         side: 'bid',
         orderbook: { bids: [{ px: 100, sz: 2 }, { px: 99, sz: 1 }, { px: 98, sz: 3 }], asks: [] }
       });
@@ -2270,7 +2270,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const sheetShape = await cdp.evalJs(`(() => {
       const list = document.getElementById('perp-market-list');
       const rows = Array.from(list.querySelectorAll('.perp-market-item'));
-      const markets = (window.NearCAState.perp.markets || []).map((m) => m.name);
+      const markets = (window.__TEST_HOOKS__.state.perp.markets || []).map((m) => m.name);
       const USD = String.fromCharCode(36);
       const fails = { role: 0, tabindex: 0, action: 0, coin: 0, badge: 0, starAction: 0, starStop: 0, starGlyph: 0, price: 0 };
       rows.forEach((r) => {
@@ -2312,7 +2312,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#perp-market-list .perp-market-item[data-coin="ETH"]');
     await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'trade panel visible after sheet row click');
     const enteredTrade = await cdp.evalJs(`(() => ({
-      coin: window.NearCAState.perp.selectedCoin,
+      coin: window.__TEST_HOOKS__.state.perp.selectedCoin,
       title: (document.getElementById('perp-coin-name')?.textContent || '').trim(),
       sheetOpen: document.getElementById('sheet-perp-markets')?.classList.contains('open'),
       overviewHidden: document.getElementById('perp-overview-panel')?.classList.contains('hidden')
@@ -2412,7 +2412,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       const counts = {};
       ids.forEach((id) => { counts[id] = document.querySelectorAll('#' + id).length; });
       const slots = ['send-detected-net', 'send-evm-chain-pills', 'send-available-bal', 'send-gas-fix-text', 'send-tx-receipt'];
-      const fw = window.NearCAFramework || {};
+      const fw = (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.framework) || {};
       const canCheck = typeof fw.isPanelSlotRegistered === 'function';
       return {
         counts,
@@ -2502,8 +2502,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         amount: amt.value,
         amountValue: amt.value,
         recipient: rec.value,
-        stateAmount: String(window.NearCAState.send.amount ?? ''),
-        stateRecipient: String(window.NearCAState.send.recipient ?? '')
+        stateAmount: String(window.__TEST_HOOKS__.state.send.amount ?? ''),
+        stateRecipient: String(window.__TEST_HOOKS__.state.send.recipient ?? '')
       };
     })()`);
     assert.equal(switched.ok, true, `wallet must expose >= 2 send symbols to test the asset switch, got ${JSON.stringify(switched.options)}`);
@@ -2519,8 +2519,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const closedState = await cdp.evalJs(`(() => ({
       amount: document.getElementById('send-amount-input')?.value || '',
       recipient: document.getElementById('send-recipient-input')?.value || '',
-      stateAmount: String(window.NearCAState.send.amount ?? ''),
-      stateRecipient: String(window.NearCAState.send.recipient ?? ''),
+      stateAmount: String(window.__TEST_HOOKS__.state.send.amount ?? ''),
+      stateRecipient: String(window.__TEST_HOOKS__.state.send.recipient ?? ''),
       receiptHidden: Boolean(document.getElementById('send-tx-receipt')?.classList.contains('hidden')),
       receiptText: (document.getElementById('send-tx-receipt')?.textContent || '').trim(),
       detected: (document.getElementById('send-detected-net')?.textContent || '').trim(),
@@ -2528,8 +2528,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     }))()`);
     assert.equal(closedState.amount, '', 'closing send sheet must clear the amount input');
     assert.equal(closedState.recipient, '', 'closing send sheet must clear the recipient input');
-    assert.equal(closedState.stateAmount, '', 'closing send sheet must clear NearCAState.send.amount');
-    assert.equal(closedState.stateRecipient, '', 'closing send sheet must clear NearCAState.send.recipient');
+    assert.equal(closedState.stateAmount, '', 'closing send sheet must clear state.send.amount');
+    assert.equal(closedState.stateRecipient, '', 'closing send sheet must clear state.send.recipient');
     assert.equal(closedState.receiptHidden, true, 'receipt must stay hidden after close');
     assert.equal(closedState.detected, '', `detected-network label must be cleared on close, got "${closedState.detected}"`);
     assert.equal(closedState.evmRowHidden, true, 'EVM chain row must be hidden after close');
@@ -2561,7 +2561,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 6) 回执面板结构（不进链，直接推视图模型）：meta 行 + 查看详情/区块浏览器/完成 与迁移前一致
     const receipt = await cdp.evalJs(`(async () => {
-      const fw = window.NearCAFramework;
+      const fw = window.__TEST_HOOKS__.framework;
       fw.setPanelProps('send-tx-receipt', {
         visible: true,
         rows: [
@@ -2631,18 +2631,18 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#perp-overview-list .perp-overview-row');
     await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'perp trade panel visible for E2E 30');
 
-    const startCoin30 = await cdp.evalJs(`window.NearCAState.perp.selectedCoin`);
-    const markPx30 = await cdp.evalJs(`Number((window.NearCAState.perp.markets || []).find((m) => m.name === window.NearCAState.perp.selectedCoin)?.markPx || 0)`);
+    const startCoin30 = await cdp.evalJs(`window.__TEST_HOOKS__.state.perp.selectedCoin`);
+    const markPx30 = await cdp.evalJs(`Number((window.__TEST_HOOKS__.state.perp.markets || []).find((m) => m.name === window.__TEST_HOOKS__.state.perp.selectedCoin)?.markPx || 0)`);
     assert.ok(markPx30 > 0, `perp mark price must be real before ticket input, got ${markPx30}`);
 
     // 1) 缺陷现场第一步：把票面切到限价
     await cdp.clickReal('#perp-type-limit');
-    await cdp.waitFor(`window.NearCAState.perp.orderType === 'limit'`, 2000, 'orderType switched to limit');
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.orderType === 'limit'`, 2000, 'orderType switched to limit');
     await cdp.typeReal('#perp-margin-input', '15');
     await cdp.typeReal('#perp-tp-input', (markPx30 * 1.2).toFixed(2));
     await cdp.typeReal('#perp-sl-input', (markPx30 * 0.8).toFixed(2));
     const filled30 = await cdp.evalJs(`(() => ({
-      orderType: window.NearCAState.perp.orderType,
+      orderType: window.__TEST_HOOKS__.state.perp.orderType,
       margin: (document.getElementById('perp-margin-input')?.value || ''),
       tp: (document.getElementById('perp-tp-input')?.value || ''),
       sl: (document.getElementById('perp-sl-input')?.value || '')
@@ -2656,12 +2656,12 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.waitFor(`document.getElementById('sheet-perp-markets')?.classList.contains('open')`, 2000, 'markets sheet open for E2E 30');
     await cdp.waitFor(`document.querySelectorAll('#perp-market-list .perp-market-item').length >= 40`, 3000, 'markets sheet rows ready for E2E 30');
     await cdp.clickReal(`#perp-market-list .perp-market-item[data-coin="${targetCoin30}"]`);
-    await cdp.waitFor(`window.NearCAState.perp.selectedCoin === ${JSON.stringify(targetCoin30)}`, 3000, `coin switched to ${targetCoin30}`);
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.selectedCoin === ${JSON.stringify(targetCoin30)}`, 3000, `coin switched to ${targetCoin30}`);
     await cdp.waitFor(`!document.getElementById('perp-trade-panel')?.classList.contains('hidden')`, 2000, 'trade panel visible after coin switch');
 
     // 3) 双清断言：orderType 回市价 + 金额/限价/TP/SL 的 state 与 DOM 全空
     const afterSwitch30 = await cdp.evalJs(`(() => {
-      const p = window.NearCAState.perp;
+      const p = window.__TEST_HOOKS__.state.perp;
       const domVal = (id) => { const el = document.getElementById(id); return el ? String(el.value) : null; };
       return {
         coin: p.selectedCoin,
@@ -2691,10 +2691,10 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 5) 静默吞错复现 B：限价模式 + 空限价（原 limit_price_required 静默 return 的唯一现场）
     await cdp.clickReal('#perp-type-limit');
-    await cdp.waitFor(`window.NearCAState.perp.orderType === 'limit'`, 2000, 'limit mode for limit_price_required repro');
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.orderType === 'limit'`, 2000, 'limit mode for limit_price_required repro');
     await cdp.typeReal('#perp-margin-input', '15');
     await cdp.typeReal('#perp-limit-price-input', '');
-    await cdp.waitFor(`window.NearCAState.perp.limitPriceInput === ''`, 2000, 'limit price cleared for limit_price_required repro');
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.limitPriceInput === ''`, 2000, 'limit price cleared for limit_price_required repro');
     await cdp.clickReal('#btn-perp-submit-long');
     await waitForEval(cdp, `/限价价格|limit price/i.test(document.getElementById('toast')?.textContent || '')`, 2500, 'limit_price_required must surface an explicit toast, never silent');
     const limitToast30 = await cdp.evalJs(`(document.getElementById('toast')?.textContent || '').trim()`);
@@ -2703,8 +2703,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 6) 同币种内不得误清：TP/SL 输入后触发一次重绘（单位切换，不换币），值必须原样保留
     await cdp.clickReal('#perp-type-market');
-    await cdp.waitFor(`window.NearCAState.perp.orderType === 'market'`, 2000, 'back to market mode');
-    const markPx30b = await cdp.evalJs(`Number((window.NearCAState.perp.markets || []).find((m) => m.name === window.NearCAState.perp.selectedCoin)?.markPx || 0)`);
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.orderType === 'market'`, 2000, 'back to market mode');
+    const markPx30b = await cdp.evalJs(`Number((window.__TEST_HOOKS__.state.perp.markets || []).find((m) => m.name === window.__TEST_HOOKS__.state.perp.selectedCoin)?.markPx || 0)`);
     const tpKeep30 = (markPx30b * 1.15).toFixed(2);
     const slKeep30 = (markPx30b * 0.85).toFixed(2);
     await cdp.typeReal('#perp-tp-input', tpKeep30);
@@ -2712,12 +2712,12 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#btn-perp-input-unit');
     await cdp.waitFor(`(document.getElementById('btn-perp-input-unit')?.textContent || '').includes('${targetCoin30}')`, 2000, 'unit toggled to coin unit for E2E 30');
     const kept30 = await cdp.evalJs(`(() => ({
-      coin: window.NearCAState.perp.selectedCoin,
-      orderType: window.NearCAState.perp.orderType,
+      coin: window.__TEST_HOOKS__.state.perp.selectedCoin,
+      orderType: window.__TEST_HOOKS__.state.perp.orderType,
       tp: (document.getElementById('perp-tp-input')?.value || ''),
       sl: (document.getElementById('perp-sl-input')?.value || ''),
-      stateTp: window.NearCAState.perp.tpInput,
-      stateSl: window.NearCAState.perp.slInput
+      stateTp: window.__TEST_HOOKS__.state.perp.tpInput,
+      stateSl: window.__TEST_HOOKS__.state.perp.slInput
     }))()`);
     assert.equal(kept30.coin, targetCoin30, 're-render inside the same coin must not switch coin');
     assert.equal(kept30.orderType, 'market', 're-render inside the same coin must not change orderType');
@@ -2759,7 +2759,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
           const col = el.querySelector(':scope > .flex.flex-col:last-child');
           return Boolean(col && col.querySelector('span.text-emerald'));
         }).length,
-        slotRegistered: Boolean(window.NearCAFramework && window.NearCAFramework.isPanelSlotRegistered && window.NearCAFramework.isPanelSlotRegistered('staking-pools-list'))
+        slotRegistered: Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.framework && window.__TEST_HOOKS__.framework.isPanelSlotRegistered && window.__TEST_HOOKS__.framework.isPanelSlotRegistered('staking-pools-list'))
       };
     })()`);
     assert.equal(structure31.listCount, 1, 'Earn 池列表容器必须唯一（同 id 只允许一个节点）');
@@ -2802,7 +2802,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     const pickedPool31 = await cdp.evalJs(`(() => {
       const el = document.querySelector('#staking-pools-list .staking-pool-card');
       const id = el ? el.getAttribute('data-pool-id') : '';
-      const pool = (window.NearCAState.staking.pools || []).find((p) => p && p.id === id);
+      const pool = (window.__TEST_HOOKS__.state.staking.pools || []).find((p) => p && p.id === id);
       return { id, name: pool ? String(pool.name || '') : '' };
     })()`);
     assert.ok(pickedPool31.id, 'E2E 31 需要至少一个可点池行');
@@ -2818,7 +2818,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         apyText: String(document.getElementById('earn-live-apy')?.textContent || '').trim(),
         rateText: String(document.getElementById('earn-live-rate')?.textContent || '').trim(),
         amountInputs: sheet ? sheet.querySelectorAll('#earn-amount-in').length : -1,
-        selectedPoolId: window.NearCAState.staking.selectedPoolId
+        selectedPoolId: window.__TEST_HOOKS__.state.staking.selectedPoolId
       };
     })()`);
     assert.equal(sheet31.selectedPoolId, pickedPool31.id, '点行必须把选中池写回 state');
@@ -2950,12 +2950,12 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       const before = snap();
       const beforeSz = text('#perp-ob-bids .perp-ob-row .perp-ob-sz');
       const beforeSum = text('#perp-ob-bid-summary');
-      window.NearCAState.perp.orderbook = {
+      window.__TEST_HOOKS__.state.perp.orderbook = {
         bids: Array.from({ length: 8 }, (_, i) => ({ px: 94000 - i * 4, sz: 4 + i * 1.5, n: 1 })),
         asks: Array.from({ length: 8 }, (_, i) => ({ px: 94100 + i * 4, sz: 9 - i * 0.5, n: 1 })),
         bidRatioPct: 72
       };
-      window.renderPerpOrderbook();
+      window.__TEST_HOOKS__.ui.renderPerpOrderbook();
       const after = snap();
       return {
         before,
@@ -2989,12 +2989,12 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
         askCol: rectOf(document.getElementById('perp-ob-asks'))
       });
       const before = snap();
-      window.NearCAState.perp.orderbook = {
+      window.__TEST_HOOKS__.state.perp.orderbook = {
         bids: Array.from({ length: 8 }, (_, i) => ({ px: 93500 - i * 2, sz: i === 0 ? 30 : 1, n: 1 })),
         asks: Array.from({ length: 8 }, (_, i) => ({ px: 93600 + i * 2, sz: 1, n: 1 })),
         bidRatioPct: 33
       };
-      window.renderPerpOrderbook();
+      window.__TEST_HOOKS__.ui.renderPerpOrderbook();
       const scales = Array.from(document.querySelectorAll('#perp-ob-bids > .perp-ob-row > .perp-ob-row-depth')).map((d) => d.style.transform);
       return { before, after: snap(), scales, summary: String(document.getElementById('perp-ob-bid-summary').textContent || '') };
     })()`);
@@ -3008,11 +3008,11 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     // 5b) 档位变少时仍是固定 8 个槽位（空槽 display:none 占位，DOM 不缩水/不重建）
     const short36 = await cdp.evalJs(`(() => {
-      window.NearCAState.perp.orderbook = {
+      window.__TEST_HOOKS__.state.perp.orderbook = {
         bids: [{ px: 93000, sz: 2 }, { px: 92990, sz: 1 }, { px: 92980, sz: 3 }],
         asks: [{ px: 93100, sz: 2 }, { px: 93110, sz: 1 }]
       };
-      window.renderPerpOrderbook();
+      window.__TEST_HOOKS__.ui.renderPerpOrderbook();
       const read = (id) => {
         const kids = Array.from(document.getElementById(id).children);
         return {
@@ -3041,8 +3041,8 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
       return Boolean(inp) && inp.value === ${JSON.stringify(targetPx36)};
     })()`, 3000, 'limit price filled from orderbook click (E2E 36)');
     const filled36 = await cdp.evalJs(`(() => ({
-      orderType: window.NearCAState.perp.orderType,
-      limitPriceInput: window.NearCAState.perp.limitPriceInput,
+      orderType: window.__TEST_HOOKS__.state.perp.orderType,
+      limitPriceInput: window.__TEST_HOOKS__.state.perp.limitPriceInput,
       value: document.getElementById('perp-limit-price-input').value,
       rows: document.querySelectorAll('.perp-ob-row').length,
       htmlWrites: window.__e2e36ObHtml.length
@@ -3056,11 +3056,11 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     // 7) 还原回测夹具的 8 档盘口，避免污染后续用例；全程零未捕获异常/控制台错误
     await cdp.evalJs(`(() => {
       const base = 95000;
-      window.NearCAState.perp.orderbook = {
+      window.__TEST_HOOKS__.state.perp.orderbook = {
         bids: Array.from({ length: 8 }, (_, i) => ({ px: Number((base - (i + 1) * 0.1).toFixed(2)), sz: 10.5, n: 2 })),
         asks: Array.from({ length: 8 }, (_, i) => ({ px: Number((base + (i + 1) * 0.1).toFixed(2)), sz: 9.8, n: 2 }))
       };
-      window.renderPerpOrderbook();
+      window.__TEST_HOOKS__.ui.renderPerpOrderbook();
       return true;
     })()`);
     await cdp.waitFor(`document.querySelectorAll('#perp-ob-bids > .perp-ob-row').length === 8`, 3000, 'orderbook restored after E2E 36');

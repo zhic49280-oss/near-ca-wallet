@@ -313,7 +313,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e94 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -340,7 +340,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
     const ids = await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       return { near: String(w.nearAddress || ''), evm: String(w.evmAddress || w.mpcEvmAddress || '') };
     })()`);
     walletAddress = ids.near;
@@ -372,7 +372,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
 
     // 3. 注入真实数据源（余额 + 行情价）后重推一次，避免后台同步竞态覆盖
     const pushData = `(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const w = st.getActiveWallet();
       w.nativeBalances = Object.assign({}, w.nativeBalances || {}, { near: 10, prl: 100, sol: 3 });
       w.nearNep141Balances = Object.assign({}, w.nearNep141Balances || {}, {
@@ -386,10 +386,10 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
         { symbol: 'BONK', blockchain: 'sol', contractAddress: '${BONK_MINT}', price: ${BONK_PRICE} }
       ];
       st.setLanguage('zh');
-      window.NearCAUI.renderAll();
+      window.__TEST_HOOKS__.ui.renderAll();
       return true;
     })()`;
-    await cdp.evalJs(`(() => { window.NearCAState.showDustAssets = false; return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.showDustAssets = false; return true; })()`);
     await cdp.evalJs(pushData);
     await cdp.waitFor(`(document.getElementById('hero-total-usd')?.textContent || '') === '${EXPECTED_HERO_USD}'`, 6000, 'hero portfolio usd');
 
@@ -469,7 +469,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.evalJs(pushData);
     await cdp.waitFor(`(document.getElementById('hero-total-usd')?.textContent || '') === '${EXPECTED_HERO_USD}'`, 6000, 'hero usd before dust test');
     const dustBefore = await cdp.evalJs(`(() => ({
-      showDust: window.NearCAState.showDustAssets,
+      showDust: window.__TEST_HOOKS__.state.showDustAssets,
       expanded: document.querySelector('#home-unified-asset-list .dust-drawer-toggle').getAttribute('aria-expanded')
     }))()`);
     assert.equal(dustBefore.showDust, false);
@@ -478,7 +478,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.clickReal('#home-unified-asset-list .dust-drawer-toggle');
     await cdp.waitFor(`document.querySelectorAll('#home-unified-asset-list .dust-drawer-list .asset-group-card').length === 1`, 4000, 'dust drawer expanded');
     const dustToggled = await cdp.evalJs(`(() => ({
-      showDust: window.NearCAState.showDustAssets,
+      showDust: window.__TEST_HOOKS__.state.showDustAssets,
       expanded: document.querySelector('#home-unified-asset-list .dust-drawer-toggle').getAttribute('aria-expanded'),
       listChildren: document.getElementById('home-unified-asset-list').children.length
     }))()`);
@@ -570,7 +570,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
 
     // 换币双清：先制造金额 + 旧报价，再真实点击选中另一个代币
     const beforeSwap = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const input = document.getElementById('swap-amount-in');
       input.value = '5';
       st.swap.amountIn = '5';
@@ -587,7 +587,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     assert.equal(beforeSwap, true);
     await cdp.waitFor(`!document.getElementById('sheet-token-picker')?.classList.contains('open')`, 4000, 'picker closed after select');
     const afterSelect = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       return {
         fromAssetId: st.swap.fromAssetId,
         amountIn: st.swap.amountIn,
@@ -661,7 +661,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     // 8. 切英文：小额抽屉 + 换币链胶囊 + 收款网络标签跟随语言
     await cdp.evalJs(pushData);
     await cdp.waitFor(`(document.getElementById('hero-total-usd')?.textContent || '') === '${EXPECTED_HERO_USD}'`, 6000, 'hero usd before language test');
-    await cdp.evalJs(`(() => { window.toggleLanguage(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.toggleLanguage(); return true; })()`);
     await cdp.waitFor(`/Small Balances/.test(document.getElementById('home-unified-asset-list')?.textContent || '')`, 5000, 'english dust label');
     const enHome = await cdp.evalJs(`(() => ({
       dust: (document.querySelector('#home-unified-asset-list .dust-drawer-toggle') || {}).textContent || '',
@@ -678,7 +678,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.clickReal('#receive-network-pills button[data-net="near"]');
     await cdp.waitFor(`(document.getElementById('receive-addr-value')?.textContent || '') === '${walletAddress}'`, 4000, 'near address again');
 
-    await cdp.evalJs(`(() => { window.closeAllSheets(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.closeAllSheets(); return true; })()`);
     await cdp.clickReal('.bottom-nav .nav-item[data-tab="swap"]');
     await cdp.waitFor(`!document.getElementById('view-swap')?.classList.contains('hidden')`, 5000, 'swap view again');
     await cdp.clickReal('#swap-from-token-btn');
@@ -699,7 +699,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     assert.equal(enPicker.htmlWrites, 0);
 
     // 幂等：重复推视图模型不长第二份 DOM
-    await cdp.evalJs(`(() => { const r = window.NearCAUI.renderTokenPickerList; r(); r(); return true; })()`);
+    await cdp.evalJs(`(() => { const r = window.__TEST_HOOKS__.ui.renderTokenPickerList; r(); r(); return true; })()`);
     const afterRepush = await cdp.evalJs(`(() => ({
       listChildren: document.getElementById('token-picker-list').children.length,
       rows: document.querySelectorAll('#token-picker-list .asset-sub-row').length,
