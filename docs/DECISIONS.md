@@ -2152,3 +2152,11 @@
 - **决定三（安全闸门测试改为真实可观测点）**：旧测试靠替换 `DAPP_COMPAT_API.handleDAppRpcRequest` 计只读 handler 次数；模块删除后不再保留可变协议对象给生产。新增 spec 通过 `getProtocol` 端口注入计数协议对象，断言「签名请求只读 handler 0 次、签名端口恰好 1 次」，`test/38` 保留 4100/真实签名/旧 raw-step 与 MPC 端口 0 调用等端到端断言。
 - **后果**：legacy 模块 4→2（722→336 行），新增 382 + 35 + 26 + 14 行（均 <600 硬上限，382 行仅超 300 软目标）；`test/{07,38}`、`helpers.js`、`dapp-request-migration`、`legacy-esm-wc-dapp-cluster` 改读真实模块；`npm run build` + `npm run check` 全绿（Vitest 258 文件 3,470 例 / node 357 例）。
 - **剩余风险**：① Node bundle 测试与源码 ESM 是两个模块实例，计数只能经端口注入或真实链端口 spy，不能再 monkeypatch 生产协议对象；② `ensureDAppBridgeListeners` 现在在 UI store 内，原生壳插件缺失时仍安静降级（Web 走 `window.open`），与迁移前一致；③ `?v=` 缓存版本未递增（`sw.js`/index-html 属发布卡）；④ `test/39`/`test/90` 为真实浏览器 E2E，并行负载下偶发 HIDDEN，单跑/顺序跑即绿。
+## 2026-12-02 · L3-E2：navigation / mining-pro 两个 legacy 模块下沉
+
+- **背景**：F4 后 `legacy/modules` 只剩 4 个过渡文件。`navigation` 是「Domain 规则已就绪、只剩 DOM 装配」的宿主注入薄桥，靠 `NearCANavigation` 全局桥 + `safeRequire` 双路径解析同一份 `navigation-flow`；`mining-pro` 是纯组合根，内部只有 16 键装配，无业务实现可迁。
+- **决定一（navigation 归 UI 层，Domain 静态 import，删全局桥）**：`src/app/store/navigation.mjs` 搬运全部 DOM/手势/滚动锁端口，`domain/wallet/navigation-flow.mjs` 与 `domain/ui/navigation.mjs` 静态 import；`surface/navigation.mjs` 改静态 import + 一次宿主绑定，`legacy/index.mjs` 去掉注册。保留 `getExecution().uiNav` 这一个宿主注入缝：它是既有接线测试（spy Domain 计划）与浏览器旧全局的过渡出口，删旧全局时一并剪掉，不构成第二份实现。
+- **决定二（mining 组合根进 Domain，storage 只能注入）**：原 `mining-pro.mjs` 的规则/网络/整形早已在 `domain/mining/*` 与 `chains/pearl/*`，文件本身是唯一组合根。落到 `src/domain/mining/index.mjs#createMiningProApi({ storage })`，16 个旧键与签名逐字保留。因 depcruise `domain-no-ui-or-infra` 禁止 Domain import Infra，收藏 storage 改为端口注入；`core-host.getMining()` 注入基于 `NearCAInfra.createDynamicLocalStore()` 的懒探测句柄，保持旧脚本「逐调用探测 localStorage」语义。无 storage 时退化内存，与旧经典脚本一致。
+- **决定三（不改测试口径，只改落点）**：`navigation-state` 的 Domain 计划 spy 断言原样保留（注入缝保证仍可插桩）；`legacy-navigation-esm` 改指新落点并把「桥发布」断言反转为「不再发布 + 宿主无 safeRequire 仍工作」；新增 `mining-pro-facade` 3 例真调用（16 键、函数同一实现、storage 落盘/重建读回、内存隔离）。
+- **后果**：两个 legacy 文件删除（−336 行），新增 `src/app/store/navigation.mjs`(233) 与 `src/domain/mining/index.mjs`(92)；`legacy/modules` 4→2；`npm run build` + 四项门禁全绿（Vitest 3,462 / node 357 / deps 555 模块 / ui-globals 87 引用）。
+- **剩余风险**：① `getUiNav` 注入缝在旧全局删除前保留；② `getMining()` 单例在首次调用时创建，storage 端口每次读写重新探测 Infra，若宿主始终不发布 Infra 则退化为内存（与迁移前无 `NearCAInfra` 时一致）。

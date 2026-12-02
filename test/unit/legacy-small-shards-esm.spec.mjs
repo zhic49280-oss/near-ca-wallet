@@ -26,7 +26,10 @@ const MIGRATED = {
   'chain-contracts': 'NearCAContractsMjs',
   'earn': 'NearCAEarn',
   'near-keys': 'NearCANearKeys',
-  'balance-sync': 'NearCABalanceSync'
+  'balance-sync': 'NearCABalanceSync',
+  'navigation': 'NearCANavigation',
+  // mining-pro 从未发布宿主全局桥（旧入口只经 core-host.getMining() 返回），仅删除文件。
+  'mining-pro': null
 };
 
 describe('legacy 模块下沉契约', () => {
@@ -40,6 +43,7 @@ describe('legacy 模块下沉契约', () => {
   it('已下沉模块不再向宿主发布全局桥', async () => {
     await import('../../src/app/legacy/boot-surface.mjs');
     for (const [name, key] of Object.entries(MIGRATED)) {
+      if (!key) continue;
       expect(globalThis[key], `${name} 不应再发布 ${key}`).toBeUndefined();
     }
   });
@@ -63,7 +67,9 @@ describe('legacy 模块下沉契约', () => {
       '../../src/chains/shared/contracts.mjs',
       '../../src/app/store/earn.mjs',
       '../../src/app/store/near-keys.mjs',
-      '../../src/app/store/balance-sync.mjs'
+      '../../src/app/store/balance-sync.mjs',
+      '../../src/app/store/navigation.mjs',
+      '../../src/domain/mining/index.mjs'
     ];
     for (const rel of targets) {
       const mod = await import(rel);

@@ -1,16 +1,18 @@
-// 原 src/parts/ui-controller/020-navigation.part.js（203 行）→ ESM 唯一实现。
-// 导航/面板手柄手势/滚动锁/语言切换的编排与规则在 src/domain/wallet/navigation-flow.mjs 与
-// src/domain/ui/navigation.mjs；本模块只做 DOM 端口装配与跨分片可变状态访问。
-// 约定与 modules/send-sheet.mjs 一致：宿主依赖由旧分片薄桥在首次调用时注入（幂等）；模块求值即发布全局桥。
+// UI 层 · 导航/底部面板手柄手势/滚动锁/语言切换的 DOM 装配（迁移自 legacy/modules/navigation.mjs）。
+// 导航/面板规则与返回栈编排的唯一实现在 Domain：src/domain/wallet/navigation-flow.mjs 与
+// src/domain/ui/navigation.mjs（本模块静态 import，不再经 globalThis 桥 / safeRequire 解析第二份实现）。
+// 本模块只做 DOM 端口装配与跨分片可变状态访问；宿主依赖由 surface/navigation.mjs 静态 import 后注入。
+// 与 modules/earn.mjs 约定一致：宿主依赖注入幂等，模块不再向 globalThis 发布桥。
+
+import * as navigationFlow from '../../domain/wallet/navigation-flow.mjs';
+import * as defaultUiNav from '../../domain/ui/navigation.mjs';
 
 let _host = null;
-let _navFlowMod = null;
 let _navCtrl = null;
 
 /** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
 export function bindNavigationHost(next) {
   _host = next && typeof next === 'object' ? next : null;
-  _navFlowMod = null;
   _navCtrl = null;
   return _host;
 }
@@ -29,27 +31,19 @@ const call = (name, ...args) => {
   return fn ? fn(...args) : undefined;
 };
 const hasDep = (name) => dep(name) !== null;
-const req = (rel) => {
-  const fn = host().safeRequire;
-  return typeof fn === 'function' ? fn(rel) : null;
-};
 const $ = (id) => host().$(id);
 const doc = () => (typeof document !== 'undefined' ? document : null);
 const win = () => (typeof window !== 'undefined' ? window : null);
 
 /** 单测用：清空缓存的 Domain 控制器（薄桥不用，生产只绑一次）。 */
 export function resetNavigationState() {
-  _navFlowMod = null;
   _navCtrl = null;
   if (_host && typeof _host.setSheetScrollPositions === 'function') _host.setSheetScrollPositions(null);
 }
 
+/** Domain 导航规则模块（静态唯一实现；保留导出供 surface/测试断言）。 */
 export function resolveNavFlowMod() {
-  if (_navFlowMod) return _navFlowMod;
-  const exec = call('getExecution') || null;
-  _navFlowMod = (exec && exec.navigationFlow) || req('./domain/wallet/navigation-flow.mjs') || null;
-  if (!_navFlowMod) throw Object.assign(new Error('Navigation flow unavailable'), { code: 'NAVIGATION_FLOW_UNAVAILABLE' });
-  return _navFlowMod;
+  return navigationFlow;
 }
 
 export function getSheetScrollTargets(sheetId) {
@@ -60,7 +54,7 @@ export function getSheetScrollTargets(sheetId) {
     const body = typeof sheet.querySelector === 'function' ? sheet.querySelector('.sheet-body') : null;
     if (body && !targets.includes(body)) targets.push(body);
   }
-  for (const sel of (resolveNavFlowMod().SHEET_SCROLL_RESET_TARGETS || {})[sheetId] || []) {
+  for (const sel of (navigationFlow.SHEET_SCROLL_RESET_TARGETS || {})[sheetId] || []) {
     const el = sel.startsWith('#') && !sel.includes(' ') ? $(sel.slice(1)) : doc()?.querySelector?.(sel);
     if (el && !targets.includes(el)) targets.push(el);
   }
@@ -72,15 +66,16 @@ export function updateVisualViewportVars() {
   const root = d ? d.documentElement : null;
   if (!root?.style || !w) return;
   const vv = w.visualViewport;
-  const vars = resolveNavFlowMod().computeVisualViewportVars({ viewportHeight: vv?.height || 0, offsetTop: vv?.offsetTop || 0, innerHeight: w.innerHeight || 800 });
+  const vars = navigationFlow.computeVisualViewportVars({ viewportHeight: vv?.height || 0, offsetTop: vv?.offsetTop || 0, innerHeight: w.innerHeight || 800 });
   root.style.setProperty('--nexus-vv-height', `${vars.vvHeightPx}px`);
   root.style.setProperty('--nexus-kb-inset', `${vars.kbInsetPx}px`);
 }
 
 export function getNavCtrl() {
   if (_navCtrl) return _navCtrl;
-  _navCtrl = resolveNavFlowMod().createNavigationController({
-    getUiNav: () => (call('getExecution')?.uiNav) || req('./domain/ui/navigation.mjs') || null,
+  _navCtrl = navigationFlow.createNavigationController({
+    // 过渡缝：浏览器/测试可经宿主 getExecution().uiNav 注入同一份 Domain 规则命名空间；缺省用静态 import。
+    getUiNav: () => call('getExecution')?.uiNav || defaultUiNav,
     ports: {
       getState: () => host().getState(),
       readSheetScrollTops: (sheetId) => getSheetScrollTargets(sheetId).map((el) => Number(el && el.scrollTop)),
@@ -245,10 +240,3 @@ export const NAVIGATION_API = {
   saveSheetScrollPosition, applySheetScrollPosition, ensureSheetInteractionGuards, syncSheetScrollLock,
   openSheet, closeAllSheets, switchTab, goBackTab, toggleLanguage
 };
-
-const BRIDGE_KEY = 'Near' + 'CANavigation';
-
-if (typeof globalThis !== 'undefined') {
-  // 计算属性写入：check:ui-globals 只统计宿主全局点号访问的字面量引用。
-  globalThis[BRIDGE_KEY] = NAVIGATION_API;
-}
