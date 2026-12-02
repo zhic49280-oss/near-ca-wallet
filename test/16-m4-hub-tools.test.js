@@ -18,7 +18,8 @@ function readPart(relPath) {
 }
 
 test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecurityAuthAsync & removes zombie hub-mpc-*', () => {
-  const src180 = readPart('src/parts/ui-controller/180-near-keys.part.js');
+  // 编排已迁入 src/app/legacy/modules/near-keys.mjs（180 分片只剩宿主注入与同名转发），断言口径不变。
+  const src180 = readPart('src/app/legacy/modules/near-keys.mjs');
 
   // Verify zombie hub-mpc-* handlers are removed
   assert.equal(/hub-mpc-evm-address|recomputeHubMpcAddress|copyHubMpcAddress|executeHubMpcSign/.test(src180), false);
@@ -91,8 +92,8 @@ test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and ad
   assert.ok(html080.includes('id="btn-refresh-near-storage"'));
 
   // Corresponding loading state handlers in 180, 200, 210
-  assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-refresh-near-keys')"));
-  assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-check-near-domain')"));
+  assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-refresh-near-keys')"));
+  assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-check-near-domain')"));
   assert.ok(readPart('src/parts/ui-controller/200-solana-rent.part.js').includes("$('btn-refresh-sol-rent')"));
   // NEAR 存储面板的刷新按钮文案/禁用态已由 Preact 面板独占（210 分片只推视图模型，不再直写节点）。
   const nearStoragePanel = readPart('src/app/components/NearStoragePanel.jsx');
@@ -131,13 +132,14 @@ test('M4.4: Mining controller & ToolsAndChainSheets bind #btn-mining-query and c
 });
 
 test('M4.5: WalletConnect 审批在途双按钮禁用 + 错误文案唯一实现在 Preact 文案层', () => {
-  const src229 = readPart('src/parts/ui-controller/229-walletconnect-core.part.js');
-  const src230 = readPart('src/parts/ui-controller/230-walletconnect.part.js');
+  // 编排已迁入 src/app/legacy/modules/{wc-core,wc-flow}.mjs；在途标志同源为 wcApproval.{proposal,request}。
+  const src229 = readPart('src/app/legacy/modules/wc-core.mjs');
+  const src230 = readPart('src/app/legacy/modules/wc-flow.mjs');
   const wcPanel = readPart('src/app/components/WalletConnectPanel.jsx');
   const wcText = readPart('src/app/components/WalletConnectPanelText.jsx');
-  assert.ok(src230.includes('_wcApprovingProposal'), '230-walletconnect must guard approveWcProposal against double submit');
+  assert.ok(src230.includes('if (flags().proposal) return;') && src230.includes('flags().proposal = true'), 'wc-flow must guard approveWcProposal against double submit');
   // 在途状态经视图模型推给 Preact，按钮禁用/loading 由组件渲染（旧层不再直写 DOM）
-  assert.ok(src229.includes('approving: Boolean(_wcApprovingRequest)'), 'approving state must be pushed into the view model');
+  assert.ok(src229.includes('approving: Boolean(wcApproval.request)'), 'approving state must be pushed into the view model');
   assert.ok(wcPanel.includes('loading={approving}'), 'proposal approve button loading must be rendered by Preact');
   assert.ok(wcPanel.includes('disabled={approving}'), 'proposal reject button must be disabled while approving');
   assert.ok(wcText.includes('export function describeWcError'), 'error copy must live in the UI text module');

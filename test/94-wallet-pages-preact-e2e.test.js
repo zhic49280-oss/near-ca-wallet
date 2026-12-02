@@ -314,6 +314,7 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
     await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
   test.after(() => {
@@ -612,6 +613,8 @@ test.describe('E2E 94 · 首页/资产列表/换币/收款四页 Preact 独占�
     await cdp.evalJs(`(() => { document.querySelectorAll('.hero-actions-grid .quick-action-btn')[1].click(); return true; })()`);
     await cdp.waitFor(`document.getElementById('sheet-receive')?.classList.contains('open')`, 4000, 'receive sheet open');
     await cdp.waitFor(`(document.getElementById('receive-addr-value')?.textContent || '') === '${walletAddress}'`, 5000, 'receive address rendered by panel');
+    // 二维码由 qrcode.min.js 懒加载后异步绘制：先等画布出现再断言像素/结构，避免读得太早。
+    await cdp.waitFor(`Boolean(document.querySelector('#receive-qr-container canvas, #receive-qr-container img'))`, 6000, 'receive QR drawn');
 
     const receive = await cdp.evalJs(`(() => {
       const pillsHost = document.getElementById('receive-network-pills');

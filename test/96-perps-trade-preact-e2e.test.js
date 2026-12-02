@@ -317,6 +317,7 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
     await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 15000, 'app boot');
+    await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
 
     // 原型级 innerHTML 探针：只记录落在票面/TP-SL 弹窗子树内的写入（含容器自身），
     // 进入交易页前就装好，任何时机的旧层重建 DOM 都会留痕。

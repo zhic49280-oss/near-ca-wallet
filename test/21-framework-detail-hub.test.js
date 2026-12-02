@@ -208,7 +208,8 @@ test('FW-3.4: ui-controller part integrations exist, preserve fallback, and stay
     // 061 不再按节点调 fw.mount*，而是把视图模型推到独立全局桥，由面板唯一次写入。
     ['061-token-detail-ui.part.js', '__NEARCA_TOKEN_DETAIL_SHEET__'],
     ['220-contacts.part.js', 'fw.mountContactsPanel'],
-    ['180-near-keys.part.js', 'fw.mountNearKeysPanel'],
+    // 180 的编排已迁入 src/app/legacy/modules/near-keys.mjs，面板挂载断言随之指向新宿主，口径不变。
+    ['../../app/legacy/modules/near-keys.mjs', 'fw.mountNearKeysPanel'],
     ['200-solana-rent.part.js', 'fw.mountSolRentPanel'],
     ['210-near-storage.part.js', 'fw.mountNearStoragePanel']
   ];
