@@ -3,7 +3,7 @@
 // - DOM：src/app/store/dom.mjs
 // - Toast：src/app/store/toast.mjs
 // - 框架桥：src/app/store/core-host.mjs
-// 直接调用真实模块 + 真实 Chains 错误清洗实现（经 bundle 发布的 NearCAContracts），不做任何源码文本断言。
+// 直接调用真实模块 + 真实 Chains 错误清洗实现（经 bundle 发布的 contracts 表面），不做任何源码文本断言。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -25,7 +25,7 @@ const ROOT = path.resolve(HERE, '..', '..');
 // 与旧分片同一解析基准：拼接产物 src/<name>.js 所在目录。
 const requireCJS = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 
-const BUNDLE = requireCJS('./app-bundle.js'); // 唯一产物：发布 NearCAInfra / NearCAContracts 旧全局
+const BUNDLE = requireCJS('./app-bundle.js'); // 唯一产物：导出 state / contracts / infra 表面
 const REAL_STATE = BUNDLE.state;
 
 function installState(lang) {
@@ -101,11 +101,11 @@ describe('格式化已知答案（domain/shared/format.mjs）', () => {
   });
 });
 
-describe('框架桥与 i18n（真实 bundle 全局 + Chains 错误清洗）', () => {
-  it('getState / getContracts / getInfra 读取 bundle 发布的同一份旧全局', () => {
+describe('框架桥与 i18n（真实 bundle 表面 + Chains 错误清洗）', () => {
+  it('getState / getContracts / getInfra 读取 bundle 发布的同一份实例', () => {
     expect(getState()).toBe(REAL_STATE);
-    expect(getContracts()).toBe(globalThis.NearCAContracts);
-    expect(getInfra()).toBe(globalThis.NearCAInfra);
+    expect(getContracts()).toBe(BUNDLE.contracts);
+    expect(getInfra()).toBe(BUNDLE.infra);
   });
 
   it('t 读取当前 State 语言的动态实现', () => {
@@ -151,15 +151,11 @@ describe('DOM 双清与确认弹窗（app/store/dom.mjs）', () => {
     expect(target).toEqual({ amount: '', coin: '' });
   });
 
-  it('loadScriptOnce：无懒加载引擎（无 Infra）时返回 false，而不是假成功', async () => {
-    const savedInfra = globalThis.NearCAInfra;
-    delete globalThis.NearCAInfra;
+  it('loadScriptOnce：无 DOM 宿主时返回 false，而不是假成功', async () => {
     resetCoreHostState();
-    try {
-      await expect(loadScriptOnce('probe.js')).resolves.toBe(false);
-    } finally {
-      globalThis.NearCAInfra = savedInfra;
-    }
+    await expect(loadScriptOnce('probe.js')).resolves.toBe(false);
+    const loader = BUNDLE.infra.createLazyScriptLoader({ getDocument: () => null });
+    await expect(loader.load('probe.js')).resolves.toBe(false);
   });
 
   it('showToast：无 DOM、无框架时静默返回，不抛错', () => {

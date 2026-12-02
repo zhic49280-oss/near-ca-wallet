@@ -1,7 +1,7 @@
 // Chains · NEAR NEP-145 存储押金原语 + 质押会话 + 验证人动作的真实行为测试。
 // 覆盖：押金调用形状（Gas/args/deposit）、最低押金取 min 且不超 0.2 NEAR 上限、
 // 质押会话步骤顺序（wrap → supply、存储押金 → ft_transfer_call）、非法锁仓周期零调用、
-// 验证人 unstake/withdraw 广播与缺 txHash 拒绝，以及 NearCAExecution.nearKeys 桥接同一份实现。
+// 验证人 unstake/withdraw 广播与缺 txHash 拒绝，以及 nearKeys 宿主与 ESM 模块共享同一份实现。
 import { describe, it, expect, vi } from 'vitest';
 
 import {
@@ -372,12 +372,32 @@ describe('浏览器桥接：nearKeys 命名空间转发同一份 Chains 实现',
     expect(nearKeysChains.runValidatorAction).toBe(runValidatorAction);
   });
 
-  it('NearCAExecution.nearKeys 暴露质押会话与注销能力（旧分片唯一入口）', async () => {
-    await import('../../src/domain/wallet/index.mjs');
-    const host = globalThis.NearCAExecution || {};
-    expect(host.nearKeys).toBeTruthy();
-    expect(typeof host.nearKeys.executeNearStakeSession).toBe('function');
-    expect(typeof host.nearKeys.sendStorageUnregister).toBe('function');
-    expect(typeof host.nearKeys.ensureStorageDeposit).toBe('function');
+  it('nearKeys 宿主静态解析与导出暴露质押会话与注销能力', async () => {
+    const { createNearContractsHost } = await import('../../src/chains/near/contracts-host.mjs');
+    const nearHost = createNearContractsHost({
+      rt: {
+        getInfra: () => ({}),
+        V1_SIGNER_CONTRACT: 'v1.signer',
+        NEAR_EXPLORER_TX: 'https://nearblocks.io/txns/',
+        getNearRpcPool: () => ({}),
+        translateInfraRequestError: (e) => e,
+        getCryptoEngine: () => ({}),
+        t: (_z, e) => e,
+        toBaseUnits: () => '0',
+        fromBaseUnits: () => '0',
+        base64ToBytes: () => new Uint8Array(),
+        fetchJsonWithTimeout: async () => ({}),
+        fetchFastNearAccountFt: async () => ({}),
+        ensureWalletSigningKeysAsync: async (w) => w,
+        resolveWalletChainBalance: () => 0,
+        validateSufficientChainBalance: () => {},
+        api: {}
+      }
+    }, {});
+    const resolved = nearHost.requireNearKeysChains('probe');
+    expect(resolved).toBe(nearKeysChains);
+    expect(typeof resolved.executeNearStakeSession).toBe('function');
+    expect(typeof resolved.sendStorageUnregister).toBe('function');
+    expect(typeof resolved.ensureStorageDeposit).toBe('function');
   });
 });

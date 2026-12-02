@@ -46,7 +46,7 @@ function keypair(seedByte) {
   };
 }
 
-/** 真实 Ed25519 签名引擎（与 NearCACrypto.ed25519SignAsync 同接口）。 */
+/** 真实 Ed25519 签名引擎（与 Infra crypto.ed25519SignAsync 同接口）。 */
 function engineFor(kp) {
   return { ed25519SignAsync: async (message) => kp.sign(message) };
 }

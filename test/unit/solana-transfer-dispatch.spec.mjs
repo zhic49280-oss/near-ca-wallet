@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import nodeCrypto from 'node:crypto';
 
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 import { base58Encode, deriveAssociatedTokenAddress, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from '../../src/chains/solana/transfer.mjs';
-import { dispatchSendOnChain } from '../../src/domain/send/dispatch.mjs';
+import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.mjs';
+import { createSolanaTransferHandlers } from '../../src/domain/send/solana-transfer.mjs';
 
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 const BLOCKHASH = base58Encode(new Uint8Array(32).fill(9));
@@ -49,12 +50,6 @@ function solanaContracts(kp, { mintDecimals = 6, destAtaExists = true } = {}) {
   };
   return { contracts, calls };
 }
-
-const originalCrypto = globalThis.NearCACrypto;
-afterEach(() => {
-  if (originalCrypto === undefined) delete globalThis.NearCACrypto;
-  else globalThis.NearCACrypto = originalCrypto;
-});
 
 describe('Chains · contracts-adapter Solana 分支接线', () => {
   it('注入 Domain 处理器后走真实实现，不再调用旧 executeSolanaNativeTransfer', async () => {
@@ -165,7 +160,6 @@ describe('Chains · contracts-adapter Solana 分支接线', () => {
 describe('Domain · dispatchSendOnChain Solana 端到端接线', () => {
   it('真实签名广播：txHash 来自注入 RPC 返回的签名，旧 executeSolana* 未被调用', async () => {
     const kp = keypair(86);
-    globalThis.NearCACrypto = { ed25519SignAsync: async (message) => kp.sign(message) };
     const { contracts, calls } = solanaContracts(kp);
 
     const res = await dispatchSendOnChain({
@@ -185,9 +179,31 @@ describe('Domain · dispatchSendOnChain Solana 端到端接线', () => {
     expect(Buffer.from(sentTx, 'base64').length).toBeGreaterThan(100);
   });
 
+  it('支持通过 cryptoEngine 端口注入 Ed25519 签名器（不读全局）', async () => {
+    const kp = keypair(89);
+    const signSpy = vi.fn(async (message) => kp.sign(message));
+    const { contracts, calls } = solanaContracts(kp);
+    const adapters = createLegacyContractsAdapters(contracts, {
+      solana: createSolanaTransferHandlers({ contracts, cryptoEngine: { ed25519SignAsync: signSpy } })
+    });
+
+    const res = await dispatchSendWithAdapters({
+      adapters,
+      asset: { blockchain: 'sol', symbol: 'SOL' },
+      wallet: { solAddress: kp.address, solPrivateSeedHex: kp.seedHex, nativeBalances: { sol: 1 } },
+      toAddress: '11111111111111111111111111111111',
+      exactAmt: '0.01',
+      avail: 1,
+      gasBuf: 0.001
+    });
+
+    expect(res.txHash).toBe(TX_SIG);
+    expect(signSpy).toHaveBeenCalledTimes(1);
+    expect(calls.map((c) => c.method)).toEqual(['getLatestBlockhash', 'sendTransaction', 'getSignatureStatuses']);
+  });
+
   it('SPL 派发：先做余额校验，再按 mint 精度构建 TransferChecked', async () => {
     const kp = keypair(87);
-    globalThis.NearCACrypto = { ed25519SignAsync: async (message) => kp.sign(message) };
     const { contracts, calls } = solanaContracts(kp);
     const dest = keypair(88);
 

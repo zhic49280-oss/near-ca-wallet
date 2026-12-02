@@ -19,8 +19,8 @@ const ROOT = path.resolve(HERE, '../..');
 const contractsRequire = createRequire(path.join(ROOT, 'src', 'chain-contracts.js'));
 const intentsRequire = createRequire(path.join(ROOT, 'src', 'near-intents.js'));
 
-contractsRequire('./app-bundle.js'); // 唯一产物：发布 NearCAInfra 旧全局
-const infra = globalThis.NearCAInfra;
+const bundle = contractsRequire('./app-bundle.js');
+const infra = bundle.infra;
 
 describe('模块未注入宿主时 fail-closed（不返回假值）', () => {
   it('chain-contracts：toBaseUnits 抛 CONTRACTS_HOST_MISSING，而不是返回 "0"', () => {
@@ -36,10 +36,10 @@ describe('模块未注入宿主时 fail-closed（不返回假值）', () => {
 describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）', () => {
   it('chain-contracts：缺失 Domain 端口时显式抛 *_PORT_REQUIRED（绝不走 require/全局兜底）', async () => {
     const hosts = createContractsHosts({
-      root: globalThis,
+      root: {},
       requireLegacyModule: () => null,
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com'],
-      getInfra: () => globalThis.NearCAInfra,
+      getInfra: () => infra,
       getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
       consts: { EVM_CHAINS: {}, DEFAULT_GAS_BUFFERS: {}, STAKING_POOLS: [] },
       getApi: () => null
@@ -65,11 +65,11 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
 
   it('chain-contracts：精度换算 / Gas 预留 / 别名与迁移前一致，质押池表与 Infra 同一数组', () => {
     bindContractsHost({
-      root: globalThis,
+      root: {},
       safeRequire: contractsRequire,
       requireLegacyModule: () => null,
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
-      getInfra: () => globalThis.NearCAInfra,
+      getInfra: () => infra,
       getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
       ports: { amounts: amountsDomain },
       getApi: () => null
@@ -86,7 +86,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
   }, 20_000);
 
   it('near-intents：精度换算已知答案，getCachedDefuseTokens 返回防御性副本', () => {
-    const intentsApi = createIntentsApi({ root: globalThis, safeRequire: intentsRequire, getInfra: () => globalThis.NearCAInfra });
+    const intentsApi = createIntentsApi({ root: {}, safeRequire: intentsRequire, getInfra: () => infra });
     expect(intentsApi.toBaseUnits('2', 24)).toBe('2' + '0'.repeat(24));
     expect(intentsApi.fromBaseUnits('1500000', 6)).toBe('1.5');
     expect(intentsApi.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);
