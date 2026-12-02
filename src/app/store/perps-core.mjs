@@ -4,7 +4,7 @@
 // - 纯编排（周期偏好 / 自选 / 杠杆边界 / 单位切换 / 下单校验 / TP-SL 预估）在
 //   ../domain/perps/core-controller.mjs；
 // - 本模块只做「Domain 控制器 + 宿主端口 + 两处 DOM 写入（单位按钮、TP-SL 气泡）」的装配。
-// 全部 Domain 能力走静态 import；迁移前的 safeRequire / 旧全局桥回退已删除。
+// 全部 Domain 能力走静态 import；迁移前的 运行期 require / 旧全局桥回退已删除。
 
 import * as perpsDomain from '../../domain/perps/index.mjs';
 import { createPerpCoreController } from '../../domain/perps/core-controller.mjs';

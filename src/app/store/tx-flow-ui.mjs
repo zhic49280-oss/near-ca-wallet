@@ -2,7 +2,7 @@
 //
 // 状态机/步骤更新/兑换计划在 src/domain/wallet/tx-flow{,‑plan}.mjs，控制器在
 // src/domain/wallet/tx-flow/ui-controller.mjs；本模块只做 DOM 属性切换与 Preact 挂载端口的装配，
-// 不再经宿主全局桥或 safeRequire 取 Domain。
+// 不再经宿主全局桥或 运行期 require 取 Domain。
 //
 // 无真实 DOM 不渲染（Node 单测依赖）：hasMountTarget() 必须是 Preact 能真正挂载时才为 true；
 // 不可挂载时 createStepper 返回空操作 stub，绝不写进 DOM。

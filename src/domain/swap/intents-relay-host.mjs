@@ -1,10 +1,13 @@
 // Domain 层 · 旧分片 src/parts/near-intents/080 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
+
+import * as relayDomainModule from './relay.mjs';
+import * as relayExecDomainModule from './relay-exec.mjs';
 
 export function createIntentsRelayHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, requireNearIntentsClient, getCryptoEngine, getContractsEngine, getContractsHelper, t, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals } = rt;
+  const { SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, requireNearIntentsClient, getCryptoEngine, getContractsEngine, getContractsHelper, t, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals } = rt;
   const { consts } = opts || {};
   const { ARC_BRIDGE_EVM_CHAINS, ARC_USDC_CONTRACT, BASE_USDC_1CLICK_ID, BASE_USDC_EVM } = consts || {};
   const quoteBestNearPairSwap = (...args) => peers.quoteBestNearPairSwap(...args);
@@ -29,7 +32,7 @@ export function createIntentsRelayHost(opts, peers) {
       if (bridge && typeof bridge.selectRelayQuote === 'function') return (_relayDomainCache = bridge);
       const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
       if (fw && typeof fw.selectRelayQuote === 'function') return (_relayDomainCache = fw);
-      const mod = safeRequire('./domain/swap/relay.mjs');
+      const mod = relayDomainModule;
       return mod && typeof mod.selectRelayQuote === 'function' ? (_relayDomainCache = mod) : null;
     }
 
@@ -42,7 +45,7 @@ export function createIntentsRelayHost(opts, peers) {
     function getRelayExecDomain() {
       const domain = getRelayDomain();
       if (domain && typeof domain.classifyLegacyRelayRoute === 'function' && typeof domain.normalizeArcAssetContract === 'function') return domain;
-      const mod = safeRequire('./domain/swap/relay-exec.mjs');
+      const mod = relayExecDomainModule;
       if (mod && typeof mod.classifyLegacyRelayRoute === 'function') return mod;
       warnRelayDomainFallback('relayExec');
       return null;

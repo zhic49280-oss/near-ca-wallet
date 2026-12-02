@@ -6,8 +6,11 @@
 
 import { legacyExecution, legacyFramework } from '../store/legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
-import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
+import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';
+import * as toolsUiController from '../../domain/tools/tools-ui-controller.mjs';
+import * as contactsAddress from '../../domain/contacts/address.mjs';
+import { loadSrcModule } from './src-module-loader.mjs';
 const root = globalThis;
 
   const __hubPorts = {
@@ -41,7 +44,7 @@ const root = globalThis;
       const g = typeof globalThis !== 'undefined' ? globalThis : null;
       const execution = legacyExecution();
       const rel = './chains/near/keys-ops.mjs';
-      const ops = (execution && execution.nearKeysOps) || safeRequire(rel);
+      const ops = (execution && execution.nearKeysOps) || loadSrcModule(rel);
       if (!ops || typeof ops.checkNearRotationSameKey !== 'function') throw new Error('NEAR_KEYS_OPS_UNAVAILABLE');
       return ops.checkNearRotationSameKey({
         newMnemonic, currentPublicKeys: [wallet.nearPublicKey], currentMnemonic: wallet.mnemonic,
@@ -56,7 +59,7 @@ const root = globalThis;
     if (!__nearKeysHost) {
       __nearKeysHost = {
         getCrypto, getState, getContracts, getIntents, $, t, showToast, openSheet: pOpenSheet, escapeHtml, shortenAddr, formatBal,
-        renderAll: __hubPorts.renderAll, refreshAllBalancesAsync: __hubPorts.refreshAllBalancesAsync, renderHubView, resolveWalletEvmAddress: __hubPorts.resolveWalletEvmAddress, requireBalanceSyncDomain: __hubPorts.requireBalanceSyncDomain, safeRequire,
+        renderAll: __hubPorts.renderAll, refreshAllBalancesAsync: __hubPorts.refreshAllBalancesAsync, renderHubView, resolveWalletEvmAddress: __hubPorts.resolveWalletEvmAddress, requireBalanceSyncDomain: __hubPorts.requireBalanceSyncDomain,
         showConfirmDialogAsync, verifySecurityAuthAsync: __hubPorts.verifySecurityAuthAsync, toUserFriendlyError,
         detectDeviceBiometricProfileAsync: __hubPorts.detectDeviceBiometricProfileAsync, requestBiometricAuth: __hubPorts.requestBiometricAuth, getNativeSecurityPlugin: __hubPorts.getNativeSecurityPlugin,
         getCachedBioProfile: () => (typeof __hubPorts.getCachedBioProfile === 'function' ? __hubPorts.getCachedBioProfile() : null),
@@ -104,7 +107,7 @@ const root = globalThis;
     if (_miningCtrl) return _miningCtrl;
     const host = typeof globalThis !== 'undefined' ? globalThis : null;
     const mod = (legacyExecution() && legacyExecution().toolsUi)
-      || safeRequire('./domain/tools/tools-ui-controller.mjs')
+      || toolsUiController
       || null;
     if (!mod || typeof mod.createMiningController !== 'function') {
       throw Object.assign(new Error('Mining controller unavailable'), { code: 'MINING_CONTROLLER_UNAVAILABLE' });
@@ -212,7 +215,7 @@ const root = globalThis;
     if (_solRentCtrl) return _solRentCtrl;
     const host = typeof globalThis !== 'undefined' ? globalThis : null;
     const mod = (legacyExecution() && legacyExecution().toolsUi)
-      || safeRequire('./domain/tools/tools-ui-controller.mjs')
+      || toolsUiController
       || null;
     if (!mod || typeof mod.createSolRentController !== 'function') {
       throw Object.assign(new Error('Solana rent controller unavailable'), { code: 'SOL_RENT_CONTROLLER_UNAVAILABLE' });
@@ -220,7 +223,7 @@ const root = globalThis;
     _solRentCtrl = mod.createSolRentController({
       getState,
       getContracts,
-      getChains: () => (legacyExecution() && legacyExecution().solana) || safeRequire('./chains/solana/rent.mjs') || null,
+      getChains: () => (legacyExecution() && legacyExecution().solana) || loadSrcModule('./chains/solana/rent.mjs') || null,
       t,
       formatBal,
       shortenAddr,
@@ -328,7 +331,7 @@ const root = globalThis;
   // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（浏览器 NearCAExecution.contacts，Node 旧测试 require 同一模块）；其余链编码校验由 crypto 引擎作 fallback 注入。
   let _contactsDomain;
   const contactsDomain = () => (_contactsDomain === undefined
-    ? (_contactsDomain = (legacyExecution() && legacyExecution().contacts || safeRequire('./domain/contacts/address.mjs') || null))
+    ? (_contactsDomain = (legacyExecution() && legacyExecution().contacts || contactsAddress || null))
     : _contactsDomain);
   const detectContactFallback = (addr) => {
     const c = getCrypto() || {};

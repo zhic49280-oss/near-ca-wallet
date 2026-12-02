@@ -11,7 +11,7 @@
 // 失败/缺桥：金额与价格一律 `--`，绝不写 0 冒充。
 
 import { shared } from './legacy-shared-state.mjs';
-import { $, copyText, formatBal, formatTokenPrice, formatUsd, getContracts, getInfra, getIntents, getState, getTokens, renderQrInto, safeRequire, shortenAddr, showToast, t, toUserFriendlyError, unmountPreactContainer } from './legacy-core.mjs';
+import { $, copyText, formatBal, formatTokenPrice, formatUsd, getContracts, getInfra, getIntents, getState, getTokens, renderQrInto, shortenAddr, showToast, t, toUserFriendlyError, unmountPreactContainer } from './legacy-core.mjs';
 import { BALANCE_SYNC_API } from './balance-sync.mjs';
 import { createHomeShell } from './home-shell.mjs';
 import { createTokenDetailFeature } from './token-detail.mjs';
@@ -30,7 +30,7 @@ function __balance() {
   if (!__balanceBound) {
     __balanceBound = true;
     api.bindBalanceSyncHost(hostDeps({
-      $, getState, getTokens, getIntents, getContracts, getInfra, safeRequire,
+      $, getState, getTokens, getIntents, getContracts, getInfra,
       t, showToast, toUserFriendlyError, formatBal,
       // Infra 工厂由组合根注入（UI 层不得直接 import Infra）：platform.balanceFanout。
       getBalanceFanout: () => {

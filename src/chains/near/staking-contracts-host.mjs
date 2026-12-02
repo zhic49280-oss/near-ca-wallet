@@ -1,10 +1,15 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/100 + src/parts/chain-contracts/110 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as stakingMetricsModule from './staking-metrics.mjs';
+import * as stakingExecModule from './staking-exec.mjs';
+import * as nearKeysModule from './keys.mjs';
+import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createNearStakingContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, EVM_CHAINS, DEFAULT_GAS_BUFFERS, STAKING_POOLS, resolveWalletEvmSender, NEAR_EXPLORER_TX, JUPITER_API_URL, WSOL_MINT, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, _stakingPoolsInfra, getTokenRegistry, getEthersLib, getConfiguredLang, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
+  const { EVM_CHAINS, DEFAULT_GAS_BUFFERS, STAKING_POOLS, resolveWalletEvmSender, NEAR_EXPLORER_TX, JUPITER_API_URL, WSOL_MINT, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, _stakingPoolsInfra, getTokenRegistry, getEthersLib, getConfiguredLang, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
   const viewNearContractCall = (...args) => peers.viewNearContractCall(...args);
   const ensureNearNep141StorageRegistered = (...args) => peers.ensureNearNep141StorageRegistered(...args);
   const getSolanaChains = (...args) => peers.getSolanaChains(...args);
@@ -23,7 +28,7 @@ export function createNearStakingContractsHost(opts, peers) {
     let _earnMetricsWarned = false;
     function requireEarnMetrics(feature) {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.earnMetrics) || null;
-      const mod = bridge || safeRequire('./domain/earn/metrics.mjs');
+      const mod = bridge || loadSrcModule('./domain/earn/metrics.mjs');
       if (mod) return mod;
       if (!_earnMetricsWarned) {
         _earnMetricsWarned = true;
@@ -37,7 +42,7 @@ export function createNearStakingContractsHost(opts, peers) {
 
     function requireStakingMetricsChains() {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStakingMetrics) || null;
-      const mod = bridge || safeRequire('./chains/near/staking-metrics.mjs');
+      const mod = bridge || stakingMetricsModule;
       if (mod) return mod;
       const err = new Error(t('质押指标模块不可用，请更新应用后重试', 'Staking metrics module unavailable; please update the app'));
       err.code = 'EARN_METRICS_UNAVAILABLE';
@@ -92,7 +97,7 @@ export function createNearStakingContractsHost(opts, peers) {
     // 唯一实现：Domain src/domain/earn/execute.mjs + Chains src/chains/near/{staking,staking-exec}.mjs。
     function requireStakingExecChains() {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStakingExec) || null;
-      const mod = bridge || safeRequire('./chains/near/staking-exec.mjs');
+      const mod = bridge || stakingExecModule;
       if (mod) return mod;
       const err = new Error(t('质押执行模块不可用，请更新应用后重试', 'Staking execution module unavailable; please update the app'));
       err.code = 'EARN_EXEC_CHAINS_UNAVAILABLE';
@@ -110,7 +115,7 @@ export function createNearStakingContractsHost(opts, peers) {
 
     function requireNearStakeChains(feature) {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeys) || null;
-      const mod = bridge || safeRequire('./chains/near/keys.mjs');
+      const mod = bridge || nearKeysModule;
       if (mod && typeof mod.executeNearStakeSession === 'function') return mod;
       const err = new Error(t('NEAR 质押模块不可用，请更新应用后重试', 'NEAR staking module unavailable; please update the app'));
       err.code = 'NEAR_STAKE_CHAINS_UNAVAILABLE';

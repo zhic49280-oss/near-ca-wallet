@@ -2,7 +2,7 @@
 //
 // 视图模型（行/标签/浏览器链接）在 src/domain/send/receipt.mjs（composeSendReceiptViewModel），
 // 确认弹窗步骤摘要复用 src/domain/send/preview.mjs；本模块只负责 DOM 显隐与向 Preact
-// PanelSlot `send-tx-receipt` 推 props，不再经宿主全局桥或 safeRequire 取 Domain。
+// PanelSlot `send-tx-receipt` 推 props，不再经宿主全局桥或 运行期 require 取 Domain。
 import { composeSendReceiptViewModel } from '../../domain/send/receipt.mjs';
 import { buildSendPreviewPlan } from '../../domain/send/preview.mjs';
 import { setPanelProps } from './useWalletStore.js';

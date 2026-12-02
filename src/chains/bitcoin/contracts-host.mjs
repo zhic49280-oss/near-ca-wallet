@@ -1,10 +1,12 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/060 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as bitcoinChainsModule from './index.mjs';
 
 export function createBitcoinContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getCryptoEngine, t, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, validateSufficientChainBalance } = rt;
+  const { getCryptoEngine, t, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, validateSufficientChainBalance } = rt;
     // ==================== Bitcoin Mainnet BIP-86 Self-Custody (bc1p) ====================
     // C2-BTC-PRL-01：交易构建/签名/本地验签/广播已迁移到 Chains + Domain；
     // C-BTC-NODE-02：节点客户端（主备端点/冷却/广播 txid 校验）、网络费率、余额整形的唯一实现也已在
@@ -16,7 +18,7 @@ export function createBitcoinContractsHost(opts, peers) {
     function getBitcoinChains() {
       if (_bitcoinChains) return _bitcoinChains;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bitcoin) || null;
-      const mod = bridge || safeRequire('./chains/bitcoin/index.mjs');
+      const mod = bridge || bitcoinChainsModule;
       if (!mod) {
         if (!_bitcoinChainsWarned) {
           _bitcoinChainsWarned = true;

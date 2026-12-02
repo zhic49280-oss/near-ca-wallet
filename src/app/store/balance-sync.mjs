@@ -8,6 +8,7 @@
 import * as balanceSyncDomain from '../../domain/wallet/balance-sync.mjs';
 import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.mjs';
 import * as balanceAggregate from '../../domain/wallet/balances.mjs';
+import { loadSrcModule } from './src-module-loader.mjs';
 
 let _host = null;
 
@@ -73,7 +74,7 @@ export function getBalanceFanout() {
   }
   // 兼容旧宿主：经注入的 Infra 端口建扇出；都没有时退回无上限 Promise.all 并告警一次。
   const infra = call('getInfra');
-  const api = (infra && typeof infra.createBalanceFanout === 'function') ? infra : (typeof host().safeRequire === 'function' ? host().safeRequire('./infra/balance-fanout.mjs') : null);
+  const api = (infra && typeof infra.createBalanceFanout === 'function') ? infra : loadSrcModule('./infra/balance-fanout.mjs');
   if (api && typeof api.createBalanceFanout === 'function') {
     _balanceFanout = api.createBalanceFanout({});
     _balanceFanout.settle = typeof api.settleFetch === 'function' ? api.settleFetch : defaultSettle;

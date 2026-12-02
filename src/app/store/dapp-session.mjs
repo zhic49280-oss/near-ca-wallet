@@ -11,7 +11,7 @@
 // 安全红线：签名请求一律经 Domain 授权裁决后走 buildWcPorts（Chains wc-signer），UI 与 Domain 不触碰私钥。
 
 import { shared } from './legacy-shared-state.mjs';
-import { $, getContracts, getCrypto, getInfra, getState, safeRequire, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
+import { $, getContracts, getCrypto, getInfra, getState, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { closeAllSheets, openSheet, syncSheetScrollLock } from './navigation-host.mjs';
 import { DAPP_PROTOCOL } from '../../domain/dapp/index.mjs';
 import { createDappBrowserFeature } from './dapp-browser.mjs';

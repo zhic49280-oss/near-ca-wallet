@@ -1,10 +1,12 @@
 // Domain 层 · 旧分片 src/parts/near-intents/070 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
+
+import * as smartHubDomainModule from './smart-hub.mjs';
 
 export function createIntentsSmartHubHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, _quoteCache, _quoteInFlight, requireNearIntentsClient, getContractsHelper, t, fromBaseUnits, resolveTokenDecimals } = rt;
+  const { _quoteCache, _quoteInFlight, requireNearIntentsClient, getContractsHelper, t, fromBaseUnits, resolveTokenDecimals } = rt;
   const resolveOneClickAssetId = (...args) => peers.resolveOneClickAssetId(...args);
   const quoteRawOneClick = (...args) => peers.quoteRawOneClick(...args);
   const safeRaceWithGraceWindow = (...args) => peers.safeRaceWithGraceWindow(...args);
@@ -18,7 +20,7 @@ export function createIntentsSmartHubHost(opts, peers) {
       if (_smartHubDomainCache) return _smartHubDomainCache;
       const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
       if (fw && typeof fw.rankHubCandidates === 'function') return (_smartHubDomainCache = fw);
-      const mod = safeRequire('./domain/swap/smart-hub.mjs');
+      const mod = smartHubDomainModule;
       return mod && typeof mod.rankHubCandidates === 'function' ? (_smartHubDomainCache = mod) : null;
     }
     function requireSmartHubDomain(feature) {

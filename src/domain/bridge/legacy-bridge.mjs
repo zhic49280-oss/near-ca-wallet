@@ -32,7 +32,7 @@ export function getExecutionBridge(name) {
 }
 
 // 旧分片（经典脚本）在浏览器里通过 globalThis.NearCAExecution.bytes / .earnMetrics 取到同一实现；
-// Node 旧测试走 safeRequire 直接加载 ESM，不依赖这里的发布。
+// Node 旧测试走 运行期 require 直接加载 ESM，不依赖这里的发布。
 publishExecutionBridge('bytes', chainsBytes);
 publishExecutionBridge('solana', solanaChains);
 publishExecutionBridge('bitcoin', bitcoinChains);

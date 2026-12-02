@@ -104,6 +104,11 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L4 · 运行时胶水清零：`safeRequire` 122→0（2026-12-02，`hermes-subagent/subagent-sa-0-01071194`）**：全部 48 处调用点按目标层改用顶部静态 `import * as`（`bridge || mod` 语义、失败文案逐字不变），跨层无法静态 import 的边收敛到两个薄加载入口：
+  - 静态 import（约 34 处）：chains→chains（`bitcoin/evm/solana/pearl` 的 `index.mjs`、near 的 `{account,tx-exec,keys,keys-exec,mpc,ref-dex,ref-dex-exec,swap-funding,staking-metrics,staking-exec,storage-misc,earn-multichain-exit}`、`evm/registry`、`chains/utils/bytes`、`chains/gas/index`、`chains/shared/index`）、domain→domain（`amounts`、`confidential`、`relay`、`relay-exec`、`smart-hub`、`tools-ui-controller`、`contacts/address`、intents 的 11 个 client 模块经解析表）、domain→chains（`near/confidential`、`near/ref-dex`）、UI→Domain。
+  - 仍须运行期加载（约 14 处，均在注释里写明原因）：① Chains→Domain 6 处（depcruise `chains-no-ui-or-domain` 禁止静态依赖）；② UI→Chains 3 处（`ui-no-chains-or-infra`，keys-ops / solana/rent，端口优先）；③ `ethers.umd.min.js` 4 处（经典 UMD 脚本，静态 import 会二次求值并膨胀 bundle）。统一走 `src/infra/src-loader.mjs`（Chains 与组合根）与 `src/app/store/src-module-loader.mjs`（UI，因同一条规则不能 import Infra），两份各 6 行、语义与旧 `safeRequire` 逐字一致；`swap/quote.mjs` 的模块解析钩子保留端口契约（首选 `resolveDomainModule`，旧端口名按「以 Require 结尾」兼容匹配，单测零改动）。
+  - 验收：`grep -rn 'safeRequire' src` = 0（含压缩产物）；`npm run build`；`npx vitest run` 260 文件 / 3,490 例；`npm test` 357 例（含真实浏览器 E2E）；`check:deps` 559 模块 0 违规、0 新增豁免；`check:ui-globals` 21 引用（不变）；`check:file-size` 仅存量 warn。
+
 - **L3-G · legacy 表面层整体删除（2026-12-02，`hermes-subagent/subagent-sa-0-cf08827e`）**：三条并行分支（E5 wallet/send/wc/security、F3 perps/swap/swap-exec/limit、F 入口与零碎 surface）合出终局，`src/app/legacy/` 目录整体删除（`ls src/app/legacy` 不存在）：
   - 保留/归属：`store/{wallet,send,wc,security}-host.mjs`（E5）、`store/{perps,swap,swap-exec,limit}-ui.mjs`（F3）、`store/{lifecycle,navigation-host,onboarding-host,dapp-session,hyperliquid,intents}.mjs`（F）与 `composition/{index,nearca-ui,limit-orders-global}.mjs`（F）。
   - 断环方式：E5 的 `store/host-ports.mjs` 惰性端口表（含 `platform.*` Infra/Chains 注入）与 F3 的 `store/legacy-peers.mjs` 登记表合并，两者都在 `composition/index.mjs` 求值期一次性登记同一份函数/对象引用；原 `legacy/host-wiring.mjs` 删除，平台能力改在组合根 import 并登记，store 层零 Infra/Chains import（check:deps 556 模块 0 违规）。

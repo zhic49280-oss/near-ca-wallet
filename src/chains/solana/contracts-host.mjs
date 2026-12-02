@@ -1,17 +1,19 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/040 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as solanaChainsModule from './index.mjs';
 
 export function createSolanaContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getInfra, getChainsShared, SOLANA_RPC_ENDPOINTS, _solRpcCooldownUntil, withQuoteCacheAndDedup, SOLSCAN_TX, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_TIMEOUT_MS, _solFeeAtaCache, getCryptoEngine, getTokenRegistry, t, toUserFriendlyError, fromBaseUnits, sha256BytesAsync, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
+  const { getInfra, getChainsShared, SOLANA_RPC_ENDPOINTS, _solRpcCooldownUntil, withQuoteCacheAndDedup, SOLSCAN_TX, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_TIMEOUT_MS, _solFeeAtaCache, getCryptoEngine, getTokenRegistry, t, toUserFriendlyError, fromBaseUnits, sha256BytesAsync, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
     // ==================== Solana RPC & Contract Execution（薄 delegate） ====================
     let _solanaChainsBridge = null;
     let _solanaChainsWarned = false;
     function getSolanaChains() {
       if (_solanaChainsBridge) return _solanaChainsBridge;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.solana) || null;
-      const mod = bridge || safeRequire('./chains/solana/index.mjs');
+      const mod = bridge || solanaChainsModule;
       if (!mod) {
         if (!_solanaChainsWarned) {
           _solanaChainsWarned = true;

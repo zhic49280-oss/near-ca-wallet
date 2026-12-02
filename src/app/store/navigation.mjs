@@ -1,6 +1,6 @@
 // UI 层 · 导航/底部面板手柄手势/滚动锁/语言切换的 DOM 装配（迁移自 legacy/modules/navigation.mjs）。
 // 导航/面板规则与返回栈编排的唯一实现在 Domain：src/domain/wallet/navigation-flow.mjs 与
-// src/domain/ui/navigation.mjs（本模块静态 import，不再经 globalThis 桥 / safeRequire 解析第二份实现）。
+// src/domain/ui/navigation.mjs（本模块静态 import，不再经 globalThis 桥 / 运行期 require 解析第二份实现）。
 // 本模块只做 DOM 端口装配与跨分片可变状态访问；宿主依赖由 src/app/store/navigation-host.mjs 的端口注入。
 // 与 modules/earn.mjs 约定一致：宿主依赖注入幂等，模块不再向 globalThis 发布桥。
 

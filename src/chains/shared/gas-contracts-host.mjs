@@ -1,10 +1,13 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/135-live-gas-estimator 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as gasEstimatorModule from '../gas/index.mjs';
+import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createGasContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, getChainsShared, EVM_CHAINS, DEFAULT_GAS_BUFFERS, getEthersLib } = rt;
+  const { getChainsShared, EVM_CHAINS, DEFAULT_GAS_BUFFERS, getEthersLib } = rt;
   const callSolanaRpc = (...args) => peers.callSolanaRpc(...args);
   const callEvmRpc = (...args) => peers.callEvmRpc(...args);
   const nearRpcPostAsync = (...args) => peers.nearRpcPostAsync(...args);
@@ -18,9 +21,9 @@ export function createGasContractsHost(opts, peers) {
     function getGasModules() {
       if (_gasModules) return _gasModules;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.gas) || null;
-      const plan = bridge || safeRequire('./domain/amounts/gas-plan.mjs');
-      const service = bridge || safeRequire('./domain/amounts/gas-estimate-service.mjs');
-      const estimator = bridge || safeRequire('./chains/gas/index.mjs');
+      const plan = bridge || loadSrcModule('./domain/amounts/gas-plan.mjs');
+      const service = bridge || loadSrcModule('./domain/amounts/gas-estimate-service.mjs');
+      const estimator = bridge || gasEstimatorModule;
       if (!plan || !service || !estimator) {
         if (!_gasModulesWarned) {
           _gasModulesWarned = true;

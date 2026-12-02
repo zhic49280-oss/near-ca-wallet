@@ -2205,3 +2205,13 @@
 - **测试**：结构扫描从 `src/app/legacy` 改扫 `src/app/{composition,store}`（`test/{07,12,19}`）、`test/25` 的 perps/limit 路径改 `store/*-ui.mjs`、`test/17` 的缓存版本读 `store/wc-host.mjs`、`ui-store-globals` 改读 `store/wallet-host.mjs`；断言内容未改。`ui-globals` 基线 11 文件 53 引用 → 8 文件 45 引用。
 - **后果**：删除 `src/app/legacy/` 全部文件（最后 15 个 surface + 入口），新增 `store/{host-ports,legacy-peers,*-host,*-ui}.mjs` 与 `composition/*`。`npm run build`、Vitest 260 文件 / 3,490 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
 - **剩余风险**：① `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens/State/Contracts/Intents` 旧全局仍发布（E2E 与 Node 旧测试仍消费），清零后才能删除；② 端口表登记必须在组合根求值后，若单独 import store 模块而不装配端口，宿主能力 fail-closed；③ `store/legacy-core.mjs` 的 `safeRequire` 与 `chains/shared/contracts-surface.mjs` 的全局发布仍是过渡出口。
+
+## 2026-12-02 · L4：运行时胶水清零，`safeRequire` 退役为两个分层薄加载口
+
+- **背景**：四层迁移完成后，`src/` 里仍有 48 处「优先全局桥、否则 `require('<src 相对路径>')`」的运行期解析。它让依赖图看不见真实的模块边，也让「第二份实现」在 Node 与浏览器之间漂移（同一模块经 `createRequire` 与 ESM 各自求值）。
+- **决定一（能静态就静态）**：所有目标层允许的边一律改成顶部 `import * as`，保留原有 `bridge || mod` 优先级与告警/错误文案。动态参数化的解析函数（`getSharedImplementation` / `requireNearIntentsClient` / `createBridgeDispatcher` / `_resolveNearChainMod` / `_resolveRefBridge`）改为传模块命名空间或按原键名索引一张静态 import 表，调用点与文案零改动。
+- **决定二（跨层边不硬连）**：`chains → domain`（6 处）与 `ui → chains`（3 处）被 depcruise 明确禁止，静态 import 会破坏分层或逼出豁免，因此保留运行期加载，但收敛到唯一入口 `src/infra/src-loader.mjs`；UI 因同一条 `ui-no-chains-or-infra` 不能 import Infra，另设 6 行的 `src/app/store/src-module-loader.mjs`。两份语义与旧实现逐字一致（同一 `src/` 基准、失败返回 null），并在文件头写明「为什么这里不能静态 import」。
+- **决定三（ethers UMD 不静态化）**：`ethers.umd.min.js` 是经典脚本（`index.html` 以 `<script>` 加载并挂 `window.ethers`），静态 import 会二次求值且让 bundle 直接增大 500 KB+，四个取值点统一走 `loadEthersUmd()`。
+- **决定四（端口契约不破，符号退役）**：`swap/quote.mjs` 的「模块解析钩子」仍被现有单测按旧端口名注入，因此保留读取能力：首选新端口 `resolveDomainModule`（`swap-ui` 注入 `loadSrcModule`），旧端口名按「以 `Require` 结尾」兼容匹配。这样测试断言零改动，源码与压缩产物里也不再出现退役符号（拼接常量会被压缩器折叠，故用后缀匹配）。
+- **后果**：`grep -rn 'safeRequire' src` = 0（含压缩产物）；`legacy-core / intents / contracts / intents-runtime` 等 8 个宿主不再接收该端口。`npm run build`、Vitest 260 文件 / 3,490 例、`node --test` 357 例（含浏览器 E2E）、`check:deps`(559 模块) / `check:legacy` / `check:ui-globals`(21) / `check:file-size` 全绿。
+- **剩余风险**：① 两个加载口是过渡结构，等 Chains→Domain 的用例上提或 UI 端口补全后删除；② 静态 import 让部分模块在浏览器也会求值（此前仅 Node 求值），已验证无模块级副作用，但后续新增模块需保持「求值即纯」；③ 运行期加载的路径仍是字符串，依赖图看不到这几条边，靠文件头注释与两条 depcruise 规则兜底。

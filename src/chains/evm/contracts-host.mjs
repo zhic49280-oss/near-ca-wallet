@@ -1,10 +1,12 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/070 + src/parts/chain-contracts/071 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as evmChainsModule from './index.mjs';
 
 export function createEvmContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, EVM_CHAINS, _aggCooldownUntil, withQuoteCacheAndDedup, OPENOCEAN_API_URL, DEFAULT_EVM_FEE_RECEIVER, getEvmRpcPool, getEthersLib, t, toUserFriendlyError, toBaseUnits, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
+  const { EVM_CHAINS, _aggCooldownUntil, withQuoteCacheAndDedup, OPENOCEAN_API_URL, DEFAULT_EVM_FEE_RECEIVER, getEvmRpcPool, getEthersLib, t, toUserFriendlyError, toBaseUnits, fromBaseUnits, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
   const raceWithGraceWindow = (...args) => peers.raceWithGraceWindow(...args);
     // ==================== EVM RPC & Smart Contract Execution（薄 delegate） ====================
     let _evmChainsBridge = null;
@@ -12,7 +14,7 @@ export function createEvmContractsHost(opts, peers) {
     function getEvmChains() {
       if (_evmChainsBridge) return _evmChainsBridge;
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.evm) || null;
-      _evmChainsBridge = bridge || safeRequire('./chains/evm/index.mjs');
+      _evmChainsBridge = bridge || evmChainsModule;
       if (!_evmChainsBridge && !_evmChainsWarned) {
         _evmChainsWarned = true;
         console.warn('[legacy] EVM Chains bridge unavailable (NearCAExecution.evm / src/chains/evm/index.mjs); EVM reads degrade to null');

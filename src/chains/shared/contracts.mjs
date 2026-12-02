@@ -1,5 +1,5 @@
 // Chains 层 · 合约/常量出口与各链宿主装配（迁移自 legacy/modules/chain-contracts.mjs）。
-// 宿主依赖（root / safeRequire / getInfra / getChainsShared / requireLegacyModule / getApi）
+// 宿主依赖（root / getInfra / getChainsShared / requireLegacyModule / getApi）
 // 由 src/chains/shared/contracts-surface.mjs 在首次调用时注入；
 // 模块本身不 import 任何上层（depcruise: Chains 不得依赖 UI/Domain），也不持有 IIFE 作用域。
 //
@@ -8,6 +8,9 @@
 //
 // 数据表不复制：EVM_CHAINS / DEFAULT_GAS_BUFFERS / NEAR_DCL_POOLS 是只读 lazy 代理，
 // STAKING_POOLS 直接指向 nearCAInfra.STAKING_POOLS 同一数组。
+
+import * as evmRegistryModule from '../evm/registry.mjs';
+import * as refDexModule from '../near/ref-dex.mjs';
 
 let _host = null;
 let _hosts = null;
@@ -38,7 +41,6 @@ function host() {
   return _host;
 }
 
-const safeRequire = (relPath) => (typeof host().safeRequire === 'function' ? host().safeRequire(relPath) : null);
 const getInfra = () => (typeof host().getInfra === 'function' ? host().getInfra() : null);
 
 function getChainsShared() {
@@ -52,7 +54,7 @@ function getEvmRegistry() {
   if (_evmRegistry) return _evmRegistry;
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
   const bridge = (g && g['Near' + 'CAExecution'] && g['Near' + 'CAExecution'].evm) || null;
-  const mod = (bridge && bridge.EVM_CHAINS) ? bridge : safeRequire('./chains/evm/registry.mjs');
+  const mod = (bridge && bridge.EVM_CHAINS) ? bridge : evmRegistryModule;
   return (mod && mod.EVM_CHAINS) ? (_evmRegistry = mod) : null;
 }
 
@@ -104,11 +106,11 @@ function nearIntentsExports() {
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
   const bridged = (g && g['Near' + 'CAIntents']) || null;
   if (bridged) return (_sharedNearIntents = bridged);
-  const mod = safeRequire('./chains/near/ref-dex.mjs');
+  const mod = refDexModule;
   return (_sharedNearIntents = mod || {}); // 两路都没有时保持 {}（与迁移前一致：常量为空回退字面量）
 }
 
-const refDexExports = () => safeRequire('./chains/near/ref-dex.mjs') || null;
+const refDexExports = () => refDexModule || null;
 
 function buildConsts() {
   if (_consts) return _consts;
@@ -149,7 +151,6 @@ function contractsHosts() {
   const h = host();
   _hosts = shared.createContractsHosts({
     root: h.root,
-    safeRequire,
     getInfra,
     getChainsShared,
     requireLegacyModule: h.requireLegacyModule,

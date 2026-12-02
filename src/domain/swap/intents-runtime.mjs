@@ -1,9 +1,46 @@
 // Domain 层 · 旧分片 src/parts/near-intents/000 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 与会话内静态 import 的模块，不 import UI/旧全局。
+
+import * as intentsAmountsModule from './amounts.mjs';
+import * as intentsConstantsModule from './intents-constants.mjs';
+import * as intentsTokensUtilsModule from './intents-tokens-utils.mjs';
+import * as intentsTokensMetaModule from './intents-tokens-meta.mjs';
+import * as intentsBridgeClientModule from './intents-bridge-client.mjs';
+import * as intentsConfidentialClientModule from './intents-confidential-client.mjs';
+import * as intentsOneClickClientModule from './intents-oneclick-client.mjs';
+import * as intentsPrlClientModule from './intents-prl-client.mjs';
+import * as intentsNearPairClientModule from './intents-near-pair-client.mjs';
+import * as intentsRelayClientModule from './intents-relay-client.mjs';
+import * as intentsRelayPublishModule from './intents-relay-publish.mjs';
+import * as intentsSmartHubClientModule from './intents-smarthub-client.mjs';
+import * as nearPairModule from './near-pair.mjs';
+import * as nearSmartRouterModule from './near-smart-router.mjs';
+import * as refDexModule from '../../chains/near/ref-dex.mjs';
+
+// 模块解析表：迁移前按 src/ 相对路径在运行期 require，同一批模块已改为上面的静态 import；
+// 表仍以调用点原本的键名索引（调用点与告警文案逐字不变），值就是静态 import 的同一份命名空间。
+const SHARED_IMPLEMENTATIONS = Object.freeze({
+  nearPair: nearPairModule,
+  nearRefDex: refDexModule,
+  nearSmartRouter: nearSmartRouterModule
+});
+const INTENTS_CLIENT_MODULES = Object.freeze({
+  './domain/swap/intents-bridge-client.mjs': intentsBridgeClientModule,
+  './domain/swap/intents-confidential-client.mjs': intentsConfidentialClientModule,
+  './domain/swap/intents-oneclick-client.mjs': intentsOneClickClientModule,
+  './domain/swap/intents-prl-client.mjs': intentsPrlClientModule,
+  './domain/swap/intents-near-pair-client.mjs': intentsNearPairClientModule,
+  './domain/swap/intents-relay-client.mjs': intentsRelayClientModule,
+  './domain/swap/intents-relay-publish.mjs': intentsRelayPublishModule,
+  './domain/swap/intents-smarthub-client.mjs': intentsSmartHubClientModule,
+  './domain/swap/intents-constants.mjs': intentsConstantsModule,
+  './domain/swap/intents-tokens-meta.mjs': intentsTokensMetaModule,
+  './domain/swap/intents-tokens-utils.mjs': intentsTokensUtilsModule
+});
 
 export function createIntentsRuntime(opts, peers) {
-  const { root, safeRequire, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
+  const { root, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
   const { NEXUS_ENDPOINTS, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, NEAR_USDC_ASSET_ID, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX, ARC_USDC_CONTRACT } = consts || {};
   const normalizeDefuseToken = (...args) => peers.normalizeDefuseToken(...args);
   const fetchNearFtMetadataIcons = (...args) => peers.fetchNearFtMetadataIcons(...args);
@@ -12,7 +49,7 @@ export function createIntentsRuntime(opts, peers) {
     function getSharedImplementation(name, relPath) {
       if (_nearSharedCache[name]) return _nearSharedCache[name];
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
-      const mod = bridge || safeRequire(relPath);
+      const mod = bridge || SHARED_IMPLEMENTATIONS[name] || null;
       if (mod) { _nearSharedCache[name] = mod; return mod; }
       if (!_nearSharedWarned[name]) {
         _nearSharedWarned[name] = true;
@@ -50,7 +87,7 @@ export function createIntentsRuntime(opts, peers) {
       const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
       if (fw && fw[propName] !== undefined) return fw;
       if (_intentsClientCache[relPath] && _intentsClientCache[relPath][propName] !== undefined) return _intentsClientCache[relPath];
-      const mod = safeRequire(relPath);
+      const mod = INTENTS_CLIENT_MODULES[relPath] || null;
       if (mod && mod[propName] !== undefined) return (_intentsClientCache[relPath] = mod);
       throw new Error(`NearIntents client unavailable (${relPath} -> ${propName}); run npm run build`);
     }
@@ -95,7 +132,7 @@ export function createIntentsRuntime(opts, peers) {
       if (hasAll(bridge)) return (_amountsDomainCache = bridge);
       const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
       if (hasAll(fw) && fw.toBaseUnits !== toBaseUnits) return (_amountsDomainCache = fw);
-      const mod = safeRequire('./domain/swap/amounts.mjs');
+      const mod = intentsAmountsModule;
       if (hasAll(mod)) return (_amountsDomainCache = mod);
       return null;
     }
@@ -107,7 +144,7 @@ export function createIntentsRuntime(opts, peers) {
     function requireDecimalsDomain() {
       const domain = getAmountsDomain();
       if (domain && typeof domain.resolveAssetDecimals === 'function') return domain;
-      const mod = safeRequire('./domain/swap/amounts.mjs');
+      const mod = intentsAmountsModule;
       if (mod && typeof mod.resolveAssetDecimals === 'function') return mod;
       throw new Error('Asset decimals resolver unavailable (src/domain/swap/amounts.mjs missing); run npm run build');
     }
@@ -214,5 +251,5 @@ export function createIntentsRuntime(opts, peers) {
       if (Array.isArray(list) && list.length > 0) _cachedDefuseTokens = list;
       return list;
     }
-  return { root, safeRequire, getInfra, getChainsShared, requireLegacyModule, NEXUS_ENDPOINTS, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, NEAR_USDC_ASSET_ID, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX, ARC_USDC_CONTRACT, _nearSharedCache, _nearSharedWarned, getSharedImplementation, lazilyDelegatedTable, getCachedDefuseTokens, _rpc429Until, _quoteCache, _quoteInFlight, _cachedDefuseTokens, _intentsClientCache, requireNearIntentsClient, getCryptoEngine, getTokenRegistry, getContractsEngine, getContractsHelper, getLang, t, createNearAbortError, translateInfraRequestError, utf8ToBase64, getNetworkLabels, getAmountsDomain, requireAmountsDomain, requireDecimalsDomain, normalizeDecimalInput, toBaseUnits, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals, isUnknownNearAccountError, _nearRpcClient, nearRpcQueryWithFallback, fetchNearNativeBalance, _priceServiceCache, _priceInfraWarned, warnPriceInfraFallback, getPriceService, seedLivePricesCache, fetchLiveDefuseTokenPrices };
+  return { root, getInfra, getChainsShared, requireLegacyModule, NEXUS_ENDPOINTS, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, NEAR_USDC_ASSET_ID, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX, ARC_USDC_CONTRACT, _nearSharedCache, _nearSharedWarned, getSharedImplementation, lazilyDelegatedTable, getCachedDefuseTokens, _rpc429Until, _quoteCache, _quoteInFlight, _cachedDefuseTokens, _intentsClientCache, requireNearIntentsClient, getCryptoEngine, getTokenRegistry, getContractsEngine, getContractsHelper, getLang, t, createNearAbortError, translateInfraRequestError, utf8ToBase64, getNetworkLabels, getAmountsDomain, requireAmountsDomain, requireDecimalsDomain, normalizeDecimalInput, toBaseUnits, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals, isUnknownNearAccountError, _nearRpcClient, nearRpcQueryWithFallback, fetchNearNativeBalance, _priceServiceCache, _priceInfraWarned, warnPriceInfraFallback, getPriceService, seedLivePricesCache, fetchLiveDefuseTokenPrices };
 }

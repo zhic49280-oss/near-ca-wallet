@@ -4,7 +4,7 @@
  * 为什么在这里：`src/parts/state/000-store.part.js` 是拼接后的经典脚本，首帧同步求值
  * （index.html 第 9 个 defer），此时 `framework-ui.js`（第 11 个）还没执行，所以
  * 存储键常量与 `safeStorage*` 必须留在旧分片；而记录整形与主题广播是纯逻辑，
- * 由本模块承载，旧分片只保留惰性 delegate（宿主全局 `NearCAStateCore` → Node `safeRequire`）。
+ * 由本模块承载，旧分片只保留惰性 delegate（宿主全局 `NearCAStateCore` → Node `运行期 require`）。
  *
  * 约定：
  * - 本模块是这些函数的唯一实现，旧分片不得保留第二份副本；缺桥时旧分片 fail-closed 抛错。

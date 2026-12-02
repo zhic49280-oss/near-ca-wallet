@@ -1,10 +1,14 @@
 // Chains 层 · 旧分片 src/parts/chain-contracts/135-near-storage-misc 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
-// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+// 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
+
+import * as nearStorageMiscModule from './storage-misc.mjs';
+import * as earnMultichainExitModule from './earn-multichain-exit.mjs';
+import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createNearStorageContractsHost(opts, peers) {
   const { rt } = opts || {};
-  const { safeRequire, requireLegacyModule, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, resolveWalletEvmSender, NEAR_EXPLORER_TX, SPL_TOKEN_PROGRAM_ID, WSOL_MINT, NATIVE_EVM_SENTINEL, getEthersLib, t, fromBaseUnits, base58Decode, base64ToBytes, hexToBytes, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
+  const { requireLegacyModule, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, resolveWalletEvmSender, NEAR_EXPLORER_TX, SPL_TOKEN_PROGRAM_ID, WSOL_MINT, NATIVE_EVM_SENTINEL, getEthersLib, t, fromBaseUnits, base58Decode, base64ToBytes, hexToBytes, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
   const requireNearStakeChains = (...args) => peers.requireNearStakeChains(...args);
   const findStakingPool = (...args) => peers.findStakingPool(...args);
   const ethReadCall = (...args) => peers.ethReadCall(...args);
@@ -49,7 +53,7 @@ export function createNearStorageContractsHost(opts, peers) {
     let _earnDomainWarned = false;
     function requireEarnDomain(name) {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
-      const mod = bridge || (EARN_DOMAIN_PATHS[name] ? safeRequire(EARN_DOMAIN_PATHS[name]) : null);
+      const mod = bridge || (EARN_DOMAIN_PATHS[name] ? loadSrcModule(EARN_DOMAIN_PATHS[name]) : null);
       if (mod) return mod;
       if (!_earnDomainWarned) {
         _earnDomainWarned = true;
@@ -62,7 +66,7 @@ export function createNearStorageContractsHost(opts, peers) {
 
     function requireStorageMiscChains() {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStorageMisc) || null;
-      const mod = bridge || safeRequire('./chains/near/storage-misc.mjs');
+      const mod = bridge || nearStorageMiscModule;
       if (mod) return mod;
       const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
       err.code = 'NEAR_STORAGE_MISC_UNAVAILABLE';
@@ -71,7 +75,7 @@ export function createNearStorageContractsHost(opts, peers) {
 
     function requireEarnMultichainExitChains() {
       const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearEarnMultichainExit) || null;
-      const mod = bridge || safeRequire('./chains/near/earn-multichain-exit.mjs');
+      const mod = bridge || earnMultichainExitModule;
       if (mod) return mod;
       const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
       err.code = 'EARN_MULTICHAIN_EXIT_UNAVAILABLE';

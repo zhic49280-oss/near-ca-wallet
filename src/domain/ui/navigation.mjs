@@ -6,7 +6,7 @@
 //    面板内容重开时的恢复/复位计划；
 // 4. 底部面板下拉手势：7px 死区、横向取消、阻尼、关闭阈值。
 // 说明：本模块不 import 任何上层；浏览器侧由旧分片的 NearCAExecution.uiNav 桥接接入，
-// Node 单测/旧测试走 safeRequire 直连。
+// Node 单测/旧测试走 运行期 require 直连。
 
 export const NAV_TABS = Object.freeze(['wallet', 'swap', 'perp', 'earn', 'hub']);
 

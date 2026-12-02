@@ -2,7 +2,7 @@
 //
 // 执行序列/订单状态/执行编排器/入口守卫/端口装配唯一实现在 ./exec-*.mjs；本模块只做入口编排与链端口装配，
 // 纯编排模块通过 `SWAP_EXEC_DOMAIN`（exec-bridge.mjs 同一份对象）静态取用，不再经 `NearCAExecution.swapExec`
-// 全局桥或 safeRequire 拼第二份实现。
+// 全局桥或 运行期 require 拼第二份实现。
 //
 // 依赖方向：Domain 不 import UI。DOM/State/钱包端口由 UI 侧 `createSwapExecCore(deps)` 注入；
 // 链上调用只经注入的 contracts（Chains 适配器），Domain 不持有私钥、不直接发 RPC。
