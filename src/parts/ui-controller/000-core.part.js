@@ -19,91 +19,54 @@
     return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js');
   }
 
-  const _lazyScriptCache = {};
-  function loadScriptOnce(src, timeoutMs = 12000) {
-    if (typeof document === 'undefined') return Promise.resolve(false);
-    if (_lazyScriptCache[src]) return _lazyScriptCache[src];
-    const baseSrc = String(src || '').split('?')[0];
-    const existing = typeof document.querySelector === 'function' ? document.querySelector(`script[src^="${baseSrc}"]`) : null;
-    if (existing) {
-      if (existing.dataset && existing.dataset.loaded === '1') {
-        return Promise.resolve(true);
-      }
-      // Check globals in case static script already evaluated
-      if (
-        (baseSrc.includes('ethers') && window.ethers) ||
-        (baseSrc.includes('qrcode') && window.QRCode) ||
-        (baseSrc.includes('mining-pro') && window.NearCAMining) ||
-        (baseSrc.includes('walletconnect') && window.PearlWalletConnect) ||
-        (baseSrc.includes('jsqr-lazy') && window.jsQR)
-      ) {
-        if (existing.dataset) existing.dataset.loaded = '1';
-        return Promise.resolve(true);
-      }
-    }
-    const promise = new Promise((resolve, reject) => {
-      const targetScript = existing || document.createElement('script');
-      let settled = false;
-      let timer = null;
-      const cleanup = () => {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
+  // 懒加载调度规则（缓存 / 并发去重 / 超时 / 失败逐出 / 静态标签复用）唯一实现：
+  // Infra `createLazyScriptLoader`（src/infra/lazy-script-loader.mjs）。这里只提供 DOM 端口，
+  // 规则本身零 DOM；浏览器经 globalThis.NearCAInfra 取用，Node 单测走同一 bundle/模块。
+  let _lazyScriptEngine = null;
+  let _lazyScriptEngineReady = false;
+  function getLazyScriptEngine() {
+    if (_lazyScriptEngineReady) return _lazyScriptEngine;
+    const infra = getInfra();
+    const factory = infra && typeof infra.createLazyScriptLoader === 'function' ? infra.createLazyScriptLoader : null;
+    if (!factory) return null;
+    _lazyScriptEngine = factory({
+      getDocument: () => (typeof document !== 'undefined' ? document : null),
+      getScope: () => (typeof window !== 'undefined' ? window : null),
+      queryExisting: (baseSrc) => (typeof document !== 'undefined' && typeof document.querySelector === 'function'
+        ? document.querySelector(`script[src^="${baseSrc}"]`)
+        : null),
+      createElement: (tag) => document.createElement(tag),
+      setSrc: (el, src) => { el.src = src; el.async = true; },
+      appendScript: (el) => { (document.head || document.body || document.documentElement).appendChild(el); },
+      removeScript: (el) => {
+        if (el && el.parentNode && typeof el.parentNode.removeChild === 'function') {
+          try { el.parentNode.removeChild(el); } catch (_) {}
         }
-        if (typeof targetScript.removeEventListener === 'function') {
-          targetScript.removeEventListener('load', handleLoadSuccess);
-          targetScript.removeEventListener('error', handleLoadError);
+      },
+      isLoaded: (el) => Boolean(el && el.dataset && el.dataset.loaded === '1'),
+      markLoaded: (el) => { if (el && el.dataset) el.dataset.loaded = '1'; },
+      attachHandlers: (el, onLoad, onError) => {
+        if (typeof el.addEventListener === 'function') {
+          el.addEventListener('load', onLoad, { once: true });
+          el.addEventListener('error', onError, { once: true });
+          return () => { el.removeEventListener('load', onLoad); el.removeEventListener('error', onError); };
         }
-      };
-      const removeInjectedTag = () => {
-        if (!existing && targetScript.parentNode && typeof targetScript.parentNode.removeChild === 'function') {
-          try { targetScript.parentNode.removeChild(targetScript); } catch (_) {}
-        }
-      };
-      const handleLoadSuccess = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (targetScript.dataset) targetScript.dataset.loaded = '1';
-        resolve(true);
-      };
-      const handleLoadError = () => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        delete _lazyScriptCache[src];
-        removeInjectedTag();
-        reject(new Error(`Failed to load ${src}`));
-      };
-      timer = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        delete _lazyScriptCache[src];
-        removeInjectedTag();
-        reject(new Error(`Timed out loading ${src}`));
-      }, Math.max(1000, Number(timeoutMs) || 12000));
-      if (timer && typeof timer.unref === 'function') timer.unref();
-
-      if (typeof targetScript.addEventListener === 'function') {
-        targetScript.addEventListener('load', handleLoadSuccess, { once: true });
-        targetScript.addEventListener('error', handleLoadError, { once: true });
-      } else {
-        const prevLoad = targetScript.onload;
-        const prevErr = targetScript.onerror;
-        targetScript.onload = () => { try { prevLoad && prevLoad(); } catch (_) {} handleLoadSuccess(); };
-        targetScript.onerror = () => { try { prevErr && prevErr(); } catch (_) {} handleLoadError(); };
-      }
-
-      if (!existing) {
-        targetScript.src = src;
-        targetScript.async = true;
-        (document.head || document.body || document.documentElement).appendChild(targetScript);
+        const prevLoad = el.onload;
+        const prevErr = el.onerror;
+        el.onload = () => { try { prevLoad && prevLoad(); } catch (_) {} onLoad(); };
+        el.onerror = () => { try { prevErr && prevErr(); } catch (_) {} onError(); };
+        return null;
       }
     });
-    _lazyScriptCache[src] = promise;
-    return promise;
+    _lazyScriptEngineReady = true;
+    return _lazyScriptEngine;
   }
+
+  function loadScriptOnce(src, timeoutMs = 12000) {
+    const engine = getLazyScriptEngine();
+    return engine ? engine.load(src, timeoutMs) : Promise.resolve(false);
+  }
+
 
   async function ensureEthersLoaded() {
     const existing = (typeof window !== 'undefined' && window.ethers) || (typeof globalThis !== 'undefined' && globalThis.ethers);
@@ -426,6 +389,14 @@
   let _confirmDialogResolve = null;
   let _confirmDialogFinish = null;
   let _confirmDialogOpts = null;
+  // 底部面板堆叠 / 滚动锁计数的唯一实现：Infra `createSheetRegistry`（src/infra/sheet-registry.mjs）。
+  // 确认弹窗打开/关闭都在这里登记，堆叠顺序与锁计数不再依赖零散的 DOM 判断。
+  let _confirmSheetRegistry = null;
+  (function initConfirmSheetRegistry() {
+    const infra = getInfra();
+    const factory = infra && typeof infra.createSheetRegistry === 'function' ? infra.createSheetRegistry : null;
+    if (factory) _confirmSheetRegistry = factory();
+  })();
 
   function renderConfirmDialogSheet() {
     const sheet = $('sheet-confirm-dialog');
@@ -460,6 +431,7 @@
         sheet.setAttribute('aria-hidden', 'true');
       }
       if (typeof syncSheetScrollLock === 'function') syncSheetScrollLock();
+      if (_confirmSheetRegistry) _confirmSheetRegistry.close('sheet-confirm-dialog');
       try { res(Boolean(result)); } catch (_) {}
       return true;
     }
@@ -483,6 +455,7 @@
     }
     dismissConfirmDialog(false);
     _confirmDialogOpts = opts;
+    if (_confirmSheetRegistry) _confirmSheetRegistry.open('sheet-confirm-dialog');
     const titleEl = $('confirm-dialog-title');
     const msgEl = $('confirm-dialog-message');
     const okBtn = $('btn-confirm-dialog-ok');
@@ -523,6 +496,7 @@
           confirmBackdrop.onclick = null;
         }
         if (typeof syncSheetScrollLock === 'function') syncSheetScrollLock();
+        if (_confirmSheetRegistry) _confirmSheetRegistry.close('sheet-confirm-dialog');
         resolve(Boolean(result));
       };
       _confirmDialogFinish = finish;
