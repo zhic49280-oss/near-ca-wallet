@@ -104,6 +104,14 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **最后一个手写经典脚本退役：`src/dapp-browser.js`（2,236 行 / 88 KB）拆入四层（2026-12-02，`wt/l3-dapp`）**：
+  - **Chains**：`src/chains/shared/dapp-request-core.mjs`(211，错误契约/来源标签/授权与设备验证端口/桥接 Uint8Array 还原)、`src/chains/evm/dapp-request.mjs`(474，EVM 读请求 + personal_sign/eth_sign/typed-data/sendTransaction、EIP-712 prune、无限授权解码、MPC yParity 恢复)、`src/chains/solana/dapp-request.mjs`(136)、`src/chains/near/dapp-request.mjs`(285，NEP-413 与交易批量)、`src/chains/shared/dapp-router.mjs`(16)。私钥/seed 只在对应链模块内交给 contracts。
+  - **Infra**：`src/infra/dapp/injected-{provider,script-prelude,script-evm,script-solana,script-near}.mjs`；注入脚本按顺序拼接后与迁移前**逐字节一致**（同参数 `buildInjectedProviderScript` 输出相等），只保留一个 CFG 插值点。
+  - **Domain/UI**：`DAPP_CATALOG` 进 `src/domain/wallet/dapp-catalog.mjs`；`src/app/legacy/modules/dapp-browser-api.mjs` 只组装兼容 API（URL 策略复用 `dapp-policy.mjs`），`modules/dapp-browser.mjs` 的全局桥同时暴露流程 API 与协议 API（协议方法放原型，保留测试运行时替换语义）。
+  - **删除**：`src/dapp-browser.js`；`boot-surface.mjs` 不再 import 经典脚本，`core-helpers.getDAppBrowser` 回退改指新 ESM；`test/07`、`helpers.js`、`walletconnect-metadata` 改读新 API，`test/27` 的桥接 handler 提取改读 Infra 片段，源码扫描不再引用已删文件。
+  - **安全红线验证**：`test/38` 未授权签名 4100 且直签入口 0 调用、授权签名只经 WC 路径；`test/90` E2E 11 无限授权横幅 + eth_sign 二次确认；`test/39` Preact 面板独占渲染全部继续绿；新增 `test/unit/dapp-request-migration.spec.mjs` 9 例（确定性注入脚本、风险解码、路由与签名前置闸门）。
+  - **验收**：`npm run build` 通过；`npx vitest run` 250 文件 / 3,354 例全绿；`npm test` 357 例（含 39/90 真实浏览器 E2E）全绿；`check:deps` / `check:legacy` / `check:ui-globals` / `check:file-size` 全绿。
+
 - **经典脚本 ESM 化 · `src/limit-orders.js` 拆除（2026-12-02，`wt/limit`）**：1,518 行 / 62 KB 的 NEAR DCL + Jupiter Trigger + CoW 单文件删除，按层落到 `src/chains/near/limit-orders.mjs`(585)、`src/chains/solana/limit-orders.mjs`(290)、`src/chains/evm/limit-orders.mjs`(467)、`src/domain/limit/errors.mjs`(114，错误 code→中英文案唯一表) 与组合根 `src/app/legacy/surface/limit-orders-globals.mjs`(101)；`boot-surface.mjs` 改为 import 组合根并把 API 补进 Node 单测表面。Chains 不 import Domain：点价数学经注入的 `math`（`domain/limit/dcl.mjs`）复用，错误文案经注入的 `errors`（Domain）渲染，私钥仍只在 chains 内交给 contracts 宿主。删除 `src/limit-orders.js`；`test/28` 的源码 grep 改为 CoW x402 真实行为断言，`test/helpers` 与 6 个 unit spec 改读 bundle 的 `limitOrders`。新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案（`-5800 → 1.78599`、`-6000 → 1.82206`、两档比 `1.0001^200`、USDC/wNEAR 混合精度往返、fee→tick 表 1/8/40/200、CoW EIP-712 字段序与 appData keccak 固定向量、$5/$2 最低额、余额前置拦截零 RPC）。验收：vitest 234 文件 / 3,254 例、`npm test` 356 例（含 90/92/96 浏览器 E2E）、四项门禁全绿。
 
 - **hyperliquid-perps 经典脚本退役：拆入 `chains/hyperliquid` + `domain/perps`（2026-12-02，`src/hyperliquid-perps.js` 1,566 行删除）**：

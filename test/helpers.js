@@ -18,7 +18,7 @@ const limitOrders = require('../src/app-bundle.js').limitOrders;
 const miningPro = require('../src/app/legacy/modules/mining-pro.mjs').default;
 const hlPerps = require('../src/app/legacy/surface/hyperliquid.mjs').default;
 const state = require('../src/app-bundle.js').state;
-const dappBrowser = require('../src/dapp-browser.js');
+const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
 const uiController = require('../src/app-bundle.js').ui;
 
 // Legacy Node tests do not load the Preact bundle, but ui-controller reads

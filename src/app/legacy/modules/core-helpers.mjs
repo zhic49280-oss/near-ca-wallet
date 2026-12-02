@@ -185,7 +185,11 @@ export function getMining() {
 }
 
 export function getDAppBrowser() {
-  return readGlobal('Near' + 'CADAppBrowser') || safeRequire('./dapp-browser.js');
+  const bridged = readGlobal('Near' + 'CADappBrowser');
+  if (bridged) return bridged;
+  // 迁移完成：协议 API 唯一实现在 src/app/legacy/modules/dapp-browser-api.mjs（原 src/dapp-browser.js 已删除）。
+  const mod = safeRequire('./app/legacy/modules/dapp-browser-api.mjs');
+  return (mod && (mod.DAPP_COMPAT_API || mod.default)) || null;
 }
 
 export function getState() {
