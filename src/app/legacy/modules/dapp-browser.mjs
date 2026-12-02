@@ -1,8 +1,10 @@
 // 原 src/parts/ui-controller/235-dapp-browser.part.js（278 行）→ ESM 唯一实现。
 // 薄接线层：编排与裁决在 Domain（domain/wallet/dapp-browser-flow.mjs + dapp-*），
-// 原生壳桥与持久化在 Infra（infra/dapp-*），面板渲染由 Preact 独占（NearCAFramework）。
+// 原生壳桥与持久化在 Infra（infra/dapp-*），注入脚本在 Infra（infra/dapp/injected-provider.mjs），
+// 链签名/广播在 Chains（chains/*/dapp-request.mjs），面板渲染由 Preact 独占（NearCAFramework）。
 // 安全红线：签名请求一律经 Domain 授权裁决后走 buildWcPorts（Chains wc-signer），UI 与 Domain 不触碰私钥。
 // 宿主依赖（会话对象 / 启动标志 / 原生桥监听 / DOM 与安全验证端口）由 235 分片薄桥在首次调用时注入。
+import { DAPP_COMPAT_API } from './dapp-browser-api.mjs';
 
 let _host = null;
 let _dappDomain = null;
@@ -330,6 +332,12 @@ export const DAPP_BROWSER_API = {
 
 const BRIDGE_KEY = 'Near' + 'CADappBrowser';
 
+// 兼容旧调用方：全局桥同时暴露流程 API 与协议 API。
+// 协议方法放在原型上，保证测试/宿主对 DAPP_COMPAT_API 的运行时替换（如签名闸门计数）
+// 会被 `globalThis[BRIDGE_KEY].handleDAppRpcRequest` 实时看到，而不是复制成固定引用。
+if (typeof Object.setPrototypeOf === 'function') {
+  Object.setPrototypeOf(DAPP_BROWSER_API, DAPP_COMPAT_API);
+}
 if (typeof globalThis !== 'undefined') {
   globalThis[BRIDGE_KEY] = DAPP_BROWSER_API;
 }

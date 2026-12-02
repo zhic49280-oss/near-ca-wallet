@@ -25,7 +25,7 @@ function walkFiles(dir, ext, acc = []) {
 }
 
 test('D1B-01 & D1B-02: __nexusOnBridgeResponse parses JSON primitives/objects safely & parseHexBigInt("0x") === 0n', async () => {
-  const src = fs.readFileSync(path.join(ROOT_DIR, 'src/dapp-browser.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT_DIR, 'src/infra/dapp/injected-script-evm.mjs'), 'utf8');
 
   // Extract __nexusOnBridgeResponse from source and test runtime behavior
   const bridgeMatch = src.match(/window\.__nexusOnBridgeResponse = function \(id, result, error\) \{[\s\S]*?\n  \};/);
@@ -33,7 +33,7 @@ test('D1B-01 & D1B-02: __nexusOnBridgeResponse parses JSON primitives/objects sa
   // 真正的断言是下面的 callBridge 行为断言；parseHexBigInt 分支已迁到
   // test/unit/walletconnect-ports-flow.spec.mjs，直接 import 真实 domain 模块断言。
   if (!bridgeMatch) {
-    throw new Error('无法从 src/dapp-browser.js 提取 __nexusOnBridgeResponse，桥接行为测试前提缺失');
+    throw new Error('无法从 src/infra/dapp/injected-script-evm.mjs 提取 __nexusOnBridgeResponse，桥接行为测试前提缺失');
   }
 
 
@@ -228,8 +228,7 @@ test('D3-01..04: No dead api.kitwallet.app calls and OpenOcean disabled by defau
     ...walkFiles(path.join(ROOT_DIR, 'src/app'), '.mjs'),
     ...walkFiles(path.join(ROOT_DIR, 'src/domain'), '.mjs'),
     ...walkFiles(path.join(ROOT_DIR, 'src/chains'), '.mjs'),
-    ...walkFiles(path.join(ROOT_DIR, 'src/infra'), '.mjs'),
-    path.join(ROOT_DIR, 'src/dapp-browser.js')
+    ...walkFiles(path.join(ROOT_DIR, 'src/infra'), '.mjs')
   ];
   assert.ok(srcFiles.length > 0, 'expected source files to scan');
   for (const file of srcFiles) {

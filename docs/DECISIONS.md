@@ -2110,3 +2110,11 @@
 - **决定三（旧全局只留发布壳）**：`src/app/legacy/surface/hyperliquid.mjs` 装配 `createHyperliquidApi` 并发布 `NearCAHyperliquid`/`NearCA.hyperliquid`，`boot-surface.mjs` 原位替换 classic script import；删除 `src/hyperliquid-perps.js` 与 `core-helpers` 的已删文件回退。
 - **决定四（单实例契约修正假绿测试）**：迁移前 Node 测试同时存在 bundle 内联副本与 `require` 副本，spy 打在副本上而流程走内联实例，导致 `test/28`、`test/36` 的「0 次交易所调用」是假绿。单实例后 spy 真实拦截到编排，断言改为「合法 TP/SL 原样透传、平仓编排恰好一次」；负数/NaN 等本地拒绝断言不变。
 - **后果**：1,566 行经典脚本删除，新增 Chains 6 文件（≤163 行）与 Domain 5 文件（≤443 行）；`npx vitest run` 3,251 例、`npm test` 356 例全绿，四项门禁全绿；像素/文案与 Preact Perps 组件零改动。
+
+## 2026-12-02 · 删除 `src/dapp-browser.js`：DApp 协议按四层拆分
+
+- **决定一（协议与签名按链进 Chains，不再有跨链巨型 IIFE）**：`handleDAppRpcRequest` 的命名空间路由放 `chains/shared/dapp-router.mjs`，EVM/Solana/NEAR 各自持有读请求、签名与广播；公共错误契约、来源标签、授权/设备验证端口调用、桥接 Uint8Array 还原放 `chains/shared/dapp-request-core.mjs`。私钥/seed 与 MPC yParity 恢复只存在于对应链模块，UI/Domain 仍只接触地址级钱包视图。
+- **决定二（注入脚本仍是一段自包含代码，但按片段放 Infra）**：拆成 prelude/EVM/Solana/NEAR 四个模板片段，由 `infra/dapp/injected-provider.mjs` 拼接；迁移后用同参数对比，输出与旧实现逐字节一致，CFG 仍只有一个插值点。这样既满足单文件 ≤600 行，又不改变页面侧任何注入行为。
+- **决定三（兼容 API 只做组装，不改键名）**：`app/legacy/modules/dapp-browser-api.mjs` 把 Domain 策略、Domain 目录、Infra 注入脚本、Chains 请求处理拼回旧的 9 个键；`DAPP_CATALOG` 进 Domain（纯数据）。旧测试与 core-helpers 仍按原键名读取。
+- **决定四（流程 API 与协议 API 共用全局键，协议方法挂原型）**：改为 ESM 后 `NearCADappBrowser` 既需要 `bindDappBrowserHost` 等流程方法，也需要 `handleDAppRpcRequest` 等协议方法。把协议 API 设为流程 API 的原型，既保持 `test/38` 对兼容对象做运行时替换（签名闸门计数）的语义，也让浏览器里两种调用方拿到同一份对象。
+- **后果**：2,236 行经典脚本删除，`boot-surface.mjs` 不再 import 任何手写经典脚本；新增 Chains 5 文件（≤474 行）、Infra 5 文件（≤360 行）、Domain 1 文件（127 行）、组装根 1 文件。新增 9 例真实行为测试；`npm run check` 全绿，`test/38`/`test/39`/`test/90 E2E 11` 安全路径零变化。

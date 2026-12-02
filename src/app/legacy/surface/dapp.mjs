@@ -30,8 +30,12 @@ const root = globalThis;
     const bridged = g ? g[key] : null;
     // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
     const rel = './app/legacy/modules/dapp-browser.mjs';
-    const mod = bridged || safeRequire(rel);
-    const api = mod && (mod.DAPP_BROWSER_API || mod);
+    const loaded = safeRequire(rel);
+    const moduleApi = loaded && (loaded.DAPP_BROWSER_API || loaded);
+    const bridgedApi = bridged && (bridged.DAPP_BROWSER_API || bridged);
+    // 协议兼容 API（handleDAppRpcRequest 等）与流程 API 可能共用一个全局键：
+    // 只有带 bindDappBrowserHost 的流程 API 才能作为本分片的编排入口。
+    const api = (bridgedApi && typeof bridgedApi.bindDappBrowserHost === 'function') ? bridgedApi : moduleApi;
     if (!api) throw new Error('[dapp] browser module unavailable (src/app/legacy/modules/dapp-browser.mjs)');
     if (!__dappHost) {
       __dappHost = {

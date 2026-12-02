@@ -1170,7 +1170,7 @@ test('v6.30 Perps Search Clear & K-Line Inspect, wNEAR Auto-Unwrap/Rollback, and
   const prevActiveId = state.activeWalletId;
   const prevPerp = { ...state.perp };
   const prevDoc = globalThis.document;
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
 
   const domMap = new Map();
   const getOrMake = (id) => {
@@ -1571,7 +1571,7 @@ test('v6.32: built-in WalletConnect Project ID & QR scanner URI/address parsing'
 });
 
 test('v6.33: DAPP_CATALOG uses live near.com & updated ecosystem URLs without duplicate Rhea or legacy domains', () => {
-  const dappBrowserMod = require('../src/dapp-browser.js');
+  const dappBrowserMod = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
   const urls = dappBrowserMod.DAPP_CATALOG.map((d) => d.url);
   const intentsEntry = dappBrowserMod.DAPP_CATALOG.find((d) => d.id === 'intents');
   assert.equal(intentsEntry && intentsEntry.url, 'https://near.com');
@@ -1807,7 +1807,7 @@ test('v6.34: near.com Confidential Intents (1CS) auth, 0-NEAR-gas PRL->USDC/QTC 
 
 // INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.35: DApp auto-connect (EVM/Solana/NEAR), PRL 0-NEAR-gas quoting & recipient unlock, and PTR spinner CSS', async () => {
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
   const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
   const zeroNearPrlWallet = state.normalizeWalletRecord({
     id: 'w_v635_prl',
@@ -1979,7 +1979,7 @@ test('v6.66: FEATURES_SPEC.md, OKX Web3 Tx Detail style, Preact Perp/Icon parity
 });
 
 test('v6.67: Security Auth overlay sheet preservation, DApp MPC yParity recovery & atomic NEAR batch actions, and Send multi-stage swap guard', async () => {
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
   const ethersLib = require('../ethers.umd.min.js');
   const prevWallets = state.wallets;
   const prevActiveId = state.activeWalletId;
@@ -2091,7 +2091,7 @@ test('v6.67: Security Auth overlay sheet preservation, DApp MPC yParity recovery
 
 test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/121/122/131), DApp wallet isolation & NEAR named hydration, Perp concurrency & chart overscan/tap', async () => {
   const vm = require('node:vm');
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
   const prevWallets = state.wallets;
   const prevActiveId = state.activeWalletId;
   const prevSwap = { ...state.swap };
@@ -2698,7 +2698,7 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
 
 test('v6.98 NEAR Connect (@hot-labs/near-connect), manifest 4s fallback guard & iOS/Android subframe policy', async () => {
   const vm = require('node:vm');
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
   const derived = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
   const wallet = {
     id: 'w_v698_nc',
