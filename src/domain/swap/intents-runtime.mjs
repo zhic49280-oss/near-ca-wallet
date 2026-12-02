@@ -56,13 +56,13 @@ export function createIntentsRuntime(opts, peers) {
     }
 
     function getCryptoEngine() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) || (typeof window !== 'undefined' && window.NearCACrypto) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto) || safeRequire('./crypto-engine.js');
+      return (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) || (typeof window !== 'undefined' && window.NearCACrypto) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto);
     }
     function getTokenRegistry() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens) || safeRequire('./token-registry.js');
+      return (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens);
     }
     function getContractsEngine() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) || (typeof window !== 'undefined' && window.NearCAContracts) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.contracts) || safeRequire('./chain-contracts.js');
+      return (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) || (typeof window !== 'undefined' && window.NearCAContracts) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.contracts);
     }
     function getContractsHelper() { return getContractsEngine(); }
 

@@ -111,7 +111,7 @@ export function createContractsRuntime(opts, peers) {
     const _stakingPoolsInfra = (function (root) {
       var infra = (root && root.NearCAInfra) || null;
       if (!infra && typeof safeRequire === 'function') {
-        infra = safeRequire('./infra.js');
+        infra = null;
       }
       if (!infra || !Array.isArray(infra.STAKING_POOLS)) {
         throw new Error('NearCAInfra.STAKING_POOLS unavailable: load src/infra.js before src/chain-contracts.js');
@@ -153,8 +153,7 @@ export function createContractsRuntime(opts, peers) {
       return (
         (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
         (typeof window !== 'undefined' && window.NearCACrypto) ||
-        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto) ||
-        safeRequire('./crypto-engine.js')
+        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto)
       );
     }
 
@@ -162,8 +161,7 @@ export function createContractsRuntime(opts, peers) {
       return (
         (typeof globalThis !== 'undefined' && globalThis.NearCATokens) ||
         (typeof window !== 'undefined' && window.NearCATokens) ||
-        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens) ||
-        safeRequire('./token-registry.js')
+        (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens)
       );
     }
 

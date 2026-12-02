@@ -42,7 +42,7 @@ function getState() {
 }
 
 function getInfra() {
-  return readRoot(INFRA_KEY) || safeRequire('./infra.js') || null;
+  return readRoot(INFRA_KEY) || null;
 }
 
 function requestJson(url, options = {}, timeoutMs = 10_000) {

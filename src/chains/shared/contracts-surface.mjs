@@ -28,7 +28,7 @@ const root = globalThis;
       safeRequire,
       requireLegacyModule,
       solanaRpcEndpoints: SOLANA_RPC_ENDPOINTS,
-      getInfra: () => (root && root.NearCAInfra) || safeRequire('./infra.js'),
+      getInfra: () => (root && root.NearCAInfra),
       getChainsShared: () => (root && root.NearCAExecution && root.NearCAExecution.chainsShared) || safeRequire('./chains/shared/index.mjs'),
       getApi: () => (root && root.NearCAContracts) || null
     });

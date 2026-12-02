@@ -16,14 +16,12 @@ function pickGlobal(name) {
 
 function getCryptoLib() {
   return (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) ||
-    (typeof window !== 'undefined' && window.NearCACrypto) ||
-    safeRequire('./crypto-engine.js');
+    (typeof window !== 'undefined' && window.NearCACrypto);
 }
 
 function getContractsLib() {
   return (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) ||
-    (typeof window !== 'undefined' && window.NearCAContracts) ||
-    safeRequire('./chain-contracts.js');
+    (typeof window !== 'undefined' && window.NearCAContracts);
 }
 
 function getEthersLib(ctx) {

@@ -21,7 +21,7 @@ const root = globalThis;
     _intentsCore = createIntentsApi({
       root,
       safeRequire,
-      getInfra: () => legacyInfra() || safeRequire('./infra.js')
+      getInfra: () => legacyInfra()
     });
     return _intentsCore;
   }
