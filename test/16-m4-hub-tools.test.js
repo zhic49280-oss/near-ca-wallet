@@ -48,7 +48,7 @@ test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecur
 test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage, Mining & WalletConnect parts', () => {
   const filesToCheck = [
     'src/app/store/near-keys.mjs',
-    'src/app/legacy/surface/hub.mjs',
+    'src/app/store/hub-wiring.mjs',
     'src/domain/wallet/wc-core.mjs',
     'src/domain/wallet/wc-flow.mjs',
     'src/app/sheets/ToolsAndChainSheets.jsx'

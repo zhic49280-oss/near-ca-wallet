@@ -4,8 +4,8 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, copyText, escapeHtml, formatBal, formatTokenPrice, formatUsd, getContracts, getInfra, getIntents, getState, getTokens, isValidHttpsUrl, renderQrInto, safeRequire, shortenAddr, showToast, t, toUserFriendlyError, unmountPreactContainer } from '../../store/legacy-core.mjs';
-import { formatPoolApyText, getPoolCategoryMeta, refreshStakingMetrics, renderEarnView, selectStakingPool } from './earn.mjs';
-import { openNearAccountSheet } from './hub.mjs';
+import { formatPoolApyText, getPoolCategoryMeta, refreshStakingMetrics, renderEarnView, selectStakingPool } from '../../store/earn-wiring.mjs';
+import { openNearAccountSheet } from '../../store/hub-wiring.mjs';
 import { isAppInBackground, renderAll, setCapAppBackgrounded } from './lifecycle.mjs';
 import { _sheetScrollPositions, closeAllSheets, openSheet, saveSheetScrollPosition, switchTab } from './navigation.mjs';
 import { isAppLocked } from './security.mjs';

@@ -1,9 +1,9 @@
 // Chains 层 · 合约/常量出口与各链宿主装配（迁移自 legacy/modules/chain-contracts.mjs）。
 // 宿主依赖（root / safeRequire / getInfra / getChainsShared / requireLegacyModule / getApi）
-// 由 UI 组合根 src/app/legacy/surface/contracts.mjs 在首次调用时注入；
+// 由 src/chains/shared/contracts-surface.mjs 在首次调用时注入；
 // 模块本身不 import 任何上层（depcruise: Chains 不得依赖 UI/Domain），也不持有 IIFE 作用域。
 //
-// surface/contracts.mjs 静态 import 本模块并调用 bindContractsHost 注入宿主能力，
+// src/chains/shared/contracts-surface.mjs 静态 import 本模块并调用 bindContractsHost 注入宿主能力，
 // 不再经 globalThis 全局桥分发；Node 单测直接 import 同一份 ESM。
 //
 // 数据表不复制：EVM_CHAINS / DEFAULT_GAS_BUFFERS / NEAR_DCL_POOLS 是只读 lazy 代理，
@@ -233,7 +233,7 @@ export const fetchEvmAccountStakingPositionsAsync = forward(storage, 'fetchEvmAc
 export const unstakeJupiterDao = forward(storage, 'unstakeJupiterDao'); export const exitLiquidStakingToken = forward(storage, 'exitLiquidStakingToken');
 
 /**
- * 按名取用的桥（surface/contracts.mjs 静态 import 后按名转发；不再写 globalThis）。
+ * 按名取用的桥（contracts-surface.mjs 静态 import 后按名转发；不再写 globalThis）。
  * 与模块命名空间同构；由 bindContractsHost 解析的常量用 getter 转发，避免求值时快照成 null。
  */
 export const CONTRACTS_BRIDGE = {
@@ -264,5 +264,5 @@ export const CONTRACTS_BRIDGE = {
   fetchEvmAccountStakingPositionsAsync, redeemErc4626Vault, unstakeJupiterDao, exitLiquidStakingToken
 };
 
-// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/contracts.mjs。
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 src/chains/shared/contracts-surface.mjs。
 

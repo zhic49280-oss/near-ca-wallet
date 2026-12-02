@@ -206,11 +206,11 @@ test('FW-3.4: ui-controller integrations exist, preserve fallback, and stay unde
   const checks = [
     // 代币详情弹窗的渲染已整体迁入 Preact（components/TokenDetailPanel.jsx）。
     ['../../app/components/TokenDetailPanel.jsx', '__NEARCA_TOKEN_DETAIL_SHEET__'],
-    ['../../app/legacy/surface/hub.mjs', 'fw.mountContactsPanel'],
+    ['../../app/store/hub-wiring.mjs', 'fw.mountContactsPanel'],
     // 180 的编排已迁入 src/app/store/near-keys.mjs。
     ['../../app/store/near-keys.mjs', 'fw.mountNearKeysPanel'],
-    ['../../app/legacy/surface/hub.mjs', 'fw.mountSolRentPanel'],
-    ['../../app/legacy/surface/hub.mjs', 'fw.mountNearStoragePanel']
+    ['../../app/store/hub-wiring.mjs', 'fw.mountSolRentPanel'],
+    ['../../app/store/hub-wiring.mjs', 'fw.mountNearStoragePanel']
   ];
   for (const [file, token] of checks) {
     const fullPath = path.join(ROOT_DIR, 'src/app/legacy/', file);

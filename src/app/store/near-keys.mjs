@@ -3,7 +3,7 @@
 // 本模块只做 Domain/Chains 调用编排、视图模型整形与 DOM 端口调用，不持有私钥逻辑（派生全部经 getCrypto / chains）。
 // Domain 侧静态 import（UI → Domain 合法）；Chains 的 keys-ops 经宿主端口注入（UI 不得直连 Chains）。
 // 宿主依赖（getCrypto / getState / getContracts / getIntents / $ / t / 安全验证 / 面板挂载端口）由
-// surface/hub.mjs 静态 import 后注入；模块不再向 globalThis 发布桥。Node 单测可直接 import。
+// src/app/store/hub-wiring.mjs 注入；模块不再向 globalThis 发布桥。Node 单测可直接 import。
 
 import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
 import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
@@ -426,5 +426,5 @@ export const NEAR_KEYS_API = {
   bindNearDomainFromHub
 };
 
-// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/hub.mjs。
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 src/app/store/hub-wiring.mjs。
 

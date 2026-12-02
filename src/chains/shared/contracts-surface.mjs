@@ -1,9 +1,9 @@
-// legacy surface module: contracts
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// Chains 层 · NearCAContracts 旧出口装配（原 src/app/legacy/surface/contracts.mjs）。
+// UI 层（含组合根 src/app/main.jsx 与 src/app/store/*）按依赖红线禁止 import Chains，
+// 所以这一份「宿主注入 + 107 键出口面」的装配留在 Chains 层，由 legacy/ui-surface.mjs 组合根 import 触发。
+// 唯一实现仍是 src/chains/shared/contracts.mjs；本文件只绑定宿主、转发同名函数并发布旧全局。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { CONTRACTS_BRIDGE } from '../../../chains/shared/contracts.mjs';
+import { CONTRACTS_BRIDGE } from './contracts.mjs';
 const root = globalThis;
 
 

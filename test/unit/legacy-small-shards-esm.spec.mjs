@@ -32,11 +32,20 @@ const MIGRATED = {
   'mining-pro': null
 };
 
+// 已拆除的 legacy surface：装配已上提到 store / Chains 宿主，文件本身必须消失。
+const REMOVED_SURFACES = ['hub', 'earn', 'contracts'];
+
 describe('legacy 模块下沉契约', () => {
   it('已下沉模块的 legacy 文件必须已删除', () => {
     for (const name of Object.keys(MIGRATED)) {
       const file = path.join(ROOT, 'src/app/legacy/modules', `${name}.mjs`);
       expect(fs.existsSync(file), `${name}.mjs 应已迁出并删除`).toBe(false);
+    }
+  });
+
+  it('已拆除的 legacy surface 文件必须不存在', () => {
+    for (const name of REMOVED_SURFACES) {
+      expect(fs.existsSync(path.join(ROOT, 'src/app/legacy/surface', `${name}.mjs`)), `${name}.mjs 应已拆除`).toBe(false);
     }
   });
 
