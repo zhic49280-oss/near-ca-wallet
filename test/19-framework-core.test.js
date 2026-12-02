@@ -57,6 +57,8 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
       if (id === 'preact/hooks') return mockPreactHooks;
       // useWalletStore 以 side-effect import 引入 i18n 词典（发布 globalThis.NearCAI18n），这里返回同一 ESM 命名空间。
       if (id === '../i18n/dict.mjs') return require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
+      // useWalletStore 同样以 side-effect import 引入状态核心（发布 globalThis.NearCAStateCore）。
+      if (id === './state-core.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
       throw new Error(`Unexpected require: ${id}`);
     },
     mod,
@@ -140,50 +142,69 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
     .join('\n');
 
   const storageMap = new Map();
+  // 主题广播的唯一实现在 src/app/store/state-core.mjs（宿主 realm 的 ESM 模块），
+  // vm 沙箱里的全局对它不可见，所以探针必须挂在宿主 globalThis 上。
   const emittedTopics = [];
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    localStorage: {
-      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-      setItem: (k, v) => storageMap.set(k, String(v)),
-      removeItem: (k) => storageMap.delete(k)
-    },
-    NearCAFramework: {
-      notifyFrameworkState: (topic) => emittedTopics.push(topic)
-    }
-  };
-  sandbox.globalThis = sandbox;
-  sandbox.window = sandbox;
-  // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
-  const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
-  sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
+  const prevHostFramework = globalThis.NearCAFramework;
+  const prevHostTopics = globalThis.NearCAStateTopics;
+  const prevHostLegacyTopics = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+  globalThis.NearCAFramework = { notifyFrameworkState: (topic) => emittedTopics.push(topic) };
 
-  vm.runInNewContext(combined, sandbox);
-  const st = sandbox.NearCAState;
-  assert.ok(st, 'NearCAState should initialize in sandbox');
+  try {
+    const sandbox = {
+      console,
+      setTimeout,
+      clearTimeout,
+      localStorage: {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k)
+      }
+    };
+    sandbox.globalThis = sandbox;
+    sandbox.window = sandbox;
+    // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
+    const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
+    sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
+    // 000-store 的钱包整形/主题广播唯一实现在 src/app/store/state-core.mjs（随 framework-ui.js 发布），
+    // 沙箱里没有 require，与词典一样显式注入同一份桥（不是第二份实现）。
+    const stateCoreModule = require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
+    sandbox.NearCAStateCore = stateCoreModule.STATE_CORE_BRIDGE;
 
-  st.saveWallets();
-  st.saveContacts();
-  st.setLanguage('en');
-  st.saveActiveSwapOrder({ depositAddress: '0x123' });
-  st.clearSavedSwapOrder();
-  const w = { erc20Balances: {} };
-  st.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
+    vm.runInNewContext(combined, sandbox);
+    const st = sandbox.NearCAState;
+    assert.ok(st, 'NearCAState should initialize in sandbox');
 
-  assert.ok(emittedTopics.includes('wallet'));
-  assert.ok(emittedTopics.includes('contacts'));
-  assert.ok(emittedTopics.includes('lang'));
-  assert.ok(emittedTopics.includes('swap'));
-  assert.ok(emittedTopics.includes('balances'));
-
-  // Must not throw when NearCAFramework is absent
-  delete sandbox.NearCAFramework;
-  assert.doesNotThrow(() => {
     st.saveWallets();
-    st.setWalletErc20Balance(w, 'base', '0xdef', 1);
-  });
+    st.saveContacts();
+    st.setLanguage('en');
+    st.saveActiveSwapOrder({ depositAddress: '0x123' });
+    st.clearSavedSwapOrder();
+    const w = { erc20Balances: {} };
+    st.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
+
+    assert.ok(emittedTopics.includes('wallet'));
+    assert.ok(emittedTopics.includes('contacts'));
+    assert.ok(emittedTopics.includes('lang'));
+    assert.ok(emittedTopics.includes('swap'));
+    assert.ok(emittedTopics.includes('balances'));
+
+    // Must not throw when NearCAFramework is absent
+    delete globalThis.NearCAFramework;
+    delete globalThis.NearCAStateTopics;
+    delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+    assert.doesNotThrow(() => {
+      st.saveWallets();
+      st.setWalletErc20Balance(w, 'base', '0xdef', 1);
+    });
+  } finally {
+    if (prevHostFramework === undefined) delete globalThis.NearCAFramework;
+    else globalThis.NearCAFramework = prevHostFramework;
+    if (prevHostTopics === undefined) delete globalThis.NearCAStateTopics;
+    else globalThis.NearCAStateTopics = prevHostTopics;
+    if (prevHostLegacyTopics === undefined) delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+    else globalThis.__NEARCA_FRAMEWORK_TOPICS__ = prevHostLegacyTopics;
+  }
 });
 
 test('Shared UI primitives (ActionButton, EmptyState, StatusBadge) compile and render expected props', () => {

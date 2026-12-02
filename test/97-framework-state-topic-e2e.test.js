@@ -365,7 +365,7 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
     assert.equal(result.stored, 'en');
   });
 
-  test('独立桥缺失时回落到命名导出（spy 断言），恢复后重新优先走桥', async () => {
+  test('命名导出优先、独立桥次之（spy 断言）：任一缺失都能真实分发，且每条主题只分发一次', async () => {
     const result = await cdp.evalJs(`(() => {
       const st = window.NearCAState;
       const fw = window.NearCAFramework;
@@ -385,9 +385,17 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
         window.__NEARCA_FRAMEWORK_TOPICS__ = savedBridge;
         st.emitStateTopic('swap');
         const afterSwap = savedBridge.getStats().dispatched;
+        const fwAfterRestore = calls.slice();
+        // 命名导出缺失时必须回落到独立主题桥（P2 修复的另一半）
+        fw.notifyFrameworkState = undefined;
+        const beforeTopicsOnly = savedBridge.getStats().dispatched;
+        st.emitStateTopic('perp');
+        const topicsOnlyDelta = savedBridge.getStats().dispatched - beforeTopicsOnly;
         return {
           duringDelete,
-          afterRestore: calls.slice(),
+          fwAfterRestore,
+          topicsOnlyDelta,
+          topicsOnlyCalls: calls.slice(),
           walletDelta: afterWallet - baseline,
           swapDelta: afterSwap - afterWallet,
           bridgeWired: window.__NEARCA_FRAMEWORK_TOPICS__ === savedBridge
@@ -398,10 +406,12 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
       }
     })()`);
 
-    assert.deepEqual(result.duringDelete, ['wallet'], '桥缺失时必须回落到命名导出（main.jsx 的 export）');
-    assert.deepEqual(result.afterRestore, ['wallet'], '桥恢复后不得再走命名导出');
+    assert.deepEqual(result.duringDelete, ['wallet'], '命名导出是主路径：桥缺失时仍由 main.jsx 的 export 分发');
+    assert.deepEqual(result.fwAfterRestore, ['wallet', 'swap'], '命名导出优先：桥恢复后仍走命名导出，不得重复分发');
     assert.equal(result.walletDelta, 1, '回落路径也必须真实分发一次');
     assert.equal(result.swapDelta, 1, '恢复桥后每条主题恰好分发一次');
+    assert.deepEqual(result.topicsOnlyCalls, ['wallet', 'swap'], '命名导出缺失时不得再调用它（改走独立桥）');
+    assert.equal(result.topicsOnlyDelta, 1, '命名导出缺失时必须回落到独立主题桥并真实分发一次');
     assert.equal(result.bridgeWired, true);
   });
 });

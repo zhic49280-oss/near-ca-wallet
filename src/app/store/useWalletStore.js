@@ -3,6 +3,9 @@ import { useState, useEffect } from 'preact/hooks';
 // i18n 词典的 ESM 唯一副本（src/app/i18n/dict.mjs）在求值时把 { dict, t } 发布到 globalThis.NearCAI18n，
 // 供拼接后的旧分片 010-i18n-dict 惰性读取。这条 import 是词典进入 framework-ui.js 的唯一入口。
 import '../i18n/dict.mjs';
+// NearCAState 记录整形/余额视图/主题派发的 ESM 唯一副本（src/app/store/state-core.mjs）在求值时
+// 把桥发布到宿主全局（键名 NearCAStateCore），供拼接后的旧分片 state/000-store 惰性读取。这条 import 同理。
+import './state-core.mjs';
 
 const _pendingTopics = new Set();
 let _flushScheduled = false;
