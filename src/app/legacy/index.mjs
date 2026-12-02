@@ -16,24 +16,21 @@ import './modules/send-sheet.mjs';
 // 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
 // 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
 // state/orders 已下沉：src/app/store/swap-{state,orders}.mjs（由 surface/swap.mjs、surface/swap-exec.mjs 直接构造）。
-import './modules/swap-catalog.mjs';
-import './modules/swap-quote.mjs';
 =======
 // 兑换簇：state（100）/ orders（130+131）互相经宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；
 // 分片薄桥负责首次调用时绑定宿主。目录（101）与报价（110）已下沉 src/domain/swap/{catalog,quote}.mjs，
 // 由 surface/swap.mjs 静态 import 装配。
-import './modules/swap-state.mjs';
-import './modules/swap-orders.mjs';
+<<<<<<< HEAD
 >>>>>>> 08544d6
 import './modules/perps-core.mjs';
+=======
+>>>>>>> 2a0a437
 import './modules/limit-orders-core.mjs';
 import './modules/limit-orders-ui.mjs';
 import './modules/navigation.mjs';
 import './modules/onboarding.mjs';
 import './modules/balance-sync.mjs';
 import './modules/swap-exec-core.mjs';
-import './modules/perps-chart.mjs';
-import './modules/perps-chart-canvas.mjs';
 import './modules/perps-orderbook.mjs';
 import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
