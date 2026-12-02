@@ -357,7 +357,7 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e32 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -418,14 +418,14 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
 
     // 4. 真实状态 → 三个挂单（RPC mock 与状态保持一致，后台刷新不会改变行数）
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.limit.chain = 'near';
       st.limit.ordersTab = 'active';
       st.limit.ordersActive = ${JSON.stringify(ACTIVE_ORDERS)};
       st.limit.ordersHistory = ${JSON.stringify(HISTORY_ORDERS)};
       st.limit.cancellingOrderId = '';
       st.limit.claimingOrderId = '';
-      window.renderLimitOrderView();
+      window.__TEST_HOOKS__.ui.renderLimitOrderView();
       return true;
     })()`);
     await cdp.waitFor(`document.querySelectorAll('#limit-orders-list .limit-order-card-item').length === 3`, 5000, 'three order cards');
@@ -477,7 +477,7 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
     assert.equal(byId.get('order-open').cancel, true, 'partially filled order can be cancelled');
 
     // 5. 在途请求只让按钮 disabled（节点常驻，零布局跳动）
-    await cdp.evalJs(`(() => { window.NearCAState.limit.cancellingOrderId = 'order-partial'; window.renderLimitOrderView(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.limit.cancellingOrderId = 'order-partial'; window.__TEST_HOOKS__.ui.renderLimitOrderView(); return true; })()`);
     await cdp.waitFor(`(() => {
       const list = document.getElementById('limit-orders-list');
       const btn = list.querySelector('[data-action="cancel-limit-order"][data-order-id="order-partial"]');
@@ -490,7 +490,7 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
     })()`);
     assert.equal(inFlight.count, 3, 'in-flight state keeps all cards mounted');
     assert.equal(inFlight.label, '撤单中...', 'in-flight cancel button shows progress label');
-    await cdp.evalJs(`(() => { window.NearCAState.limit.cancellingOrderId = ''; window.renderLimitOrderView(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.limit.cancellingOrderId = ''; window.__TEST_HOOKS__.ui.renderLimitOrderView(); return true; })()`);
 
     // 6. 历史页：无操作按钮 + 状态胶囊文案来自 Domain
     await cdp.clickReal('#limit-tab-history');
@@ -516,7 +516,7 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
     const evm = await cdp.evalJs(`(() => {
       const host = document.createElement('div');
       document.body.appendChild(host);
-      window.NearCAFramework.mountLimitOrdersPanel(host, {
+      window.__TEST_HOOKS__.framework.mountLimitOrdersPanel(host, {
         chain: 'base',
         isHistory: true,
         items: [
@@ -559,8 +559,8 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
     })()`, 8000, 'refresh button restored (no deadlock)');
 
     await cdp.evalJs(`(() => {
-      window.refreshLimitOrdersAsync(true);
-      window.refreshLimitOrdersAsync(true);
+      window.__TEST_HOOKS__.ui.refreshLimitOrdersAsync(true);
+      window.__TEST_HOOKS__.ui.refreshLimitOrdersAsync(true);
       return true;
     })()`);
     await cdp.waitFor(`(() => {

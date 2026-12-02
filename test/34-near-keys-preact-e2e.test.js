@@ -312,7 +312,7 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e34 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -339,7 +339,7 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
     const walletInfo = await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       return { account: String(w.nearAddress || ''), pub: String(w.nearPublicKey || '') };
     })()`);
     assert.match(walletInfo.account, /^[0-9a-f]{64}$/, 'wallet must have an implicit NEAR account id');
@@ -424,9 +424,9 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
 
     // 4. 余额文案走 Domain 格式化（未知余额显示 --，绝不用 0 冒充）；这里注入真实数值后重推 summary
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       w.nativeBalances = Object.assign({}, w.nativeBalances || {}, { near: ${NEAR_BALANCE_AMOUNT} });
-      window.renderNearAccountSummary(w);
+      window.__TEST_HOOKS__.ui.renderNearAccountSummary(w);
       return true;
     })()`);
     await cdp.waitFor(`(document.getElementById('near-acct-balance-val')?.textContent || '') === '${NEAR_BALANCE_AMOUNT} NEAR'`, 3000, 'balance text from domain');
@@ -453,7 +453,7 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
 
     // 6. 红线：删自己 → 本地拒绝 + toast，且没有任何 RPC
     const queriesBeforeSelf = keyListQueries;
-    await cdp.evalJs(`window.deleteNearAccessKeyFromSheet(${JSON.stringify(walletNearKey)}), true`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.deleteNearAccessKeyFromSheet(${JSON.stringify(walletNearKey)}), true`);
     await cdp.waitFor(`/不能删除当前钱包正在使用的密钥/.test(document.getElementById('toast-host')?.textContent || '')`, 3000, 'self-delete blocked toast');
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(keyListQueries, queriesBeforeSelf, 'blocking a self-delete must happen before any RPC');
@@ -468,13 +468,13 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
 
     // 7. 红线：删最后一把 full-access → 本地拒绝 + toast，且没有任何 RPC
     const queriesBeforeLastFull = keyListQueries;
-    await cdp.evalJs(`window.deleteNearAccessKeyFromSheet(${JSON.stringify(LAST_FULL_KEY)}), true`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.deleteNearAccessKeyFromSheet(${JSON.stringify(LAST_FULL_KEY)}), true`);
     await cdp.waitFor(`/必须至少保留一把完全权限密钥/.test(document.getElementById('toast-host')?.textContent || '')`, 3000, 'last full-access blocked toast');
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(keyListQueries, queriesBeforeLastFull, 'blocking the last full-access key must happen before any RPC');
 
     // 8. 切语言：行内文案跟随（面板订阅 state.lang），仍只有一份列表
-    await cdp.evalJs(`(() => { window.toggleLanguage(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.toggleLanguage(); return true; })()`);
     await cdp.waitFor(`(document.querySelectorAll('#near-keys-list .ios-glass-card')[2]?.querySelector('.badge')?.textContent || '') === 'Full Key'`, 4000, 'english badges');
     const enState = await cdp.evalJs(`(() => {
       const list = document.getElementById('near-keys-list');

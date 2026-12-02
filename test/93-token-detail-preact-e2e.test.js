@@ -290,7 +290,7 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e93 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -318,7 +318,7 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
 
     // 2. 注入真实数据来源：多链余额 + 本地活动 + 行情价（未接通的部分保持 --，不造假）
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const w = st.getActiveWallet();
       w.nativeBalances = Object.assign({}, w.nativeBalances || {}, { near: 12.5, prl: 100, sol: 3.2 });
       w.nearNep141Balances = Object.assign({}, w.nearNep141Balances || {}, {
@@ -326,15 +326,15 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
       });
       st.liveTokens = [{ symbol: 'PRL', blockchain: 'near', price: ${PRL_PRICE} }];
       st.setLanguage('zh');
-      window.recordWalletActivity(w, {
+      window.__TEST_HOOKS__.ui.recordWalletActivity(w, {
         type: 'swap', symbol: 'PRL', toSymbol: 'USDC', chain: 'near',
         amount: 25, txHash: 'E2E93LocalSwap000000000000000001', title: 'PRL ➔ USDC'
       });
-      window.recordWalletActivity(w, {
+      window.__TEST_HOOKS__.ui.recordWalletActivity(w, {
         type: 'send', symbol: 'PRL', chain: 'prl',
         amount: 1, txHash: 'E2E93LocalSend000000000000000001', title: '至 prl1qweb'
       });
-      (window.NearCAUI && window.NearCAUI.renderAll ? window.NearCAUI.renderAll() : window.renderTokenDetailSheet());
+      (window.__TEST_HOOKS__.ui.renderAll ? window.__TEST_HOOKS__.ui.renderAll() : window.__TEST_HOOKS__.ui.renderTokenDetailSheet());
       return true;
     })()`);
 
@@ -366,21 +366,21 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
     // 后台刷新可能用被拦截成空响应的 RPC 覆盖余额/行情；这里在快照前再推一次真实数据，
     // 断言的是「面板把旧层推来的数值原样落到 DOM」，而不是刷新竞态。
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const w = st.getActiveWallet();
       w.nativeBalances = Object.assign({}, w.nativeBalances || {}, { near: 12.5, prl: 100, sol: 3.2 });
       w.nearNep141Balances = Object.assign({}, w.nearNep141Balances || {}, {
         'prl.omft.near': { raw: '5000000000', formatted: 50 }
       });
       st.liveTokens = [{ symbol: 'PRL', blockchain: 'near', price: ${PRL_PRICE} }];
-      window.NearCAUI.renderTokenDetailSheet();
+      window.__TEST_HOOKS__.ui.renderTokenDetailSheet();
       return true;
     })()`);
     await cdp.waitFor(`(document.getElementById('token-detail-balance')?.textContent || '') === '150'`, 4000, 'balance 150');
     await cdp.waitFor(`(document.getElementById('token-detail-usd')?.textContent || '') === '$63.00'`, 4000, 'usd 63');
     await cdp.waitFor(`(document.getElementById('token-detail-price-val')?.textContent || '') === '$0.4200'`, 4000, 'price from formatter');
     await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       window.__e2e93WalletAddress = String(w.address || '');
       return true;
     })()`);
@@ -499,8 +499,8 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
     assert.equal(snapshot.horizontalOverflow, 0, '375px viewport must not scroll horizontally');
 
     // 8. 幂等：重复推送不会长出第二份 DOM（旧层只推 props，Preact diff 更新）
-    assert.equal(await cdp.evalJs(`typeof (window.NearCAUI && window.NearCAUI.renderTokenDetailSheet)`), 'function', 'renderTokenDetailSheet must stay exposed on NearCAUI for the legacy bridge');
-    await cdp.evalJs(`(() => { const r = window.NearCAUI.renderTokenDetailSheet; r(); r(); r(); return true; })()`);
+    assert.equal(await cdp.evalJs(`typeof (window.__TEST_HOOKS__ && window.__TEST_HOOKS__.ui && window.__TEST_HOOKS__.ui.renderTokenDetailSheet)`), 'function', 'renderTokenDetailSheet must stay exposed on __TEST_HOOKS__.ui');
+    await cdp.evalJs(`(() => { const r = window.__TEST_HOOKS__.ui.renderTokenDetailSheet; r(); r(); r(); return true; })()`);
     const afterRepush = await cdp.evalJs(`(() => ({
       pills: document.querySelectorAll('#token-detail-chains button.filter-pill').length,
       rows: document.querySelectorAll('#token-detail-history-list .tx-compact-row').length,
@@ -535,7 +535,7 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
     // 10. 切英文：文案跟随 applyLanguage()，行数不变、仍然零 innerHTML 写入
     const rowsBeforeLang = await cdp.evalJs(`document.querySelectorAll('#token-detail-history-list .tx-compact-row').length`);
     assert.equal(rowsBeforeLang, 1, 'PRL scope keeps only the PRL-chain local row');
-    await cdp.evalJs(`(() => { window.toggleLanguage(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.toggleLanguage(); return true; })()`);
     await cdp.waitFor(`(document.getElementById('token-detail-price-label')?.textContent || '').trim() === 'PRL Live Price'`, 4000, 'english price label');
     const enState = await cdp.evalJs(`(() => {
       const pills = Array.from(document.querySelectorAll('#token-detail-chains button.filter-pill'));

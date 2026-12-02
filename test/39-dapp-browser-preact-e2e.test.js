@@ -281,7 +281,7 @@ test.describe('E2E 39 · DApp 浏览器面板 Preact 独占渲染', { skip: !bro
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e39 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -308,7 +308,7 @@ test.describe('E2E 39 · DApp 浏览器面板 Preact 独占渲染', { skip: !bro
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
     const walletInfo = await cdp.evalJs(`(() => {
-      const w = window.NearCAState.getActiveWallet();
+      const w = window.__TEST_HOOKS__.state.getActiveWallet();
       w.nearNamedAccount = ${JSON.stringify(NAMED_ACCOUNT)};
       return { evm: String(w.mpcEvmAddress || w.evmAddress || '') };
     })()`);
@@ -446,7 +446,7 @@ test.describe('E2E 39 · DApp 浏览器面板 Preact 独占渲染', { skip: !bro
     assert.equal(rejected.resultJson, undefined, 'rejected request must never return a signature');
 
     // 8. 切语言：过滤条 / 连接清单文案随面板重渲染，仍只有一棵子树
-    await cdp.evalJs(`(() => { window.toggleLanguage(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.toggleLanguage(); return true; })()`);
     await cdp.clickReal('.bottom-nav .nav-item[data-tab="hub"]');
     await cdp.clickReal('#hub-dapp-browser-btn');
     await cdp.waitFor(`(document.querySelector('#dapp-filter-bar .filter-pill')?.textContent || '').trim() === 'All'`, 5000, 'english filter pills');

@@ -313,7 +313,7 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e33 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__ && window.__TEST_HOOKS__.state) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -447,11 +447,11 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
 
     // 7. 加载态/错误态/空态文案（面板 props 由框架推入，等价于 210 的三种阶段）
     const pushPanel = (propsJs) => cdp.evalJs(`(() => {
-      window.NearCAFramework.mountNearStoragePanel(document.getElementById('near-storage-list'), ${propsJs});
+      window.__TEST_HOOKS__.framework.mountNearStoragePanel(document.getElementById('near-storage-list'), ${propsJs});
       return true;
     })()`);
 
-    await pushPanel(`{ accounts: [], selectedContracts: [], loading: true, isEn: false, formatBal: window.formatBal }`);
+    await pushPanel(`{ accounts: [], selectedContracts: [], loading: true, isEn: false, formatBal: window.__TEST_HOOKS__.ui.formatBal }`);
     await cdp.waitFor(`(document.getElementById('near-storage-list')?.textContent || '').includes('正在扫描')`, 3000, 'loading copy rendered');
     await cdp.waitFor(`(document.getElementById('near-storage-summary')?.textContent || '') === '扫描中...'`, 3000, 'loading summary');
     const loadingState = await cdp.evalJs(`(() => ({
@@ -465,7 +465,7 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
     assert.equal(loadingState.refreshText, '扫描中...', 'refresh button shows scanning copy');
     assert.equal(loadingState.refreshDisabled, true, 'refresh button disabled while scanning');
 
-    await pushPanel(`{ accounts: [], selectedContracts: [], loading: false, errorMsg: '扫描失败：E2E 注入', isEn: false, formatBal: window.formatBal }`);
+    await pushPanel(`{ accounts: [], selectedContracts: [], loading: false, errorMsg: '扫描失败：E2E 注入', isEn: false, formatBal: window.__TEST_HOOKS__.ui.formatBal }`);
     await cdp.waitFor(`/扫描失败/.test(document.getElementById('near-storage-list')?.textContent || '')`, 3000, 'error copy rendered');
     await cdp.waitFor(`(document.getElementById('near-storage-summary')?.textContent || '') === '--'`, 3000, 'error summary');
     const errorState = await cdp.evalJs(`(() => ({
@@ -475,7 +475,7 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
     assert.equal(errorState.text, '扫描失败：E2E 注入', 'error copy rendered once');
     assert.equal(errorState.summary, '--', 'summary falls back to -- on scan failure (no fake numbers)');
 
-    await pushPanel(`{ accounts: [], selectedContracts: [], loading: false, isEn: false, formatBal: window.formatBal }`);
+    await pushPanel(`{ accounts: [], selectedContracts: [], loading: false, isEn: false, formatBal: window.__TEST_HOOKS__.ui.formatBal }`);
     await cdp.waitFor(`/暂无检测到存储押金/.test(document.getElementById('near-storage-list')?.textContent || '')`, 3000, 'empty copy rendered');
     await cdp.waitFor(`/可回收: 0 · 持仓占用: 0/.test(document.getElementById('near-storage-summary')?.textContent || '')`, 3000, 'empty summary');
     const emptyState = await cdp.evalJs(`(() => ({
@@ -490,7 +490,7 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
     assert.equal(emptyState.execDisabled, true, 'empty exec disabled');
 
     // 8. 语言切换后文案跟随（面板订阅 state.lang；切换时 240 会用真实扫描结果重推面板，因此断言英文 + 真实两行）
-    await cdp.evalJs(`(() => { window.toggleLanguage(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.toggleLanguage(); return true; })()`);
     await cdp.waitFor(`/Reclaimable: 1 · In Use: 1/.test(document.getElementById('near-storage-summary')?.textContent || '')`, 4000, 'english summary');
     await cdp.waitFor(`document.querySelectorAll('#near-storage-list label.ios-glass-card').length === 2`, 4000, 'english rows');
     const enState = await cdp.evalJs(`(() => {
