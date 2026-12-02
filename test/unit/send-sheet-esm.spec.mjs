@@ -1,20 +1,7 @@
-// 真实行为测试：发送簇 ESM 化（080/082 → src/app/legacy/modules/send-sheet.mjs）后的运行期契约。
-// 直接调用真实模块 + 真实 Domain（src/domain/send/*），不走源码文本断言。
+// 真实行为测试：发送簇下沉（src/app/store/send-sheet.mjs）后的运行期契约。
+// 直接调用真实工厂 + 真实 Domain（src/domain/send/* 静态合并），不走源码文本断言。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import {
-  SEND_SHEET_API,
-  bindSendSheetHost,
-  resetSendSheetState,
-  setSendFieldValue,
-  setSendFieldState,
-  pushSendFormVm,
-  handleSendAssetChange,
-  executeUnifiedSend,
-  isNativeSendAsset,
-  sendDec
-} from '../../src/app/legacy/modules/send-sheet.mjs';
-// 真实 Domain 出口：发布 NearCAExecution.send（旧分片的 Domain 桥同一份）。
-import '../../src/domain/send/index.mjs';
+import { createSendSheet } from '../../src/app/store/send-sheet.mjs';
 
 function makeEl(id, tag = 'div') {
   const classes = new Set();
@@ -92,7 +79,6 @@ function buildEnv({ nearBalance = 0 } = {}) {
       detectAddressNetwork: () => 'near',
       validateChainAddress: () => ({ valid: true, error: '' })
     }),
-    safeRequire: null,
     t: (zh) => zh,
     showToast: (msg) => toasts.push(String(msg)),
     formatBal: (v) => String(Number(v).toFixed(4)),
@@ -123,12 +109,12 @@ function buildEnv({ nearBalance = 0 } = {}) {
 }
 
 let env;
+let api;
 let fetchSpy;
 
 beforeEach(() => {
   env = buildEnv({ nearBalance: 1 });
-  resetSendSheetState();
-  bindSendSheetHost(env.host);
+  api = createSendSheet(env.host);
   fetchSpy = vi.fn(async () => { throw new Error('network must not be touched'); });
   globalThis.fetch = fetchSpy;
 });
@@ -136,48 +122,46 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   delete globalThis.fetch;
-  resetSendSheetState();
-  bindSendSheetHost(null);
+  if (api) { api.resetSendSheetState(); api = null; }
 });
 
-describe('send-sheet ESM · 模块契约', () => {
-  it('模块求值即发布宿主全局桥（计算属性写入），API 形状与旧分片一致', () => {
-    const bridged = globalThis['Near' + 'CASendSheet'];
-    expect(bridged).toBe(SEND_SHEET_API);
+describe('send-sheet 下沉 · 工厂契约', () => {
+  it('工厂返回完整 API 面，且不再依赖旧全局桥', () => {
     for (const name of ['openSendSheet', 'updateSendRoutePreview', 'planSendCrossQuote', 'dispatchOnChainSend', 'checkChainAddressValid']) {
-      expect(typeof bridged[name]).toBe('function');
+      expect(typeof api[name]).toBe('function');
     }
+    expect(globalThis['Near' + 'CASendSheet']).toBeUndefined();
   });
 
   it('未注入宿主时调用会显式报错，不静默返回假数据', () => {
-    bindSendSheetHost(null);
-    expect(() => setSendFieldState('amount', '1')).toThrow('SEND_SHEET_HOST_MISSING');
+    const bare = createSendSheet(null);
+    expect(() => bare.setSendFieldState('amount', '1')).toThrow('SEND_SHEET_HOST_MISSING');
   });
 
   it('isNativeSendAsset / sendDec 走真实 Domain（不再依赖分片内副本）', () => {
-    expect(isNativeSendAsset({ blockchain: 'near', contractAddress: null })).toBe(true);
-    expect(isNativeSendAsset({ blockchain: 'eth', contractAddress: '0xabc' })).toBe(false);
-    expect(sendDec({ decimals: 0 })).toBe(0);
-    expect(sendDec({})).toBe(8);
+    expect(api.isNativeSendAsset({ blockchain: 'near', contractAddress: null })).toBe(true);
+    expect(api.isNativeSendAsset({ blockchain: 'eth', contractAddress: '0xabc' })).toBe(false);
+    expect(api.sendDec({ decimals: 0 })).toBe(0);
+    expect(api.sendDec({})).toBe(8);
   });
 
   it('表单写入同时落 State 与 DOM（双写），空值归一为字符串', () => {
-    setSendFieldValue('send-amount-input', 'amount', 2);
+    api.setSendFieldValue('send-amount-input', 'amount', 2);
     expect(env.dom.get('send-amount-input').value).toBe('2');
     expect(env.state.send.amount).toBe('2');
-    setSendFieldState('recipient', null);
+    api.setSendFieldState('recipient', null);
     expect(env.state.send.recipient).toBe('');
   });
 });
 
-describe('send-sheet ESM · 余额不足仍然本地拦截（0 网络/0 签名）', () => {
+describe('send-sheet 下沉 · 余额不足仍然本地拦截（0 网络/0 签名）', () => {
   it('NEAR 余额 0 转 2：toast 含「余额不足 (当前可用:」，fetch/签名/报价均为 0', async () => {
     env.dom.get('send-asset-select').value = 'NEAR';
     env.dom.get('send-recipient-input').value = 'bob.near';
-    setSendFieldValue('send-amount-input', 'amount', '2');
-    pushSendFormVm({ symbol: 'NEAR' });
+    api.setSendFieldValue('send-amount-input', 'amount', '2');
+    api.pushSendFormVm({ symbol: 'NEAR' });
 
-    await executeUnifiedSend();
+    await api.executeUnifiedSend();
 
     expect(fetchSpy).toHaveBeenCalledTimes(0);
     expect(env.network.dispatch).toBe(0);
@@ -187,14 +171,14 @@ describe('send-sheet ESM · 余额不足仍然本地拦截（0 网络/0 签名�
   });
 });
 
-describe('send-sheet ESM · 切币种双清（State + DOM 同清）', () => {
+describe('send-sheet 下沉 · 切币种双清（State + DOM 同清）', () => {
   it('先写入金额再切币种：send.amount 与输入框同时变空', () => {
     env.dom.get('send-asset-select').value = 'NEAR';
-    pushSendFormVm({ symbol: 'NEAR' });
-    setSendFieldValue('send-amount-input', 'amount', '3');
+    api.pushSendFormVm({ symbol: 'NEAR' });
+    api.setSendFieldValue('send-amount-input', 'amount', '3');
     expect(env.state.send.amount).toBe('3');
 
-    handleSendAssetChange('NEAR');
+    api.handleSendAssetChange('NEAR');
 
     expect(env.state.send.amount).toBe('');
     expect(env.dom.get('send-amount-input').value).toBe('');

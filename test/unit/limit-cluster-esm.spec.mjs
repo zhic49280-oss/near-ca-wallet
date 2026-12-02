@@ -1,13 +1,9 @@
-// 限价簇 ESM 化（150/151 → src/app/legacy/modules/limit-orders-*.mjs）的真实行为契约。
-// 直接调用真实模块 + 真实 Domain 纯函数（normalizeLimitTargetRateInput / decideLimitOrderActionById /
+// 限价簇下沉后的真实行为契约：src/domain/limit/core.mjs（领域编排）+ src/app/store/limit-orders.mjs（UI 编排）。
+// 直接调用真实工厂 + 真实 Domain 纯函数（normalizeLimitTargetRateInput / decideLimitOrderActionById /
 // normalizeLimitExpiryDays），只注入 State/DOM/网络端口；不做源码文本断言。
 import { beforeEach, describe, expect, it } from 'vitest';
-import * as core from '../../src/app/legacy/modules/limit-orders-core.mjs';
-import * as ui from '../../src/app/legacy/modules/limit-orders-ui.mjs';
-import { normalizeLimitTargetRateInput, decideLimitOrderActionById } from '../../src/domain/limit/form-model.mjs';
-import { normalizeLimitExpiryDays, resolveLimitPriceOrientation } from '../../src/domain/limit/price.mjs';
-
-const BRIDGE = (suffix) => globalThis['Near' + 'CALimitOrders' + suffix];
+import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
 
 function makeEl(id, tag = 'input') {
   const classes = new Set();
@@ -53,23 +49,26 @@ function makeEnv({ walletId = 'w1' } = {}) {
     },
     getActiveWallet: () => wallet
   };
-  const sellToken = { symbol: 'RHEA', contractAddress: 'token.rhealab.near', decimals: 18 };
-  const buyToken = { symbol: 'oRHEA', contractAddress: 'otoken.rhealab.near', decimals: 18 };
-  const domain = {
-    normalizeLimitTargetRateInput,
-    decideLimitOrderActionById,
-    normalizeLimitExpiryDays,
-    resolveLimitPriceOrientation,
-    buildLimitTokenListForChain: () => [sellToken, buyToken],
-    resolveLimitDefaultPair: () => ({ sellToken, buyToken }),
-    resolveLimitOrderLimits: () => ({}),
-    buildLimitFormPanel: () => null,
-    loadLimitOrders: async () => ({ active: [], history: [] }),
-    runLimitCancelAction: async () => { calls.cancelRuns += 1; return { ok: true }; }
-  };
   const resetFormFields = (ids, target, patch) => {
     if (target && patch) Object.assign(target, patch);
     ids.forEach((id) => { const el = dom.get(id); if (el) el.value = ''; });
+  };
+  const limitOrders = {
+    COW_CHAINS: {},
+    LIMIT_EVM_FALLBACK_TOKENS: {},
+    SOL_NATIVE_MINT: 'So11111111111111111111111111111111111111112',
+    getNearLimitSellTokens: () => ['token.rhealab.near', 'otoken.rhealab.near'],
+    getNearLimitCounterTokens: () => ['otoken.rhealab.near'],
+    isSolanaTokenEligibleForLimit: () => true,
+    isEvmNativeSentinel: () => false,
+    isEvmChainLimitSupported: () => false,
+    // DCL 点价端口（真实 buildLimitTick 需要）：池子 id / point↔price 换算。
+    resolveNearLimitPoolId: () => '',
+    dclPointToPrice: () => 1,
+    priceToDclPoint: () => 100,
+    normalizeNearContract: (addr) => String(addr || ''),
+    // 链适配器端口：真实 runLimitCancelAction 通过它落到链上（正向对照必须真的能命中）。
+    cancelNearDclOrder: async () => { calls.cancelRuns += 1; return { txHash: 'mock-cancel' }; }
   };
   const coreHost = {
     $: (id) => dom.get(id) || null,
@@ -79,16 +78,7 @@ function makeEnv({ walletId = 'w1' } = {}) {
     resetFormFields,
     getTokens: () => ({ TOKEN_ICON_MAP: {} }),
     getContracts: () => ({ resolveWalletChainBalance: () => 0 }),
-    getLimitOrders: () => ({
-      COW_CHAINS: {},
-      LIMIT_EVM_FALLBACK_TOKENS: {},
-      SOL_NATIVE_MINT: 'So11111111111111111111111111111111111111112',
-      getNearLimitSellTokens: () => [sellToken, buyToken],
-      getNearLimitCounterTokens: () => [buyToken],
-      isSolanaTokenEligibleForLimit: () => true,
-      isEvmNativeSentinel: () => false,
-      isEvmChainLimitSupported: () => false
-    }),
+    getLimitOrders: () => limitOrders,
     getSwapTokenCatalog: () => [],
     getSymbolPrice: () => 0,
     getTokenUnitPrice: () => 0,
@@ -102,8 +92,7 @@ function makeEnv({ walletId = 'w1' } = {}) {
     ensureEthersLoaded: async () => {},
     renderSwapView: () => { calls.swapRender += 1; },
     showConfirmDialogAsync: async () => true,
-    requireLimitOrdersDomain: () => domain,
-    adapterPortPairs: [],
+    adapterPortPairs: [['cancelNear', 'cancelNearDclOrder']],
     contractPortPairs: [],
     pushPanel: (vm) => calls.pushes.push(vm),
     peer: (name) => {
@@ -133,33 +122,38 @@ function makeEnv({ walletId = 'w1' } = {}) {
   return { dom, calls, state, wallet, coreHost, uiHost };
 }
 
+function boot(env) {
+  const core = createLimitCore(env.coreHost);
+  const ui = createLimitOrdersUi({ ...env.uiHost, core });
+  return { core, ui };
+}
+
 let env;
+let core;
+let ui;
 
 beforeEach(() => {
-  core.bindLimitOrdersCoreHost(null);
-  ui.bindLimitOrdersUiHost(null);
   env = makeEnv();
-  core.bindLimitOrdersCoreHost(env.coreHost);
-  ui.bindLimitOrdersUiHost(env.uiHost);
+  ({ core, ui } = boot(env));
 });
 
-describe('限价簇 ESM · 桥与 fail-closed', () => {
-  it('模块求值即发布宿主全局桥，API 与桥上同一引用', () => {
-    expect(BRIDGE('Core')).toBe(core.LIMIT_ORDERS_CORE_API);
-    expect(BRIDGE('Ui')).toBe(ui.LIMIT_ORDERS_UI_API);
-    expect(typeof BRIDGE('Core').evaluateLimitOrderState).toBe('function');
-    expect(typeof BRIDGE('Ui').executeLimitOrderAction).toBe('function');
+describe('限价簇下沉 · 工厂契约与 fail-closed', () => {
+  it('工厂返回完整 API 面（核心 + UI 编排均在真实实现里）', () => {
+    expect(typeof core.evaluateLimitOrderState).toBe('function');
+    expect(typeof core.buildLimitFormViewModel).toBe('function');
+    expect(typeof ui.executeLimitOrderAction).toBe('function');
+    expect(typeof ui.cancelLimitOrderUI).toBe('function');
   });
 
   it('未注入宿主时调用显式报错，不静默返回假值', () => {
-    core.bindLimitOrdersCoreHost(null);
-    ui.bindLimitOrdersUiHost(null);
-    expect(() => core.handleLimitInput()).toThrow('LIMIT_ORDERS_CORE_HOST_MISSING');
-    expect(() => ui.renderLimitOrderView()).toThrow('LIMIT_ORDERS_UI_HOST_MISSING');
+    const bareCore = createLimitCore(null);
+    const bareUi = createLimitOrdersUi(null);
+    expect(() => bareCore.handleLimitInput()).toThrow('LIMIT_ORDERS_CORE_HOST_MISSING');
+    expect(() => bareUi.renderLimitOrderView()).toThrow('LIMIT_ORDERS_UI_HOST_MISSING');
   });
 });
 
-describe('限价簇 ESM · 表单状态机', () => {
+describe('限价簇下沉 · 表单状态机', () => {
   it('handleLimitInput 用 DOM 值（trim）落 State；handleLimitRateInput 走 Domain 归一', () => {
     env.dom.get('limit-amount-in').value = ' 2.5 ';
     core.handleLimitInput();
@@ -211,13 +205,6 @@ describe('限价簇 ESM · 表单状态机', () => {
     env.state.limit.targetRate = '3';
     env.dom.get('limit-amount-in').value = '5';
     env.dom.get('limit-target-rate').value = '3';
-    core.bindLimitOrdersCoreHost({
-      ...env.coreHost,
-      requireLimitOrdersDomain: () => ({
-        ...env.coreHost.requireLimitOrdersDomain(),
-        buildLimitChainResetPatch: () => ({ sellContract: '', buyContract: '', amountIn: '', targetRate: '' })
-      })
-    });
 
     core.setLimitChain('base');
 
@@ -230,21 +217,25 @@ describe('限价簇 ESM · 表单状态机', () => {
   });
 });
 
-describe('限价簇 ESM · 终态订单本地闸门（零网络请求）', () => {
+describe('限价簇下沉 · 终态订单本地闸门（零网络请求）', () => {
   it('cancelled 订单撤单：Domain 闸门拦截，0 次链上动作、0 次列表重绘、只提示已结束', async () => {
-    env.state.limit.ordersActive = [{ orderKey: 'ord-filled', status: 'Fulfilled', remainingMakingAmount: '0' }];
-    await ui.cancelLimitOrderUI('near', 'ord-filled', '0', { contractAddress: 'sell' }, { contractAddress: 'buy' });
-    expect(env.calls.cancelRuns).toBe(0);
-    expect(env.calls.listRender).toBe(0);
-    expect(env.state.limit.cancellingOrderId).toBe('');
-    expect(env.calls.toasts.join(' ')).toMatch(/已结束|无法撤销/);
+    const fresh = makeEnv();
+    const api = boot(fresh);
+    fresh.state.limit.ordersActive = [{ orderKey: 'ord-filled', status: 'Fulfilled', remainingMakingAmount: '0' }];
+    await api.ui.cancelLimitOrderUI('near', 'ord-filled', '0', { contractAddress: 'sell' }, { contractAddress: 'buy' });
+    expect(fresh.calls.cancelRuns).toBe(0);
+    expect(fresh.calls.listRender).toBe(0);
+    expect(fresh.state.limit.cancellingOrderId).toBe('');
+    expect(fresh.calls.toasts.join(' ')).toMatch(/已结束|无法撤销/);
   });
 
   it('正向对照：open 订单仍会真正调用链上撤单动作（闸门按状态而非一刀切）', async () => {
-    env.state.limit.ordersActive = [{ orderKey: 'ord-open', status: 'Open', remainingMakingAmount: '5' }];
-    await ui.cancelLimitOrderUI('near', 'ord-open', '5', { contractAddress: 'sell' }, { contractAddress: 'buy' });
-    expect(env.calls.cancelRuns).toBe(1);
-    expect(env.state.limit.cancellingOrderId).toBe('');
-    expect(env.calls.listRender).toBeGreaterThanOrEqual(2);
+    const fresh = makeEnv();
+    const api = boot(fresh);
+    fresh.state.limit.ordersActive = [{ orderKey: 'ord-open', status: 'Open', remainingMakingAmount: '5' }];
+    await api.ui.cancelLimitOrderUI('near', 'ord-open', '5', { contractAddress: 'sell' }, { contractAddress: 'buy' });
+    expect(fresh.calls.cancelRuns).toBe(1);
+    expect(fresh.state.limit.cancellingOrderId).toBe('');
+    expect(fresh.calls.listRender).toBeGreaterThanOrEqual(2);
   });
 });

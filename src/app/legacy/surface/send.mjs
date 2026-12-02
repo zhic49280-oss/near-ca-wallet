@@ -3,56 +3,46 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
-import { $, ensureEthersLoaded, formatBal, getContracts, getCrypto, getIntents, getState, getTokens, isValidHttpsUrl, resetFormFields, safeRequire, shortenAddr, showToast, t, toUserFriendlyError } from './core.mjs';
+import { $, ensureEthersLoaded, formatBal, getContracts, getCrypto, getIntents, getState, getTokens, isValidHttpsUrl, resetFormFields, shortenAddr, showToast, t, toUserFriendlyError } from './core.mjs';
 import { closeAllSheets, openSheet } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, formatTxFlowUsd, getSwapTokenCatalog, getTxFlowChainName, getWalletDefaultRecipientForChain, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap.mjs';
 import { hasPendingSwapFollowUp, renderSwapOrderCard, startOrderStatusPolling } from './swap-exec.mjs';
 import { DEFAULT_VISIBLE_SYMBOLS, applyOptimisticChainSpend, buildAllOnChainAssetGroups, getExplorerTxUrl, getSymbolPrice, openTxDetailSheet, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
 import { createSendReceipt } from '../../store/send-receipt.mjs';
+import { createSendSheet } from '../../store/send-sheet.mjs';
 const root = globalThis;
 
   // ==================== Unified Send Sheet（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/send-sheet.mjs（模块求值发布全局桥，由 src/app/legacy/index.mjs 引入 bundle）。
-  // 本分片只做宿主注入与同名转发；字段区/回执/路由摘要仍由 Preact 面板独占渲染。
+  // 唯一实现 src/app/store/send-sheet.mjs（宿主注入 + 同名转发）；字段区/回执/路由摘要仍由 Preact 面板独占渲染。
   const EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
-
-  let __sendSheetBound = false;
-  function __sendSheetApi() {
+  const SEND_FRAMEWORK_KEY = 'Near' + 'CAFramework';
+  function __sendFramework() {
+    const w = typeof window !== 'undefined' ? window : null;
     const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = g ? g['Near' + 'CASendSheet'] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/send-sheet.mjs';
-    const mod = safeRequire(rel);
-    return (mod && (mod.SEND_SHEET_API || mod)) || null;
+    return (w && w[SEND_FRAMEWORK_KEY]) || (g && g[SEND_FRAMEWORK_KEY]) || null;
   }
-  function __sendSheet() {
-    const api = __sendSheetApi();
-    if (!api) throw new Error('[send] sheet module unavailable (src/app/legacy/modules/send-sheet.mjs)');
-    if (!__sendSheetBound) {
-      __sendSheetBound = true;
-      const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindSendSheetHost({
-        $, getState, getTokens, getContracts, getIntents, getCrypto, safeRequire,
-        t, showToast, formatBal, shortenAddr, toUserFriendlyError, openSheet, resetFormFields,
-        getWalletTokenRawBaseUnits, buildAllOnChainAssetGroups, getWalletDefaultRecipientForChain,
-        recordWalletActivity, applyOptimisticChainSpend, verifySecurityAuthAsync, refreshAllBalancesAsync,
-        renderSwapOrderCard, startOrderStatusPolling, getSwapTokenCatalog: fn(typeof getSwapTokenCatalog === 'function' ? getSwapTokenCatalog : null),
-        hasPendingSwapFollowUp: fn(typeof hasPendingSwapFollowUp === 'function' ? hasPendingSwapFollowUp : null),
-        resetSendTxReceipt: fn(typeof resetSendTxReceipt === 'function' ? resetSendTxReceipt : null),
-        renderSendTxReceipt: fn(typeof renderSendTxReceipt === 'function' ? renderSendTxReceipt : null),
-        buildSendTxFlowPlan: fn(typeof buildSendTxFlowPlan === 'function' ? buildSendTxFlowPlan : null),
-        openTxPreviewModalAsync: fn(typeof openTxPreviewModalAsync === 'function' ? openTxPreviewModalAsync : null),
-        closeTxFlowModal: fn(typeof closeTxFlowModal === 'function' ? closeTxFlowModal : null),
-        createTxStepperController: fn(typeof createTxStepperController === 'function' ? createTxStepperController : null),
-        ensureEthersLoaded: fn(typeof ensureEthersLoaded === 'function' ? ensureEthersLoaded : null),
-        evmChainKeys: EVM_CHAIN_KEYS, defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS,
-        getCrossQuoteTimer: () => shared.sendCrossQuoteTimer, setCrossQuoteTimer: (v) => { shared.sendCrossQuoteTimer = v; }
-      });
-    }
-    return api;
-  }
+  const fn = (f) => (typeof f === 'function' ? f : null);
+
+  const __sendSheetApi = createSendSheet({
+    $, getState, getTokens, getContracts, getIntents, getCrypto,
+    t, showToast, formatBal, shortenAddr, toUserFriendlyError, openSheet, resetFormFields,
+    getWalletTokenRawBaseUnits, buildAllOnChainAssetGroups, getWalletDefaultRecipientForChain,
+    recordWalletActivity, applyOptimisticChainSpend, verifySecurityAuthAsync, refreshAllBalancesAsync,
+    renderSwapOrderCard, startOrderStatusPolling, getSwapTokenCatalog: fn(typeof getSwapTokenCatalog === 'function' ? getSwapTokenCatalog : null),
+    hasPendingSwapFollowUp: fn(typeof hasPendingSwapFollowUp === 'function' ? hasPendingSwapFollowUp : null),
+    resetSendTxReceipt: fn(typeof resetSendTxReceipt === 'function' ? resetSendTxReceipt : null),
+    renderSendTxReceipt: fn(typeof renderSendTxReceipt === 'function' ? renderSendTxReceipt : null),
+    buildSendTxFlowPlan: fn(typeof buildSendTxFlowPlan === 'function' ? buildSendTxFlowPlan : null),
+    openTxPreviewModalAsync: fn(typeof openTxPreviewModalAsync === 'function' ? openTxPreviewModalAsync : null),
+    closeTxFlowModal: fn(typeof closeTxFlowModal === 'function' ? closeTxFlowModal : null),
+    createTxStepperController: fn(typeof createTxStepperController === 'function' ? createTxStepperController : null),
+    ensureEthersLoaded: fn(typeof ensureEthersLoaded === 'function' ? ensureEthersLoaded : null),
+    evmChainKeys: EVM_CHAIN_KEYS, defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS,
+    getCrossQuoteTimer: () => shared.sendCrossQuoteTimer, setCrossQuoteTimer: (v) => { shared.sendCrossQuoteTimer = v; },
+    getFramework: __sendFramework
+  });
+  function __sendSheet() { return __sendSheetApi; }
 
   function openSendSheet(opts = {}) { return __sendSheet().openSendSheet(opts); }
   function handleSendAssetChange(symbol) { return __sendSheet().handleSendAssetChange(symbol); }
@@ -100,7 +90,7 @@ const root = globalThis;
   function renderSendTxReceipt(args) { return __sendReceipt().renderSendTxReceipt(args); }
   function buildSendTxFlowPlan(args) { return __sendReceipt().buildSendTxFlowPlan(args); }
   // ==================== Send 执行/跨链报价（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/send-sheet.mjs；报价的定时器/序号/缓存与路由预览逻辑都已在模块内。
+  // 唯一实现在 src/app/store/send-sheet.mjs；报价的定时器/序号/缓存与路由预览逻辑都已在模块内。
   // 这里只保留 020-navigation 关闭 sheet 时直接清掉的定时器句柄，以及同名转发。
 
 
@@ -110,4 +100,4 @@ const root = globalThis;
   function resolveDestinationAssetForNetwork(symbol, net, fallbackAssetId, preferredEvmChain = 'eth') { return __sendSheet().resolveDestinationAssetForNetwork(symbol, net, fallbackAssetId, preferredEvmChain); }
   async function dispatchOnChainSend(args) { return __sendSheet().dispatchOnChainSend(args); }
 
-export { EVM_CHAIN_KEYS, __sendSheetBound, __sendSheetApi, __sendSheet, openSendSheet, handleSendAssetChange, getSelectedSendAsset, updateSendAvailabilityUI, handleSendAmountInput, applySendMaxSpendableFix, setSendMaxAmount, pasteToSendAddress, handleSendRecipientInput, executeUnifiedSend, renderSendEvmChainPills, setSendTargetEvmChain, resolveEffectiveSendGasPlan, prefetchSendLiveGasAsync, checkChainAddressValid, getSendSourceEntriesForWallet, getWalletNativeBalanceForToken, isNativeSendAsset, sendDec, requireSendDomain, pushSendPanelProps, __sendReceiptApi, __sendReceipt, resetSendTxReceipt, renderSendTxReceipt, buildSendTxFlowPlan, scheduleSendCrossQuoteAsync, updateSendRoutePreview, isOneClickAsset, resolveDestinationAssetForNetwork, dispatchOnChainSend };
+export { EVM_CHAIN_KEYS, __sendFramework, __sendSheetApi, __sendSheet, openSendSheet, handleSendAssetChange, getSelectedSendAsset, updateSendAvailabilityUI, handleSendAmountInput, applySendMaxSpendableFix, setSendMaxAmount, pasteToSendAddress, handleSendRecipientInput, executeUnifiedSend, renderSendEvmChainPills, setSendTargetEvmChain, resolveEffectiveSendGasPlan, prefetchSendLiveGasAsync, checkChainAddressValid, getSendSourceEntriesForWallet, getWalletNativeBalanceForToken, isNativeSendAsset, sendDec, requireSendDomain, pushSendPanelProps, __sendReceiptApi, __sendReceipt, resetSendTxReceipt, renderSendTxReceipt, buildSendTxFlowPlan, scheduleSendCrossQuoteAsync, updateSendRoutePreview, isOneClickAsset, resolveDestinationAssetForNetwork, dispatchOnChainSend };
