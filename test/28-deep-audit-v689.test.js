@@ -9,6 +9,7 @@ const {
   chainContracts,
   nearIntents,
   state,
+  limitOrders,
   uiController,
   withMockedFetch,
   withMockedStorage,
@@ -137,10 +138,39 @@ test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays gua
   assert.deepEqual(rheaExit.resolveRheaClaimableIds(lockEntry(15, 16)), ['lock15'], 'startMs + lockDays must decide maturity');
   assert.deepEqual(rheaExit.resolveRheaClaimableIds(lockEntry(15, 14)), [], 'unmatured lock must stay unclaimable');
 
-  // CoW x402 handling across chains in limit-orders.js
-  const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/limit-orders.js'), 'utf8');
-  const x402Matches = limitSrc.match(/res\.status === 402 \|\| \/x402\/i\.test\(desc\)/g) || [];
-  assert.ok(x402Matches.length >= 3, 'limit-orders.js must handle HTTP 402 / x402 across quote/order/cancel paths');
+  // CoW x402 处理必须覆盖「读取 / 撤单」两条真实路径（旧源码文本断言 → 行为断言）。
+  const owner = '0x000000000000000000000000000000000000dEaD';
+  await withMockedFetch(async (url) => {
+    if (url.includes('api.cow.fi/bnb/api/v1/account/')) return jsonResponse({ error: 'Payment Required via x402.cow.fi' }, 402, 'Payment Required');
+    return jsonResponse({}, 404);
+  }, async () => {
+    const listed = await limitOrders.fetchEvmCowOrders('bsc', owner);
+    assert.equal(listed.rateLimited, true, '402 must mark CoW order list as rate limited');
+    assert.equal(listed.unavailable, true, '402/x402 must mark the service unavailable');
+  });
+
+  const origEnsure = chainContracts.ensureWalletSigningKeysAsync;
+  const origSign = chainContracts.signEvmTypedDataUnified;
+  chainContracts.ensureWalletSigningKeysAsync = async (w) => w;
+  chainContracts.signEvmTypedDataUnified = async () => ({ signature: `0x${'11'.repeat(65)}` });
+  try {
+    await withMockedFetch(async (url) => {
+      if (url.includes('api.cow.fi/bnb/api/v1/orders')) return jsonResponse({ description: 'x402.cow.fi HTTP 402' }, 402, 'Payment Required');
+      return jsonResponse({}, 404);
+    }, async () => {
+      await assert.rejects(
+        () => limitOrders.cancelEvmCowOrder({ wallet: { evmAddress: owner }, chainKey: 'bsc', orderUid: `0x${'ab'.repeat(56)}` }),
+        (err) => {
+          assert.match(err.message, /BSC/);
+          assert.doesNotMatch(err.message, /CoW|HTTP\s*402|x402/i);
+          return true;
+        }
+      );
+    });
+  } finally {
+    chainContracts.ensureWalletSigningKeysAsync = origEnsure;
+    chainContracts.signEvmTypedDataUnified = origSign;
+  }
 });
 
 test('v6.89 Regression 2: OS-native security only (no in-app PIN/Vault modal), CSPRNG guard & Perps scroll reset', async () => {

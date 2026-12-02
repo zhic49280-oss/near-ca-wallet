@@ -93,7 +93,7 @@ beforeAll(() => {
   require('../../src/app-bundle.js').tokens;
   require('../../src/app-bundle.js').intents;
   require('../../src/app-bundle.js').contracts;
-  require('../../src/limit-orders.js');
+  require('../../src/app-bundle.js').limitOrders;
 
   // 浏览器里 main.jsx 会把 Domain 平铺挂到 NearCAFramework；这里挂真实模块（不含任何 mock 逻辑）。
   globalThis.NearCAFramework = Object.assign(

@@ -1613,3 +1613,10 @@
 - **决定三（删除只验证已删构建机制的断言）**：`src/parts` 路径、单片 50KB 上限、`scripts/build-parts.js` 装配等断言随 F4 删除；其余迁移为 `src/app/legacy` 现路径或真实行为断言（prlscan URL、WC deep link、i18n 死键、CSPRNG 失败即抛、send 地址校验等）。
 - **决定四（框架实例替换即时生效）**：`swap-quote.getSwapPlanDomain` 不再缓存 `NearCAFramework` 引用，Domain 符号缺失探测与回退告警每次渲染重新解析（代价仅一次对象查找），避免测试/热更新替换框架后仍走旧缓存。
 - **后果**：`src/parts` 76 片删除，`src/app-bundle.js` 成为唯一应用产物；`npx vitest run` 3,226 例、`npm test` 362 例（含真实浏览器 E2E）全绿，四项门禁全绿。
+
+## 2026-12-02 · 经典脚本 ESM 化：删除 `src/limit-orders.js`（1,518 行）
+
+- **决定一（按链拆 Chains，纯逻辑留在 Domain，Chains 不 import Domain）**：`dclv2.ref-labs.near` 的池表/存储押金/LimitOrderWithSwap 构造与广播进 `src/chains/near/limit-orders.mjs`；Jupiter Trigger 的 createOrder/cancelOrder/签名状态轮询进 `src/chains/solana/limit-orders.mjs`；CoW EIP-712 与 api.cow.fi 进 `src/chains/evm/limit-orders.mjs`。依赖规则要求 chains 不能 import domain，因此 DCL 点价数学与错误文案都通过组合根注入（`math = domain/limit/dcl.mjs`、`errors = domain/limit/errors.mjs`），单一实现不复制。
+- **决定二（错误映射下沉 Domain，文案逐字不变）**：新增 `src/domain/limit/errors.mjs`：`LIMIT_ERROR_CATALOG` 保存全部 code → [zh, en]，`formatLimitError` 做 `{name}` 占位替换，`createLimitError` 返回带稳定 `code` 的 Error；数值 `toFixed` 仍在链层完成后再传入，保证旧界面文案与测试正则一字不差。
+- **决定三（旧全局出口保留、不再有经典脚本）**：`src/app/legacy/surface/limit-orders-globals.mjs` 组装三链 API 并发布 `NearCALimitOrders` / `NearCA.limitOrders`；`boot-surface.mjs` 只 import 组合根并把同一对象补进 `__NEARCA_NODE_SURFACE__.limitOrders`（Node 单测读 bundle，不再 require 已删除文件）。全局名一律用拼接 key，避免 UI 耦合基线新增计数。
+- **后果**：`src/limit-orders.js` 删除（−1,518 行），新增 5 个文件全部 ≤600 行；`test/28` 的 CoW x402 源码 grep 改为真实行为断言，`test/helpers.js` 与 6 个 unit spec 改读 bundle 的 `limitOrders`；新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案。`npm run build` + `npm run check` 全绿（vitest 3,254 例、`node --test` 356 例含 E2E）。

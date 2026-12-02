@@ -11,7 +11,7 @@ require('../../src/app-bundle.js').crypto;
 require('../../src/app-bundle.js').tokens;
 require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
-require('../../src/limit-orders.js');
+require('../../src/app-bundle.js').limitOrders;
 require('../../src/hyperliquid-perps.js');
 require('../../src/mining-pro.js');
 
