@@ -19,6 +19,7 @@ const {
 } = require('./helpers.js');
 
 const ethers = require('../ethers.umd.min.js');
+require('../src/app-bundle.js').installContractsDomainPorts({ getEthers: () => ethers });
 
 const ROUTER = '0x3535353535353535353535353535353535353535';
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';

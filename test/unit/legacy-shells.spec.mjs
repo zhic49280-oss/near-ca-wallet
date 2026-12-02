@@ -15,6 +15,13 @@ import * as evmRegistry from '../../src/chains/evm/registry.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+import * as limitExecute from '../../src/domain/limit/execute.mjs';
+import * as earnMetrics from '../../src/domain/earn/metrics.mjs';
+import * as earnRedeem from '../../src/domain/earn/redeem.mjs';
+import * as earnExit from '../../src/domain/earn/exit.mjs';
+import * as earnPositions from '../../src/domain/earn/positions.mjs';
+import * as earnErrors from '../../src/domain/earn/errors.mjs';
 import { createIntentsHosts } from '../../src/domain/swap/intents-hosts.mjs';
 import { getExecutionBridge } from '../../src/domain/bridge/legacy-bridge.mjs';
 
@@ -36,6 +43,16 @@ const legacyHostOpts = () => ({
   safeRequire: srcRequire,
   getInfra: () => globalThis.NearCAInfra || srcRequire('./app-bundle.js').infra,
   getChainsShared: () => getExecutionBridge('chainsShared') || srcRequire('./chains/shared/index.mjs'),
+  ports: {
+    amounts: amountsDomain,
+    gas: amountsDomain,
+    limit: limitExecute,
+    earnMetrics,
+    earnRedeem,
+    earnExit,
+    earnPositions,
+    earnErrors
+  },
   requireLegacyModule: () => null,
   consts: {},
   getApi: () => contracts

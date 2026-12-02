@@ -17,6 +17,7 @@ const {
 } = require('./helpers.js');
 
 const ethers = require('../ethers.umd.min.js');
+require('../src/app-bundle.js').installContractsDomainPorts({ getEthers: () => ethers });
 
 const USDC_ARB = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
 const RECIPIENT = `0x${'22'.repeat(20)}`;

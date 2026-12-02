@@ -27,6 +27,10 @@ const {
   createMockDomElement
 } = require('./helpers.js');
 
+require('../src/app-bundle.js').installContractsDomainPorts({
+  getEthers: () => require('../ethers.umd.min.js')
+});
+
 // INVARIANT(B)：原生平台桥/Info.plist/Manifest 不是 JS，Node 无法执行；扫描即目标（生物识别与深链桥契约）。
 test('v6.7 Stage A: Zero-flash App Lock, 1-minute auto-lock, Native Privacy Blur & AGENTS.md Git Rule', async () => {
   const agentsMd = fs.readFileSync(path.join(ROOT_DIR, 'AGENTS.md'), 'utf8');

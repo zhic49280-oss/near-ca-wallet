@@ -4,7 +4,6 @@
 
 import * as nearStorageMiscModule from './storage-misc.mjs';
 import * as earnMultichainExitModule from './earn-multichain-exit.mjs';
-import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createNearStorageContractsHost(opts, peers) {
   const { rt } = opts || {};
@@ -44,23 +43,15 @@ export function createNearStorageContractsHost(opts, peers) {
       throw err;
     }
 
-    const EARN_DOMAIN_PATHS = {
-      earnRedeem: './domain/earn/redeem.mjs',
-      earnExit: './domain/earn/exit.mjs',
-      earnPositions: './domain/earn/positions.mjs',
-      earnErrors: './domain/earn/errors.mjs'
-    };
-    let _earnDomainWarned = false;
+    const EARN_DOMAIN_PATHS = ['earnRedeem', 'earnExit', 'earnPositions', 'earnErrors'];
+    const _earnDomainWarned = false;
     function requireEarnDomain(name) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
-      const mod = bridge || (EARN_DOMAIN_PATHS[name] ? loadSrcModule(EARN_DOMAIN_PATHS[name]) : null);
+      const mod = EARN_DOMAIN_PATHS.includes(name) && typeof rt.getDomainPort === 'function'
+        ? rt.getDomainPort(name)
+        : null;
       if (mod) return mod;
-      if (!_earnDomainWarned) {
-        _earnDomainWarned = true;
-        console.warn('[legacy] Earn redeem/exit/positions domain bridge unavailable; these flows will fail explicitly');
-      }
-      const err = new Error(t('工具模块暂不可用，请刷新页面后重试', 'Tools module unavailable, please refresh and retry'));
-      err.code = 'EARN_DOMAIN_UNAVAILABLE';
+      const err = new Error(`EARN_DOMAIN_PORT_REQUIRED:${String(name || '')}`);
+      err.code = 'EARN_DOMAIN_PORT_REQUIRED';
       throw err;
     }
 

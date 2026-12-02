@@ -13,6 +13,10 @@ const {
   jsonResponse
 } = require('./helpers');
 
+require('../src/app-bundle.js').installContractsDomainPorts({
+  getEthers: () => require('../ethers.umd.min.js')
+});
+
 function makeMockElement(id = '') {
   const classes = new Set();
   const el = {
