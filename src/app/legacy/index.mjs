@@ -15,6 +15,18 @@ import './modules/near-intents.mjs';
 import './modules/chain-contracts.mjs';
 import './modules/earn-helpers.mjs';
 import './modules/send-sheet.mjs';
+import './modules/send-receipt.mjs';
+import './modules/home-shell.mjs';
+import './modules/tx-flow-ui.mjs';
+import './modules/token-picker.mjs';
+// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）/ exec adapters（121+122）互相经
+// 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
+import './modules/swap-state.mjs';
+import './modules/swap-catalog.mjs';
+import './modules/swap-quote.mjs';
+import './modules/swap-orders.mjs';
+import './modules/swap-exec-adapters.mjs';
+import './modules/perps-core.mjs';
 import './modules/perps-chart.mjs';
 import './modules/perps-chart-canvas.mjs';
 import './modules/perps-orderbook.mjs';

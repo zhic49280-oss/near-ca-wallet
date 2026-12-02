@@ -1,64 +1,30 @@
-  // 回执面板（#send-tx-receipt）由 Preact SendReceiptPanel 独占；本分片只取 Domain 视图模型并推 props。
-  function resetSendTxReceipt() {
-    pushSendPanelProps('send-tx-receipt', { visible: false });
-    $('send-tx-receipt')?.classList.add('hidden');
-    $('btn-confirm-send')?.classList.remove('hidden');
+  // 回执面板（#send-tx-receipt）与确认步骤摘要的薄桥：唯一实现在 src/app/legacy/modules/send-receipt.mjs。
+  // Domain 视图模型（src/domain/send/{receipt,preview}.mjs）与 Preact 面板仍是唯二实现来源，本片只做宿主注入与同名转发。
+  let __sendReceiptBound = false;
+  function __sendReceipt() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const api = (g && g['Near' + 'CASendReceipt']) || (safeRequire('./app/legacy/modules/send-receipt.mjs') || {}).SEND_RECEIPT_API;
+    if (!api) throw new Error('[send] receipt module unavailable (src/app/legacy/modules/send-receipt.mjs)');
+    if (!__sendReceiptBound) {
+      __sendReceiptBound = true;
+      const fn = (f) => (typeof f === 'function' ? f : null);
+      api.bindSendReceiptHost({
+        $, t, formatBal, shortenAddr,
+        requireSendDomain: fn(typeof requireSendDomain === 'function' ? requireSendDomain : null),
+        pushSendPanelProps: fn(typeof pushSendPanelProps === 'function' ? pushSendPanelProps : null),
+        getExplorerTxUrl: fn(typeof getExplorerTxUrl === 'function' ? getExplorerTxUrl : null),
+        isValidHttpsUrl: fn(typeof isValidHttpsUrl === 'function' ? isValidHttpsUrl : null),
+        openTxDetailSheet: fn(typeof openTxDetailSheet === 'function' ? openTxDetailSheet : null),
+        closeAllSheets: fn(typeof closeAllSheets === 'function' ? closeAllSheets : null),
+        getSymbolPrice: fn(typeof getSymbolPrice === 'function' ? getSymbolPrice : null),
+        getTxFlowChainName: fn(typeof getTxFlowChainName === 'function' ? getTxFlowChainName : null),
+        formatTxFlowNum: fn(typeof formatTxFlowNum === 'function' ? formatTxFlowNum : null),
+        formatTxFlowUsd: fn(typeof formatTxFlowUsd === 'function' ? formatTxFlowUsd : null)
+      });
+    }
+    return api;
   }
 
-  function renderSendTxReceipt({ chain, symbol, amount, recipient, txHash, statusText, activityItem }) {
-    const recEl = $('send-tx-receipt');
-    if (!recEl) {
-      closeAllSheets();
-      return;
-    }
-    const domain = requireSendDomain('buildSendReceiptModel');
-    if (!domain) {
-      closeAllSheets();
-      return;
-    }
-    const rawUrl = typeof getExplorerTxUrl === 'function' ? getExplorerTxUrl(chain, txHash) : '';
-    const explorerUrl = domain.resolveSendReceiptExplorerUrl({
-      rawUrl,
-      isValidHttpsUrl: typeof isValidHttpsUrl === 'function' ? isValidHttpsUrl : null
-    });
-    const model = domain.buildSendReceiptModel(
-      { chain, symbol, amount, recipient, txHash, statusText, explorerUrl },
-      {
-        t,
-        formatAmount: (v, d) => formatBal(v, d),
-        shortenAddress: (a, h, tl) => shortenAddr(a, h, tl)
-      }
-    );
-    pushSendPanelProps('send-tx-receipt', {
-      visible: true,
-      rows: model.rows,
-      labels: model.labels,
-      explorerUrl: model.explorerUrl,
-      onDetail: () => {
-        if (typeof openTxDetailSheet === 'function') openTxDetailSheet(activityItem, 'sheet-send');
-      },
-      onDone: () => closeAllSheets()
-    });
-    recEl.classList.remove('hidden');
-    $('btn-confirm-send')?.classList.add('hidden');
-  }
-
-  // 确认弹窗与步骤摘要的组装规则在 Domain（src/domain/send/preview.mjs），这里只注入链名/格式化能力。
-  function buildSendTxFlowPlan({ asset, exactAmt, amountNum, recipient, isSameChain, detectedNet, targetEvmChain, preDestAsset, preQuotedCross, gasPlan }) {
-    if (!asset) return null;
-    const domain = requireSendDomain('buildSendPreviewPlan');
-    if (!domain) throw new Error('SEND_PREVIEW_DOMAIN_UNAVAILABLE');
-    const plan = domain.buildSendPreviewPlan(
-      { asset, exactAmountText: exactAmt, amountNum, recipient, isSameChain, detectedNet, targetEvmChain, destAsset: preDestAsset, crossQuote: preQuotedCross, gasPlan },
-      {
-        t,
-        chainName: (c) => (typeof getTxFlowChainName === 'function' ? getTxFlowChainName(c) : String(c || '').toUpperCase()),
-        formatNum: (v, dec) => (typeof formatTxFlowNum === 'function' ? formatTxFlowNum(v, dec) : String(v)),
-        formatUsd: (v) => (typeof formatTxFlowUsd === 'function' ? formatTxFlowUsd(v) : ''),
-        shortenAddress: (a) => shortenAddr(a),
-        symbolPrice: (s) => (typeof getSymbolPrice === 'function' ? getSymbolPrice(s) : 0)
-      }
-    );
-    if (!plan) throw new Error('SEND_PREVIEW_PLAN_EMPTY');
-    return { previewConfig: plan.previewConfig, steps: plan.steps };
-  }
+  function resetSendTxReceipt() { return __sendReceipt().resetSendTxReceipt(); }
+  function renderSendTxReceipt(args) { return __sendReceipt().renderSendTxReceipt(args); }
+  function buildSendTxFlowPlan(args) { return __sendReceipt().buildSendTxFlowPlan(args); }
