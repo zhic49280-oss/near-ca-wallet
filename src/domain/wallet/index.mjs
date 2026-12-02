@@ -49,6 +49,9 @@ import * as tokenDetailFlow from './token-detail-flow.mjs';
 import * as onboardingFlow from './onboarding-flow.mjs';
 import * as navigationFlow from './navigation-flow.mjs';
 import * as pickerQrController from './picker-qr-controller.mjs';
+// 应用解锁闸门 / 敏感操作二次验证 / 设备能力整形（010-security 的薄 delegate 用）。
+// 只发布纯函数引用：Vault 载荷与私钥始终留在旧分片与 src/infra/vault 之间，不经过这里。
+import * as walletSecurity from './security.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
@@ -114,3 +117,4 @@ publishExecutionBridge('tokenDetail', { ...tokenDetailHistory, ...tokenDetailFlo
 publishExecutionBridge('onboardingFlow', onboardingFlow);
 publishExecutionBridge('navigationFlow', navigationFlow);
 publishExecutionBridge('pickerQrController', pickerQrController);
+publishExecutionBridge('walletSecurity', walletSecurity);
