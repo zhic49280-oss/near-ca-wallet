@@ -3,7 +3,7 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
-import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getHyperliquid, getInfra, getIntents, getState, getTokens, resetFormFields, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t } from './core.mjs';
+import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getHyperliquid, getInfra, getIntents, getState, getTokens, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t } from './core.mjs';
 import { isAppInBackground } from './lifecycle.mjs';
 import { setSwapPanelMode } from './limit.mjs';
 import { closeAllSheets, openSheet, switchTab } from './navigation.mjs';
@@ -14,6 +14,9 @@ import { applyOptimisticChainSpend, recordWalletActivity, refreshAllBalancesAsyn
 import { createPerpsCoreFeature } from '../../store/perps-core.mjs';
 import { createPerpsChartFeature } from '../../store/perps-chart.mjs';
 import { createPerpsChartCanvasFeature } from '../../store/perps-canvas.mjs';
+import { createPerpsOrderbookFeature } from '../../store/perps-orderbook.mjs';
+import { createPerpsTradeFeature } from '../../store/perps-trade.mjs';
+import { createPerpsFundingFeature } from '../../store/perps-funding.mjs';
 const root = globalThis;
 
   // ==================== Perpetual Futures (Hyperliquid) Controller（UI 装配） ====================
@@ -86,32 +89,7 @@ const root = globalThis;
   // 几何/窗口/降采样/SVG 序列化在 src/domain/perps/chart*.mjs，装配壳在
   // src/app/store/perps-chart.mjs；本分片只做宿主端口注入与同名转发。
   // 交叉调用（161 ↔ 161b ↔ 162 ↔ 163 ↔ 164）在调用期按名字解析，避免模块顶层互相 import 成环。
-  const __PERPS_BRIDGE_SUFFIXES = ['Orderbook', 'Trade', 'Funding'];
-  const __PERPS_MODULE_PATHS = {
-    Orderbook: './app/legacy/modules/perps-orderbook.mjs',
-    Trade: './app/legacy/modules/perps-trade.mjs',
-    Funding: './app/legacy/modules/perps-funding.mjs'
-  };
-
-  function __perpsClusterApi(suffix, relPath) {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = g ? g['Near' + 'CAPerps' + suffix] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    return typeof safeRequire === 'function' ? safeRequire(relPath) : null;
-  }
-
-  function __perpsBridgeLookup(name) {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    for (let i = 0; i < __PERPS_BRIDGE_SUFFIXES.length; i += 1) {
-      const api = g ? g['Near' + 'CAPerps' + __PERPS_BRIDGE_SUFFIXES[i]] : null;
-      if (api && typeof api[name] === 'function') return api[name];
-    }
-    return null;
-  }
-
-  // 少数入口仍以薄桥/旧分片函数存在（渲染顺序、周期偏好保存归属 160），模块照样按名字回调到它们。
-  // 161 / 161b 已下沉 store，跨模块按名字回调直接命中本分片的同名转发。
+  // 盘口/交易/资金三个模块已下沉 src/app/store，与图表同层，由本分片静态 import 装配。
   const __PERPS_LOCAL_PEERS = {
     renderPerpView: () => renderPerpView,
     savePerpIntervalPrefs: () => savePerpIntervalPrefs,
@@ -134,36 +112,19 @@ const root = globalThis;
     updatePerpCrosshairOverlay: () => updatePerpCrosshairOverlay
   };
 
+  let __perpOrderbookFeature = null;
+  let __perpTradeFeature = null;
+  let __perpFundingFeature = null;
+
   function __perpsPeer(name) {
     const local = __PERPS_LOCAL_PEERS[name];
     if (local) return local();
-    const hit = __perpsBridgeLookup(name);
-    if (hit) return hit;
-    if (typeof safeRequire === 'function') {
-      __PERPS_BRIDGE_SUFFIXES.forEach((suffix) => safeRequire(__PERPS_MODULE_PATHS[suffix]));
-      return __perpsBridgeLookup(name);
+    const features = [__perpOrderbookFeature, __perpTradeFeature, __perpFundingFeature];
+    for (let i = 0; i < features.length; i += 1) {
+      const api = features[i];
+      if (api && typeof api[name] === 'function') return api[name];
     }
     return null;
-  }
-
-  // 宿主端口：perps 簇剩余模块共用同一份能力集合（全部是 IIFE 作用域里的函数/引用）。
-  function __perpsHostCore() {
-    return {
-      $, getState, t, showToast, formatBal, formatPerpPx, formatCompactUsd, escapeHtml, resetFormFields, shortenAddr,
-      perpDomainFn, getPerpsDomain, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpDisplayPair, getPerpFavoriteCoins,
-      syncPerpInputUnitUI, evaluatePerpOrderState, updatePerpTpSlEstimateTooltip, getPerpIntervalLabel, savePerpIntervalPrefs,
-      getTokens, getHyperliquid, getContracts, getInfra, getIntents, openSheet, closeAllSheets, switchTab, setSwapPanelMode,
-      verifySecurityAuthAsync, openTxPreviewModalAsync, closeTxFlowModal, createTxStepperController, ensureEthersLoaded,
-      showConfirmDialogAsync, refreshAllBalancesAsync, isAppInBackground, isAppLocked, getSendSourceEntriesForWallet,
-      isNativeSendAsset, getWalletTokenRawBaseUnits, applyOptimisticChainSpend, recordWalletActivity, getTxFlowChainName,
-      formatTxFlowNum, safeRequire, peer: __perpsPeer, clearPerpPctDots,
-      getOverviewScrollY: () => shared.perpOverviewScrollY,
-      setOverviewScrollY: (y) => { shared.perpOverviewScrollY = Number(y) || 0; }
-    };
-  }
-
-  function __perpsTryBind(getApi) {
-    try { getApi(); } catch (_) { /* bundle 未加载时延后到首次调用再抛，避免整份旧脚本起不来 */ }
   }
 
   // Preact 图表 HUD 挂载函数由框架命名空间晚绑定（bundle 未加载时回落 Domain HUD HTML）。
@@ -206,25 +167,21 @@ const root = globalThis;
   function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) { return __perpsChartCanvasFeature.ensurePerpChartCanvasState(host, cachedRect, skipResize); }
   function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) { return __perpsChartCanvasFeature.drawPerpCandleCanvas(host, candles, market, selectedIdx, opts); }
   function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) { return __perpsChartCanvasFeature.renderPerpChartHost(host, candles, market, selectedIdx, forceRedraw); }
-  // ==================== Perps Orderbook / Trade Screen（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/perps-orderbook.mjs（模块求值发布 globalThis.NearCAPerpsOrderbook）。
-  // 本分片只保留三件旧层专属的事：渲染顺序（含票面「不回读 DOM」策略）、交易页进出的滚动位置、同名转发。
+  // ==================== Perps Orderbook / Trade Screen（UI 装配） ====================
+  // 盘口聚合/概览/票面在 src/domain/perps/{orderbook,view-model,ui-state}.mjs，装配壳在
+  // src/app/store/perps-orderbook.mjs；本分片只保留三件旧层专属的事：渲染顺序（含票面「不回读 DOM」策略）、
+  // 交易页进出的滚动位置、同名转发。
 
-  
-
-  let __perpOrderbookApi = null;
-  function __perpOrderbook() {
-    if (__perpOrderbookApi) return __perpOrderbookApi;
-    const api = __perpsClusterApi('Orderbook', './app/legacy/modules/perps-orderbook.mjs');
-    if (!api) throw new Error('[perps] orderbook module unavailable (src/app/legacy/modules/perps-orderbook.mjs)');
-    __perpOrderbookApi = api;
-    api.bindPerpsOrderbookHost(__perpsHostCore());
-    return api;
-  }
-  __perpsTryBind(__perpOrderbook);
+  __perpOrderbookFeature = createPerpsOrderbookFeature({
+    $, getState, t, showToast, escapeHtml, formatPerpPx, formatCompactUsd, resetFormFields,
+    getTokens, getHyperliquid, getContracts, getInfra, getSelectedPerpMarket, resolvePerpMarginBounds,
+    getPerpFavoriteCoins, getPerpIntervalLabel, formatPerpDisplayPair, evaluatePerpOrderState, updatePerpTpSlEstimateTooltip,
+    syncPerpInputUnitUI, clearPerpPctDots, resolveDomainFn: __perpsResolveDomainFn, peer: __perpsPeer
+  });
+  const __perpOrderbook = () => __perpOrderbookFeature;
 
   function renderPerpView() {
-    __perpOrderbook().renderSurface();
+    __perpOrderbookFeature.renderSurface();
     renderPerpOrderbook();
     if (typeof syncPerpInputUnitUI === 'function') syncPerpInputUnitUI();
     evaluatePerpOrderUI(false);
@@ -234,7 +191,7 @@ const root = globalThis;
   function openPerpTradeScreen(coin) {
     const st = getState();
     if (st.perp.subView !== 'trade') shared.perpOverviewScrollY = readPerpViewportScrollY();
-    __perpOrderbook().prepareTradeEntry(coin);
+    __perpOrderbookFeature.prepareTradeEntry(coin);
     renderPerpView();
     scrollPerpViewportTo(0);
     refreshPerpOrderbookAndCandlesAsync().catch(() => {});
@@ -243,7 +200,7 @@ const root = globalThis;
 
   function backToPerpOverview() {
     if (typeof stopPerpChartMotion === 'function') stopPerpChartMotion();
-    __perpOrderbook().resetToOverview();
+    __perpOrderbookFeature.resetToOverview();
     renderPerpView();
     scrollPerpViewportTo(shared.perpOverviewScrollY);
   }
@@ -277,22 +234,20 @@ const root = globalThis;
   function fillPerpLimitPrice(px) { return __perpOrderbook().fillPerpLimitPrice(px); }
   function setPerpBottomTab(tab) { return __perpOrderbook().setPerpBottomTab(tab); }
   function setPerpMarketFilter(filter) { return __perpOrderbook().setPerpMarketFilter(filter); }
-  // ==================== 永续交易页接线层（薄桥） ====================
-  // 实时会话 / 行情装载 / 交易动作编排唯一实现 = src/app/legacy/modules/perps-trade.mjs；
-  // 实时传输在 src/infra/hyperliquid/perp-ws-feed.mjs（createPerpLiveController 内部）。本分片只做宿主注入、
-  // 会话装配与同名转发，渲染仍是 Preact（PerpOrderTicketColumn / PerpBottomListPanel / PerpTpSlSheetPanel）。
-  let __perpTradeApi = null;
-  function __perpTrade() {
-    if (__perpTradeApi) return __perpTradeApi;
-    const api = __perpsClusterApi('Trade', './app/legacy/modules/perps-trade.mjs');
-    if (!api) throw new Error('[perps] trade module unavailable (src/app/legacy/modules/perps-trade.mjs)');
-    __perpTradeApi = api;
-    api.bindPerpsTradeHost(__perpsHostCore());
-    return api;
-  }
-  __perpsTryBind(__perpTrade);
-  // 会话装配（语言监听 + 首帧 Preact 刷新信号）只在模块可用时执行；缺失时留待首次调用报错。
-  if (__perpTradeApi) __perpTradeApi.initializePerpTradeSession();
+  // ==================== 永续交易页接线层（UI 装配） ====================
+  // 实时会话 / 行情装载 / 交易动作编排在 ../../domain/perps/{live-controller,trade-actions}.mjs，
+  // 装配壳在 src/app/store/perps-trade.mjs；实时传输在 src/infra/hyperliquid/perp-ws-feed.mjs。
+  // 本分片只做端口注入、会话装配与同名转发，渲染仍是 Preact（PerpOrderTicketColumn / PerpBottomListPanel / PerpTpSlSheetPanel）。
+  __perpTradeFeature = createPerpsTradeFeature({
+    $, getState, t, showToast, formatPerpPx, getHyperliquid, getContracts, getInfra, getSelectedPerpMarket,
+    isAppInBackground, openSheet, closeAllSheets, openTxPreviewModalAsync, verifySecurityAuthAsync,
+    closeTxFlowModal, createTxStepperController, ensureEthersLoaded, showConfirmDialogAsync,
+    setOverviewScrollY: (y) => { shared.perpOverviewScrollY = Number(y) || 0; },
+    resolveDomainFn: __perpsResolveDomainFn, peer: __perpsPeer
+  });
+  const __perpTrade = () => __perpTradeFeature;
+  // 会话装配（语言监听 + 首帧 Preact 刷新信号）。
+  __perpTradeFeature.initializePerpTradeSession();
 
   function refreshPerpOrderbookAndCandlesAsync() { return __perpTrade().refreshPerpOrderbookAndCandlesAsync(); }
   function loadOlderPerpCandlesAsync() { return __perpTrade().loadOlderPerpCandlesAsync(); }
@@ -314,26 +269,24 @@ const root = globalThis;
   function quickTransferSpotToPerpUI(...args) { return __perpTrade().quickTransferSpotToPerpUI(...args); }
   function formatPerpError(err, zh, en) { return __perpTrade().formatPerpError(err, zh, en); }
   function tpslToastText(code) { return __perpTrade().tpslToastText(code); }
-  // ==================== Perps 资金 sheet（薄桥） ====================
+  // ==================== Perps 资金 sheet（UI 装配） ====================
   // 渲染唯一实现 = src/app/components/PerpFundingPanel.jsx（经 globalThis.__NEARCA_PERP_FUNDING_PANEL__ 落笔）；
   // 报价防抖 / 到账轮询 / 入金提现执行编排在 Domain（funding-view / funding-transfer / funding-exec），
-  // 模块化实现在 src/app/legacy/modules/perps-funding.mjs。本分片只保留三件旧层专属的事：
+  // 装配壳在 src/app/store/perps-funding.mjs。本分片只保留三件旧层专属的事：
   // UI 入口重入锁、到账轮询会话（网络端口 + 前后台暂停）、同名转发。
 
   let _perpFundingBusy = false;
   let _perpDepositPoller = null;
   let _perpOneClickVisBoundDoc = null;
 
-  let __perpFundingApi = null;
-  function __perpFunding() {
-    if (__perpFundingApi) return __perpFundingApi;
-    const api = __perpsClusterApi('Funding', './app/legacy/modules/perps-funding.mjs');
-    if (!api) throw new Error('[perps] funding module unavailable (src/app/legacy/modules/perps-funding.mjs)');
-    __perpFundingApi = api;
-    api.bindPerpsFundingHost(__perpsHostCore());
-    return api;
-  }
-  __perpsTryBind(__perpFunding);
+  __perpFundingFeature = createPerpsFundingFeature({
+    $, getState, t, showToast, formatBal, shortenAddr, resetFormFields, getHyperliquid, getContracts, getIntents,
+    getSendSourceEntriesForWallet, isNativeSendAsset, getWalletTokenRawBaseUnits, openTxPreviewModalAsync,
+    verifySecurityAuthAsync, closeTxFlowModal, createTxStepperController, ensureEthersLoaded,
+    applyOptimisticChainSpend, recordWalletActivity, refreshAllBalancesAsync, getTxFlowChainName, formatTxFlowNum,
+    closeAllSheets, switchTab, setSwapPanelMode, openSheet, resolveDomainFn: __perpsResolveDomainFn, peer: __perpsPeer
+  });
+  const __perpFunding = () => __perpFundingFeature;
 
   function isPerpOneClickPollBackgrounded() {
     return Boolean((typeof document !== 'undefined' && document.hidden) || (typeof isAppInBackground === 'function' && isAppInBackground()));
@@ -434,4 +387,4 @@ const root = globalThis;
   function setPerpFundingTab(tab) { return __perpFunding().setPerpFundingTab(tab); }
   function schedulePerpOneClickQuote(isOriginChange = false) { return __perpFunding().schedulePerpOneClickQuote(isOriginChange); }
 
-export { getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_BRIDGE_SUFFIXES, __PERPS_MODULE_PATHS, __perpsClusterApi, __perpsBridgeLookup, __PERPS_LOCAL_PEERS, __perpsPeer, __perpsHostCore, __perpsTryBind, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbookApi, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTradeApi, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFundingApi, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };
+export { getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_LOCAL_PEERS, __perpsPeer, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };

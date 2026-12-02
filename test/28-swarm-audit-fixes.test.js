@@ -252,7 +252,7 @@ test('Wave-5: single funding rate without #perp-funding-rate & desktop mouse dra
   ].join('\n');
   assert.equal(perpsViewSrc.includes('perp-funding-rate'), false, 'PerpsView.jsx must not render duplicate #perp-funding-rate');
 
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/legacy/modules/perps-orderbook.mjs'), 'utf8');
+  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook.mjs'), 'utf8');
   assert.equal(obPartSrc.includes('perp-funding-rate'), false, 'perps-orderbook must not reference removed #perp-funding-rate');
 
 
