@@ -12,6 +12,10 @@
 //
 // 与 store/tx-detail-actions.mjs 的接线点同一思路，只是粒度从单点扩到旧表面端口集合。
 
+import { h, render } from 'preact';
+import { isRealDomNode } from '../components/realDom.js';
+import { isPanelSlotRegistered, setPanelProps } from './useWalletStore.js';
+
 const ports = Object.create(null);
 
 /** 登记端口：bundle 的每个自有属性按属性描述符原样落到端口表（getter 保持活绑定）。 */
@@ -69,4 +73,22 @@ export function hostDeps(extra) {
       return typeof prop === 'string' && hasLegacyHostPort(prop);
     }
   });
+}
+
+/**
+ * 挂载或推送 Preact 面板属性：真实 DOM 且已注册 PanelSlot 时走 setPanelProps，
+ * 未注册时直接 render；非真实 DOM（Node 最小桩）只同步已注册槽位并返回 false。
+ */
+export function mountPanel(containerEl, Component, props = {}) {
+  if (!containerEl) return false;
+  if (!isRealDomNode(containerEl)) {
+    if (containerEl.id && isPanelSlotRegistered(containerEl.id)) setPanelProps(containerEl.id, props || {});
+    return false;
+  }
+  if (containerEl.id && isPanelSlotRegistered(containerEl.id)) {
+    setPanelProps(containerEl.id, props || {});
+    return true;
+  }
+  render(h(Component, props || {}), containerEl);
+  return true;
 }

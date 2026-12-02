@@ -8,6 +8,7 @@
 //   RPC 池）与 Chains（限价单适配器）才能组装过渡期全局；分层规则对组合根有同样的例外，
 //   这里沿用并在 .dependency-cruiser.cjs 中声明（随过渡全局一起删除）。
 // - 业务实现一律不在本目录：这里只做引用装配与同名转发，不新增任何逻辑。
+import './platform-ports.mjs';
 import '../store/state-surface.mjs';
 import '../store/intents.mjs';
 import '../store/hyperliquid.mjs';
@@ -26,7 +27,7 @@ import * as wc from '../store/wc-host.mjs';
 import * as limit from '../store/limit-ui.mjs';
 import * as send from '../store/send-host.mjs';
 import * as earn from '../store/earn-wiring.mjs';
-import './nearca-ui.mjs';
+import { NearCAUI, globalHandlers } from './nearca-ui.mjs';
 import { registerLegacyHostPorts } from '../store/host-ports.mjs';
 import { registerLegacyPeers } from '../store/legacy-peers.mjs';
 import { buildInjectedProviderScript } from '../../infra/dapp/injected-provider.mjs';
@@ -42,6 +43,8 @@ import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
 import * as wcEvmPorts from '../../chains/evm/wc-ports.mjs';
 import * as wcSolanaPorts from '../../chains/solana/wc-ports.mjs';
 import * as wcNearPorts from '../../chains/near/wc-ports.mjs';
+import * as nearKeysOps from '../../chains/near/keys-ops.mjs';
+import * as solanaRentChains from '../../chains/solana/rent.mjs';
 import { createQrHardware } from '../../infra/qr/scanner.mjs';
 import { createBalanceFanout, settleFetch } from '../../infra/balance-fanout.mjs';
 import {
@@ -63,6 +66,8 @@ registerLegacyHostPorts({
   'platform.wcInfra': wcInfra,
   'platform.wcChains': { evm: wcEvmSigner, solana: wcSolanaSigner, near: wcNearSigner },
   'platform.wcChainPorts': { evm: wcEvmPorts, solana: wcSolanaPorts, near: wcNearPorts },
+  'platform.nearKeysOps': nearKeysOps,
+  'platform.solanaRent': solanaRentChains,
   'platform.createQrHardware': createQrHardware,
   'platform.createBalanceFanout': createBalanceFanout,
   'platform.settleFetch': settleFetch,
@@ -113,6 +118,7 @@ registerLegacyHostPorts({
   stopOrderStatusPolling: swapExec.stopOrderStatusPolling,
   // perps（security 的前台暂停实时流）
   pausePerpOneClickDepositPolling: perps.pausePerpOneClickDepositPolling,
+  stopPerpOneClickDepositPolling: perps.stopPerpOneClickDepositPolling,
   pausePerpRealtime: perps.pausePerpRealtime,
   refreshPerpDataAsync: perps.refreshPerpDataAsync,
   stopPerpLiveFeed: perps.stopPerpLiveFeed,
@@ -208,7 +214,10 @@ lifecycle.installLifecyclePorts({
   renderWcCards: wc.renderWcCards,
   renderWcSessions: wc.renderWcSessions,
   getAppLockState: () => security._appLockState,
-  getLastTokenDetailMergedItems: () => wallet._lastTokenDetailMergedItems
+  getLastTokenDetailMergedItems: () => wallet._lastTokenDetailMergedItems,
+  resolveUiHandler: (name) => (typeof globalHandlers[name] === 'function'
+    ? globalHandlers[name]
+    : (typeof NearCAUI[name] === 'function' ? NearCAUI[name] : null))
 });
 
 // 导航端口：视图切换/关闭面板/语言重绘依赖的跨宿主能力。

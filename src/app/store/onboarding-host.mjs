@@ -5,7 +5,9 @@
 // shared.backupRevealActive / shared.lastBackupRows 留在本模块作用域（lifecycle 直接读 reveal 状态），
 // 由模块经访问器读写。
 
-import { legacyFramework, legacyUI } from './legacy-globals.mjs';
+import { legacyHostPort, mountPanel } from './host-ports.mjs';
+import { BackupSecretsPanel, WalletListPanel } from '../components/WalletManagerPanels.jsx';
+import { OnboardSeedGridPanel } from '../components/RemainingIslandsPanels.jsx';
 import { shared } from './legacy-shared-state.mjs';
 import { $, copyText, escapeHtml, getContracts, getCrypto, getState, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError, unmountPreactContainer } from './legacy-core.mjs';
 import { ensureWalletVaultAsync, renderAll } from './lifecycle.mjs';
@@ -50,6 +52,12 @@ const renderWcCards = port('renderWcCards');
 const renderWcSessions = port('renderWcSessions');
 const cleanupWalletConnectForDeletedWalletAsync = port('cleanupWalletConnectForDeletedWalletAsync');
 
+const __onboardingFramework = {
+  mountBackupSecretsPanel: (containerEl, props = {}) => mountPanel(containerEl, BackupSecretsPanel, props),
+  mountOnboardSeedGrid: (containerEl, props = {}) => mountPanel(containerEl, OnboardSeedGridPanel, props),
+  mountWalletListPanel: (containerEl, props = {}) => mountPanel(containerEl, WalletListPanel, props)
+};
+
 function __onboard() {
   if (__onboardApi) return __onboardApi;
   const fn = (n) => (typeof n === 'function' ? n : null);
@@ -58,11 +66,14 @@ function __onboard() {
     escapeHtml, shortenAddr, unmountPreactContainer, copyText, openSheet, closeAllSheets, switchTab,
     renderAll, renderHeaderAndHero, refreshAllBalancesAsync, ensureWalletVaultAsync, verifySecurityAuthAsync,
     showConfirmDialogAsync, resetFormFields, clearDAppWalletConnections, syncDAppSessionForWallet,
-    getFramework: () => legacyFramework(),
+    getFramework: () => __onboardingFramework,
     stopPerpLiveFeed: fn(typeof stopPerpLiveFeed === 'function' ? stopPerpLiveFeed : null),
     stopOrderStatusPolling: fn(typeof stopOrderStatusPolling === 'function' ? stopOrderStatusPolling : null),
     stopPerpOneClickDepositPolling: fn(typeof stopPerpOneClickDepositPolling === 'function' ? stopPerpOneClickDepositPolling : null),
-    stopPerpOneClickDepositPollingFallback: () => (legacyUI() && legacyUI().stopPerpOneClickDepositPolling ? legacyUI().stopPerpOneClickDepositPolling() : undefined),
+    stopPerpOneClickDepositPollingFallback: () => {
+      const fnRef = legacyHostPort('stopPerpOneClickDepositPolling');
+      return typeof fnRef === 'function' ? fnRef() : undefined;
+    },
     hasPendingSwapFollowUp: fn(typeof hasPendingSwapFollowUp === 'function' ? hasPendingSwapFollowUp : null),
     startOrderStatusPolling: fn(typeof startOrderStatusPolling === 'function' ? startOrderStatusPolling : null),
     resetPerpOrderForm: fn(typeof resetPerpOrderForm === 'function' ? resetPerpOrderForm : null),

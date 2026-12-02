@@ -8,9 +8,12 @@
 // 具体编排仍依赖 Domain：Domain 的判定（lifecycle / boot-plan / app-bootstrap）经 NearCAExecution 桥
 // 或 Node require 解析，缺桥时不恢复、不轮询、不重载并留痕一次（与原实现一致）。
 
-import { legacyExecution, legacyFramework, legacyUI } from './legacy-globals.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, getInfra, getState, renderConfirmDialogSheet, showToast, t } from './legacy-core.mjs';
+import * as walletLifecycleDomain from '../../domain/wallet/lifecycle.mjs';
+import * as walletBootPlanDomain from '../../domain/wallet/boot-plan.mjs';
+import * as walletAppBootstrapDomain from '../../domain/wallet/app-bootstrap.mjs';
+import { splitWalletState } from '../../domain/wallet/index.mjs';
 
 const root = globalThis;
 
@@ -108,21 +111,14 @@ let _langRenderBound = false;
 let _capAppBackgrounded = false;
 let _warnedLifecycleBridge = false;
 
-// 生命周期与启动编排纯判定在 Domain（lifecycle.mjs / boot-plan.mjs / app-bootstrap.mjs）：
-// 浏览器读 NearCAExecution.*，Node 旧单测直接 require；缺桥时不做恢复/轮询/重载（fail-closed）并留痕一次。
+// 生命周期与启动编排纯判定在 Domain（lifecycle.mjs / boot-plan.mjs / app-bootstrap.mjs），直接静态 import。
 function requireDomainModule(specifier) {
   try { return require(specifier); } catch (_) { return null; }
 }
 let _walletLifecycleDomain = undefined;
 function domainModules() {
   if (_walletLifecycleDomain === undefined) {
-    const bridge = legacyExecution();
-    _walletLifecycleDomain = ['walletLifecycle', 'walletBootPlan', 'walletAppBootstrap']
-      .map((name) => (bridge && bridge[name]) || null).filter(Boolean);
-    if (!_walletLifecycleDomain.length && typeof require === 'function') {
-      _walletLifecycleDomain = ['./domain/wallet/lifecycle.mjs', './domain/wallet/boot-plan.mjs', './domain/wallet/app-bootstrap.mjs']
-        .map(requireDomainModule).filter(Boolean);
-    }
+    _walletLifecycleDomain = [walletLifecycleDomain, walletBootPlanDomain, walletAppBootstrapDomain].filter(Boolean);
     if (!_walletLifecycleDomain.length) console.warn('[lifecycle] Domain lifecycle unavailable; resume/polling disabled (fail-closed)');
   }
   return _walletLifecycleDomain;
@@ -276,8 +272,8 @@ function resolveLifecycleHandler(name) {
   if (typeof local === 'function') return local;
   const host = typeof globalThis !== 'undefined' ? globalThis : null;
   if (host && typeof host[name] === 'function') return host[name];
-  const ui = legacyUI();
-  return ui && typeof ui[name] === 'function' ? ui[name] : null;
+  const uiResolver = portFn('resolveUiHandler');
+  return uiResolver ? uiResolver(name) : null;
 }
 function initDelegatedEventListeners() {
   const binding = bootPlan('planDelegatedBinding', { bound: _delegatedListenersBound, hasDocument: typeof document !== 'undefined' && typeof document.addEventListener === 'function' });
@@ -323,13 +319,12 @@ function renderAll() {
 }
 async function ensureWalletVaultAsync(st) {
   const infra = getInfra();
-  const fw = legacyFramework();
   // 建/迁移 vault 的编排在 Domain（lifecycle.bootstrapWalletVault）；这里只注入 infra 与 dev 开关。
   const bootstrap = lifecycleFn('bootstrapWalletVault');
-  if (!infra || !fw || typeof fw.splitWalletState !== 'function' || !bootstrap) return;
+  if (!infra || typeof splitWalletState !== 'function' || !bootstrap) return;
   let devEnabled = false;
   try { devEnabled = typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1'; } catch (_) {}
-  const result = await bootstrap({ infra, state: st, splitWalletState: fw.splitWalletState, devEnabled });
+  const result = await bootstrap({ infra, state: st, splitWalletState, devEnabled });
   if (result && result.status === 'failed' && typeof showToast === 'function') {
     showToast(t('安全保险柜暂不可用，本次仍使用旧存储；请重试', 'Secure vault unavailable; using legacy storage this session.'));
   }

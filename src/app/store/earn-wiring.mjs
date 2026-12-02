@@ -3,7 +3,8 @@
 // 跨表面依赖（导航/鉴权/兑换流程/钱包视图）不静态 import 其它 legacy surface（会与 surface→store 形成环，
 // no-circular 门禁直接红），改为组合根 composition/nearca-ui.mjs 调用 bindEarnWiringPorts 注入。
 
-import { legacyFramework } from './legacy-globals.mjs';
+import { mountPanel } from './host-ports.mjs';
+import { EarnPoolsPanel } from '../components/EarnPoolsPanel.jsx';
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
 import * as earnDomain from '../../domain/earn/index.mjs';
 import { EARN_API } from './earn.mjs';
@@ -54,7 +55,10 @@ const root = globalThis;
   // 本分片只留旧层专属的两件事：质押池列表的 Preact 挂载 + 无框架 innerHTML 兜底、UI 入口同名转发。
   // 169 通过宿主端口取 getEarnCtrl()，名字与返回形状保持不变；编排/状态机仍在 src/domain/earn/。
 
-  const getEarnFw = () => legacyFramework();
+  const __earnFramework = {
+    mountEarnPoolsPanel: (containerEl, props = {}) => mountPanel(containerEl, EarnPoolsPanel, props)
+  };
+  const getEarnFw = () => __earnFramework;
 
   let __earnApi = null;
   function __earn() {

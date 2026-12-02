@@ -4,14 +4,29 @@
 // 跨表面依赖（导航/安全/发送/兑换/钱包视图/生命周期）不静态 import 其它 legacy surface——那会与
 // surface→store 形成双向环（no-circular 门禁变红）；改由组合根 composition/nearca-ui.mjs 调 bindHubWiringPorts 注入。
 
-import { legacyExecution, legacyFramework } from '../store/legacy-globals.mjs';
+import { legacyHostPort, mountPanel } from './host-ports.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';
 import * as toolsUiController from '../../domain/tools/tools-ui-controller.mjs';
-import * as contactsAddress from '../../domain/contacts/address.mjs';
+import * as contactsDomainModule from '../../domain/contacts/index.mjs';
 import { loadSrcModule } from './src-module-loader.mjs';
+import { MiningTelemetryPanel, MiningWorkersPanel } from '../components/MiningProPanel.jsx';
+import { NearStoragePanel, SolRentPanel } from '../components/HubToolsPanels.jsx';
+import { ContactsPanel } from '../components/ContactsPanel.jsx';
 const root = globalThis;
+
+const __hubFramework = {
+  mountMiningTelemetryPanel: (containerEl, props = {}) => mountPanel(containerEl, MiningTelemetryPanel, props),
+  mountMiningWorkersPanel: (containerEl, props = {}) => mountPanel(containerEl, MiningWorkersPanel, props),
+  mountSolRentPanel: (containerEl, props = {}) => mountPanel(containerEl, SolRentPanel, props),
+  mountNearStoragePanel: (containerEl, props = {}) => mountPanel(containerEl, NearStoragePanel, props),
+  mountContactsPanel: (containerEl, props = {}) => mountPanel(containerEl, ContactsPanel, props),
+  isDuplicateContact: contactsDomainModule.isDuplicateContact,
+  createContactRecord: contactsDomainModule.createContactRecord,
+  removeContactById: contactsDomainModule.removeContactById,
+  isContactCompatibleWithNetwork: contactsDomainModule.isContactCompatibleWithNetwork
+};
 
   const __hubPorts = {
     openSheet: null, closeAllSheets: null, renderAll: null, openBackupKeysSheet: null,
@@ -41,10 +56,8 @@ const root = globalThis;
     walletHasLocalSolKey: (w) => Boolean(w && w.solPrivateSeedHex),
     checkNearRotationSameKey: (newMnemonic) => {
       const wallet = getState().getActiveWallet();
-      const g = typeof globalThis !== 'undefined' ? globalThis : null;
-      const execution = legacyExecution();
       const rel = './chains/near/keys-ops.mjs';
-      const ops = (execution && execution.nearKeysOps) || loadSrcModule(rel);
+      const ops = legacyHostPort('platform.nearKeysOps') || loadSrcModule(rel);
       if (!ops || typeof ops.checkNearRotationSameKey !== 'function') throw new Error('NEAR_KEYS_OPS_UNAVAILABLE');
       return ops.checkNearRotationSameKey({
         newMnemonic, currentPublicKeys: [wallet.nearPublicKey], currentMnemonic: wallet.mnemonic,
@@ -64,7 +77,7 @@ const root = globalThis;
         detectDeviceBiometricProfileAsync: __hubPorts.detectDeviceBiometricProfileAsync, requestBiometricAuth: __hubPorts.requestBiometricAuth, getNativeSecurityPlugin: __hubPorts.getNativeSecurityPlugin,
         getCachedBioProfile: () => (typeof __hubPorts.getCachedBioProfile === 'function' ? __hubPorts.getCachedBioProfile() : null),
         openBackupKeysSheet: typeof __hubPorts.openBackupKeysSheet === 'function' ? __hubPorts.openBackupKeysSheet : null,
-        getExecution: () => legacyExecution(),
+        getExecution: () => ({ nearKeysOps: legacyHostPort('platform.nearKeysOps') || loadSrcModule('./chains/near/keys-ops.mjs') || null }),
         ...__nearKeysSecretPorts
       };
     }
@@ -100,15 +113,12 @@ const root = globalThis;
   // 本分片仅保留 DOM 读写、Preact 面板挂载与静态 Web 环境检测端口。
 
   let _miningCtrl = null;
-  const miningFw = () => legacyFramework();
+  const miningFw = () => __hubFramework;
   const setMiningText = (id, text) => { const el = $(id); if (el) el.textContent = text; };
 
   function getMiningCtrl() {
     if (_miningCtrl) return _miningCtrl;
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const mod = (legacyExecution() && legacyExecution().toolsUi)
-      || toolsUiController
-      || null;
+    const mod = toolsUiController || null;
     if (!mod || typeof mod.createMiningController !== 'function') {
       throw Object.assign(new Error('Mining controller unavailable'), { code: 'MINING_CONTROLLER_UNAVAILABLE' });
     }
@@ -209,21 +219,18 @@ const root = globalThis;
   let _solRentRefreshPrev = '';
   let _solRentExecPrev = '';
 
-  const solRentFw = () => legacyFramework();
+  const solRentFw = () => __hubFramework;
 
   function getSolRentCtrl() {
     if (_solRentCtrl) return _solRentCtrl;
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const mod = (legacyExecution() && legacyExecution().toolsUi)
-      || toolsUiController
-      || null;
+    const mod = toolsUiController || null;
     if (!mod || typeof mod.createSolRentController !== 'function') {
       throw Object.assign(new Error('Solana rent controller unavailable'), { code: 'SOL_RENT_CONTROLLER_UNAVAILABLE' });
     }
     _solRentCtrl = mod.createSolRentController({
       getState,
       getContracts,
-      getChains: () => (legacyExecution() && legacyExecution().solana) || loadSrcModule('./chains/solana/rent.mjs') || null,
+      getChains: () => legacyHostPort('platform.solanaRent') || loadSrcModule('./chains/solana/rent.mjs') || null,
       t,
       formatBal,
       shortenAddr,
@@ -296,7 +303,7 @@ const root = globalThis;
     return __nearStorageApi;
   }
 
-  const getNearStorageFw = () => legacyFramework();
+  const getNearStorageFw = () => __hubFramework;
 
   // 单次推送：面板只吃 Domain 扫描结果 + 选择态 + 阶段标志，文案/计数由组件（含 Domain 汇总）自行派生。
   function pushNearStoragePanelProps(extra) {
@@ -331,7 +338,7 @@ const root = globalThis;
   // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（浏览器 NearCAExecution.contacts，Node 旧测试 require 同一模块）；其余链编码校验由 crypto 引擎作 fallback 注入。
   let _contactsDomain;
   const contactsDomain = () => (_contactsDomain === undefined
-    ? (_contactsDomain = (legacyExecution() && legacyExecution().contacts || contactsAddress || null))
+    ? (_contactsDomain = contactsDomainModule || null)
     : _contactsDomain);
   const detectContactFallback = (addr) => {
     const c = getCrypto() || {};
@@ -370,7 +377,7 @@ const root = globalThis;
     const st = getState();
     const listEl = $('contacts-list');
     if (!listEl) return;
-    const fw = legacyFramework();
+    const fw = __hubFramework;
     if (fw && typeof fw.mountContactsPanel === 'function') {
       fw.mountContactsPanel(listEl, {
         contacts: Array.isArray(st.contacts) ? st.contacts : [],
@@ -382,7 +389,7 @@ const root = globalThis;
   }
   function addContactFromSheet() {
     const st = getState();
-    const fw = legacyFramework();
+    const fw = __hubFramework;
     const name = ($('contact-name-input')?.value || '').trim();
     const address = ($('contact-addr-input')?.value || '').trim();
     if (!name || !address) return showToast(t('请填写备注名和地址', 'Enter contact name and address'));
@@ -406,7 +413,7 @@ const root = globalThis;
     );
     if (!confirmed) return;
     const st = getState();
-    const fw = legacyFramework();
+    const fw = __hubFramework;
     st.contacts = fw ? fw.removeContactById(st.contacts, id) : st.contacts.filter((c) => c.id !== id);
     st.saveContacts();
     renderContactsList();
@@ -425,7 +432,7 @@ const root = globalThis;
       if ($('send-recipient-input')) $('send-recipient-input').value = address;
       __hubPorts.handleSendRecipientInput();
     } else if (target === 'swap') {
-      const fw = legacyFramework();
+      const fw = __hubFramework;
       const addrNet = checkContactAddress(address).network;
       const ft = __hubPorts.resolveSwapToken(st.swap.fromAssetId, 0);
       const tt = __hubPorts.resolveSwapToken(st.swap.toAssetId, 1);

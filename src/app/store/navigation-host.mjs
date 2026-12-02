@@ -4,7 +4,9 @@
 // （src/app/composition/nearca-ui.mjs）通过 installNavigationHostPorts 注入，避免 store ↔ surface 成环。
 // shared.contactsPickerTarget / _sheetScrollPositions 留在本模块作用域，供其它 surface 直接读写。
 
-import { legacyExecution, legacyFramework } from './legacy-globals.mjs';
+import { mountPanel } from './host-ports.mjs';
+import { clearPanelProps } from './useWalletStore.js';
+import { SendFeeSummaryPanel } from '../components/SendReceivePanels.jsx';
 import { shared } from './legacy-shared-state.mjs';
 import { $, dismissConfirmDialog, getState, resetFormFields, showToast, unmountPreactContainer } from './legacy-core.mjs';
 import * as navigationModule from './navigation.mjs';
@@ -49,6 +51,11 @@ const isTxFlowBusy = port('isTxFlowBusy');
 
 let _sheetScrollPositions = null;
 
+const __navFramework = {
+  clearPanelProps,
+  mountSendFeeSummaryPanel: (containerEl, props = {}) => mountPanel(containerEl, SendFeeSummaryPanel, props)
+};
+
 let __navBound = false;
 function __navApi() {
   return navigationModule.NAVIGATION_API || navigationModule;
@@ -61,8 +68,7 @@ function __nav() {
     const fn = (n) => (typeof n === 'function' ? n : null);
     api.bindNavigationHost({
       $, getState, showToast, renderAll,
-      getExecution: () => legacyExecution(),
-      getFramework: () => legacyFramework(),
+      getFramework: () => __navFramework,
       dismissConfirmDialog: fn(typeof dismissConfirmDialog === 'function' ? dismissConfirmDialog : null),
       closeTxFlowModal: fn(typeof closeTxFlowModal === 'function' ? closeTxFlowModal : null),
       isTxFlowBusy: fn(typeof isTxFlowBusy === 'function' ? isTxFlowBusy : null),
