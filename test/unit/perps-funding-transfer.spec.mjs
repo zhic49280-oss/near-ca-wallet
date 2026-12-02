@@ -3,7 +3,11 @@ import {
   createPerpDepositPoller,
   createPerpQuoteScheduler,
   planPerpOneClickMaxAmount,
-  runPerpOneClickQuote
+  runPerpOneClickQuote,
+  buildPerpFundingQuoteResetPatch,
+  buildPerpQuoteResultPatch,
+  resolvePerpOneClickQuoteRequest,
+  buildPerpOneClickGasCache
 } from '../../src/domain/perps/funding-transfer.mjs';
 
 const tr = (zh, en) => en || zh;
@@ -196,5 +200,50 @@ describe('perps one-click Max plan (Domain)', () => {
   it('零余额返回空串（绝不填 0 冒充可用）', () => {
     expect(planPerpOneClickMaxAmount({ entry: { ...entry, balance: 0 }, isNative: true })).toEqual({ text: '', gasReserve: 0 });
     expect(planPerpOneClickMaxAmount({ entry: null })).toEqual({ text: '', gasReserve: 0 });
+  });
+});
+
+describe('perps quote state patches (Domain)', () => {
+  it('clears the quote and the in-flight flag when the sheet reopens', () => {
+    expect(buildPerpFundingQuoteResetPatch()).toEqual({ fundingQuote: null, fundingQuoteError: '', fundingQuoting: false });
+  });
+
+  it('only overwrites the quote on success and clears it on failure', () => {
+    expect(buildPerpQuoteResultPatch({ status: 'quoted', quote: { amountOutFormatted: '9.9' } }))
+      .toEqual({ fundingQuote: { amountOutFormatted: '9.9' }, fundingQuoteError: '', fundingQuoting: false });
+    expect(buildPerpQuoteResultPatch({ status: 'failed', error: 'Route unavailable' }))
+      .toEqual({ fundingQuote: null, fundingQuoteError: 'Route unavailable', fundingQuoting: false });
+    // skipped 只结束 quoting，不动上一次的报价，也不伪造错误
+    expect(buildPerpQuoteResultPatch({ status: 'skipped' })).toEqual({ fundingQuoting: false });
+    expect(buildPerpQuoteResultPatch(null)).toEqual({ fundingQuoting: false });
+  });
+
+  it('gates the quote request locally: no asset / empty amount / amount above balance', () => {
+    const entries = [{ key: 'near-usdc', balance: '5' }, { key: 'arb-usdc', balance: 0 }];
+    expect(resolvePerpOneClickQuoteRequest({ entries: [], amount: '1' }))
+      .toMatchObject({ status: 'skip', entry: null, reason: 'no-entry' });
+    expect(resolvePerpOneClickQuoteRequest({ entries, amount: '' }))
+      .toMatchObject({ status: 'skip', entry: { key: 'near-usdc' }, reason: 'empty-amount' });
+    expect(resolvePerpOneClickQuoteRequest({ entries, amount: '0' }))
+      .toMatchObject({ status: 'skip', reason: 'empty-amount' });
+    // 超过余额：不发询价
+    expect(resolvePerpOneClickQuoteRequest({ entries, amount: '6' }))
+      .toMatchObject({ status: 'skip', amount: 6, reason: 'amount-exceeds' });
+    // 余额缺失（NaN）与超余额同处理，避免无余额校验就发请求
+    expect(resolvePerpOneClickQuoteRequest({ entries: [{ key: 'x' }], amount: '1' }))
+      .toMatchObject({ status: 'skip', reason: 'amount-exceeds' });
+    // 用户选中的资产优先，否则第一项
+    expect(resolvePerpOneClickQuoteRequest({ entries: [{ key: 'near-usdc', balance: 5 }, { key: 'arb-usdc', balance: 5 }], selKey: 'arb-usdc', amount: '2' }))
+      .toMatchObject({ status: 'ready', entry: { key: 'arb-usdc' }, amount: 2, reason: '' });
+    expect(resolvePerpOneClickQuoteRequest({ entries, amount: '5' }))
+      .toMatchObject({ status: 'ready', amount: 5 });
+  });
+
+  it('caches live gas per wallet:chain:kind and refuses to cache nothing', () => {
+    const liveGas = { gasReserve: 0.002, liveBalanceBaseUnits: '123' };
+    expect(buildPerpOneClickGasCache({ walletKey: 'w1', chain: 'ARB', liveGas, now: () => 1700000000000 }))
+      .toEqual({ key: 'w1:arb:transfer', ts: 1700000000000, data: liveGas });
+    expect(buildPerpOneClickGasCache({ walletKey: '', chain: 'near', liveGas })).toMatchObject({ key: 'default:near:transfer' });
+    expect(buildPerpOneClickGasCache({ walletKey: 'w1', chain: 'near', liveGas: null })).toBeNull();
   });
 });

@@ -10,7 +10,8 @@ import {
   computeLimitNearTokenBalance,
   shouldShowLimitWrapButton,
   resolveLimitTokenPrice,
-  planLimitMaxAmount
+  planLimitMaxAmount,
+  resolveLimitMaxAmountText
 } from '../../src/domain/limit/selection.mjs';
 
 const CATALOG = [
@@ -226,5 +227,36 @@ describe('wrap.near 可卖余额与 Max 计划', () => {
     const nearToken = planLimitMaxAmount({ chain: 'near', sellContract: 'token.rhealab.near', sellBalance: 10 });
     expect(nearToken.preferRawUnits).toBe(true);
     expect(planLimitMaxAmount({ chain: 'near', sellContract: 'x', sellBalance: null }).amount).toBe(0);
+  });
+
+  it('formats the Max text through the injected formatter, using raw units only when the plan asks for them', () => {
+    const calls = [];
+    const formatMax = (value, decimals, rawUnits) => {
+      calls.push({ value, decimals, rawUnits });
+      return `fmt:${value}:${decimals}:${rawUnits === null ? 'null' : rawUnits}`;
+    };
+
+    const solNative = resolveLimitMaxAmountText({
+      chain: 'sol',
+      sellContract: 'So11111111111111111111111111111111111111112',
+      sellBalance: 2,
+      solNativeMint: 'So11111111111111111111111111111111111111112',
+      decimals: 9,
+      rawUnits: '1995000000',
+      formatMax
+    });
+    // Solana 原生币扣 0.005 Gas 预留，且不用 raw 单位（原生币走十进制格式化）
+    expect(solNative.plan.amount).toBeCloseTo(1.995, 10);
+    expect(solNative.text).toBe('fmt:1.995:9:null');
+
+    const nearToken = resolveLimitMaxAmountText({
+      chain: 'near', sellContract: 'token.rhealab.near', sellBalance: 10, decimals: 24, rawUnits: '10000000000000000000000000', formatMax
+    });
+    expect(nearToken.text).toBe('fmt:10:24:10000000000000000000000000');
+
+    expect(resolveLimitMaxAmountText({ chain: 'near', sellContract: 'x', sellBalance: 0, formatMax }).text).toBe('0');
+    // 没有 formatter 端口时给十进制串，不返回 undefined
+    expect(resolveLimitMaxAmountText({ chain: 'near', sellContract: 'x', sellBalance: 3 }).text).toBe('3');
+    expect(calls.length).toBe(2);
   });
 });

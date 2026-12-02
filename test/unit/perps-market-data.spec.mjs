@@ -5,6 +5,7 @@ import {
   computeOrderbookBidRatio,
   computeOrderbookMidPrice,
   buildOrderbookView,
+  buildOrderbookSideMarkup,
   orderbookDepthPercent,
   formatOrderbookSize
 } from '../../src/domain/perps/orderbook.mjs';
@@ -84,6 +85,37 @@ describe('perps orderbook aggregation', () => {
     expect(formatOrderbookSize(1234.5678, 4)).toBe('1234.57');
     expect(formatOrderbookSize(1.2345, 4)).toBe('1.2345');
     expect(formatOrderbookSize(1.2346, null)).toBe('1.235');
+  });
+
+  it('renders the legacy single-side markup from the same row model (Node fallback path)', () => {
+    const orderbook = {
+      bids: [{ px: '100.4', sz: '1' }, { px: '100.2', sz: '2' }, { px: '99.9', sz: '3' }],
+      asks: [{ px: '101.1', sz: '2' }]
+    };
+    const escapeText = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const html = buildOrderbookSideMarkup({ orderbook, side: 'bid', rows: 8, szDecimals: 2, formatPx: (v) => Number(v).toFixed(1), escapeText });
+    expect((html.match(/class="perp-ob-row bid"/g) || []).length).toBe(3);
+    expect(html).toContain('data-action="fill-perp-ob-px" data-px="100.4"');
+    // 最优档在上，深度条按该侧最大档归一（首档 1/3 → 33.3%）
+    expect(html.indexOf('data-px="100.4"')).toBeLessThan(html.indexOf('data-px="99.9"'));
+    expect(html).toContain('transform:scaleX(1.000)');
+    expect(html).toContain('transform:scaleX(0.333)');
+    expect(html).toContain('<span class="perp-ob-px">100.4</span>');
+
+    // 空盘口：单行 -- 占位，绝不补 0 档
+    expect(buildOrderbookSideMarkup({ orderbook: null, side: 'ask' }))
+      .toBe('<div class="perp-ob-row"><span>--</span><span>--</span></div>');
+  });
+
+  it('escapes orderbook markup values supplied by the exchange feed', () => {
+    const html = buildOrderbookSideMarkup({
+      orderbook: { bids: [{ px: 100, sz: 1 }] },
+      side: 'bid',
+      formatPx: () => '<script>',
+      escapeText: (value) => String(value).replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    });
+    expect(html).toContain('&lt;script&gt;');
+    expect(html.includes('<script>')).toBe(false);
   });
 });
 

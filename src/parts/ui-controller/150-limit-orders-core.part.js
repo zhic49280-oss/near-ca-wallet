@@ -56,13 +56,10 @@
     const lo = getLimitOrders();
     const chain = String(chainKey || 'near').toLowerCase();
     return limitCall('buildLimitTokenListForChain', {
-      chain,
-      catalog: getSwapTokenCatalog(),
-      nearAllowed: lo ? lo.getNearLimitSellTokens() : [],
-      nearMeta: (lo && lo.NEAR_LIMIT_TOKEN_META) || null,
+      chain, catalog: getSwapTokenCatalog(),
+      nearAllowed: lo ? lo.getNearLimitSellTokens() : [], nearMeta: (lo && lo.NEAR_LIMIT_TOKEN_META) || null,
       evmFallbacks: (lo && lo.LIMIT_EVM_FALLBACK_TOKENS && lo.LIMIT_EVM_FALLBACK_TOKENS[chain]) || [],
-      priceOf: limitSymbolPrice,
-      iconOf: limitTokenIcon,
+      priceOf: limitSymbolPrice, iconOf: limitTokenIcon,
       isSolanaEligible: (item) => Boolean(lo && lo.isSolanaTokenEligibleForLimit(item))
     }, []);
   }
@@ -72,13 +69,10 @@
     const lo = getLimitOrders();
     const st = getState();
     return limitCall('resolveLimitTokenBalance', {
-      wallet,
-      token,
+      wallet, token,
       nearChainBalance: Number(getContracts()?.resolveWalletChainBalance(wallet, 'near') || 0),
-      gasReserve: Number(lo?.DCL_GAS_RESERVE_NEAR ?? 0.05),
-      storageDeposit: Number(lo?.DCL_STORAGE_DEPOSIT_NEAR ?? 0.5),
-      storageRegistered: st.limit?.dclStorageRegistered === true,
-      nativeBalanceOf: getWalletNativeBalanceForToken
+      gasReserve: Number(lo?.DCL_GAS_RESERVE_NEAR ?? 0.05), storageDeposit: Number(lo?.DCL_STORAGE_DEPOSIT_NEAR ?? 0.5),
+      storageRegistered: st.limit?.dclStorageRegistered === true, nativeBalanceOf: getWalletNativeBalanceForToken
     }, null);
   }
 
@@ -191,17 +185,10 @@
 
   function handleLimitRateInput() {
     const st = getState();
-    const raw = ($('limit-target-rate')?.value || '').trim();
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const num = Number(raw);
-    if (!raw) {
-      st.limit.targetRate = '';
-    } else if (inverted) {
-      st.limit.targetRate = Number.isFinite(num) && num > 0 ? Number((1 / num).toPrecision(8)).toString() : '';
-    } else {
-      st.limit.targetRate = raw;
-    }
+    // 反向显示时输入的是买单价，Domain 负责换成 canonical 汇率（非法/非正 → 空）。
+    st.limit.targetRate = limitCall('normalizeLimitTargetRateInput', { raw: ($('limit-target-rate')?.value || '').trim(), inverted }, '');
     st.limit.snappedPoint = null;
     st.limit.errorMsg = '';
     renderLimitOrderCalculations();
@@ -213,15 +200,12 @@
     const { sellToken } = resolveLimitSelectedTokens();
     if (!wallet || !sellToken) return;
     const lo = getLimitOrders();
-    const plan = limitCall('planLimitMaxAmount', {
-      chain: st.limit.chain,
-      sellContract: sellToken.contractAddress,
-      sellBalance: getLimitTokenBalance(wallet, sellToken) || 0,
-      solNativeMint: lo?.SOL_NATIVE_MINT,
-      solGasReserve: lo?.SOL_LIMIT_GAS_RESERVE
-    }, { amount: 0, preferRawUnits: true });
-    const rawUnits = plan.preferRawUnits ? getWalletTokenRawBaseUnits(wallet, st.limit.chain, sellToken.contractAddress) : null;
-    st.limit.amountIn = plan.amount > 0 ? formatMaxDecimalString(plan.amount, sellToken.decimals || 6, rawUnits) : '0';
+    const out = limitCall('resolveLimitMaxAmountText', {
+      chain: st.limit.chain, sellContract: sellToken.contractAddress, sellBalance: getLimitTokenBalance(wallet, sellToken) || 0,
+      solNativeMint: lo?.SOL_NATIVE_MINT, solGasReserve: lo?.SOL_LIMIT_GAS_RESERVE, decimals: sellToken.decimals || 6,
+      rawUnits: getWalletTokenRawBaseUnits(wallet, st.limit.chain, sellToken.contractAddress), formatMax: formatMaxDecimalString
+    }, { text: '0' });
+    st.limit.amountIn = out.text;
     st.limit.errorMsg = '';
     renderLimitOrderCalculations();
   }
@@ -231,10 +215,12 @@
     const lo = getLimitOrders();
     const { sellToken, buyToken } = resolveLimitSelectedTokens();
     if (!sellToken || !buyToken) return;
-    if (st.limit.chain !== 'near' && st.limit.chain !== 'sol' && lo && lo.isEvmNativeSentinel(buyToken.contractAddress)) {
-      showToast(t('原生 Gas 币不可直接挂单卖出', 'Native gas coin cannot be sold directly'));
-      return;
-    }
+    const flip = limitCall('canFlipLimitTokens', {
+      chain: st.limit.chain,
+      buyContract: buyToken.contractAddress,
+      isEvmNativeSentinel: (addr) => Boolean(lo && lo.isEvmNativeSentinel(addr))
+    }, { allowed: true });
+    if (!flip.allowed) { showToast(t('原生 Gas 币不可直接挂单卖出', 'Native gas coin cannot be sold directly')); return; }
     st.limit.sellContract = buyToken.contractAddress;
     st.limit.buyContract = sellToken.contractAddress;
     resetFormFields(['limit-amount-in', 'limit-target-rate'], st.limit,
@@ -295,17 +281,17 @@
     const tick = limitTickContext(sellToken, buyToken);
     if (!tick) return;
     const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const geometry = limitCall('resolveLimitTickGeometry', { poolId: tick.poolId, poolInfo: st.limit.poolInfo }, { pointDelta: 40, tokenX: String(tick.poolId).split('|')[0] });
-    const sellIsX = lo.normalizeNearContract(sellToken.contractAddress) === geometry.tokenX;
-    const plan = limitCall('planLimitTickStep', {
+    // 几何（tokenX / pointDelta）+ 卖出币侧判定 + 步进都在 Domain，旧层只注入合约地址归一。
+    const plan = limitCall('planLimitTickStepFromState', {
       direction: dir,
       inverted,
-      sellIsX,
-      pointDelta: geometry.pointDelta,
+      sellToken,
+      tick,
+      poolInfo: st.limit.poolInfo,
       point: st.limit.snappedPoint,
       targetRate: st.limit.targetRate,
       liveMarketRate: st.limit.liveMarketRate,
-      tick
+      normalizeContract: (addr) => lo.normalizeNearContract(addr)
     }, null);
     if (!plan) return;
     st.limit.snappedPoint = plan.point;
@@ -373,14 +359,8 @@
     };
   }
 
-  function limitOrderLimits(lo) {
-    return {
-      dclStorageDeposit: Number(lo?.DCL_STORAGE_DEPOSIT_NEAR ?? 0.5),
-      dclGasReserve: Number(lo?.DCL_GAS_RESERVE_NEAR ?? 0.05),
-      solMinUsd: Number(lo?.SOL_LIMIT_MIN_USD ?? 5),
-      solGasReserve: Number(lo?.SOL_LIMIT_GAS_RESERVE ?? 0.005)
-    };
-  }
+  // 链级参数（押金 / Gas 预留 / Solana 最低额）的缺省值只有 Domain 一份。
+  const limitOrderLimits = (lo) => limitCall('resolveLimitOrderLimits', lo, {});
 
   // 下单按钮读面：取数与文案都在 Domain（submit-view.mjs + panel-model.mjs），旧层只做语言选择。
   function evaluateLimitOrderState() {

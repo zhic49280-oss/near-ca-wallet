@@ -8,6 +8,7 @@ import {
   buildLimitTick,
   planLimitRateOffset,
   planLimitTickStep,
+  planLimitTickStepFromState,
   resolveLimitTickGeometry
 } from '../../src/domain/limit/dcl-tuning.mjs';
 import { loadLimitMarketContext, loadLimitOrders } from '../../src/domain/limit/market-context.mjs';
@@ -63,6 +64,41 @@ describe('dcl-tuning.mjs', () => {
     expect(up.point).toBe(40);
     const invUp = planLimitTickStep({ direction: 1, inverted: true, sellIsX: true, pointDelta: 40, point: 0, tick });
     expect(invUp.point).toBe(-40);
+  });
+
+  it('resolves geometry and sell side from state before stepping a DCL tick', () => {
+    const tick = buildLimitTick({
+      sellToken: SELL_RHEA,
+      buyToken: BUY_ORHEA,
+      resolvePoolId: () => 'token.rhealab.near|otoken.rhealab.near|2000',
+      ports: TICK_PORTS
+    });
+
+    // 卖出币 = tokenX：向上走 pointDelta=40，价格 e^0.4
+    const up = planLimitTickStepFromState({ direction: 1, inverted: false, sellToken: SELL_RHEA, tick, point: 0 });
+    expect(up.point).toBe(40);
+    expect(Number(up.targetRate)).toBeCloseTo(Math.exp(0.4), 5);
+
+    // 反向显示时视觉上「上一档」= point 减少
+    const invUp = planLimitTickStepFromState({ direction: 1, inverted: true, sellToken: SELL_RHEA, tick, point: 0 });
+    expect(invUp.point).toBe(-40);
+    expect(Number(invUp.targetRate)).toBeCloseTo(Math.exp(-0.4), 5);
+
+    // 注入的合约归一化参与 tokenX 比对：大小写不一致也必须仍判为 X 侧
+    const normalized = planLimitTickStepFromState({
+      direction: 1, inverted: false, sellToken: { ...SELL_RHEA, contractAddress: 'TOKEN.RHEALAB.NEAR' }, tick, point: 0,
+      normalizeContract: (addr) => String(addr).toLowerCase()
+    });
+    expect(normalized.point).toBe(40);
+
+    // 卖出币不是 tokenX：同方向走反侧
+    const buySide = planLimitTickStepFromState({ direction: 1, inverted: false, sellToken: BUY_ORHEA, tick, point: 0 });
+    expect(buySide.point).toBe(-40);
+  });
+
+  it('returns null when the tick or the selling token is missing (no invented tick)', () => {
+    expect(planLimitTickStepFromState({ direction: 1, sellToken: SELL_RHEA })).toBeNull();
+    expect(planLimitTickStepFromState({ direction: 1, tick: { poolId: 'a|b|2000', pointToPrice: () => 1, priceToPoint: () => 0 } })).toBeNull();
   });
 });
 

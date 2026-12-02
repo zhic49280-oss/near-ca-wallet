@@ -5,7 +5,8 @@ import {
   computePerpPositionMetrics,
   sumPerpUnrealizedPnl,
   resolvePerpLeverageBounds,
-  clampPerpLeverage
+  clampPerpLeverage,
+  resolvePerpPositionsPanelVisibility
 } from '../../src/domain/perps/positions.mjs';
 
 describe('perps position metrics', () => {
@@ -67,5 +68,13 @@ describe('perps position metrics', () => {
     expect(clampPerpLeverage(0, 20)).toBe(1);
     expect(clampPerpLeverage(7.6, 20)).toBe(8);
     expect(clampPerpLeverage('bad', 20)).toBe(1);
+  });
+
+  it('hides the overview positions panel only when there is no position at all', () => {
+    expect(resolvePerpPositionsPanelVisibility(null)).toEqual({ hidden: true, count: 0, empty: true });
+    expect(resolvePerpPositionsPanelVisibility([])).toEqual({ hidden: true, count: 0, empty: true });
+    expect(resolvePerpPositionsPanelVisibility([{ coin: 'BTC' }])).toEqual({ hidden: false, count: 1, empty: false });
+    // 账户未加载时 acct.positions 不是数组 → 隐藏，不渲染空行
+    expect(resolvePerpPositionsPanelVisibility(undefined).hidden).toBe(true);
   });
 });

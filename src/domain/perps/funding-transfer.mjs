@@ -298,6 +298,48 @@ export function parsePerpQuoteAmount(raw) {
   return { text: parsed.text, amount: parsed.amount, exact: parsed.exact };
 }
 
+/** 打开 sheet / 切 tab 前统一清空报价与在途请求（报价序号由调度器自己维护）。 */
+export function buildPerpFundingQuoteResetPatch() {
+  return { fundingQuote: null, fundingQuoteError: '', fundingQuoting: false };
+}
+
+/**
+ * 报价结果 → State 补丁：只有 `quoted` 覆盖报价，`failed` 清空并记错误；
+ * `skipped` 只是结束 quoting，绝不动上一次的报价（不伪造成功）。
+ */
+export function buildPerpQuoteResultPatch(res = null) {
+  if (res && res.status === 'quoted') return { fundingQuote: res.quote, fundingQuoteError: '', fundingQuoting: false };
+  if (res && res.status === 'failed') return { fundingQuote: null, fundingQuoteError: res.error, fundingQuoting: false };
+  return { fundingQuoting: false };
+}
+
+/**
+ * 报价前置校验（本地闸门）：没有可用资产 / 金额为空 / 超过余额都直接跳过，零网络请求。
+ * @returns {{ status:'ready'|'skip', entry:object|null, amount:number, reason:string }}
+ */
+export function resolvePerpOneClickQuoteRequest({ entries = [], selKey = '', amount = 0 } = {}) {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+  const entry = list.find((e) => e.key === selKey) || list[0] || null;
+  if (!entry) return { status: 'skip', entry: null, amount: 0, reason: 'no-entry' };
+  const amt = Number(amount);
+  if (!Number.isFinite(amt) || amt <= 0) return { status: 'skip', entry, amount: 0, reason: 'empty-amount' };
+  // 余额缺失/非法与「超出余额」同处理（旧层 `amt > Number(balance||0)` 的口径）：宁可取消也不发询价。
+  const balance = Number(entry.balance || 0);
+  if (!(amt <= balance)) return { status: 'skip', entry, amount: amt, reason: 'amount-exceeds' };
+  return { status: 'ready', entry, amount: amt, reason: '' };
+}
+
+/**
+ * 原生币实时 Gas 查询结果的缓存条目（键 = 钱包:链:动作），用于 Max 取值时避免重复估 Gas。
+ * @returns {{ key:string, ts:number, data:object }|null} 没有实时结果时返回 null（不缓存占位值）。
+ */
+export function buildPerpOneClickGasCache({ walletKey = '', chain = '', kind = 'transfer', liveGas = null, now = () => Date.now() } = {}) {
+  if (!liveGas || typeof liveGas !== 'object') return null;
+  const key = `${String(walletKey || 'default')}:${String(chain || '').toLowerCase()}:${String(kind || 'transfer')}`;
+  const stamp = Number(typeof now === 'function' ? now() : now);
+  return { key, ts: Number.isFinite(stamp) ? stamp : Date.now(), data: liveGas };
+}
+
 /**
  * 1Click 报价防抖调度器（360ms）：只保留最后一次请求，过期响应直接丢弃。
  * `quote(args)` 由调用方提供（通常是 `runPerpOneClickQuote` 的封装），

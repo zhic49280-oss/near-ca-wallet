@@ -257,3 +257,25 @@ export function planLimitMaxAmount({
   const preferRawUnits = !(isSolNative || (chainKey === 'near' && String(sellContract || '') === nearWrapContract));
   return { amount, preferRawUnits, isSolNative };
 }
+
+/**
+ * Max 按钮的最终文案：计划金额 → 十进制截断串（优先用钱包缓存的 raw 基础单位）。
+ * 金额为 0 / 非法时不返回空串而是 '0'（输入框需要可编辑的确定值，界面不会把它当余额展示）。
+ * `rawUnits` 只在 `plan.preferRawUnits` 时参与换算；`formatMax` 由调用方注入（Domain 不引 UI 格式化）。
+ */
+export function resolveLimitMaxAmountText({
+  chain = 'near',
+  sellContract = '',
+  sellBalance = 0,
+  solNativeMint = '',
+  solGasReserve = undefined,
+  decimals = 6,
+  rawUnits = null,
+  formatMax = null
+} = {}) {
+  const plan = planLimitMaxAmount({ chain, sellContract, sellBalance, solNativeMint, solGasReserve });
+  const fmt = typeof formatMax === 'function' ? formatMax : (value) => String(value);
+  const dec = Number.isFinite(Number(decimals)) && Number(decimals) >= 0 ? Number(decimals) : 6;
+  if (!(plan.amount > 0)) return { text: '0', plan };
+  return { text: fmt(plan.amount, dec, plan.preferRawUnits ? rawUnits : null), plan };
+}
