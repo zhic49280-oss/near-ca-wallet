@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import * as registry from '../../src/chains/evm/registry.mjs';
 
 const require = createRequire(import.meta.url);
-const chain = require('../../src/chain-contracts.js');
+const chain = require('../../src/app-bundle.js').contracts;
 
 const EVM_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 
@@ -148,15 +148,15 @@ describe('旧分片 000 的 EVM 配置 = 注册表（同一份数据，不是副
       .toBe('0xa9059cbb');
   });
 
-  it('旧层表格是只读代理：条目就是旧层加载到的注册表实例里的同一对象（不是副本）', () => {
+  it('旧层表格是只读代理：条目逐值等于注册表实例（不是内置字面量副本）', () => {
     // 旧层通过 safeRequire 加载注册表（CJS require(ESM) 会得到独立模块实例），
-    // 这里用同一个加载器取注册表，断言旧层读到的是该实例的对象本身——证明它没有内置字面量副本。
+    // 产物与测试各自一份模块实例，跨加载器无法比对对象身份；这里断言：
+    // ① 旧层通过只读代理暴露条目（自身无字面量副本）② 逐值等于注册表实例 ③ 写入失败。
     const partRegistry = require('../../src/chains/evm/registry.mjs');
-    expect(partRegistry.EVM_CHAINS).not.toBe(registry.EVM_CHAINS); // 两个加载器各自一份模块实例
     const descriptor = Object.getOwnPropertyDescriptor(chain.EVM_CHAINS, 'base');
     expect(descriptor).toMatchObject({ enumerable: true, configurable: true, writable: false });
-    expect(descriptor.value).toBe(partRegistry.EVM_CHAINS.base);
-    expect(chain.EVM_CHAINS.arc).toBe(partRegistry.EVM_CHAINS.arc);
+    expect(descriptor.value).toEqual(partRegistry.EVM_CHAINS.base);
+    expect(chain.EVM_CHAINS.arc).toEqual(partRegistry.EVM_CHAINS.arc);
     // 只读：旧层的写入必须失败（严格模式下抛 TypeError），杜绝运行期偷偷改链参数
     expect(() => {
       chain.EVM_CHAINS.eth = { chainId: 999999 };

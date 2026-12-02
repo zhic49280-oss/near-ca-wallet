@@ -16,7 +16,7 @@ import { decimalToBaseUnits, baseUnitsToNumber } from '../../src/domain/amounts/
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';
 
 const require = createRequire(import.meta.url);
-const engine = require('../../src/crypto-engine.js');
+const engine = require('../../src/app-bundle.js').crypto;
 
 const MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

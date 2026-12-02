@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { describeEarnError } from '../../src/domain/earn/errors.mjs';
 
 const require = createRequire(import.meta.url);
-const contracts = require('../../src/chain-contracts.js');
+const contracts = require('../../src/app-bundle.js').contracts;
 
 const zh = (zhText) => zhText;
 const en = (unusedZh, enText) => enText;

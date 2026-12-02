@@ -66,8 +66,8 @@ function getEarnFw() {
 function pushEarnPanel(containerEl, mountName, props) {
   const fw = getEarnFw();
   if (!fw || typeof fw[mountName] !== 'function') return false;
-  fw[mountName](containerEl, props);
-  return true;
+  // 面板挂载成功才归 Preact；Node/无真实 DOM 时 mountOrDispatch 返回 false，调用方继续走 innerHTML 兜底。
+  return Boolean(fw[mountName](containerEl, props));
 }
 
 function setEarnText(id, text) {

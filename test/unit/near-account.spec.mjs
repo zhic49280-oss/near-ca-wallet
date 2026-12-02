@@ -359,7 +359,7 @@ describe('sendNearActions：真实构造、真实 Ed25519 签名、广播一次'
 });
 
 describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => {
-  const chainContracts = require('../../src/chain-contracts.js');
+  const chainContracts = require('../../src/app-bundle.js').contracts;
   const accountMod = require('../../src/chains/near/account.mjs');
 
   // 桥接在旧层只解析一次并缓存，所以探针必须在第一次调用前安装好，并在本组测试内共享。
@@ -425,7 +425,7 @@ describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => 
 });
 
 describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/网络错才换节点', () => {
-  const chainContracts = require('../../src/chain-contracts.js');
+  const chainContracts = require('../../src/app-bundle.js').contracts;
   const ENDPOINTS = ['https://free.rpc.fastnear.com', 'https://near.drpc.org', 'https://rpc.mainnet.near.org'];
   const payload = {
     jsonrpc: '2.0',

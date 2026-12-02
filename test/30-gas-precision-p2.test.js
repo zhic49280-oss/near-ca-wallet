@@ -808,8 +808,8 @@ test('Wave 4 Gas Precision 4: 15s TTL & Max mode slight gas hike auto-trim vs sp
 
 test('Wave 4 P2-A: Pure CSPRNG (throws without crypto, no Math.random) & EIP-712 pruneEip712Types', async () => {
   // 1) Pure CSPRNG check in source & runtime
-  const confSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/near-intents/045-nearcom-confidential.part.js'), 'utf8');
-  assert.equal(confSrc.includes('Math.random'), false, '045-nearcom-confidential must not fall back to Math.random');
+  const confSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/chains/near/confidential.mjs'), 'utf8');
+  assert.equal(/Math\.random\s*\(/.test(confSrc), false, 'generateConfidentialUuidV4 must not call Math.random');
 
   const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
   const fromNear = { symbol: 'NEAR', blockchain: 'near', assetId: 'nep141:wrap.near', contractAddress: 'wrap.near', decimals: 24 };

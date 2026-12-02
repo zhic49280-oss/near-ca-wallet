@@ -20,8 +20,8 @@ import { shapeNearBatchOutcome } from '../../src/chains/near/actions.mjs';
 import { encodeBase58 } from '../../src/chains/utils/bytes.mjs';
 
 const require = createRequire(import.meta.url);
-const engine = require('../../src/crypto-engine.js');
-const chainContracts = require('../../src/chain-contracts.js');
+const engine = require('../../src/app-bundle.js').crypto;
+const chainContracts = require('../../src/app-bundle.js').contracts;
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const JUP_MINT = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';

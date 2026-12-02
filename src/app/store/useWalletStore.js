@@ -60,11 +60,12 @@ export function useWalletState(topics = ['*']) {
         bump();
       }
     };
-    if (typeof window !== 'undefined') {
+    const canListen = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    if (canListen) {
       window.addEventListener('nexus:state-updated', onStateEvt);
     }
     return () => {
-      if (typeof window !== 'undefined') {
+      if (canListen && typeof window.removeEventListener === 'function') {
         window.removeEventListener('nexus:state-updated', onStateEvt);
       }
     };

@@ -1,6 +1,7 @@
 import { h, render } from 'preact';
 import { useWalletState, setPanelProps, isPanelSlotRegistered } from '../store/useWalletStore.js';
 import { StatusBadge } from './ui/StatusBadge.jsx';
+import { hasRealDocument } from './realDom.js';
 
 export function SendFeeSummaryPanel({
   visible = false,
@@ -184,6 +185,8 @@ function pushReceiveSlot(slotId, props, el) {
  */
 export function applyReceiveSheet(vm = {}) {
   if (typeof document === 'undefined' || !document) return false;
+  // Node 单测的最小 document 桩没有 DOM 构造能力：只产出视图模型，不驱动 Preact。
+  if (!hasRealDocument()) return false;
   const view = vm || {};
   const isEn = Boolean(view.isEn);
   const mode = view.mode || 'address';

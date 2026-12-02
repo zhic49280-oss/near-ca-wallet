@@ -5,10 +5,10 @@ import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
-require('../../src/crypto-engine.js');
-require('../../src/token-registry.js');
-require('../../src/near-intents.js');
-const contracts = require('../../src/chain-contracts.js');
+require('../../src/app-bundle.js').crypto;
+require('../../src/app-bundle.js').tokens;
+require('../../src/app-bundle.js').intents;
+const contracts = require('../../src/app-bundle.js').contracts;
 
 const WALLET_WITHOUT_KEYS = { nearAddress: 'alice.near', nativeBalances: { near: 5 } };
 
@@ -130,7 +130,7 @@ describe('legacy shard delegates · real domain execution (stubbed signing bound
   afterEach(() => { delete globalThis.NearCAExecution; vi.restoreAllMocks(); });
 
   it('drives xRHEA stake through Domain and the real NEAR call boundary', async () => {
-    const cryptoEngine = require('../../src/crypto-engine.js');
+    const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
     globalThis.NearCAExecution = { earn: await import('../../src/domain/earn/index.mjs') };
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));
@@ -169,7 +169,7 @@ describe('legacy shard delegates · real domain execution (stubbed signing bound
   });
 
   it('drives Burrow wNEAR supply through Domain (wrap -> supply order)', async () => {
-    const cryptoEngine = require('../../src/crypto-engine.js');
+    const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
     globalThis.NearCAExecution = { earn: await import('../../src/domain/earn/index.mjs') };
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));

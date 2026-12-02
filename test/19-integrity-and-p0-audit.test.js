@@ -34,18 +34,18 @@ test('Integrity 1: Every data-action in Preact JSX components has a lifecycle ro
 });
 
 test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
-  const partsDir = path.join(ROOT_DIR, 'src/parts');
+  const roots = [path.join(ROOT_DIR, 'src/app/legacy'), path.join(ROOT_DIR, 'src/app/store')];
   const walk = (dir) => {
     const out = [];
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) out.push(...walk(full));
-      else if (ent.name.endsWith('.js') || ent.name.endsWith('.html')) out.push(full);
+      else if (ent.name.endsWith('.js') || ent.name.endsWith('.mjs')) out.push(full);
     }
     return out;
   };
   const allFiles = [
-    ...walk(partsDir),
+    ...roots.flatMap(walk),
     path.join(ROOT_DIR, 'src/hyperliquid-perps.js'),
     path.join(ROOT_DIR, 'src/limit-orders.js'),
     path.join(ROOT_DIR, 'src/mining-pro.js')
@@ -61,8 +61,7 @@ test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
       assert.equal(re.test(content), false, `Forbidden undefined symbol ${re} found in ${path.relative(ROOT_DIR, file)}`);
     }
   }
-  const secSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-  assert.equal(/\bopenSetWalletPinPrompt\b/.test(secSrc), false, '010-security.part.js must not reference removed PIN prompts');
+  assert.equal(uiController.openSetWalletPinPrompt, undefined, 'PIN prompts must be removed from the UI surface');
 });
 
 test('P0 Behavioral: Perps parseHlClearinghouseState, fetchHlOpenOrders, isAppLocked, clearActiveSwapOrder, wNEAR & WC 0-ETH', async () => {

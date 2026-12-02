@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { readSurfaceSource } from './surface-source.mjs';
 import { fileURLToPath } from 'node:url';
 
 import * as shell from '../../src/app/legacy/modules/state-shell.mjs';
@@ -155,9 +156,8 @@ describe('state-shell：Node 缺少宿主桥时回落同一份 ESM', () => {
 
 describe('旧分片同步兜底：无 require / 无 shell 桥的 vm 沙箱', () => {
   it('setLanguage 仍更新状态、写盘并广播 lang，不抛错', () => {
-    const partsDir = path.join(ROOT, 'src/parts/state');
-    const combined = ['000-store.part.js', '010-i18n-dict.part.js', '020-i18n-render.part.js']
-      .map((file) => fs.readFileSync(path.join(partsDir, file), 'utf8')).join('\n');
+    // F4：state 三片已并入 src/app/legacy/surface/state.mjs，去掉生成的 import/export 后逐字执行。
+    const combined = readSurfaceSource('state');
     const storageMap = new Map();
     const topics = [];
     const sandbox = {

@@ -88,11 +88,11 @@ beforeAll(() => {
     delete globalThis.window;
   };
 
-  state = require('../../src/state.js');
-  require('../../src/crypto-engine.js');
-  require('../../src/token-registry.js');
-  require('../../src/near-intents.js');
-  require('../../src/chain-contracts.js');
+  state = require('../../src/app-bundle.js').state;
+  require('../../src/app-bundle.js').crypto;
+  require('../../src/app-bundle.js').tokens;
+  require('../../src/app-bundle.js').intents;
+  require('../../src/app-bundle.js').contracts;
   require('../../src/limit-orders.js');
 
   // 浏览器里 main.jsx 会把 Domain 平铺挂到 NearCAFramework；这里挂真实模块（不含任何 mock 逻辑）。
@@ -103,7 +103,7 @@ beforeAll(() => {
     require('../../src/domain/limit/price.mjs')
   );
 
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
   state.initState();
   const wallet = state.normalizeWalletRecord({
     id: 'w_earn_limit_ui',

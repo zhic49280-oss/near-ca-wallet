@@ -66,9 +66,14 @@ beforeAll(() => {
   globalThis.window = globalThis;
   env = () => { delete globalThis.document; delete globalThis.window; };
 
-  state = require('../../src/state.js');
+  state = require('../../src/app-bundle.js').state;
   require('../../src/domain/swap/index.mjs');
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
+  // 假 DOM：摘掉产物自带框架的 Preact 挂载入口，保留纯函数。
+  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
+  for (const k of Object.keys(globalThis.NearCAFramework)) {
+    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
+  }
   state.initState();
   const wallet = state.normalizeWalletRecord({
     id: 'w_swap_wiring',

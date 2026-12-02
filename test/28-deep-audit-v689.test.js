@@ -144,18 +144,33 @@ test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays gua
 });
 
 test('v6.89 Regression 2: OS-native security only (no in-app PIN/Vault modal), CSPRNG guard & Perps scroll reset', async () => {
-  const secSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-  assert.equal(secSrc.includes('nexus-pin-modal'), false, 'Must NOT include in-app PIN modal (OS biometric/passcode only)');
-  assert.equal(secSrc.includes('Math.random()'), false, 'getRandomBytesCompat must never fall back to Math.random()');
-  assert.ok(secSrc.includes('crypto.getRandomValues'), 'getRandomBytesCompat must require crypto.getRandomValues');
+  // F4：旧分片已删除——改为调用唯一实现（Domain randomBytes）做真实行为断言。
+  assert.equal(state.hasConfiguredWalletPin, undefined, 'must NOT expose in-app PIN helper');
+  assert.equal(state.isWalletVaultLocked, undefined, 'must NOT expose vault lock helper');
 
-  const storeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/state/000-store.part.js'), 'utf8');
-  assert.equal(storeSrc.includes('VAULT_PIN_STORAGE_KEY'), false, 'Must NOT include in-app PIN storage key');
+  const { randomBytes } = require(path.join(ROOT_DIR, 'src/domain/wallet/security.mjs'));
+  assert.equal(typeof randomBytes, 'function', 'CSPRNG must be provided by Domain randomBytes');
+  const cryptoDesc = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const prevRandom = Math.random;
+  try {
+    Math.random = () => { throw new Error('Math.random must never be used for secrets'); };
+    Object.defineProperty(globalThis, 'crypto', { configurable: true, writable: true, value: undefined });
+    assert.throws(() => randomBytes(8), /crypto\.getRandomValues/, 'must throw without crypto.getRandomValues (no Math.random fallback)');
+    Object.defineProperty(globalThis, 'crypto', {
+      configurable: true, writable: true,
+      value: { getRandomValues: (arr) => { for (let i = 0; i < arr.length; i += 1) arr[i] = (i * 7 + 3) & 0xff; return arr; } }
+    });
+    assert.deepEqual(Array.from(randomBytes(8)), [3, 10, 17, 24, 31, 38, 45, 52]);
+  } finally {
+    Math.random = prevRandom;
+    if (cryptoDesc) Object.defineProperty(globalThis, 'crypto', cryptoDesc);
+  }
 
-  const obSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.ok(obSrc.includes('scrollPerpViewportTo(0)'), 'openPerpTradeScreen must scroll viewport to top');
-  assert.ok(obSrc.includes('_perpOverviewScrollY = readPerpViewportScrollY()'), 'openPerpTradeScreen must save overview scroll position');
-  assert.ok(obSrc.includes('scrollPerpViewportTo(_perpOverviewScrollY)'), 'backToPerpOverview must restore overview scroll position');
+  // 交易页滚动位置保存/复原（Zero CLS）：落在 surface/perps.mjs 的接线锚点。
+  const perpsSurfaceSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/perps.mjs'), 'utf8');
+  assert.ok(perpsSurfaceSrc.includes('scrollPerpViewportTo(0)'), 'openPerpTradeScreen must scroll viewport to top');
+  assert.ok(perpsSurfaceSrc.includes('shared.perpOverviewScrollY = readPerpViewportScrollY()'), 'openPerpTradeScreen must save overview scroll position');
+  assert.ok(perpsSurfaceSrc.includes('scrollPerpViewportTo(shared.perpOverviewScrollY)'), 'backToPerpOverview must restore overview scroll position');
 });
 
 test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp TP/SL guard & PerpsView declarative active', async () => {

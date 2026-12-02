@@ -104,9 +104,9 @@ beforeAll(() => {
     delete globalThis.localStorage;
   };
 
-  state = require('../../src/state.js');
-  intents = require('../../src/near-intents.js');
-  contracts = require('../../src/chain-contracts.js');
+  state = require('../../src/app-bundle.js').state;
+  intents = require('../../src/app-bundle.js').intents;
+  contracts = require('../../src/app-bundle.js').contracts;
 
   // 真实 Domain 聚合模块 + 计数包装：证明 040 走的是 Domain 唯一实现，而不是分片内的旧副本。
   const realAggregate = require('../../src/domain/wallet/balances.mjs');
@@ -118,7 +118,12 @@ beforeAll(() => {
     })
   });
 
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
+  // 假 DOM 下不能走真实 Preact 面板：产物自带的 NearCAFramework 有 mount*，这里只保留纯函数。
+  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
+  for (const k of Object.keys(globalThis.NearCAFramework)) {
+    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
+  }
   state.initState();
   state.lang = 'en';
 

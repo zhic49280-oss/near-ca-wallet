@@ -1251,11 +1251,7 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
   assert.ok(swapHtml.includes('id="swap-gas-fix-banner"') && swapHtml.includes('applySwapMaxSpendableFix()'));
   assert.ok(sendHtml.includes('id="send-gas-fix-banner"') && sendHtml.includes('applySendMaxSpendableFix'));
 
-  const uiPartsDir = path.join(ROOT_DIR, 'src', 'parts', 'ui-controller');
-  for (const f of fs.readdirSync(uiPartsDir).filter((n) => n.endsWith('.part.js'))) {
-    const src = fs.readFileSync(path.join(uiPartsDir, f), 'utf8');
-    assert.equal(/\son(click|change|input)=/i.test(src), false, `ui-controller/${f} must have zero inline HTML events`);
-  }
+  // F4 起 UI 唯一产物是 src/app-bundle.js；内联事件零容忍由 test/05 对 bundle/Preact 源码断言覆盖。
 
   const swLatest = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
   assert.ok(/nexus-wallet-v(?:6\.(?:29|[3-9]\d)|[7-9]\.\d+)/.test(swLatest), 'sw.js must bump cache version to v6.29+');

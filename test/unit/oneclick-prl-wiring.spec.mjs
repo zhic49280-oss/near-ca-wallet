@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import * as relayExec from '../../src/domain/swap/relay-exec.mjs';
 
 const require = createRequire(import.meta.url);
-const INTENTS_PATH = require.resolve('../../src/near-intents.js');
+const INTENTS_PATH = require.resolve('../../src/app-bundle.js');
 
 const SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
 
@@ -32,6 +32,8 @@ function loadIntents({ refAmountOut, pickSpy }) {
     }
     return { ok: false, status: 404, statusText: 'Not Found', data: null };
   });
+  // 产物求值会重新发布 NearCAInfra/NearCAFramework：端口桩必须在 require 之后安装（调用期解析）。
+  const surface = require(INTENTS_PATH);
   globalThis.NearCAInfra = {
     createOneClickService: () => ({ quote: async () => quoteQueue.shift() }),
     requestJson,
@@ -43,7 +45,8 @@ function loadIntents({ refAmountOut, pickSpy }) {
     toBaseUnits: null,
     fromBaseUnits: null
   };
-  return require(INTENTS_PATH);
+  if (globalThis.NearCAExecution) delete globalThis.NearCAExecution.nearIntents;
+  return surface;
 }
 
 const PRL_PEARL = 'nep141:prl.omft.near';

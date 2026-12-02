@@ -90,19 +90,18 @@ export function renderPerpCandleDetailBar(candles, selectedIdx = null) {
   el.classList.toggle('hidden', !isInspecting);
   el.classList.toggle('is-inspecting', isInspecting);
   const fw = framework();
-  if (fw && typeof fw.mountPerpChartHudPanel === 'function') {
-    fw.mountPerpChartHudPanel(el, {
-      candles: list,
-      selectedIdx: isInspecting ? selectedIdx : null,
-      dockSide,
-      isEn: st.lang === 'en',
-      interval: curIv,
-      formatPerpPx: h.formatPerpPx,
-      formatBal: h.formatBal,
-      formatCompactUsd: h.formatCompactUsd,
-      formatPerpCandleTime,
-      onStageReady: onPerpChartStageReady
-    });
+  if (fw && typeof fw.mountPerpChartHudPanel === 'function' && fw.mountPerpChartHudPanel(el, {
+    candles: list,
+    selectedIdx: isInspecting ? selectedIdx : null,
+    dockSide,
+    isEn: st.lang === 'en',
+    interval: curIv,
+    formatPerpPx: h.formatPerpPx,
+    formatBal: h.formatBal,
+    formatCompactUsd: h.formatCompactUsd,
+    formatPerpCandleTime,
+    onStageReady: onPerpChartStageReady
+  })) {
     return;
   }
   if (!isInspecting) {

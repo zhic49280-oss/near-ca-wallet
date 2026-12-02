@@ -90,6 +90,9 @@ beforeAll(() => {
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement: (tag) => makeElement('', tag),
+    // F4 之后产物自带真实 Preact 面板槽（main.jsx 同款），假 DOM 需提供 createElementNS 才能渲染。
+    createElementNS: (ns, tag) => makeElement('', tag),
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text || ''), childNodes: [] }),
     addEventListener() {},
     removeEventListener() {}
   };
@@ -103,9 +106,9 @@ beforeAll(() => {
     get length() { return this._data.size; }
   };
 
-  state = require('../../src/state.js');
-  require('../../src/near-intents.js');
-  require('../../src/chain-contracts.js');
+  state = require('../../src/app-bundle.js').state;
+  require('../../src/app-bundle.js').intents;
+  require('../../src/app-bundle.js').contracts;
 
   const tokenList = require('../../src/domain/wallet/token-list.mjs');
   const tokenPicker = require('../../src/domain/wallet/token-picker.mjs');
@@ -152,7 +155,9 @@ beforeAll(() => {
   };
   if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
 
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
+  // 假 DOM 下不让真实 Preact 面板槽渲染：删掉产物发布的面板桥，模块走「缺桥不写 DOM」分支（断言不变）。
+  delete globalThis.__NEARCA_RECEIVE_PANEL__;
   state.initState();
   state.lang = 'zh';
 

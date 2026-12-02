@@ -255,7 +255,11 @@ export function showToast(msg, tone = 'neutral') {
     cancelAnimationFrame(_toastRaf);
     _toastRaf = 0;
   }
-  if (fw && typeof fw.mountToastBanner === 'function' && typeof document !== 'undefined') {
+  // Node 单测注入的 document 桩没有 createElement/appendChild；此时不创建 toast 宿主（无 DOM 无提示）。
+  const canMountToast = typeof document !== 'undefined' && document
+    && typeof document.createElement === 'function'
+    && document.body && typeof document.body.appendChild === 'function';
+  if (fw && typeof fw.mountToastBanner === 'function' && canMountToast) {
     if (!hostEl && document.body) {
       hostEl = document.createElement('div');
       hostEl.id = 'toast-host';

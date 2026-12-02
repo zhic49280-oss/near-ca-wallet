@@ -119,8 +119,14 @@ test('v6.0 Regression Suite: Bitcoin BIP-86/Taproot, PBKDF2 PIN, Checksums, Mult
     assert.equal(byId.stader_nearx.apy, null);
     assert.equal(byId.jupiter_jup.apy, null);
   });
-  const intentsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'near-intents.js'), 'utf8');
-  assert.equal(intentsSrc.includes('0x1111111111111111111111111111111111111111'), false);
+  // 运行时目录（质押池/EVM 链/核心代币）不得出现 0x1111...1111 占位兜底地址。
+  const runtimeCatalogs = JSON.stringify({
+    pools: chainContracts.STAKING_POOLS,
+    evm: chainContracts.EVM_CHAINS,
+    tokens: tokenRegistry.UNIFIED_CORE_TOKENS
+  });
+  assert.equal(runtimeCatalogs.includes('0x1111111111111111111111111111111111111111'), false,
+    'runtime catalogs must not expose placeholder fallback addresses');
 
   // 6. Mining Pro: realHashrate NOT scaled by 2^32 & canonical PRLSCAN_TX_EXPLORER_BASE
   assert.equal(miningPro.PRLSCAN_TX_EXPLORER_BASE, 'https://prlscan.com/tx/');
@@ -165,12 +171,10 @@ test('v6.0 Regression Suite: Bitcoin BIP-86/Taproot, PBKDF2 PIN, Checksums, Mult
 
   // 8. Zero inline onclick=/onerror=/onchange= & zero PQ remnants in src/ & index.html
   const { readPreactAppSources } = require('./helpers.js');
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'ui-controller.js'), 'utf8');
-  const regSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'token-registry.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app-bundle.js'), 'utf8');
   const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
   const appUiSrc = readPreactAppSources();
   assert.equal(/(?<!\.)\bon(?:click|error|change)\s*=/i.test(uiSrc), false);
-  assert.equal(/(?<!\.)\bon(?:click|error|change)\s*=/i.test(regSrc), false);
   for (const src of [uiSrc, htmlSrc, appUiSrc]) {
     assert.equal(/ml-dsa|post_quantum|postQuantum|activateUniversalAccount/i.test(src), false);
   }
@@ -1033,14 +1037,14 @@ test('v6.4 Fixes: Official Icons + Fallback, Live Jupiter ASR APY, Swap USD & Bu
   // 9. Static cache & lazy module versions remain synchronized with sw.js CACHE_NAME
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
   const htmlSrc = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'ui-controller.js'), 'utf8');
+  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app-bundle.js'), 'utf8');
   const curVerMatch = swSrc.match(/const CACHE_NAME = 'nexus-wallet-v(\d+\.\d+)';/);
   assert.ok(curVerMatch, 'sw.js must define nexus-wallet-vX.Y');
   const curVer = curVerMatch[1];
   const [majVer, minVer] = curVer.split('.').map(Number);
   assert.ok(majVer > 6 || (majVer === 6 && minVer >= 7), `Expected v6.7+, got v${curVer}`);
   assert.equal(swSrc.includes('?v=6.5'), false);
-  assert.ok(htmlSrc.includes(`src/ui-controller.js?v=${curVer}`));
+  assert.ok(htmlSrc.includes(`src/app-bundle.js?v=${curVer}`));
   assert.equal(htmlSrc.includes('?v=6.5'), false);
   assert.ok(uiSrc.includes(`ethers.umd.min.js?v=${curVer}`));
   assert.equal(uiSrc.includes('?v=6.5'), false);

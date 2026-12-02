@@ -318,7 +318,7 @@ describe('quoteNearRefFinanceSwap：多来源竞速与逐级回退', () => {
 });
 
 describe('旧分片 120 是薄 delegate：注入端口后真实调用 Chains', () => {
-  const chainContracts = require('../../src/chain-contracts.js');
+  const chainContracts = require('../../src/app-bundle.js').contracts;
   const refDexMod = require('../../src/chains/near/ref-dex.mjs');
 
   it('quoteNearRefFinanceSwap 走 Chains，RPC/HTTP 端口由旧层注入', async () => {

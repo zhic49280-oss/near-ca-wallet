@@ -474,9 +474,7 @@ describe('Wiring · 060/061 delegates to NearCAExecution.tokenDetail with zero i
 
     const walletIndex = await import('../../src/domain/wallet/index.mjs');
     const spyCalls = [];
-    globalThis.NearCAExecution = {
-      ...globalThis.NearCAExecution,
-      tokenDetail: new Proxy(walletIndex, {
+    const tokenDetailProxy = new Proxy(walletIndex, {
         get(target, prop) {
           const v = target[prop];
           if (typeof v === 'function') {
@@ -484,15 +482,18 @@ describe('Wiring · 060/061 delegates to NearCAExecution.tokenDetail with zero i
           }
           return v;
         }
-      })
-    };
+    });
+    globalThis.NearCAExecution = { ...globalThis.NearCAExecution, tokenDetail: tokenDetailProxy };
     const pushedViews = [];
-    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (vm) => { pushedViews.push(vm); return true; } };
+    const tokenSheet = { apply: (vm) => { pushedViews.push(vm); return true; } };
 
-    const state = require('../../src/state.js');
-    require('../../src/near-intents.js');
-    require('../../src/chain-contracts.js');
-    const ui = require('../../src/ui-controller.js');
+    const state = require('../../src/app-bundle.js').state;
+    require('../../src/app-bundle.js').intents;
+    require('../../src/app-bundle.js').contracts;
+    const ui = require('../../src/app-bundle.js').ui;
+    // 产物求值会重新发布 NearCAExecution.tokenDetail 桥与面板槽全局，桩必须在 require 之后重新装回。
+    globalThis.NearCAExecution.tokenDetail = tokenDetailProxy;
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = tokenSheet;
     state.initState();
     const w = {
       id: 'w_wire', name: 'Wire', nearAddress: 'a'.repeat(64), address: 'prl1w',

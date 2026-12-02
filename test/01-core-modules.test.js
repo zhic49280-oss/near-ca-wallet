@@ -1713,19 +1713,10 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
 
   // Verify HTML loads core eager scripts in strict dependency order
   const scriptSrcs = [...indexHtml.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
+  // F4：旧分片拼接产物全部并入单个 vite IIFE 产物（src/app-bundle.js），只剩 bip39 词表是独立脚本。
   const expectedScripts = [
     'bip39-wordlist.js',
-    'src/infra.js',
-    'src/crypto-engine.js',
-    'src/token-registry.js',
-    'src/near-intents.js',
-    'src/chain-contracts.js',
-    'src/limit-orders.js',
-    'src/hyperliquid-perps.js',
-    'src/state.js',
-    'src/dapp-browser.js',
-    'src/framework-ui.js',
-    'src/ui-controller.js'
+    'src/app-bundle.js'
   ];
   const strippedScripts = scriptSrcs.map((s) => s.split('?')[0]);
   assert.deepEqual(strippedScripts, expectedScripts);
@@ -1739,7 +1730,7 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const versionedHtmlAssets = [
     ...indexHtml.matchAll(/(?:href|src)="((?:style\.css|src\/[^"]+\.js)\?v=[^"]+)"/g)
   ].map((m) => `./${m[1]}`);
-  assert.equal(versionedHtmlAssets.length, 12);
+  assert.equal(versionedHtmlAssets.length, 2); // style.css + src/app-bundle.js（图标是 href 的 .png，不匹配该正则）
   for (const asset of versionedHtmlAssets) {
     assert.ok(swJs.includes(`'${asset}'`), `sw.js CORE_ASSETS must include ${asset}`);
   }
@@ -1749,7 +1740,7 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const listMatch = syncScript.match(/const FILES_TO_SYNC = \[([\s\S]*?)\];/);
   assert.ok(listMatch, 'scripts/sync-assets.js must define FILES_TO_SYNC');
   const filesToSync = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(filesToSync.length, 24);
+  assert.equal(filesToSync.length, 13); // F4：单 bundle + vendor + style/html/manifest/sw + 3 个图标
 
   const targets = [
     path.join(ROOT_DIR, 'dist'),
@@ -1762,7 +1753,7 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   for (const rel of filesToSync) {
     const srcPath = path.join(ROOT_DIR, rel);
     assert.ok(fs.existsSync(srcPath), `Missing root file: ${rel}`);
-    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/framework-ui.js');
+    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-bundle.js');
     const expectedHash = isMinifiedTarget ? sha256(path.join(targets[0], rel)) : sha256(srcPath);
     for (const targetDir of targets) {
       const dstPath = path.join(targetDir, rel);

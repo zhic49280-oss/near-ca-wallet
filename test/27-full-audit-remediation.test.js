@@ -225,11 +225,17 @@ test('D2-01/02: Zero kebab-case SVG presentation attributes across src/app/**/*.
 });
 
 test('D3-01..04: No dead api.kitwallet.app calls and OpenOcean disabled by default', () => {
+  // F4：src/parts 已删除，改为扫描当前全部源码层（app/domain/chains/infra + 经典脚本）。
   const srcFiles = [
-    ...walkFiles(path.join(ROOT_DIR, 'src/parts'), '.js'),
     ...walkFiles(path.join(ROOT_DIR, 'src/app'), '.jsx'),
+    ...walkFiles(path.join(ROOT_DIR, 'src/app'), '.js'),
+    ...walkFiles(path.join(ROOT_DIR, 'src/app'), '.mjs'),
+    ...walkFiles(path.join(ROOT_DIR, 'src/domain'), '.mjs'),
+    ...walkFiles(path.join(ROOT_DIR, 'src/chains'), '.mjs'),
+    ...walkFiles(path.join(ROOT_DIR, 'src/infra'), '.mjs'),
     path.join(ROOT_DIR, 'src/dapp-browser.js')
   ];
+  assert.ok(srcFiles.length > 0, 'expected source files to scan');
   for (const file of srcFiles) {
     const content = fs.readFileSync(file, 'utf8');
     assert.equal(
@@ -263,7 +269,7 @@ test('D4-01..05: Preact reactivity hooks, mountSwapHistory loop guard & PerpOrde
   assert.ok(navFn.includes("useWalletState(['wallet', 'nav'])"), 'BottomNav must subscribe to wallet & nav topics');
 
   const mainSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/main.jsx'), 'utf8');
-  const mountSwapFn = mainSrc.slice(mainSrc.indexOf('export function mountSwapHistory('), mainSrc.indexOf('export function mountAssetList('));
+  const mountSwapFn = mainSrc.slice(mainSrc.indexOf('export const mountSwapHistory'), mainSrc.indexOf('export const mountAssetList'));
   assert.equal(
     mountSwapFn.includes("notifyFrameworkState('swap')"),
     false,

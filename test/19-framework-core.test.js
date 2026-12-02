@@ -137,76 +137,32 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
   store.cleanupEffects();
 });
 
-test('000-store.part.js emits framework state topics on storage & balance mutations without throwing when absent', () => {
-  const partsDir = path.join(ROOT_DIR, 'src/parts/state');
-  const combined = ['000-store.part.js', '010-i18n-dict.part.js', '020-i18n-render.part.js']
-    .map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8'))
-    .join(String.fromCharCode(10));
-
-  const storageMap = new Map();
-  // 主题广播的唯一实现在 src/app/store/state-core.mjs（宿主 realm 的 ESM 模块），
-  // vm 沙箱里的全局对它不可见，所以探针必须挂在宿主 globalThis 上。
+test('state-core emits framework state topics on storage & balance mutations without throwing when absent', () => {
+  const core = require('../src/app/store/state-core.mjs');
   const emittedTopics = [];
   const prevHostFramework = globalThis.NearCAFramework;
-  const prevHostTopics = globalThis.NearCAStateTopics;
-  const prevHostLegacyTopics = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
   globalThis.NearCAFramework = { notifyFrameworkState: (topic) => emittedTopics.push(topic) };
-
   try {
-    const sandbox = {
-      console,
-      setTimeout,
-      clearTimeout,
-      localStorage: {
-        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-        setItem: (k, v) => storageMap.set(k, String(v)),
-        removeItem: (k) => storageMap.delete(k)
-      }
-    };
-    sandbox.globalThis = sandbox;
-    sandbox.window = sandbox;
-    // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
-    const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
-    sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
-    // 020 的钱包/缓存持久化装配（src/app/store/state-publish.mjs）同样是求值即发布全局桥。
-    sandbox.__NEARCA_STATE_PUBLISH__ = require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
-    // 000-store 的钱包整形/主题广播唯一实现在 src/app/store/state-core.mjs，同样显式注入同一份桥。
-    const stateCoreModule = require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
-    sandbox.NearCAStateCore = stateCoreModule.STATE_CORE_BRIDGE;
-
-    vm.runInNewContext(combined, sandbox);
-    const st = sandbox.NearCAState;
-    assert.ok(st, 'NearCAState should initialize in sandbox');
-
-    st.saveWallets();
-    st.saveContacts();
-    st.setLanguage('en');
-    st.saveActiveSwapOrder({ depositAddress: '0x123' });
-    st.clearSavedSwapOrder();
+    core.emitStateTopic('wallet');
     const w = { erc20Balances: {} };
-    st.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
-
+    core.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
+    assert.equal(core.getWalletErc20Balance(w, 'eth', '0xabc'), 12.5);
     assert.ok(emittedTopics.includes('wallet'));
-    assert.ok(emittedTopics.includes('contacts'));
-    assert.ok(emittedTopics.includes('lang'));
-    assert.ok(emittedTopics.includes('swap'));
     assert.ok(emittedTopics.includes('balances'));
+    assert.equal(core.STORAGE_TOPIC_MAP.near_ca_wallets_v1, 'wallet');
+    assert.equal(core.STORAGE_TOPIC_MAP.near_ca_contacts_v1, 'contacts');
 
     // Must not throw when every bridge is absent
     delete globalThis.NearCAFramework;
     delete globalThis.NearCAStateTopics;
     delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
     assert.doesNotThrow(() => {
-      st.saveWallets();
-      st.setWalletErc20Balance(w, 'base', '0xdef', 1);
+      core.emitStateTopic('wallet');
+      core.setWalletErc20Balance(w, 'base', '0xdef', 1);
     });
   } finally {
     if (prevHostFramework === undefined) delete globalThis.NearCAFramework;
     else globalThis.NearCAFramework = prevHostFramework;
-    if (prevHostTopics === undefined) delete globalThis.NearCAStateTopics;
-    else globalThis.NearCAStateTopics = prevHostTopics;
-    if (prevHostLegacyTopics === undefined) delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
-    else globalThis.__NEARCA_FRAMEWORK_TOPICS__ = prevHostLegacyTopics;
   }
 });
 
@@ -275,7 +231,7 @@ test('Lazy jsQR build script, sync config, gitignore, and scanner loader are wir
   const gitignoreSrc = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
   assert.ok(gitignoreSrc.includes('/src/jsqr-lazy.js'));
 
-  const wcPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
+  const wcPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/wc.mjs'), 'utf8');
   assert.ok(wcPartSrc.includes('ensureJsQrLoaded'));
   assert.ok(wcPartSrc.includes('src/jsqr-lazy.js'));
 });

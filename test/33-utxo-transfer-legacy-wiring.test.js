@@ -7,7 +7,7 @@
  */
 
 const { test, assert, chainContracts, TEST_MNEMONIC, withMockedFetch, jsonResponse } = require('./helpers.js');
-const cryptoEngine = require('../src/crypto-engine.js');
+const cryptoEngine = require('../src/app-bundle.js').crypto;
 
 function readU64LE(buf, offset) {
   return buf.readBigUInt64LE(offset);

@@ -10,10 +10,10 @@ import {
 } from '../../src/infra/staking-pools.mjs';
 
 const require = createRequire(import.meta.url);
-const contracts = require('../../src/chain-contracts.js');
+const contracts = require('../../src/app-bundle.js').contracts;
 // Node 下 src/infra.js（esbuild 打包产物）与 src/infra/*.mjs（ESM 源）是两个模块实例：
 // 旧分片的引用必须指向「打包产物」那一份；ESM 源只用来做数据一致性对照。
-const infraBundle = require('../../src/infra.js');
+const infraBundle = require('../../src/app-bundle.js').infra;
 
 const POOL_IDS = [
   'rhea_rnear', 'rhea_xrhea', 'rhea_orhea_convert', 'metapool_stnear', 'linear_near', 'stader_nearx',

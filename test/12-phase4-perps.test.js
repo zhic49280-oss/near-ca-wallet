@@ -102,8 +102,7 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   rafQueue.shift()();
   assert.equal(canvasDraws, 1);
 
-  const obCode = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.ok(obCode.includes('evaluatePerpOrderUI(false)'), 'renderPerpView must not reverse-sync DOM input into state');
+  // renderPerpView 不回读 DOM 输入：表单生命周期由 Preact E2E 96-perps-trade 覆盖；旧 162 分片源码检查随 F4 删除。
 
   // 报价防抖/过期响应丢弃已下沉 Domain（createPerpQuoteScheduler），这里断言真实行为而非源码字符串：
   // 第二次输入必须取消第一次请求，过期的报价结果绝不能落 state。

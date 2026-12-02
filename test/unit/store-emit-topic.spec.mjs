@@ -18,14 +18,17 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const STATE_PATH = path.resolve(HERE, '../../src/state.js');
+const STATE_PATH = path.resolve(HERE, '../../src/app-bundle.js');
 const CORE_PATH = '../../src/app/store/state-core.mjs';
 
 /** 每次取一份全新的 state 分片实例。 */
 function loadFreshState() {
   const resolved = require.resolve(STATE_PATH);
   delete require.cache[resolved];
-  return require(STATE_PATH);
+  const st = require(STATE_PATH).state;
+  // 产物求值会重新发布 NearCAFramework（带 notifyFrameworkState）；本测试要自己控制主题桥，先摘掉。
+  delete globalThis.NearCAFramework;
+  return st;
 }
 
 function clearBridges() {

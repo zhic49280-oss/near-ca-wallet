@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'test/fixtures/nearca-ui-surface.json'), 'utf8'));
 
 describe('NearCAUI 出口面（迁移前快照对照）', () => {
-  const ui = require(path.join(ROOT, 'src/ui-controller.js'));
+  const ui = require(path.join(ROOT, 'src/app-bundle.js')).ui;
 
   // 000-core 在模块求值后用一个微任务挂上 toUserFriendlyError（迁移前后同样行为），
   // 静态出口面基线只记录对象字面量里的键；该动态键在下面单独断言。

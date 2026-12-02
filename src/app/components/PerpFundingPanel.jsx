@@ -1,5 +1,6 @@
 import { h, render } from 'preact';
 import { useLang } from '../store/useWalletStore.js';
+import { hasRealDocument } from './realDom.js';
 
 /**
  * Perps 资金 sheet（`#sheet-perp-funding`）渲染唯一实现。
@@ -164,7 +165,7 @@ export function applyPerpFundingPanel(view) {
   _view = mergeFundingView(_view, view);
 
   const targetDoc = doc();
-  if (!targetDoc) return false;
+  if (!targetDoc || !hasRealDocument(targetDoc)) return false;
 
   writeText(targetDoc, 'title', _view.title);
   writeText(targetDoc, 'shortAddr', _view.shortAddr);

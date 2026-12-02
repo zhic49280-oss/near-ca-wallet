@@ -36,7 +36,7 @@ test('v6.36 Audit Fixes: legacy PIN/Vault fields are dropped by normalizeWalletR
   assert.equal(normalized.pinLen, undefined);
   assert.equal(normalized.encryptedVault, undefined);
 
-  const headHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/index-html/000-head-shell.part.html'), 'utf8');
+  const headHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
   assert.ok(headHtml.includes('Array.isArray(parsed.wallets)'), 'Pre-paint lock must unpack { wallets: [...] } object');
   assert.equal(/pinHash|btn-app-lock-pin/.test(headHtml), false, 'Pre-paint lock must not reference PIN');
 });

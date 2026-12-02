@@ -9,7 +9,7 @@
     "inventory": "node scripts/legacy-inventory.js",
     "probe:mainnet": "node scripts/probe-mainnet.mjs",
     "start": "node server.js",
-    "build": "node scripts/build-parts.js && node scripts/build-infra.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
+    "build": "node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
     "sync": "npm run build",
     "test:unit": "vitest run",
     "check:deps": "node scripts/check-dep-boundary.js",

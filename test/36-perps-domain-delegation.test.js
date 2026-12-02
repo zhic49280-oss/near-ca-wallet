@@ -48,7 +48,17 @@ test('C4-PERPS: Domain 出口把纯函数发布到 NearCAExecution.perps（同�
   assert.equal(typeof bridge.computePerpOrderQuote, 'function');
   assert.equal(typeof bridge.buildOrderbookView, 'function');
   assert.equal(typeof bridge.resolveNextFundingSettlement, 'function');
-  assert.equal(bridge.computePerpOrderQuote, perpsDomain.computePerpOrderQuote, 'bridge exposes Domain functions, not copies');
+  // F4：Domain 模块被 Vite 内联进 app-bundle，跨 bundle/源码边界的函数对象身份不再相同；
+  // 改为断言「同一输入 → 同一输出」的行为等价（bridge 不是另写一份实现）。
+  const quoteArgs = {
+    side: 'long', orderType: 'market', leverage: 10, amount: 100, markPx: 60000,
+    szDecimals: 5, maxLeverage: 50, makerFeeRate: 0.00015, takerFeeRate: 0.00045
+  };
+  assert.deepEqual(
+    bridge.computePerpOrderQuote(quoteArgs),
+    perpsDomain.computePerpOrderQuote(quoteArgs),
+    'bridge.computePerpOrderQuote must behave exactly like Domain computePerpOrderQuote'
+  );
 });
 
 test('C4-PERPS: evaluatePerpOrderState 把精度/费率传给 Domain 并透传结果', () => {

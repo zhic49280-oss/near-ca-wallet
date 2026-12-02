@@ -174,15 +174,13 @@ export function renderTxHistorySheet() {
   if (!listEl) return;
   const items = Array.isArray(modal.items) ? modal.items : [], tokens = getTokens();
   const fw = framework();
-  if (fw && typeof fw.mountTxHistorySheetPanel === 'function') {
-    fw.mountTxHistorySheetPanel(listEl, {
-      items, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
-      resolveTxDisplayParts, formatActivityTime, formatTxConfirmBadgeText,
-      getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),
-      getExplorerTxUrl, isValidHttpsUrl, shortenAddr
-    });
-    return;
-  }
+  const txHistoryMounted = fw && typeof fw.mountTxHistorySheetPanel === 'function' && fw.mountTxHistorySheetPanel(listEl, {
+    items, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
+    resolveTxDisplayParts, formatActivityTime, formatTxConfirmBadgeText,
+    getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),
+    getExplorerTxUrl, isValidHttpsUrl, shortenAddr
+  });
+  if (txHistoryMounted) return;
   if (items.length === 0) {
     listEl.innerHTML = `<div style="color:var(--text-muted);text-align:center;padding:24px 0;">${escapeHtml(t('暂无交易记录', 'No transactions found'))}</div>`;
     return;
@@ -204,15 +202,13 @@ export function renderTxDetailSheet() {
   if (!body) return;
   const st = getState(), tokens = getTokens(), it = (st.txModal || {}).currentItem;
   const fw = framework();
-  if (fw && typeof fw.mountTxDetailPanel === 'function') {
-    fw.mountTxDetailPanel(body, {
-      item: it || null, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
-      resolveTxDisplayParts, formatFullActivityTime,
-      getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),
-      getExplorerTxUrl, isValidHttpsUrl, shortenAddr
-    });
-    return;
-  }
+  const detailMounted = fw && typeof fw.mountTxDetailPanel === 'function' && fw.mountTxDetailPanel(body, {
+    item: it || null, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
+    resolveTxDisplayParts, formatFullActivityTime,
+    getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),
+    getExplorerTxUrl, isValidHttpsUrl, shortenAddr
+  });
+  if (detailMounted) return;
   if (!it) { unmountPreactContainer(body); return; }
   const sym = String(it.symbol || detailState().symbolKey || '').toUpperCase();
   const parts = resolveTxDisplayParts(it, sym);

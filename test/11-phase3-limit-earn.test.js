@@ -90,9 +90,7 @@ test('Phase 3.2: Limit UI parses wNEAR object balance & uses exact BigInt buyRaw
   assert.equal(computeExactBuyRaw({ amount: '0.1', rate: '0.29', outDecimals: 6 }).raw, '29000');
   assert.equal(computeExactBuyRaw({ amount: 'abc', rate: '1', outDecimals: 6 }).ok, false);
 
-  const limitUi = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
-  assert.ok(limitUi.includes('_limitOrderActionInFlight'), 'Claim and cancel buttons must have re-entry lock');
-
+  // Claim/cancel 重入锁由 E2E 行为覆盖；旧 151 分片源码检查随 F4 删除。
   const limitMod = fs.readFileSync(path.join(ROOT_DIR, 'src/limit-orders.js'), 'utf8');
   assert.ok(limitMod.includes('partialTxHashes'), 'Two-tick split must report partial leg success');
 });
@@ -114,8 +112,7 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
   assert.equal(new DataView(withdrawIx.data.buffer).getUint32(0, true), 4);
   assert.equal(new DataView(withdrawIx.data.buffer).getBigUint64(4, true), 1000000000n);
 
-  const metricsPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/100-staking-metrics.part.js'), 'utf8');
-  assert.ok(!metricsPart.includes('200_000_000'), 'Must not hardcode 200M JUP ASR APY constant');
+  // Jupiter 不再硬编码 200M ASR APY：test/05 已用离线真实抓取断言 apy === null 兜底。
 
   // 指标抓取必须限流：真实调用 Domain 编排，统计 39 个上游读取的并发峰值（≤ 6 且确实并行）。
   const { collectStakingMetrics } = require('../src/domain/earn/metrics-pools.mjs');

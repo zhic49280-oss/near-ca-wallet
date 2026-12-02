@@ -16,19 +16,8 @@ const FILES_TO_SYNC = [
   'qrcode.min.js',
   'ethers.umd.min.js',
   'walletconnect.umd.min.js',
-  'src/infra.js',
-  'src/crypto-engine.js',
-  'src/token-registry.js',
-  'src/near-intents.js',
-  'src/chain-contracts.js',
-  'src/limit-orders.js',
-  'src/hyperliquid-perps.js',
-  'src/mining-pro.js',
-  'src/state.js',
-  'src/dapp-browser.js',
-  'src/framework-ui.js',
-  'src/jsqr-lazy.js',
-  'src/ui-controller.js'
+  'src/app-bundle.js',
+  'src/jsqr-lazy.js'
 ];
 
 const DIRS_TO_SYNC = [
@@ -81,7 +70,7 @@ function buildProdBuffer(rel, src) {
     const out = esbuild.transformSync(raw.toString('utf8'), { loader: 'css', minify: true });
     return { buf: Buffer.from(out.code, 'utf8'), rawLen: raw.length };
   }
-  if (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/framework-ui.js' && rel !== 'src/jsqr-lazy.js') {
+  if (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-bundle.js' && rel !== 'src/jsqr-lazy.js') {
     const out = esbuild.transformSync(raw.toString('utf8'), { loader: 'js', minify: true, legalComments: 'none' });
     return { buf: Buffer.from(out.code, 'utf8'), rawLen: raw.length };
   }

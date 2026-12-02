@@ -450,7 +450,11 @@ describe('Chains：NEP-413 机密意图校验与签名', () => {
 
 // ---- 045 旧分片薄 delegate 的端到端接线（真实调用 Domain/Chains + 注入的 infra/crypto 端口） ----
 async function loadNearIntentsWithStubs({ quoteResponses }) {
-  const realInfra = require('../../src/infra.js');
+  const intentsPath = require.resolve('../../src/app-bundle.js');
+  delete require.cache[intentsPath];
+  // 先求值产物（会发布真实 NearCAInfra/NearCACrypto），再装端口桩，避免被重新发布覆盖。
+  const surface = require('../../src/app-bundle.js');
+  const realInfra = surface.infra;
   const calls = [];
   globalThis.NearCAInfra = Object.assign({}, realInfra, {
     requestJson: vi.fn(async (url, options) => {
@@ -460,11 +464,9 @@ async function loadNearIntentsWithStubs({ quoteResponses }) {
       return { ok: false, status: 404, data: {} };
     })
   });
-  const cryptoEngine = require('../../src/crypto-engine.js');
+  const cryptoEngine = surface.crypto;
   cryptoEngine.signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
-  const intentsPath = require.resolve('../../src/near-intents.js');
-  delete require.cache[intentsPath];
-  const nearIntents = require('../../src/near-intents.js');
+  const nearIntents = surface.intents;
   return { nearIntents, calls, cryptoEngine };
 }
 

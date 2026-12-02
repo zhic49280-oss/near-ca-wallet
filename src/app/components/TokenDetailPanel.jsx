@@ -1,5 +1,6 @@
 import { h, render } from 'preact';
 import { useLang, setPanelProps, isPanelSlotRegistered } from '../store/useWalletStore.js';
+import { hasRealDocument } from './realDom.js';
 import {
   TokenDetailIconPanel,
   TokenDetailChainsPanel,
@@ -122,6 +123,7 @@ function PriceLabelHost({ symbol = '' }) {
  */
 export function applyTokenDetailSheet(vm = {}) {
   const view = vm || {};
+  if (!hasRealDocument()) return false;
 
   const iconEl = node('icon');
   if (iconEl) render(h(TokenDetailIconPanel, view.icon || {}), iconEl);

@@ -12,7 +12,10 @@ module.exports = {
       name: 'ui-no-chains-or-infra',
       comment: 'UI 层严禁直接依赖链适配层或基础设施层（私钥、链请求、RPC 都不能出现在 UI）。',
       severity: 'error',
-      from: { path: '^src/app/' },
+      // F4 组合根例外：src/app/legacy/{ui-surface.mjs,surface/*} 就是旧全局出口面，唯一职责是把
+      // NearCAInfra/NearCA* 这些过渡全局发布给旧代码；这里只读 Infra 的公开 API（存储/RPC 池），
+      // 不接触私钥（私钥只在 src/chains/**）。随旧全局一起删除。
+      from: { path: '^src/app/', pathNot: '^src/app/legacy/' },
       to: { path: '^src/(chains|infra)/' }
     },
     {
@@ -72,8 +75,8 @@ module.exports = {
     {
       name: 'no-circular',
       severity: 'error',
-      comment: '禁止循环依赖。',
-      from: {},
+      comment: '禁止循环依赖。例外：src/app/legacy/surface/** 是旧 IIFE 作用域按模块切开的结果（一个逻辑作用域），函数声明提升保证调用环安全；随旧全局一起删除。',
+      from: { pathNot: '^src/app/legacy/surface/' },
       to: { circular: true }
     }
   ],

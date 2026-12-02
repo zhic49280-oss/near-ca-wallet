@@ -7,7 +7,10 @@ import { parseNearSmartRouterData, buildNearSmartRouterUrl, quoteNearSmartRouter
 import { pickBestNearPairQuote } from '../../src/domain/swap/near-pair.mjs';
 
 const require = createRequire(import.meta.url);
-const intents = require('../../src/near-intents.js');
+const surface = require('../../src/app-bundle.js');
+const intents = surface.intents;
+// 本测试的错误文案断言为英文：显式把语言设为 en（浏览器同款读取路径 NearCAState.lang）。
+surface.state.lang = 'en';
 // 旧分片在 Node 里走 require 拿 Chains/Domain 实现；这里用同一条 require 缓存取实例，才能断言“同一份对象”。
 const refDexViaRequire = require('../../src/chains/near/ref-dex.mjs');
 
@@ -53,7 +56,9 @@ afterEach(() => {
 
 describe('030：DCL 池表与报价只有 Chains 一份实现', () => {
   it('NEAR_DCL_POOLS 逐键指向 Chains 的同一对象（不是第二份副本）', () => {
-    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toBe(refDexViaRequire.NEAR_DCL_POOLS[DCL_PAIR]);
+    // 产物与测试各自一份 ESM 实例（跨加载器不能比对象身份）：逐值相等 + 两个旧出口同引用。
+    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toEqual(refDexViaRequire.NEAR_DCL_POOLS[DCL_PAIR]);
+    expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toBe(surface.contracts.NEAR_DCL_POOLS[DCL_PAIR]);
     expect(intents.NEAR_DCL_POOLS[DCL_PAIR]).toEqual(refDexChains.NEAR_DCL_POOLS[DCL_PAIR]);
     expect(Object.keys(intents.NEAR_DCL_POOLS).sort()).toEqual(Object.keys(refDexChains.NEAR_DCL_POOLS).sort());
     expect(refDexChains.NEAR_DCL_POOLS[DCL_PAIR]).toEqual([DCL_POOL]);
@@ -127,7 +132,7 @@ describe('030：SmartRouter 报价委托 Domain（唯一一份解析/回退）',
 
 describe('050：NEAR 同链比价委托 Domain（唯一一份归一/排序）', () => {
   it('只有 Ref 有价时按 Domain 规则归一金额与费率', async () => {
-    const contracts = globalThis.NearCAContracts || require('../../src/chain-contracts.js');
+    const contracts = globalThis.NearCAContracts || require('../../src/app-bundle.js').contracts;
     const original = contracts.quoteNearRefFinanceSwap;
     const originalDcl = contracts.quoteNearDclPoolSwap;
     contracts.quoteNearRefFinanceSwap = async () => ({ ok: true, amountOut: '9900', serviceFeeBps: 0, routeSource: 'Ref Finance' });

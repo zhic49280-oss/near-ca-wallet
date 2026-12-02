@@ -8,7 +8,8 @@ const {
   ROOT_DIR,
   cryptoEngine,
   chainContracts,
-  nearIntents
+  nearIntents,
+  uiController
 } = require('./helpers.js');
 
 test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses and 080-send uses checkChainAddressValid', async () => {
@@ -21,11 +22,15 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   const prlCheck = cryptoEngine.validateChainAddress('prl', badPearl);
   assert.equal(prlCheck.valid, false);
 
-  const sendPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/080-send.part.js'), 'utf8');
-  assert.ok(sendPart.includes('function checkChainAddressValid('));
-  // Ensure no direct truthy check on validateChainAddress(...) remains
-  const directBoolMatches = sendPart.match(/crypto\.validateChainAddress\([^)]*\)\s*[)&|]/g) || [];
-  assert.equal(directBoolMatches.length, 0, 'Must not treat validateChainAddress() object return value as boolean');
+  // 080-send 的地址校验委托 Domain checkSendRecipientAddress（与 send-sheet.checkAddressValid 同一实现）。
+  const sendInput = require('../src/domain/send/input.mjs');
+  const checkRecipient = (net, addr) => sendInput.checkSendRecipientAddress({
+    address: addr,
+    detectNetwork: () => net,
+    validateAddress: (network, address) => cryptoEngine.validateChainAddress(network, address)
+  });
+  assert.equal(checkRecipient('evm', badEvm).valid, false, 'send must reject bad EIP-55 checksum');
+  assert.equal(checkRecipient('prl', badPearl).valid, false, 'send must reject bad Pearl address checksum');
 
   // 余额同步中（avail: null）的本地拒绝已迁入 Domain（src/domain/send/flow.mjs）：
   // 直接调用真实编排函数验证返回 SEND_BALANCE_SYNCING 且零网络/零鉴权。
@@ -57,11 +62,23 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   assert.equal(arcErc20.isNativeEvmToken('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'), false);
 });
 
-test('Phase 1.2: Security lock uses device-native auth without PIN/Vault fallback and degrades gracefully when unavailable', () => {
-  const secPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-  assert.ok(!secPart.includes('hasConfiguredWalletPin'), 'PIN must be completely removed');
-  assert.ok(!secPart.includes('isWalletVaultLocked'), 'Vault lock must be completely removed');
-  assert.ok(secPart.includes('hintEnableDeviceLock()'), 'Must hint user to enable device lock when biometrics unavailable');
+test('Phase 1.2: Security lock uses device-native auth without PIN/Vault fallback and degrades gracefully when unavailable', async () => {
+  const { state, uiController } = require('./helpers.js');
+  assert.equal(state.hasConfiguredWalletPin, undefined, 'in-app PIN helper must be removed');
+  assert.equal(state.isWalletVaultLocked, undefined, 'vault lock helper must be removed');
+
+  // 设备无系统锁屏/生物识别时：敏感操作优雅放行，而不是弹应用内密码。
+  const prevWallet = state.getActiveWallet;
+  const prevDoc = globalThis.document;
+  state.getActiveWallet = () => ({ id: 'w_phase12', biometricEnabled: true });
+  globalThis.document = { getElementById: () => null, querySelectorAll: () => [], querySelector: () => null };
+  try {
+    assert.equal(await uiController.verifySecurityAuthAsync(null, 'test'), true,
+      'missing device lock must degrade to allow, never prompt for an app PIN');
+  } finally {
+    state.getActiveWallet = prevWallet;
+    globalThis.document = prevDoc;
+  }
 });
 
 test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复原与 USDT 归零授权', async () => {

@@ -13,6 +13,25 @@
     "src/app/components/TokenIconBadge.jsx": 2,
     "src/app/components/WalletConnectPanel.jsx": 2,
     "src/app/main.jsx": 2,
-    "src/app/store/useWalletStore.js": 5
-  }
+    "src/app/store/useWalletStore.js": 5,
+    "src/app/legacy/ui-surface.mjs": 8,
+    "src/app/legacy/surface/wallet.mjs": 9,
+    "src/app/legacy/surface/wc.mjs": 7,
+    "src/app/legacy/surface/onboarding.mjs": 5,
+    "src/app/legacy/surface/swap-exec.mjs": 3,
+    "src/app/legacy/surface/perps.mjs": 2,
+    "src/app/legacy/surface/security.mjs": 1,
+    "src/app/legacy/surface/tokens.mjs": 1,
+    "src/app/legacy/surface/contracts.mjs": 5,
+    "src/app/legacy/surface/core.mjs": 10,
+    "src/app/legacy/surface/crypto.mjs": 1,
+    "src/app/legacy/surface/dapp.mjs": 2,
+    "src/app/legacy/surface/earn.mjs": 3,
+    "src/app/legacy/surface/hub.mjs": 18,
+    "src/app/legacy/surface/intents.mjs": 5,
+    "src/app/legacy/surface/lifecycle.mjs": 3,
+    "src/app/legacy/surface/limit.mjs": 2,
+    "src/app/legacy/surface/navigation.mjs": 3
+  },
+  "note": "F4：src/parts 删除后，旧全局出口面落在 src/app/legacy/{ui-surface.mjs,surface/*.mjs}（这是兼容桥本身，只能减少）；其余文件维持只减不增。"
 }

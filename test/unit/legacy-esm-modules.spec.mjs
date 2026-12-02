@@ -16,7 +16,7 @@ const ROOT = path.resolve(HERE, '../..');
 const contractsRequire = createRequire(path.join(ROOT, 'src', 'chain-contracts.js'));
 const intentsRequire = createRequire(path.join(ROOT, 'src', 'near-intents.js'));
 
-contractsRequire('./infra.js');
+contractsRequire('./app-bundle.js'); // 唯一产物：发布 NearCAInfra 旧全局
 const infra = globalThis.NearCAInfra;
 
 describe('模块未注入宿主时 fail-closed（不返回假值）', () => {
@@ -37,7 +37,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
       safeRequire: contractsRequire,
       requireLegacyModule: () => null,
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
-      getInfra: () => globalThis.NearCAInfra || contractsRequire('./infra.js'),
+      getInfra: () => globalThis.NearCAInfra,
       getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
       getApi: () => null
     });
@@ -53,7 +53,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
   }, 20_000);
 
   it('near-intents：精度换算已知答案，getCachedDefuseTokens 返回防御性副本', () => {
-    bindIntentsHost({ root: globalThis, safeRequire: intentsRequire, getInfra: () => globalThis.NearCAInfra || intentsRequire('./infra.js') });
+    bindIntentsHost({ root: globalThis, safeRequire: intentsRequire, getInfra: () => globalThis.NearCAInfra });
     expect(INTENTS_BRIDGE.toBaseUnits('2', 24)).toBe('2' + '0'.repeat(24));
     expect(INTENTS_BRIDGE.fromBaseUnits('1500000', 6)).toBe('1.5');
     expect(INTENTS_BRIDGE.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);

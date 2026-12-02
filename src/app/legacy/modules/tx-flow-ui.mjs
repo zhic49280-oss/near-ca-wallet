@@ -74,7 +74,11 @@ export function getTxFlowCtrl() {
       const p = safeRequire('./domain/wallet/tx-flow-plan.mjs');
       return (s || p) ? Object.assign({}, s || {}, p || {}) : null;
     },
-    hasMountTarget: () => Boolean(typeof document !== 'undefined' && h.$('sheet-tx-flow') && typeof getTxFlowFw()?.mountTxFlowModal === 'function'),
+    hasMountTarget: () => Boolean(
+      typeof document !== 'undefined' && document
+      && typeof document.createElementNS === 'function' && typeof document.createElement === 'function'
+      && h.$('sheet-tx-flow') && typeof getTxFlowFw()?.mountTxFlowModal === 'function'
+    ),
     setSheetOpen: setTxFlowSheetOpen,
     mountModal: (props) => {
       const sheet = h.$('sheet-tx-flow');
@@ -83,7 +87,7 @@ export function getTxFlowCtrl() {
     },
     bindBackdropOnce: (onBackdrop) => {
       const backdrop = h.$('tx-flow-backdrop');
-      if (backdrop) backdrop.addEventListener('click', onBackdrop);
+      if (backdrop && typeof backdrop.addEventListener === 'function') backdrop.addEventListener('click', onBackdrop);
     },
     onWarn: (msg) => console.warn('[legacy] tx-flow ignored:', msg)
   });

@@ -23,18 +23,18 @@ const ROOT = path.resolve(HERE, '../..');
 const srcRequire = createRequire(path.join(ROOT, 'src', 'chain-contracts.js'));
 const rootRequire = createRequire(path.join(ROOT, 'package.json'));
 
-rootRequire('./src/infra.js'); // 浏览器里 infra.js 先于 chain-contracts.js 加载
+rootRequire('./src/app-bundle.js'); // 旧全局表面（infra/contracts/intents）由唯一产物发布
 const infra = globalThis.NearCAInfra;
-const cryptoEngine = rootRequire('./src/crypto-engine.js');
-const contracts = rootRequire('./src/chain-contracts.js');
-const intents = rootRequire('./src/near-intents.js');
+const cryptoEngine = globalThis.NearCACrypto;
+const contracts = globalThis.NearCAContracts;
+const intents = globalThis.NearCAIntents;
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'legacy-exports-baseline.json'), 'utf8'));
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const legacyHostOpts = () => ({
   root: globalThis,
   safeRequire: srcRequire,
-  getInfra: () => globalThis.NearCAInfra || srcRequire('./infra.js'),
+  getInfra: () => globalThis.NearCAInfra || srcRequire('./app-bundle.js').infra,
   getChainsShared: () => getExecutionBridge('chainsShared') || srcRequire('./chains/shared/index.mjs'),
   requireLegacyModule: () => null,
   consts: {},
@@ -88,22 +88,25 @@ describe('数据表只传引用，绝不复制（复制会让指标回填 / 链�
   const evmRegistryCjs = srcRequire('./chains/evm/registry.mjs');
   const nearRefDexCjs = srcRequire('./chains/near/ref-dex.mjs');
 
-  it('EVM_CHAINS 读穿透到 Chains 注册表：常量表与每个 chain 配置都是同一对象（不是快照副本）', () => {
-    expect(contracts.EVM_CHAINS.eth).toBe(evmRegistryCjs.EVM_CHAINS.eth);
-    expect(contracts.EVM_CHAINS.solana ?? contracts.EVM_CHAINS.base).toBe(evmRegistryCjs.EVM_CHAINS.base);
+  it('EVM_CHAINS 读穿透到 Chains 注册表：逐链等于唯一实现，且只读（不是快照副本）', () => {
+    // F4：产物自带 NearCAExecution.chainsShared（vite 侧实例），与测试的 createRequire 实例是两份 ESM；
+    // 跨加载器无法比对象身份，改为逐链逐值相等 + 只读代理 + 写入失败（仍能证明没有字面量副本）。
     expect(Object.keys(contracts.EVM_CHAINS)).toEqual(Object.keys(evmRegistryCjs.EVM_CHAINS));
-    // 注册表是 lazy 代理：读到的 chainId/gas 预留必须等于唯一实现里的值（不是求值时拍下的旧值）
     for (const chainKey of Object.keys(evmRegistryCjs.EVM_CHAINS)) {
-      expect(contracts.EVM_CHAINS[chainKey]).toBe(evmRegistryCjs.EVM_CHAINS[chainKey]);
+      expect(contracts.EVM_CHAINS[chainKey]).toEqual(evmRegistryCjs.EVM_CHAINS[chainKey]);
+      const descriptor = Object.getOwnPropertyDescriptor(contracts.EVM_CHAINS, chainKey);
+      expect(descriptor && descriptor.writable).toBe(false);
     }
+    expect(() => { contracts.EVM_CHAINS.eth = {}; }).toThrow(TypeError);
   });
 
   it('NEAR_DCL_POOLS 在 contracts / intents 两个出口读的都是 ref-dex 同一张表（条目同一引用）', () => {
     const poolKeys = Object.keys(nearRefDexCjs.NEAR_DCL_POOLS);
     expect(poolKeys.length).toBeGreaterThan(0);
+    // 两个旧出口读的是产物内同一张表（同一引用）；与测试侧 require 实例逐值相等。
+    expect(contracts.NEAR_DCL_POOLS).toBe(intents.NEAR_DCL_POOLS);
     for (const poolKey of poolKeys) {
-      expect(contracts.NEAR_DCL_POOLS[poolKey]).toBe(nearRefDexCjs.NEAR_DCL_POOLS[poolKey]);
-      expect(intents.NEAR_DCL_POOLS[poolKey]).toBe(nearRefDexCjs.NEAR_DCL_POOLS[poolKey]);
+      expect(contracts.NEAR_DCL_POOLS[poolKey]).toEqual(nearRefDexCjs.NEAR_DCL_POOLS[poolKey]);
     }
   });
 
@@ -135,8 +138,9 @@ describe('薄壳 → 宿主接线：常量共享同一引用、桥接是同一�
   });
 
   it('Solana / EVM / Ref-DEX 宿主解析到 Chains 的同一命名空间（没有第二份实现）', () => {
-    expect(hosts.solana.getSolanaChains()).toBe(solanaChains);
-    expect(hosts.solana.requireSolanaChains('probe')).toBe(solanaChains);
+    // 产物内宿主解析到它的 chainsShared 实例；与测试侧 ESM 实例逐值/键集合一致（没有第二份实现）。
+    expect(hosts.solana.getSolanaChains()).toBe(hosts.solana.requireSolanaChains('probe'));
+    expect(Object.keys(hosts.solana.getSolanaChains()).sort()).toEqual(Object.keys(solanaChains).sort());
     expect(contracts.EVM_CHAINS.eth.chainId).toBe(evmRegistry.EVM_CHAINS.eth.chainId);
     expect(Object.keys(contracts.EVM_CHAINS).sort()).toEqual(Object.keys(evmRegistry.EVM_CHAINS).sort());
     expect(contracts.REF_FINANCE_CONTRACT).toBe(nearRefDex.REF_FINANCE_CONTRACT);
@@ -170,7 +174,7 @@ describe('薄壳 → 宿主接线：near-intents', () => {
   const hosts = createIntentsHosts({
     root: globalThis,
     safeRequire: srcRequire,
-    getInfra: () => globalThis.NearCAInfra || srcRequire('./infra.js'),
+    getInfra: () => globalThis.NearCAInfra || srcRequire('./app-bundle.js').infra,
     consts: {}
   });
 
@@ -211,37 +215,24 @@ describe('已下沉函数的已知答案（经旧出口调用真实宿主）', (
   });
 });
 
-describe('结构红线：legacy 分片已收口成可删除薄壳', () => {
-  const DIRS = ['src/parts/chain-contracts', 'src/parts/near-intents'];
-  // 桥启动片（宿主注入 + 取桥）与全局出口片（键顺序 + 发布）允许比转发片长，其余每片必须 < 15 行。
-  const BOOTSTRAP = new Set([
-    'src/parts/chain-contracts/000-config-evm-chains.part.js',
-    'src/parts/chain-contracts/140-exports.part.js',
-    'src/parts/near-intents/000-core-utils.part.js',
-    'src/parts/near-intents/090-intents-exports.part.js'
-  ]);
-  const shards = DIRS.flatMap((dir) =>
-    fs.readdirSync(path.join(ROOT, dir))
-      .filter((f) => f.endsWith('.part.js'))
-      .map((f) => {
-        const rel = `${dir}/${f}`;
-        return { rel, lines: fs.readFileSync(path.join(ROOT, rel), 'utf8').split(/\r?\n/).length };
-      })
-  );
+describe('结构红线（F4）：旧分片已删除，chain-contracts / near-intents 只剩表面层模块', () => {
+  const SURFACE = ['src/app/legacy/surface/contracts.mjs', 'src/app/legacy/surface/intents.mjs'];
 
-  for (const dir of DIRS) {
-    it(`${dir} 每片 < 60 行（实现已下沉到分层模块）`, () => {
-      expect(shards.filter((row) => row.rel.startsWith(`${dir}/`) && row.lines >= 60)).toEqual([]);
-    });
-  }
-
-  it('28 片都是薄壳：转发片 < 15 行，只有桥启动 / 全局出口 4 片可以更长', () => {
-    expect(shards.length).toBe(28);
-    expect(shards.filter((row) => !BOOTSTRAP.has(row.rel) && row.lines >= 15)).toEqual([]);
+  it('src/parts 已整体删除，拼接构建不再是唯一实现入口', () => {
+    expect(fs.existsSync(path.join(ROOT, 'src', 'parts'))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, 'scripts', 'build-parts.js'))).toBe(false);
   });
 
-  it('两个目录合计行数从迁移前 432 行（legacy-freeze 口径）降到 < 280 行', () => {
-    const total = shards.reduce((sum, row) => sum + row.lines, 0);
-    expect(total).toBeLessThan(280);
+  it('表面层模块存在且单文件 <= 600 行（实现仍在 src/chains|domain 宿主）', () => {
+    for (const rel of SURFACE) {
+      expect(fs.existsSync(path.join(ROOT, rel))).toBe(true);
+      const lines = fs.readFileSync(path.join(ROOT, rel), 'utf8').split(String.fromCharCode(10)).length;
+      expect(lines).toBeLessThanOrEqual(600);
+    }
+  });
+
+  it('全局出口键数仍与迁移前冻结快照一致（NearCAContracts 107 / NearCAIntents 53）', () => {
+    expect(Object.keys(contracts).length).toBe(107);
+    expect(Object.keys(intents).length).toBe(53);
   });
 });

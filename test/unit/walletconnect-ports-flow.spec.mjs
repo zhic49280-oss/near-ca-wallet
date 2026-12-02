@@ -17,7 +17,7 @@ import {
 } from '../../src/infra/walletconnect/index.mjs';
 
 const require = createRequire(import.meta.url);
-const cryptoEngine = require('../../src/infra.js').crypto;
+const cryptoEngine = require('../../src/app-bundle.js').infra.crypto;
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const TEST_NEAR_PRIV = 'ed25519:3D4YudUahN1nawWv3q1r3vR5V7h7tC4W6vG5Q8xP9jK2mN4pQ6rS8tU1vW2xY3zA4bC5dE6fG7hJ8kL9mN1pQ2r';

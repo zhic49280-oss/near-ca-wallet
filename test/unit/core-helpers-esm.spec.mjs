@@ -33,10 +33,9 @@ const ROOT = path.resolve(HERE, '..', '..');
 // 与旧分片同一解析基准：拼接产物 src/<name>.js 所在目录。
 const requireCJS = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 
-requireCJS('./infra.js');
-requireCJS('./chain-contracts.js');
+requireCJS('./app-bundle.js'); // 唯一产物：发布 NearCAInfra / NearCAContracts 旧全局
 // 真实 State：000-core 会把 toUserFriendlyError 挂到这个对象上（与浏览器/旧测试同一对象）。
-const REAL_STATE = requireCJS('./state.js');
+const REAL_STATE = requireCJS('./app-bundle.js').state;
 
 function installState(lang) {
   REAL_STATE.lang = lang;
@@ -49,7 +48,7 @@ beforeEach(() => {
   installState('zh');
   bindCoreHelpersHost({
     safeRequire: requireCJS,
-    getInfra: () => globalThis.NearCAInfra || requireCJS('./infra.js')
+    getInfra: () => globalThis.NearCAInfra
   });
 });
 
@@ -192,8 +191,8 @@ describe('宿主端口与 DOM 双清', () => {
 });
 
 describe('拼接产物薄桥：旧分片转发链仍生效（42 个消费方依赖的同一批符号）', () => {
-  it('require(src/ui-controller.js) 后 NearCACoreHelpers 全局桥已发布且可真实计算', () => {
-    requireCJS(path.join(ROOT, 'src', 'ui-controller.js'));
+  it('require(src/app-bundle.js) 后 NearCACoreHelpers 全局桥已发布且可真实计算', () => {
+    requireCJS(path.join(ROOT, 'src', 'app-bundle.js'));
     const bridge = globalThis.NearCACoreHelpers;
     expect(bridge).toBeTruthy();
     expect(typeof bridge.formatBal).toBe('function');
@@ -202,7 +201,7 @@ describe('拼接产物薄桥：旧分片转发链仍生效（42 个消费方依�
   });
 
   it('000-core 挂到 State 的 toUserFriendlyError 经转发调用真实实现（已知答案）', () => {
-    const ui = requireCJS(path.join(ROOT, 'src', 'ui-controller.js'));
+    const ui = requireCJS(path.join(ROOT, 'src', 'app-bundle.js')).ui;
     expect(typeof ui).toBe('object');
     // 000-core 求值时应把转发版 toUserFriendlyError 挂到真实 State 上。
     const st = REAL_STATE;

@@ -9,15 +9,15 @@ import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
 const require = createRequire(import.meta.url);
 
 // 与浏览器 script 顺序一致（state.js 依赖这些全局模块）
-require('../../src/crypto-engine.js');
-require('../../src/token-registry.js');
-require('../../src/near-intents.js');
-require('../../src/chain-contracts.js');
+require('../../src/app-bundle.js').crypto;
+require('../../src/app-bundle.js').tokens;
+require('../../src/app-bundle.js').intents;
+require('../../src/app-bundle.js').contracts;
 require('../../src/limit-orders.js');
 require('../../src/hyperliquid-perps.js');
 require('../../src/mining-pro.js');
 
-const STATE_PATH = require.resolve('../../src/state.js');
+const STATE_PATH = require.resolve('../../src/app-bundle.js');
 const PRIMARY_KEY = 'near_ca_wallets_v1';
 const LEGACY_KEY = 'pearl_user_wallets_v4';
 const PUBLIC_KEY = 'near_ca_wallet_public_v1';
@@ -36,9 +36,11 @@ function createMemoryStorage() {
 
 function loadState(walletSession) {
   delete require.cache[STATE_PATH];
-  globalThis.NearCAFramework = Object.assign({}, walletRecordDomain, secretScanDomain);
-  globalThis.NearCAExecution = { walletSession };
-  return require('../../src/state.js');
+  const st = require('../../src/app-bundle.js').state;
+  // 产物求值会重新发布 NearCAFramework/NearCAExecution，Domain 桩必须在 require 之后安装（调用期解析）。
+  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, walletRecordDomain, secretScanDomain);
+  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, { walletSession });
+  return st;
 }
 
 const guardOk = () => ({ available: true, missing: [] });

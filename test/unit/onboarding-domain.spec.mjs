@@ -8,7 +8,7 @@ import * as onboarding from '../../src/domain/wallet/onboarding.mjs';
 // 用构建后的 infra 包（与浏览器同一份 crypto 引擎 + 完整 BIP-39 词库），
 // 直接 import ESM 源时 Node 端词库可能未加载，会把合法助记词误判为校验和失败。
 const require = createRequire(import.meta.url);
-const validateMnemonic = require('../../src/infra.js').crypto.validateMnemonic;
+const validateMnemonic = require('../../src/app-bundle.js').infra.crypto.validateMnemonic;
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const BAD_CHECKSUM = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon';

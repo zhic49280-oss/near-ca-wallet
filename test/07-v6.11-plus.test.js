@@ -107,9 +107,17 @@ test('v6.11 Orderbook 10-Level Alignment, Coin Units on Depth Bar & Zero Wallet/
 
 test('v6.12 Core Fixes: prlscan.com URLs, Instant RHEA Icon, Dynamic Icon Cache, PRL Optimistic Spend & Silky PTR', async () => {
   // 1. Canonical prlscan.com URLs (no dead explorer.prlscan.com)
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'ui-controller.js'), 'utf8');
+  // F4：src/ui-controller.js 已删除；改为扫描 legacy 表面/模块的当前源码（行为断言在下方）。
+  const legacyRoot = path.join(ROOT_DIR, 'src/app/legacy');
+  const legacyFiles = fs.readdirSync(legacyRoot, { recursive: true })
+    .filter((f) => /\.(mjs|js)$/.test(String(f)))
+    .map((f) => path.join(legacyRoot, String(f)));
+  assert.ok(legacyFiles.length > 0, 'expected legacy sources to scan');
+  for (const file of legacyFiles) {
+    assert.equal(fs.readFileSync(file, 'utf8').includes('explorer.prlscan.com'), false,
+      `${path.relative(ROOT_DIR, file)} must not reference dead explorer.prlscan.com`);
+  }
   const miningSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'mining-pro.js'), 'utf8');
-  assert.equal(uiSrc.includes('explorer.prlscan.com'), false, 'ui-controller.js must not reference dead explorer.prlscan.com');
   assert.equal(miningSrc.includes('explorer.prlscan.com'), false, 'mining-pro.js must not reference dead explorer.prlscan.com');
   assert.equal(uiController.getExplorerTxUrl('prl', 'abc123'), 'https://prlscan.com/tx/abc123');
   assert.equal(uiController.getExplorerAddressUrl('prl', 'prl1test'), 'https://prlscan.com/address/prl1test');
@@ -2493,7 +2501,6 @@ test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/
 
 test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer recovery, multi-chain namespaces & native Deep Link wiring', async () => {
   const vm = require('node:vm');
-  const buildParts = require('../scripts/build-parts.js');
 
   // 1. URI unwrapping & QR payload parsing
   assert.equal(
@@ -2537,6 +2544,9 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevCap = globalThis.Capacitor;
+  const prevExecBridge = globalThis.NearCAExecution;
+  const prevFwBridge = globalThis.NearCAFramework;
+  const prevStateBridge = globalThis.NearCAState;
   const domMap = new Map();
   const appendedScripts = [];
   const getOrMake = (id) => {
@@ -2568,51 +2578,15 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   };
   globalThis.window = {};
   try {
-    // Assemble fresh uiController in VM to test loadScriptOnce & ensureWcReady init/pair/relayer paths cleanly
-    const assembledUi = buildParts.assemble('ui-controller');
-    // VM 沙箱没有 require/ESM loader：按浏览器同款方式注入 Domain 出口发布的 WalletConnect 纯函数桥。
-    const wcDomainForVm = Object.assign(
-      {},
-      require('../src/domain/wallet/wc-pairing.mjs'),
-      require('../src/domain/wallet/wc-session.mjs'),
-      require('../src/domain/wallet/wc-request.mjs'),
-      require('../src/domain/wallet/wc-request-flow.mjs')
-    );
-    const sandbox = {
-      globalThis: null,
-      NearCAExecution: {
-        wcDomain: wcDomainForVm,
-        navigationFlow: require('../src/domain/wallet/navigation-flow.mjs'),
-        uiNav: require('../src/domain/ui/navigation.mjs')
-      },
-      // Infra 出口（SDK 生命周期/超时/元数据/会话钱包缓存）：浏览器由 src/infra.js 先于 ui-controller 装载，
-      // VM 沙箱没有 ESM loader，按同样方式注入同一份 bundle。
-      NearCAInfra: require('../src/infra.js'),
-      window: globalThis.window,
-      document: globalThis.document,
-      location: { origin: 'capacitor://localhost', protocol: 'capacitor:' },
-      console,
-      setTimeout,
-      clearTimeout,
-      URLSearchParams,
-      URL,
-      TextEncoder,
-      TextDecoder,
-      Promise,
-      Uint8Array,
-      Set,
-      Map,
-      BigInt,
-      NearCAState: state,
-      NearCACrypto: cryptoEngine,
-      NearCAContracts: chainContracts,
-      NearCAFramework: { mountWcProposalPanel() {}, mountWcSessionsPanel() {}, mountToastBanner() {} },
-      // 沙箱没有 ESM loader：分片薄桥的 safeRequire 回退按 src/ 为根解析（与拼接产物同基址）。
-      require: (relPath) => { try { return require(path.join(ROOT_DIR, 'src', relPath)); } catch (_) { return null; } }
-    };
-    sandbox.globalThis = sandbox;
-    vm.runInNewContext(assembledUi, sandbox);
-    const uiVm = sandbox.NearCAUI;
+    // F4：单一产物 src/app-bundle.js。重新求值一份全新 bundle，等价旧版「装配新 ui-controller」：
+    // 得到全新的模块级缓存（loadScriptOnce 去重表 / _wcInitPromise / WC lifecycle），互不污染。
+    const bundleEntry = require.resolve('../src/app-bundle.js');
+    delete require.cache[bundleEntry];
+    const freshBundle = require('../src/app-bundle.js');
+    const uiVm = freshBundle.ui;
+    const stateVm = freshBundle.state;
+    stateVm.initState();
+    stateVm.lang = 'zh';
 
     // 3a. Concurrent loadScriptOnce deduplicates DOM script insertion & times out cleanly
     const pLoad1 = uiVm.loadScriptOnce('https://cdn.example/test-dedup.js?v=1', 1200);
@@ -2631,7 +2605,7 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     let restartCalled = 0;
     let pairCalledUri = '';
     let mockRelayerConnected = false;
-    sandbox.window.PearlWalletConnect = {
+    globalThis.window.PearlWalletConnect = {
       Core: function Core() {
         this.relayer = {
           get connected() { return mockRelayerConnected; },
@@ -2664,8 +2638,8 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
         }
       }
     };
-    state.wc.client = null;
-    state.wc.initProjectId = '';
+    stateVm.wc.client = null;
+    stateVm.wc.initProjectId = '';
     await uiVm.openWalletConnectSheet();
     assert.equal(initAttempts, 1);
 
@@ -2693,6 +2667,10 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
     globalThis.Capacitor = prevCap;
+    globalThis.NearCAExecution = prevExecBridge;
+    globalThis.NearCAFramework = prevFwBridge;
+    globalThis.NearCAState = prevStateBridge;
+    delete require.cache[require.resolve('../src/app-bundle.js')];
     state.wc.client = null;
     state.wc.initProjectId = '';
     state.wc.pendingProposal = null;
@@ -2710,16 +2688,14 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const manifestSrc = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.ok(manifestSrc.includes('android:scheme="wc"') && manifestSrc.includes('android:scheme="nexuswallet"'), 'AndroidManifest.xml must declare wc and nexuswallet intent-filter');
 
-  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/235-dapp-browser.part.js'), 'utf8');
-  assert.ok(dappPartSrc.includes("addListener('wcUri'") && dappPartSrc.includes('_launchingDApp'), '235-dapp-browser must listen for wcUri and guard launchDAppUrl');
-  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
-  assert.ok(lifePartSrc.includes("'appUrlOpen'") && lifePartSrc.includes('getLaunchUrl') && lifePartSrc.includes('reconnectWcRelayerIfNeeded'), '240-lifecycle must bind appUrlOpen/getLaunchUrl and relayer resume');
+  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/dapp.mjs'), 'utf8');
+  assert.ok(dappPartSrc.includes("addListener('wcUri'") && dappPartSrc.includes('_launchingDApp'), 'dapp surface must listen for wcUri and guard launchDAppUrl');
+  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/lifecycle.mjs'), 'utf8');
+  assert.ok(lifePartSrc.includes("'appUrlOpen'") && lifePartSrc.includes('getLaunchUrl') && lifePartSrc.includes('reconnectWcRelayerIfNeeded'), 'lifecycle surface must bind appUrlOpen/getLaunchUrl and relayer resume');
 
   const wcPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanel.jsx'), 'utf8');
   assert.ok(wcPanelSrc.includes("'solana'") && wcPanelSrc.includes("'near'"), 'WalletConnectPanel.jsx must display Solana and NEAR namespaces');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js')).size <= 51200, '230-walletconnect.part.js must stay <= 50KB soft cap');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/229-walletconnect-core.part.js')).size <= 51200, '229-walletconnect-core.part.js must stay <= 50KB soft cap');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/231-qr-scanner.part.js')).size <= 51200, '231-qr-scanner.part.js must stay <= 50KB soft cap');
+  // F4：229/230/231 分片已删除，单文件 50KB 上限由 600 行门禁（scripts/check-file-size.js）统一接管。
 });
 
 test('v6.98 NEAR Connect (@hot-labs/near-connect), manifest 4s fallback guard & iOS/Android subframe policy', async () => {

@@ -418,13 +418,16 @@ describe('NEP-413 发布决策与编排', () => {
 });
 
 describe('080 旧分片接线：跨链中继必须调用 Domain 决策', () => {
-  const intentsPath = require.resolve('../../src/near-intents.js');
+  const intentsPath = require.resolve('../../src/app-bundle.js');
 
   function loadIntents(framework, fetchImpl) {
     delete require.cache[intentsPath];
+    const surface = require(intentsPath);
+    // 产物求值会重新发布 NearCAFramework：Domain 桩必须在 require 之后安装（调用期解析）。
     globalThis.NearCAFramework = framework;
     globalThis.fetch = fetchImpl;
-    return require(intentsPath);
+    if (globalThis.NearCAExecution) delete globalThis.NearCAExecution.nearIntents;
+  return surface;
   }
 
   const jsonResponse = (obj, status = 200) =>

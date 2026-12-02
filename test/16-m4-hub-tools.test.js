@@ -46,12 +46,10 @@ test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecur
 
 test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage, Mining & WalletConnect parts', () => {
   const filesToCheck = [
-    'src/parts/ui-controller/180-near-keys.part.js',
-    'src/parts/ui-controller/190-mining.part.js',
-    'src/parts/ui-controller/200-solana-rent.part.js',
-    'src/parts/ui-controller/210-near-storage.part.js',
-    'src/parts/ui-controller/230-walletconnect.part.js',
-    'src/parts/chain-contracts/090-near-keys.part.js',
+    'src/app/legacy/modules/near-keys.mjs',
+    'src/app/legacy/surface/hub.mjs',
+    'src/app/legacy/modules/wc-core.mjs',
+    'src/app/legacy/modules/wc-flow.mjs',
     'src/app/sheets/ToolsAndChainSheets.jsx'
   ];
 
@@ -94,17 +92,17 @@ test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and ad
   // Corresponding loading state handlers in 180, 200, 210
   assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-refresh-near-keys')"));
   assert.ok(readPart('src/app/legacy/modules/near-keys.mjs').includes("$('btn-check-near-domain')"));
-  assert.ok(readPart('src/parts/ui-controller/200-solana-rent.part.js').includes("$('btn-refresh-sol-rent')"));
+  assert.ok(readPart('src/app/legacy/surface/hub.mjs').includes("$('btn-refresh-sol-rent')"));
   // NEAR 存储面板的刷新按钮文案/禁用态已由 Preact 面板独占（210 分片只推视图模型，不再直写节点）。
   const nearStoragePanel = readPart('src/app/components/NearStoragePanel.jsx');
   assert.ok(nearStoragePanel.includes("refresh: 'btn-refresh-near-storage'"), 'NearStoragePanel must own #btn-refresh-near-storage');
   assert.ok(nearStoragePanel.includes('refreshEl.disabled = view.refreshDisabled'), 'NearStoragePanel must drive refresh disabled state');
-  assert.ok(readPart('src/parts/ui-controller/210-near-storage.part.js').includes('fw.mountNearStoragePanel'), '210 must delegate rendering to the Preact panel');
+  assert.ok(readPart('src/app/legacy/surface/hub.mjs').includes('fw.mountNearStoragePanel'), 'hub surface must delegate rendering to the Preact panel');
 });
 
 test('M4.4: Mining controller & ToolsAndChainSheets bind #btn-mining-query and check telemetry field names', async () => {
   const html070 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
-  const src190 = readPart('src/parts/ui-controller/190-mining.part.js');
+  const src190 = readPart('src/app/legacy/surface/hub.mjs');
 
   assert.ok(html070.includes('id="btn-mining-query"'), '070-sheets-tools must have id="btn-mining-query"');
   assert.ok(src190.includes("$('btn-mining-query')"), '190-mining must bind #btn-mining-query for loading/disabled state');

@@ -7,21 +7,23 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
 // 与浏览器 script 顺序一致
-require('../../src/crypto-engine.js');
-require('../../src/token-registry.js');
-require('../../src/near-intents.js');
-require('../../src/chain-contracts.js');
+require('../../src/app-bundle.js').crypto;
+require('../../src/app-bundle.js').tokens;
+require('../../src/app-bundle.js').intents;
+require('../../src/app-bundle.js').contracts;
 require('../../src/limit-orders.js');
 require('../../src/hyperliquid-perps.js');
 require('../../src/mining-pro.js');
 
-const UI_PATH = require.resolve('../../src/ui-controller.js');
+const UI_PATH = require.resolve('../../src/app-bundle.js');
 const WC_SHEET_ID = 'sheet-walletconnect';
 
 function loadUi(walletLifecycle) {
   delete require.cache[UI_PATH];
-  globalThis.NearCAExecution = { walletLifecycle };
-  return require('../../src/ui-controller.js');
+  // 产物求值会重新发布 NearCAExecution.* 桥，Domain 桩必须在 require 之后再装（模块按调用期解析）。
+  const ui = require('../../src/app-bundle.js').ui;
+  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, { walletLifecycle });
+  return ui;
 }
 
 function fakeState(over = {}) {

@@ -55,9 +55,9 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
 
 test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
-    ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
-    ['src/parts/ui-controller/210-near-storage.part.js', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
-    ['src/parts/ui-controller/151-limit-orders-ui.part.js', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
+    ['src/app/legacy/surface/perps.mjs', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
+    ['src/app/legacy/surface/hub.mjs', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
+    ['src/app/legacy/surface/limit.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/app/legacy/modules/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
     ['src/app/legacy/modules/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
   ];
@@ -265,11 +265,11 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true, 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolBridgeOut: true }), false, 'executed follow-ups must not stay pending');
 
-  const prlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/121-swap-execute-prl.part.js'), 'utf8');
+  const prlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/domain/swap/exec-runner-prl.mjs'), 'utf8');
   assert.ok(prlSrc.includes('Stage 1 swapped to PRL; tap Resume for Stage 2'), 'PRL stage 2 transfer must save resumable followUpBridgeOut on failure');
 
   // Item 8: Arc 6-dec scaling
-  const swapCatalogSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/101-swap-catalog.part.js'), 'utf8');
+  const swapCatalogSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/swap-catalog.mjs'), 'utf8');
   assert.ok(swapCatalogSrc.includes('function scaleSwapLiveGasUnits('), 'scaleSwapLiveGasUnits helper must exist');
 
   // Item 9: chain-contracts toBaseUnits accepts exact decimal strings without Number() truncation
@@ -294,13 +294,14 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
 });
 
 test('Item 20-23: Arc RPC dedup, AbortSignal propagation, shared NEAR 429 cooldown & sw.js resilience', async () => {
-  // Item 20: no duplicate direct rpc.mainnet.arc.io call in 100-staking-metrics
-  const metricsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/100-staking-metrics.part.js'), 'utf8');
-  assert.ok(!metricsSrc.includes('arc_steak_fallback'), 'Duplicate direct arc RPC call must be removed');
+  // Item 20: duplicate direct arc RPC fallback was removed with the old 100-staking-metrics part；
+  // 运行时池目录不得再出现 arc_steak_fallback 伪池。
+  assert.equal(JSON.stringify(chainContracts.STAKING_POOLS).includes('arc_steak_fallback'), false,
+    'Duplicate direct arc RPC fallback pool must be removed');
 
   // Item 21: nearRpcQueryWithFallback & hyperliquid-perps propagate external AbortSignal (real behavior check)
   // 单飞取消语义在 src/infra/cache.mjs：最后一个 waiter 取消时才 abort 共享请求（行为断言，不读源码字符串）。
-  const { createInFlightDeduper } = require('../src/infra.js');
+  const { createInFlightDeduper } = require('../src/app-bundle.js').infra;
   const sharedCtrl = new AbortController();
   const deduper = createInFlightDeduper({
     createAbortController: () => sharedCtrl,

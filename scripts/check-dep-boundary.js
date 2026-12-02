@@ -49,13 +49,7 @@ const APPROVED_LEGACY_EDGES = Object.freeze([]);
  * src/parts 里唯一允许的“不可解析相对引用”：分片在运行时按拼接后的位置 require 生成产物，
  * 单独巡航时无法解析（目录相对路径并不存在）。任何新增条都会失败——旧分片只能变薄。
  */
-const APPROVED_PARTS_UNRESOLVED = Object.freeze([
-  {
-    file: 'src/parts/state/000-store.part.js',
-    specifier: './crypto-engine.js',
-    reason: '拼接后指向 src/crypto-engine.js 构建产物；分片单独巡航不可解析，历史遗留。'
-  }
-]);
+const APPROVED_PARTS_UNRESOLVED = Object.freeze([]);
 
 function fail(message) {
   console.error(message);
