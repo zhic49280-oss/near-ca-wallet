@@ -7,6 +7,7 @@
 // 前置：先 npm run build（本测试加载真实拼接产物 src/ui-controller.js / crypto-engine.js / token-registry.js）。
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
+import { installCryptoGlobals } from '../../src/infra/crypto/surface.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -173,7 +174,14 @@ describe('叶子壳 ESM 化：唯一实现与同一引用', () => {
     expect(globalThis.NearCACrypto).toBe(infra.crypto);
     expect(require('../../src/app-bundle.js').crypto).toBe(infra.crypto);
     expect(globalThis.__clearPbkdf2Cache).toBe(infra.clearPbkdf2Cache);
-    expect(globalThis.NearCACryptoBridge.installCryptoEngineBridge({ root: globalThis })).toBe(infra.crypto);
+    // 重新安装（幂等）：返回引擎本身并写同一引用到宿主；键集合与打包产物逐字一致
+    // （Vitest 里 Vite 的 ESM 图与 require 的打包产物是两个模块实例，故这里比对键集合而不是跨图身份）。
+    const root = {};
+    const engine = installCryptoGlobals({ root });
+    expect(root.NearCACrypto).toBe(engine);
+    expect(root.__clearPbkdf2Cache).toBeTypeOf('function');
+    expect(Object.keys(engine)).toEqual(Object.keys(infra.crypto));
+    expect(typeof engine.sha256Bytes).toBe('function');
   });
 
   it('NearCATokens 只转发 Infra 原对象：改价原地回填对旧消费者立即可见', () => {

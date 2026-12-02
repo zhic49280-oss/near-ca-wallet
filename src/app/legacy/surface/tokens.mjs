@@ -3,18 +3,13 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
+import { TOKEN_REGISTRY } from '../../../infra/tokens/index.mjs';
 const root = globalThis;
 
-  // 兼容薄桥：唯一实现 src/app/legacy/modules/token-registry.mjs（模块求值发布 globalThis.NearCATokenRegistryBridge）。
-  // 本分片只做宿主注入 + CommonJS 出口；浏览器里由 framework-ui bundle 求值安装 NearCATokens。
-  
-    var rel = './app/legacy/modules/token-registry.mjs', infraRel = './infra.js';
-    var bridge = (root && root.NearCATokenRegistryBridge) || (typeof require === 'function' ? require(rel) : null);
-    if (!bridge) throw new Error('[tokens] bridge unavailable: run through the app bundle (src/app/legacy/index.mjs).');
-    bridge.bindTokenRegistryHost({ getInfra: function () {
-      return (root && root.NearCAInfra) || (typeof require === 'function' ? require(infraRel) : null);
-    } });
-    var registry = bridge.createTokenRegistryBridge();
-    root.NearCATokens = registry;
+  // 代币注册表唯一实现 src/infra/tokens/index.mjs（目录 / 图标缓存 / 链别名 / DEX 索引）。
+  // 本文件只把同一个注册表对象（活绑定 getter）发布到旧全局 NearCATokens；旧消费者与 Preact 组件共用同一引用，
+  // setLiveDefuseTokens 原地回填价格立即可见。不再 require 构建产物、不再读 NearCAInfra 全局。
+  const registry = TOKEN_REGISTRY;
+  if (root) root.NearCATokens = registry;
 
-export { rel, infraRel, bridge, registry };
+export { registry };

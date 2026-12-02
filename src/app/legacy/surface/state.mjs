@@ -3,6 +3,7 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
+import * as STATE_SHELL_MODULE from '../../store/state-shell.mjs';
 const root = globalThis;
 
 // GENERATED FILE: assembled by scripts/build-parts.js from src/parts/state/*.part.js. Edit the parts, then run npm run build.
@@ -131,7 +132,7 @@ const root = globalThis;
     wc: { projectId: safeStorageGet(WC_PROJECT_ID_STORAGE_KEY) || safeStorageGet(LEGACY_WC_PROJECT_ID_KEY) || DEFAULT_WC_PROJECT_ID,
       client: null, initProjectId: '', pendingProposal: null, pendingRequest: null }
   };
-  // ============ 持久化端口 + 首帧发布（实现见 src/app/store/state-publish.mjs 与 legacy/modules/state-shell.mjs） ============
+  // ============ 持久化端口 + 首帧发布（实现见 src/app/store/state-publish.mjs 与 src/app/store/state-shell.mjs） ============
   const globalOf = () => (typeof globalThis !== 'undefined' ? globalThis : null);
   const requireDomainModule = (specifier) => { try { return require(specifier); } catch (_) { return null; } }; let _infraDown = false;
   const storage = (name, ...args) => {
@@ -142,14 +143,19 @@ const root = globalThis;
   };
   const localStore = () => ({ get: safeStorageGet, set: safeStorageSet, remove: safeStorageRemove }); const persistJsonKey = (key, value) => { try { return safeStorageSet(key, JSON.stringify(value)); } catch (_) { return false; } };
   const walletSessionFn = (name) => { const api = stateShell(); return api ? api.walletSessionFn(name) : null; };
-  // 语言/启动装配：宿主桥优先，Node 单测 require 同一 ESM；缺桥保留最小同步兜底（无 DOM 的 vm 沙箱）。
+  // 语言/启动装配：唯一实现 src/app/store/state-shell.mjs（ESM 直接 import，不读旧全局、不 require 产物）。
+  // 无 DOM 的 vm 沙箱（旧测试）里 import 行被剥掉，靠 typeof 守卫退回最小同步兜底。
   let _shell = null;
   function stateShell() {
     if (_shell) return _shell;
-    const api = (globalOf() && globalOf().NearCAStateShell) || requireDomainModule('./app/legacy/modules/state-shell.mjs');
-    const mod = api && (api.STATE_SHELL_API || api);
+    const mod = typeof STATE_SHELL_MODULE === 'undefined' ? null : STATE_SHELL_MODULE;
     if (!mod || typeof mod.bindStateShellHost !== 'function') return null;
-    mod.bindStateShellHost({ state, safeStorageSet, LANG_STORAGE_KEY, emitStateTopic, i18nDict, langListeners: _langListeners });
+    mod.bindStateShellHost({ state, safeStorageSet, LANG_STORAGE_KEY, emitStateTopic, i18nDict, langListeners: _langListeners,
+      // 迁移期端口：每次调用实时取浏览器 Domain 门面（与 domain/wallet/session.mjs 同一份实现）；缺省由模块内置 ESM 兜底。
+      getWalletSession: () => {
+        const g = globalOf();
+        return (g && g.NearCAExecution && g.NearCAExecution.walletSession) || null;
+      } });
     return (_shell = mod);
   }
   let _statePublish = null;
