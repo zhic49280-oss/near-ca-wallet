@@ -3,9 +3,11 @@
 // mining-pro / limit-orders / hyperliquid-perps 已迁入四层，改为各自的 ESM 组合根。
 import './ui-surface.mjs';
 import { LIMIT_ORDERS_API } from './surface/limit-orders-globals.mjs';
+import hyperliquidApi from './surface/hyperliquid.mjs';
 import '../../dapp-browser.js';
 
 const nodeSurface = globalThis.__NEARCA_NODE_SURFACE__;
 if (nodeSurface) {
   nodeSurface.limitOrders = LIMIT_ORDERS_API;
+  nodeSurface.hyperliquid = hyperliquidApi;
 }

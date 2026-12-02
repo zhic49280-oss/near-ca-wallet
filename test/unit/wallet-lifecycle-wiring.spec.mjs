@@ -12,8 +12,8 @@ require('../../src/app-bundle.js').tokens;
 require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
 require('../../src/app-bundle.js').limitOrders;
-require('../../src/hyperliquid-perps.js');
 require('../../src/app/legacy/modules/mining-pro.mjs');
+require('../../src/app/legacy/surface/hyperliquid.mjs');
 
 const UI_PATH = require.resolve('../../src/app-bundle.js');
 const WC_SHEET_ID = 'sheet-walletconnect';

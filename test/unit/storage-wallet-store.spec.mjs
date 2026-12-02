@@ -214,8 +214,8 @@ describe('接线：真实生成产物 src/state.js 的读写确实走 Infra 存�
       require('../../src/app-bundle.js').intents;
       require('../../src/app-bundle.js').contracts;
       require('../../src/app-bundle.js').limitOrders;
-      require('../../src/hyperliquid-perps.js');
       require('../../src/app/legacy/modules/mining-pro.mjs');
+      require('../../src/app/legacy/surface/hyperliquid.mjs');
       state = require('../../src/app-bundle.js').state;
     }
     state.wallets = [];

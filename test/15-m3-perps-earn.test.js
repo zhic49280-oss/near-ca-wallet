@@ -194,7 +194,7 @@ test('M3.5 & M3.6: Perps error sanitization strips Bridge2/HTTP/EIP-712/Hyperliq
   const err1 = chainContracts.toUserFriendlyError(new Error('Hyperliquid info HTTP 502 Bridge2 EIP-712 failed'));
   assert.doesNotMatch(err1, /HTTP|502|Bridge2|EIP-712/i);
 
-  const hlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
+  const hlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/domain/perps/hl-funding-api.mjs'), 'utf8');
   assert.doesNotMatch(hlSrc, /Arbitrum Bridge2 requires/);
 
   await withMockedStorage({}, async () => {

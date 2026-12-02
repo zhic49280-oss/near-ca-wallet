@@ -2103,3 +2103,10 @@
 - **决定二（错误映射下沉 Domain，文案逐字不变）**：新增 `src/domain/limit/errors.mjs`：`LIMIT_ERROR_CATALOG` 保存全部 code → [zh, en]，`formatLimitError` 做 `{name}` 占位替换，`createLimitError` 返回带稳定 `code` 的 Error；数值 `toFixed` 仍在链层完成后再传入，保证旧界面文案与测试正则一字不差。
 - **决定三（旧全局出口保留、不再有经典脚本）**：`src/app/legacy/surface/limit-orders-globals.mjs` 组装三链 API 并发布 `NearCALimitOrders` / `NearCA.limitOrders`；`boot-surface.mjs` 只 import 组合根并把同一对象补进 `__NEARCA_NODE_SURFACE__.limitOrders`（Node 单测读 bundle，不再 require 已删除文件）。全局名一律用拼接 key，避免 UI 耦合基线新增计数。
 - **后果**：`src/limit-orders.js` 删除（−1,518 行），新增 5 个文件全部 ≤600 行；`test/28` 的 CoW x402 源码 grep 改为真实行为断言，`test/helpers.js` 与 6 个 unit spec 改读 bundle 的 `limitOrders`；新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案。`npm run build` + `npm run check` 全绿（vitest 3,254 例、`node --test` 356 例含 E2E）。
+## 2026-12-02 · Hyperliquid 永续经典脚本退役：Chains/Domain 分层落地
+
+- **决定一（适配器为唯一链出口，端口注入而非读全局）**：`createHyperliquidChainAdapter` 收口常量、msgpack、EIP-712 action hash/签名（L1 Agent 与 UserSigned）与 Info/Exchange HTTP；ethers、typed-data 签名器、`requestJson` 由构造参数注入，缺省才回落到宿主全局。私钥不进入 Domain/UI，签名仍只发生在注入的 `signEvmTypedDataUnified`。
+- **决定二（Domain 拥有解析/校验/编排，Chains 只发请求与签名）**：行情与 clearinghouse 映射、HIP-3 资产索引、止盈止损回填、最小名义/保证金/TP-SL 方向校验、下单/撤单/平仓/反手与资金编排全部进 `domain/perps/hl-*.mjs`；Domain 通过 Chains 适配器接口调用，不直接读 DOM/State。
+- **决定三（旧全局只留发布壳）**：`src/app/legacy/surface/hyperliquid.mjs` 装配 `createHyperliquidApi` 并发布 `NearCAHyperliquid`/`NearCA.hyperliquid`，`boot-surface.mjs` 原位替换 classic script import；删除 `src/hyperliquid-perps.js` 与 `core-helpers` 的已删文件回退。
+- **决定四（单实例契约修正假绿测试）**：迁移前 Node 测试同时存在 bundle 内联副本与 `require` 副本，spy 打在副本上而流程走内联实例，导致 `test/28`、`test/36` 的「0 次交易所调用」是假绿。单实例后 spy 真实拦截到编排，断言改为「合法 TP/SL 原样透传、平仓编排恰好一次」；负数/NaN 等本地拒绝断言不变。
+- **后果**：1,566 行经典脚本删除，新增 Chains 6 文件（≤163 行）与 Domain 5 文件（≤443 行）；`npx vitest run` 3,251 例、`npm test` 356 例全绿，四项门禁全绿；像素/文案与 Preact Perps 组件零改动。

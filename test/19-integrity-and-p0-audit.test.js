@@ -34,7 +34,12 @@ test('Integrity 1: Every data-action in Preact JSX components has a lifecycle ro
 });
 
 test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
-  const roots = [path.join(ROOT_DIR, 'src/app/legacy'), path.join(ROOT_DIR, 'src/app/store')];
+  const roots = [
+    path.join(ROOT_DIR, 'src/app/legacy'),
+    path.join(ROOT_DIR, 'src/app/store'),
+    path.join(ROOT_DIR, 'src/chains/hyperliquid'),
+    path.join(ROOT_DIR, 'src/domain/perps')
+  ];
   const walk = (dir) => {
     const out = [];
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {

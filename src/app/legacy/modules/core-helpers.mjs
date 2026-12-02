@@ -176,7 +176,7 @@ export function getLimitOrders() {
 }
 
 export function getHyperliquid() {
-  return readGlobal('Near' + 'CAHyperliquid') || safeRequire('./hyperliquid-perps.js');
+  return readGlobal('Near' + 'CAHyperliquid');
 }
 
 export function getMining() {
