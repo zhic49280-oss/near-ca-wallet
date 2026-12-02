@@ -1,0 +1,92 @@
+// Domain 层 · 旧分片 src/parts/near-intents/010 的过渡宿主（C-SHELL 收口）。
+// 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
+// 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
+
+export function createIntentsTokensHost(opts, peers) {
+  const { rt } = opts || {};
+  const { getInfra, FASTNEAR_API_URL, INTENTS_CONTRACT_ID, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, requireNearIntentsClient, getTokenRegistry, getNetworkLabels, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals, isUnknownNearAccountError, nearRpcQueryWithFallback } = rt;
+  const { consts } = opts || {};
+  const { DEFAULT_NEAR_NEP141_CONTRACTS, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX } = consts || {};
+    // 代币目录（src/infra/token-catalog.mjs）与 NEAR/Jupiter 编排（src/domain/swap/intents-tokens-utils.mjs）薄 delegate。
+    function getTokenCatalog() {
+      const infra = getInfra();
+      if (!infra || typeof infra.normalizeNep141ContractsInput !== 'function') {
+        throw new Error('NEAR token catalog unavailable (src/infra.js missing); run npm run build');
+      }
+      return infra;
+    }
+
+    const _tokenCatalogAtLoad = getInfra() || {};
+    function normalizeNep141ContractsInput(contractsMap) {
+      return getTokenCatalog().normalizeNep141ContractsInput(contractsMap, resolveTokenDecimals);
+    }
+    function isExcludedAutoNearContract(contractId) {
+      return getTokenCatalog().isExcludedAutoNearContract(contractId);
+    }
+    function normalizeDefuseToken(item) {
+      return getTokenCatalog().normalizeTokenRecord(item, { networkLabels: getNetworkLabels() });
+    }
+
+    const _nearFtMetaCache = new Map();
+    const _nearFtIconCache = new Map();
+
+    function fetchNearTokenMetadataOnChain(contractId) {
+      return requireNearIntentsClient('fetchNearTokenMetadataOnChainClient', './domain/swap/intents-tokens-meta.mjs').fetchNearTokenMetadataOnChainClient({
+        contractId,
+        nearRpcQuery: nearRpcQueryWithFallback,
+        registry: getTokenRegistry(),
+        cache: _nearFtMetaCache
+      });
+    }
+
+    function fetchNearNep141Balances(nearAccountId, contractsMap = DEFAULT_NEAR_NEP141_CONTRACTS) {
+      return requireNearIntentsClient('fetchNearNep141BalancesClient', './domain/swap/intents-tokens-utils.mjs').fetchNearNep141BalancesClient({
+        nearAccountId,
+        contractsMap,
+        defaultContracts: DEFAULT_NEAR_NEP141_CONTRACTS,
+        fastNearApiUrl: FASTNEAR_API_URL,
+        fetchJson: fetchJsonWithTimeout,
+        nearRpcQuery: nearRpcQueryWithFallback,
+        isUnknownNearAccount: isUnknownNearAccountError,
+        normalizeContractsInput: normalizeNep141ContractsInput,
+        isExcludedAutoContract: isExcludedAutoNearContract,
+        fromBaseUnits,
+        resolveTokenDecimals,
+        registry: getTokenRegistry(),
+        cachedDefuseTokens: rt.getCachedDefuseTokens(),
+        metaCache: _nearFtMetaCache
+      });
+    }
+
+    function fetchIntentsUnifiedBalances(nearAccountId, assetIds = []) {
+      return requireNearIntentsClient('fetchIntentsUnifiedBalancesClient', './domain/swap/intents-tokens-utils.mjs').fetchIntentsUnifiedBalancesClient({
+        nearAccountId,
+        assetIds,
+        intentsContractId: INTENTS_CONTRACT_ID,
+        nearRpcQuery: nearRpcQueryWithFallback,
+        fromBaseUnits,
+        resolveTokenDecimals
+      });
+    }
+
+    function fetchNearFtMetadataIcons(nearTokens, sanitizeImg) {
+      return requireNearIntentsClient('fetchNearFtMetadataIconsClient', './domain/swap/intents-tokens-meta.mjs').fetchNearFtMetadataIconsClient({
+        nearTokens,
+        sanitizeImg,
+        catalog: getTokenCatalog(),
+        nearRpcQuery: nearRpcQueryWithFallback,
+        iconCache: _nearFtIconCache
+      });
+    }
+
+    function searchJupiterTokensV2(query) {
+      return requireNearIntentsClient('searchJupiterTokensV2Client', './domain/swap/intents-tokens-meta.mjs').searchJupiterTokensV2Client({
+        query,
+        jupiterBaseUrl: JUPITER_BASE_URL,
+        fetchJson: fetchJsonWithTimeout,
+        timeoutMs: DEFAULT_TIMEOUT_MS,
+        registry: getTokenRegistry()
+      });
+    }
+  return { DEFAULT_NEAR_NEP141_CONTRACTS, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX, getTokenCatalog, _tokenCatalogAtLoad, normalizeNep141ContractsInput, isExcludedAutoNearContract, normalizeDefuseToken, _nearFtMetaCache, _nearFtIconCache, fetchNearTokenMetadataOnChain, fetchNearNep141Balances, fetchIntentsUnifiedBalances, fetchNearFtMetadataIcons, searchJupiterTokensV2 };
+}
