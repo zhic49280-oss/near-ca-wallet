@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as perpsDomain from '../../src/domain/perps/index.mjs';
-import * as chart from '../../src/app/legacy/modules/perps-chart.mjs';
-import * as chartCanvas from '../../src/app/legacy/modules/perps-chart-canvas.mjs';
 import * as orderbook from '../../src/app/legacy/modules/perps-orderbook.mjs';
 import * as trade from '../../src/app/legacy/modules/perps-trade.mjs';
 import * as funding from '../../src/app/legacy/modules/perps-funding.mjs';
@@ -70,51 +68,25 @@ function makeHost(overrides = {}) {
 }
 
 beforeEach(() => {
-  chart.bindPerpsChartHost(null);
-  chartCanvas.bindPerpsChartCanvasHost(null);
   orderbook.bindPerpsOrderbookHost(null);
   trade.bindPerpsTradeHost(null);
   funding.bindPerpsFundingHost(null);
 });
 
 describe('perps 簇 ESM 化 · 宿主桥契约', () => {
-  it('五个模块求值即发布宿主全局桥，且导出与桥上同一份 API 对象', () => {
-    expect(BRIDGE('Chart')).toBe(chart.PERPS_CHART_API);
-    expect(BRIDGE('ChartCanvas')).toBe(chartCanvas.PERPS_CHART_CANVAS_API);
+  it('剩余三个模块求值即发布宿主全局桥，且导出与桥上同一份 API 对象', () => {
     expect(BRIDGE('Orderbook')).toBe(orderbook.PERPS_ORDERBOOK_API);
     expect(BRIDGE('Trade')).toBe(trade.PERPS_TRADE_API);
     expect(BRIDGE('Funding')).toBe(funding.PERPS_FUNDING_API);
-    expect(typeof BRIDGE('Chart').bindPerpsChartHost).toBe('function');
     expect(typeof BRIDGE('Orderbook').refreshPerpDataAsync).toBe('function');
     expect(typeof BRIDGE('Trade').selectPerpMarket).toBe('function');
     expect(typeof BRIDGE('Funding').renderPerpFundingSheet).toBe('function');
   });
 
   it('未注入宿主时 fail-closed 抛稳定错误码，不返回假数据', () => {
-    expect(() => chart.getVisiblePerpCandles([])).toThrow('PERPS_CHART_HOST_MISSING');
-    expect(() => chartCanvas.canUsePerpChartCanvas()).toThrow('PERPS_CHART_CANVAS_HOST_MISSING');
     expect(() => orderbook.renderPerpOrderbook()).toThrow('PERPS_ORDERBOOK_HOST_MISSING');
     expect(() => trade.selectPerpMarket('BTC')).toThrow('PERPS_TRADE_HOST_MISSING');
     expect(() => funding.renderPerpFundingSheet()).toThrow('PERPS_FUNDING_HOST_MISSING');
-  });
-});
-
-describe('perps 簇 ESM 化 · 图表窗口与空态', () => {
-  it('可视窗口按 chartVisibleCount/偏移收敛（Domain 已知答案）', () => {
-    chart.bindPerpsChartHost(makeHost({ state: { perp: { chartVisibleCount: 40, chartOffsetFromEnd: 5 } } }));
-    const candles = Array.from({ length: 60 }, (_, i) => ({ t: i }));
-    const win = chart.getPerpChartWindow(candles);
-    expect(win.maxVisible).toBe(40);
-    expect(win.offsetFromEnd).toBe(5);
-    expect(win.list).toHaveLength(40);
-    expect(win.list[0].t).toBe(15);
-    expect(win.list[win.list.length - 1].t).toBe(54);
-    expect(chart.getVisiblePerpCandles(candles)).toHaveLength(40);
-  });
-
-  it('空 K 线返回 Domain 的空态占位（不是伪造价格）', () => {
-    chart.bindPerpsChartHost(makeHost({ state: { perp: {} } }));
-    expect(chart.renderPerpCandleSvg([])).toBe(perpsDomain.PERP_CHART_EMPTY_HTML);
   });
 });
 

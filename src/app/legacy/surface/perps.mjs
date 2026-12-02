@@ -11,68 +11,83 @@ import { isAppLocked, verifySecurityAuthAsync } from './security.mjs';
 import { getSendSourceEntriesForWallet, isNativeSendAsset } from './send.mjs';
 import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, getTxFlowChainName, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap.mjs';
 import { applyOptimisticChainSpend, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
+import { createPerpsCoreFeature } from '../../store/perps-core.mjs';
+import { createPerpsChartFeature } from '../../store/perps-chart.mjs';
+import { createPerpsChartCanvasFeature } from '../../store/perps-canvas.mjs';
 const root = globalThis;
 
-  // ==================== Perpetual Futures (Hyperliquid) Controller（薄桥） ====================
-  // 唯一实现：src/app/legacy/modules/perps-core.mjs（编排在 src/domain/perps/core-controller.mjs）。
-  // 本片只做 Domain 桥解析入口的转发与宿主注入；DOM 属性写入与 TP-SL 气泡仍在模块内。
-  let __perpsCoreBound = false;
-  function __perpsCore() {
+  // ==================== Perpetual Futures (Hyperliquid) Controller（UI 装配） ====================
+  // 纯编排（周期偏好/自选/杠杆边界/单位切换/下单校验/TP-SL 预估）在 src/domain/perps/core-controller.mjs，
+  // 装配壳在 src/app/store/perps-core.mjs；本分片只做旧 IIFE 端口注入与同名转发。
+  // 过渡期 Domain 覆盖口：旧层测试/调试通过替换 NearCAExecution.perps（或挂到框架命名空间的同名函数）
+  // 注入 Domain 门面；解析顺序与迁移前 getPerpsDomain 完全一致：命中覆盖对象即整体使用，
+  // 符号缺失时 fail-closed 并告警一次。生产环境两条分支都指向同一份 Domain 模块。
+  function __perpsLegacyDomainOverride() {
+    const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+    const fw = scope && scope['Near' + 'CAFramework'];
+    if (fw && typeof fw.computePerpOrderQuote === 'function') return fw;
     const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CAPerpsCore']) || (safeRequire('./app/legacy/modules/perps-core.mjs') || {}).PERPS_CORE_API;
-    if (!api) throw new Error('[perps] core module unavailable (src/app/legacy/modules/perps-core.mjs)');
-    if (!__perpsCoreBound) {
-      __perpsCoreBound = true;
-      const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindPerpsCoreHost({
-        $, t, safeRequire, getState, showToast, escapeHtml,
-        getHyperliquid: fn(typeof getHyperliquid === 'function' ? getHyperliquid : null),
-        openSheet: fn(typeof openSheet === 'function' ? openSheet : null),
-        closeAllSheets: fn(typeof closeAllSheets === 'function' ? closeAllSheets : null),
-        setPerpChartInterval: fn(typeof setPerpChartInterval === 'function' ? setPerpChartInterval : null),
-        renderPerpView: fn(typeof renderPerpView === 'function' ? renderPerpView : null),
-        renderPerpMarketsSheet: fn(typeof renderPerpMarketsSheet === 'function' ? renderPerpMarketsSheet : null),
-        clearPerpPctDots: fn(typeof clearPerpPctDots === 'function' ? clearPerpPctDots : null),
-        evaluatePerpOrderUI: fn(typeof evaluatePerpOrderUI === 'function' ? evaluatePerpOrderUI : null)
-      });
-    }
-    return api;
+    const bridge = g && g['Near' + 'CAExecution'] && g['Near' + 'CAExecution'].perps;
+    return bridge && typeof bridge.computePerpOrderQuote === 'function' ? bridge : null;
   }
 
-  function getPerpsDomain() { return __perpsCore().getPerpsDomain(); }
-  function perpDomainFn(name) { return __perpsCore().perpDomainFn(name); }
-  function sanitizePinnedIntervals(list) { return __perpsCore().sanitizePinnedIntervals(list); }
-  function loadPerpIntervalPrefs() { return __perpsCore().loadPerpIntervalPrefs(); }
-  function savePerpIntervalPrefs() { return __perpsCore().savePerpIntervalPrefs(); }
-  function getPerpIntervalLabel(iv) { return __perpsCore().getPerpIntervalLabel(iv); }
-  function openPerpIntervalSheet() { return __perpsCore().openPerpIntervalSheet(); }
-  function togglePerpIntervalEditMode() { return __perpsCore().togglePerpIntervalEditMode(); }
-  function handlePerpIntervalPick(interval) { return __perpsCore().handlePerpIntervalPick(interval); }
-  function getPerpFavoriteCoins() { return __perpsCore().getPerpFavoriteCoins(); }
-  function savePerpFavoriteCoins(list) { return __perpsCore().savePerpFavoriteCoins(list); }
-  function togglePerpFavorite(coin) { return __perpsCore().togglePerpFavorite(coin); }
-  function toggleCurrentPerpFavorite() { return __perpsCore().toggleCurrentPerpFavorite(); }
-  function formatPerpDisplayPair(coin) { return __perpsCore().formatPerpDisplayPair(coin); }
-  function getSelectedPerpMarket() { return __perpsCore().getSelectedPerpMarket(); }
-  function resolvePerpMarginBounds(market) { return __perpsCore().resolvePerpMarginBounds(market); }
-  function formatPerpPx(val) { return __perpsCore().formatPerpPx(val); }
-  function getPerpBaseCoinSymbol(coin) { return __perpsCore().getPerpBaseCoinSymbol(coin); }
-  function syncPerpInputUnitUI() { return __perpsCore().syncPerpInputUnitUI(); }
-  function togglePerpInputUnit() { return __perpsCore().togglePerpInputUnit(); }
-  function evaluatePerpOrderState(override = {}) { return __perpsCore().evaluatePerpOrderState(override); }
-  function computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin) { return __perpsCore().computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin); }
-  function formatCompactUsd(val) { return __perpsCore().formatCompactUsd(val); }
-  function updatePerpTpSlEstimateTooltip(kind, visible) { return __perpsCore().updatePerpTpSlEstimateTooltip(kind, visible); }
-  // ==================== Perps Chart（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/perps-chart.mjs（模块求值发布 globalThis.NearCAPerpsChart，
-  // 由 src/app/legacy/index.mjs 引入 bundle）；本分片只做宿主注入与同名转发。
-  // 簇内共享：宿主端口对象 / 跨分片按名字解析 / 求值期预绑定。
+  const __PERPS_DOMAIN_WARNED = {};
+  function __perpsResolveDomainFn(name) {
+    const override = __perpsLegacyDomainOverride();
+    if (override) {
+      if (typeof override[name] === 'function') return override[name];
+      if (!__PERPS_DOMAIN_WARNED[name]) {
+        __PERPS_DOMAIN_WARNED[name] = true;
+        console.warn(`[perps] Domain ${name} unavailable`);
+      }
+      return null;
+    }
+    return __perpsCoreFeature.perpDomainFn(name);
+  }
 
+  const __perpsCoreFeature = createPerpsCoreFeature({
+    $, t, escapeHtml, getState, showToast,
+    getHyperliquid,
+    resolveDomainFn: __perpsResolveDomainFn,
+    openIntervalModal: () => openSheet('sheet-perp-intervals'),
+    closeSheets: () => closeAllSheets(),
+    setChartInterval: (iv) => { if (typeof setPerpChartInterval === 'function') setPerpChartInterval(iv); },
+    renderPerpView: () => { if (typeof renderPerpView === 'function') renderPerpView(); },
+    renderMarketsIfOpen: () => { if ($('sheet-perp-markets')?.classList?.contains('open') && typeof renderPerpMarketsSheet === 'function') renderPerpMarketsSheet(); },
+    clearPerpPctDots: (targetPct) => { if (typeof clearPerpPctDots === 'function') clearPerpPctDots(targetPct); },
+    evaluatePerpOrderUi: (syncFromDom) => { if (typeof evaluatePerpOrderUI === 'function') evaluatePerpOrderUI(syncFromDom); }
+  });
+
+  function getPerpsDomain() { return __perpsLegacyDomainOverride() || __perpsCoreFeature.getPerpsDomain(); }
+  function perpDomainFn(name) { return __perpsResolveDomainFn(name); }
+  function sanitizePinnedIntervals(list) { return __perpsCoreFeature.sanitizePinnedIntervals(list); }
+  function loadPerpIntervalPrefs() { return __perpsCoreFeature.loadPerpIntervalPrefs(); }
+  function savePerpIntervalPrefs() { return __perpsCoreFeature.savePerpIntervalPrefs(); }
+  function getPerpIntervalLabel(iv) { return __perpsCoreFeature.getPerpIntervalLabel(iv); }
+  function openPerpIntervalSheet() { return __perpsCoreFeature.openPerpIntervalSheet(); }
+  function togglePerpIntervalEditMode() { return __perpsCoreFeature.togglePerpIntervalEditMode(); }
+  function handlePerpIntervalPick(interval) { return __perpsCoreFeature.handlePerpIntervalPick(interval); }
+  function getPerpFavoriteCoins() { return __perpsCoreFeature.getPerpFavoriteCoins(); }
+  function savePerpFavoriteCoins(list) { return __perpsCoreFeature.savePerpFavoriteCoins(list); }
+  function togglePerpFavorite(coin) { return __perpsCoreFeature.togglePerpFavorite(coin); }
+  function toggleCurrentPerpFavorite() { return __perpsCoreFeature.toggleCurrentPerpFavorite(); }
+  function formatPerpDisplayPair(coin) { return __perpsCoreFeature.formatPerpDisplayPair(coin); }
+  function getSelectedPerpMarket() { return __perpsCoreFeature.getSelectedPerpMarket(); }
+  function resolvePerpMarginBounds(market) { return __perpsCoreFeature.resolvePerpMarginBounds(market); }
+  function formatPerpPx(val) { return __perpsCoreFeature.formatPerpPx(val); }
+  function getPerpBaseCoinSymbol(coin) { return __perpsCoreFeature.getPerpBaseCoinSymbol(coin); }
+  function syncPerpInputUnitUI() { return __perpsCoreFeature.syncPerpInputUnitUI(); }
+  function togglePerpInputUnit() { return __perpsCoreFeature.togglePerpInputUnit(); }
+  function evaluatePerpOrderState(override = {}) { return __perpsCoreFeature.evaluatePerpOrderState(override); }
+  function computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin) { return __perpsCoreFeature.computePerpTpSlSideEstimate(kind, side, triggerPx, entryPx, size, margin); }
+  function formatCompactUsd(val) { return __perpsCoreFeature.formatCompactUsd(val); }
+  function updatePerpTpSlEstimateTooltip(kind, visible) { return __perpsCoreFeature.updatePerpTpSlEstimateTooltip(kind, visible); }
+  // ==================== Perps Chart（UI 装配） ====================
+  // 几何/窗口/降采样/SVG 序列化在 src/domain/perps/chart*.mjs，装配壳在
+  // src/app/store/perps-chart.mjs；本分片只做宿主端口注入与同名转发。
   // 交叉调用（161 ↔ 161b ↔ 162 ↔ 163 ↔ 164）在调用期按名字解析，避免模块顶层互相 import 成环。
-  const __PERPS_BRIDGE_SUFFIXES = ['Chart', 'ChartCanvas', 'Orderbook', 'Trade', 'Funding'];
+  const __PERPS_BRIDGE_SUFFIXES = ['Orderbook', 'Trade', 'Funding'];
   const __PERPS_MODULE_PATHS = {
-    Chart: './app/legacy/modules/perps-chart.mjs',
-    ChartCanvas: './app/legacy/modules/perps-chart-canvas.mjs',
     Orderbook: './app/legacy/modules/perps-orderbook.mjs',
     Trade: './app/legacy/modules/perps-trade.mjs',
     Funding: './app/legacy/modules/perps-funding.mjs'
@@ -96,10 +111,27 @@ const root = globalThis;
   }
 
   // 少数入口仍以薄桥/旧分片函数存在（渲染顺序、周期偏好保存归属 160），模块照样按名字回调到它们。
+  // 161 / 161b 已下沉 store，跨模块按名字回调直接命中本分片的同名转发。
   const __PERPS_LOCAL_PEERS = {
     renderPerpView: () => renderPerpView,
     savePerpIntervalPrefs: () => savePerpIntervalPrefs,
-    loadPerpIntervalPrefs: () => loadPerpIntervalPrefs
+    loadPerpIntervalPrefs: () => loadPerpIntervalPrefs,
+    getPerpChartWindow: () => getPerpChartWindow,
+    getVisiblePerpCandles: () => getVisiblePerpCandles,
+    formatPerpCandleTime: () => formatPerpCandleTime,
+    formatPerpAxisTime: () => formatPerpAxisTime,
+    canUsePreactChartStage: () => canUsePreactChartStage,
+    renderPerpCandleDetailBar: () => renderPerpCandleDetailBar,
+    renderPerpCandleSvg: () => renderPerpCandleSvg,
+    canUsePerpChartCanvas: () => canUsePerpChartCanvas,
+    ensurePerpChartCanvasState: () => ensurePerpChartCanvasState,
+    drawPerpCandleCanvas: () => drawPerpCandleCanvas,
+    renderPerpChartHost: () => renderPerpChartHost,
+    bindPerpChartGestures: () => bindPerpChartGestures,
+    stopPerpChartMotion: () => stopPerpChartMotion,
+    inspectPerpCandle: () => inspectPerpCandle,
+    clearPerpCandleInspection: () => clearPerpCandleInspection,
+    updatePerpCrosshairOverlay: () => updatePerpCrosshairOverlay
   };
 
   function __perpsPeer(name) {
@@ -114,7 +146,7 @@ const root = globalThis;
     return null;
   }
 
-  // 宿主端口：perps 簇五个模块共用同一份能力集合（全部是 IIFE 作用域里的函数/引用）。
+  // 宿主端口：perps 簇剩余模块共用同一份能力集合（全部是 IIFE 作用域里的函数/引用）。
   function __perpsHostCore() {
     return {
       $, getState, t, showToast, formatBal, formatPerpPx, formatCompactUsd, escapeHtml, resetFormFields, shortenAddr,
@@ -134,52 +166,46 @@ const root = globalThis;
     try { getApi(); } catch (_) { /* bundle 未加载时延后到首次调用再抛，避免整份旧脚本起不来 */ }
   }
 
-  let __perpChartApi = null;
-  function __perpChart() {
-    if (__perpChartApi) return __perpChartApi;
-    const api = __perpsClusterApi('Chart', './app/legacy/modules/perps-chart.mjs');
-    if (!api) throw new Error('[perps] chart module unavailable (src/app/legacy/modules/perps-chart.mjs)');
-    __perpChartApi = api;
-    api.bindPerpsChartHost(__perpsHostCore());
-    return api;
+  // Preact 图表 HUD 挂载函数由框架命名空间晚绑定（bundle 未加载时回落 Domain HUD HTML）。
+  function __perpChartHudMounter() {
+    const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
+    const fw = scope && scope['Near' + 'CAFramework'];
+    return fw && typeof fw.mountPerpChartHudPanel === 'function' ? fw.mountPerpChartHudPanel : null;
   }
-  __perpsTryBind(__perpChart);
 
-  function getPerpChartWindow(candles) { return __perpChart().getPerpChartWindow(candles); }
-  function getVisiblePerpCandles(candles) { return __perpChart().getVisiblePerpCandles(candles); }
-  function formatPerpCandleTime(ts, interval = null) { return __perpChart().formatPerpCandleTime(ts, interval); }
-  function formatPerpAxisTime(ts, interval = null, showYear = false) { return __perpChart().formatPerpAxisTime(ts, interval, showYear); }
-  function perpDomainConst(name, fallback) { return __perpChart().perpDomainConst(name, fallback); }
-  function canUsePreactChartStage() { return __perpChart().canUsePreactChartStage(); }
-  function onPerpChartStageReady() { return __perpChart().onPerpChartStageReady(); }
-  function renderPerpCandleDetailBar(candles, selectedIdx = null) { return __perpChart().renderPerpCandleDetailBar(candles, selectedIdx); }
-  function serializePerpCandleSvg(scene) { return __perpChart().serializePerpCandleSvg(scene); }
-  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) { return __perpChart().renderPerpCandleSvg(candles, market, selectedIdx, renderOpts); }
-  function getPerpChartController() { return __perpChart().getPerpChartController(); }
-  function updatePerpCrosshairOverlay(host, candles, selectedIdx) { return __perpChart().updatePerpCrosshairOverlay(host, candles, selectedIdx); }
-  function inspectPerpCandle(idx, fromTouch = false) { return __perpChart().inspectPerpCandle(idx, fromTouch); }
-  function clearPerpCandleInspection() { return __perpChart().clearPerpCandleInspection(); }
-  function bindPerpChartOutsideDismiss() { return __perpChart().bindPerpChartOutsideDismiss(); }
-  function stopPerpChartMotion() { return __perpChart().stopPerpChartMotion(); }
-  function bindPerpChartGestures() { return __perpChart().bindPerpChartGestures(); }
-  // ==================== Perps Chart Canvas（薄桥） ====================
-  // Canvas 2D 渲染编排在 Domain（chart-canvas-renderer.mjs），唯一实现
-  // src/app/legacy/modules/perps-chart-canvas.mjs；本分片只做宿主注入与同名转发。
-  let __perpChartCanvasApi = null;
-  function __perpChartCanvas() {
-    if (__perpChartCanvasApi) return __perpChartCanvasApi;
-    const api = __perpsClusterApi('ChartCanvas', './app/legacy/modules/perps-chart-canvas.mjs');
-    if (!api) throw new Error('[perps] chart-canvas module unavailable (src/app/legacy/modules/perps-chart-canvas.mjs)');
-    __perpChartCanvasApi = api;
-    api.bindPerpsChartCanvasHost(__perpsHostCore());
-    return api;
-  }
-  __perpsTryBind(__perpChartCanvas);
+  const __perpsChartFeature = createPerpsChartFeature({
+    $, getState, t, getSelectedPerpMarket,
+    formatPerpPx, formatBal, formatCompactUsd,
+    peer: __perpsPeer,
+    getChartHudMounter: __perpChartHudMounter
+  });
 
-  function canUsePerpChartCanvas() { return __perpChartCanvas().canUsePerpChartCanvas(); }
-  function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) { return __perpChartCanvas().ensurePerpChartCanvasState(host, cachedRect, skipResize); }
-  function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) { return __perpChartCanvas().drawPerpCandleCanvas(host, candles, market, selectedIdx, opts); }
-  function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) { return __perpChartCanvas().renderPerpChartHost(host, candles, market, selectedIdx, forceRedraw); }
+  function getPerpChartWindow(candles) { return __perpsChartFeature.getPerpChartWindow(candles); }
+  function getVisiblePerpCandles(candles) { return __perpsChartFeature.getVisiblePerpCandles(candles); }
+  function formatPerpCandleTime(ts, interval = null) { return __perpsChartFeature.formatPerpCandleTime(ts, interval); }
+  function formatPerpAxisTime(ts, interval = null, showYear = false) { return __perpsChartFeature.formatPerpAxisTime(ts, interval, showYear); }
+  function perpDomainConst(name, fallback) { return __perpsChartFeature.perpDomainConst(name, fallback); }
+  function canUsePreactChartStage() { return __perpsChartFeature.canUsePreactChartStage(); }
+  function onPerpChartStageReady() { return __perpsChartFeature.onPerpChartStageReady(); }
+  function renderPerpCandleDetailBar(candles, selectedIdx = null) { return __perpsChartFeature.renderPerpCandleDetailBar(candles, selectedIdx); }
+  function serializePerpCandleSvg(scene) { return __perpsChartFeature.serializePerpCandleSvg(scene); }
+  function renderPerpCandleSvg(candles, market = null, selectedIdx = null, renderOpts = null) { return __perpsChartFeature.renderPerpCandleSvg(candles, market, selectedIdx, renderOpts); }
+  function getPerpChartController() { return __perpsChartFeature.getPerpChartController(); }
+  function updatePerpCrosshairOverlay(host, candles, selectedIdx) { return __perpsChartFeature.updatePerpCrosshairOverlay(host, candles, selectedIdx); }
+  function inspectPerpCandle(idx, fromTouch = false) { return __perpsChartFeature.inspectPerpCandle(idx, fromTouch); }
+  function clearPerpCandleInspection() { return __perpsChartFeature.clearPerpCandleInspection(); }
+  function bindPerpChartOutsideDismiss() { return __perpsChartFeature.bindPerpChartOutsideDismiss(); }
+  function stopPerpChartMotion() { return __perpsChartFeature.stopPerpChartMotion(); }
+  function bindPerpChartGestures() { return __perpsChartFeature.bindPerpChartGestures(); }
+  // ==================== Perps Chart Canvas（UI 装配） ====================
+  // Canvas 2D 绘制编排在 src/domain/perps/chart-canvas-renderer.mjs，装配壳在
+  // src/app/store/perps-canvas.mjs；本分片只做宿主 DOM/状态端口注入与同名转发。
+  const __perpsChartCanvasFeature = createPerpsChartCanvasFeature({ getState, peer: __perpsPeer });
+
+  function canUsePerpChartCanvas() { return __perpsChartCanvasFeature.canUsePerpChartCanvas(); }
+  function ensurePerpChartCanvasState(host, cachedRect = null, skipResize = false) { return __perpsChartCanvasFeature.ensurePerpChartCanvasState(host, cachedRect, skipResize); }
+  function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) { return __perpsChartCanvasFeature.drawPerpCandleCanvas(host, candles, market, selectedIdx, opts); }
+  function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false) { return __perpsChartCanvasFeature.renderPerpChartHost(host, candles, market, selectedIdx, forceRedraw); }
   // ==================== Perps Orderbook / Trade Screen（薄桥） ====================
   // 唯一实现 src/app/legacy/modules/perps-orderbook.mjs（模块求值发布 globalThis.NearCAPerpsOrderbook）。
   // 本分片只保留三件旧层专属的事：渲染顺序（含票面「不回读 DOM」策略）、交易页进出的滚动位置、同名转发。
@@ -408,4 +434,4 @@ const root = globalThis;
   function setPerpFundingTab(tab) { return __perpFunding().setPerpFundingTab(tab); }
   function schedulePerpOneClickQuote(isOriginChange = false) { return __perpFunding().schedulePerpOneClickQuote(isOriginChange); }
 
-export { __perpsCoreBound, __perpsCore, getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_BRIDGE_SUFFIXES, __PERPS_MODULE_PATHS, __perpsClusterApi, __perpsBridgeLookup, __PERPS_LOCAL_PEERS, __perpsPeer, __perpsHostCore, __perpsTryBind, __perpChartApi, __perpChart, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, __perpChartCanvasApi, __perpChartCanvas, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbookApi, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTradeApi, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFundingApi, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };
+export { getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_BRIDGE_SUFFIXES, __PERPS_MODULE_PATHS, __perpsClusterApi, __perpsBridgeLookup, __PERPS_LOCAL_PEERS, __perpsPeer, __perpsHostCore, __perpsTryBind, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbookApi, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTradeApi, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFundingApi, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };
