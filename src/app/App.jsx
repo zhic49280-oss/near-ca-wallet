@@ -3,6 +3,9 @@ import { memo } from 'preact/compat';
 // i18n 渲染分发的唯一实现（src/app/i18n/apply.mjs）：模块求值即发布 __NEARCA_I18N_APPLY__，
 // 旧分片 state/020 从这里同步取用；放在 app 根组件旁保证进入 bundle 模块图。
 import './i18n/apply.mjs';
+// 生命周期编排（事件委派路由表 / Service Worker 执行器 / 启动清单）：模块求值即发布 __NEARCA_LIFECYCLE__ 与
+// NearCAExecution.walletAppBootstrap，旧分片 240-lifecycle 从这里同步取用；同样只放在 app 根旁保证进 bundle。
+import './lifecycle/index.mjs';
 import {
   AppShellOverlays,
   AppHeader,

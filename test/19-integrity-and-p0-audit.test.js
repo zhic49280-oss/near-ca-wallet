@@ -16,8 +16,8 @@ const {
   jsonResponse
 } = require('./helpers.js');
 
-test('Integrity 1: Every data-action in Preact JSX components is handled in 240-lifecycle.part.js', () => {
-  const lifecycleSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
+test('Integrity 1: Every data-action in Preact JSX components has a lifecycle route', () => {
+  const { CLICK_ROUTE_BY_ACTION, CHANGE_ROUTE_BY_ACTION } = require('../src/app/lifecycle/route-table.mjs');
   const compDir = path.join(ROOT_DIR, 'src/app/components');
   const files = fs.readdirSync(compDir).filter((f) => f.endsWith('.jsx'));
   for (const f of files) {
@@ -26,8 +26,8 @@ test('Integrity 1: Every data-action in Preact JSX components is handled in 240-
     for (const m of matches) {
       const action = m[1];
       assert.ok(
-        lifecycleSrc.includes(`'${action}'`) || lifecycleSrc.includes(`"${action}"`),
-        `data-action="${action}" in ${f} must be handled in 240-lifecycle.part.js`
+        CLICK_ROUTE_BY_ACTION.has(action) || CHANGE_ROUTE_BY_ACTION.has(action),
+        `data-action="${action}" in ${f} must be handled by the lifecycle route table`
       );
     }
   }
