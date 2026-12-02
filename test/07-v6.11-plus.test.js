@@ -2689,8 +2689,8 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const manifestSrc = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.ok(manifestSrc.includes('android:scheme="wc"') && manifestSrc.includes('android:scheme="nexuswallet"'), 'AndroidManifest.xml must declare wc and nexuswallet intent-filter');
 
-  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/dapp.mjs'), 'utf8');
-  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/lifecycle.mjs'), 'utf8');
+  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/dapp-session.mjs'), 'utf8');
+  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/lifecycle.mjs'), 'utf8');
 
   const wcPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanel.jsx'), 'utf8');
   // F4：229/230/231 分片已删除，单文件 50KB 上限由 600 行门禁（scripts/check-file-size.js）统一接管。

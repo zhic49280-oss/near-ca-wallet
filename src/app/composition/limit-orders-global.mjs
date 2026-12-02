@@ -3,11 +3,11 @@
 // src/limit-orders.js（经典脚本）已删除；本模块是 `NearCALimitOrders` / `NearCA.limitOrders`
 // 的唯一出口，函数签名、常量与错误文案逐字保持旧行为，供 core-helpers、Preact 与 Node 单测消费。
 // 依赖方向：src/app/legacy/** 是旧全局出口面，允许读 Infra / 组合 Chains + Domain（见 .dependency-cruiser.cjs）。
-import * as dclMath from '../../../domain/limit/dcl.mjs';
-import { createLimitError, formatLimitError } from '../../../domain/limit/errors.mjs';
-import { createNearLimitOrders } from '../../../chains/near/limit-orders.mjs';
-import { createSolanaLimitOrders } from '../../../chains/solana/limit-orders.mjs';
-import { createEvmLimitOrders } from '../../../chains/evm/limit-orders.mjs';
+import * as dclMath from '../../domain/limit/dcl.mjs';
+import { createLimitError, formatLimitError } from '../../domain/limit/errors.mjs';
+import { createNearLimitOrders } from '../../chains/near/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.mjs';
+import { createEvmLimitOrders } from '../../chains/evm/limit-orders.mjs';
 
 const root = typeof globalThis !== 'undefined' ? globalThis : null;
 

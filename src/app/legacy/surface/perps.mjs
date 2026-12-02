@@ -4,9 +4,9 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getHyperliquid, getInfra, getIntents, getState, getTokens, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t } from '../../store/legacy-core.mjs';
-import { isAppInBackground } from './lifecycle.mjs';
+import { isAppInBackground } from '../../store/lifecycle.mjs';
 import { setSwapPanelMode } from './limit.mjs';
-import { closeAllSheets, openSheet, switchTab } from './navigation.mjs';
+import { closeAllSheets, openSheet, switchTab } from '../../store/navigation-host.mjs';
 import { isAppLocked, verifySecurityAuthAsync } from './security.mjs';
 import { getSendSourceEntriesForWallet, isNativeSendAsset } from './send.mjs';
 import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, getTxFlowChainName, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap.mjs';

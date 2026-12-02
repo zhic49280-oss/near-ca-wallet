@@ -4,7 +4,7 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, safeRequire, setHtmlIfChanged, shortenAddr, showToast, t } from '../../store/legacy-core.mjs';
-import { openSheet } from './navigation.mjs';
+import { openSheet } from '../../store/navigation-host.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { closeTxFlowModal, createTxStepperController, getTxFlowChainName, openTxPreviewModalAsync } from './swap.mjs';
 import { formatPoolTvlDisplay, getPoolIconUrl, recordWalletActivity, refreshAllBalancesAsync, renderTokenDetailSheet } from './wallet.mjs';

@@ -16,7 +16,7 @@ const nearIntents = require('../src/app-bundle.js').intents;
 const chainContracts = require('../src/app-bundle.js').contracts;
 const limitOrders = require('../src/app-bundle.js').limitOrders;
 const miningPro = require('../src/domain/mining/index.mjs').createMiningProApi();
-const hlPerps = require('../src/app/legacy/surface/hyperliquid.mjs').default;
+const hlPerps = require('../src/app/store/hyperliquid.mjs').default;
 const state = require('../src/app-bundle.js').state;
 // 旧 DAPP_COMPAT_API（9 键）已删除：测试侧直接静态引用真实模块组装同一形状，
 // 生产调用方改由 src/domain/dapp/ + src/infra/dapp/injected-provider.mjs 静态 import。

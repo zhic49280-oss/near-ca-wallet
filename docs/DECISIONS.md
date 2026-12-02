@@ -2178,3 +2178,12 @@
 - **保留原因**：`contracts` 被 `legacy-shells.spec` 结构红线钉住路径且承载 107 键冻结快照；`security` 被 11 个 surface 消费并与 lifecycle/perps 构成调用环，而 depcruise `no-circular` 只豁免 `legacy/surface/**`；`ui-surface` / `boot-surface` 是总入口（其余 18 个 surface 未拆完，且 `boot-surface` 被 `legacy-small-shards-esm.spec` 直接 import）。
 - **后果**：删除 6 个 surface（−328 行），新增 3 个 store 文件（282 行）；`npm run build` + `npx vitest run`（257 文件 / 3,459 例）+ `npm test`（357 例）+ 四项门禁全绿。
 - **剩余风险**：① `ui-surface.mjs` 里的三行发布语句随总入口删除一并消失；② `store/legacy-core.mjs` 的 `safeRequire` 仍是过渡端口，等旧 surface 全部拆完后删除；③ `state-surface.mjs` 的 `require('./app/store/state-publish.mjs')` 相对路径依赖 bundle 位于 `src/`，移动文件未改变 bundle 位置，Node 单测已验证。
+
+## 2026-12-02 · L3-F：入口与零碎 surface 收口，UI 组合根迁出 legacy
+
+- **背景**：`src/app/legacy/` 还剩 18 个 surface。本卡负责总入口（`ui-surface`/`boot-surface`/`index`）与 lifecycle/navigation/onboarding/intents/dapp/hyperliquid/limit-orders-globals。入口文件同时承担三件事：发布 `NearCAInfra/Crypto/Tokens/State/Intents` 等过渡全局、组装 `NearCAUI/globalHandlers`、在 DOMContentLoaded 触发启动。
+- **决定一（组合根独立成目录，不叫 legacy）**：新增 `src/app/composition/`，`index.mjs` 是唯一装配入口（求值顺序、端口注入、启动、tx-detail 接线、Node 表面），`nearca-ui.mjs` 保留 `NearCAUI/globalHandlers` 逐字布局，`limit-orders-global.mjs` 承载必须同时读 Chains+Domain 的限价单组合。`.dependency-cruiser.cjs` 的 `ui-no-chains-or-infra` 例外从 `src/app/legacy/` 扩为 `src/app/(legacy|composition)/`：二者都是「唯一组合根」同一类例外，业务实现不得进入该目录。
+- **决定二（store 不得静态回引 surface，改端口注入）**：`lifecycle`/`navigation`/`onboarding`/`dapp` 搬到 `src/app/store/*`，跨 surface 的渲染与视图能力改为 `install*Ports()` 由组合根一次性注入；未注入时端口为 no-op（fail-closed）。这样 store 与剩余 surface 不再成环（`no-circular` 无豁免），后续 surface 删除时只删组合根的 import 行。
+- **决定三（纯 Domain 依赖的出口直接进 store）**：`intents`（只组装 `domain/swap/intents-api.mjs`）与 `hyperliquid`（只组装 `domain/perps/hl-service.mjs`）不需要跨层组合，直接落 `store/intents.mjs` / `store/hyperliquid.mjs`；`limit-orders-globals` 必须组合 Chains 适配器 + Domain 数学/文案，只能留在组合根。
+- **后果**：删除 10 个 legacy 文件；`legacy/` 仅剩其它卡负责的 11 个 surface；`main.jsx`/`App.jsx` 零 legacy import。`npm run build`、Vitest 260 文件/3,489 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
+- **剩余风险**：① 组合根仍静态 import 剩余 11 个 surface 与 Infra（等其它卡删完）；② `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens` 仍发布（真实消费方存在），清零后再删；③ `ui-globals` 基线重写为 61 条（总数不变，仅文件路径迁移）；④ 端口注入依赖组合根先求值，单独 import store/lifecycle 且不装配端口时渲染会被跳过（fail-closed）。

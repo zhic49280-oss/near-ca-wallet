@@ -4,7 +4,7 @@
 // - URL 策略 / 目录：Domain（wallet/dapp-policy.mjs、wallet/dapp-catalog.mjs）
 // - EVM 请求解码与链解析：Chains（chains/evm/dapp-request.mjs）
 // - 跨链 JSON-RPC 路由与错误整形：Chains（shared/dapp-router.mjs、shared/dapp-request-core.mjs）
-// 注入脚本与钱包图标属于 Infra，仍由 UI 组合根（legacy/surface/dapp.mjs）静态 import，
+// 注入脚本与钱包图标属于 Infra，仍由 UI 组合根（app/store/dapp-session.mjs）静态 import，
 // 不放进本模块（Domain 不得依赖 Infra）。
 //
 // DAPP_PROTOCOL 用可变对象承载方法引用：UI 组合根按属性调用而不是解构成固定引用，

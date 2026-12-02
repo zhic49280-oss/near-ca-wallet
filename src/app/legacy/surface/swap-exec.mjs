@@ -4,9 +4,9 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { isAppInBackground } from './lifecycle.mjs';
+import { isAppInBackground } from '../../store/lifecycle.mjs';
 import { getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync, renderLimitOrderView } from './limit.mjs';
-import { closeAllSheets, openSheet } from './navigation.mjs';
+import { closeAllSheets, openSheet } from '../../store/navigation-host.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { createSwapExecAdapters } from '../../../domain/swap/exec-adapters.mjs';
 import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap.mjs';

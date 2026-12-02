@@ -4,7 +4,7 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, ensureEthersLoaded, formatBal, getContracts, getCrypto, getIntents, getState, getTokens, isValidHttpsUrl, resetFormFields, shortenAddr, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { closeAllSheets, openSheet } from './navigation.mjs';
+import { closeAllSheets, openSheet } from '../../store/navigation-host.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, formatTxFlowUsd, getSwapTokenCatalog, getTxFlowChainName, getWalletDefaultRecipientForChain, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap.mjs';
 import { hasPendingSwapFollowUp, renderSwapOrderCard, startOrderStatusPolling } from './swap-exec.mjs';

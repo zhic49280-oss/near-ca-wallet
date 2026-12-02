@@ -1,7 +1,5 @@
-import './legacy/boot-surface.mjs';
-// 交易详情弹窗入口的唯一实现仍在 surface（token-detail 单例），由本组合根注册到 UI 层接线点。
-import { openTxDetailSheet as surfaceOpenTxDetailSheet } from './legacy/surface/wallet.mjs';
-import { registerTxDetailOpener } from './store/tx-detail-actions.mjs';
+// 唯一组合根：旧全局出口 + 端口注入 + DOMContentLoaded 启动编排（不再有 legacy 入口文件）。
+import './composition/index.mjs';
 import { h, render } from 'preact';
 import { App } from './App.jsx';
 import { SwapHistoryPanel } from './components/SwapHistoryPanel.jsx';
@@ -358,10 +356,6 @@ export function mountAppRoot(rootEl) {
   render(h(App, null), rootEl);
   return true;
 }
-
-// Preact 面板 ↔ 交易详情弹窗的唯一接线：surface 持有 token-detail 单例，这里把它的入口注册到
-// UI 层接线点（src/app/store/tx-detail-actions.mjs），面板因此不再读旧 UI 全局，也不反向 import surface。
-registerTxDetailOpener(surfaceOpenTxDetailSheet);
 
 // 运行时标记：Perps 下单票面/盘口已由 Preact 独占，旧分片不得再直写同一批 DOM。
 // 注意：bundle 顶层 IIFE 会把 NearCAFramework 覆盖成命名导出集合，

@@ -4,9 +4,9 @@
 
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { renderAll } from './lifecycle.mjs';
-import { closeAllSheets, openSheet } from './navigation.mjs';
-import { openBackupKeysSheet } from './onboarding.mjs';
+import { renderAll } from '../../store/lifecycle.mjs';
+import { closeAllSheets, openSheet } from '../../store/navigation-host.mjs';
+import { openBackupKeysSheet } from '../../store/onboarding-host.mjs';
 import { _cachedBioProfile, detectDeviceBiometricProfileAsync, getNativeSecurityPlugin, requestBiometricAuth, verifySecurityAuthAsync } from './security.mjs';
 import { EVM_CHAIN_KEYS, handleSendRecipientInput } from './send.mjs';
 import { closeTxFlowModal, createTxStepperController, doesSwapRouteRequireSelfRecipient, getSwapTokenCatalog, openTxPreviewModalAsync, resolveSwapToken, resolveWalletEvmAddress } from './swap.mjs';
