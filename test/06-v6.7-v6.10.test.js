@@ -580,7 +580,9 @@ test('v6.8 Stage B: Multi-Chain Limit Orders (NEAR DCL ticks/split/claim/cancel,
 });
 
 test('v6.9 Stage C: Bottom Nav Restructure & Hyperliquid Perpetual Futures + 1Click/Arbitrum Funding', async () => {
-  const ethers = require('../ethers.umd.min.js');
+  // Chains 层签名模块从 globalThis.ethers 取库（与浏览器一致）；Node 单测需先注入。
+  if (!globalThis.ethers) globalThis.ethers = require('../ethers.umd.min.js');
+  const ethers = globalThis.ethers;
   const { readPreactAppSources } = require('./helpers.js');
   const indexHtml = readPreactAppSources();
 

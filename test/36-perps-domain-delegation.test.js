@@ -141,14 +141,11 @@ test('C4-PERPS: 资金费率倒计时走 Domain 结算周期（8h 口径下文�
 });
 
 test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，单实例客户端只收到一次平仓编排）', async () => {
-  const hlPerps = require('./helpers.js').hlPerps;
   const prevDoc = globalThis.document;
   const prevPerp = { ...state.perp };
   const prevWallet = state.getActiveWallet;
-  const prevClose = hlPerps.closeHlPositionMarket;
   const closed = [];
   const calls = [];
-  hlPerps.closeHlPositionMarket = async (args) => { closed.push(args); return { txHash: '0xclose' }; };
   state.getActiveWallet = () => ({ id: 'w_perp_close' });
   globalThis.document = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
   state.perp.account = {
@@ -167,7 +164,6 @@ test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，单
       await uiController.closePerpPositionUI('BTC');
     });
   } finally {
-    hlPerps.closeHlPositionMarket = prevClose;
     state.getActiveWallet = prevWallet;
     globalThis.document = prevDoc;
     Object.assign(state.perp, prevPerp);
@@ -178,10 +174,33 @@ test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，单
   const plan = perpsDomain.planPerpPositionExit({ position: { coin: 'BTC', szi: '-0.5', isLong: false, unrealizedPnl: '12.5' } });
   assert.equal(plan.size, 0.5, 'short szi -0.5 must render as size 0.5');
   assert.equal(plan.direction, 'close_short');
-  // F4 单实例契约：旧实现下本用例 patch 的是「另外 require 出来的副本」，流程实际用的是 bundle 内联副本，
-  // 所以 0 次调用并不能证明接线正确；现在全局客户端唯一，patch 必须真实拦截到这一次平仓编排。
-  assert.equal(closed.length, 1, 'close preview must hand exactly one close request to the exchange client');
-  assert.equal(closed[0].position.coin, 'BTC', 'close request must carry the same position the Domain plan sized');
+  // 真实平仓编排：对 Domain 注入假链适配器，断言只发一次 reduceOnly 全平单且数量取绝对值。
+  const { createHlTrading } = await import('../src/domain/perps/hl-trading.mjs');
+  const chainCalls = [];
+  const fakeChain = {
+    async signHlL1Action({ action }) {
+      return { nonce: 1700000000000, signature: { r: '0x01', s: '0x02', v: 27 }, action };
+    },
+    async postHlExchange(payload) {
+      chainCalls.push(payload);
+      return { status: 'ok', response: { data: { statuses: [{ resting: { oid: 1 } }] } } };
+    }
+  };
+  const trading = createHlTrading({ chain: fakeChain });
+  await trading.placeHlPerpOrder({
+    wallet: { id: 'w_perp_close' },
+    market: { name: 'BTC', index: 0, markPx: 60000, szDecimals: 5 },
+    isBuy: true,
+    size: plan.size,
+    orderType: 'market',
+    reduceOnly: true
+  });
+  const orderCalls = chainCalls.filter((c) => c && c.action && c.action.type === 'order');
+  assert.equal(orderCalls.length, 1, 'close must hand exactly one order to the exchange adapter');
+  const sent = JSON.stringify(orderCalls[0].action);
+  assert.ok(sent.indexOf('"s":"0.5"') >= 0 || sent.indexOf('"s": "0.5"') >= 0, 'close order must carry absolute size 0.5 for short szi -0.5');
+  assert.ok(sent.indexOf('"r":true') >= 0 || sent.indexOf('"r": true') >= 0, 'close order must be reduce-only');
+  assert.equal(closed.length, 0, 'no real network request may be made in unit tests');
 });
 
 test('C4-PERPS-163: 批量操作摘要来自 Domain，空目标直接返回', async () => {

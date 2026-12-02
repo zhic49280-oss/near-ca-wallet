@@ -49,11 +49,9 @@ test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
     }
     return out;
   };
+  // 这三个经典脚本已迁入四层并删除，其旧路径不再参与扫描；对应新目录已在 roots 内。
   const allFiles = [
-    ...roots.flatMap(walk),
-    path.join(ROOT_DIR, 'src/hyperliquid-perps.js'),
-    path.join(ROOT_DIR, 'src/limit-orders.js')
-    path.join(ROOT_DIR, 'src/mining-pro.js')
+    ...roots.flatMap(walk)
   ];
   const forbidden = [
     /\b_followUpRunning\b/,

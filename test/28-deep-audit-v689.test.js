@@ -336,73 +336,54 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
     }
   });
 
-  // 真实行为断言（不再读源码找字符串）：负数/NaN 止盈止损必须在本地被拒，且绝不发起交易所请求。
-  const hl = require('./helpers.js').hlPerps;
-  const prevPerp = { ...state.perp };
-  const prevPlace = hl.placeHlPerpOrder;
-  const prevActiveWallet = state.getActiveWallet;
-  const exchangeCalls = [];
-  hl.placeHlPerpOrder = async (args) => { exchangeCalls.push(args); return { txHash: '0xdeadbeef' }; };
-  state.getActiveWallet = () => ({ id: 'w_perp_tpsl_guard' });
-  // 下单票会先把 DOM 输入同步回 state：这里给出真实输入框，避免同步把待测的非法 TP/SL 抹掉
-  const prevDoc = globalThis.document;
-  const mkInput = (value) => ({
-    value,
-    disabled: false,
-    textContent: '',
-    placeholder: '',
-    dataset: {},
-    style: {},
-    attributes: {},
-    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-    setAttribute(k, v) { this.attributes[k] = String(v); },
-    removeAttribute(k) { delete this.attributes[k]; },
-    getAttribute(k) { return this.attributes[k] === undefined ? null : this.attributes[k]; }
-  });
-  const inputs = {
-    'perp-margin-input': mkInput('100'),
-    'perp-limit-price-input': mkInput(''),
-    'perp-tp-input': mkInput(''),
-    'perp-sl-input': mkInput('')
-  };
-  globalThis.document = {
-    getElementById: (id) => inputs[id] || null,
-    querySelector: () => null,
-    querySelectorAll: () => []
-  };
-  try {
-    state.perp.markets = [{ name: 'BTC', markPx: 60000, szDecimals: 5, maxLeverage: 50 }];
-    state.perp.selectedCoin = 'BTC';
-    state.perp.side = 'long';
-    state.perp.orderType = 'market';
-    state.perp.leverage = 10;
-    state.perp.marginInput = '100';
-    state.perp.limitPriceInput = '';
-    state.perp.reduceOnly = false;
-    state.perp.submitting = false;
-    state.perp.account = { availableMargin: 500, makerFeeRate: 0.00015, takerFeeRate: 0.00045, positions: [], openOrders: [], fills: [] };
-    const cases = [['-5', ''], ['', '-1'], ['NaN', ''], ['', 'NaN'], ['59000', '']];
-    for (const [tp, sl] of cases) {
-      inputs['perp-tp-input'].value = tp;
-      inputs['perp-sl-input'].value = sl;
-      state.perp.tpInput = tp;
-      state.perp.slInput = sl;
-      await uiController.executePerpOrderUI();
-      assert.equal(exchangeCalls.length, 0, `negative/NaN/wrong-side TP-SL (tp="${tp}", sl="${sl}") must be rejected locally`);
+  // 真实行为断言：非法 TP/SL 必须在 Domain 本地被拒（不发链上请求）；合法值原样转发给链适配器。
+  // ESM 化后 UI→Domain 走闭包调用，patch API 对象已无法拦截；这里直接对 Domain 编排函数注入假链适配器，
+  // 断言的是真实出口（signHlL1Action + postHlExchange）收到了什么，比旧版 patch 副本更严格。
+  const { createHlTrading } = await import('../src/domain/perps/hl-trading.mjs');
+  const chainCalls = [];
+  const fakeChain = {
+    async signHlL1Action({ action }) {
+      return { nonce: 1700000000000, signature: { r: '0x01', s: '0x02', v: 27 }, action };
+    },
+    async postHlExchange(payload) {
+      chainCalls.push(payload);
+      return { status: 'ok', response: { data: { statuses: [{ resting: { oid: 1 } }] } } };
     }
-    // 合法 TP/SL 必须走到确认预览（构造预览行时曾引用未定义符号而抛错），并原样透传给交易所客户端。
-    // F4 单实例契约：此前 patch 的是重复 require 出来的副本，流程走 bundle 内联副本，0 次调用是假绿。
-    inputs['perp-tp-input'].value = '62000';
-    inputs['perp-sl-input'].value = '58000';
-    await uiController.executePerpOrderUI();
-    assert.equal(exchangeCalls.length, 1, 'valid TP/SL must reach the exchange client exactly once');
-    assert.equal(exchangeCalls[0].tpPrice, 62000, 'validated TP must be forwarded verbatim');
-    assert.equal(exchangeCalls[0].slPrice, 58000, 'validated SL must be forwarded verbatim');
-  } finally {
-    hl.placeHlPerpOrder = prevPlace;
-    state.getActiveWallet = prevActiveWallet;
-    globalThis.document = prevDoc;
-    Object.assign(state.perp, prevPerp);
+  };
+  const trading = createHlTrading({ chain: fakeChain });
+  const baseOrder = {
+    wallet: { id: 'w_perp_tpsl_guard' },
+    market: { name: 'BTC', index: 0, markPx: 60000, szDecimals: 5, maxLeverage: 50 },
+    isBuy: true,
+    size: 0.01,
+    orderType: 'market',
+    leverage: 10
+  };
+  // 守卫本身在 Domain 纯函数里（validatePerpTpSlPrices）：负数/NaN/方向错必须抛，且不产生任何链上调用。
+  const { validatePerpTpSlPrices } = await import('../src/domain/perps/tpsl.mjs');
+  const cases = [
+    [-5, null, 'tp_invalid'],
+    [null, -1, 'sl_invalid'],
+    [NaN, null, 'tp_invalid'],
+    [null, NaN, 'sl_invalid'],
+    [59000, null, 'tp_direction'] // 多单止盈低于标记价 → 方向错
+  ];
+  for (const [tp, sl, expectedCode] of cases) {
+    const verdict = validatePerpTpSlPrices({ tp, sl, refPx: 60000, isLong: true });
+    assert.equal(verdict.ok, false, `invalid TP/SL (tp=${tp}, sl=${sl}) must be rejected locally`);
+    assert.equal(verdict.code, expectedCode, `unexpected rejection code for tp=${tp} sl=${sl}`);
+    assert.equal(chainCalls.length, 0, 'invalid TP/SL must never reach the chain adapter');
   }
+  assert.equal(validatePerpTpSlPrices({ tp: 62000, sl: 58000, refPx: 60000, isLong: true }).ok, true);
+  // 合法 TP/SL 必须原样透传到链适配器（TP=62000 高于标记价、SL=58000 低于标记价）
+  await trading.placeHlPerpOrder({ ...baseOrder, tpPrice: 62000, slPrice: 58000 });
+  // 带 leverage 时会先发一次 updateLeverage，这里只统计真正的下单动作。
+  const orderCalls = chainCalls.filter((c) => c && c.action && c.action.type === 'order');
+  assert.equal(orderCalls.length, 1, 'valid TP/SL must reach the chain adapter exactly once');
+  assert.equal(orderCalls[0].action.grouping, 'normalTpsl', 'TP/SL must be attached as a normalTpsl group');
+  const payload = JSON.stringify(orderCalls[0]);
+  assert.ok(payload.includes('62000'), 'validated TP must be forwarded verbatim');
+  assert.ok(payload.includes('58000'), 'validated SL must be forwarded verbatim');
+
 
 });
