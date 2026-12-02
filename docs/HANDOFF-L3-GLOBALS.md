@@ -219,3 +219,109 @@ src/app/main.jsx                     发布 NearCAFramework（写端，待删）
 docs/ui-globals-baseline.json        门禁基线（目标清零）
 AGENTS.md §12                        当前架构说明
 ```
+
+---
+
+## 8. 两个 `src-loader` 是什么？会不会破坏架构？
+
+### 8.1 它们做什么
+
+| 文件 | 内容 | 调用点 |
+|---|---|---|
+| `src/infra/src-loader.mjs` | `loadSrcModule(relPath)` / `loadEthersUmd()` 两个函数，共 20 行 | `chains/**` 里 8 处（Chains→Domain、ethers） |
+| `src/app/store/src-module-loader.mjs` | 同名两个函数（UI 层不能 import Infra，所以复制一份） | `app/store/**` 里 7 处（UI→Chains/Infra、ethers） |
+
+行为：**只在 Node 下有效**（`typeof require === 'function'`），浏览器里恒返回 `null`。
+
+### 8.2 为什么会有它们
+
+迁移后有 15 个调用点长这样：
+
+```js
+const mod = (ports && ports.nearKeysOps) || loadSrcModule('./chains/near/keys-ops.mjs') || null;
+```
+
+- **浏览器/App**：走前半段（组合根注入的端口），loader 永远不被执行。
+- **Node 单测**：有些测试直接 import store 模块、没有经过组合根，端口是空的，就需要兜底拿到同一份实现，否则测试直接 null 崩。
+
+它们服务的三类边，都是 **depcruise 明令禁止静态 import** 的：
+1. `Chains → Domain`（`chains-no-ui-or-domain`）
+2. `UI → Chains` / `UI → Infra`（`ui-no-chains-or-infra`）
+3. `ethers.umd.min.js` 经典 UMD（静态 import 会二次求值、bundle 涨 500 KB+）
+
+### 8.3 对架构的影响（实话）
+
+**不影响分层判定，但确实是 15 个"依赖图看不见的边"。**
+
+| 风险 | 实际影响 |
+|---|---|
+| 绕过依赖门禁？ | **不会**。边是运行期字符串，但被集中在 2 个文件里，`check:deps` 依然 0 违规；新增的静态 import 仍然会被拦。 |
+| 生产会偷偷降级？ | **不会**。浏览器没有 `require`，loader 恒 null → 端口缺失时按 fail-closed 处理（抛错或返回 null），不会静默跑通。 |
+| 会掩盖"端口没接"的 bug？ | **会**——这是唯一真实风险：Node 测试里 loader 兜底成功，浏览器里端口没接就 null。**所以新增端口必须同时有浏览器路径的 E2E 覆盖。** |
+| 它是架构的一部分吗？ | 不是。它是**测试基建**，不是业务分层。删除后架构更干净，业务行为不变。 |
+
+### 8.4 怎么彻底消灭（建议做，但不阻塞交付）
+
+把 15 个调用点的兜底段删掉，改为「端口必填，缺失时显式抛错」：
+
+```js
+// 现在
+const mod = (ports && ports.nearKeysOps) || loadSrcModule('./chains/near/keys-ops.mjs') || null;
+// 目标
+const mod = ports && ports.nearKeysOps;
+if (!mod) throw new Error('NEAR_KEYS_OPS_PORT_REQUIRED');
+```
+
+然后：
+1. 单测改为**构造端口对象**再调用（不依赖 loader）；
+2. 浏览器 E2E 必须覆盖该路径（保证端口真的接上）；
+3. 两个 loader 文件删除，`grep -rn "loadSrcModule\|loadEthersUmd" src` = 0。
+
+工作量约 1 张卡（15 个调用点 + 相关单测），风险中等（测试要改注入方式）。
+
+---
+
+## 9. 给接手 AI 的提示词（直接复制）
+
+```
+你现在接手 Nexus Wallet 仓库 E:\vscode\near-ca-wallet（分支 refactor/layered-architecture）。
+
+先读这三份，按顺序：
+1. docs/HANDOFF-L3-GLOBALS.md   ← 主要交接文档，看 §1 现状、§2 剩余、§5 踩坑、§8 loader
+2. AGENTS.md                    ← 项目红线（§10 分层、§11 磁盘、§12 当前架构）
+3. docs/ARCHITECTURE.md         ← 四层职责
+
+基线（必须先自己复跑一遍确认，不许相信文档里的数字）：
+  npm run build && npx vitest run && npm test && npm run check
+预期：Vitest 260 文件/3490 例、node 357 例、四门禁全绿。
+
+本次任务（按顺序做，每步做完跑测试再继续）：
+
+第一步：旧全局退役
+  - 把 src/app/store/legacy-globals.mjs 的 4 个读取函数，换成静态 import
+    调用方：store/{hub-wiring,lifecycle,navigation-host,onboarding-host,earn-wiring,intents}.mjs
+  - 迁移 85 个测试文件里 532 处全局注入（先 test/unit/*，最后 test/90|95|96-* E2E）
+    Node 侧用 vi.spyOn(模块命名空间) 或构造端口对象；E2E 用单一 window.__TEST_HOOKS__
+  - 删除 8 个写端文件的 NearCA* 发布（清单见 §2.1）与 legacy-globals.mjs 本身
+  - 更新 docs/ui-globals-baseline.json 到 0
+
+第二步：消灭两个 loader（见 §8）
+  - 15 个调用点改成「端口必填，缺失抛错」
+  - 删除 src/infra/src-loader.mjs 与 src/app/store/src-module-loader.mjs
+  - grep -rn "loadSrcModule\|loadEthersUmd" src 必须为 0
+
+硬约束：
+  - 不 git push、不合并 main、不新增依赖、不改 AGENTS 红线
+  - 私钥只能在 src/chains/；Domain 不 import UI/State
+  - 改测试不许放宽断言/不许 skip；产品文案与像素零变化
+  - 工作用独立 worktree，node_modules 用 junction 指向主仓（禁止 npm ci）
+  - 每完成一步：npm run build → 相关测试绿 → 本地 commit
+
+验收（缺一不可）：
+  npm run build && npx vitest run && npm test && npm run check 全绿
+  grep -rn "NearCA" src/app src/domain src/chains src/infra | wc -l   接近 0（只剩注释/命名空间说明）
+  真实浏览器 E2E 全绿（test/90 首页五 Tab、test/95 i18n、test/96-* 各面板）
+
+遇到卡点先抓栈定位，不要用「重启/加豁免/放宽断言」当答案。
+做不到就停下说明卡在哪一步，不要造假。
+```
