@@ -288,7 +288,8 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
   // Item 10: WNEAR (wrap.near) behavior is covered by test/unit/send-asset.spec.mjs
 
   // Item 10: 030-onboarding resetPerWalletTransientState syntax + stopPerpLiveFeed
-  const onbSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');
+  // 编排已迁入 src/app/legacy/modules/onboarding.mjs（分片只剩薄桥），断言口径不变。
+  const onbSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/onboarding.mjs'), 'utf8');
   assert.ok(onbSrc.includes('stopPerpLiveFeed()'), 'resetPerWalletTransientState must call stopPerpLiveFeed()');
 });
 

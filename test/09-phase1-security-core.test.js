@@ -202,7 +202,8 @@ test('Phase 1.5: WalletConnect enforces session wallet match, advances request q
 });
 
 test('Phase 1.6: Balance sync uses _pendingPostRefresh so .near discovery refresh is not dropped', () => {
-  const syncPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/040-balance-sync.part.js'), 'utf8');
+  // 040 的编排已迁入 src/app/legacy/modules/balance-sync.mjs（分片只剩宿主注入与同名转发），断言口径不变。
+  const syncPart = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/balance-sync.mjs'), 'utf8');
   assert.ok(syncPart.includes('_pendingPostRefresh = true'));
   assert.ok(syncPart.includes('if (_pendingPostRefresh)'));
 });
