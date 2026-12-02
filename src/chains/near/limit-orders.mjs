@@ -4,7 +4,7 @@
 // 构造签名广播、挂单读取、领取/撤单与池内资产提取。私钥只在这里交给链签名器（contracts 宿主），
 // 纯数学（point <-> rate、档位拆分）通过注入的 `math`（Domain dcl.mjs）复用同一份实现。
 //
-// 依赖注入（全部由组合根 src/app/legacy/surface/limit-orders-globals.mjs 提供）：
+// 依赖注入（全部由组合根 src/app/composition/limit-orders-global.mjs 提供）：
 // getContracts / errors / math。
 export const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
 export const DCL_STORAGE_DEPOSIT_NEAR = 0.5;

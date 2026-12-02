@@ -15,7 +15,7 @@ require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
 require('../../src/app-bundle.js').limitOrders;
 require('../../src/domain/mining/index.mjs');
-require('../../src/app/legacy/surface/hyperliquid.mjs');
+require('../../src/app/store/hyperliquid.mjs');
 
 const STATE_PATH = require.resolve('../../src/app-bundle.js');
 const PRIMARY_KEY = 'near_ca_wallets_v1';

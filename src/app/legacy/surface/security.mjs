@@ -10,7 +10,7 @@
 // 不存在应用内 PIN 或独立密码分支。CSPRNG 走 crypto.getRandomValues，绝不非 CSPRNG 兜底。
 
 import { $, getCrypto, getState, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { handleForegroundResume, isAppInBackground, renderAll, setCapAppBackgrounded } from './lifecycle.mjs';
+import { handleForegroundResume, isAppInBackground, renderAll, setCapAppBackgrounded } from '../../store/lifecycle.mjs';
 import { pausePerpOneClickDepositPolling, pausePerpRealtime, refreshPerpDataAsync, stopPerpLiveFeed } from './perps.mjs';
 import { stopOrderStatusPolling } from './swap-exec.mjs';
 import { ensureStakingMetricsFresh, refreshAllBalancesAsync, stopAutoPriceAndBalanceSync } from './wallet.mjs';

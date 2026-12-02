@@ -15,7 +15,7 @@ require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
 require('../../src/app-bundle.js').limitOrders;
 require('../../src/domain/mining/index.mjs');
-require('../../src/app/legacy/surface/hyperliquid.mjs');
+require('../../src/app/store/hyperliquid.mjs');
 const state = require('../../src/app-bundle.js').state;
 
 const MNEMONIC_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

@@ -63,6 +63,6 @@ test('M5.3: i18nDict has TP/SL modal keys in zh and en and zero raw developer ja
 });
 
 test('M5.4: lifecycle surface has no zombie hub-mpc references', () => {
-  const lifecycleText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/lifecycle.mjs'), 'utf8');
+  const lifecycleText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/lifecycle.mjs'), 'utf8');
   assert.ok(!/recomputeHubMpcAddress|copyHubMpcAddress|executeHubMpcSign|hub-mpc-/i.test(lifecycleText));
 });

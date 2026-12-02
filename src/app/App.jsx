@@ -6,9 +6,7 @@ import './i18n/apply.mjs';
 // 生命周期编排（事件委派路由表 / Service Worker 执行器 / 启动清单）：模块求值即发布 __NEARCA_LIFECYCLE__ 与
 // NearCAExecution.walletAppBootstrap，旧分片 240-lifecycle 从这里同步取用；同样只放在 app 根旁保证进 bundle。
 import './lifecycle/index.mjs';
-// 旧分片 ESM 化登记表：模块求值即把安装器发布到 globalThis.__NEARCA_INSTALL_LEGACY__，
-// 由 240-lifecycle（IIFE 尾部）带着共享 helpers 调用，替代 build-parts 的拼接作用域。
-import './legacy/index.mjs';
+// 旧分片 ESM 化登记表已随 src/app/legacy/index.mjs 删除（模块求值即注册的桥不再需要）。
 import {
   AppShellOverlays,
   AppHeader,

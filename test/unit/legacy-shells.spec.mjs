@@ -216,7 +216,7 @@ describe('已下沉函数的已知答案（经旧出口调用真实宿主）', (
 });
 
 describe('结构红线（F4）：旧分片已删除，chain-contracts / near-intents 只剩表面层模块', () => {
-  const SURFACE = ['src/chains/shared/contracts-surface.mjs', 'src/app/legacy/surface/intents.mjs'];
+  const SURFACE = ['src/chains/shared/contracts-surface.mjs', 'src/app/store/intents.mjs'];
 
   it('src/parts 已整体删除，拼接构建不再是唯一实现入口', () => {
     expect(fs.existsSync(path.join(ROOT, 'src', 'parts'))).toBe(false);

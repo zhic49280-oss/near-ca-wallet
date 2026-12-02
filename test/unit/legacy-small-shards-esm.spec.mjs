@@ -50,7 +50,7 @@ describe('legacy 模块下沉契约', () => {
   });
 
   it('已下沉模块不再向宿主发布全局桥', async () => {
-    await import('../../src/app/legacy/boot-surface.mjs');
+    await import('../../src/app/composition/index.mjs');
     for (const [name, key] of Object.entries(MIGRATED)) {
       if (!key) continue;
       expect(globalThis[key], `${name} 不应再发布 ${key}`).toBeUndefined();
