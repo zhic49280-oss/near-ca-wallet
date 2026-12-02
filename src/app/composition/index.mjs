@@ -34,6 +34,7 @@ import { buildInjectedProviderScript } from '../../infra/dapp/injected-provider.
 import { registerTxDetailOpener } from '../store/tx-detail-actions.mjs';
 import { LIMIT_ORDERS_API } from './limit-orders-global.mjs';
 import hyperliquidApi from '../store/hyperliquid.mjs';
+import { installTestHooks } from './test-hooks.mjs';
 // 平台能力（Infra / Chains）只在组合根 import：UI 层（store/*-host.mjs）不得直接依赖底层，
 // 由本组合根以端口表注入 `platform.*`，保持 src/app → Domain → Chains → Infra 的依赖方向。
 import * as wcInfra from '../../infra/walletconnect/index.mjs';
@@ -275,6 +276,9 @@ dappSession.installDappHostPorts({
 
 // 交易详情弹窗：wallet-host 持有 token-detail 单例，注册到 UI 层接线点（面板不反向 import 宿主）。
 registerTxDetailOpener(wallet.openTxDetailSheet);
+
+// 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：在端口全部登记完毕后安装。
+installTestHooks();
 
 // Node 旧单测（node --test / Vitest）直接 require 构建产物：把组合根装配的两个 API 补进同一表面。
 const nodeSurface = globalThis.__NEARCA_NODE_SURFACE__;
