@@ -16,7 +16,9 @@
     "check:file-size": "node scripts/check-file-size.js",
     "check:legacy": "node scripts/check-legacy-freeze.js",
     "check:ui-globals": "node scripts/check-ui-globals.js",
-    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run test:unit && npm test"
+    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run test:unit && npm test",
+    "clean:dev": "node scripts/dev-cleanup.mjs",
+    "clean:dev:dry": "node scripts/dev-cleanup.mjs --dry-run"
   },
   "type": "commonjs",
   "license": "ISC",
