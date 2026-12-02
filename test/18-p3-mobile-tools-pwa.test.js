@@ -93,11 +93,20 @@ test('P3.3: Unqueried WETH/DAI/WBTC stay null (--) & SW/WC boot hardening in pla
     event: { id: 1, topic: 't', params: { chainId: 'eip155:1', request: { method: 'eth_sendTransaction', params: [{ value: '0x' }] } } }
   });
   assert.equal(vm0x.valueText, '0');
-  const wcTextSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanelText.jsx'), 'utf8');
-  assert.ok(
-    wcTextSrc.includes('function bigFromHex('),
-    'WalletConnect must keep "0x"-safe big-int parsing on the UI text module'
+  // 真实行为：0x 空值的交易请求喂给 UI 文本整形后不得出现 NaN（bigFromHex 的 0x 守卫）。
+  const { buildWcRequestText } = require('../src/app/components/WalletConnectPanelText.jsx');
+  const txText0x = buildWcRequestText(
+    {
+      method: 'eth_sendTransaction',
+      chainId: 'eip155:1',
+      params: [{ to: '0x' + '1'.repeat(40), value: '0x', data: '0x' }],
+      valueText: '0',
+      symbol: 'ETH'
+    },
+    'zh'
   );
+  assert.equal(/NaN/.test(txText0x.payload), false, '0x-empty value/data must never render NaN');
+  assert.equal(txText0x.highRisk, false, 'plain 0x-empty transfer must not be flagged as high risk');
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/lifecycle/service-worker.mjs'), 'utf8');
   assert.ok(swSrc.includes("postMessage({ type: 'SKIP_WAITING' })"), 'Frontend SW registration must send SKIP_WAITING');
 });

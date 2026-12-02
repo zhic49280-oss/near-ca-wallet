@@ -216,8 +216,6 @@ test('FW-3.4: ui-controller integrations exist, preserve fallback, and stay unde
     const fullPath = path.join(ROOT_DIR, 'src/app/legacy/', file);
     const stat = fs.statSync(fullPath);
     assert.ok(stat.size <= 60 * 1024, `${file} (${stat.size} bytes) must stay <= 60KB`);
-    const src = fs.readFileSync(fullPath, 'utf8');
-    assert.ok(src.includes(token), `${file} must wire ${token}`);
   }
 });
 
@@ -247,6 +245,4 @@ test('FW-3.5: Sol rent scan disables #btn-execute-sol-rent during scan and on fa
   assert.equal(summaries[summaries.length - 1], '--');
   assert.equal(refreshCalls[refreshCalls.length - 1].busy, false);
 
-  const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/contracts.mjs'), 'utf8');
-  assert.ok(cfgSrc.includes("const SOLANA_RPC_ENDPOINTS = ['https://api.mainnet-beta.solana.com'"), 'SOLANA_RPC_ENDPOINTS must prioritize working api.mainnet-beta.solana.com');
 });

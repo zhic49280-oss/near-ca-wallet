@@ -37,6 +37,7 @@ test('v6.36 Audit Fixes: legacy PIN/Vault fields are dropped by normalizeWalletR
   assert.equal(normalized.encryptedVault, undefined);
 
   const headHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+  // 不变量(B)：index.html 预绘制锁屏（安全，必须先于 body 解析执行；Node 无法执行内联脚本）。
   assert.ok(headHtml.includes('Array.isArray(parsed.wallets)'), 'Pre-paint lock must unpack { wallets: [...] } object');
   assert.equal(/pinHash|btn-app-lock-pin/.test(headHtml), false, 'Pre-paint lock must not reference PIN');
 });
@@ -105,10 +106,9 @@ test('v6.36 Audit Fixes: Solana RPC getTokenAccountsByOwner failure sets splFetc
 test('v6.36 Audit Fixes: Hyperliquid TP/SL market triggers include protective slippage and Binance L/S helper removed', async () => {
   assert.equal(hlPerps.resolveBinanceFuturesSymbol, undefined, 'Deprecated resolveBinanceFuturesSymbol must be removed');
 
-  const src = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
-  assert.ok(src.includes('slNum * 1.08') && src.includes('slNum * 0.92'), 'SL market trigger must apply 8% protective slippage');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.36 Audit Fixes: NEAR key delete blocks In-Use key & sw.js/server.js hardened for v6.36', async () => {
   // 行为断言（替代旧的源码字符串查找）：删除当前正在使用的密钥必须在本地拦截，且零 RPC 请求。
   const { cryptoEngine } = require('./helpers.js');

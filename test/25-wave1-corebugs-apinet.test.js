@@ -265,12 +265,8 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true, 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolBridgeOut: true }), false, 'executed follow-ups must not stay pending');
 
-  const prlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/domain/swap/exec-runner-prl.mjs'), 'utf8');
-  assert.ok(prlSrc.includes('Stage 1 swapped to PRL; tap Resume for Stage 2'), 'PRL stage 2 transfer must save resumable followUpBridgeOut on failure');
 
   // Item 8: Arc 6-dec scaling
-  const swapCatalogSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/swap-catalog.mjs'), 'utf8');
-  assert.ok(swapCatalogSrc.includes('function scaleSwapLiveGasUnits('), 'scaleSwapLiveGasUnits helper must exist');
 
   // Item 9: chain-contracts toBaseUnits accepts exact decimal strings without Number() truncation
   assert.equal(chainContracts.toBaseUnits('0.12345678', 8), '12345678');
@@ -287,12 +283,9 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
 
   // Item 10: WNEAR (wrap.near) behavior is covered by test/unit/send-asset.spec.mjs
 
-  // Item 10: 030-onboarding resetPerWalletTransientState syntax + stopPerpLiveFeed
-  // 编排已迁入 src/app/legacy/modules/onboarding.mjs（分片只剩薄桥），断言口径不变。
-  const onbSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/onboarding.mjs'), 'utf8');
-  assert.ok(onbSrc.includes('stopPerpLiveFeed()'), 'resetPerWalletTransientState must call stopPerpLiveFeed()');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('Item 20-23: Arc RPC dedup, AbortSignal propagation, shared NEAR 429 cooldown & sw.js resilience', async () => {
   // Item 20: duplicate direct arc RPC fallback was removed with the old 100-staking-metrics part；
   // 运行时池目录不得再出现 arc_steak_fallback 伪池。

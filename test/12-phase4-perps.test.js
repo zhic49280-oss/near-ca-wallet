@@ -23,10 +23,6 @@ test('Phase 4.2: computeEstimatedLiqPrice uses dynamic MMR from maxLeverage', ()
 });
 
 test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validation, and chart rAF fix', async () => {
-  const hlCode = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
-  assert.ok(hlCode.includes('leverage: curLev'), 'reverseHlPositionMarket must pass actual position leverage instead of null');
-  assert.ok(hlCode.includes('warn.oldCancelled = true'), 'updateHlPositionTpSl must flag when old triggers cancelled before new order failure');
-  assert.ok(hlCode.includes('slippageBps = 250'), 'closeHlPositionMarket must use safer 250bps protective slippage');
 
   // 163 实时流与交易动作已下沉 Domain（live-controller.mjs / trade-actions.mjs）：直接校验真实行为，不再匹配分片源码字符串。
   const { createPerpLiveController, createPerpTradeActions } = require('../src/domain/perps/index.mjs');

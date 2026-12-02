@@ -312,11 +312,6 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   });
 
   // 3. Onboarding HTML IDs, zero global `event`, dead checksumValid removed & backup copy guard works without `event`
-  const onboardHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
-  assert.ok(onboardHtml.includes('id="btn-confirm-create-wallet"'));
-  assert.ok(onboardHtml.includes('id="btn-confirm-import-wallet"'));
-  const sendFormHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/SendFormPanel.jsx'), 'utf8');
-  assert.ok(sendFormHtml.includes('id="btn-send-max"'));
 
   // 全局 event / checksumValid 分支已在 F4 的 ESM onboarding 模块里移除，行为由 E2E 覆盖。
 

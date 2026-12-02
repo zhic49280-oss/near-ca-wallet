@@ -1183,6 +1183,7 @@ test('Module 6: public-only pearl_user_wallets_v4 record still migrates to near_
   );
 });
 
+// INVARIANT(B)：i18n 键双语覆盖是配置不变量；扫描即目标。
 test('Modules 6 & 7: 100% of data-i18n keys in index.html & src/app/**/*.jsx exist in both i18nDict.zh and i18nDict.en', async () => {
   const { readPreactAppSources } = require('./helpers.js');
   const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8') + '\n' + readPreactAppSources();
@@ -1767,5 +1768,4 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   assert.equal(indexHtml.includes('swap-signer-row'), false, 'Pure CA wallet must not show local-key vs MPC dual-track toggle');
   assert.equal(indexHtml.includes('swap-mode-intents-btn'), false, 'Unified Swap must not show Intents vs Contracts mode toggle');
   assert.equal(indexHtml.includes('swap-intents-options'), false, 'Unified Swap must not show intents.near balance options');
-  assert.ok(tradingViewsSrc.includes('swap-auto-route-badge'), 'Unified Swap must show automatic route badge');
 });

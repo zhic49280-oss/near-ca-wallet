@@ -180,6 +180,7 @@ test('v6.0 Regression Suite: Bitcoin BIP-86/Taproot, PBKDF2 PIN, Checksums, Mult
   }
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.1 Audit & Performance Regression Suite: Hydration, SWR Cache, Precheck, Abort, 1Click Native IDs, Mining, SW & Gzip', async () => {
   const zlib = require('zlib');
   const http = require('http');

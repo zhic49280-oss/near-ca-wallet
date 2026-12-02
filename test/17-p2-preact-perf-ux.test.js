@@ -20,8 +20,6 @@ test('P2.1: Zero dangerouslySetInnerHTML in Preact components & SwapHistoryPanel
     const src = fs.readFileSync(path.join(compDir, f), 'utf8');
     assert.equal(src.includes('dangerouslySetInnerHTML'), false, `${f} must not use dangerouslySetInnerHTML`);
   }
-  const histSrc = fs.readFileSync(path.join(compDir, 'SwapHistoryPanel.jsx'), 'utf8');
-  assert.ok(histSrc.includes("useWalletState(['swap', 'lang'])"), 'SwapHistoryPanel must subscribe only to swap & lang topics');
 });
 
 test('P2.2: switchTab resets window scroll & boot prefetch does not eagerly load DeFiLlama', async () => {

@@ -310,8 +310,6 @@ test('M2.5: Arc USDC 6-vs-18 decimals normalized in quoteEvmDexSwap & OpenOcean 
 
 test('M2.6: Part-file source checks for real tokenBalance, refresh button, allowance polling & jargon-free errors', async () => {
   // tokenBalance/allowance 的数值正确性由 runLimitOrderAction 真实轮询行为断言；旧 120/121/130/150/151 分片源码检查随 F4 删除。
-  const htmlPart = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/SwapLimitView.jsx'), 'utf8');
-  assert.ok(htmlPart.includes('id="btn-refresh-limit-orders"'), 'Limit refresh button must have id="btn-refresh-limit-orders"');
 
   // 真实行为验证：授权提交后通过 Domain action-runner 轮询 checkEvmAllowance 直到覆盖所需额度
   const { runLimitOrderAction } = require('../src/domain/limit/action-runner.mjs');

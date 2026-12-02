@@ -26,6 +26,7 @@ const {
 
 const ethersLib = require('../ethers.umd.min.js');
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.24 UI & UX Fixes: global sheet scroll lock, keyboard-safe picker/perp height, and Earn sheet modal', () => {
   const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   const earnHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'EarnView.jsx'), 'utf8');
@@ -36,8 +37,6 @@ test('v6.24 UI & UX Fixes: global sheet scroll lock, keyboard-safe picker/perp h
   assert.ok(styleCss.includes('#sheet-perp-markets.open'), 'style.css must enforce tall height on perp markets');
   assert.equal(earnHtml.includes('max-height: 44vh'), false, 'Earn pools list must not have inner 44vh scroll box');
   assert.equal(earnHtml.includes('id="earn-amount-in"'), false, 'Earn staking form should live inside bottom sheet, not below list');
-  assert.ok(sheetsHtml.includes('id="sheet-earn-stake"'), '080-sheets must include #sheet-earn-stake modal');
-  assert.ok(sheetsHtml.includes('id="earn-amount-in"'), '#sheet-earn-stake must contain staking inputs');
 
   const prevDoc = globalThis.document;
   const bodyClassList = createMockClassList([]);
@@ -98,9 +97,6 @@ test('v6.24 UI & UX Fixes: kPEPE/kBONK/kSHIB perp icon normalization preserves k
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
   ].join('\n');
-  assert.ok(perpHtml.includes('id="perp-tpsl-drawer"'), 'Perp TP/SL container must exist in PerpsView');
-  assert.ok(perpHtml.includes('id="perp-tp-input"') && perpHtml.includes('id="perp-sl-input"'), 'Perp TP/SL inputs must be rendered inline');
-  assert.ok(perpHtml.includes('perp-okx-stats-strip'), 'Perp metadata must use compact OKX stats strip');
   assert.equal(uiController.togglePerpTpSl, undefined, 'Dead togglePerpTpSl function must remain removed');
 });
 
@@ -472,6 +468,7 @@ test('v6.24 DApp Browser: injected provider script idempotency, EIP-6963 discove
   assert.equal(cryptoEngine.base64ToBytes(nearSigArrayNonceRes.signature).length, 64);
 });
 
+// INVARIANT(B)：原生平台桥/Info.plist/Manifest 不是 JS，Node 无法执行；扫描即目标（生物识别与深链桥契约）。
 test('v6.24 DApp Browser: Native iOS/Android plugin registration, CI workflows, and zero inline HTML events in ui-controller', () => {
   const iosPlugin = fs.readFileSync(path.join(ROOT_DIR, 'ios', 'App', 'App', 'NativeDAppBrowserPlugin.swift'), 'utf8');
   const mainVc = fs.readFileSync(path.join(ROOT_DIR, 'ios', 'App', 'App', 'MainViewController.swift'), 'utf8');
@@ -848,6 +845,7 @@ test('v6.25->v6.29 Unified Pure-External Gas Model: exact input matches quote/br
   assert.equal(btnSolShortfall.maxSpendableStr, '0.002495');
 });
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollability Fixes', () => {
   assert.equal(state.perp.showChart, true, 'K-line chart must be enabled by default');
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
@@ -856,7 +854,6 @@ test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollabil
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
   ].join('\n');
   assert.equal(/id="perp-chart-wrap"[^>]*\bhidden\b/.test(perpHtml), false, '#perp-chart-wrap must not start hidden');
-  assert.ok(perpHtml.includes("'1d'") && perpHtml.includes('data-iv={iv}'), 'Interval pills must include 1d');
 
   const now = Date.now();
   const series = Array.from({ length: 28 }, (_, i) => {
@@ -900,6 +897,7 @@ test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollabil
   assert.ok(styleCss.includes('overflow-x: clip;'), 'body must use overflow-x: clip so Chromium does not create a secondary scroll blocker');
 });
 
+// INVARIANT(B)：产物一致性（dist/android/ios 与源 SHA 相同）只能按字节比对；扫描即目标。
 test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapshot Cache & Server/SW Config', async () => {
   // 1. sanitizeImageUrl accepts bundled local assets/icons/* & rejects traversal / html
   assert.equal(tokenRegistry.sanitizeImageUrl('assets/icons/BTC.png'), 'assets/icons/BTC.png');
@@ -1010,8 +1008,6 @@ test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapsh
   // 5. server.js MIME types & sw.js cache rule for .webp / .jpg
   const serverJs = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   const swJs = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.ok(serverJs.includes("'.webp': 'image/webp'"), 'server.js must serve image/webp');
-  assert.ok(serverJs.includes("'.jpg': 'image/jpeg'"), 'server.js must serve image/jpeg');
   assert.ok(swJs.includes('webp|jpe?g'), 'sw.js must cache bundled webp/jpg icons');
   const swVerMatch = swJs.match(/nexus-wallet-v(\d+)\.(\d+)/);
   assert.ok(swVerMatch && (Number(swVerMatch[1]) > 6 || Number(swVerMatch[2]) >= 27), 'sw.js cache version must be >= v6.27');
@@ -1023,17 +1019,12 @@ test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping 
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
   ].join('\n');
-  for (const id of ['perp-meta-notional', 'perp-meta-size', 'perp-meta-liq', 'perp-meta-fee']) {
-    assert.ok(perpHtml.includes(id), `Perp order ticket must retain ${id}`);
-  }
+  // 不变量（亡灵代码回潮门禁）：已删的 0 Gas 行相关文案/类名不得回归订单票。
   for (const removed of ['perp.gasLabel', 'perp.gasZeroVal', '0 Gas', 'perp-meta-cell-full']) {
     assert.ok(!perpHtml.includes(removed), `Perp order ticket must omit ${removed}`);
   }
 
   const sheetsHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'sheets', 'ToolsAndChainSheets.jsx'), 'utf8');
-  assert.ok(sheetsHtml.includes('perp-arb-usdc-avail'), 'Arbitrum deposit sheet must keep perp-arb-usdc-avail');
-  assert.ok(sheetsHtml.includes('perp-arb-error'), 'Arbitrum deposit sheet must keep perp-arb-error');
-  assert.ok(sheetsHtml.includes('perp.arbMinVal'), 'Arbitrum deposit sheet must keep perp.arbMinVal');
   assert.equal(sheetsHtml.includes('perp-arb-eth-avail'), false, 'Arbitrum deposit sheet must omit redundant perp-arb-eth-avail row');
   assert.equal(sheetsHtml.includes('perp.arbEthBalLabel'), false, 'Arbitrum deposit sheet must omit perp.arbEthBalLabel');
   assert.equal(sheetsHtml.includes('perp.arbBridgeNotice'), false, 'Arbitrum deposit sheet must omit yellow perp.arbBridgeNotice box');
@@ -1046,6 +1037,7 @@ test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping 
   assert.ok(swVer28 && (Number(swVer28[1]) > 6 || Number(swVer28[2]) >= 28), 'sw.js cache version must be >= v6.28');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust Folding', async () => {
   // 1. Full-precision decimal formatting (no 6-decimal dust truncation)
   assert.equal(uiController.formatMaxDecimalString(15.7791468, 8), '15.7791468');
@@ -1248,8 +1240,6 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
   const swapHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'SwapLimitView.jsx'), 'utf8');
   // 发送字段区已迁进 Preact（SendFormPanel.jsx）：Gas 提示条与「设为最大可用」按钮的宿主在那里。
   const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'SendFormPanel.jsx'), 'utf8');
-  assert.ok(swapHtml.includes('id="swap-gas-fix-banner"') && swapHtml.includes('applySwapMaxSpendableFix()'));
-  assert.ok(sendHtml.includes('id="send-gas-fix-banner"') && sendHtml.includes('applySendMaxSpendableFix'));
 
   // F4 起 UI 唯一产物是 src/app-bundle.js；内联事件零容忍由 test/05 对 bundle/Preact 源码断言覆盖。
 

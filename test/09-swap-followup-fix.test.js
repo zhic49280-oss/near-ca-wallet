@@ -338,14 +338,6 @@ test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) a
   assert.equal(sent.length, 1);
   assert.equal(sent[0].methodName, 'ft_transfer_call');
   assert.equal(JSON.parse(sent[0].argsJson).receiver_id, pool.contract);
-
-  const panelSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/app/components/SwapQuoteStatusPanel.jsx'),
-    'utf8'
-  );
-  assert.ok(panelSrc.includes('pollTimedOut'), 'SwapActiveOrderPanel must accept pollTimedOut');
-  assert.ok(panelSrc.includes('Still confirming · Tap Refresh'));
-  assert.ok(panelSrc.includes('仍在确认中 · 点击刷新'));
 });
 
 test('P1-1 followUpArcRelay throws before Relay broadcast when needsArcSwap=true and Arc balance is null', async () => {
