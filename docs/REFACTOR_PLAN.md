@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L3-E1 · DApp 浏览器两模块下沉并删除（2026-12-02，`hermes-subagent/subagent-sa-0-3649a103`）**：`legacy/modules/{dapp-browser(343),dapp-browser-api(43)}` 删除，legacy 模块 4→2（剩 navigation / mining-pro，722→336 行）：
+  - `dapp-browser.mjs` → `src/app/store/dapp-browser.mjs`（`createDappBrowserFeature(ports)`，382 行）：会话对象与工具（sheet/toast/confirm/security 端口）、原生壳事件监听、启动编排、审批/盲签面板装配；面板仍由 Preact 独占，本模块零 innerHTML。Domain 静态 import（`src/domain/dapp/`），Chains/Infra 只经 surface 端口注入。
+  - 新增 `src/domain/dapp/`（业务服务出口，ARCHITECTURE §1 规划的 `dapp/`）：`index.mjs`(14) 聚合既有 `wallet/dapp-{policy,catalog,connections,context,results,accounts,browser-flow}.mjs`；`protocol.mjs`(35) 把 URL 策略/目录 + Chains 的 `decodeEvmApprovalCalldata`/`pruneEip712Types`/`resolveEvmChainByIdOrKey`/`handleDAppRpcRequest`/`serializeRpcError` 组合为 `DAPP_PROTOCOL`（不含 Infra，Domain 不依赖 Infra）；`view.mjs`(26) `toDappWalletView` 只暴露地址级公开信息。
+  - `dapp-browser-api.mjs`（旧 9 键兼容 API + `globalThis.NearCADappBrowser`）直接删除：`surface/dapp.mjs` 改静态 import `DAPP_PROTOCOL` 与 Infra `buildInjectedProviderScript`；`core-host.getDAppBrowser` 与 `surface/core` 同名导出删除；`legacy/index.mjs` 去掉注册。
+  - 测试：新增 `test/unit/dapp-browser-store.spec.mjs` 11 例真实调用（启动自动授权与注入地址、危险 scheme 本地拒绝、持久化键注入、未授权 4100 且只读 handler 0 次/签名端口 0 次、授权只读 1 次只读 handler、授权签名 1 次签名端口且只读 0 次、eth_sign 盲签拒绝 4001、断开写回、Preact 挂载、协议键与本地回环策略、钱包视图无私钥字段）；`test/{07,38}`、`helpers.js` 改读真实模块组合同一形状；`legacy-esm-wc-dapp-cluster` 断言旧全局桥必须消失并真实启动拒绝危险 scheme；`dapp-request-migration` 改引用 Domain 聚合 + Infra 注入脚本。
+  - 验收：`npm run build`；`npx vitest run` 258 文件 / 3,470 例；`npm test` 357 例（含 `test/39` Preact 独占、`test/90` E2E 11 无限授权/盲签）；`check:deps`(557 模块) / `check:legacy`(0 片) / `check:ui-globals`(85) / `check:file-size` 全绿。
+
 - **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
   - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。
   - `legacy/modules/chain-contracts.mjs`(274) → `src/chains/shared/contracts.mjs`（纯搬运，宿主仍由 `surface/contracts.mjs` 注入；Chains 不依赖 UI/Domain）。

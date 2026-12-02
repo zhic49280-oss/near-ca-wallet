@@ -17,7 +17,6 @@ require('../../src/app-bundle.js').limitOrders;
 require('../../src/app/legacy/modules/mining-pro.mjs');
 require('../../src/app/legacy/surface/hyperliquid.mjs');
 require('../../src/app-bundle.js').state;
-require('../../src/app/legacy/modules/dapp-browser-api.mjs');
 const ui = require('../../src/app-bundle.js').ui;
 
 describe('WalletConnect 钱包元数据', () => {

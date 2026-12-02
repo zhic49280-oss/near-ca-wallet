@@ -13,9 +13,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as nearKeys from '../../src/app/store/near-keys.mjs';
+import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
+import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
-import * as dappBrowser from '../../src/app/legacy/modules/dapp-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
@@ -44,11 +45,12 @@ function baseState(overrides = {}) {
 
 describe('钱包/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
   it('模块求值即发布宿主桥，桥对象与模块导出同一份', () => {
-    // NEAR keys 已下沉 src/app/store/near-keys.mjs：不再发布全局桥，只剩 DApp 浏览器仍是 legacy 模块。
+    // NEAR keys 已下沉 src/app/store/near-keys.mjs：不再发布全局桥。
     expect(globalThis['Near' + 'CANearKeys']).toBeUndefined();
     expect(typeof nearKeys.bindNearKeysHost).toBe('function');
-    expect(globalThis['Near' + 'CADappBrowser']).toBe(dappBrowser.DAPP_BROWSER_API);
-    expect(typeof dappBrowser.DAPP_BROWSER_API.bindDappBrowserHost).toBe('function');
+    // DApp 浏览器已下沉 src/app/store/dapp-browser.mjs + src/domain/dapp/：旧全局桥必须消失。
+    expect(globalThis['Near' + 'CADappBrowser']).toBeUndefined();
+    expect(typeof createDappBrowserFeature).toBe('function');
     // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。
     expect(globalThis['Near' + 'CAQrScanner']).toBeUndefined();
     // WalletConnect / security 已下沉：旧模块全局桥必须随迁移一起消失（实现由 surface 静态装配）。
@@ -242,38 +244,35 @@ describe('QR 扫码硬件端口与控制器降级', () => {
 });
 
 describe('DApp 浏览器的端口降级', () => {
-  it('DApp 浏览器模块经宿主解析真实 Domain，危险 scheme 仍被拒绝', () => {
-    dappBrowser.bindDappBrowserHost({
+  it('静态装配的 UI 层不经全局桥解析 Domain，危险 scheme 仍被拒绝', async () => {
+    const toasts = [];
+    const feature = createDappBrowserFeature({
       getState: () => baseState({ getActiveWallet: () => null }),
       getContracts: () => null,
       getCrypto: () => null,
       getInfra: () => infra,
       $: () => null,
       t: (zh, en) => en,
-      showToast: () => {},
+      showToast: (msg) => toasts.push(String(msg)),
       openSheet: () => {},
-      safeRequire,
       closeAllSheets: () => {},
-      syncSheetScrollLock: null,
+      syncSheetScrollLock: () => {},
       showConfirmDialogAsync: null,
       toUserFriendlyError: (err, zh, en) => en || zh,
       verifySecurityAuthAsync: async () => true,
-      buildWcPorts: () => ({ evmChains: [], ports: {} }),
-      handleIncomingWcDeepLink: async () => false,
-      getDAppBrowser: () => null,
-      session: {},
+      session: createDappBrowserSession(),
       getLaunching: () => false,
       setLaunching: () => {},
-      ensureBridgeListeners: () => {},
-      getExecution: () => null,
-      walletHasMnemonic: () => false,
-      config: { connStorageKey: 'k1', disconnStorageKey: 'k2' }
+      getConnectionStorageKeys: () => ({ connStorageKey: 'k1', disconnStorageKey: 'k2' }),
+      buildWcPorts: () => ({ evmChains: [], ports: {} }),
+      handleIncomingWcDeepLink: async () => false,
+      buildInjectedScript: () => '',
+      walletHasMnemonic: () => false
     });
 
-    const domain = dappBrowser.getDappDomain();
-    expect(domain && typeof domain.sanitizeDappUrl).toBe('function');
-    expect(domain.sanitizeDappUrl('https://app.uniswap.org/swap')).toBe('https://app.uniswap.org/swap');
-    expect(domain.sanitizeDappUrl('javascript:alert(1)')).toBe(null);
-    expect(domain.sanitizeDappUrl('http://evil.example')).toBe(null);
+    expect(typeof feature.launchDAppUrl).toBe('function');
+    await expect(feature.launchDAppUrl('javascript:alert(1)')).resolves.toBe(false);
+    await expect(feature.launchDAppUrl('http://evil.example')).resolves.toBe(false);
+    expect(toasts.length).toBe(2);
   });
 });

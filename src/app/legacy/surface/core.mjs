@@ -19,7 +19,7 @@ import {
 } from '../../store/dom.mjs';
 import { copyText, showToast } from '../../store/toast.mjs';
 import {
-  ensureMiningProLoaded, ensureQrcodeLoaded, getContracts, getCrypto, getDAppBrowser, getHyperliquid,
+  ensureMiningProLoaded, ensureQrcodeLoaded, getContracts, getCrypto, getHyperliquid,
   getInfra, getIntents, getLazyScriptEngine, getLimitOrders, getMining, getState, loadScriptOnce, t,
   toUserFriendlyError, getTokens
 } from '../../store/core-host.mjs';
@@ -61,7 +61,7 @@ const root = globalThis;
 
 export {
   safeRequire, getInfra, getLazyScriptEngine, getCrypto, getTokens, getIntents, getContracts, getLimitOrders,
-  getHyperliquid, getMining, getDAppBrowser, getState, t, toUserFriendlyError, escapeHtml, shortenAddr,
+  getHyperliquid, getMining, getState, t, toUserFriendlyError, escapeHtml, shortenAddr,
   formatBal, formatUsd, formatTokenPrice, isValidHttpsUrl, resetFormFields, showToast, copyText, loadScriptOnce,
   ensureEthersLoaded, ensureQrcodeLoaded, ensureMiningProLoaded, renderConfirmDialogSheet, dismissConfirmDialog,
   showConfirmDialogAsync, _stForErr, $, setHtmlIfChanged, unmountPreactContainer, renderQrInto

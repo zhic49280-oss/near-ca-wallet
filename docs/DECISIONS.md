@@ -2143,3 +2143,12 @@
 - **决定三（兑换执行编排进 Domain）**：`swap-exec-core` 落 `domain/swap/exec-core.mjs`，导出 `createSwapExecCore(deps)`；纯编排经 `exec-bridge.mjs` 导出的 `SWAP_EXEC_DOMAIN` 静态取用（同一份对象也继续发布给旧全局）。链上调用仍只经注入的 contracts/Chains 端口，Domain 不持私钥、不直接发 RPC。
 - **后果**：4 个 legacy 模块（1,490 行）删除，`legacy/modules` 21→17；新增 7 个文件均 ≤462 行。`legacy/index.mjs` 与 4 个 surface 的全局桥/safeRequire 加载链清零（模块内 `safeRequire` 52→39 处）。测试改为直接断言新落点、真实 DOM/State 与活动历史；`npm run build` + `npm run check` 全绿（Vitest 3,427 / node 357）。
 - **剩余风险**：① `core-host.mjs` 仍读过渡期旧全局（这是框架桥的唯一定位，随旧全局删除）；② `token-detail`/`onboarding` 的 UI 端口仍是显式 deps 注入，surface 侧转发函数数量未减，只是解析路径从桥变静态；③ `docs/REFACTOR_PLAN.md` 与本文档在基线 HEAD 已含未解决的合并冲突标记（非本卡引入），本卡只在冲突块之前/之后追加，未改动冲突区。
+
+## 2026-12-02 · L3-E1：DApp 浏览器两模块下沉，删除旧 9 键兼容 API 与全局桥
+
+- **背景**：`legacy/modules/dapp-browser.mjs` 是最后几个 `bindDappBrowserHost` + `globalThis.NearCADappBrowser` 薄桥之一；`dapp-browser-api.mjs` 只是把 Domain/Chains/Infra 能力拼回旧 9 键。两者让浏览器与 Node 单测各走一条解析路径，并把协议对象做成可变原型来给测试插桩。
+- **决定一（UI 装配进 app/store，协议/会话归既有层）**：会话/连接/授权裁决/只读上下文/结果整形唯一实现仍在 `domain/wallet/dapp-*.mjs`，由新增 `src/domain/dapp/` 业务服务出口聚合；UI 装配改 `createDappBrowserFeature(ports)`（`app/store/dapp-browser.mjs`），静态 import Domain、端口注入 Chains/Infra（注入脚本、origin 持久化、原生壳桥、WC 签名端口）。`legacy/surface/dapp.mjs` 只保留端口装配与会话对象。
+- **决定二（删除兼容 API，不保留第二份形状）**：旧 9 键对象与全局桥删除。协议键拆回真实落点：7 个 Domain/Chains 键由 `domain/dapp/protocol.mjs#DAPP_PROTOCOL` 提供，2 个 Infra 键由 `infra/dapp/injected-provider.mjs` 提供；生产调用方静态 import，测试在 `helpers.js` 内用同一批真实模块组合成旧形状（仅测试夹具，不是生产兼容层）。
+- **决定三（安全闸门测试改为真实可观测点）**：旧测试靠替换 `DAPP_COMPAT_API.handleDAppRpcRequest` 计只读 handler 次数；模块删除后不再保留可变协议对象给生产。新增 spec 通过 `getProtocol` 端口注入计数协议对象，断言「签名请求只读 handler 0 次、签名端口恰好 1 次」，`test/38` 保留 4100/真实签名/旧 raw-step 与 MPC 端口 0 调用等端到端断言。
+- **后果**：legacy 模块 4→2（722→336 行），新增 382 + 35 + 26 + 14 行（均 <600 硬上限，382 行仅超 300 软目标）；`test/{07,38}`、`helpers.js`、`dapp-request-migration`、`legacy-esm-wc-dapp-cluster` 改读真实模块；`npm run build` + `npm run check` 全绿（Vitest 258 文件 3,470 例 / node 357 例）。
+- **剩余风险**：① Node bundle 测试与源码 ESM 是两个模块实例，计数只能经端口注入或真实链端口 spy，不能再 monkeypatch 生产协议对象；② `ensureDAppBridgeListeners` 现在在 UI store 内，原生壳插件缺失时仍安静降级（Web 走 `window.open`），与迁移前一致；③ `?v=` 缓存版本未递增（`sw.js`/index-html 属发布卡）；④ `test/39`/`test/90` 为真实浏览器 E2E，并行负载下偶发 HIDDEN，单跑/顺序跑即绿。
