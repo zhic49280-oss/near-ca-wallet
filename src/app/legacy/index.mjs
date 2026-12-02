@@ -14,11 +14,10 @@ import './modules/dapp-browser.mjs';
 import './modules/near-intents.mjs';
 import './modules/chain-contracts.mjs';
 import './modules/send-sheet.mjs';
-// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
-// 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
+// 兑换簇：state（100）/ orders（130+131）互相经宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；
+// 分片薄桥负责首次调用时绑定宿主。目录（101）与报价（110）已下沉 src/domain/swap/{catalog,quote}.mjs，
+// 由 surface/swap.mjs 静态 import 装配。
 import './modules/swap-state.mjs';
-import './modules/swap-catalog.mjs';
-import './modules/swap-quote.mjs';
 import './modules/swap-orders.mjs';
 import './modules/perps-core.mjs';
 import './modules/limit-orders-core.mjs';
