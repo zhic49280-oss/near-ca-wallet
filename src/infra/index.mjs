@@ -38,3 +38,9 @@ export * from './hyperliquid/perp-refresh.mjs';
 // 密码学原语（原 src/parts/crypto-engine/ 的唯一实现）。旧分片通过 src/crypto-engine.js 的薄 shim
 // 读取 globalThis.NearCAInfra.crypto；新层直接 import '../infra/crypto/index.mjs'，不读全局。
 export { crypto, clearPbkdf2Cache } from './crypto/index.mjs';
+// 浏览器脚本懒加载调度（缓存 / 并发去重 / 超时 / 失败逐出）与底部面板堆叠 / 滚动锁登记
+// （原 ui-controller/000-core 的内联规则）。旧分片 000-core 只保留 DOM 端口适配；
+// 浏览器经 globalThis.NearCAInfra 取用，Node 单测直接 require/import 本模块。
+export * from './lazy-script-loader.mjs';
+export * from './sheet-registry.mjs';
+
