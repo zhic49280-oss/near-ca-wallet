@@ -9,9 +9,7 @@ import './modules/wc-core.mjs';
 import './modules/wc-flow.mjs';
 import './modules/dapp-browser.mjs';
 //
-// 顺序说明：chain-contracts 的 Ref/DCL 常量以 near-intents 的导出为首选来源（迁移前 120 分片读
-// near-intents 的全局出口），所以先求值 near-intents，保证 chain-contracts 求值时该出口已就位。
-import './modules/near-intents.mjs';
+// near-intents 已下沉到 src/domain/swap（intents-api.mjs + intents-* 宿主），不再有 legacy 模块注册。
 import './modules/chain-contracts.mjs';
 import './modules/send-sheet.mjs';
 // 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
@@ -34,7 +32,6 @@ import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
 import './modules/security.mjs';
 import './modules/token-detail.mjs';
-import './modules/receive.mjs';
 import './modules/earn.mjs';
 
 export {};

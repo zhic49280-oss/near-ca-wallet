@@ -13,6 +13,7 @@ import { openSendSheet } from './send.mjs';
 import { getSwapTokenAvailableBalance, getSwapTokenCatalog, getWalletDefaultRecipientForChain, isSwapTokenNative, renderSwapGasReserveRow, renderSwapView, resolveSwapToken, updateSwapPrimaryButtonState, updateSwapUsdEstimates } from './swap.mjs';
 import { getActiveWalletWcSessions } from './wc.mjs';
 import { createHomeShell } from '../../store/home-shell.mjs';
+import { createReceiveFeature } from '../../../domain/wallet/receive.mjs';
 const root = globalThis;
 
   // ==================== Multi-Chain Balance & Price Sync（薄桥） ====================
@@ -312,24 +313,18 @@ const root = globalThis;
   function copyActiveNearId() { return __homeShell().copyActiveNearId(); }
   function jumpToNearDomainManager() { return __homeShell().jumpToNearDomainManager(); }
   function focusMpcInspector() { return __homeShell().focusMpcInspector(); }
-  // ==================== Unified Receive Sheet（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/receive.mjs（模块求值发布 globalThis['Near'+'CAReceive']）；
-  // 本分片只做宿主注入与同名转发：收款视图模型 / QTC 地址编排 / 选网与复制事件都在模块里。
-  // 渲染唯一实现是 Preact SendReceivePanels.jsx 的 applyReceiveSheet，本分片零 innerHTML。
+  // ==================== Unified Receive Sheet（ESM 直连） ====================
+  // 唯一实现 src/domain/wallet/receive.mjs（视图模型 / QTC 地址编排 / 选网与复制事件都在 Domain）；
+  // 本分片只做宿主端口注入与同名转发。渲染唯一实现是 Preact SendReceivePanels.jsx 的 applyReceiveSheet，本分片零 innerHTML。
 
   let __receiveApi = null;
   function __receive() {
     if (__receiveApi) return __receiveApi;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    let api = g ? g['Near' + 'CAReceive'] : null;
-    if (api && api.RECEIVE_API) api = api.RECEIVE_API;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/receive.mjs';
-    if (!api && typeof safeRequire === 'function') { const mod = safeRequire(rel); api = (mod && mod.RECEIVE_API) || mod; }
-    if (!api) throw new Error('[receive] module unavailable (src/app/legacy/modules/receive.mjs)');
-    __receiveApi = api;
-    api.bindReceiveHost({ $, getState, getIntents, t, showToast, toUserFriendlyError, copyText, openSheet, renderQrInto, safeRequire });
-    return api;
+    __receiveApi = createReceiveFeature({
+      $, getState, getIntents, t, showToast, toUserFriendlyError, copyText, openSheet, renderQrInto,
+      getPanelBridge: () => (typeof globalThis !== 'undefined' ? globalThis['__NEARCA_RECEIVE_PANEL__'] || null : null)
+    });
+    return __receiveApi;
   }
 
   function normalizeReceiveNetworkKey(rawKey = 'near') { return __receive().normalizeReceiveNetworkKey(rawKey); }
