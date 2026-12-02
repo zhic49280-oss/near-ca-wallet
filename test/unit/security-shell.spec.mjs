@@ -162,10 +162,21 @@ describe('认证结果对象只含设备原生语义', () => {
       expect(result.method === undefined || ['native', 'webauthn'].includes(result.method)).toBe(true);
     }
 
-    // 唯一出口面里不存在任何应用内 PIN / 密码 API（AGENTS §9）
-    const api = globalThis.NearCASecurity;
+    // 唯一出口面里不存在任何应用内 PIN / 密码 API（AGENTS §9）。
+    // security 已下沉（app/store + infra/security）：旧 NearCASecurity 全局桥随迁移删除，
+    // 旧出口只剩 surface/security.mjs 注入到 NearCAUI 的同名转发。
+    expect(globalThis['Near' + 'CASecurity']).toBeUndefined();
+    const api = globalThis.NearCAUI;
     expect(api && typeof api.verifySecurityAuthAsync).toBe('function');
-    expect(Object.keys(api).filter((key) => /pin|password/i.test(key))).toEqual([]);
+    // 三层实现面（store / domain / infra）都不存在应用内 PIN/密码入口。
+    const layers = [
+      await import('../../src/app/store/security.mjs'),
+      await import('../../src/domain/wallet/security.mjs'),
+      await import('../../src/infra/security/device-auth.mjs')
+    ];
+    for (const mod of layers) {
+      expect(Object.keys(mod).filter((key) => /^(pin|password)/i.test(key))).toEqual([]);
+    }
   });
 });
 

@@ -1,20 +1,17 @@
-// 钱包/WC/DApp 簇 ESM 化（180/229/230/231/235 → src/app/legacy/modules/*.mjs + Domain/Infra）的真实行为测试。
+// 钱包/DApp 簇 ESM 化（180/235 → src/app/legacy/modules/*.mjs + Domain/Infra）的真实行为测试。
+// WalletConnect（wc-core / wc-flow）与 security 已下沉：见 test/unit/wc-security-cluster.spec.mjs。
 //
 // 覆盖迁移后的边界：
 // 1. 模块求值即发布宿主桥，桥对象与模块导出同一份（浏览器经典脚本只能走桥）。
-// 2. WC 核心经宿主注入后仍走真实 Domain（配对 URI 解包 / 旧版识别 / 语言）。
-// 3. 审批在途标志单一来源：230 写、229 的视图模型读（Preact 按钮禁用与文案同源）。
-// 4. NEAR 删钥红线：删自己 / 删最后一把 full-access 在任何 RPC 之前本地拒绝且零调用。
-// 5. 模块层不读取钱包秘密字段（助记词/私钥读取由分片宿主端口代读）。
-// 6. QR 硬件端口（Infra）与扫码控制器（Domain）在无摄像头环境显式降级，不假装已启动。
-// 7. DApp 模块经宿主解析真实 Domain，危险 scheme 仍被拒绝。
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+// 2. NEAR 删钥红线：删自己 / 删最后一把 full-access 在任何 RPC 之前本地拒绝且零调用。
+// 3. 模块层不读取钱包秘密字段（助记词/私钥读取由分片宿主端口代读）。
+// 4. QR 硬件端口（Infra）与扫码控制器（Domain）在无摄像头环境显式降级，不假装已启动。
+// 5. DApp 模块经宿主解析真实 Domain，危险 scheme 仍被拒绝。
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import * as wcCore from '../../src/app/legacy/modules/wc-core.mjs';
-import * as wcFlow from '../../src/app/legacy/modules/wc-flow.mjs';
 import * as nearKeys from '../../src/app/legacy/modules/near-keys.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
@@ -43,46 +40,11 @@ function baseState(overrides = {}) {
   };
 }
 
-function coreHost(overrides = {}) {
-  const state = baseState();
-  return {
-    state,
-    host: {
-      getState: () => state,
-      getContracts: () => null,
-      t: (zh, en) => en,
-      showToast: () => {},
-      $: () => null,
-      openSheet: () => {},
-      renderHeaderAndHero: () => {},
-      safeRequire,
-      loadScriptOnce: async () => true,
-      getInfra: () => infra,
-      getExecution: () => null,
-      approveWcProposal: () => {},
-      rejectWcProposal: () => {},
-      config: {
-        timeoutMs: 12000,
-        wcHost: null,
-        sdkUrl: 'walletconnect.umd.min.js?v=test',
-        uiText: { disconnectedSession: ['已断开 DApp 连接', 'Disconnected'] },
-        sessionWalletsStorageKey: 'test_wc_session_wallets'
-      },
-      ...overrides
-    }
-  };
-}
 
-beforeEach(() => {
-  wcCore.wcApproval.proposal = false;
-  wcCore.wcApproval.request = false;
-});
 
-describe('钱包/WC/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
+describe('钱包/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
   it('模块求值即发布宿主桥，桥对象与模块导出同一份', () => {
     const bridges = [
-      ['NearCAWalletConnectCore', wcCore.WC_CORE_API],
-      ['NearCAWalletConnectFlow', wcFlow.WC_FLOW_API],
       ['NearCANearKeys', nearKeys.NEAR_KEYS_API],
       ['NearCADappBrowser', dappBrowser.DAPP_BROWSER_API]
     ];
@@ -90,55 +52,14 @@ describe('钱包/WC/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
       expect(globalThis[key], `${key} 必须由模块求值发布`).toBe(api);
       expect(typeof api).toBe('object');
     }
-    expect(typeof wcCore.WC_CORE_API.bindWalletConnectCoreHost).toBe('function');
-    expect(typeof wcFlow.WC_FLOW_API.bindWalletConnectFlowHost).toBe('function');
     expect(typeof nearKeys.NEAR_KEYS_API.bindNearKeysHost).toBe('function');
     expect(typeof dappBrowser.DAPP_BROWSER_API.bindDappBrowserHost).toBe('function');
     // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。
     expect(globalThis['Near' + 'CAQrScanner']).toBeUndefined();
-  });
-
-  it('WalletConnect 核心经宿主注入后仍走真实 Domain（URI 解包 / 旧版识别 / 语言）', () => {
-    const { host } = coreHost();
-    wcCore.bindWalletConnectCoreHost(host);
-
-    expect(wcCore.extractWcPairingUri('wc://wc?uri=wc%3Aabc123%402%3Frelay-protocol%3Dirn%26symKey%3Dxyz'))
-      .toBe('wc:abc123@2?relay-protocol=irn&symKey=xyz');
-    expect(wcCore.isLegacyWcV1Uri('wc:abc@1?bridge=https%3A%2F%2Fbridge.walletconnect.org')).toBe(true);
-    expect(wcCore.isLegacyWcV1Uri('wc:abc@2?relay-protocol=irn')).toBe(false);
-    expect(wcCore.wcLang()).toBe('en');
-  });
-
-  it('审批在途标志单一来源：wc-flow 写、wc-core 视图模型读', () => {
-    const { host: core } = coreHost();
-    wcCore.bindWalletConnectCoreHost(core);
-    wcFlow.bindWalletConnectFlowHost({
-      getState: core.getState,
-      getContracts: core.getContracts,
-      t: core.t,
-      showToast: core.showToast,
-      $: core.$,
-      openSheet: core.openSheet,
-      renderHeaderAndHero: core.renderHeaderAndHero,
-      safeRequire,
-      loadScriptOnce: core.loadScriptOnce,
-      verifySecurityAuthAsync: async () => true,
-      showConfirmDialogAsync: async () => true,
-      recordWalletActivity: () => {},
-      ensureEthersLoaded: async () => null,
-      callSolanaRpc: () => {},
-      closeAllSheets: () => {},
-      setNativeBrowserOverlayVisible: null,
-      getDappSession: () => null,
-      getExecution: () => null,
-      core: wcCore.WC_CORE_API,
-      config: { defaultProjectId: 'p', timeoutMs: 12000, wcHost: null, jsQrScriptUrl: 'src/jsqr-lazy.js?v=test' }
-    });
-
-    wcFlow.setWcRequestBusy(true);
-    expect(wcCore.wcApproval.request).toBe(true);
-    wcFlow.setWcRequestBusy(false);
-    expect(wcCore.wcApproval.request).toBe(false);
+    // WalletConnect / security 已下沉：旧模块全局桥必须随迁移一起消失（实现由 surface 静态装配）。
+    for (const key of ['NearCAWalletConnectCore', 'NearCAWalletConnectFlow', 'NearCASecurity']) {
+      expect(globalThis[key], `${key} 旧桥必须删除`).toBeUndefined();
+    }
   });
 });
 

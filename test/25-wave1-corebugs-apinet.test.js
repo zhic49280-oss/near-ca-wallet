@@ -59,7 +59,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
     ['src/app/legacy/surface/hub.mjs', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
     ['src/app/legacy/surface/limit.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/app/legacy/modules/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
-    ['src/app/legacy/modules/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
+    ['src/domain/wallet/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
   ];
   for (const [relPath, fnNames, lockAssign] of checks) {
     const src = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
