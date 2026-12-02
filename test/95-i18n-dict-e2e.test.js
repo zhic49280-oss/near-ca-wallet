@@ -4,10 +4,10 @@
  * E2E 35 · i18n 词典真的来自 src/app/i18n/dict.mjs（真实浏览器 375×812，CDP）。
  *
  * 覆盖红线：
- * 1. 打包后的 framework-ui.js 在浏览器里发布了 globalThis.NearCAI18n，且 `NearCAState.i18nDict.zh/en`
- *    与它是**同一个对象引用**（旧分片没有第二份副本）。
+ * 1. 打包后的 app-bundle.js 在浏览器里通过 __TEST_HOOKS__.i18n 暴露字典，且 `__TEST_HOOKS__.state.i18nDict.zh/en`
+ *    与它是**同一个对象引用**（没有第二份副本）。
  * 2. `applyLanguage()` 真实的 data-i18n DOM 扫描用的是新模块的词典：中文 ↔ 英文逐字切换。
- * 3. 运行时接口形状不变：`NearCAState.t` / `setLanguage` / `i18nDict[lang][key]` 全部可用。
+ * 3. 运行时接口形状不变：`state.t` / `setLanguage` / `i18nDict[lang][key]` 全部可用。
  */
 
 const test = require('node:test');
@@ -193,20 +193,21 @@ test.describe('i18n 词典 ESM 桥（真实浏览器）', { skip: !browserBin ||
 
   test('全局桥 = 新 ESM 模块，applyLanguage 的中英切换逐字生效', async () => {
     await cdp.send('Page.navigate', { url: `${baseUrl}/__e2e_blank.html` });
-    await waitForEval(cdp, `document.readyState === 'complete' && !window.NearCAState`, 8000, 'blank device page');
+    await waitForEval(cdp, `document.readyState === 'complete' && !window.__TEST_HOOKS__`, 8000, 'blank device page');
     await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
 
     await cdp.send('Page.navigate', { url: baseUrl });
     await waitForEval(
       cdp,
-      `Boolean(window.NearCAState) && Boolean(globalThis.NearCAI18n) && Boolean(document.getElementById('app-root'))`,
+      `Boolean(window.__TEST_HOOKS__?.ready) && Boolean(window.__TEST_HOOKS__.state) && Boolean(window.__TEST_HOOKS__.i18n) && Boolean(document.getElementById('app-root'))`,
       15000,
-      'app boot with NearCAI18n bridge'
+      'app boot with __TEST_HOOKS__.i18n bridge'
     );
 
     const snapshot = await cdp.evalJs(`(() => {
-      const bridge = globalThis.NearCAI18n || null;
-      const st = window.NearCAState || null;
+      const hooks = window.__TEST_HOOKS__ || {};
+      const bridge = hooks.i18n || null;
+      const st = hooks.state || null;
       const dict = bridge && bridge.dict ? bridge.dict : null;
       return {
         bridgeKeys: bridge ? Object.keys(bridge).sort() : null,
@@ -225,13 +226,13 @@ test.describe('i18n 词典 ESM 桥（真实浏览器）', { skip: !browserBin ||
       };
     })()`);
 
-    assert.deepEqual(snapshot.bridgeKeys, ['KEY', 'dict', 'setLang', 't'], 'NearCAI18n 必须由 dict.mjs 发布且形状固定');
-    assert.equal(snapshot.bridgeKey, 'NearCAI18n');
+    assert.deepEqual(snapshot.bridgeKeys, ['KEY', 'dict', 'setLang', 't'], '__TEST_HOOKS__.i18n 必须由 dict.mjs 发布且形状固定');
+    assert.equal(snapshot.bridgeKey, 'i18n');
     assert.equal(snapshot.tType, 'function', '桥上的 t 必须可用');
-    assert.equal(snapshot.stateT, 'function', 'NearCAState.t 运行时接口不变');
-    assert.equal(snapshot.setLanguage, 'function', 'NearCAState.setLanguage 运行时接口不变');
-    assert.equal(snapshot.sameZh, true, '旧分片的 zh 表必须与 ESM 字典是同一引用（没有第二份副本）');
-    assert.equal(snapshot.sameEn, true, '旧分片的 en 表必须与 ESM 字典是同一引用');
+    assert.equal(snapshot.stateT, 'function', 'state.t 运行时接口不变');
+    assert.equal(snapshot.setLanguage, 'function', 'state.setLanguage 运行时接口不变');
+    assert.equal(snapshot.sameZh, true, 'zh 表必须与 ESM 字典是同一引用（没有第二份副本）');
+    assert.equal(snapshot.sameEn, true, 'en 表必须与 ESM 字典是同一引用');
     assert.equal(snapshot.zhKeys, 327, '词典 zh 条数必须与迁移前一致');
     assert.equal(snapshot.enKeys, 327, '词典 en 条数必须与迁移前一致');
     assert.equal(snapshot.zhNav, '资产');
@@ -240,7 +241,7 @@ test.describe('i18n 词典 ESM 桥（真实浏览器）', { skip: !browserBin ||
 
     // 挑一个 DOM 上真实存在、且中英不同的 data-i18n 宿主，验证 applyLanguage 的扫描确实读新词典。
     const target = await cdp.evalJs(`(() => {
-      const dict = globalThis.NearCAI18n.dict;
+      const dict = window.__TEST_HOOKS__.i18n.dict;
       for (const el of Array.from(document.querySelectorAll('[data-i18n]'))) {
         const key = el.getAttribute('data-i18n');
         if (!key) continue;
@@ -254,7 +255,7 @@ test.describe('i18n 词典 ESM 桥（真实浏览器）', { skip: !browserBin ||
     assert.ok(target, '页面上必须至少有一个中英不同的 data-i18n 节点');
     assert.equal(target.text, target.zh, `初始语言必须是词典 zh 文案（key=${target.key}）`);
 
-    await cdp.evalJs(`window.NearCAState.applyLanguage('en')`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.state.applyLanguage('en')`);
     await waitForEval(
       cdp,
       `((document.querySelector('[data-i18n="${target.key}"]') || {}).textContent || '').trim() === ${JSON.stringify(target.en)}`,
@@ -264,7 +265,7 @@ test.describe('i18n 词典 ESM 桥（真实浏览器）', { skip: !browserBin ||
     const enText = await cdp.evalJs(`(document.querySelector('[data-i18n="${target.key}"]') || {}).textContent.trim()`);
     assert.equal(enText, target.en);
 
-    await cdp.evalJs(`window.NearCAState.applyLanguage('zh')`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.state.applyLanguage('zh')`);
     await waitForEval(
       cdp,
       `((document.querySelector('[data-i18n="${target.key}"]') || {}).textContent || '').trim() === ${JSON.stringify(target.zh)}`,

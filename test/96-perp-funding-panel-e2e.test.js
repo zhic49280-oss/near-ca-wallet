@@ -206,21 +206,22 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
 
   test('E2E 96-1: 面板独占文案/按钮，零 innerHTML，重复推送不长第二份 DOM', async () => {
     await cdp.send('Page.navigate', { url: `${baseUrl}/__e2e_blank.html` });
-    await waitForEval(cdp, `document.readyState === 'complete' && !window.NearCAState`, 8000, 'blank device page');
+    await waitForEval(cdp, `document.readyState === 'complete' && !window.__TEST_HOOKS__`, 8000, 'blank device page');
     await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
 
     await cdp.send('Page.navigate', { url: baseUrl });
     await waitForEval(
       cdp,
-      `Boolean(window.NearCAState) && Boolean(window.NearCAHyperliquid) && Boolean(window.NearCAContracts)
-        && Boolean(globalThis.__NEARCA_PERP_FUNDING_PANEL__) && Boolean(globalThis.NearCAExecution)`,
+      `Boolean(window.__TEST_HOOKS__?.ready) && Boolean(window.__TEST_HOOKS__.state)
+        && Boolean(window.__TEST_HOOKS__.ports?.hyperliquid) && Boolean(window.__TEST_HOOKS__.ports?.contracts)
+        && Boolean(globalThis.__NEARCA_PERP_FUNDING_PANEL__) && Boolean(window.__TEST_HOOKS__.domain?.perps)`,
       20000,
       'app boot with perp funding panel bridge'
     );
 
     // 注入确定性钱包与资金状态（不触网）：资金 sheet 渲染只读本地 state。
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.wallets = [{ id: 'w-perp-funding', name: 'E2E', evmAddress: '${EVM_ADDRESS}', nearAddress: 'p'.repeat(64), solAddress: 'So11111111111111111111111111111111111111112', btcAddress: 'bc1qfundinge2e', erc20Balances: {}, nativeBalances: {} }];
       st.activeWalletId = 'w-perp-funding';
       st.perp = st.perp || {};
@@ -238,7 +239,7 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
       return true;
     })()`);
 
-    await cdp.evalJs(`window.openPerpFundingSheet('deposit')`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.openPerpFundingSheet('deposit')`);
     await waitForEval(cdp, `document.getElementById('sheet-perp-funding')?.classList.contains('open') === true`, 4000, 'perp funding sheet open');
 
     const snapshot = await cdp.evalJs(`(() => {
@@ -295,9 +296,9 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
     // 重复推送同一份视图模型：DOM 不增长、文本不复制。
     const repeat = await cdp.evalJs(`(() => {
       const before = document.getElementById('sheet-perp-funding').querySelector('.sheet-body').children.length;
-      window.openPerpFundingSheet('deposit');
-      window.setPerpFundingTab('oneclick');
-      window.openPerpFundingSheet('deposit');
+      window.__TEST_HOOKS__.ui.openPerpFundingSheet('deposit');
+      window.__TEST_HOOKS__.ui.setPerpFundingTab('oneclick');
+      window.__TEST_HOOKS__.ui.openPerpFundingSheet('deposit');
       const after = document.getElementById('sheet-perp-funding').querySelector('.sheet-body').children.length;
       const bodyCounts = Array.from(document.getElementById('sheet-perp-funding').querySelectorAll('[id]')).map((el) => el.id);
       return {
@@ -315,8 +316,9 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
 
   test('E2E 96-2: 7 个 hidden 判定逐键等于 Domain resolvePerpFundingSheetView', async () => {
     const cases = await cdp.evalJs(`(() => {
-      const domain = globalThis.NearCAExecution.perps;
-      const st = window.NearCAState;
+      const domain = window.__TEST_HOOKS__.domain.perps;
+      const st = window.__TEST_HOOKS__.state;
+      const ui = window.__TEST_HOOKS__.ui;
       const out = [];
       const scenarios = [
         { mode: 'deposit', tab: 'oneclick', spotUsd: 0, open: 'deposit' },
@@ -327,11 +329,11 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
       for (const sc of scenarios) {
         Object.assign(st.perp, { fundingMode: sc.mode, fundingTab: sc.tab });
         Object.assign(st.perp.account, { spotUsdc: sc.spotUsd, withdrawable: 0 });
-        window.openPerpFundingSheet(sc.open);
-        if (st.perp.fundingTab !== sc.tab) window.setPerpFundingTab(sc.tab);
+        ui.openPerpFundingSheet(sc.open);
+        if (st.perp.fundingTab !== sc.tab) ui.setPerpFundingTab(sc.tab);
         Object.assign(st.perp.account, { spotUsdc: sc.spotUsd, withdrawable: 0 });
-        window.openPerpFundingSheet(sc.open);
-        if (st.perp.fundingTab !== sc.tab) window.setPerpFundingTab(sc.tab);
+        ui.openPerpFundingSheet(sc.open);
+        if (st.perp.fundingTab !== sc.tab) ui.setPerpFundingTab(sc.tab);
 
         const ids = ${JSON.stringify(HIDDEN_IDS)};
         const actual = {};
@@ -372,13 +374,13 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
 
   test('E2E 96-3: 净到账/报价/手续费提示随 Domain 数据变化，切英文逐字跟随', async () => {
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       Object.assign(st.perp, { fundingMode: 'withdraw', fundingTab: 'oneclick', fundingQuote: null, fundingQuoteError: '', fundingQuoting: false });
       Object.assign(st.perp.account, { spotUsdc: 3.5, withdrawable: 12.3456 });
-      window.openPerpFundingSheet('withdraw');
+      window.__TEST_HOOKS__.ui.openPerpFundingSheet('withdraw');
       const input = document.getElementById('perp-withdraw-amount');
       input.value = '10';
-      window.evaluatePerpWithdrawUI();
+      window.__TEST_HOOKS__.ui.evaluatePerpWithdrawUI();
       return true;
     })()`);
 
@@ -400,11 +402,11 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
 
     // 余额不足：本地拦截，按钮禁用 + 错误横幅显示（文案含当前可用）
     const insufficient = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       Object.assign(st.perp.account, { withdrawable: 5, spotUsdc: 0 });
       const input = document.getElementById('perp-withdraw-amount');
       input.value = '8';
-      window.evaluatePerpWithdrawUI();
+      window.__TEST_HOOKS__.ui.evaluatePerpWithdrawUI();
       return {
         net: (document.getElementById('perp-wd-net-val').textContent || '').trim(),
         error: (document.getElementById('perp-wd-error').textContent || '').trim(),
@@ -420,10 +422,10 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
 
     // 跨链报价 + 小额手续费提示（Domain computePerpDepositFeeWarning），并用切语言触发整块重绘。
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
-      window.openPerpFundingSheet('deposit');
+      const st = window.__TEST_HOOKS__.state;
+      window.__TEST_HOOKS__.ui.openPerpFundingSheet('deposit');
       Object.assign(st.perp, { fundingQuote: { ok: true, amountInUsd: 10, amountOutUsd: 4.2, amountOutFormatted: '4.93' }, fundingQuoteError: '', fundingQuoting: false });
-      window.NearCAState.applyLanguage('en');
+      st.applyLanguage('en');
       return true;
     })()`);
 
@@ -436,7 +438,7 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
         feeWarnHidden: q('perp-oc-fee-warn').classList.contains('hidden'),
         title: (q('perp-funding-sheet-title').textContent || '').trim(),
         ocBtn: (q('btn-perp-oc-deposit').textContent || '').trim(),
-        lang: window.NearCAState.lang
+        lang: window.__TEST_HOOKS__.state.lang
       };
     })()`);
     assert.equal(quoted.lang, 'en');
@@ -449,7 +451,7 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
     assert.equal(quoted.ocBtn, 'No eligible asset', '切英文后按钮文案必须跟随');
 
     const zh = await cdp.evalJs(`(() => {
-      window.NearCAState.applyLanguage('zh');
+      window.__TEST_HOOKS__.state.applyLanguage('zh');
       const q = (id) => document.getElementById(id);
       return {
         title: (q('perp-funding-sheet-title').textContent || '').trim(),
