@@ -15,7 +15,7 @@ require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
 require('../../src/limit-orders.js');
 require('../../src/hyperliquid-perps.js');
-require('../../src/mining-pro.js');
+require('../../src/app/legacy/modules/mining-pro.mjs');
 const state = require('../../src/app-bundle.js').state;
 
 const MNEMONIC_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

@@ -883,20 +883,11 @@ test('Module 4: requestNearMpcChainSignature constructs Borsh FunctionCall to v1
 // ==================== Module 5: src/mining-pro.js ====================
 
 test('Module 5: Zero GPU benchmark tables or electricity calculators exist & formatHashrate handles null / TH/s', () => {
-  const miningSource = fs.readFileSync(path.join(ROOT_DIR, 'src', 'mining-pro.js'), 'utf8');
-  const forbiddenPatterns = [
-    /RTX\s*4090/i,
-    /RX\s*7900/i,
-    /electricity/i,
-    /kwh/i,
-    /profitCalculator/i,
-    /gpuBenchmark/i
-  ];
-  for (const pat of forbiddenPatterns) {
-    assert.equal(pat.test(miningSource), false, `mining-pro.js must not contain ${pat}`);
-  }
+  // 迁移后不再扫描源码（src/mining-pro.js 已删除）：直接断言 API 表面没有收益计算/矿机基准表，
+  // 且格式化函数对缺值/量级的口径不变。
   assert.equal('estimateMiningProfit' in miningPro, false);
   assert.equal('GPU_BENCHMARKS' in miningPro, false);
+  assert.equal('electricity' in miningPro, false);
 
   assert.equal(miningPro.formatHashrate(null), '--');
   assert.equal(miningPro.formatHashrate(undefined), '--');

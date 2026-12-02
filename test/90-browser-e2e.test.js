@@ -760,6 +760,41 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     assert.equal(lockLeaked, false, 'Closing all sheets must clear scroll lock');
   });
 
+  test('E2E 7b: Deep Mining Pro sheet opens with real telemetry host, no console errors, closes without scroll-lock leak', async () => {
+    const beforeErrors = { page: pageErrors.length, console: consoleErrors.length };
+    await cdp.clickReal('.bottom-nav .nav-item[data-tab="hub"]');
+    await cdp.waitFor(`!document.getElementById('view-hub')?.classList.contains('hidden')`, 2000, 'hub view visible');
+
+    await cdp.evalJs(`document.querySelector('#view-hub [data-i18n="hub.miningMenuTitle"]')?.closest('button')?.click()`);
+    await cdp.waitFor(`document.getElementById('sheet-mining-pro')?.classList.contains('open')`, 3000, 'mining sheet open');
+
+    const title = await cdp.evalJs(`(document.querySelector('#sheet-mining-pro .sheet-title')?.textContent || '').trim()`);
+    assert.ok(title.length > 0, 'Mining sheet must display a non-empty title');
+
+    // 迁移后网络遥测改由 Chains/Domain 组装：KPI 必须由 Preact 面板真实挂载（不是空白/未定义）
+    await cdp.waitFor(`document.querySelectorAll('#mining-network-bar *').length > 0`, 4000, 'mining network bar rendered');
+    await cdp.waitFor(`Boolean(document.getElementById('mining-kpi-30m') && document.getElementById('mining-kpi-30m').textContent.trim())`, 4000, 'mining KPI filled');
+
+    const kpi = await cdp.evalJs(`(() => ({
+      h30m: (document.getElementById('mining-kpi-30m')?.textContent || '').trim(),
+      unpaid: (document.getElementById('mining-kpi-unpaid')?.textContent || '').trim(),
+      threshold: (document.getElementById('mining-threshold-label')?.textContent || '').trim(),
+      navText: (document.getElementById('mining-network-bar')?.textContent || '').trim()
+    }))()`);
+    assert.ok(kpi.h30m.length > 0, '30m hashrate KPI must render a value or --');
+    assert.ok(kpi.unpaid.length > 0, 'unpaid KPI must render a value or --');
+    assert.ok(kpi.threshold.length > 0, 'threshold label must render a value or --');
+    assert.ok(kpi.navText.length > 0, 'network bar must render real telemetry rows');
+
+    await cdp.clickReal('#sheet-backdrop');
+    await cdp.waitFor(`!document.getElementById('sheet-mining-pro')?.classList.contains('open')`, 2000, 'mining sheet closed');
+    const lockLeaked = await cdp.evalJs(`document.body.classList.contains('sheet-open') || document.documentElement.classList.contains('sheet-open')`);
+    assert.equal(lockLeaked, false, 'Closing mining sheet must clear scroll lock');
+
+    assert.equal(pageErrors.length, beforeErrors.page, `mining sheet raised page errors: ${pageErrors.slice(beforeErrors.page).join(' | ')}`);
+    assert.equal(consoleErrors.length, beforeErrors.console, `mining sheet raised console errors: ${consoleErrors.slice(beforeErrors.console).join(' | ')}`);
+  });
+
   test('E2E 8: Real header language button toggles zh <-> en with zero developer jargon', async () => {
     await cdp.clickReal('#header-lang-btn');
     await new Promise((r) => setTimeout(r, 100));

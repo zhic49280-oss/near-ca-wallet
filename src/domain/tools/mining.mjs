@@ -2,7 +2,7 @@
 //
 // 归属这里：矿池 telemetry → KPI 文案 / 阈值进度 / 打款记录归一的**口径**，
 // 以及「打款记录 = 矿池打款 还是 链上转入」的判定。
-// 不在这里：RPC 抓取（src/parts/chain-contracts 或 mining-pro.js 的抓取层）、DOM 写入、私钥。
+// 不在这里：RPC 抓取（src/chains/pearl 的挖矿网络端口 / 矿池遥测抓取层）、DOM 写入、私钥。
 // 依赖规则：不得依赖 UI / Chains / Infra；双语文案由调用方注入 t(zh, en)，金额格式化由调用方注入 formatAmount。
 // 不伪造数据：上游缺值一律 '--' / null，绝不回填 0 或假收益。
 

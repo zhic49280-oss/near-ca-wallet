@@ -14,7 +14,7 @@ const syncSheetScrollLock = (...args) => {
 
 /**
  * NEAR Chain Abstraction Wallet - Unified UI Controller
- * Wires crypto-engine, token-registry, near-intents, chain-contracts, mining-pro, and state
+ * Wires crypto-engine, token-registry, near-intents, chain-contracts, and state
  * to index.html with zero fake data, strict balance pre-validation, and full zh/en i18n.
  * Attaches to globalThis.NearCAUI, window.NearCAUI, globalThis.NearCA.ui, and module.exports.
  *

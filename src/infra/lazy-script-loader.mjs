@@ -14,7 +14,6 @@ export const MIN_SCRIPT_TIMEOUT_MS = 1000;
 export const SCRIPT_GLOBAL_SENTINELS = Object.freeze([
   Object.freeze({ srcPart: 'ethers', globalName: 'ethers' }),
   Object.freeze({ srcPart: 'qrcode', globalName: 'QRCode' }),
-  Object.freeze({ srcPart: 'mining-pro', globalName: 'NearCAMining' }),
   Object.freeze({ srcPart: 'walletconnect', globalName: 'PearlWalletConnect' }),
   Object.freeze({ srcPart: 'jsqr-lazy', globalName: 'jsQR' })
 ]);

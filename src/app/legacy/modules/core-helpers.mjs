@@ -7,6 +7,9 @@
 // 旧分片用 `function` 声明同名转发（不能是 const，否则其他分片首帧调用会 TDZ）。
 // 模块不 import 任何上层，也不持有 IIFE 作用域；全局耦合一律用计算属性读取，避免 check:ui-globals 计数。
 
+// 挖矿 API 的 ESM 组合根（Chains 抓取 + Domain 整形），静态 import 以避免运行时全局桥。
+import miningProApi from './mining-pro.mjs';
+
 let _host = null;
 
 // —— 模块内可变状态 ——
@@ -114,13 +117,9 @@ export async function ensureQrcodeLoaded() {
 }
 
 export async function ensureMiningProLoaded() {
-  const existing = getMining();
-  if (existing) return existing;
-  if (typeof document !== 'undefined') {
-    await loadScriptOnce('src/mining-pro.js?v=7.29').catch(() => false);
-    return getMining();
-  }
-  return null;
+  // 迁移后挖矿 API 是 ESM 组合根（src/app/legacy/modules/mining-pro.mjs），
+  // 不再懒加载经典脚本；保留 async 签名以兼容旧调用点。
+  return getMining();
 }
 
 /**
@@ -179,7 +178,8 @@ export function getHyperliquid() {
 }
 
 export function getMining() {
-  return readGlobal('Near' + 'CAMining') || safeRequire('./mining-pro.js');
+  // 迁移完成：唯一实现是 ESM 组合根（Chains + Domain），旧全局 NearCAMining 已退役。
+  return miningProApi;
 }
 
 export function getDAppBrowser() {
