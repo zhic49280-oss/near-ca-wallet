@@ -4,7 +4,7 @@
  * E2E 95 · i18n 渲染分发（src/app/i18n/apply.mjs）真实浏览器验收（375x812，CDP）。
  *
  * 在真实 Chrome + 真实 dist 构建上验证：
- * - 旧分片 `NearCAState.setLanguage` 确实委托给 UI 层模块（stats.domPasses 每次 +1）；
+ * - `__TEST_HOOKS__.state.setLanguage` 确实委托给 UI 层模块（stats.domPasses 每次 +1）；
  * - 三类 data-i18n* 属性（文本 / title / placeholder）按当前语言替换；
  * - 缺 key 保留原文、dynamic 节点与含子节点（未声明 data-i18n-html）不被改写；
  * - `<html lang>` 与 localStorage 持久化；
@@ -180,7 +180,7 @@ const INSTALL_FIXTURES_JS = `(() => {
     host.appendChild(el);
     return el;
   };
-  const dict = window.NearCAState.i18nDict;
+  const dict = window.__TEST_HOOKS__.state.i18nDict;
   const key = ['common.contacts', 'nav.home', 'common.refresh', 'common.back']
     .find((k) => dict.zh[k] !== undefined && dict.en[k] !== undefined && dict.zh[k] !== dict.en[k]);
   if (!key) throw new Error('no bilingual key found');
@@ -254,7 +254,7 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e95 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 15000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 15000, 'app boot');
     await cdp.waitFor(`Boolean(window.__NEARCA_I18N_APPLY__)`, 8000, 'i18n apply bridge published');
     fixtureKey = await cdp.evalJs(INSTALL_FIXTURES_JS);
   });
@@ -292,8 +292,9 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
   test('三类属性按当前语言替换，缺 key / dynamic / 含子元素保留原文', async () => {
     const en = await cdp.evalJs(`(() => {
       const stats = window.__NEARCA_I18N_APPLY__.getI18nApplyStats();
-      window.NearCAState.setLanguage('en');
-      const dict = window.NearCAState.i18nDict.en;
+      const st = window.__TEST_HOOKS__.state;
+      st.setLanguage('en');
+      const dict = st.i18nDict.en;
       const key = window.__E2E95_KEY__ = ${JSON.stringify(fixtureKey)};
       return {
         expectEn: dict[key],
@@ -306,7 +307,7 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
         htmlText: document.getElementById('e2e95-html').textContent,
         lang: document.documentElement.lang,
         stored: localStorage.getItem('near_ca_lang_v1'),
-        stateLang: window.NearCAState.lang,
+        stateLang: st.lang,
         passesBefore: stats.domPasses,
         passesAfter: window.__NEARCA_I18N_APPLY__.getI18nApplyStats().domPasses,
         lastWritten: window.__NEARCA_I18N_APPLY__.getI18nApplyStats().lastWritten
@@ -327,8 +328,9 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
     assert.ok(en.lastWritten > 0, '真实页面上应至少改写静态词条');
 
     const zh = await cdp.evalJs(`(() => {
-      window.NearCAState.setLanguage('zh');
-      const dict = window.NearCAState.i18nDict.zh;
+      const st = window.__TEST_HOOKS__.state;
+      st.setLanguage('zh');
+      const dict = st.i18nDict.zh;
       return {
         expectZh: dict[${JSON.stringify(fixtureKey)}],
         text: document.getElementById('e2e95-text').textContent,
@@ -351,10 +353,11 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
     const result = await cdp.evalJs(`(() => {
       window.__e2e95Calls = 0;
       const fn = () => { window.__e2e95Calls += 1; };
-      window.NearCAState.onLanguageChange(fn);
-      window.NearCAState.onLanguageChange(fn);
-      window.NearCAState.setLanguage('en');
-      window.NearCAState.setLanguage('zh');
+      const st = window.__TEST_HOOKS__.state;
+      st.onLanguageChange(fn);
+      st.onLanguageChange(fn);
+      st.setLanguage('en');
+      st.setLanguage('zh');
       return window.__e2e95Calls;
     })()`);
     assert.equal(result, 2, '同一监听器注册两次后切换两次仍只回调 2 次');
@@ -363,17 +366,19 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
   test('语言切换分发：DOM 执行器 + 旧层监听器两条真实路径都生效', async () => {
     const result = await cdp.evalJs(`(() => {
       const api = window.__NEARCA_I18N_APPLY__;
+      const st = window.__TEST_HOOKS__.state;
+      const fw = window.__TEST_HOOKS__.framework;
       const calls = [];
       const fn = (l) => calls.push('listener:' + l);
       const before = api.getI18nApplyStats().domPasses;
-      window.NearCAState.onLanguageChange(fn);
-      window.NearCAState.setLanguage('en');
-      window.NearCAState.setLanguage('zh');
+      st.onLanguageChange(fn);
+      st.setLanguage('en');
+      st.setLanguage('zh');
       return {
         calls,
         domPassesDelta: api.getI18nApplyStats().domPasses - before,
         views: api.I18N_DYNAMIC_VIEWS.length,
-        notifyFrameworkState: typeof (window.NearCAFramework && window.NearCAFramework.notifyFrameworkState)
+        notifyFrameworkState: typeof (fw && fw.notifyFrameworkState)
       };
     })()`);
     assert.deepEqual(result.calls, ['listener:en', 'listener:zh'], 'legacy-render-all 通道必须每次切换都触发');
@@ -381,7 +386,7 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
     assert.equal(result.views, 2);
     // 旧层 020 只保留转发：emitStateTopic 的真实接收者在 bundle 命名空间里（main.jsx 是否导出属既有边界，
     // 本卡不改 main.jsx）；这里只把现状记录下来，通道分发本身由上面的 spy 用例逐项验证。
-    console.log('[e2e95] NearCAFramework.notifyFrameworkState typeof =', result.notifyFrameworkState);
+    console.log('[e2e95] __TEST_HOOKS__.framework.notifyFrameworkState typeof =', result.notifyFrameworkState);
   });
 
   test('动态视图清单逐项触发（spy 计数）', async () => {

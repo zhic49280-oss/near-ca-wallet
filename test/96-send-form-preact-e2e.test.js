@@ -7,7 +7,7 @@
  * 1. 字段区（币种/来源/收款人/数量/可用余额/Gas 提示条/确认按钮）只有 Preact 一个 owner：
  *    迁移前旧分片用 `innerHTML` 拼 `<option>`，本测试给这些容器装 innerHTML setter，交互全程必须 0 次写入；
  *    每个字段 id 在 DOM 里只存在一个节点（不双渲染）。
- * 2. 表单双清：切币种、切来源链、关闭弹窗都必须同时清空 `NearCAState.send.amount` 与输入框 value；
+ * 2. 表单双清：切币种、切来源链、关闭弹窗都必须同时清空 `state.send.amount` 与输入框 value；
  *    切币种不得清掉收款人（与迁移前一致）。
  * 3. 余额前置拦截：金额超过可用余额时确认按钮 disabled，并把「XXX 余额不足 (当前可用: …)」直接显示在按钮上；
  *    点击禁用按钮不触发任何广播/交易预览。
@@ -297,7 +297,7 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e96 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -325,14 +325,14 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
 
     // 2) 注入本地余额（NEAR 10 / PRL 100 L1 + 50 NEP-141 两条来源链 / SOL 3），语言固定中文
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const w = st.getActiveWallet();
       w.nativeBalances = Object.assign({}, w.nativeBalances || {}, { near: 10, prl: 100, sol: 3, eth: 1 });
       w.nearNep141Balances = Object.assign({}, w.nearNep141Balances || {}, {
         'prl.omft.near': { raw: '5000000000', formatted: 50 }
       });
       st.setLanguage('zh');
-      window.NearCAUI.renderAll();
+      window.__TEST_HOOKS__.ui.renderAll();
       return true;
     })()`);
 
@@ -406,7 +406,7 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
     })()`, 3000, 'confirm disabled with balance hint');
     const insuff = await cdp.evalJs(`(() => {
       const b = document.getElementById('btn-confirm-send');
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       return {
         text: (b.textContent || '').trim(),
         stateAmount: String(st.send.amount ?? ''),
@@ -415,7 +415,7 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
     })()`);
     assert.match(insuff.text, /余额不足 \(当前可用: /, `insufficient copy must show available, got "${insuff.text}"`);
     assert.equal(insuff.domAmount, '999999', 'typed amount must stay in the input');
-    assert.equal(insuff.stateAmount, '999999', 'typed amount must be mirrored into NearCAState.send.amount');
+    assert.equal(insuff.stateAmount, '999999', 'typed amount must be mirrored into state.send.amount');
     await cdp.clickReal('#btn-confirm-send');
     const afterClick = await cdp.evalJs(`(() => ({
       txFlowOpen: Boolean(document.getElementById('sheet-tx-flow')?.classList.contains('open')),
@@ -440,7 +440,7 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
       return document.getElementById('send-amount-input').value === '' && Boolean(b) && b.disabled === false;
     })()`, 3000, 'symbol switch cleared amount and re-enabled confirm');
     const switched = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       return {
         amount: document.getElementById('send-amount-input').value,
         stateAmount: String(st.send.amount ?? ''),
@@ -449,9 +449,9 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
       };
     })()`);
     assert.equal(switched.amount, '', `switching symbol must clear the amount input, got "${switched.amount}"`);
-    assert.equal(switched.stateAmount, '', `switching symbol must clear NearCAState.send.amount, got "${switched.stateAmount}"`);
+    assert.equal(switched.stateAmount, '', `switching symbol must clear state.send.amount, got "${switched.stateAmount}"`);
     assert.equal(switched.recipient, 'alice.near', `switching symbol must keep the recipient, got "${switched.recipient}"`);
-    assert.equal(switched.stateRecipient, 'alice.near', 'recipient must stay mirrored in NearCAState.send.recipient');
+    assert.equal(switched.stateRecipient, 'alice.near', 'recipient must stay mirrored in state.send.recipient');
 
     // 选中 PRL（有 L1 + NEAR NEP-141 两条来源链），输入金额后切来源链 → 双清
     await cdp.evalJs(`(() => {
@@ -477,26 +477,26 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
     await cdp.waitFor(`document.getElementById('send-amount-input').value === ''`, 3000, 'source switch cleared amount');
     const afterSourceSwitch = await cdp.evalJs(`(() => ({
       amount: document.getElementById('send-amount-input').value,
-      stateAmount: String(window.NearCAState.send.amount ?? '')
+      stateAmount: String(window.__TEST_HOOKS__.state.send.amount ?? '')
     }))()`);
     assert.equal(afterSourceSwitch.amount, '', `switching source chain must clear the amount input, got "${afterSourceSwitch.amount}"`);
-    assert.equal(afterSourceSwitch.stateAmount, '', `switching source chain must clear NearCAState.send.amount, got "${afterSourceSwitch.stateAmount}"`);
+    assert.equal(afterSourceSwitch.stateAmount, '', `switching source chain must clear state.send.amount, got "${afterSourceSwitch.stateAmount}"`);
 
     // 7) 切英文：按钮文案跟随（空金额 → Confirm send；余额不足 → balance insufficient (available: …)）
-    await cdp.evalJs(`(() => { window.NearCAState.setLanguage('en'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('en'); return true; })()`);
     await cdp.waitFor(`(document.getElementById('btn-confirm-send')?.textContent || '').trim() === 'Confirm send'`, 3000, 'confirm button follows English');
     await cdp.typeReal('#send-amount-input', '999999');
     await cdp.waitFor(`/balance insufficient \\(available:/.test(document.getElementById('btn-confirm-send')?.textContent || '')`, 3000, 'insufficient copy follows English');
     const enCopy = await cdp.evalJs(`(document.getElementById('btn-confirm-send')?.textContent || '').trim()`);
     assert.match(enCopy, /balance insufficient \(available: /, `English insufficient copy must follow, got "${enCopy}"`);
-    await cdp.evalJs(`(() => { window.NearCAState.setLanguage('zh'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('zh'); return true; })()`);
     await cdp.waitFor(`/余额不足 \\(当前可用:/.test(document.getElementById('btn-confirm-send')?.textContent || '')`, 3000, 'confirm button follows Chinese again');
 
     // 8) 关闭弹窗：金额/收款人 State 与 DOM 双清
     await cdp.clickReal('#sheet-backdrop');
     await cdp.waitFor(`!document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet closed');
     const closed = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       return {
         amount: document.getElementById('send-amount-input')?.value || '',
         recipient: document.getElementById('send-recipient-input')?.value || '',
@@ -508,8 +508,8 @@ test.describe('E2E 96 · 发送表单 Preact 独占渲染', { skip: !browserBin 
     })()`);
     assert.equal(closed.amount, '', 'closing must clear the amount input');
     assert.equal(closed.recipient, '', 'closing must clear the recipient input');
-    assert.equal(closed.stateAmount, '', 'closing must clear NearCAState.send.amount');
-    assert.equal(closed.stateRecipient, '', 'closing must clear NearCAState.send.recipient');
+    assert.equal(closed.stateAmount, '', 'closing must clear state.send.amount');
+    assert.equal(closed.stateRecipient, '', 'closing must clear state.send.recipient');
     assert.equal(closed.detected, '', 'closing must clear the detected-network label');
     assert.equal(closed.evmRowHidden, true, 'closing must hide the EVM chain row');
 

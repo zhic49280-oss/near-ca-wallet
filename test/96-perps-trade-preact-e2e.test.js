@@ -316,7 +316,7 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e trade blank'`, 10000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 15000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 15000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
 
     // 原型级 innerHTML 探针：只记录落在票面/TP-SL 弹窗子树内的写入（含容器自身），
@@ -363,12 +363,12 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     await cdp.waitFor(`Boolean(document.getElementById('perp-margin-input'))`, 10000, 'ticket mounted');
 
     // 触发多种重绘路径：切币、切语言、刷新行情
-    await cdp.evalJs(`(() => { window.selectPerpMarket && window.selectPerpMarket('ETH'); return true; })()`);
-    await cdp.waitFor(`(window.getState ? window.getState() : window.NearCAState).perp.selectedCoin === 'ETH'`, 6000, 'coin switched');
-    await cdp.evalJs(`(() => { (window.NearCAState.setLanguage || window.NearCAState.applyLanguage).call(window.NearCAState, 'en'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.selectPerpMarket('ETH'); return true; })()`);
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.selectedCoin === 'ETH'`, 6000, 'coin switched');
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('en'); return true; })()`);
     await new Promise((r) => setTimeout(r, 300));
-    await cdp.evalJs(`(() => { (window.NearCAState.setLanguage || window.NearCAState.applyLanguage).call(window.NearCAState, 'zh'); return true; })()`);
-    await cdp.evalJs(`(() => { window.refreshPerpDataAsync && window.refreshPerpDataAsync(true); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('zh'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.refreshPerpDataAsync(true); return true; })()`);
     await new Promise((r) => setTimeout(r, 500));
 
     const writes = await cdp.evalJs(`window.__e2eTradeHtmlWrites || []`);
@@ -411,21 +411,21 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     await cdp.typeReal('#perp-margin-input', '250');
     const before = await cdp.evalJs(`({
       dom: document.getElementById('perp-margin-input').value,
-      state: (window.getState ? window.getState() : window.NearCAState).perp.marginInput
+      state: window.__TEST_HOOKS__.state.perp.marginInput
     })`);
     assert.deepEqual(before, { dom: '250', state: '250' });
 
-    await cdp.evalJs(`(() => { window.selectPerpMarket('BTC'); return true; })()`);
-    await cdp.waitFor(`(window.getState ? window.getState() : window.NearCAState).perp.selectedCoin === 'BTC'`, 6000, 'back to BTC');
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.selectPerpMarket('BTC'); return true; })()`);
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.selectedCoin === 'BTC'`, 6000, 'back to BTC');
     const after = await cdp.evalJs(`({
       dom: document.getElementById('perp-margin-input').value,
-      state: (window.getState ? window.getState() : window.NearCAState).perp.marginInput
+      state: window.__TEST_HOOKS__.state.perp.marginInput
     })`);
     assert.deepEqual(after, { dom: '', state: '' }, '切币必须同时清空 state 与 DOM 金额');
 
     const exchangeBefore = exchangeRequests.length;
     await cdp.evalJs(`(() => {
-      const st = window.getState ? window.getState() : window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.perp.account = Object.assign({}, st.perp.account, { availableMargin: 0 });
       st.perp.marginInput = '';
       return true;
@@ -436,7 +436,7 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
       return Boolean(el && el.classList.contains('show') && (el.textContent || '').trim().length > 0);
     })()`, 5000, 'blocked toast');
     const blocked = await cdp.evalJs(`(() => {
-      const st = window.getState ? window.getState() : window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const node = document.getElementById('toast');
       const btn = document.getElementById('btn-perp-submit-long');
       return { toast: ((node && node.textContent) || '').trim(), submitting: Boolean(st.perp.submitting), btnText: btn.textContent };
@@ -448,13 +448,13 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
 
   test('切英文后票面与 TP/SL 弹窗文案跟随；持仓 TP/SL 由 state 驱动', async () => {
     await cdp.evalJs(`(() => {
-      const st = window.getState ? window.getState() : window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.perp.account = Object.assign({}, st.perp.account, {
         positions: [{ coin: 'BTC', szi: '0.1', isLong: true, entryPx: 94000, liquidationPx: 88000, leverageValue: 20, tpTriggerPx: '98000', slTriggerPx: '90000' }],
         openOrders: []
       });
       st.emitStateTopic && st.emitStateTopic('perp');
-      window.openPerpPositionTpSlSheet && window.openPerpPositionTpSlSheet('BTC');
+      window.__TEST_HOOKS__.ui.openPerpPositionTpSlSheet('BTC');
       return true;
     })()`);
     await cdp.waitFor(`document.getElementById('sheet-perp-tpsl')?.classList.contains('open')`, 6000, 'tpsl sheet open');
@@ -475,14 +475,14 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
 
     // 输入走 state（不再由旧层写 input.value）
     await cdp.typeReal('#perp-pos-tp-input', '99000');
-    await cdp.waitFor(`(window.getState ? window.getState() : window.NearCAState).perp.tpDraft === '99000'`, 4000, 'draft in state');
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.perp.tpDraft === '99000'`, 4000, 'draft in state');
     const afterType = await cdp.evalJs(`({
       dom: document.getElementById('perp-pos-tp-input').value,
-      draft: (window.getState ? window.getState() : window.NearCAState).perp.tpDraft
+      draft: window.__TEST_HOOKS__.state.perp.tpDraft
     })`);
     assert.deepEqual(afterType, { dom: '99000', draft: '99000' });
 
-    await cdp.evalJs(`(() => { (window.NearCAState.setLanguage || window.NearCAState.applyLanguage).call(window.NearCAState, 'en'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('en'); return true; })()`);
     await cdp.waitFor(`document.getElementById('btn-perp-tpsl-save').textContent.includes('Save')`, 5000, 'en save label');
     const en = await cdp.evalJs(`(() => ({
       pair: document.getElementById('perp-tpsl-sheet-pair').textContent,
@@ -498,18 +498,18 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     assert.equal(en.tpLabel, 'Take Profit px');
     assert.equal(exchangeRequests.length, 0, '打开/编辑 TP/SL 不得触发交易所请求');
 
-    await cdp.evalJs(`(() => { (window.NearCAState.setLanguage || window.NearCAState.applyLanguage).call(window.NearCAState, 'zh'); window.closeAllSheets && window.closeAllSheets(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.setLanguage('zh'); window.__TEST_HOOKS__.ui.closeAllSheets(); return true; })()`);
     await cdp.waitFor(`document.getElementById('btn-perp-submit-long').textContent.includes('做多')`, 5000, 'zh restored');
     const closed = await cdp.evalJs(`({ open: document.getElementById('sheet-perp-tpsl').classList.contains('open') })`);
     assert.equal(closed.open, false, '关闭弹窗后不再显示');
 
     // 关闭后再打开：草稿必须回到仓位真实值，不残留上一次未提交的输入（AGENTS §4 表单生命周期）
-    await cdp.evalJs(`(() => { window.openPerpPositionTpSlSheet && window.openPerpPositionTpSlSheet('BTC'); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.ui.openPerpPositionTpSlSheet('BTC'); return true; })()`);
     await cdp.waitFor(`document.getElementById('sheet-perp-tpsl')?.classList.contains('open')`, 6000, 'tpsl sheet reopened');
     const reopened = await cdp.evalJs(`({
       pair: document.getElementById('perp-tpsl-sheet-pair').textContent,
       tp: document.getElementById('perp-pos-tp-input').value,
-      draft: (window.getState ? window.getState() : window.NearCAState).perp.tpDraft
+      draft: window.__TEST_HOOKS__.state.perp.tpDraft
     })`);
     assert.deepEqual(reopened, { pair: 'BTC-USDC · 多 20x', tp: '98000', draft: '98000' }, '重新打开必须按仓位刷新草稿，不残留 99000');
   });

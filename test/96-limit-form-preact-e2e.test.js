@@ -340,7 +340,7 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e96 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -415,11 +415,11 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
 
     // 4. 金额 / 委托价的值同步归 Preact：改 State 后重新渲染，输入框必须跟随（旧层已不再直写 value）
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.limit.chain = 'near';
       st.limit.amountIn = '5';
       st.limit.targetRate = '2';
-      window.renderLimitOrderView();
+      window.__TEST_HOOKS__.ui.renderLimitOrderView();
       return true;
     })()`);
     await cdp.waitFor(`(() => {
@@ -430,8 +430,8 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
 
     // 5. 真实输入 + 偏移胶囊 + 价格方向翻转 + 刷新：全程零 innerHTML
     await cdp.typeReal('#limit-amount-in', '1.5');
-    await cdp.waitFor(`window.NearCAState.limit.amountIn === '1.5'`, 2000, 'typing updates state.amountIn');
-    await cdp.evalJs(`(() => { window.NearCAState.limit.liveMarketRate = 2; window.renderLimitOrderView(); return true; })()`);
+    await cdp.waitFor(`window.__TEST_HOOKS__.state.limit.amountIn === '1.5'`, 2000, 'typing updates state.amountIn');
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.limit.liveMarketRate = 2; window.__TEST_HOOKS__.ui.renderLimitOrderView(); return true; })()`);
     await cdp.clickReal('#limit-offset-pills [data-offset-idx="1"]');
     await cdp.clickReal('#limit-rate-flip-btn');
     await cdp.clickReal('#btn-refresh-limit-orders');
@@ -442,20 +442,20 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
 
     // 6. 双清红线：输入金额 + 委托价 → 关闭限价面板（切回闪兑）→ State 与 DOM 同时清空
     // （先把价格方向复位成正向，避免第 5 步的翻转把委托价按 1/rate 存）
-    await cdp.evalJs(`(() => { window.NearCAState.limit.priceInverted = false; window.renderLimitOrderView(); return true; })()`);
+    await cdp.evalJs(`(() => { window.__TEST_HOOKS__.state.limit.priceInverted = false; window.__TEST_HOOKS__.ui.renderLimitOrderView(); return true; })()`);
     await cdp.typeReal('#limit-amount-in', '3');
     await cdp.typeReal('#limit-target-rate', '7');
     await cdp.waitFor(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       return st.limit.amountIn === '3' && st.limit.targetRate === '7';
     })()`, 2000, 'draft typed into state');
-    const pairBefore = await cdp.evalJs(`(() => ({ sell: window.NearCAState.limit.sellContract, buy: window.NearCAState.limit.buyContract }))()`);
+    const pairBefore = await cdp.evalJs(`(() => ({ sell: window.__TEST_HOOKS__.state.limit.sellContract, buy: window.__TEST_HOOKS__.state.limit.buyContract }))()`);
 
     await cdp.clickReal('#swap-mode-market-btn');
     await cdp.waitFor(`document.getElementById('swap-limit-panel').classList.contains('hidden')`, 3000, 'limit panel closed');
     const clearedOnClose = await cdp.evalJs(`(() => ({
-      amountState: window.NearCAState.limit.amountIn,
-      rateState: window.NearCAState.limit.targetRate,
+      amountState: window.__TEST_HOOKS__.state.limit.amountIn,
+      rateState: window.__TEST_HOOKS__.state.limit.targetRate,
       amountDom: document.getElementById('limit-amount-in').value,
       rateDom: document.getElementById('limit-target-rate').value
     }))()`);
@@ -470,10 +470,10 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
     const reopen = await cdp.evalJs(`(() => ({
       amount: document.getElementById('limit-amount-in').value,
       rate: document.getElementById('limit-target-rate').value,
-      amountState: window.NearCAState.limit.amountIn,
-      rateState: window.NearCAState.limit.targetRate,
-      sell: window.NearCAState.limit.sellContract,
-      buy: window.NearCAState.limit.buyContract
+      amountState: window.__TEST_HOOKS__.state.limit.amountIn,
+      rateState: window.__TEST_HOOKS__.state.limit.targetRate,
+      sell: window.__TEST_HOOKS__.state.limit.sellContract,
+      buy: window.__TEST_HOOKS__.state.limit.buyContract
     }))()`);
     assert.equal(reopen.amount, '', 'reopening keeps the amount empty');
     assert.equal(reopen.rate, '', 'reopening keeps the target price empty');
@@ -487,18 +487,18 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
     const settled = await cdp.evalJs(`(() => ({
       amount: document.getElementById('limit-amount-in').value,
       rate: document.getElementById('limit-target-rate').value,
-      liveMarketRate: window.NearCAState.limit.liveMarketRate
+      liveMarketRate: window.__TEST_HOOKS__.state.limit.liveMarketRate
     }))()`);
     assert.equal(settled.amount, '', 'amount stays empty after background sync settles');
     assert.equal(settled.rate, '', `target price stays empty after background sync settles (live rate: ${settled.liveMarketRate})`);
 
     // 8. 终态订单不可撤：按钮照常渲染（零布局跳动），点击零 RPC、零签名、只提示已结束
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.limit.ordersTab = 'active';
       st.limit.ordersActive = ${JSON.stringify(ACTIVE_ORDERS)};
       st.limit.cancellingOrderId = '';
-      window.renderLimitOrderView();
+      window.__TEST_HOOKS__.ui.renderLimitOrderView();
       return true;
     })()`);
     await cdp.waitFor(`Boolean(document.querySelector('#limit-orders-list [data-action="cancel-limit-order"][data-order-id="order-terminal-e2e"]'))`, 4000, 'terminal order row rendered with its cancel button');
@@ -510,7 +510,7 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
     await new Promise((r) => setTimeout(r, 400));
     const blocked = await cdp.evalJs(`(() => ({
       toast: (document.getElementById('toast') || {}).textContent || '',
-      cancelling: window.NearCAState.limit.cancellingOrderId,
+      cancelling: window.__TEST_HOOKS__.state.limit.cancellingOrderId,
       cards: document.querySelectorAll('#limit-orders-list .limit-order-card-item').length,
       cancelStillMounted: Boolean(document.querySelector('#limit-orders-list [data-action="cancel-limit-order"][data-order-id="order-terminal-e2e"]')),
       previewOpened: Boolean(document.querySelector('[data-testid="tx-preview-modal"]'))
