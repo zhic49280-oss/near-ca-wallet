@@ -4,5 +4,8 @@
 //
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
 import './modules/earn-helpers.mjs';
+import './modules/security.mjs';
+import './modules/crypto-engine.mjs';
+import './modules/token-registry.mjs';
 
 export {};
