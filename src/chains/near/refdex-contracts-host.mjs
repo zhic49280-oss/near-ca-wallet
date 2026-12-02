@@ -5,7 +5,6 @@
 import * as refDexModule from './ref-dex.mjs';
 import * as refDexExecModule from './ref-dex-exec.mjs';
 import * as swapFundingModule from './swap-funding.mjs';
-import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createNearRefDexContractsHost(opts, peers) {
   const { rt } = opts || {};
@@ -118,17 +117,12 @@ export function createNearRefDexContractsHost(opts, peers) {
       });
     }
     // NEAR Ref DCL / Ref 交换执行：Domain src/domain/limit/execute.mjs + Chains src/chains/near/ref-dex-exec.mjs。
-    let _limitExecutionWarned = false;
+    const _limitExecutionWarned = false;
     function requireLimitExecutionDomain() {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) ? globalThis.NearCAExecution.limit : null;
-      const mod = bridge && typeof bridge.executeNearDclSwap === 'function' ? bridge : loadSrcModule('./domain/limit/execute.mjs');
+      const mod = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('limit') : null;
       if (mod && typeof mod.executeNearDclSwap === 'function') return mod;
-      if (!_limitExecutionWarned) {
-        _limitExecutionWarned = true;
-        console.warn('[limit] Domain execute module unavailable (NearCAExecution.limit / src/domain/limit/execute.mjs); NEAR swaps fail explicitly');
-      }
-      const err = new Error(t('NEAR 兑换执行模块不可用，请更新应用后重试', 'NEAR swap execution module unavailable; please update the app'));
-      err.code = 'LIMIT_EXECUTION_DOMAIN_UNAVAILABLE';
+      const err = new Error('LIMIT_EXECUTION_PORT_REQUIRED');
+      err.code = 'LIMIT_EXECUTION_PORT_REQUIRED';
       throw err;
     }
 

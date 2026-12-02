@@ -40,6 +40,11 @@ import { approveWcProposal, approveWcRequest, closeQrScannerSheet, disconnectWcS
 
 import { createNearStorageReclaimController } from '../../chains/near/storage.mjs';
 import '../../chains/shared/contracts-surface.mjs';
+import {
+  getContractsDomainPorts,
+  installContractsDomainPorts,
+  registerContractsDomainPorts
+} from './contracts-ports.mjs';
 import '../store/intents.mjs';
 
 
@@ -160,7 +165,10 @@ const legacySurface = {
   tokens: root.NearCATokens,
   contracts: root.NearCAContracts,
   intents: root.NearCAIntents,
-  infra: root.NearCAInfra
+  infra: root.NearCAInfra,
+  registerContractsDomainPorts,
+  getContractsDomainPorts,
+  installContractsDomainPorts
 };
 root.__NEARCA_NODE_SURFACE__ = legacySurface;
 

@@ -5,7 +5,6 @@
 import * as stakingMetricsModule from './staking-metrics.mjs';
 import * as stakingExecModule from './staking-exec.mjs';
 import * as nearKeysModule from './keys.mjs';
-import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createNearStakingContractsHost(opts, peers) {
   const { rt } = opts || {};
@@ -25,17 +24,12 @@ export function createNearStakingContractsHost(opts, peers) {
   const nearRpcPostAsync = (...args) => peers.nearRpcPostAsync(...args);
     // ==================== On-Chain Staking 指标（Meta Pool / Rhea / Jito / Lido / Aave / Burrow …） ====================
     // 唯一实现：Domain src/domain/earn/metrics.mjs + Chains src/chains/near/staking-metrics.mjs。
-    let _earnMetricsWarned = false;
+    const _earnMetricsWarned = false;
     function requireEarnMetrics(feature) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.earnMetrics) || null;
-      const mod = bridge || loadSrcModule('./domain/earn/metrics.mjs');
+      const mod = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('earnMetrics') : null;
       if (mod) return mod;
-      if (!_earnMetricsWarned) {
-        _earnMetricsWarned = true;
-        console.warn('[legacy] Earn metrics domain bridge unavailable; APY metrics stay empty (no fake values)');
-      }
-      const err = new Error(t('质押指标模块不可用，请更新应用后重试', 'Staking metrics module unavailable; please update the app'));
-      err.code = 'EARN_METRICS_UNAVAILABLE';
+      const err = new Error('EARN_METRICS_PORT_REQUIRED');
+      err.code = 'EARN_METRICS_PORT_REQUIRED';
       err.feature = feature;
       throw err;
     }

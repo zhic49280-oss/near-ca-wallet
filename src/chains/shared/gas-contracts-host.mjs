@@ -3,7 +3,6 @@
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
 
 import * as gasEstimatorModule from '../gas/index.mjs';
-import { loadSrcModule } from '../../infra/src-loader.mjs';
 
 export function createGasContractsHost(opts, peers) {
   const { rt } = opts || {};
@@ -17,29 +16,27 @@ export function createGasContractsHost(opts, peers) {
   const pearlBlockbookRequest = (...args) => peers.pearlBlockbookRequest(...args);
     // ==================== Live Native Gas & Exact MAX Sweep Estimator（薄 delegate） ====================
     let _gasModules = null;
-    let _gasModulesWarned = false;
+    let _cachedGasPort = null;
+    const _gasModulesWarned = false;
     function getGasModules() {
-      if (_gasModules) return _gasModules;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.gas) || null;
-      const plan = bridge || loadSrcModule('./domain/amounts/gas-plan.mjs');
-      const service = bridge || loadSrcModule('./domain/amounts/gas-estimate-service.mjs');
-      const estimator = bridge || gasEstimatorModule;
-      if (!plan || !service || !estimator) {
-        if (!_gasModulesWarned) {
-          _gasModulesWarned = true;
-          console.warn('[legacy] Gas bridge unavailable (NearCAExecution.gas / src/domain/amounts / src/chains/gas); estimates fall back to static buffers (isLive=false)');
-        }
-        return null;
+      const gasPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('gas') : null;
+      if (!gasPort || typeof gasPort.createGasEstimationService !== 'function') {
+        const err = new Error('GAS_ESTIMATION_PORT_REQUIRED');
+        err.code = 'GAS_ESTIMATION_PORT_REQUIRED';
+        throw err;
       }
-      _gasModules = { plan, service, estimator };
+      if (_gasModules && _cachedGasPort === gasPort) return _gasModules;
+      _cachedGasPort = gasPort;
+      _gasService = null;
+      const estimator = typeof gasPort.createGasEstimator === 'function' ? gasPort : gasEstimatorModule;
+      _gasModules = { plan: gasPort, service: gasPort, estimator };
       return _gasModules;
     }
 
     let _gasService = null;
     function getGasService() {
-      if (_gasService) return _gasService;
       const modules = getGasModules();
-      if (!modules) return null;
+      if (_gasService) return _gasService;
       _gasService = getChainsShared().createGasEstimationBridgeRunner({
         modules,
         rpc: {

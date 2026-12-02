@@ -4,10 +4,20 @@
 
 import * as evmRegistryModule from '../evm/registry.mjs';
 import * as chainsBytesModule from '../utils/bytes.mjs';
-import { loadSrcModule, loadEthersUmd } from '../../infra/src-loader.mjs';
 
 export function createContractsRuntime(opts, peers) {
   const { root, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
+  function getDomainPort(name) {
+    if (!name) return null;
+    if (opts && typeof opts.getDomainPort === 'function') {
+      const found = opts.getDomainPort(name);
+      if (found) return found;
+    }
+    if (opts && opts.ports && typeof opts.ports === 'object' && opts.ports[name]) {
+      return opts.ports[name];
+    }
+    return null;
+  }
   const { NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS } = consts || {};
   const viewNearContractCall = (...args) => peers.viewNearContractCall(...args);
   const findStakingPool = (...args) => peers.findStakingPool(...args);
@@ -167,10 +177,21 @@ export function createContractsRuntime(opts, peers) {
     }
 
     function getEthersLib() {
+      const portGetEthers = getDomainPort('getEthers');
+      const portEthers = getDomainPort('ethers');
+      const injected =
+        (opts && typeof opts.getEthers === 'function' && opts.getEthers()) ||
+        (opts && opts.ethers) ||
+        (typeof portGetEthers === 'function' && portGetEthers()) ||
+        portEthers ||
+        (opts && opts.ports && typeof opts.ports.getEthers === 'function' && opts.ports.getEthers()) ||
+        (opts && opts.ports && opts.ports.ethers) ||
+        null;
       return (
+        injected ||
         (typeof window !== 'undefined' && window.ethers) ||
         (typeof globalThis !== 'undefined' && globalThis.ethers) ||
-        loadEthersUmd()
+        null
       );
     }
 
@@ -212,15 +233,16 @@ export function createContractsRuntime(opts, peers) {
       };
     }
 
-    const amountsMathCall = createBridgeDispatcher(
-      () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null,
-      loadSrcModule('./domain/amounts/base-units.mjs'),
-      '[legacy] Domain amounts bridge unavailable; amount conversion will throw',
-      'DOMAIN_AMOUNTS_UNAVAILABLE',
-      'Domain amounts bridge missing'
-    );
-    const toBaseUnits = (amountInput, decimals) => amountsMathCall('toBaseUnits', [amountInput, decimals]);
-    const fromBaseUnits = (baseStr, decimals) => amountsMathCall('fromBaseUnits', [baseStr, decimals]);
+    function requireAmountsPort(methodName) {
+      const mod = getDomainPort('amounts');
+      if (mod && (!methodName || typeof mod[methodName] === 'function')) return mod;
+      const err = new Error(methodName ? `AMOUNTS_PORT_REQUIRED:${methodName}` : 'AMOUNTS_PORT_REQUIRED');
+      err.code = 'AMOUNTS_PORT_REQUIRED';
+      throw err;
+    }
+    const amountsMathCall = (name, args) => requireAmountsPort(name)[name](...args);
+    const toBaseUnits = (amountInput, decimals) => requireAmountsPort('toBaseUnits').toBaseUnits(amountInput, decimals);
+    const fromBaseUnits = (baseStr, decimals) => requireAmountsPort('fromBaseUnits').fromBaseUnits(baseStr, decimals);
 
     const chainsBytesCall = createBridgeDispatcher(
       () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.bytes) || null,
@@ -317,36 +339,19 @@ export function createContractsRuntime(opts, peers) {
       });
     }
 
-    let _amountsBridge = null;
-    let _amountsWarned = false;
+    const _amountsBridge = null;
+    const _amountsWarned = false;
     function getAmountsBridge() {
-      if (_amountsBridge) return _amountsBridge;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.amounts) || null;
-      const mod = bridge || loadSrcModule('./domain/amounts/balance-guard.mjs');
-      if (!mod) {
-        if (!_amountsWarned) {
-          _amountsWarned = true;
-          console.warn('[legacy] amounts balance-guard bridge unavailable; balance pre-checks are fail-closed');
-        }
-        return null;
-      }
-      _amountsBridge = mod;
-      return mod;
+      return requireAmountsPort();
     }
 
     function resolveWalletChainBalance(wallet, chain) {
-      const mod = getAmountsBridge();
-      if (!mod) return null;
+      const mod = requireAmountsPort('resolveWalletChainBalance');
       return mod.resolveWalletChainBalance(wallet, chain, { aliases: GAS_CHAIN_ALIASES });
     }
 
     function validateSufficientChainBalance(opts = {}) {
-      const mod = getAmountsBridge();
-      if (!mod) {
-        const err = new Error(t('余额校验模块不可用，请更新应用后重试', 'Balance guard unavailable; please update the app'));
-        err.code = 'BALANCE_GUARD_UNAVAILABLE';
-        throw err;
-      }
+      const mod = requireAmountsPort('validateSufficientChainBalance');
       return mod.validateSufficientChainBalance(opts, {
         aliases: GAS_CHAIN_ALIASES,
         gasReserve: getNativeGasReserve,
@@ -354,5 +359,5 @@ export function createContractsRuntime(opts, peers) {
         lang: getConfiguredLang()
       });
     }
-  return { root, getInfra, getChainsShared, requireLegacyModule, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS, NEXUS_ENDPOINTS, _nearRpc429Until, _solRpcCooldownUntil, _aggCooldownUntil, _evmRpcCooldownUntil, shouldCooldownRpcError, _quoteRunner, withQuoteCacheAndDedup, resolveWalletEvmSender, NEAR_EXPLORER_TX, _sharedInit, SOLSCAN_TX, JUPITER_BASE_URL, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, OPENOCEAN_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_EVM_FEE_RECEIVER, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, V1_SIGNER_ROOT_PK_BASE58, DEFAULT_TIMEOUT_MS, _evmRegistry, _evmRegistryWarned, getEvmRegistry, createConfigLazyTable, _gasBuffersCache, GAS_CHAIN_ALIASES, getNativeGasReserve, _stakingPoolsInfra, _solFeeAtaCache, _rpcPoolRegistry, getRpcPoolRegistry, getSolanaRpcPool, getNearRpcPool, getEvmRpcPool, translateInfraRequestError, getCryptoEngine, getTokenRegistry, getEthersLib, getConfiguredLang, t, toUserFriendlyError, createBridgeDispatcher, amountsMathCall, toBaseUnits, fromBaseUnits, chainsBytesCall, base58Encode, base58Decode, bytesToBase64, base64ToBytes, bytesToHex, hexToBytes, concatUint8Arrays, decodeCompactU16, encodeCompactU16, encodeU32LE, encodeU64LE, encodeU128LE, encodeBorshString, sha256BytesAsync, deriveMpcEvmAddressAsync, fetchJsonWithTimeout, _fastNearFtFetcher, fetchFastNearAccountFt, runWithConcurrency, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, _amountsBridge, _amountsWarned, getAmountsBridge, resolveWalletChainBalance, validateSufficientChainBalance };
+  return { root, getInfra, getChainsShared, getDomainPort, requireLegacyModule, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS, NEXUS_ENDPOINTS, _nearRpc429Until, _solRpcCooldownUntil, _aggCooldownUntil, _evmRpcCooldownUntil, shouldCooldownRpcError, _quoteRunner, withQuoteCacheAndDedup, resolveWalletEvmSender, NEAR_EXPLORER_TX, _sharedInit, SOLSCAN_TX, JUPITER_BASE_URL, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, OPENOCEAN_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_EVM_FEE_RECEIVER, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, V1_SIGNER_ROOT_PK_BASE58, DEFAULT_TIMEOUT_MS, _evmRegistry, _evmRegistryWarned, getEvmRegistry, createConfigLazyTable, _gasBuffersCache, GAS_CHAIN_ALIASES, getNativeGasReserve, _stakingPoolsInfra, _solFeeAtaCache, _rpcPoolRegistry, getRpcPoolRegistry, getSolanaRpcPool, getNearRpcPool, getEvmRpcPool, translateInfraRequestError, getCryptoEngine, getTokenRegistry, getEthersLib, getConfiguredLang, t, toUserFriendlyError, createBridgeDispatcher, amountsMathCall, toBaseUnits, fromBaseUnits, chainsBytesCall, base58Encode, base58Decode, bytesToBase64, base64ToBytes, bytesToHex, hexToBytes, concatUint8Arrays, decodeCompactU16, encodeCompactU16, encodeU32LE, encodeU64LE, encodeU128LE, encodeBorshString, sha256BytesAsync, deriveMpcEvmAddressAsync, fetchJsonWithTimeout, _fastNearFtFetcher, fetchFastNearAccountFt, runWithConcurrency, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, _amountsBridge, _amountsWarned, getAmountsBridge, resolveWalletChainBalance, validateSufficientChainBalance };
 }

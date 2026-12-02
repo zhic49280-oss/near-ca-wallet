@@ -16,39 +16,41 @@ const {
   withMockedFetch
 } = require('./helpers.js');
 
+const bundle = require('../src/app-bundle.js');
 const gasPlan = require('../src/domain/amounts/gas-plan.mjs');
 const gasService = require('../src/domain/amounts/gas-estimate-service.mjs');
 const gasChains = require('../src/chains/gas/index.mjs');
 const balanceGuard = require('../src/domain/amounts/balance-guard.mjs');
+const baseUnits = require('../src/domain/amounts/base-units.mjs');
 
 const bridgeCalls = { gas: [], amounts: [] };
 
 function installBridges() {
-  const host = globalThis.NearCAExecution && typeof globalThis.NearCAExecution === 'object' ? globalThis.NearCAExecution : {};
-  host.gas = {
-    ...gasPlan,
-    createGasEstimator: (ports) => {
-      bridgeCalls.gas.push('createGasEstimator');
-      return gasChains.createGasEstimator(ports);
-    },
-    createGasEstimationService: (config) => {
-      bridgeCalls.gas.push('createGasEstimationService');
-      return gasService.createGasEstimationService(config);
-    }
-  };
-  host.amounts = new Proxy(balanceGuard, {
-    get(target, prop) {
-      const value = target[prop];
-      if (typeof value === 'function') {
-        return (...args) => {
-          bridgeCalls.amounts.push(String(prop));
-          return value(...args);
-        };
+  bundle.installContractsDomainPorts({
+    gas: {
+      ...gasPlan,
+      createGasEstimator: (ports) => {
+        bridgeCalls.gas.push('createGasEstimator');
+        return gasChains.createGasEstimator(ports);
+      },
+      createGasEstimationService: (config) => {
+        bridgeCalls.gas.push('createGasEstimationService');
+        return gasService.createGasEstimationService(config);
       }
-      return value;
-    }
+    },
+    amounts: new Proxy({ ...balanceGuard, ...baseUnits }, {
+      get(target, prop) {
+        const value = target[prop];
+        if (typeof value === 'function') {
+          return (...args) => {
+            bridgeCalls.amounts.push(String(prop));
+            return value(...args);
+          };
+        }
+        return value;
+      }
+    })
   });
-  globalThis.NearCAExecution = host;
 }
 
 installBridges();

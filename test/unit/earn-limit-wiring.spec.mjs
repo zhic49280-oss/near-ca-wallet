@@ -5,10 +5,8 @@ import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
-require('../../src/app-bundle.js').crypto;
-require('../../src/app-bundle.js').tokens;
-require('../../src/app-bundle.js').intents;
-const contracts = require('../../src/app-bundle.js').contracts;
+const bundle = require('../../src/app-bundle.js');
+const contracts = bundle.contracts;
 
 const WALLET_WITHOUT_KEYS = { nearAddress: 'alice.near', nativeBalances: { near: 5 } };
 
@@ -54,12 +52,12 @@ describe('legacy shard delegates · earn', () => {
 });
 
 describe('legacy shard delegates · limit / DCL', () => {
-  beforeEach(() => { delete globalThis.NearCAExecution; });
-  afterEach(() => { delete globalThis.NearCAExecution; vi.restoreAllMocks(); });
+  beforeEach(() => { delete globalThis.NearCAExecution; bundle.installContractsDomainPorts(); });
+  afterEach(() => { delete globalThis.NearCAExecution; bundle.installContractsDomainPorts(); vi.restoreAllMocks(); });
 
-  it('routes DCL swaps through NearCAExecution.limit with swap ports', async () => {
+  it('routes DCL swaps through injected limit port with swap ports', async () => {
     const captured = [];
-    globalThis.NearCAExecution = {
+    bundle.installContractsDomainPorts({
       limit: {
         executeNearDclSwap: async ({ request, ports }) => {
           captured.push({ request, ports });
@@ -70,7 +68,7 @@ describe('legacy shard delegates · limit / DCL', () => {
           return { txHash: 'ref-tx', amountIn: request.amountRaw };
         }
       }
-    };
+    });
     const dcl = await contracts.executeNearDclPoolSwap({
       wallet: WALLET_WITHOUT_KEYS, tokenIn: 'usdc.near', tokenOut: 'near', amountRaw: '1000', inputDecimals: 6
     });
@@ -89,7 +87,7 @@ describe('legacy shard delegates · limit / DCL', () => {
 
   it('reports missing signer credentials through the port, not a fake success', async () => {
     const signals = [];
-    globalThis.NearCAExecution = {
+    bundle.installContractsDomainPorts({
       limit: {
         executeNearDclSwap: async ({ ports }) => {
           ports.validateBalance({ tokenSymbol: 'NEAR', amount: 1, isNative: false, gasBuffer: 0.01, tokenBalance: 1, useChainBalance: false });
@@ -97,7 +95,7 @@ describe('legacy shard delegates · limit / DCL', () => {
           return { sender: ports.getSender() };
         }
       }
-    };
+    });
     await expect(contracts.executeNearDclPoolSwap({
       wallet: WALLET_WITHOUT_KEYS, tokenIn: 'usdc.near', tokenOut: 'near', amountRaw: '1000', inputDecimals: 6
     })).rejects.toThrowError(/NEAR|签名/);

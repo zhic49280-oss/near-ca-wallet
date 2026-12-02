@@ -3,9 +3,7 @@
 // 桥接 Uint8Array 标记还原、签名密钥自愈。本模块不含任何链特定逻辑，也不持有私钥；
 // wallet/contracts/crypto 一律由调用方通过 ctx 注入，默认值仅回退到宿主公开全局。
 
-// 依赖规则：不 import UI/Domain，链/加密能力由调用方经 ctx 注入，ethers 走 Infra 的 UMD 取值入口。
-
-import { loadEthersUmd } from '../../infra/src-loader.mjs';
+// 依赖规则：不 import UI/Domain，链/加密能力由调用方经 ctx 注入，浏览器 ethers 走宿主全局或 ctx.ethers。
 
 function pickGlobal(name) {
   if (typeof globalThis !== 'undefined' && globalThis[name]) return globalThis[name];
@@ -27,7 +25,7 @@ function getEthersLib(ctx) {
   return (ctx && ctx.ethers) ||
     (typeof globalThis !== 'undefined' && globalThis.ethers) ||
     (typeof window !== 'undefined' && window.ethers) ||
-    loadEthersUmd();
+    null;
 }
 
 function buildRpcError(code, message, data) {

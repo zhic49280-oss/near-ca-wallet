@@ -8,6 +8,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.mjs';
+import { createContractsHosts } from '../../src/chains/shared/contracts-host.mjs';
+import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,6 +34,35 @@ describe('模块未注入宿主时 fail-closed（不返回假值）', () => {
 });
 
 describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）', () => {
+  it('chain-contracts：缺失 Domain 端口时显式抛 *_PORT_REQUIRED（绝不走 require/全局兜底）', async () => {
+    const hosts = createContractsHosts({
+      root: globalThis,
+      requireLegacyModule: () => null,
+      solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com'],
+      getInfra: () => globalThis.NearCAInfra,
+      getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
+      consts: { EVM_CHAINS: {}, DEFAULT_GAS_BUFFERS: {}, STAKING_POOLS: [] },
+      getApi: () => null
+    });
+    expect(() => hosts.rt.toBaseUnits('1', 6)).toThrow('AMOUNTS_PORT_REQUIRED');
+    expect(() => hosts.rt.resolveWalletChainBalance({}, 'eth')).toThrow('AMOUNTS_PORT_REQUIRED');
+    expect(() => hosts.rt.validateSufficientChainBalance({})).toThrow('AMOUNTS_PORT_REQUIRED');
+    await expect(hosts.gas.estimateLiveNativeGasAsync({ chain: 'eth' })).rejects.toThrow('GAS_ESTIMATION_PORT_REQUIRED');
+    await expect(hosts.gas.estimateDestDexGasAsync({ chainKey: 'base' })).rejects.toThrow('GAS_ESTIMATION_PORT_REQUIRED');
+    await expect(hosts.refdex.executeNearDclPoolSwap({ wallet: {} })).rejects.toThrow('LIMIT_EXECUTION_PORT_REQUIRED');
+    await expect(hosts.staking.fetchLiveStakingMetrics()).rejects.toThrow('EARN_METRICS_PORT_REQUIRED');
+    await expect(hosts.storage.unstakeFromNearValidator({ wallet: {}, validatorId: 'v1' })).rejects.toThrow('EARN_DOMAIN_PORT_REQUIRED');
+    const prevEthers = globalThis.ethers;
+    try {
+      delete globalThis.ethers;
+      expect(getDappEthersLib({})).toBeNull();
+      const fakeEthers = { Wallet: function () {} };
+      expect(getDappEthersLib({ ethers: fakeEthers })).toBe(fakeEthers);
+    } finally {
+      if (prevEthers !== undefined) globalThis.ethers = prevEthers;
+    }
+  });
+
   it('chain-contracts：精度换算 / Gas 预留 / 别名与迁移前一致，质押池表与 Infra 同一数组', () => {
     bindContractsHost({
       root: globalThis,
@@ -39,6 +71,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
       getInfra: () => globalThis.NearCAInfra,
       getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
+      ports: { amounts: amountsDomain },
       getApi: () => null
     });
     expect(CONTRACTS_BRIDGE.toBaseUnits('1.5', 6)).toBe('1500000');

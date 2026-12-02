@@ -153,6 +153,9 @@ function contractsHosts() {
     root: h.root,
     getInfra,
     getChainsShared,
+    ports: h.ports || null,
+    getDomainPort: typeof h.getDomainPort === 'function' ? h.getDomainPort : null,
+    getEthers: typeof h.getEthers === 'function' ? h.getEthers : null,
     requireLegacyModule: h.requireLegacyModule,
     consts: buildConsts(),
     getApi: () => (typeof h.getApi === 'function' ? h.getApi() : null)
