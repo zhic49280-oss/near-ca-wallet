@@ -27,6 +27,8 @@ import './modules/swap-quote.mjs';
 import './modules/swap-orders.mjs';
 import './modules/swap-exec-adapters.mjs';
 import './modules/perps-core.mjs';
+import './modules/limit-orders-core.mjs';
+import './modules/limit-orders-ui.mjs';
 import './modules/perps-chart.mjs';
 import './modules/perps-chart-canvas.mjs';
 import './modules/perps-orderbook.mjs';
