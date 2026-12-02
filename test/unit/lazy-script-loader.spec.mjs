@@ -64,11 +64,11 @@ describe('Infra · lazy-script-loader 常量与归一', () => {
     expect(resolveScriptTimeoutMs(-500)).toBe(1000);
   });
 
-  it('baseSrc 去掉 query；全局哨兵按旧五条规则判定', () => {
+  it('baseSrc 去掉 query；全局哨兵按剩余经典脚本判定', () => {
     expect(scriptSrcBase('ethers.umd.min.js?v=7.24')).toBe('ethers.umd.min.js');
     expect(scriptSrcBase(undefined)).toBe('');
     expect(SCRIPT_GLOBAL_SENTINELS.map((s) => s.globalName)).toEqual([
-      'ethers', 'QRCode', 'NearCAMining', 'PearlWalletConnect', 'jsQR'
+      'ethers', 'QRCode', 'PearlWalletConnect', 'jsQR'
     ]);
     expect(hasScriptGlobalSentinel('walletconnect.umd.min.js', { PearlWalletConnect: {} })).toBe(true);
     expect(hasScriptGlobalSentinel('walletconnect.umd.min.js', {})).toBe(false);

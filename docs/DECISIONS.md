@@ -1613,3 +1613,12 @@
 - **决定三（删除只验证已删构建机制的断言）**：`src/parts` 路径、单片 50KB 上限、`scripts/build-parts.js` 装配等断言随 F4 删除；其余迁移为 `src/app/legacy` 现路径或真实行为断言（prlscan URL、WC deep link、i18n 死键、CSPRNG 失败即抛、send 地址校验等）。
 - **决定四（框架实例替换即时生效）**：`swap-quote.getSwapPlanDomain` 不再缓存 `NearCAFramework` 引用，Domain 符号缺失探测与回退告警每次渲染重新解析（代价仅一次对象查找），避免测试/热更新替换框架后仍走旧缓存。
 - **后果**：`src/parts` 76 片删除，`src/app-bundle.js` 成为唯一应用产物；`npx vitest run` 3,226 例、`npm test` 362 例（含真实浏览器 E2E）全绿，四项门禁全绿。
+
+## 2026-12-02 · P2-MINING-01：最后一个手写经典脚本并入四层（Chains/Domain/组合根）
+
+- **背景**：四层迁移完成后只剩 `src/mining-pro.js`（1,691 行 IIFE）以 side-effect 方式进 bundle，内部靠 `globalThis.NearCACrypto / NearCAContracts / validatePearlAddress` 通信；它同时承担地址校验、4 个上游网络请求、KPI 整形、收藏持久化与归集报价，无法静态依赖。
+- **决定一（网络端口留 Chains，整形/编排留 Domain，Domain 只吃注入）**：`chains/pearl/mining-api.mjs` 只发请求并原样返回上游 payload（`{ok,status,data}` 形状不变），`requestJson` 是唯一 HTTP 实现；`domain/mining/*` 负责所有格式化、缓存、打分、查询与归集口径，通过 `ports` 接收链能力，不 import Chains/Infra。UI 组合根 `app/legacy/modules/mining-pro.mjs` 只装配 16 个旧导出键。
+- **决定二（地址校验复用 Infra crypto，不复制 bech32m）**：旧文件内联了一份 bech32m 解码兜底，与 `infra/crypto/encoding.mjs` 等价；迁移后 `chains/pearl/mining-address.mjs` 直接复用后者（仍优先宿主 `NearCACrypto.validatePearlAddress` 以保留旧注入行为），空地址文案保持 `Pearl address is empty`。
+- **决定三（保留旧缺陷以维持行为零变化）**：`extractKryptexDataFromHtml` 只接受以 `[[` 开头的 Nuxt 载荷，而该形状解析后是数组的数组、循环必然跳过 → 永远返回 null。修复会改变线上 SSR 兜底数据，超出本卡“行为零变化”边界，按原样迁移并用测试钉死 null；另修复了旧 `_assembleNetworkAndPoolTelemetry` 的 `rpcGatewayUrl: baseUrl` 作用域越界（导致网络遥测永远 reject），由新编排层显式传入 baseUrl 并有断言。
+- **决定四（收藏存储用动态探测句柄）**：ESM 组合根是单例，`createLocalStore()` 在模块求值时就固定 adapter；新增 `infra/storage.createDynamicLocalStore()` 每次读写重新探测 `localStorage`，与旧经典脚本 `typeof localStorage !== 'undefined'` 的逐调用语义一致，避免测试/宿主晚注入 storage 时永久降级内存。
+- **后果**：`src/mining-pro.js` 删除，`boot-surface.mjs` 只剩 3 个经典脚本；旧实现与新版 14 组场景对拍 0 差异（网络遥测因旧缺陷除外）；新增 60 个 Vitest + E2E 7b；`npm run check` 四门禁全绿。缓存版本号与发布 `?v=` 递增仍留给集成提交统一处理。

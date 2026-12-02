@@ -65,7 +65,7 @@
 **3a Infra（进行中）**
 - ✅ `requestJson`、`RpcPool`（对冲、冷却、`fatal`、本地代理优先、共享冷却表），经 `src/infra.js` 桥接
 - ✅ 5 处重复 `fetchJsonWithTimeout` → `requestJson`；Solana / EVM(2) / NEAR(2) 故障切换循环 → `RpcPool`；20 个特征测试
-- ⬜ 剩余节点选择逻辑：`raceSolanaTokenRpc`、`_aggCooldownUntil`、`EVM_LOGS_FALLBACK_RPCS`、`mining-pro` RPC 网关
+- ⬜ 剩余节点选择逻辑：`raceSolanaTokenRpc`、`_aggCooldownUntil`、`EVM_LOGS_FALLBACK_RPCS`（`mining-pro` RPC 网关已随挖矿四层迁移改走 `requestJson`）
 - ⬜ 统一重复工具：`safeRequire` / `getCryptoEngine` / `getTokenRegistry` / `t()` / `getLang()`
 - ⬜ WebSocket 断线重连（`ui-controller/163-perps-trade`）
 - ⬜ 本地加密存储（`localStorage` 分散在 20+ 个文件）
@@ -255,6 +255,8 @@
     - **测试**：新增 5 个 Vitest 文件 42 例真实行为断言（池表 21 项/别名/共享引用、39 任务编排与手算 APY（验证人净值 6.5 / 质押量加权奖励率 0.1% / 两段精度 1.045）、Solana 汇率与 Jupiter 锁仓、Burrow USD 折算与「无价不猜价」、kHYPE 汇率折算、存储押金字节换算、wNEAR 缺口与注册顺序、错误文案表 + 真实 `chain-contracts.js` 接线）；`test/11` 的「源码含 runTasksWithLimit」改为真实并发峰值断言（≤6 且 >1，15 次任务侧调用）；`test/unit/earn-limit-wiring` 的“回退旧执行器”用例改为“桥接缺失仍走同一份 Domain，且不再有 legacy 兜底”。7 组变异（奖励率不除锁仓量 2 红、存储单价 1e19→1e18 3 红、wNEAR 缺口不扣余额 2 红、`near` 别名指向 LiNEAR 1 红、kHYPE 不折汇率 1 红、130 不回退 Domain 1 红、错误表漏 LST 文案 2 红）全部还原。
     - **基线**：`npm run build` + `npm run check` 全绿（Vitest 114 文件 / 1,703 例、`node --test` 327 例含 E2E、依赖边界 315 模块 0 违规、legacy 77 分片 / 38,441 行、缓存版本与 6 处 `?v=` 留给集成提交）。
     - **未做/风险**：① `135` 只剩赎回/退出编排与 RPC/calldata（存储押金逻辑 C5-TOOLS-01 已迁，本卡只补字节换算与去重），再瘦身需动 EVM calldata/EVM 池持仓整形（超出本卡白名单）；② `100` 的 llama 快照仍由旧层写 localStorage（Infra 存储键已存在，迁移会改 E2E 冷启动行为）；③ `120` 的 DCL 报价仍先查 `NearCAIntents.quoteNearDclPoolSwap` 再落 Chains（intents 包未在本卡范围）。
+
+  - **P2-MINING-01 最后一个手写经典脚本 `mining-pro.js` 并入四层（2026-12-02，wt/mining）**：`src/mining-pro.js`（1,691 行）删除，`boot-surface.mjs` 不再 side-effect import。**Chains**：`src/chains/pearl/mining-address.mjs`（`solo:` 清洗 + bech32m 校验，解码复用 Infra crypto，不再抄第二份 bech32m）、`src/chains/pearl/mining-api.mjs`（prlscan/HeroMiners/Kryptex/1Click 真实请求；统一走 `infra/http.requestJson`，Kryptex 原生 CapacitorHttp / 本地 `/kryptex-proxy` / 直连三态与 404=无数据语义保留；HeroMiners 60s 缓存与单飞留在网络层）。**Domain**：`src/domain/mining/{constants,format,pool-config,telemetry,miner,query,watchlist,sweep}.mjs`（KPI 口径与已知答案格式化、网络/矿池组装与 60s 缓存、矿池打分与统一视图、矿工查询编排、收藏存储协议、归集前置校验与 1Click 报价缓存；网络端口全部注入，Domain 不 import Chains/Infra）。**UI**：`src/app/legacy/modules/mining-pro.mjs` 是唯一组合根（16 个旧导出键与签名不变），`core-helpers.getMining()` 直接返回它，不再懒加载经典脚本；`lazy-script-loader` 去掉 `mining-pro` 哨兵。旧实现与新版对拍：网络（旧 `baseUrl` 越界无法对拍）、矿工三矿池 + auto、归集 5 种错误/成功/dry 缓存、地址校验、SSR 解析、收藏增删，除旧缺陷外 0 差异（14 组 SAME）。新增 7 个 Vitest 文件 60 例（已知答案：2^32 算力、grains、25% 进度、99.63% 接受率、区块 240s、Kryptex 费率 0.5→50%、归集 payload 逐字段），E2E 7b（真实浏览器开矿工页、网络栏/KPI 非空、零控制台异常、关闭无滚动锁泄漏）。**顺带修复（旧缺陷，已在测试中注明）**：旧 `_assembleNetworkAndPoolTelemetry` 内 `rpcGatewayUrl: baseUrl` 作用域越界导致网络遥测永远 reject，新编排层显式传入 baseUrl 并断言返回值；Kryptex SSR 解析的 `[[` 前缀遗留缺陷按“行为零变化”保留（测试钉住 null），未在本卡修复。**未做/风险**：Kryptex SSR 兜底仍不可用；`test/01` 挖矿源码扫描断言改为 API 表面断言；`test/19` 移除已删文件路径。
 
 ## 5.2 新对话恢复流程（给 AI）
 

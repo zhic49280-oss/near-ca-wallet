@@ -11,6 +11,7 @@ export const WC_SESSION_KEY_PREFIX = 'wc@2:';
 
 function emptyStore() {
   return {
+    isAvailable: () => false,
     get: () => null,
     set: () => false,
     remove: () => false,
@@ -22,6 +23,9 @@ function emptyStore() {
 function buildStore(adapter) {
   if (!adapter || typeof adapter.getItem !== 'function') return emptyStore();
   return {
+    isAvailable() {
+      return true;
+    },
     get(key) {
       try {
         return adapter.getItem(key);
@@ -78,6 +82,33 @@ function globalAdapter() {
 /** 浏览器 localStorage 句柄（每次调用重新探测，方便测试替换 globalThis.localStorage）。 */
 export function createLocalStore(adapter = undefined) {
   return buildStore(adapter === undefined ? globalAdapter() : adapter);
+}
+
+/**
+ * 动态 localStorage 句柄：每次读写都重新探测全局（与旧经典脚本 `typeof localStorage !== 'undefined'`
+ * 的逐调用判定一致）。经典脚本迁移到 ESM 单例后必须用它，否则模块求值早于测试/宿主注入 storage 时会永久降级内存。
+ */
+export function createDynamicLocalStore() {
+  return {
+    isAvailable() {
+      return Boolean(globalAdapter());
+    },
+    get(key) {
+      return buildStore(globalAdapter()).get(key);
+    },
+    set(key, value) {
+      return buildStore(globalAdapter()).set(key, value);
+    },
+    remove(key) {
+      return buildStore(globalAdapter()).remove(key);
+    },
+    keys() {
+      return buildStore(globalAdapter()).keys();
+    },
+    get adapter() {
+      return globalAdapter();
+    }
+  };
 }
 
 /** 内存句柄：单测与迁移演练用，形状与 localStorage 完全一致（值为字符串）。 */

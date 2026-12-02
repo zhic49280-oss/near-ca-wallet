@@ -110,16 +110,25 @@ test('v6.12 Core Fixes: prlscan.com URLs, Instant RHEA Icon, Dynamic Icon Cache,
   // 1. Canonical prlscan.com URLs (no dead explorer.prlscan.com)
   // F4：src/ui-controller.js 已删除；改为扫描 legacy 表面/模块的当前源码（行为断言在下方）。
   const legacyRoot = path.join(ROOT_DIR, 'src/app/legacy');
+  const miningRoots = [
+    path.join(ROOT_DIR, 'src/domain/mining'),
+    path.join(ROOT_DIR, 'src/chains/pearl')
+  ];
   const legacyFiles = fs.readdirSync(legacyRoot, { recursive: true })
     .filter((f) => /\.(mjs|js)$/.test(String(f)))
     .map((f) => path.join(legacyRoot, String(f)));
+  for (const extraRoot of miningRoots) {
+    const extra = fs.readdirSync(extraRoot, { recursive: true })
+      .filter((f) => /\.(mjs|js)$/.test(String(f)))
+      .map((f) => path.join(extraRoot, String(f)));
+    legacyFiles.push(...extra);
+  }
   assert.ok(legacyFiles.length > 0, 'expected legacy sources to scan');
   for (const file of legacyFiles) {
     assert.equal(fs.readFileSync(file, 'utf8').includes('explorer.prlscan.com'), false,
       `${path.relative(ROOT_DIR, file)} must not reference dead explorer.prlscan.com`);
   }
-  const miningSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'mining-pro.js'), 'utf8');
-  assert.equal(miningSrc.includes('explorer.prlscan.com'), false, 'mining-pro.js must not reference dead explorer.prlscan.com');
+  assert.equal(miningPro.buildExplorerTxUrl('abc123'), 'https://prlscan.com/tx/abc123');
   assert.equal(uiController.getExplorerTxUrl('prl', 'abc123'), 'https://prlscan.com/tx/abc123');
   assert.equal(uiController.getExplorerAddressUrl('prl', 'prl1test'), 'https://prlscan.com/address/prl1test');
 
