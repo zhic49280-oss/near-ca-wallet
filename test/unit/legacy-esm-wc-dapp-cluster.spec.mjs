@@ -12,7 +12,6 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import * as nearKeys from '../../src/app/legacy/modules/near-keys.mjs';
 import * as nearKeys from '../../src/app/store/near-keys.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
@@ -45,16 +44,10 @@ function baseState(overrides = {}) {
 
 describe('钱包/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
   it('模块求值即发布宿主桥，桥对象与模块导出同一份', () => {
-    const bridges = [
-      ['NearCANearKeys', nearKeys.NEAR_KEYS_API],
-      ['NearCADappBrowser', dappBrowser.DAPP_BROWSER_API]
-    ];
-    for (const [key, api] of bridges) {
-      expect(globalThis[key], `${key} 必须由模块求值发布`).toBe(api);
-      expect(typeof api).toBe('object');
-    }
-
-    expect(typeof nearKeys.NEAR_KEYS_API.bindNearKeysHost).toBe('function');
+    // NEAR keys 已下沉 src/app/store/near-keys.mjs：不再发布全局桥，只剩 DApp 浏览器仍是 legacy 模块。
+    expect(globalThis['Near' + 'CANearKeys']).toBeUndefined();
+    expect(typeof nearKeys.bindNearKeysHost).toBe('function');
+    expect(globalThis['Near' + 'CADappBrowser']).toBe(dappBrowser.DAPP_BROWSER_API);
     expect(typeof dappBrowser.DAPP_BROWSER_API.bindDappBrowserHost).toBe('function');
     // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。
     expect(globalThis['Near' + 'CAQrScanner']).toBeUndefined();
