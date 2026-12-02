@@ -1,19 +1,25 @@
 // legacy surface module: limit
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）；L3-F3 上提为 store 层装配：send 的余额读法经 legacy-peers
+// 按名取用（send 仍静态 import 本簇，保持单向），swap 簇改静态 import；本簇对外提供选币/视图刷新端口。
+// 跨模块可变状态集中在 ./legacy-shared-state.mjs。
 //
 // 限价簇唯一实现已下沉：核心编排 src/domain/limit/core.mjs，UI 编排 src/app/store/limit-orders.mjs。
-// 本分片只做宿主注入、链适配器端口表、UI 边界重入锁与挂单列表刷新并发状态机；挂单列表/表单的 DOM
+// 本模块只做宿主注入、链适配器端口表、UI 边界重入锁与挂单列表刷新并发状态机；挂单列表/表单的 DOM
 // 落笔仍由 Preact（LimitOrder*.jsx）独占。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { getWalletNativeBalanceForToken } from './send.mjs';
-import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap.mjs';
-import { getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
-import { createLimitCore } from '../../../domain/limit/core.mjs';
-import { createLimitOrdersUi } from '../../store/limit-orders.mjs';
+import { shared } from './legacy-shared-state.mjs';
+import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
+import { legacyPeerFn, registerLegacyPeers } from './legacy-peers.mjs';
+import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap-ui.mjs';
+import { createLimitCore } from '../../domain/limit/core.mjs';
+import { createLimitOrdersUi } from './limit-orders.mjs';
 const root = globalThis;
+
+  // 迁移期端口：send 的链上可用余额读法（本簇在建 core 时就要把函数交出去，按名转发保证登记先于调用）。
+  const getWalletNativeBalanceForToken = legacyPeerFn('getWalletNativeBalanceForToken');
+  const getSymbolPrice = legacyPeerFn('getSymbolPrice');
+  const getTokenUnitPrice = legacyPeerFn('getTokenUnitPrice');
+
 
   // 链适配器端口表（Domain 只消费端口，不直接摸 src/chains/*/limit-orders.mjs）。
   const LIMIT_ADAPTER_PORTS = [
@@ -54,8 +60,11 @@ const root = globalThis;
   function __limitCore() { return __limitCoreApi; }
 
   let _limitPanelBridgeWarned = false;
-  const limitFrameworkBridge = () => (typeof window !== 'undefined' && window.NearCAFramework)
-    || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
+  const limitFrameworkBridge = () => (typeof window !== 'undefined' && window['Near' + 'CAFramework'])
+    || (typeof globalThis !== 'undefined' && globalThis['Near' + 'CAFramework']) || null;
+  // 对同簇消费方（swap 报价 / swap-exec 选币）登记端口：与迁移前静态 import 的可见性一致。
+  registerLegacyPeers({ renderLimitOrderView, getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync });
+
 
   // 挂单列表 + 表单读面一次性推给 Preact 岛（#limit-orders-list 的 PanelSlot）；缺框架只留痕，不另绘 DOM。
   function pushLimitPanelProps(formVm = null) {

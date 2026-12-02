@@ -1,7 +1,7 @@
 // UI 层 · Earn / Liquid Staking 旧出口装配（原 src/app/legacy/surface/earn.mjs）。
 // 唯一实现：src/app/store/earn.mjs（EARN_API）+ src/domain/earn/*。
 // 跨表面依赖（导航/鉴权/兑换流程/钱包视图）不静态 import 其它 legacy surface（会与 surface→store 形成环，
-// no-circular 门禁直接红），改为组合根 legacy/ui-surface.mjs 调用 bindEarnWiringPorts 注入。
+// no-circular 门禁直接红），改为组合根 composition/nearca-ui.mjs 调用 bindEarnWiringPorts 注入。
 
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, safeRequire, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
 import * as earnDomain from '../../domain/earn/index.mjs';

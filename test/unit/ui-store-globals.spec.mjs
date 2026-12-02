@@ -148,9 +148,9 @@ describe('交易详情弹窗接线点（取代 window.NearCAUI.openTxDetailSheet
   });
 });
 
-describe('组合根接线：main.jsx 把 surface 的同一份实现注册给面板', () => {
-  it('import main.jsx 之后，接线点持有 surface.openTxDetailSheet 的同一引用', async () => {
-    const surface = await import('../../src/app/legacy/surface/wallet.mjs');
+describe('组合根接线：main.jsx 把 wallet-host 的同一份实现注册给面板', () => {
+  it('import main.jsx 之后，接线点持有 wallet-host.openTxDetailSheet 的同一引用', async () => {
+    const surface = await import('../../src/app/store/wallet-host.mjs');
     await import('../../src/app/main.jsx');
     expect(typeof surface.openTxDetailSheet).toBe('function');
     expect(getTxDetailOpener()).toBe(surface.openTxDetailSheet);

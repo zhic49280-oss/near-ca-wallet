@@ -6,7 +6,7 @@
 // 本模块只做「取数编排 + 视图模型装配 + 状态写回」，不新增任何 DOM 写入路径：三个弹窗的 DOM 由 Preact 面板独占
 // （`__NEARCA_TOKEN_DETAIL_SHEET__`），历史遗留的 innerHTML 兜底只在没有 Preact 宿主时原样保留。
 //
-// 状态归属：详情弹窗 state（`_tokenDetailState`）与最近合并/矿池收益列表仍留在旧层（surface/wallet 拥有），
+// 状态归属：详情弹窗 state（`_tokenDetailState`）与最近合并/矿池收益列表仍由 store/wallet-host.mjs 拥有，
 // 通过 `createTokenDetailFeature(deps)` 的端口读写，不持有第二份副本；未传 deps 即抛 TOKEN_DETAIL_HOST_MISSING。
 
 import * as tdHistory from '../../domain/wallet/token-detail-history.mjs';

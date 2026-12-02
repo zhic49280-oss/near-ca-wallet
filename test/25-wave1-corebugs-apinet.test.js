@@ -55,9 +55,9 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
 
 test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
-    ['src/app/legacy/surface/perps.mjs', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
+    ['src/app/store/perps-ui.mjs', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
     ['src/app/store/hub-wiring.mjs', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
-    ['src/app/legacy/surface/limit.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
+    ['src/app/store/limit-ui.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/app/store/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
     ['src/domain/wallet/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
   ];

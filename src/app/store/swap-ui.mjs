@@ -1,18 +1,27 @@
 // legacy surface module: swap
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）；L3-F3 上提为 store 层装配：不再静态 import 仍是
+// legacy surface 的模块（send / wallet）与同簇的 swap-exec，改为经 legacy-peers 按名取用；limit 簇同为本卡
+// 迁移的 store 模块，但渲染回流仍在运行期发生（渲染限价视图），同样走端口表，静态依赖保持单向。
+// 跨模块可变状态集中在 ./legacy-shared-state.mjs。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, escapeHtml, formatBal, formatTokenPrice, formatUsd, getContracts, getIntents, getState, getTokens, resetFormFields, safeRequire, shortenAddr, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { renderLimitOrderView } from './limit.mjs';
-import { EVM_CHAIN_KEYS, getWalletNativeBalanceForToken } from './send.mjs';
-import { __swapOrders } from './swap-exec.mjs';
-import { getExplorerTxUrl, getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
-import { createTxFlowUi } from '../../store/tx-flow-ui.mjs';
-import { createSwapState } from '../../store/swap-state.mjs';
-import { createSwapCatalogFeature } from '../../../domain/swap/catalog.mjs';
-import { createSwapQuoteFeature } from '../../../domain/swap/quote.mjs';
+import { shared } from './legacy-shared-state.mjs';
+import { $, escapeHtml, formatBal, formatTokenPrice, formatUsd, getContracts, getIntents, getState, getTokens, resetFormFields, safeRequire, shortenAddr, t, toUserFriendlyError } from './legacy-core.mjs';
+import { legacyPeerFn } from './legacy-peers.mjs';
+import { DEFAULT_EVM_CHAIN_KEYS as EVM_CHAIN_KEYS } from '../../domain/wallet/balance-sync-flow.mjs';
+import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.mjs';
+import { createTxFlowUi } from './tx-flow-ui.mjs';
+import { createSwapState } from './swap-state.mjs';
+import { createSwapCatalogFeature } from '../../domain/swap/catalog.mjs';
+import { createSwapQuoteFeature } from '../../domain/swap/quote.mjs';
 const root = globalThis;
+
+  // 迁移期端口：仍是 surface 的实现（send 的余额读法 / limit 的视图刷新 / swap-exec 的订单 API）按名取用。
+  const renderLimitOrderView = legacyPeerFn('renderLimitOrderView');
+  const getWalletNativeBalanceForToken = legacyPeerFn('getWalletNativeBalanceForToken');
+  const __swapOrders = legacyPeerFn('__swapOrders');
+  const getSymbolPrice = legacyPeerFn('getSymbolPrice');
+  const getTokenUnitPrice = legacyPeerFn('getTokenUnitPrice');
+
 
   /** 框架实例：旧全局出口在浏览器里由 framework-ui.js 发布，Node 单测可注入 globalThis。 */
   function __swapFramework() {

@@ -108,23 +108,23 @@ test('v6.11 Orderbook 10-Level Alignment, Coin Units on Depth Bar & Zero Wallet/
 // INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.12 Core Fixes: prlscan.com URLs, Instant RHEA Icon, Dynamic Icon Cache, PRL Optimistic Spend & Silky PTR', async () => {
   // 1. Canonical prlscan.com URLs (no dead explorer.prlscan.com)
-  // F4：src/ui-controller.js 已删除；改为扫描 legacy 表面/模块的当前源码（行为断言在下方）。
-  const legacyRoot = path.join(ROOT_DIR, 'src/app/legacy');
+  // F4：src/ui-controller.js 已删除；改为扫描 src/app 当前源码（行为断言在下方）。
+  const sourceRoot = path.join(ROOT_DIR, 'src/app');
   const miningRoots = [
     path.join(ROOT_DIR, 'src/domain/mining'),
     path.join(ROOT_DIR, 'src/chains/pearl')
   ];
-  const legacyFiles = fs.readdirSync(legacyRoot, { recursive: true })
-    .filter((f) => /\.(mjs|js)$/.test(String(f)))
-    .map((f) => path.join(legacyRoot, String(f)));
+  const sourceFiles = fs.readdirSync(sourceRoot, { recursive: true })
+    .filter((f) => /\.(mjs|js|jsx)$/.test(String(f)))
+    .map((f) => path.join(sourceRoot, String(f)));
   for (const extraRoot of miningRoots) {
     const extra = fs.readdirSync(extraRoot, { recursive: true })
       .filter((f) => /\.(mjs|js)$/.test(String(f)))
       .map((f) => path.join(extraRoot, String(f)));
-    legacyFiles.push(...extra);
+    sourceFiles.push(...extra);
   }
-  assert.ok(legacyFiles.length > 0, 'expected legacy sources to scan');
-  for (const file of legacyFiles) {
+  assert.ok(sourceFiles.length > 0, 'expected source files to scan');
+  for (const file of sourceFiles) {
     assert.equal(fs.readFileSync(file, 'utf8').includes('explorer.prlscan.com'), false,
       `${path.relative(ROOT_DIR, file)} must not reference dead explorer.prlscan.com`);
   }

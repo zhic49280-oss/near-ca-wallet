@@ -104,6 +104,12 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L3-G · legacy 表面层整体删除（2026-12-02，`hermes-subagent/subagent-sa-0-cf08827e`）**：三条并行分支（E5 wallet/send/wc/security、F3 perps/swap/swap-exec/limit、F 入口与零碎 surface）合出终局，`src/app/legacy/` 目录整体删除（`ls src/app/legacy` 不存在）：
+  - 保留/归属：`store/{wallet,send,wc,security}-host.mjs`（E5）、`store/{perps,swap,swap-exec,limit}-ui.mjs`（F3）、`store/{lifecycle,navigation-host,onboarding-host,dapp-session,hyperliquid,intents}.mjs`（F）与 `composition/{index,nearca-ui,limit-orders-global}.mjs`（F）。
+  - 断环方式：E5 的 `store/host-ports.mjs` 惰性端口表（含 `platform.*` Infra/Chains 注入）与 F3 的 `store/legacy-peers.mjs` 登记表合并，两者都在 `composition/index.mjs` 求值期一次性登记同一份函数/对象引用；原 `legacy/host-wiring.mjs` 删除，平台能力改在组合根 import 并登记，store 层零 Infra/Chains import（check:deps 556 模块 0 违规）。
+  - 测试：结构类源码扫描改指新落点（`test/{07,12,17,19,25}`、`ui-store-globals`），断言口径不变；`docs/ui-globals-baseline.json` 重写为 8 文件 45 引用（只减）。
+  - 验收：`npm run build`；`npx vitest run` 260 文件 / 3,490 例；`npm test` 357 例（含真实浏览器 E2E）；`check:deps` / `check:legacy`（0 片）/ `check:ui-globals` / `check:file-size` 全绿。
+  - 风险：① `NearCAUI/globalHandlers` 与 `NearCA*` 旧全局仍发布（E2E 与 Node 旧测试消费），消费清零后才能删；② 端口缺失时 store 的宿主能力为 fail-closed（no-op / 显式报错），单独 import store 模块不装配组合根不可用；③ `store/legacy-core.mjs` 的 `safeRequire` 仍是过渡端口。
 - **L3-F · 入口与 7 个零碎 surface 收口（2026-12-02，`hermes-subagent/subagent-sa-3-e94e7409`）**：删除 `legacy/{ui-surface,boot-surface,index}.mjs` 与 `surface/{lifecycle,navigation,onboarding,intents,dapp,hyperliquid,limit-orders-globals}.mjs`（共 10 文件），legacy 目录只剩其它卡负责的 11 个 surface；`main.jsx` / `App.jsx` 不再 import 任何 `legacy/` 入口：
   - 新增 `src/app/composition/`（UI 唯一组合根）：`nearca-ui.mjs` = 原 ui-surface 的 NearCAUI/globalHandlers/Node 表面发布；`limit-orders-global.mjs` = 三链限价单适配器 + Domain 数学/错误文案组合；`index.mjs` = 求值顺序 + 端口注入 + DOMContentLoaded 启动 + tx-detail 接线 + Node 表面补 `limitOrders/hyperliquid`。`.dependency-cruiser.cjs` 的 `ui-no-chains-or-infra` 组合根例外从 `src/app/legacy/` 扩到 `src/app/(legacy|composition)/`（同一类例外，随过渡全局删除）。
   - `surface/lifecycle` → `src/app/store/lifecycle.mjs`、`surface/navigation` → `store/navigation-host.mjs`、`surface/onboarding` → `store/onboarding-host.mjs`、`surface/dapp` → `store/dapp-session.mjs`：跨 surface 能力改为 `install*Ports()` 注入（组合根接线），store 不再静态 import surface，消除 no-circular；`legacy/surface/{earn,hub,perps,security,send,swap-exec,wallet,wc}` 只改 import 说明符。

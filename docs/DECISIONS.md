@@ -2195,3 +2195,13 @@
 - **决定三（纯 Domain 依赖的出口直接进 store）**：`intents`（只组装 `domain/swap/intents-api.mjs`）与 `hyperliquid`（只组装 `domain/perps/hl-service.mjs`）不需要跨层组合，直接落 `store/intents.mjs` / `store/hyperliquid.mjs`；`limit-orders-globals` 必须组合 Chains 适配器 + Domain 数学/文案，只能留在组合根。
 - **后果**：删除 10 个 legacy 文件；`legacy/` 仅剩其它卡负责的 11 个 surface；`main.jsx`/`App.jsx` 零 legacy import。`npm run build`、Vitest 260 文件/3,489 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
 - **剩余风险**：① 组合根仍静态 import 剩余 11 个 surface 与 Infra（等其它卡删完）；② `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens` 仍发布（真实消费方存在），清零后再删；③ `ui-globals` 基线重写为 61 条（总数不变，仅文件路径迁移）；④ 端口注入依赖组合根先求值，单独 import store/lifecycle 且不装配端口时渲染会被跳过（fail-closed）。
+
+## 2026-12-02 · L3-G：legacy 表面层整体删除（`src/app/legacy/` 消失）
+
+- **背景**：三条并行分支各自删掉 4~10 个 surface（wallet/send/wc/security、perps/swap/swap-exec/limit、入口+lifecycle/navigation/onboarding/intents/dapp/hyperliquid/limit-orders），但都改同一批入口文件，直接 merge 冲突。最终以 F 分支的 `composition/` 为基准合并，再取另两条分支的 store 模块。
+- **决定一（组合根唯一装配）**：`composition/index.mjs` 承担全部求值顺序、端口注入、tx-detail 接线、DOMContentLoaded 启动与 Node 表面补充；`nearca-ui.mjs` 只发布 `NearCAUI/globalHandlers` 与 Node 旧表面。组合根 import 剩余宿主模块改指 `store/*`，不再有 `legacy/` 路径。
+- **决定二（两张端口表在组合根合并）**：E5 的 `store/host-ports.mjs`（`platform.*` + 跨宿主同名能力，`hostDeps()` 代理）与 F3 的 `store/legacy-peers.mjs`（`legacyPeerFn` 按名转发）都保留，登记点从 `legacy/host-wiring.mjs` / `legacy/ui-surface.mjs` 统一搬到 `composition/index.mjs`。原 `legacy/host-wiring.mjs` 的 Infra/Chains import（WC SDK、签名器、链端口、QR、balance fanout、device-auth）原样上移组合根，store 层保持零底层 import。
+- **决定三（契约不变，只改落点）**：`send-host` 已导出 F3 需要的 `getSendSourceEntriesForWallet / isNativeSendAsset / getWalletNativeBalanceForToken`，`wallet-host` 已导出 `getSymbolPrice / getTokenUnitPrice`，因此 `registerLegacyPeers` 无需新增实现；`nearca-ui` 的 `NearCAUI/globalHandlers` 键集合逐字未变（257 项）。
+- **测试**：结构扫描从 `src/app/legacy` 改扫 `src/app/{composition,store}`（`test/{07,12,19}`）、`test/25` 的 perps/limit 路径改 `store/*-ui.mjs`、`test/17` 的缓存版本读 `store/wc-host.mjs`、`ui-store-globals` 改读 `store/wallet-host.mjs`；断言内容未改。`ui-globals` 基线 11 文件 53 引用 → 8 文件 45 引用。
+- **后果**：删除 `src/app/legacy/` 全部文件（最后 15 个 surface + 入口），新增 `store/{host-ports,legacy-peers,*-host,*-ui}.mjs` 与 `composition/*`。`npm run build`、Vitest 260 文件 / 3,490 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
+- **剩余风险**：① `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens/State/Contracts/Intents` 旧全局仍发布（E2E 与 Node 旧测试仍消费），清零后才能删除；② 端口表登记必须在组合根求值后，若单独 import store 模块而不装配端口，宿主能力 fail-closed；③ `store/legacy-core.mjs` 的 `safeRequire` 与 `chains/shared/contracts-surface.mjs` 的全局发布仍是过渡出口。

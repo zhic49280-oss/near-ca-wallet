@@ -3,7 +3,7 @@
 // 职责：Domain 纯函数装配、State 落笔、表单状态机推进、链适配器端口注入与 Preact 视图模型推送。
 // 数值/判定全部来自同目录 price/selection/form-model/dcl-tuning/market-context/action-runner；
 // 依赖规则：不 import UI / Infra，不读 window/globalThis 的 UI 全局；DOM/State/格式化/t 能力由
-// UI 组合根（src/app/legacy/surface/limit.mjs）以端口注入。DOM 落笔仍由 Preact（LimitOrder*.jsx）独占。
+// UI 组合根（src/app/store/limit-ui.mjs）以端口注入。DOM 落笔仍由 Preact（LimitOrder*.jsx）独占。
 import {
   resolveLimitExpiry,
   normalizeLimitExpiryDays,

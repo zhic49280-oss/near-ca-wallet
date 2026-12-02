@@ -14,7 +14,7 @@ test('M5.1: cache version parity across shipped entry points', () => {
   const indexText = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
   const onboardText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
   const coreText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/legacy-core.mjs'), 'utf8');
-  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/wc.mjs'), 'utf8');
+  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/wc-host.mjs'), 'utf8');
 
   const swCacheMatch = swText.match(/const\s+CACHE_NAME\s*=\s*'nexus-wallet-v([^']+)'/);
   assert.ok(swCacheMatch, 'sw.js should define CACHE_NAME');
@@ -32,7 +32,7 @@ test('M5.1: cache version parity across shipped entry points', () => {
   extractVersions(indexText, 'index.html');
   extractVersions(onboardText, 'AppShellViews.jsx');
   extractVersions(coreText, 'store/legacy-core.mjs');
-  extractVersions(wcText, 'surface/wc.mjs');
+  extractVersions(wcText, 'store/wc-host.mjs');
 });
 
 // INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。

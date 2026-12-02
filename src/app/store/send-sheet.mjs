@@ -3,7 +3,7 @@
 // 只做 UI 编排：表单读写（State + DOM 双写）、视图模型推送、跨链报价调度、路由摘要与薄 delegate；
 // 校验/Gas 校准/最大可花/报价参数/执行编排全在 src/domain/send/*（签名广播仍走 Chains，由 Domain 出口发起）。
 // 依赖规则：UI → Domain 直接静态 import；宿主依赖（DOM/State/格式化/回执/框架面板桥）由旧分片薄桥
-// src/app/legacy/surface/send.mjs 以端口注入。模块不再读旧全局桥、不再 safeRequire。
+// src/app/store/send-host.mjs 以端口注入。模块不再读旧全局桥、不再 safeRequire。
 
 import * as sendInput from '../../domain/send/input.mjs';
 import * as sendAsset from '../../domain/send/send-asset.mjs';

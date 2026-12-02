@@ -2,7 +2,7 @@
 // .near 域 / 联系人 / 生物识别卡 / 挖矿 Pro / Solana 租金回收 / NEAR 存储回收。
 // 唯一实现：src/app/store/near-keys.mjs、src/domain/{tools,contacts}、src/chains/{near/storage,solana/rent}。
 // 跨表面依赖（导航/安全/发送/兑换/钱包视图/生命周期）不静态 import 其它 legacy surface——那会与
-// surface→store 形成双向环（no-circular 门禁变红）；改由组合根 legacy/ui-surface.mjs 调 bindHubWiringPorts 注入。
+// surface→store 形成双向环（no-circular 门禁变红）；改由组合根 composition/nearca-ui.mjs 调 bindHubWiringPorts 注入。
 
 import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
