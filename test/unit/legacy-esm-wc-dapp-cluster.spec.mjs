@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 import * as wcCore from '../../src/app/legacy/modules/wc-core.mjs';
 import * as wcFlow from '../../src/app/legacy/modules/wc-flow.mjs';
-import * as nearKeys from '../../src/app/legacy/modules/near-keys.mjs';
+import * as nearKeys from '../../src/app/store/near-keys.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
 import * as dappBrowser from '../../src/app/legacy/modules/dapp-browser.mjs';
@@ -83,7 +83,6 @@ describe('钱包/WC/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
     const bridges = [
       ['NearCAWalletConnectCore', wcCore.WC_CORE_API],
       ['NearCAWalletConnectFlow', wcFlow.WC_FLOW_API],
-      ['NearCANearKeys', nearKeys.NEAR_KEYS_API],
       ['NearCADappBrowser', dappBrowser.DAPP_BROWSER_API]
     ];
     for (const [key, api] of bridges) {
@@ -92,6 +91,8 @@ describe('钱包/WC/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
     }
     expect(typeof wcCore.WC_CORE_API.bindWalletConnectCoreHost).toBe('function');
     expect(typeof wcFlow.WC_FLOW_API.bindWalletConnectFlowHost).toBe('function');
+    // NEAR keys 已下沉 src/app/store/near-keys.mjs：不再发布全局桥，surface 静态 import 并绑定宿主。
+    expect(globalThis['Near' + 'CANearKeys']).toBeUndefined();
     expect(typeof nearKeys.NEAR_KEYS_API.bindNearKeysHost).toBe('function');
     expect(typeof dappBrowser.DAPP_BROWSER_API.bindDappBrowserHost).toBe('function');
     // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。

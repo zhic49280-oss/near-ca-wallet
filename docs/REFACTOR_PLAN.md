@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
+  - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。
+  - `legacy/modules/chain-contracts.mjs`(274) → `src/chains/shared/contracts.mjs`（纯搬运，宿主仍由 `surface/contracts.mjs` 注入；Chains 不依赖 UI/Domain）。
+  - `legacy/modules/near-keys.mjs`(428) → `src/app/store/near-keys.mjs`（Domain `near-keys`/`near-keys-flow` 改静态 import；Chains `keys-ops` 仍经宿主端口，私钥不出 Chains）。
+  - `legacy/modules/earn.mjs`(261) → `src/app/store/earn.mjs`（编排仍在 `domain/earn/earn-controller.mjs`，本模块只做 DOM 落笔与交互转发）。
+  - `surface/{wallet,hub,earn,contracts}.mjs` 改静态 import + 一次宿主绑定；`legacy/index.mjs` 去掉四行注册；新增 `test/unit/domain-balance-sync-price-facade.spec.mjs` 7 例已知答案（价格优先级/图标回退/中英 TVL/池 TVL 退化 `--`）；`wallet-balance-wiring` 的桥计数器断言改为「10 条 EVM 计划各抓一次」真实行为。
+  - 验收：`npm run build`；`npx vitest run` 256 文件 / 3,436 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`/`check:legacy`/`check:ui-globals`/`check:file-size` 全绿。
 <<<<<<< HEAD
 - **最后一个手写经典脚本退役：`src/dapp-browser.js`（2,236 行 / 88 KB）拆入四层（2026-12-02，`wt/l3-dapp`）**：
   - **Chains**：`src/chains/shared/dapp-request-core.mjs`(211，错误契约/来源标签/授权与设备验证端口/桥接 Uint8Array 还原)、`src/chains/evm/dapp-request.mjs`(474，EVM 读请求 + personal_sign/eth_sign/typed-data/sendTransaction、EIP-712 prune、无限授权解码、MPC yParity 恢复)、`src/chains/solana/dapp-request.mjs`(136)、`src/chains/near/dapp-request.mjs`(285，NEP-413 与交易批量)、`src/chains/shared/dapp-router.mjs`(16)。私钥/seed 只在对应链模块内交给 contracts。

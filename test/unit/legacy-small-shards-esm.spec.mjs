@@ -22,7 +22,11 @@ const MIGRATED = {
   'near-storage': 'NearCANearStorage',
   'qr-scanner': 'NearCAQrScanner',
   'swap-state': 'NearCASwapState',
-  'swap-orders': 'NearCASwapOrders'
+  'swap-orders': 'NearCASwapOrders',
+  'chain-contracts': 'NearCAContractsMjs',
+  'earn': 'NearCAEarn',
+  'near-keys': 'NearCANearKeys',
+  'balance-sync': 'NearCABalanceSync'
 };
 
 describe('legacy 模块下沉契约', () => {
@@ -55,7 +59,11 @@ describe('legacy 模块下沉契约', () => {
       '../../src/infra/qr/scanner.mjs',
       '../../src/app/store/swap-state.mjs',
       '../../src/app/store/swap-orders.mjs',
-      '../../src/domain/swap/orders.mjs'
+      '../../src/domain/swap/orders.mjs',
+      '../../src/chains/shared/contracts.mjs',
+      '../../src/app/store/earn.mjs',
+      '../../src/app/store/near-keys.mjs',
+      '../../src/app/store/balance-sync.mjs'
     ];
     for (const rel of targets) {
       const mod = await import(rel);

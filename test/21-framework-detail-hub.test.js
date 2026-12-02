@@ -207,8 +207,8 @@ test('FW-3.4: ui-controller integrations exist, preserve fallback, and stay unde
     // 代币详情弹窗的渲染已整体迁入 Preact（components/TokenDetailPanel.jsx）。
     ['../../app/components/TokenDetailPanel.jsx', '__NEARCA_TOKEN_DETAIL_SHEET__'],
     ['../../app/legacy/surface/hub.mjs', 'fw.mountContactsPanel'],
-    // 180 的编排已迁入 src/app/legacy/modules/near-keys.mjs。
-    ['../../app/legacy/modules/near-keys.mjs', 'fw.mountNearKeysPanel'],
+    // 180 的编排已迁入 src/app/store/near-keys.mjs。
+    ['../../app/store/near-keys.mjs', 'fw.mountNearKeysPanel'],
     ['../../app/legacy/surface/hub.mjs', 'fw.mountSolRentPanel'],
     ['../../app/legacy/surface/hub.mjs', 'fw.mountNearStoragePanel']
   ];

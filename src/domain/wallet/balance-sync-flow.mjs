@@ -436,3 +436,44 @@ export function runOptimisticChainSpendFlow({
   }
   return { prevBal, spentTotal, nextBal };
 }
+
+/**
+ * 价格 / 图标 / TVL 展示外观（迁移自 legacy/modules/balance-sync.mjs 的薄包装）。
+ * 状态与代币表由调用方注入（Domain 不 import UI / State），价格索引缓存对象由本工厂持有；
+ * 与旧实现同口径：缺价返回 null（UI 显示 --），绝不写 0 冒充行情。
+ */
+export function createBalanceSyncPriceFacade({ getState = () => ({}), getTokens = () => ({}) } = {}) {
+  const cache = createPriceIndexCache();
+  const state = () => getState() || {};
+  const tokens = () => getTokens() || {};
+  const queryParams = () => ({
+    liveTokens: state().liveTokens || [],
+    coreTokens: tokens().UNIFIED_CORE_TOKENS || [],
+    dynamicSolTokens: state().dynamicSolTokens || [],
+    dexTokensByChain: tokens().DEX_CHAIN_TOKENS || {},
+    pricesUpdatedAt: state().pricesUpdatedAt || 0,
+    balanceAggregate: defaultBalanceAggregate
+  });
+  const symbolPrice = (symbol) => resolveCachedSymbolPrice(cache, { symbol, ...queryParams() });
+  const findTokenByAssetId = (assetId, chain) => {
+    const table = tokens();
+    return typeof table.findTokenByAssetId === 'function' ? table.findTokenByAssetId(assetId, chain) : null;
+  };
+  return {
+    reset() {
+      cache.map = new Map();
+      cache.liveRef = null;
+      cache.liveLen = -1;
+      cache.solLen = -1;
+      cache.updatedAt = -1;
+    },
+    priceQueryParams: queryParams,
+    rebuildPriceIndex: () => rebuildPriceIndexCache(cache, queryParams()),
+    getSymbolPrice: symbolPrice,
+    getTokenUnitPrice: (tok) => resolveTokenUnitPrice({ token: tok, findTokenByAssetId, getSymbolPrice: symbolPrice }),
+    getSymbolIcon: (symbol) => resolveSymbolIconUrl({ symbol, iconMap: tokens().TOKEN_ICON_MAP, liveTokens: state().liveTokens }),
+    getPoolIconUrl: (pool) => resolvePoolIconUrl({ pool, iconMap: tokens().TOKEN_ICON_MAP, liveTokens: state().liveTokens }),
+    formatCompactTvlNum: (val) => formatCompactTvlNumber(val, state().lang),
+    formatPoolTvlDisplay: (pool) => formatPoolTvlDisplayText(pool, { lang: state().lang, getSymbolPrice: symbolPrice })
+  };
+}

@@ -19,8 +19,8 @@ function readPart(relPath) {
 
 // INVARIANT(B)：安全顺序门禁——用户确认弹窗必须先于生物识别；生物识别宿主在 Node 不存在，扫描即目标。
 test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecurityAuthAsync & removes zombie hub-mpc-*', () => {
-  // 编排已迁入 src/app/legacy/modules/near-keys.mjs（180 分片只剩宿主注入与同名转发），断言口径不变。
-  const src180 = readPart('src/app/legacy/modules/near-keys.mjs');
+  // 编排已迁入 src/app/store/near-keys.mjs（180 分片只剩宿主注入与同名转发），断言口径不变。
+  const src180 = readPart('src/app/store/near-keys.mjs');
 
   // Verify zombie hub-mpc-* handlers are removed
   assert.equal(/hub-mpc-evm-address|recomputeHubMpcAddress|copyHubMpcAddress|executeHubMpcSign/.test(src180), false);
@@ -47,7 +47,7 @@ test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecur
 
 test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage, Mining & WalletConnect parts', () => {
   const filesToCheck = [
-    'src/app/legacy/modules/near-keys.mjs',
+    'src/app/store/near-keys.mjs',
     'src/app/legacy/surface/hub.mjs',
     'src/app/legacy/modules/wc-core.mjs',
     'src/app/legacy/modules/wc-flow.mjs',

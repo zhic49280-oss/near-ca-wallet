@@ -9,6 +9,7 @@ import { verifySecurityAuthAsync } from './security.mjs';
 import { closeTxFlowModal, createTxStepperController, getTxFlowChainName, openTxPreviewModalAsync } from './swap.mjs';
 import { formatPoolTvlDisplay, getPoolIconUrl, recordWalletActivity, refreshAllBalancesAsync, renderTokenDetailSheet } from './wallet.mjs';
 import * as earnDomain from '../../../domain/earn/index.mjs';
+import { EARN_API } from '../../store/earn.mjs';
 import {
   getEarnPoolAvailableBalance as domainGetEarnPoolAvailableBalance,
   getFilteredStakingPools as domainGetFilteredStakingPools,
@@ -23,7 +24,7 @@ const root = globalThis;
   // ==================== Earn / Liquid Staking Helpers（ESM 直连） ====================
   // 唯一实现：src/domain/earn/{ui-helpers,pools,available}.mjs（不再经 globalThis.NearCA* 桥 / safeRequire）。
   // 本分片只做依赖注入（t / contracts / staking.lockDays）与同名转发，保留原 IIFE 内的绑定形状。
-  // earnUiFn 仍供 legacy/modules/earn.mjs 按名字取 Domain 纯函数，缺名字时只告警一次并返回 null。
+  // earnUiFn 仍供 app/store/earn.mjs 按名字取 Domain 纯函数，缺名字时只告警一次并返回 null。
 
   const _earnUiWarned = new Set();
   const earnUiFn = (name) => {
@@ -45,7 +46,7 @@ const root = globalThis;
   const refreshEarnMetricsAsync = refreshStakingMetrics;
   const executeSelectedStakeInner = () => getEarnCtrl().executeStakeInner();
   // ==================== Earn / Liquid Staking（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/earn.mjs（模块求值发布 globalThis['Near'+'CAEarn']）。
+  // 唯一实现 src/app/store/earn.mjs（本片静态 import 并注入宿主端口，不再经 globalThis 桥）。
   // 本分片只留旧层专属的两件事：质押池列表的 Preact 挂载 + 无框架 innerHTML 兜底、UI 入口同名转发。
   // 169 通过宿主端口取 getEarnCtrl()，名字与返回形状保持不变；编排/状态机仍在 src/domain/earn/。
 
@@ -54,13 +55,7 @@ const root = globalThis;
   let __earnApi = null;
   function __earn() {
     if (__earnApi) return __earnApi;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    let api = g ? g['Near' + 'CAEarn'] : null;
-    if (api && api.EARN_API) api = api.EARN_API;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/earn.mjs';
-    if (!api && typeof safeRequire === 'function') { const mod = safeRequire(rel); api = (mod && mod.EARN_API) || mod; }
-    if (!api) throw new Error('[earn] module unavailable (src/app/legacy/modules/earn.mjs)');
+    const api = EARN_API;
     __earnApi = api;
     api.bindEarnHost({
       $, getState, getContracts, getTokens, t, escapeHtml, shortenAddr, formatBal, isValidHttpsUrl, earnUiFn, safeRequire,
