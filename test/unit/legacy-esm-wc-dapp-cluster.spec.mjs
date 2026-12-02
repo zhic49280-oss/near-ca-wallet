@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as nearKeys from '../../src/app/legacy/modules/near-keys.mjs';
+import * as nearKeys from '../../src/app/store/near-keys.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
 import * as dappBrowser from '../../src/app/legacy/modules/dapp-browser.mjs';
@@ -52,6 +53,7 @@ describe('钱包/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
       expect(globalThis[key], `${key} 必须由模块求值发布`).toBe(api);
       expect(typeof api).toBe('object');
     }
+
     expect(typeof nearKeys.NEAR_KEYS_API.bindNearKeysHost).toBe('function');
     expect(typeof dappBrowser.DAPP_BROWSER_API.bindDappBrowserHost).toBe('function');
     // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。

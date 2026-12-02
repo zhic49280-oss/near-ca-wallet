@@ -1,12 +1,10 @@
-// 原 src/parts/chain-contracts/*.part.js（18 片 / 252 行）→ ESM 唯一实现。
+// Chains 层 · 合约/常量出口与各链宿主装配（迁移自 legacy/modules/chain-contracts.mjs）。
 // 宿主依赖（root / safeRequire / getInfra / getChainsShared / requireLegacyModule / getApi）
-// 由旧分片薄桥 src/parts/chain-contracts/000-config-evm-chains.part.js 在首次访问时注入；
-// 模块本身不 import 任何上层（depcruise: UI 不得依赖 Chains/Infra），也不持有 IIFE 作用域。
+// 由 UI 组合根 src/app/legacy/surface/contracts.mjs 在首次调用时注入；
+// 模块本身不 import 任何上层（depcruise: Chains 不得依赖 UI/Domain），也不持有 IIFE 作用域。
 //
-// 约定（与 modules/earn-helpers.mjs 同一模式）：
-//   模块求值即把 API 发布到宿主全局桥（BRIDGE_KEY 见文件末尾）；
-//   旧分片是经典脚本，浏览器里没有 require，只能走全局桥（framework-ui.js 求值时发布，早于任何调用）；
-//   Node 单测 / 旧测试走 safeRequire(变量路径) 回退到同一份模块（不是第二份实现）。
+// surface/contracts.mjs 静态 import 本模块并调用 bindContractsHost 注入宿主能力，
+// 不再经 globalThis 全局桥分发；Node 单测直接 import 同一份 ESM。
 //
 // 数据表不复制：EVM_CHAINS / DEFAULT_GAS_BUFFERS / NEAR_DCL_POOLS 是只读 lazy 代理，
 // STAKING_POOLS 直接指向 nearCAInfra.STAKING_POOLS 同一数组。
@@ -235,7 +233,7 @@ export const fetchEvmAccountStakingPositionsAsync = forward(storage, 'fetchEvmAc
 export const unstakeJupiterDao = forward(storage, 'unstakeJupiterDao'); export const exitLiquidStakingToken = forward(storage, 'exitLiquidStakingToken');
 
 /**
- * 旧分片按名取用的桥（分片是经典脚本，浏览器里只能读这一个全局对象）。
+ * 按名取用的桥（surface/contracts.mjs 静态 import 后按名转发；不再写 globalThis）。
  * 与模块命名空间同构；由 bindContractsHost 解析的常量用 getter 转发，避免求值时快照成 null。
  */
 export const CONTRACTS_BRIDGE = {
@@ -266,9 +264,5 @@ export const CONTRACTS_BRIDGE = {
   fetchEvmAccountStakingPositionsAsync, redeemErc4626Vault, unstakeJupiterDao, exitLiquidStakingToken
 };
 
-const BRIDGE_KEY = 'Near' + 'CAContractsMjs';
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/contracts.mjs。
 
-if (typeof globalThis !== 'undefined') {
-  // 用计算属性写入：check:ui-globals 只统计「宿主全局点号访问」的字面量引用。
-  globalThis[BRIDGE_KEY] = CONTRACTS_BRIDGE;
-}

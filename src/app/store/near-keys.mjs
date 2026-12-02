@@ -1,11 +1,15 @@
-// 原 src/parts/ui-controller/180-near-keys.part.js（347 行）→ ESM 唯一实现。
+// UI 层 · NEAR 账户 / 访问密钥面板编排（迁移自 legacy/modules/near-keys.mjs）。
 // 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.mjs；衍生：src/chains/near/keys-ops.mjs。
 // 本模块只做 Domain/Chains 调用编排、视图模型整形与 DOM 端口调用，不持有私钥逻辑（派生全部经 getCrypto / chains）。
-// 宿主依赖（getCrypto / getState / getContracts / getIntents / $ / t / 安全验证 / 面板挂载端口）由 180 分片薄桥
-// 在首次调用时注入；模块本身不 import 上层，也不持有 IIFE 作用域。Node 单测可直接 import。
+// Domain 侧静态 import（UI → Domain 合法）；Chains 的 keys-ops 经宿主端口注入（UI 不得直连 Chains）。
+// 宿主依赖（getCrypto / getState / getContracts / getIntents / $ / t / 安全验证 / 面板挂载端口）由
+// surface/hub.mjs 静态 import 后注入；模块不再向 globalThis 发布桥。Node 单测可直接 import。
+
+import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
+import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
 
 let _host = null;
-const _nkMods = {};
+let _nearKeysOpsModule = null;
 let _nearKeysWarned = false;
 let _nearKeysPanelWarned = false;
 let _nearKeyActionBusy = false;
@@ -54,19 +58,20 @@ const frameworkBridge = () => {
   return (typeof window !== 'undefined' && window[fwKey]) || (g && g[fwKey]) || null;
 };
 
-function nearMod(bridgeKey, fallbackPath, feature) {
-  if (_nkMods[bridgeKey]) return _nkMods[bridgeKey];
+// Domain 侧：唯一实现在 src/domain/wallet/{near-keys,near-keys-flow}.mjs，静态 import（不再经 execution 桥）。
+const requireNearKeysView = () => nearKeysViewModule;
+const requireNearKeysFlow = () => nearKeysFlowModule;
+// Chains 侧：keys-ops 仍由 UI 组合根注入（私钥派生只在 chains 内），缺失时 fail-closed 并只告警一次。
+const requireNearKeysOps = (feature) => {
+  if (_nearKeysOpsModule) return _nearKeysOpsModule;
   const execution = typeof host().getExecution === 'function' ? host().getExecution() : null;
-  const mod = (execution && execution[bridgeKey]) || host().safeRequire(fallbackPath) || null;
-  if (mod) return (_nkMods[bridgeKey] = mod);
-  if (!_nearKeysWarned) { _nearKeysWarned = true; console.warn(`[legacy] NEAR keys bridge unavailable (${bridgeKey}); feature=${feature}`); }
+  const mod = (execution && execution.nearKeysOps) || host().safeRequire('./chains/near/keys-ops.mjs') || null;
+  if (mod) return (_nearKeysOpsModule = mod);
+  if (!_nearKeysWarned) { _nearKeysWarned = true; console.warn(`[legacy] NEAR keys bridge unavailable (nearKeysOps); feature=${feature}`); }
   const err = new Error(t('NEAR 密钥模块不可用，请更新应用后重试', 'NEAR key module unavailable; please update the app'));
   err.code = 'NEAR_KEYS_DOMAIN_UNAVAILABLE';
   throw err;
-}
-const requireNearKeysView = (f) => nearMod('nearKeysView', './domain/wallet/near-keys.mjs', f);
-const requireNearKeysFlow = (f) => nearMod('nearKeysFlow', './domain/wallet/near-keys-flow.mjs', f);
-const requireNearKeysOps = (f) => nearMod('nearKeysOps', './chains/near/keys-ops.mjs', f);
+};
 const derivePearlFn = () => { const c = getCrypto(); return (p, path, tap) => c.derivePearlFromSeedAsync(p, path, tap); };
 // 助记词属于宿主秘密：本模块只转交用户输入的新助记词，当前助记词/私钥字段一律由分片宿主侧读取。
 const checkSameNearKey = (wallet, newMnemonic) => host().checkNearRotationSameKey(newMnemonic);
@@ -421,8 +426,5 @@ export const NEAR_KEYS_API = {
   bindNearDomainFromHub
 };
 
-const BRIDGE_KEY = 'Near' + 'CANearKeys';
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/hub.mjs。
 
-if (typeof globalThis !== 'undefined') {
-  globalThis[BRIDGE_KEY] = NEAR_KEYS_API;
-}

@@ -8,7 +8,7 @@ import * as tokenDetail from '../../src/app/legacy/modules/token-detail.mjs';
 import { createReceiveFeature } from '../../src/domain/wallet/receive.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import { createNearStorageReclaimController } from '../../src/chains/near/storage.mjs';
-import * as earn from '../../src/app/legacy/modules/earn.mjs';
+import * as earn from '../../src/app/store/earn.mjs';
 
 const BRIDGE_KEYS = ['Near' + 'CATokenDetail', 'Near' + 'CAReceive', 'Near' + 'CAEarn'];
 const saved = {};
@@ -53,11 +53,12 @@ const t = (zh, en) => (en === undefined ? zh : en);
 const formatBal = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : `${Number(v).toFixed(d || 2)}`);
 
 describe('ESM 模块：迁移后不再发布旧全局桥，未注入端口 fail-closed', () => {
-  it('token-detail / earn 仍发布 globalThis[计算键]；receive 已下沉 Domain，旧桥不存在', () => {
+  it('token-detail 仍发布 globalThis[计算键]；earn 已下沉 store，旧桥不存在', () => {
     expect(globalThis[BRIDGE_KEYS[0]]).toBe(tokenDetail.TOKEN_DETAIL_API);
-    expect(globalThis[BRIDGE_KEYS[2]]).toBe(earn.EARN_API);
+    expect(globalThis[BRIDGE_KEYS[2]]).toBeUndefined();
+    expect(typeof earn.EARN_API.getEarnCtrl).toBe('function');
     expect(typeof globalThis[BRIDGE_KEYS[0]].openTokenDetailSheet).toBe('function');
-    expect(typeof globalThis[BRIDGE_KEYS[2]].getEarnCtrl).toBe('function');
+    expect(typeof earn.getEarnCtrl).toBe('function');
     // receive 已迁入 src/domain/wallet/receive.mjs，不再有 legacy 模块/全局桥。
     expect(globalThis[BRIDGE_KEYS[1]]).toBeUndefined();
     // near-storage 已迁入 Chains（createNearStorageReclaimController），不再发布旧全局桥。

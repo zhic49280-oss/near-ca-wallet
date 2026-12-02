@@ -1,6 +1,6 @@
-// 真实行为测试：040-balance-sync → src/app/legacy/modules/balance-sync.mjs（分片只剩薄桥）。
+// 真实行为测试：040-balance-sync → src/app/store/balance-sync.mjs（DOM/视图回调）+ src/domain/wallet/*（纯逻辑）。
 // 直接调用真实模块 + 真实 Domain（src/domain/wallet/{balance-sync,balance-sync-flow,balances}.mjs），断言：
-// 1) 失败链保持 null（UI 显示 --，绝不写 0）；2) Domain 缺失时 fail-closed 且不动钱包余额；
+// 1) 失败链保持 null（UI 显示 --，绝不写 0）；2) 无宿主时 fail-closed 且不动钱包余额；
 // 3) 价格缺失返回 null（不是 0）；4) 乐观扣款/对账；5) 刷新在途标志（061 共享）与下拉刷新触发真实刷新。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
@@ -10,17 +10,15 @@ import {
   bindBalanceSyncHost, resetBalanceSyncState, refreshAllBalancesAsync, getSymbolPrice, getTokenUnitPrice,
   requireBalanceSyncDomain, applyOptimisticChainSpend, reconcileFetchedChainBalance, computePtrPullDistance,
   initHomePullToRefresh, formatPoolTvlDisplay, BALANCE_SYNC_API
-} from '../../src/app/legacy/modules/balance-sync.mjs';
+} from '../../src/app/store/balance-sync.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
-const balanceSyncDomain = safeRequire('./domain/wallet/balance-sync.mjs');
-const balanceSyncFlow = safeRequire('./domain/wallet/balance-sync-flow.mjs');
+import * as balanceSyncDomain from '../../src/domain/wallet/balance-sync.mjs';
 const balanceAggregate = safeRequire('./domain/wallet/balances.mjs');
 const { syncWalletCompatBalances } = safeRequire('./app/store/state-core.mjs');
 
-const execution = { balanceSync: balanceSyncDomain, balanceSyncFlow, balanceAggregate };
 
 function makeClassList() {
   const classes = new Set();
@@ -101,7 +99,6 @@ function buildEnv() {
     showToast: (msg) => toasts.push(String(msg)),
     toUserFriendlyError: (err, zh) => (err && err.message) || zh,
     formatBal: (v) => String(v),
-    getExecution: () => execution,
     isRefreshing: () => flags.inflight,
     setRefreshing: (v) => { flags.inflight = Boolean(v); flags.seq.push(Boolean(v)); },
     refreshStakingMetrics: () => {},
@@ -137,8 +134,8 @@ afterEach(() => {
 });
 
 describe('balance-sync ESM · 模块契约与 fail-closed', () => {
-  it('模块求值即发布宿主全局桥（计算属性写入），API 形状与旧分片一致', () => {
-    expect(globalThis['Near' + 'CABalanceSync']).toBe(BALANCE_SYNC_API);
+  it('模块不再发布宿主全局桥（静态 import 装配），API 形状与旧分片一致', () => {
+    expect(globalThis['Near' + 'CABalanceSync']).toBeUndefined();
     for (const name of ['refreshAllBalancesAsync', 'getSymbolPrice', 'getTokenUnitPrice', 'applyOptimisticChainSpend',
       'reconcileFetchedChainBalance', 'computePtrPullDistance', 'initHomePullToRefresh', 'requireBalanceSyncDomain']) {
       expect(typeof BALANCE_SYNC_API[name]).toBe('function');
@@ -150,17 +147,15 @@ describe('balance-sync ESM · 模块契约与 fail-closed', () => {
     await expect(refreshAllBalancesAsync(false)).rejects.toThrow('BALANCE_SYNC_HOST_MISSING');
   });
 
-  it('Domain 桥缺失时 fail-closed 抛带 code 的错误，且钱包余额保持 null', async () => {
-    bindBalanceSyncHost({ ...env.host, getExecution: () => null, safeRequire: () => null });
-    await expect(refreshAllBalancesAsync(false)).rejects.toMatchObject({ code: 'BALANCE_SYNC_FLOW_UNAVAILABLE' });
-    expect(env.wallet.nativeBalances).toEqual({ near: null, prl: null });
-    expect(env.network.near).toBe(0);
+  it('价格外观由 Domain 缓存实现：liveTokens 换新引用后旧价格索引失效', () => {
+    env.state.liveTokens = [{ symbol: 'NEAR', price: 1.5 }];
+    expect(getSymbolPrice('NEAR')).toBe(1.5);
+    env.state.liveTokens = [{ symbol: 'NEAR', price: 2.25 }];
+    expect(getSymbolPrice('NEAR')).toBe(2.25);
   });
 
   it('requireBalanceSyncDomain 走真实 Domain（不是分片内副本）', () => {
     expect(requireBalanceSyncDomain('probe')).toBe(balanceSyncDomain);
-    bindBalanceSyncHost({ ...env.host, getExecution: () => null, safeRequire: () => null });
-    expect(() => requireBalanceSyncDomain('probe')).toThrow(/余额同步模块不可用/);
   });
 });
 

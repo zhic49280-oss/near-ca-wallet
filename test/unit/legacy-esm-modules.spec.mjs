@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/app/legacy/modules/chain-contracts.mjs';
+import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

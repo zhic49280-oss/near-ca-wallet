@@ -5,20 +5,20 @@
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行。
 // WalletConnect（wc-core / wc-flow）与 security 已下沉（domain/wallet + app/store + infra/security），
 // 由 surface/{wc,security}.mjs 静态 import 装配，不再有 legacy 模块注册与全局桥。
-import './modules/near-keys.mjs';
+// 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
 import './modules/core-helpers.mjs';
 import './modules/dapp-browser.mjs';
 //
 // near-intents 已下沉到 src/domain/swap（intents-api.mjs + intents-* 宿主），不再有 legacy 模块注册。
-import './modules/chain-contracts.mjs';
+// chain-contracts 已下沉到 src/chains/shared/contracts.mjs，由 surface/contracts.mjs 静态 import 装配。
 // 兑换簇：state（100）/ orders（130+131）互相经宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；
 // 分片薄桥负责首次调用时绑定宿主。目录（101）与报价（110）已下沉 src/domain/swap/{catalog,quote}.mjs，
 // 由 surface/swap.mjs 静态 import 装配。
 import './modules/navigation.mjs';
 import './modules/onboarding.mjs';
-import './modules/balance-sync.mjs';
+// balance-sync 已下沉 src/app/store/balance-sync.mjs，由 surface/wallet.mjs 静态 import 装配。
 import './modules/swap-exec-core.mjs';
 import './modules/token-detail.mjs';
-import './modules/earn.mjs';
+// earn 已下沉 src/app/store/earn.mjs，由 surface/earn.mjs 静态 import 装配。
 
 export {};

@@ -12,10 +12,11 @@ import { EVM_CHAIN_KEYS, handleSendRecipientInput } from './send.mjs';
 import { closeTxFlowModal, createTxStepperController, doesSwapRouteRequireSelfRecipient, getSwapTokenCatalog, openTxPreviewModalAsync, resolveSwapToken, resolveWalletEvmAddress } from './swap.mjs';
 import { getSymbolPrice, refreshAllBalancesAsync, renderCompactTxPreviewHtml, requireBalanceSyncDomain } from './wallet.mjs';
 import { createNearStorageReclaimController } from '../../../chains/near/storage.mjs';
+import { NEAR_KEYS_API } from '../../store/near-keys.mjs';
 const root = globalThis;
 
   // ==================== Hub: .near Domain, Contacts, WC & NEAR Access Keys（薄桥） ====================
-  // 唯一实现：src/app/legacy/modules/near-keys.mjs（模块求值发布 globalThis.NearCANearKeys）。
+  // 唯一实现：src/app/store/near-keys.mjs（本片静态 import 并注入宿主端口，不再经 globalThis 桥）。
   // 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.mjs；衍生：src/chains/near/keys-ops.mjs。
   // 本分片只做宿主注入与同名转发（衍生私钥仍由 getCrypto / chains 完成，密钥不进入本片）。
 
@@ -41,14 +42,8 @@ const root = globalThis;
   };
   let __nearKeysHost = null;
   function __nearKeys() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const key = 'Near' + 'CANearKeys';
-    const bridged = g ? g[key] : null;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/near-keys.mjs';
-    const mod = bridged || safeRequire(rel);
-    const api = mod && (mod.NEAR_KEYS_API || mod);
-    if (!api) throw new Error('[near-keys] module unavailable (src/app/legacy/modules/near-keys.mjs)');
+    const api = NEAR_KEYS_API;
+    if (!api) throw new Error('[near-keys] module unavailable (src/app/store/near-keys.mjs)');
     if (!__nearKeysHost) {
       __nearKeysHost = {
         getCrypto, getState, getContracts, getIntents, $, t, showToast, openSheet, escapeHtml, shortenAddr, formatBal,

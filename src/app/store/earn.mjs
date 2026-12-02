@@ -1,8 +1,8 @@
-// 原 src/parts/ui-controller/170-earn.part.js（185 行）→ ESM 唯一实现。
+// UI 层 · Earn 质押/赎回页编排（迁移自 legacy/modules/earn.mjs）。
 // 编排/状态机/防重入锁/前置校验/步进器协同全在 src/domain/earn/earn-controller.mjs；本模块只做
 // 「Domain 计划 → Preact 面板/DOM 端口」的落笔与交互转发（列表卡片兜底模板只在无框架的 Node 测试里生效）。
-// 宿主依赖（State/合约目录/格式化/面板挂载/路由/鉴权）由旧分片薄桥在首次调用时注入，模块零上层 import；
-// 模块求值把 API 发布到 globalThis['Near'+'CAEarn']。169 通过薄桥的 getEarnCtrl() 取控制器，名字保持不变。
+// 宿主依赖（State/合约目录/格式化/面板挂载/路由/鉴权）由 surface/earn.mjs 静态 import 后注入；
+// 模块不再向 globalThis 发布桥。169 经 surface 的 getEarnCtrl() 取控制器，名字保持不变。
 
 let _host = null;
 
@@ -253,9 +253,5 @@ export const EARN_API = {
   buildEarnPoolView
 };
 
-const BRIDGE_KEY = 'Near' + 'CAEarn';
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/earn.mjs。
 
-if (typeof globalThis !== 'undefined') {
-  // 用计算属性写入：check:ui-globals 只统计「宿主全局点号访问」的字面量引用。
-  globalThis[BRIDGE_KEY] = EARN_API;
-}

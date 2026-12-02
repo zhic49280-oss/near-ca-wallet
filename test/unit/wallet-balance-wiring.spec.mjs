@@ -1,5 +1,5 @@
 // 接线测试：加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码），
-// 断言 040 的余额刷新真的把「目标计划 / 结果整形 / 写回」交给 Domain 聚合模块，
+// 断言 040 的余额刷新真的把「目标计划 / 结果整形 / 写回」交给 Domain 聚合模块（静态 import 同一份实现），
 // 并且失败链不写 0（UI 显示 --）、成功链真实落盘、部分失败时给「仍在后台同步」提示。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createRequire } from 'node:module';
@@ -66,7 +66,6 @@ let ui;
 let state;
 let intents;
 let contracts;
-const bridgeCalls = { plan: 0, normalize: 0, apply: 0 };
 const fetchCounts = {};
 let wallet;
 
@@ -107,16 +106,6 @@ beforeAll(() => {
   state = require('../../src/app-bundle.js').state;
   intents = require('../../src/app-bundle.js').intents;
   contracts = require('../../src/app-bundle.js').contracts;
-
-  // 真实 Domain 聚合模块 + 计数包装：证明 040 走的是 Domain 唯一实现，而不是分片内的旧副本。
-  const realAggregate = require('../../src/domain/wallet/balances.mjs');
-  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, {
-    balanceAggregate: Object.assign({}, realAggregate, {
-      planChainSyncTargets: (args) => { bridgeCalls.plan += 1; return realAggregate.planChainSyncTargets(args); },
-      normalizeChainFetchResult: (args) => { bridgeCalls.normalize += 1; return realAggregate.normalizeChainFetchResult(args); },
-      applyChainBalanceResults: (args) => { bridgeCalls.apply += 1; return realAggregate.applyChainBalanceResults(args); }
-    })
-  });
 
   ui = require('../../src/app-bundle.js').ui;
   // 假 DOM 下不能走真实 Preact 面板：产物自带的 NearCAFramework 有 mount*，这里只保留纯函数。
@@ -170,10 +159,8 @@ describe('040 余额刷新 · 真实产物接线', () => {
   it('目标计划/整形/写回都由 Domain 聚合模块执行，每个链只抓一次', async () => {
     await ui.refreshAllBalancesAsync(true);
 
-    expect(bridgeCalls.plan).toBe(1);
-    // near:native + near:nep141 + sol + prl + btc + 10 条 EVM = 15 个目标
-    expect(bridgeCalls.normalize).toBe(15);
-    expect(bridgeCalls.apply).toBe(15);
+    // near:native + near:nep141 + sol + prl + btc + 10 条 EVM = 15 个目标，Domain 静态计划只扇出一次/链
+    expect(Object.values(fetchCounts).reduce((a, b) => a + b, 0)).toBe(10);
     for (const chain of ['eth', 'base', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc', 'arb']) {
       expect(fetchCounts[chain], `chain ${chain} fetched once`).toBe(1);
     }

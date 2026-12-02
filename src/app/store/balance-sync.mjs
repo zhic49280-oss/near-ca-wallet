@@ -1,12 +1,17 @@
-// 原 src/parts/ui-controller/040-balance-sync.part.js（307 行）→ ESM 唯一实现。
-// 编排/对账/陈旧守卫/价格索引在 src/domain/wallet/{balance-sync,balance-sync-flow,balances}.mjs；
-// 扇出并发上限与单飞在 src/infra/balance-fanout.mjs。本模块只保留桥接、DOM 与视图回调。
+// UI 层 · 多链余额同步的 DOM 编排与视图回调（迁移自 legacy/modules/balance-sync.mjs）。
+// 纯逻辑（刷新闸门/陈旧守卫/扇出计划/价格索引/对账）在 src/domain/wallet/{balance-sync,balance-sync-flow,balances}.mjs，
+// 本模块静态 import（UI → Domain）并只保留 DOM、Toast、下拉刷新与视图回调；
+// 并发上限与单飞由 UI 组合根注入的 src/infra/balance-fanout.mjs 实例提供（UI 不直接 import Infra）。
 // 红线：失败链保持 null（UI 显示 --，绝不写 0）；后台静默同步绝不锁死用户手动下拉刷新。
-// 宿主依赖由旧分片薄桥首次调用时注入；模块求值即发布全局桥（BRIDGE_KEY 见文件末尾）。
+// 宿主依赖由 surface/wallet.mjs 静态 import 后注入；模块不再向 globalThis 发布桥。
+
+import * as balanceSyncDomain from '../../domain/wallet/balance-sync.mjs';
+import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.mjs';
+import * as balanceAggregate from '../../domain/wallet/balances.mjs';
 
 let _host = null;
 
-/** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
+/** UI 组合根注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
 export function bindBalanceSyncHost(next) {
   _host = next && typeof next === 'object' ? next : null;
   resetBalanceSyncState();
@@ -31,130 +36,73 @@ const $ = (id) => host().$(id);
 const isRefreshInFlight = () => Boolean(call('isRefreshing'));
 const setRefreshInFlight = (value) => call('setRefreshing', Boolean(value));
 
-let _bridges = {};
-let _bridgeWarned = new Set();
-let _bridgeMissing = new Set();
 let _balanceFanout = null;
 let _pendingSpendStore = null;
 let _syncState = null;
-let _priceIndexCache = null;
+let _priceFacade = null;
 let _homeRefreshBaseText = '';
 let _pendingPostRefresh = false;
 let _ptrInitialized = false;
 
-/** 单测用：回到冷启动（薄桥不用，生产只绑一次）。 */
+/** 单测用：回到冷启动（生产只绑一次）。 */
 export function resetBalanceSyncState() {
-  _bridges = {};
-  _bridgeWarned = new Set();
-  _bridgeMissing = new Set();
   _balanceFanout = null;
   _pendingSpendStore = null;
   _syncState = null;
-  _priceIndexCache = null;
+  _priceFacade = null;
   _homeRefreshBaseText = '';
   _pendingPostRefresh = false;
   _ptrInitialized = false;
 }
 
-const BRIDGE_SPECS = {
-  balanceSync: {
-    path: './domain/wallet/balance-sync.mjs', code: 'BALANCE_SYNC_DOMAIN_UNAVAILABLE',
-    warn: '[legacy] balance-sync domain bridge unavailable (NearCAExecution.balanceSync / src/domain/wallet/balance-sync.mjs); balance sync will fail explicitly',
-    zh: '余额同步模块不可用，请更新应用后重试', en: 'Balance sync module unavailable; please update the app'
-  },
-  balanceSyncFlow: {
-    path: './domain/wallet/balance-sync-flow.mjs', code: 'BALANCE_SYNC_FLOW_UNAVAILABLE',
-    warn: '[legacy] balance-sync-flow domain bridge unavailable (NearCAExecution.balanceSyncFlow / src/domain/wallet/balance-sync-flow.mjs)',
-    zh: '余额同步编排模块不可用，请更新应用后重试', en: 'Balance sync flow module unavailable; please update the app'
-  },
-  balanceAggregate: {
-    path: './domain/wallet/balances.mjs', code: 'BALANCE_AGGREGATE_UNAVAILABLE', stickyMiss: true,
-    warn: '[legacy] balance aggregate domain bridge unavailable (NearCAExecution.balanceAggregate / src/domain/wallet/balances.mjs); balances will fail explicitly and prices degrade to --',
-    zh: '余额聚合模块不可用，请更新应用后重试', en: 'Balance aggregation module unavailable; please update the app'
-  }
-};
+/** 180-near-keys 仍直接调用 requireBalanceSyncDomain：返回同一份 Domain 静态实现（不再有桥缺失分支）。 */
+export const requireBalanceSyncDomain = () => balanceSyncDomain;
 
-export function loadBridge(key) {
-  const spec = BRIDGE_SPECS[key];
-  if (_bridges[key]) return _bridges[key];
-  if (spec.stickyMiss && _bridgeMissing.has(key)) return null;
-  const exec = call('getExecution') || null;
-  const req = host().safeRequire;
-  const mod = (exec && exec[key]) || (typeof req === 'function' ? req(spec.path) : null) || null;
-  if (mod) return (_bridges[key] = mod);
-  if (spec.stickyMiss) _bridgeMissing.add(key);
-  if (!_bridgeWarned.has(key)) { _bridgeWarned.add(key); console.warn(spec.warn); }
-  return null;
+function defaultSettle(promise) {
+  return Promise.resolve(promise).then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
 }
-
-export function requireBridge(key, feature) {
-  const mod = loadBridge(key);
-  if (mod) return mod;
-  const spec = BRIDGE_SPECS[key];
-  throw Object.assign(new Error(call('t', spec.zh, spec.en)), { code: spec.code, feature });
-}
-
-// 180-near-keys.part.js 仍直接调用 requireBalanceSyncDomain
-export const requireBalanceSyncDomain = (feature) => requireBridge('balanceSync', feature);
 
 export function getBalanceFanout() {
   if (_balanceFanout) return _balanceFanout;
+  if (typeof host().getBalanceFanout === 'function') {
+    const injected = host().getBalanceFanout();
+    if (injected && typeof injected.run === 'function') {
+      if (typeof injected.settle !== 'function') injected.settle = defaultSettle;
+      return (_balanceFanout = injected);
+    }
+  }
+  // 兼容旧宿主：经注入的 Infra 端口建扇出；都没有时退回无上限 Promise.all 并告警一次。
   const infra = call('getInfra');
   const api = (infra && typeof infra.createBalanceFanout === 'function') ? infra : (typeof host().safeRequire === 'function' ? host().safeRequire('./infra/balance-fanout.mjs') : null);
-  const settle = (p) => Promise.resolve(p).then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
   if (api && typeof api.createBalanceFanout === 'function') {
     _balanceFanout = api.createBalanceFanout({});
-    _balanceFanout.settle = typeof api.settleFetch === 'function' ? api.settleFetch : settle;
+    _balanceFanout.settle = typeof api.settleFetch === 'function' ? api.settleFetch : defaultSettle;
   } else {
-    if (!_bridgeWarned.has('balanceFanout')) {
-      _bridgeWarned.add('balanceFanout');
-      console.warn('[legacy] infra balance-fanout unavailable (NearCAInfra.createBalanceFanout / src/infra/balance-fanout.mjs); falling back to unbounded Promise.all');
-    }
-    _balanceFanout = { settle, run: (targets, worker) => Promise.all((Array.isArray(targets) ? targets : []).map((tgt, i) => worker(tgt, i))), clear: () => {} };
+    console.warn('[legacy] infra balance-fanout unavailable (NearCAInfra.createBalanceFanout / src/infra/balance-fanout.mjs); falling back to unbounded Promise.all');
+    _balanceFanout = { settle: defaultSettle, run: (targets, worker) => Promise.all((Array.isArray(targets) ? targets : []).map((tgt, i) => worker(tgt, i))), clear: () => {} };
   }
   return _balanceFanout;
 }
 
-export const getPendingSpendStore = () => _pendingSpendStore || (_pendingSpendStore = requireBridge('balanceSync', 'pendingSpendStore').createPendingSpendStore());
-export const getSyncState = () => _syncState || (_syncState = requireBridge('balanceSyncFlow', 'syncState').createBalanceSyncState());
+export const getPendingSpendStore = () => _pendingSpendStore || (_pendingSpendStore = balanceSyncDomain.createPendingSpendStore());
+export const getSyncState = () => _syncState || (_syncState = balanceSyncFlow.createBalanceSyncState());
+export const getPriceFacade = () => _priceFacade || (_priceFacade = balanceSyncFlow.createBalanceSyncPriceFacade({
+  getState: () => host().getState(),
+  getTokens: () => host().getTokens() || {}
+}));
 
-export function priceQueryParams() {
-  const st = host().getState(), tokens = host().getTokens();
-  return {
-    liveTokens: st.liveTokens || [], coreTokens: (tokens && tokens.UNIFIED_CORE_TOKENS) || [],
-    dynamicSolTokens: st.dynamicSolTokens || [], dexTokensByChain: (tokens && tokens.DEX_CHAIN_TOKENS) || {},
-    pricesUpdatedAt: st.pricesUpdatedAt || 0, balanceAggregate: loadBridge('balanceAggregate')
-  };
-}
-
-export function rebuildPriceIndex() {
-  const flow = loadBridge('balanceSyncFlow');
-  if (!flow) return new Map();
-  return flow.rebuildPriceIndexCache(_priceIndexCache || (_priceIndexCache = flow.createPriceIndexCache()), priceQueryParams());
-}
-
-export function getSymbolPrice(symbol) {
-  const flow = loadBridge('balanceSyncFlow');
-  if (!flow) return null;
-  return flow.resolveCachedSymbolPrice(_priceIndexCache || (_priceIndexCache = flow.createPriceIndexCache()), { symbol, ...priceQueryParams() });
-}
-
-export function getTokenUnitPrice(tok) {
-  const flow = loadBridge('balanceSyncFlow'), tokens = host().getTokens();
-  const findTokenByAssetId = tokens && typeof tokens.findTokenByAssetId === 'function' ? tokens.findTokenByAssetId : null;
-  if (flow) return flow.resolveTokenUnitPrice({ token: tok, findTokenByAssetId, getSymbolPrice });
-  if (!tok) return null;
-  return typeof tok.price === 'number' && Number.isFinite(tok.price) && tok.price > 0 ? tok.price : getSymbolPrice(tok.symbol);
-}
-
-export const getSymbolIcon = (symbol) => loadBridge('balanceSyncFlow')?.resolveSymbolIconUrl({ symbol, iconMap: host().getTokens()?.TOKEN_ICON_MAP, liveTokens: host().getState().liveTokens }) || '';
-export const getPoolIconUrl = (pool) => loadBridge('balanceSyncFlow')?.resolvePoolIconUrl({ pool, iconMap: host().getTokens()?.TOKEN_ICON_MAP, liveTokens: host().getState().liveTokens }) || '';
-export const formatCompactTvlNum = (val) => loadBridge('balanceSyncFlow')?.formatCompactTvlNumber(val, host().getState().lang) ?? null;
-export const formatPoolTvlDisplay = (pool) => loadBridge('balanceSyncFlow')?.formatPoolTvlDisplayText(pool, { lang: host().getState().lang, getSymbolPrice }) ?? ((pool && pool.tvlText) || '--');
+export const priceQueryParams = () => getPriceFacade().priceQueryParams();
+export const rebuildPriceIndex = () => getPriceFacade().rebuildPriceIndex();
+export const getSymbolPrice = (symbol) => getPriceFacade().getSymbolPrice(symbol);
+export const getTokenUnitPrice = (tok) => getPriceFacade().getTokenUnitPrice(tok);
+export const getSymbolIcon = (symbol) => getPriceFacade().getSymbolIcon(symbol);
+export const getPoolIconUrl = (pool) => getPriceFacade().getPoolIconUrl(pool);
+export const formatCompactTvlNum = (val) => getPriceFacade().formatCompactTvlNum(val);
+export const formatPoolTvlDisplay = (pool) => getPriceFacade().formatPoolTvlDisplay(pool);
 
 export function ensureStakingMetricsFresh(maxAgeMs = 300_000) {
   const { pools, updatedAt, loading } = host().getState().staking;
-  if (requireBridge('balanceSync', 'stakingMetricsTtl').shouldRefreshStakingMetrics({ pools, updatedAt, loading, maxAgeMs })) call('refreshStakingMetrics', false);
+  if (balanceSyncDomain.shouldRefreshStakingMetrics({ pools, updatedAt, loading, maxAgeMs })) call('refreshStakingMetrics', false);
 }
 
 export function renderActiveBalanceViews() {
@@ -174,16 +122,13 @@ export function renderActiveBalanceViews() {
 
 export async function refreshAllBalancesAsync(showFeedback = false) {
   const st = host().getState(), intents = host().getIntents(), contracts = host().getContracts(), tokens = host().getTokens();
-  const flow = requireBridge('balanceSyncFlow', 'refreshAllBalancesAsync');
-  const balanceSync = requireBridge('balanceSync', 'refreshGate');
-  const balanceAggregate = requireBridge('balanceAggregate', 'planChainSync');
   const refreshBtn = $('btn-home-refresh'), ptrInd = $('home-ptr-indicator'), ptrTxt = $('home-ptr-text');
   const syncZh = '同步中...', syncEn = 'Syncing...';
 
-  return flow.runBalanceRefreshFlow({
+  return balanceSyncFlow.runBalanceRefreshFlow({
     state: getSyncState(), showFeedback,
     ports: {
-      balanceSync, balanceAggregate, intents, contracts,
+      balanceSync: balanceSyncDomain, balanceAggregate, intents, contracts,
       dexTokensByChain: (tokens && tokens.DEX_CHAIN_TOKENS) || {}, fanout: getBalanceFanout(),
       getActiveWallet: () => st.getActiveWallet(), getActiveWalletId: () => st.activeWalletId, getActiveTab: () => st.activeTab,
       ensureSigningKeys: (w) => contracts.ensureWalletSigningKeysAsync(w),
@@ -255,9 +200,9 @@ export async function refreshAllBalancesAsync(showFeedback = false) {
 
 export function applyOptimisticChainSpend(wallet, chainKey, transferAmount, feeAmount = 0, txHash = '') {
   const st = host().getState(), contracts = host().getContracts();
-  return requireBridge('balanceSyncFlow', 'applyOptimisticChainSpend').runOptimisticChainSpendFlow({
+  return balanceSyncFlow.runOptimisticChainSpendFlow({
     wallet, chainKey, transferAmount, feeAmount, txHash,
-    pendingSpendStore: getPendingSpendStore(), balanceSync: requireBridge('balanceSync', 'applyOptimisticChainSpend'),
+    pendingSpendStore: getPendingSpendStore(), balanceSync: balanceSyncDomain,
     ports: {
       syncCompat: (w) => { if (st && typeof st.syncWalletCompatBalances === 'function') st.syncWalletCompatBalances(w); },
       saveWallets: () => { if (st && typeof st.saveWalletsDebounced === 'function') st.saveWalletsDebounced(); else if (st && typeof st.saveWallets === 'function') st.saveWallets(); },
@@ -277,16 +222,11 @@ export function applyOptimisticChainSpend(wallet, chainKey, transferAmount, feeA
 }
 
 export function reconcileFetchedChainBalance(wallet, chainKey, liveBal) {
-  const flow = loadBridge('balanceSyncFlow');
-  if (flow) return flow.reconcileWalletChainBalance({ pendingSpendStore: getPendingSpendStore(), wallet, chainKey, liveBalance: liveBal });
-  return (!wallet || !wallet.id) ? liveBal : getPendingSpendStore().reconcile({ walletId: wallet.id, chain: chainKey, liveBalance: liveBal }).balance;
+  return balanceSyncFlow.reconcileWalletChainBalance({ pendingSpendStore: getPendingSpendStore(), wallet, chainKey, liveBalance: liveBal });
 }
 
 export function computePtrPullDistance(dy, maxPull = 68) {
-  const flow = loadBridge('balanceSyncFlow');
-  if (flow) return flow.computePtrPullDistance(dy, maxPull);
-  const cleanDy = Number(dy);
-  return (!Number.isFinite(cleanDy) || cleanDy <= 0) ? 0 : maxPull * (1 - Math.exp(-cleanDy / 72));
+  return balanceSyncFlow.computePtrPullDistance(dy, maxPull);
 }
 
 export function initHomePullToRefresh() {
@@ -351,15 +291,11 @@ export function initHomePullToRefresh() {
 }
 
 export const BALANCE_SYNC_API = {
-  bindBalanceSyncHost, resetBalanceSyncState, loadBridge, requireBridge, requireBalanceSyncDomain,
-  getBalanceFanout, getPendingSpendStore, getSyncState, priceQueryParams, rebuildPriceIndex,
+  bindBalanceSyncHost, resetBalanceSyncState, requireBalanceSyncDomain,
+  getBalanceFanout, getPendingSpendStore, getSyncState, getPriceFacade, priceQueryParams, rebuildPriceIndex,
   getSymbolPrice, getTokenUnitPrice, getSymbolIcon, getPoolIconUrl, formatCompactTvlNum, formatPoolTvlDisplay,
   ensureStakingMetricsFresh, renderActiveBalanceViews, refreshAllBalancesAsync, applyOptimisticChainSpend,
   reconcileFetchedChainBalance, computePtrPullDistance, initHomePullToRefresh
 };
 
-const BRIDGE_KEY = 'Near' + 'CABalanceSync';
-
-if (typeof globalThis !== 'undefined') {
-  globalThis[BRIDGE_KEY] = BALANCE_SYNC_API;
-}
+// 迁移后不再向 globalThis 发布桥：唯一消费者是静态 import 本模块的 surface/wallet.mjs。

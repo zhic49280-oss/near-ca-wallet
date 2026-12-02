@@ -2129,3 +2129,12 @@
 - **后果**：两模块删除（−656 行，legacy 模块 29→27），新增 227 + 158 + 265 行（均 <300 软目标）；`surface/{swap,swap-exec}.mjs` 去掉全局桥解析与 `bind*Host`；新增 45 例真实行为测试（三段落盘 + 终态定时器清零、失败终态停轮询、失败恢复重试、skip/4 跳/skipPersist/写回、目录缓存与 PRL 价格失效、收件人锁定、Gas 模式 DOM、价格影响阈值、15s 实时 Gas TTL）；`wallet-pages-wiring` 的 `planSwapTokenSelect` 桥计数器改为「翻转 + 三清」真实断言（Domain 已静态 import，桥不可插桩）。`npm run build` + 四项门禁 + vitest 3,390 + `node --test` 357 全绿。
 - **剩余风险**：① `swap-catalog`/`swap-quote` 仍是 legacy 模块（另一张卡），它们经 `getSwapStateApi`/`getSwapOrdersApi` 消费本批实现，桥名与端口保持不变；② `getSwapDomain()` 现在返回 Domain 命名空间（只读），若有代码对其 `Object.assign` 写入会失效（当前无此类调用）；③ `surface/swap-exec.mjs` 的订单 API 在首次运行期调用时构造，求值期调用会在 `__swapState()` 之前失败（现有调用均为运行期）。
 >>>>>>> d5475e4
+
+## 2026-12-02 · L3-C4：余额同步/合约表/NEAR 密钥/Earn 四模块下沉
+
+- **背景**：四个模块都是 F4 遗留的「宿主注入薄桥」：靠 `globalThis.NearCA*` / `safeRequire` 解析同一份 Domain/Chains 实现，浏览器与 Node 单测各走一条路，既重复又易出现真机 TypeError。
+- **决定一（职责按层归位，Domain 静态 import）**：`balance-sync` 的 DOM/PTR/Toast 属 UI → `app/store/balance-sync.mjs`，纯编排已在 `domain/wallet/balance-sync-flow.mjs`，旧包装里的价格/图标/TVL 展示合并为其 `createBalanceSyncPriceFacade`（状态与代币表经端口注入，Domain 不 import UI/State）；`near-keys`/`earn` 的 DOM 编排 → `app/store`，Domain 侧一律静态 import；`chain-contracts` 是纯 Chains 装配 → `chains/shared/contracts.mjs`，宿主仍由 surface 注入。
+- **决定二（删除全局桥，surface 静态 import + 一次绑定）**：四个 globalThis 发布全部删除；surface 直接 import 模块并在首次调用时 `bind*Host` 注入 DOM/State/路由端口，Node 单测与浏览器因此走同一份实现。
+- **决定三（Chains 不进 UI）**：`near-keys` 的 `chains/near/keys-ops.mjs` 与 `balance-fanout` 仍由 UI 组合根注入端口（`getExecution`/`getBalanceFanout`），UI 层不新增对 chains/infra 的静态 import。
+- **后果**：legacy 模块 21→17（−1,328 行），新增 5 个目标文件（均 ≤ 479 行）；「bridge 缺失」类 fail-closed 断言随桥删除改为「静态同一实现 + 无宿主 fail-closed」；`npm run check` 全绿（vitest 3,436 / node 357）。
+- **剩余风险**：① `balance-sync` 的 `getBalanceFanout` 保留「注入优先、旧宿主 getInfra/safeRequire 回退」两支，回退支是过渡兼容，可在删除 legacy surface 时一并剪掉；② `chain-contracts` 的 `CONTRACTS_BRIDGE` 仍是按名转发表，等 Chains 正式适配器接口收敛后删除；③ 恢复默认 PRL / 轮换密钥等仍依赖 surface 注入的秘密布尔端口（私钥字段从未进入模块）。
