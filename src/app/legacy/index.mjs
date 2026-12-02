@@ -41,5 +41,6 @@ import './modules/perps-funding.mjs';
 import './modules/security.mjs';
 import './modules/crypto-engine.mjs';
 import './modules/token-registry.mjs';
+import './modules/state-shell.mjs';
 
 export {};
