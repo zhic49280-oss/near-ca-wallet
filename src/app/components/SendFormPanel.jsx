@@ -21,7 +21,7 @@ import {
  * - `#send-amount-input` / `#send-recipient-input` 是**不受控**输入框，本组件不绑定 `value`，
  *   因此渲染不会把用户正在输入的内容覆盖回旧值；
  * - 值仍由旧分片的表单生命周期同步（`resetFormFields` / 逐字段写回），并且同时镜像到
- *   `NearCAState.send.amount|recipient`，切币种 / 切来源链 / 关闭弹窗时 State 与 DOM 一起清空；
+ *   `state.send.amount|recipient`，切币种 / 切来源链 / 关闭弹窗时 State 与 DOM 一起清空；
  * - 本组件在渲染期间绝不读取任何 DOM 值。
  *
  * 布局约束：class 名、DOM 顺序、内联样式与迁移前逐字一致，`#send-detected-net` /

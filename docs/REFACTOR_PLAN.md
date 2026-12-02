@@ -117,6 +117,13 @@
   - 测试：`legacy-navigation-esm` 改指新落点并新增「无桥 + 静态 Domain + 宿主无 safeRequire 仍可开面板」断言；新增 `mining-pro-facade.spec.mjs` 3 例（16 键契约/函数同一实现、注入 storage 落盘与重建读回、无 storage 内存隔离）；`legacy-small-shards-esm` 纳入两模块删除契约，5 个 spec 与 `helpers.js` 改读新入口。
   - 验收：`npm run build`；`npx vitest run` 258 文件 / 3,462 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`(555 模块)/`check:legacy`(0 片)/`check:ui-globals`(24 文件 87 引用)/`check:file-size` 全绿。
   - 风险：① `core-host.getMining()` 首次调用若 `NearCAInfra` 尚未发布，存储端口会在后续读写时重新探测（与原动态句柄一致，不会永久降级）；② `getUiNav` 保留宿主注入缝，等旧全局删除时一并剪掉。
+- **L3-E3 · UI 侧旧全局读取清理（2026-12-02，`hermes-subagent/subagent-sa-2-682ad59d`）**：`check:ui-globals` 87 → 65 处（24 → 14 文件），`src/app/{components,views,sheets}` 的 `NearCA*` 字面量归零：
+  - 状态读取：`useWalletStore.js` 的 5 处 `window/globalThis.NearCAState` 收口为 `resolveWalletState()`（经框架桥 `core-host.getState()`，与 DECISIONS「避免 store 反向依赖 legacy surface」一致），并新增 `isBrowserStateActive()` 复刻迁移前「浏览器且有状态」判定。
+  - 11 处组件 `isEn` 分支（Contacts/DAppBrowser×2/HubTools/MiningPro×2/PerpOrderbook×2/TokenHistory/WalletConnect×2）改调 `isBrowserStateActive()`，Node/无状态时继续用显式 `isEn` prop，行为不变。
+  - `TokenIconBadge` / `SwapHistoryPanel` 的 `window.NearCATokens` 改走框架桥 `getTokens()`（层规则禁止 `src/app` 直接 import `src/infra`，注册表本体仍是同一份 `TOKEN_REGISTRY`）。
+  - `SwapHistoryPanel` 的 `window.NearCAUI.openTxDetailSheet` 改为新增的 UI 层接线点 `src/app/store/tx-detail-actions.mjs`：组合根 `main.jsx` 注册 surface 持有的 token-detail 单例，面板只 import 接线点（同时消掉「组件 ↔ `surface/wallet`」循环依赖，`check:deps` 不再报 no-circular）。
+  - 测试：新增 `test/unit/ui-store-globals.spec.mjs` 16 例（桥取回同一引用、浏览器判定三分支、无全局时 `getTokens()` 为 null、注册/透传/默认 sheet id、main.jsx 注册即 surface 同一引用、组件无全局可加载）；`test/19` 的 mock require 增加 `./core-host.mjs` 分支（断言未改）。
+  - 验收：`npm run build`；`npx vitest run` 258 文件 / 3,475 例；`npm test` 357 例（含浏览器 E2E）；`npm run check` 四项门禁全绿。
 
 - **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
   - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。

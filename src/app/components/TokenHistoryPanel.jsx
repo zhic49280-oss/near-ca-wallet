@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useLang } from '../store/useWalletStore.js';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
 
 function defaultFormatBal(val, dp = 6) {
   const n = Number(val);
@@ -87,7 +87,7 @@ export function TokenHistoryPanel({
   onOpenTxDetail
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   if (loading && items.length === 0) {

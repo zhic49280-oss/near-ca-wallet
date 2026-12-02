@@ -61,6 +61,13 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
       if (id === './state-core.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
       // 钱包/缓存持久化装配的唯一实现（020 下沉目标）：返回同一 ESM 命名空间。
       if (id === './state-publish.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
+      // 框架桥：活跃状态对象的唯一读取入口（useWalletStore 不再直接读 window.NearCAState）。
+      // 这里按「浏览器里 window === globalThis」的等价顺序返回注入的假状态，断言保持不变。
+      if (id === './core-host.mjs') {
+        return {
+          getState: () => (windowObj && windowObj.NearCAState) || fakeGlobal.NearCAState || null
+        };
+      }
       throw new Error(`Unexpected require: ${id}`);
     },
     mod,

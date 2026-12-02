@@ -1,5 +1,5 @@
 import { h, Fragment } from 'preact';
-import { useLang } from '../store/useWalletStore.js';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
 import { buildOrderbookView, formatOrderbookSize, orderbookDepthPercent } from '../../domain/perps/orderbook.mjs';
 
 /**
@@ -137,7 +137,7 @@ export function PerpBottomListPanel({
   busyKey = ''
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   const list = Array.isArray(items)
@@ -358,7 +358,7 @@ export function normalizePerpOverviewPositions(positions, { formatPair, formatPe
 
 export function PerpOverviewPositionsPanel({ positions = [], formatPair, formatPerpPx, onSelectCoin, isEn: isEnProp }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   const list = normalizePerpOverviewPositions(positions, { formatPair, formatPerpPx });

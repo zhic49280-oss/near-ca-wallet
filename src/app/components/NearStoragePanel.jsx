@@ -7,7 +7,7 @@ const { summarizeStorageAccounts } = nearStorageDomain;
 
 /**
  * 旧分片 135-near-storage-misc 需要 Domain 工具命名空间才能扫描/回收（它先在框架对象上找 `nearStorageTools` 桥）。
- * bundle 的顶层 IIFE（vite lib name: NearCAFramework）会把窗口上的框架对象覆盖成导出命名空间，
+ * bundle 的顶层 IIFE（vite lib name 与旧框架全局同名）会把窗口上的框架对象覆盖成导出命名空间，
  * main.jsx 里挂的 `nearStorageTools` 属性因此丢失（扫描会直接报「工具模块暂不可用」）。
  * main.jsx 不在本轮改动白名单，故由本模块在加载时把 Domain 工具挂到独立的全局键上（与 __NEARCA_PREACT_PERP_TICKET__ 同风格）。
  */
