@@ -1,5 +1,2 @@
-  // 薄壳（C-SHELL 收口）：质押指标；唯一实现见 src/chains/near/staking-contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _stakingHost = () => contractsHosts().staking;
-  const findStakingPool = (...args) => _stakingHost().findStakingPool(...args);
-  const fetchLiveStakingMetrics = (...args) => _stakingHost().fetchLiveStakingMetrics(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  const findStakingPool = (...a) => __contractsCore().findStakingPool(...a); const fetchLiveStakingMetrics = (...a) => __contractsCore().fetchLiveStakingMetrics(...a);

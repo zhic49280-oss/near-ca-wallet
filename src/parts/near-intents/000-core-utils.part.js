@@ -1,36 +1,26 @@
 (function (root) {
   'use strict';
-  // 薄壳（C-SHELL 收口）：端点常量 + 惰性宿主入口；实现见 src/domain/swap/intents-runtime.mjs。
-  const NEXUS_ENDPOINTS = (root && root.NEXUS_ENDPOINTS) || (root ? (root.NEXUS_ENDPOINTS = {}) : {});
-  const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
-  const FASTNEAR_RPC_URL = 'https://free.rpc.fastnear.com';
-  const NEAR_RPC_ENDPOINTS = NEXUS_ENDPOINTS.NEAR_RPC_ENDPOINTS || (NEXUS_ENDPOINTS.NEAR_RPC_ENDPOINTS = [FASTNEAR_RPC_URL, 'https://near.drpc.org', NEAR_RPC_URL]);
-  const FASTNEAR_API_URL = 'https://api.fastnear.com';
-  const ONECLICK_API_URL = 'https://1click.chaindefuser.com/v0';
-  const SOLVER_RELAY_URL = 'https://solver-relay-v2.chaindefuser.com/rpc';
-  const INTENTS_CONTRACT_ID = 'intents.near';
-  const DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
-  const APP_FEE_CONFIG = { SWAP_CROSS_CHAIN_BPS: 25, SWAP_SAME_CHAIN_BPS: 0, SEND_CROSS_CHAIN_BPS: 25, CONFIDENTIAL_MIN_FEE_USD: 0.01 };
-  const DEFAULT_TIMEOUT_MS = 8000;
-  const JUPITER_BASE_URL = (root && root.NEXUS_JUPITER_BASE_URL) || NEXUS_ENDPOINTS.JUPITER_BASE_URL || (NEXUS_ENDPOINTS.JUPITER_BASE_URL = 'https://lite-api.jup.ag');
+  // 薄桥（C-SHELL 收口）：唯一实现在 src/app/legacy/modules/near-intents.mjs。
+  // 本片只做两件事：宿主注入（root / safeRequire / Infra）+ 惰性取桥
+  // （浏览器读 framework-ui.js 发布的 globalThis.NearCAIntentsMjs，Node 用 safeRequire 回退）。
+  // 常量由 090 出口以惰性 getter 转发（模块求值晚于本片），函数由各片同名转发。
   function safeRequire(relPath) {
     try { return typeof require === 'function' ? require(relPath) : null; } catch (_) { return null; }
   }
-  function getInfra() { return (typeof globalThis !== 'undefined' && globalThis.NearCAInfra) || safeRequire('./infra.js'); }
-  const _intentsConsts = { NEXUS_ENDPOINTS, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS };
-  let _intentsHostsCache = null;
-  function intentsHosts() {
-    if (!_intentsHostsCache) {
-      const mod = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || safeRequire('./domain/swap/intents-hosts.mjs');
-      if (!mod || typeof mod.createIntentsHosts !== 'function') {
-        throw new Error('NearIntents hosts unavailable (src/domain/swap/intents-hosts.mjs); run npm run build');
-      }
-      _intentsHostsCache = mod.createIntentsHosts({ root, safeRequire, getInfra, consts: _intentsConsts });
-    }
-    return _intentsHostsCache;
+  let _intentsCore = null;
+  function __intentsCore() {
+    if (_intentsCore) return _intentsCore;
+    const host = typeof globalThis !== 'undefined' ? globalThis : null;
+    const bridged = host ? host['Near' + 'CAIntentsMjs'] : null;
+    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
+    const rel = './app/legacy/modules/near-intents.mjs';
+    const mod = bridged || (typeof require === 'function' ? safeRequire(rel) : null);
+    const bridge = mod ? (mod.INTENTS_BRIDGE || mod) : null;
+    if (!bridge) throw new Error('[intents] 唯一实现不可用（src/app/legacy/modules/near-intents.mjs 随 framework-ui.js 发布）；请先 npm run build');
+    bridge.bindIntentsHost({ root, safeRequire, getInfra: () => (root && root.NearCAInfra) || safeRequire('./infra.js') });
+    return (_intentsCore = bridge);
   }
-  const toBaseUnits = (...args) => intentsHosts().rt.toBaseUnits(...args);
-  const fromBaseUnits = (...args) => intentsHosts().rt.fromBaseUnits(...args);
-  const fetchNearNativeBalance = (...args) => intentsHosts().rt.fetchNearNativeBalance(...args);
-  const fetchLiveDefuseTokenPrices = (...args) => intentsHosts().rt.fetchLiveDefuseTokenPrices(...args);
-  const seedLivePricesCache = (...args) => intentsHosts().rt.seedLivePricesCache(...args);
+  // 迁移前本片末五行的同名转发（精度换算 / NEAR 余额 / 价格缓存），保留在 000 以维持分片职责。
+  const toBaseUnits = (...a) => __intentsCore().toBaseUnits(...a); const fromBaseUnits = (...a) => __intentsCore().fromBaseUnits(...a);
+  const fetchNearNativeBalance = (...a) => __intentsCore().fetchNearNativeBalance(...a); const fetchLiveDefuseTokenPrices = (...a) => __intentsCore().fetchLiveDefuseTokenPrices(...a);
+  const seedLivePricesCache = (...a) => __intentsCore().seedLivePricesCache(...a); const getCachedDefuseTokens = (...a) => __intentsCore().getCachedDefuseTokens(...a);

@@ -1,13 +1,7 @@
-  // 薄壳（C-SHELL 收口）：NEAR 访问密钥；唯一实现见 src/chains/near/contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _nearKeysHost = () => contractsHosts().near;
-  const fetchNearAccessKeysAsync = (...args) => _nearKeysHost().fetchNearAccessKeysAsync(...args);
-  const buildAddKeyActionBytes = (...args) => _nearKeysHost().buildAddKeyActionBytes(...args);
-  const buildDeleteKeyActionBytes = (...args) => _nearKeysHost().buildDeleteKeyActionBytes(...args);
-  const buildDeleteAccountActionBytes = (...args) => _nearKeysHost().buildDeleteAccountActionBytes(...args);
-  const checkNearAccountAvailability = (...args) => _nearKeysHost().checkNearAccountAvailability(...args);
-  const addNearAccessKeyAsync = (...args) => _nearKeysHost().addNearAccessKeyAsync(...args);
-  const deleteNearAccessKeyAsync = (...args) => _nearKeysHost().deleteNearAccessKeyAsync(...args);
-  const rotateNearAccountKeyAsync = (...args) => _nearKeysHost().rotateNearAccountKeyAsync(...args);
-  const registerNearNamedAccountOnChain = (...args) => _nearKeysHost().registerNearNamedAccountOnChain(...args);
-  const requestNearMpcChainSignature = (...args) => _nearKeysHost().requestNearMpcChainSignature(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  // NEAR 访问密钥唯一实现见 src/chains/near/contracts-host.mjs。
+  const fetchNearAccessKeysAsync = (...a) => __contractsCore().fetchNearAccessKeysAsync(...a); const buildAddKeyActionBytes = (...a) => __contractsCore().buildAddKeyActionBytes(...a);
+  const buildDeleteKeyActionBytes = (...a) => __contractsCore().buildDeleteKeyActionBytes(...a); const buildDeleteAccountActionBytes = (...a) => __contractsCore().buildDeleteAccountActionBytes(...a);
+  const checkNearAccountAvailability = (...a) => __contractsCore().checkNearAccountAvailability(...a); const addNearAccessKeyAsync = (...a) => __contractsCore().addNearAccessKeyAsync(...a);
+  const deleteNearAccessKeyAsync = (...a) => __contractsCore().deleteNearAccessKeyAsync(...a); const rotateNearAccountKeyAsync = (...a) => __contractsCore().rotateNearAccountKeyAsync(...a);
+  const registerNearNamedAccountOnChain = (...a) => __contractsCore().registerNearNamedAccountOnChain(...a); const requestNearMpcChainSignature = (...a) => __contractsCore().requestNearMpcChainSignature(...a);

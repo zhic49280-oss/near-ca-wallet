@@ -1,6 +1,3 @@
-  // 薄壳（C-SHELL 收口）：工具/编解码/MPC 派生转发；实现见 src/chains/shared/contracts-runtime.mjs。
-  const _rtUtilsHost = () => contractsHosts().rt;
-  const toUserFriendlyError = (...args) => _rtUtilsHost().toUserFriendlyError(...args);
-  const deriveMpcEvmAddressAsync = (...args) => _rtUtilsHost().deriveMpcEvmAddressAsync(...args);
-  const toBaseUnits = (...args) => _rtUtilsHost().toBaseUnits(...args);
-  const fromBaseUnits = (...args) => _rtUtilsHost().fromBaseUnits(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  const toUserFriendlyError = (...a) => __contractsCore().toUserFriendlyError(...a); const deriveMpcEvmAddressAsync = (...a) => __contractsCore().deriveMpcEvmAddressAsync(...a);
+  const toBaseUnits = (...a) => __contractsCore().toBaseUnits(...a); const fromBaseUnits = (...a) => __contractsCore().fromBaseUnits(...a);

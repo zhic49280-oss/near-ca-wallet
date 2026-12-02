@@ -1,8 +1,4 @@
-  // 薄壳（C-SHELL 收口）：near.com 机密意图；唯一实现见 src/domain/swap/intents-confidential-host.mjs。
-  const _confidentialHost = () => intentsHosts().confidential;
-  const authenticateNearcomConfidentialSession = (...args) => _confidentialHost().authenticateNearcomConfidentialSession(...args);
-  const fetchNearcomConfidentialBalances = (...args) => _confidentialHost().fetchNearcomConfidentialBalances(...args);
-  const quoteNearcomConfidentialSwap = (...args) => _confidentialHost().quoteNearcomConfidentialSwap(...args);
-  const requestNearcomConfidentialDeposit = (...args) => _confidentialHost().requestNearcomConfidentialDeposit(...args);
-  const fetchNearcomConfidentialDepositStatus = (...args) => _confidentialHost().fetchNearcomConfidentialDepositStatus(...args);
-  const executeNearcomConfidentialSwapAndWithdraw = (...args) => _confidentialHost().executeNearcomConfidentialSwapAndWithdraw(...args);
+  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  const authenticateNearcomConfidentialSession = (...a) => __intentsCore().authenticateNearcomConfidentialSession(...a); const fetchNearcomConfidentialBalances = (...a) => __intentsCore().fetchNearcomConfidentialBalances(...a);
+  const quoteNearcomConfidentialSwap = (...a) => __intentsCore().quoteNearcomConfidentialSwap(...a); const requestNearcomConfidentialDeposit = (...a) => __intentsCore().requestNearcomConfidentialDeposit(...a);
+  const fetchNearcomConfidentialDepositStatus = (...a) => __intentsCore().fetchNearcomConfidentialDepositStatus(...a); const executeNearcomConfidentialSwapAndWithdraw = (...a) => __intentsCore().executeNearcomConfidentialSwapAndWithdraw(...a);

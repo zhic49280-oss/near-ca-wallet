@@ -63,6 +63,12 @@ describe('全局出口形状：收口后与迁移前逐字一致', () => {
     expect(shape.keys.length).toBe(53);
   });
 
+  it('键的顺序也与迁移前逐字一致（比较 Object.keys 插入序，不是排好序的集合）', () => {
+    // 迁移前两个出口的对象字面量本就按 key 升序插入，fixture 的 keys 数组即当时的 Object.keys 顺序。
+    expect(Object.keys(contracts)).toEqual(baseline.NearCAContracts.keys);
+    expect(Object.keys(intents)).toEqual(baseline.NearCAIntents.keys);
+  });
+
   it('NearCA.contracts / NearCA.intents 指向同一对象，CommonJS 出口也是同一对象', () => {
     expect(globalThis.NearCA.contracts).toBe(contracts);
     expect(globalThis.NearCA.intents).toBe(intents);
@@ -73,6 +79,37 @@ describe('全局出口形状：收口后与迁移前逐字一致', () => {
   it('历史别名仍是同一函数对象（executePoolStake ≡ executeOnChainStaking，fetchAllStakingRates ≡ fetchLiveStakingMetrics）', () => {
     expect(contracts.executePoolStake).toBe(contracts.executeOnChainStaking);
     expect(contracts.fetchAllStakingRates).toBe(contracts.fetchLiveStakingMetrics);
+  });
+});
+
+describe('数据表只传引用，绝不复制（复制会让指标回填 / 链配置热更新失效）', () => {
+  // 旧分片在 Node 里走 createRequire 载入 Chains/Domain 的唯一实现；vitest 的 ESM import 是另一个实例，
+  // 所以同一引用断言必须比对「分片侧」的同一实例（srcRequire），否则会误报成两份实现。
+  const evmRegistryCjs = srcRequire('./chains/evm/registry.mjs');
+  const nearRefDexCjs = srcRequire('./chains/near/ref-dex.mjs');
+
+  it('EVM_CHAINS 读穿透到 Chains 注册表：常量表与每个 chain 配置都是同一对象（不是快照副本）', () => {
+    expect(contracts.EVM_CHAINS.eth).toBe(evmRegistryCjs.EVM_CHAINS.eth);
+    expect(contracts.EVM_CHAINS.solana ?? contracts.EVM_CHAINS.base).toBe(evmRegistryCjs.EVM_CHAINS.base);
+    expect(Object.keys(contracts.EVM_CHAINS)).toEqual(Object.keys(evmRegistryCjs.EVM_CHAINS));
+    // 注册表是 lazy 代理：读到的 chainId/gas 预留必须等于唯一实现里的值（不是求值时拍下的旧值）
+    for (const chainKey of Object.keys(evmRegistryCjs.EVM_CHAINS)) {
+      expect(contracts.EVM_CHAINS[chainKey]).toBe(evmRegistryCjs.EVM_CHAINS[chainKey]);
+    }
+  });
+
+  it('NEAR_DCL_POOLS 在 contracts / intents 两个出口读的都是 ref-dex 同一张表（条目同一引用）', () => {
+    const poolKeys = Object.keys(nearRefDexCjs.NEAR_DCL_POOLS);
+    expect(poolKeys.length).toBeGreaterThan(0);
+    for (const poolKey of poolKeys) {
+      expect(contracts.NEAR_DCL_POOLS[poolKey]).toBe(nearRefDexCjs.NEAR_DCL_POOLS[poolKey]);
+      expect(intents.NEAR_DCL_POOLS[poolKey]).toBe(nearRefDexCjs.NEAR_DCL_POOLS[poolKey]);
+    }
+  });
+
+  it('STAKING_POOLS 是 Infra 的同一数组（快照副本会让指标回填写丢）', () => {
+    expect(contracts.STAKING_POOLS).toBe(infra.STAKING_POOLS);
+    for (const pool of infra.STAKING_POOLS.slice(0, 3)) expect(contracts.STAKING_POOLS).toContain(pool);
   });
 });
 
@@ -176,14 +213,35 @@ describe('已下沉函数的已知答案（经旧出口调用真实宿主）', (
 
 describe('结构红线：legacy 分片已收口成可删除薄壳', () => {
   const DIRS = ['src/parts/chain-contracts', 'src/parts/near-intents'];
+  // 桥启动片（宿主注入 + 取桥）与全局出口片（键顺序 + 发布）允许比转发片长，其余每片必须 < 15 行。
+  const BOOTSTRAP = new Set([
+    'src/parts/chain-contracts/000-config-evm-chains.part.js',
+    'src/parts/chain-contracts/140-exports.part.js',
+    'src/parts/near-intents/000-core-utils.part.js',
+    'src/parts/near-intents/090-intents-exports.part.js'
+  ]);
+  const shards = DIRS.flatMap((dir) =>
+    fs.readdirSync(path.join(ROOT, dir))
+      .filter((f) => f.endsWith('.part.js'))
+      .map((f) => {
+        const rel = `${dir}/${f}`;
+        return { rel, lines: fs.readFileSync(path.join(ROOT, rel), 'utf8').split(/\r?\n/).length };
+      })
+  );
+
   for (const dir of DIRS) {
     it(`${dir} 每片 < 60 行（实现已下沉到分层模块）`, () => {
-      const full = path.join(ROOT, dir);
-      const offenders = fs.readdirSync(full)
-        .filter((f) => f.endsWith('.part.js'))
-        .map((f) => ({ f, lines: fs.readFileSync(path.join(full, f), 'utf8').split(/\r?\n/).length }))
-        .filter((row) => row.lines >= 60);
-      expect(offenders).toEqual([]);
+      expect(shards.filter((row) => row.rel.startsWith(`${dir}/`) && row.lines >= 60)).toEqual([]);
     });
   }
+
+  it('28 片都是薄壳：转发片 < 15 行，只有桥启动 / 全局出口 4 片可以更长', () => {
+    expect(shards.length).toBe(28);
+    expect(shards.filter((row) => !BOOTSTRAP.has(row.rel) && row.lines >= 15)).toEqual([]);
+  });
+
+  it('两个目录合计行数从迁移前 432 行（legacy-freeze 口径）降到 < 280 行', () => {
+    const total = shards.reduce((sum, row) => sum + row.lines, 0);
+    expect(total).toBeLessThan(280);
+  });
 });

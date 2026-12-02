@@ -8,6 +8,11 @@ import './modules/wc-core.mjs';
 import './modules/wc-flow.mjs';
 import './modules/qr-scanner.mjs';
 import './modules/dapp-browser.mjs';
+//
+// 顺序说明：chain-contracts 的 Ref/DCL 常量以 near-intents 的导出为首选来源（迁移前 120 分片读
+// near-intents 的全局出口），所以先求值 near-intents，保证 chain-contracts 求值时该出口已就位。
+import './modules/near-intents.mjs';
+import './modules/chain-contracts.mjs';
 import './modules/earn-helpers.mjs';
 import './modules/send-sheet.mjs';
 import './modules/perps-chart.mjs';

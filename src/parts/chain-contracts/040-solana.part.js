@@ -1,21 +1,11 @@
-  // 薄壳（C-SHELL 收口）：Solana RPC / 合约执行；唯一实现见 src/chains/solana/contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _solanaHost = () => contractsHosts().solana;
-  const callSolanaRpc = (...args) => _solanaHost().callSolanaRpc(...args);
-  const waitForSolanaTxConfirmation = (...args) => _solanaHost().waitForSolanaTxConfirmation(...args);
-  const raceWithGraceWindow = (...args) => _solanaHost().raceWithGraceWindow(...args);
-  const fetchSolanaNativeAndSplBalances = (...args) => _solanaHost().fetchSolanaNativeAndSplBalances(...args);
-  const quoteSolanaJupiterSwap = (...args) => _solanaHost().quoteSolanaJupiterSwap(...args);
-  const signSolanaBase64Tx = (...args) => _solanaHost().signSolanaBase64Tx(...args);
-  const signAndBroadcastSolanaBase64Tx = (...args) => _solanaHost().signAndBroadcastSolanaBase64Tx(...args);
-  const findSolanaPdaAsync = (...args) => _solanaHost().findSolanaPdaAsync(...args);
-  const executeSolanaJupiterSwap = (...args) => _solanaHost().executeSolanaJupiterSwap(...args);
-  const executeSolanaNativeTransfer = (...args) => _solanaHost().executeSolanaNativeTransfer(...args);
-  const executeSolanaSplTransfer = (...args) => _solanaHost().executeSolanaSplTransfer(...args);
-  const buildSolanaCloseOrBurnInstructions = (...args) => _solanaHost().buildSolanaCloseOrBurnInstructions(...args);
-  const scanSolanaReclaimableAccounts = (...args) => _solanaHost().scanSolanaReclaimableAccounts(...args);
-  const executeSolanaRentReclaim = (...args) => _solanaHost().executeSolanaRentReclaim(...args);
-  const buildSolanaStakeDeactivateInstruction = (...args) => _solanaHost().buildSolanaStakeDeactivateInstruction(...args);
-  const buildSolanaStakeWithdrawInstruction = (...args) => _solanaHost().buildSolanaStakeWithdrawInstruction(...args);
-  const deactivateSolanaStakeAccount = (...args) => _solanaHost().deactivateSolanaStakeAccount(...args);
-  const withdrawSolanaStakeAccount = (...args) => _solanaHost().withdrawSolanaStakeAccount(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  // Solana RPC / 解码 / 签名 / 交易与租金回收的唯一实现见 src/chains/solana/contracts-host.mjs。
+  const callSolanaRpc = (...a) => __contractsCore().callSolanaRpc(...a); const waitForSolanaTxConfirmation = (...a) => __contractsCore().waitForSolanaTxConfirmation(...a);
+  const raceWithGraceWindow = (...a) => __contractsCore().raceWithGraceWindow(...a); const fetchSolanaNativeAndSplBalances = (...a) => __contractsCore().fetchSolanaNativeAndSplBalances(...a);
+  const quoteSolanaJupiterSwap = (...a) => __contractsCore().quoteSolanaJupiterSwap(...a); const signSolanaBase64Tx = (...a) => __contractsCore().signSolanaBase64Tx(...a);
+  const signAndBroadcastSolanaBase64Tx = (...a) => __contractsCore().signAndBroadcastSolanaBase64Tx(...a); const findSolanaPdaAsync = (...a) => __contractsCore().findSolanaPdaAsync(...a);
+  const executeSolanaJupiterSwap = (...a) => __contractsCore().executeSolanaJupiterSwap(...a); const executeSolanaNativeTransfer = (...a) => __contractsCore().executeSolanaNativeTransfer(...a);
+  const executeSolanaSplTransfer = (...a) => __contractsCore().executeSolanaSplTransfer(...a); const buildSolanaCloseOrBurnInstructions = (...a) => __contractsCore().buildSolanaCloseOrBurnInstructions(...a);
+  const scanSolanaReclaimableAccounts = (...a) => __contractsCore().scanSolanaReclaimableAccounts(...a); const executeSolanaRentReclaim = (...a) => __contractsCore().executeSolanaRentReclaim(...a);
+  const buildSolanaStakeDeactivateInstruction = (...a) => __contractsCore().buildSolanaStakeDeactivateInstruction(...a); const buildSolanaStakeWithdrawInstruction = (...a) => __contractsCore().buildSolanaStakeWithdrawInstruction(...a);
+  const deactivateSolanaStakeAccount = (...a) => __contractsCore().deactivateSolanaStakeAccount(...a); const withdrawSolanaStakeAccount = (...a) => __contractsCore().withdrawSolanaStakeAccount(...a);
