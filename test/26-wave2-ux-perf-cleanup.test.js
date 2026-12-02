@@ -123,8 +123,8 @@ test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibil
   assert.equal(notifies, 1, 'rapid duplicate mids ticks within 150ms must throttle instead of re-evaluating synchronously');
   ctrl.stop();
 
-  // 020 的面板手柄手势已迁入 src/app/legacy/modules/navigation.mjs（分片只剩薄桥），断言口径不变。
-  const navSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/navigation.mjs'), 'utf8');
+  // 020 的面板手柄手势已迁入 src/app/store/navigation.mjs（legacy 分片只剩薄桥），断言口径不变。
+  const navSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/navigation.mjs'), 'utf8');
 
   const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   assert.ok(cssSrc.includes('#view-wallet.ptr-pulling'));

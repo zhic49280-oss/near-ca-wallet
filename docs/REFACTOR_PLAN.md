@@ -104,6 +104,14 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **L3-E2 · navigation / mining-pro 两个 legacy 模块下沉（2026-12-02，`hermes-subagent/subagent-sa-1-180eb84e`）**：`legacy/modules` 只剩 2 个（dapp-browser / dapp-browser-api）：
+  - `legacy/modules/navigation.mjs`(254) → `src/app/store/navigation.mjs`：DOM/手势/滚动锁装配整体搬运，`domain/wallet/navigation-flow.mjs` 与 `domain/ui/navigation.mjs` 改静态 import（不再 `safeRequire`/全局桥；仅保留宿主 `getExecution().uiNav` 注入缝以维持既有接线契约），删除 `NearCANavigation` 全局发布。
+  - `legacy/modules/mining-pro.mjs`(82) → `src/domain/mining/index.mjs#createMiningProApi({ storage })`：16 个旧键与签名不变；收藏 storage 改为调用方注入（Domain 不 import Infra），`core-host.getMining()` 用 `NearCAInfra.createDynamicLocalStore()` 的逐调用动态句柄装配，保持旧 localStorage 探测语义。
+  - `surface/navigation.mjs` 改静态 import + 一次宿主绑定；`legacy/index.mjs` 去掉 navigation 注册；`core-host.mjs` 改静态 import 挖矿组合根；删除两个 legacy 文件。
+  - 测试：`legacy-navigation-esm` 改指新落点并新增「无桥 + 静态 Domain + 宿主无 safeRequire 仍可开面板」断言；新增 `mining-pro-facade.spec.mjs` 3 例（16 键契约/函数同一实现、注入 storage 落盘与重建读回、无 storage 内存隔离）；`legacy-small-shards-esm` 纳入两模块删除契约，5 个 spec 与 `helpers.js` 改读新入口。
+  - 验收：`npm run build`；`npx vitest run` 258 文件 / 3,462 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`(555 模块)/`check:legacy`(0 片)/`check:ui-globals`(24 文件 87 引用)/`check:file-size` 全绿。
+  - 风险：① `core-host.getMining()` 首次调用若 `NearCAInfra` 尚未发布，存储端口会在后续读写时重新探测（与原动态句柄一致，不会永久降级）；② `getUiNav` 保留宿主注入缝，等旧全局删除时一并剪掉。
+
 - **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
   - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。
   - `legacy/modules/chain-contracts.mjs`(274) → `src/chains/shared/contracts.mjs`（纯搬运，宿主仍由 `surface/contracts.mjs` 注入；Chains 不依赖 UI/Domain）。

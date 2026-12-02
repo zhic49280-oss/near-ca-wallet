@@ -1,7 +1,7 @@
 // Domain 层 · Pearl 网络 / 矿池遥测整形与编排（纯整形 + 缓存去重）。
 // 输入是 Chains 原样返回的上游 payload（fetch result 形状），输出是 UI 直接可用的结构；
 // 所有缺值严格保持 null / '--'，绝不伪造价格、算力或奖励。
-// 依赖规则：不 import Chains / Infra —— 网络端口由调用方注入（src/app/legacy/modules/mining-pro.mjs）。
+// 依赖规则：不 import Chains / Infra —— 网络端口由调用方注入（src/domain/mining/index.mjs 组合根）。
 
 import {
   computeAvgBlockTimeSec,

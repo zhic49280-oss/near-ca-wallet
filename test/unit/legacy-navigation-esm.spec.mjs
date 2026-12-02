@@ -1,4 +1,4 @@
-// 真实行为测试：020-navigation → src/app/legacy/modules/navigation.mjs（分片只剩薄桥）。
+// 真实行为测试：020-navigation → src/app/store/navigation.mjs（legacy 分片只剩薄桥）。
 // 直接调用真实模块 + 真实 Domain（src/domain/wallet/navigation-flow.mjs + src/domain/ui/navigation.mjs），
 // 断言面板开合/滚动锁/语言切换与跨分片共享状态（_sendCrossQuoteTimer / resetFormFields / 备份态 / DApp 审批）的真实接线。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -6,10 +6,10 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  bindNavigationHost, resetNavigationState, openSheet, closeAllSheets, switchTab, goBackTab,
+  bindNavigationHost, resetNavigationState, resolveNavFlowMod, openSheet, closeAllSheets, switchTab, goBackTab,
   toggleLanguage, getNavCtrl, saveSheetScrollPosition, applySheetScrollPosition, updateVisualViewportVars,
   NAVIGATION_API
-} from '../../src/app/legacy/modules/navigation.mjs';
+} from '../../src/app/store/navigation.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
@@ -160,8 +160,8 @@ afterEach(() => {
 });
 
 describe('navigation ESM · 模块契约与 fail-closed', () => {
-  it('模块求值即发布宿主全局桥（计算属性写入），API 形状与旧分片一致', () => {
-    expect(globalThis['Near' + 'CANavigation']).toBe(NAVIGATION_API);
+  it('不再发布宿主全局桥（surface 静态 import），API 形状与旧分片一致', () => {
+    expect(globalThis['Near' + 'CANavigation']).toBeUndefined();
     for (const name of ['openSheet', 'closeAllSheets', 'switchTab', 'goBackTab', 'toggleLanguage', 'syncSheetScrollLock', 'bindSheetHandleDrag']) {
       expect(typeof NAVIGATION_API[name]).toBe('function');
     }
@@ -172,10 +172,13 @@ describe('navigation ESM · 模块契约与 fail-closed', () => {
     expect(() => openSheet('sheet-send')).toThrow('NAVIGATION_HOST_MISSING');
   });
 
-  it('Domain 模块不可用且无宿主出口时抛 NAVIGATION_FLOW_UNAVAILABLE', () => {
-    bindNavigationHost({ ...env.host, safeRequire: () => null, getExecution: () => null });
-    expect(() => openSheet('sheet-send')).toThrow(/Navigation flow unavailable/);
-    try { openSheet('sheet-send'); } catch (err) { expect(err.code).toBe('NAVIGATION_FLOW_UNAVAILABLE'); }
+  it('Domain 规则走静态 import：宿主不提供 safeRequire/getExecution 也能切换 Tab 与开面板', () => {
+    const bareHost = { ...env.host, safeRequire: undefined, getExecution: undefined };
+    bindNavigationHost(bareHost);
+    expect(resolveNavFlowMod().computeNextLanguage('zh')).toEqual(navigationFlow.computeNextLanguage('zh'));
+    openSheet('sheet-wallets');
+    expect(env.dom.get('sheet-wallets').classList.contains('open')).toBe(true);
+    expect(getNavCtrl().state.sheetScrollPositions).toBe(env.shared.scrollPositions);
   });
 });
 

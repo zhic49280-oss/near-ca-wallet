@@ -3,7 +3,8 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
-import { $, dismissConfirmDialog, getState, resetFormFields, safeRequire, showToast, unmountPreactContainer } from './core.mjs';
+import { $, dismissConfirmDialog, getState, resetFormFields, showToast, unmountPreactContainer } from './core.mjs';
+import * as navigationModule from '../../store/navigation.mjs';
 import { _dappSession, rejectDAppApproval } from './dapp.mjs';
 import { renderEarnView } from './earn.mjs';
 import { renderHubView } from './hub.mjs';
@@ -17,29 +18,24 @@ import { stopQrScannerStream } from './wc.mjs';
 const root = globalThis;
 
   // ==================== Navigation & Sheets（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/navigation.mjs（模块求值发布全局桥，由 src/app/legacy/index.mjs 引入 bundle）。
+  // 唯一实现：src/app/store/navigation.mjs（本片静态 import 并注入宿主端口，不再经 globalThis 桥 / safeRequire）。
+  // Domain 规则在 src/domain/wallet/navigation-flow.mjs 与 src/domain/ui/navigation.mjs。
   // 本分片只做宿主注入与同名转发；shared.contactsPickerTarget / _sheetScrollPositions 留在分片作用域，供 220/060 直接读写。
   
   let _sheetScrollPositions = null;
 
   let __navBound = false;
   function __navApi() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = g ? g['Near' + 'CANavigation'] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/navigation.mjs';
-    const mod = safeRequire(rel);
-    return (mod && (mod.NAVIGATION_API || mod)) || null;
+    return navigationModule.NAVIGATION_API || navigationModule;
   }
   function __nav() {
     const api = __navApi();
-    if (!api) throw new Error('[nav] navigation module unavailable (src/app/legacy/modules/navigation.mjs)');
+    if (!api) throw new Error('[nav] navigation module unavailable (src/app/store/navigation.mjs)');
     if (!__navBound) {
       __navBound = true;
       const fn = (n) => (typeof n === 'function' ? n : null);
       api.bindNavigationHost({
-        $, getState, safeRequire, showToast, renderAll,
+        $, getState, showToast, renderAll,
         getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null,
         getFramework: () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null,
         dismissConfirmDialog: fn(typeof dismissConfirmDialog === 'function' ? dismissConfirmDialog : null),

@@ -6,7 +6,7 @@
 //
 // 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。
 
-import miningProApi from '../legacy/modules/mining-pro.mjs';
+import { createMiningProApi } from '../../domain/mining/index.mjs';
 import { DAPP_COMPAT_API } from '../legacy/modules/dapp-browser-api.mjs';
 
 function readGlobal(key) {
@@ -117,8 +117,31 @@ export function getHyperliquid() {
   return readGlobal(keyOf('Hyperliquid'));
 }
 
+let _miningProApi = null;
+
+/**
+ * 挖矿收藏存储端口：每次读写重新探测 NearCAInfra 的动态 localStorage 句柄，
+ * 与旧经典脚本 `typeof localStorage !== 'undefined'` 的逐调用语义一致（Domain 不 import Infra）。
+ */
+function createLazyMiningStorage() {
+  const dynamicStore = () => {
+    const infra = getInfra();
+    return infra && typeof infra.createDynamicLocalStore === 'function' ? infra.createDynamicLocalStore() : null;
+  };
+  return {
+    isAvailable() {
+      const store = dynamicStore();
+      if (!store) return false;
+      return typeof store.isAvailable === 'function' ? Boolean(store.isAvailable()) : true;
+    },
+    get(key) { const store = dynamicStore(); return store ? store.get(key) : null; },
+    set(key, value) { const store = dynamicStore(); return store ? store.set(key, value) : false; }
+  };
+}
+
 export function getMining() {
-  return miningProApi;
+  if (!_miningProApi) _miningProApi = createMiningProApi({ storage: createLazyMiningStorage() });
+  return _miningProApi;
 }
 
 export function getDAppBrowser() {
