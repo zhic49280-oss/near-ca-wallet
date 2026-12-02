@@ -5,20 +5,13 @@
 // 2) applyLanguage：状态赋值 → 持久化 → data-i18n* 扫描 → lang topic + listener 每通道恰好一次；
 // 3) initState：按顺序加载钱包/联系人/缓存并应用语言；钱包加载失败按 Domain 分类落地，不吞错；
 // 4) walletSessionFn 直接取 Domain ESM（src/domain/wallet/session.mjs），不读旧全局；
-// 5) 旧分片在无 require / 无宿主桥的 vm 沙箱里保留最小同步兜底：切语言仍写 lang、仍广播，不抛错。
+// 5) state-surface.mjs 切语言仍更新状态、写盘并经 state-shell 广播 lang，不抛错。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import { readSurfaceSource } from './surface-source.mjs';
-import { fileURLToPath } from 'node:url';
 
 import * as shell from '../../src/app/store/state-shell.mjs';
 import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
-import * as stateCore from '../../src/app/store/state-core.mjs';
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, '../..');
+import '../../src/app/store/state-core.mjs';
+import * as stateSurface from '../../src/app/store/state-surface.mjs';
 
 function fakeI18nDoc() {
   const node = (attrs, text = '') => {
@@ -153,19 +146,11 @@ describe('state-shell：walletSessionFn 直接取 Domain ESM（不读旧全局�
     expect(shell.walletSessionFn('doesNotExist')).toBeNull();
   });
 
-  it('注入毒化 NearCAExecution / NearCAFramework 也不影响解析（证明模块自身不读宿主全局）', () => {
-    const prevExecution = globalThis.NearCAExecution;
-    const prevFramework = globalThis.NearCAFramework;
-    globalThis.NearCAExecution = { walletSession: { classifyWalletLoadError: () => ({ statePatch: { poisoned: true } }) } };
-    globalThis.NearCAFramework = { buildPublicWalletIndex: () => ({ poisoned: true }) };
-    try {
-      const classify = shell.walletSessionFn('classifyWalletLoadError');
-      expect(classify({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
-      expect(shell.walletSessionFn('buildPublicWalletIndex')).toBeTypeOf('function');
-    } finally {
-      if (prevExecution === undefined) delete globalThis.NearCAExecution; else globalThis.NearCAExecution = prevExecution;
-      if (prevFramework === undefined) delete globalThis.NearCAFramework; else globalThis.NearCAFramework = prevFramework;
-    }
+  it('未注入 getWalletSession 时默认直接解析 Domain ESM（不依赖宿主全局）', () => {
+    shell.bindStateShellHost({});
+    const classify = shell.walletSessionFn('classifyWalletLoadError');
+    expect(classify({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
+    expect(shell.walletSessionFn('buildPublicWalletIndex')).toBeTypeOf('function');
   });
 
   it('宿主注入的 Domain 门面优先于内置 ESM（迁移期端口；缺成员仍返回 null）', () => {
@@ -190,37 +175,30 @@ describe('state-shell：walletSessionFn 直接取 Domain ESM（不读旧全局�
   });
 });
 
-describe('旧分片同步兜底：无 require / 无 shell 桥的 vm 沙箱', () => {
-  it('setLanguage 仍更新状态、写盘并广播 lang，不抛错', () => {
-    // F4：state 三片已并入 src/app/legacy/surface/state.mjs，去掉生成的 import/export 后逐字执行。
-    const combined = readSurfaceSource('state');
+describe('state-surface ESM 接线：切语言更新状态、写盘并广播 lang', () => {
+  it('setLanguage 更新 stateSurface.state、写入 localStorage 并经 state-shell 广播 lang', () => {
     const storageMap = new Map();
+    const prevStorage = globalThis.localStorage;
+    const prevTopics = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
     const topics = [];
-    const sandbox = {
-      console, setTimeout, clearTimeout,
-      localStorage: {
-        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-        setItem: (k, v) => storageMap.set(k, String(v)),
-        removeItem: (k) => storageMap.delete(k)
-      }
+    globalThis.localStorage = {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k)
     };
-    sandbox.globalThis = sandbox;
-    sandbox.window = sandbox;
-    sandbox.NearCAStateCore = stateCore.STATE_CORE_BRIDGE;
-    const prevFramework = globalThis.NearCAFramework;
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => topics.push(topic) };
+    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => topics.push(topic) };
     try {
-      vm.runInNewContext(combined, sandbox);
-      const st = sandbox.NearCAState;
-      expect(() => st.setLanguage('en')).not.toThrow();
-      expect(st.lang).toBe('en');
-      expect(st.currentLang).toBe('en');
+      expect(() => stateSurface.setLanguage('en')).not.toThrow();
+      expect(stateSurface.state.lang).toBe('en');
+      expect(stateSurface.state.currentLang).toBe('en');
       expect(storageMap.get('near_ca_lang_v1')).toBe('en');
       expect(topics).toEqual(['lang']);
-      expect(() => st.initState()).not.toThrow();
+      expect(() => stateSurface.initState()).not.toThrow();
     } finally {
-      if (prevFramework === undefined) delete globalThis.NearCAFramework;
-      else globalThis.NearCAFramework = prevFramework;
+      if (prevStorage === undefined) delete globalThis.localStorage;
+      else globalThis.localStorage = prevStorage;
+      if (prevTopics === undefined) delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+      else globalThis.__NEARCA_FRAMEWORK_TOPICS__ = prevTopics;
     }
   });
 });

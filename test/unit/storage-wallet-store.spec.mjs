@@ -1,9 +1,14 @@
 // 真实行为测试：src/infra/storage/wallet-store 的读取来源选择、public/secret 拆分写盘、旧块迁移清理。
 // 所有断言基于已知答案（键名、JSON 形状、分支结果），不做源码字符串匹配。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
 import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
 import { createMemoryStore } from '../../src/infra/storage/local-store.mjs';
+import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
+import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
+import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as stateCore from '../../src/app/store/state-core.mjs';
+import { createStatePublish } from '../../src/app/store/state-publish.mjs';
 import {
   readWalletSnapshot,
   selectWalletRaw,
@@ -191,37 +196,52 @@ describe('自选代币：形状校验与默认值', () => {
   });
 });
 
-describe('接线：真实生成产物 src/state.js 的读写确实走 Infra 存储层', () => {
-  const require = createRequire(import.meta.url);
+describe('接线：state-publish 持久化读写确实走 Infra 存储层', () => {
   let state;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     const store = new Map();
+    const safeGet = (k) => (store.has(k) ? store.get(k) : null);
+    const safeSet = (k, v) => { store.set(String(k), String(v)); return true; };
+    const safeRemove = (k) => { store.delete(k); };
     globalThis.localStorage = {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      getItem: safeGet,
       setItem: (k, v) => store.set(String(k), String(v)),
-      removeItem: (k) => store.delete(k),
+      removeItem: safeRemove,
       get length() { return store.size; },
       key: (i) => Array.from(store.keys())[i] || null
     };
-    if (!state) {
-      const walletRecordDomain = await import('../../src/domain/wallet/wallet-record.mjs');
-      const secretScanDomain = await import('../../src/domain/wallet/secret-scan.mjs');
-      globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, walletRecordDomain, secretScanDomain);
-      if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
-      require('../../src/app-bundle.js').crypto;
-      require('../../src/app-bundle.js').tokens;
-      require('../../src/app-bundle.js').intents;
-      require('../../src/app-bundle.js').contracts;
-      require('../../src/app-bundle.js').limitOrders;
-      require('../../src/domain/mining/index.mjs');
-      require('../../src/app/store/hyperliquid.mjs');
-      state = require('../../src/app-bundle.js').state;
-    }
-    state.wallets = [];
-    state.activeWalletId = null;
-    state.vaultInitialized = false;
-    state.vault = null;
+
+    const localStore = () => ({ get: safeGet, set: safeSet, remove: safeRemove });
+    const persistJsonKey = (k, val) => safeSet(k, JSON.stringify(val));
+    const walletDomain = Object.assign({}, walletRecordDomain, secretScanDomain);
+    state = {
+      wallets: [],
+      activeWalletId: null,
+      favoriteTokenIds: [],
+      vaultInitialized: false,
+      vault: null,
+      getActiveWallet() { return this.wallets[0] || null; }
+    };
+    Object.assign(state, createStatePublish({
+      state,
+      keys: {
+        WALLETS_STORAGE_KEY: STORAGE_KEYS.wallets,
+        CONTACTS_STORAGE_KEY: STORAGE_KEYS.contacts,
+        FAV_TOKENS_STORAGE_KEY: STORAGE_KEYS.favoriteTokens,
+        DEFAULT_FAVORITE_TOKEN_IDS: []
+      },
+      storage: (name, ...args) => (typeof infraStorage[name] === 'function' ? infraStorage[name](...args) : null),
+      localStore,
+      persistJsonKey,
+      safeStorage: { get: safeGet, set: safeSet, remove: safeRemove },
+      getWalletDomain: () => walletDomain,
+      emitStateTopic: () => {},
+      walletSessionFn: (name) => (typeof walletSession[name] === 'function' ? walletSession[name] : null),
+      normalizeWalletRecord: stateCore.normalizeWalletRecord,
+      t: (zh) => zh,
+      getActiveWallet: () => state.getActiveWallet()
+    }));
   });
 
   it('saveWallets 明文模式写到 near_ca_wallets_v1，loadWallets 能读回同一份 public 投影', () => {

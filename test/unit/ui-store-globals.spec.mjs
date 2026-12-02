@@ -1,12 +1,11 @@
-// UI 侧旧全局读取清理（87 → 65）的真实行为测试。
+// UI 侧读取收口的真实行为测试。
 //
-// 背景：`src/app/{components,views,sheets}` 里的 Preact 组件原先直接读 `window.NearCAState` /
-// `window.NearCATokens` / `window.NearCAUI` 判断语言与取注册表；本卡把读取收口到：
+// 背景：将 `src/app/{components,views,sheets}` 的读取收口到：
 //   - 状态：`src/app/store/useWalletStore.js` 的 `resolveWalletState()`（经框架桥 core-host getState）；
 //   - 「浏览器里状态是否就绪」：`isBrowserStateActive()`（11 处 isEn 分支共用的判定）；
-//   - 代币注册表：框架桥 `getTokens()`（与旧全局同一份对象；组件不再 import infra、不再读全局）；
-//   - 交易详情弹窗：`src/app/store/tx-detail-actions.mjs` 接线点（组合根注册 surface 的单例），
-//     取代 `window.NearCAUI.openTxDetailSheet`，同时消掉「组件 ↔ surface/wallet」的循环依赖。
+//   - 代币注册表：框架桥 `getTokens()`（组件不再 import infra、不再直接读取全局）；
+//   - 交易详情弹窗：`src/app/store/tx-detail-actions.mjs` 接线点（组合根注册单例），
+//     取代全局 UI 调法，同时消掉「组件 ↔ surface/wallet」的循环依赖。
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   isBrowserStateActive,
@@ -61,7 +60,7 @@ describe('UI 状态读取收口（useWalletStore 经框架桥）', () => {
 
   it('宿主发布的 state 对象按引用取回（不复制、不兜底造对象）', () => {
     const fakeState = { lang: 'en', t: (zh, en) => en, wallets: [] };
-    globalThis.NearCAState = fakeState;
+    globalThis.state = fakeState;
     expect(resolveWalletState()).toBe(fakeState);
 
     // 广播/主题以外的写入不能被快照化：改字段后立刻可见
@@ -84,12 +83,12 @@ describe('UI 状态读取收口（useWalletStore 经框架桥）', () => {
 
 describe('isBrowserStateActive：11 处 isEn 分支共用的浏览器判定', () => {
   it('Node/SSR（没有 window）恒为 false —— 组件继续用显式 isEn prop', () => {
-    globalThis.NearCAState = { lang: 'en' };
+    globalThis.state = { lang: 'en' };
     expect(isBrowserStateActive()).toBe(false);
   });
 
   it('浏览器（window === globalThis）且状态已发布 → true', () => {
-    globalThis.NearCAState = { lang: 'en' };
+    globalThis.state = { lang: 'en' };
     globalThis.window = globalThis;
     expect(isBrowserStateActive()).toBe(true);
   });
@@ -101,8 +100,7 @@ describe('isBrowserStateActive：11 处 isEn 分支共用的浏览器判定', ()
 });
 
 describe('代币注册表：组件改走框架桥，不依赖宿主全局也不直接 import infra', () => {
-  it('没有任何 NearCA* 全局时 getTokens() 返回 null，组件按旧逻辑回落到 {}', () => {
-    expect(globalThis.NearCATokens).toBeUndefined();
+  it('无全局注册表时 getTokens() 返回 null，组件按旧逻辑回落到 {}', () => {
     expect(getTokens()).toBe(null);
   });
 
@@ -124,7 +122,7 @@ describe('代币注册表：组件改走框架桥，不依赖宿主全局也不�
   });
 });
 
-describe('交易详情弹窗接线点（取代 window.NearCAUI.openTxDetailSheet）', () => {
+describe('交易详情弹窗接线点（tx-detail-actions.mjs）', () => {
   it('未注册时调用是 no-op：返回 undefined，不抛错', () => {
     expect(getTxDetailOpener()).toBe(null);
     expect(openTxDetailSheet({ id: 'tx1' })).toBeUndefined();
@@ -157,15 +155,13 @@ describe('组合根接线：main.jsx 把 wallet-host 的同一份实现注册给
   });
 });
 
-describe('组件模块：删掉旧全局后仍可直接加载（具名 import 生效）', () => {
-  it('TokenIconBadge 不依赖 window.NearCATokens', async () => {
-    expect(globalThis.NearCATokens).toBeUndefined();
+describe('组件模块：不依赖旧全局即可直接加载（具名 import 生效）', () => {
+  it('TokenIconBadge 可直接加载', async () => {
     const mod = await import('../../src/app/components/TokenIconBadge.jsx');
     expect(typeof mod.TokenIconBadge).toBe('function');
   });
 
-  it('SwapHistoryPanel 不依赖 window.NearCAUI / window.NearCATokens，也不反向 import surface', async () => {
-    expect(globalThis.NearCAUI).toBeUndefined();
+  it('SwapHistoryPanel 可直接加载，不反向 import surface', async () => {
     const mod = await import('../../src/app/components/SwapHistoryPanel.jsx');
     expect(typeof mod.SwapHistoryPanel).toBe('function');
   });

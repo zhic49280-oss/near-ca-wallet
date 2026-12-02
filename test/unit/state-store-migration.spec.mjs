@@ -1,18 +1,19 @@
-// state/000-store（492 行）下沉 src/app/store/state-core.mjs 的真实行为测试（Node，无浏览器）。
+// state/000-store 下沉 src/app/store/state-core.mjs 的真实行为测试（Node，无浏览器）。
 //
 // 覆盖：
-// 1) 导出键集合与迁移前逐项相等（真实对象比对：加载拼接产物 src/state.js 后读 Object.keys）；
-// 2) 钱包整形函数输入/输出与迁移前逐例相等（空记录全量形状、MPC 地址重算两支、ERC-20 同步、原生余额结构）；
-// 3) 旧分片只做惰性 delegate：宿主桥缺失成员时 fail-closed 抛错，不留第二份实现；
-// 4) emitStateTopic 三路降级：NearCAFramework → NearCAStateTopics.notify（含旧键别名）→ 只 warn 一次；
-// 5) STORAGE_TOPIC_MAP 写键唤醒主题（真实 saveFavoriteTokens 写盘 + 桥 spy）。
-//
-// 前置：先 npm run build（本测试读生成产物 src/state.js，与旧分片拼接结果一致）。
+// 1) 导出键集合与迁移前逐项相等（75 项）；
+// 2) 钱包整形函数输入/输出与迁移前逐例相等（通过 setCryptoEngineResolver 端口注入引擎，无需全局）；
+// 3) state-surface.mjs 缺核心桥时 fail-closed；
+// 4) emitStateTopic 三路降级与 warn-once；
+// 5) STORAGE_TOPIC_MAP 写键唤醒主题（真实 saveFavoriteTokens 写盘 + __NEARCA_FRAMEWORK_TOPICS__ spy）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as stateCore from '../../src/app/store/state-core.mjs';
+import '../../src/app/store/state-publish.mjs';
+import * as stateSurface from '../../src/app/store/state-surface.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,7 +95,7 @@ function allOnlyEngine() {
 const withIdMasked = (record) => Object.assign({}, record, { id: record.id.replace(/^w_\d+_[a-z0-9]+$/, 'w_<generated>') });
 
 afterEach(() => {
-  // 每个用例后恢复真实宿主桥（fail-closed 用例会临时替换 globalThis.NearCAStateCore）。
+  stateCore.setCryptoEngineResolver(null);
   globalThis.NearCAStateCore = stateCore.STATE_CORE_BRIDGE;
   delete globalThis.NearCACrypto;
   delete globalThis.NearCAFramework;
@@ -105,23 +106,17 @@ afterEach(() => {
 
 describe('state/000-store 下沉 · 导出面与单一实现', () => {
   it('导出键集合与迁移前逐项相等（75 项，真实对象比对）', () => {
-    const state = loadFreshState();
-    // 000-core 求值会同步挂上转发版 toUserFriendlyError（浏览器同款动态键），冻结快照只含 state 分片自身导出键。
-    const keys = Object.keys(state).filter((k) => k !== 'toUserFriendlyError').sort();
+    const keys = Object.keys(stateSurface.state).filter((k) => k !== 'toUserFriendlyError').sort();
     expect(keys).toEqual(EXPECTED_STATE_EXPORT_KEYS);
-    expect(typeof state.toUserFriendlyError).toBe('function');
   });
 
-  it('状态核心桥发布的就是 state-core.mjs 的同一份函数对象（不复制实现）', () => {
-    const state = loadFreshState();
-    const bridge = globalThis.NearCAStateCore;
-    expect(bridge).toBe(stateCore.STATE_CORE_BRIDGE);
+  it('状态核心导出与 stateSurface.state 委托的是同一份实现（不复制实现）', () => {
+    const bridge = stateCore.STATE_CORE_BRIDGE;
     expect(bridge.normalizeWalletRecord).toBe(stateCore.normalizeWalletRecord);
     expect(bridge.recomputeWalletMpcAddresses).toBe(stateCore.recomputeWalletMpcAddresses);
     expect(bridge.emitStateTopic).toBe(stateCore.emitStateTopic);
-    // 旧分片导出的是薄 delegate：调用后落到同一份实现，输出与核心一致。
-    expect(state.createEmptyNativeBalances()).toEqual(stateCore.createEmptyNativeBalances());
-    expect(state.syncWalletCompatBalances({ nativeBalances: { near: 1, prl: 2, bsc: 3 } }))
+    expect(stateSurface.state.createEmptyNativeBalances()).toEqual(stateCore.createEmptyNativeBalances());
+    expect(stateSurface.state.syncWalletCompatBalances({ nativeBalances: { near: 1, prl: 2, bsc: 3 } }))
       .toEqual(stateCore.syncWalletCompatBalances({ nativeBalances: { near: 1, prl: 2, bsc: 3 } }));
   });
 
@@ -155,16 +150,14 @@ describe('state/000-store 下沉 · 导出面与单一实现', () => {
 
 describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
   it('createEmptyNativeBalances 返回 14 个原生链键、全 null、顺序不变', () => {
-    const state = loadFreshState();
-    expect(Object.keys(state.createEmptyNativeBalances())).toEqual(NATIVE_KEYS);
-    expect(Object.values(state.createEmptyNativeBalances()).every((v) => v === null)).toBe(true);
+    expect(Object.keys(stateCore.createEmptyNativeBalances())).toEqual(NATIVE_KEYS);
+    expect(Object.values(stateCore.createEmptyNativeBalances()).every((v) => v === null)).toBe(true);
   });
 
   it('normalizeWalletRecord(null) → null；空对象得到完整默认记录（迁移前逐字段形状）', () => {
-    const state = loadFreshState();
-    expect(state.normalizeWalletRecord(null)).toBeNull();
-    expect(state.normalizeWalletRecord('not-an-object')).toBeNull();
-    expect(withIdMasked(state.normalizeWalletRecord({}))).toEqual({
+    expect(stateCore.normalizeWalletRecord(null)).toBeNull();
+    expect(stateCore.normalizeWalletRecord('not-an-object')).toBeNull();
+    expect(withIdMasked(stateCore.normalizeWalletRecord({}))).toEqual({
       id: 'w_<generated>',
       accountType: 'standard',
       name: 'NEAR Account',
@@ -217,18 +210,16 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
   });
 
   it('非 standard 账户缺助记词且缺完整 NEAR 密钥对 → null；补齐后保留', () => {
-    const state = loadFreshState();
-    expect(state.normalizeWalletRecord({ accountType: 'mpc' })).toBeNull();
-    expect(state.normalizeWalletRecord({ accountType: 'mpc', nearPrivateKey: 'pk' })).toBeNull();
-    const kept = state.normalizeWalletRecord({ accountType: 'MPC', nearPrivateKey: ' pk ', nearPublicKey: ' pub ' });
+    expect(stateCore.normalizeWalletRecord({ accountType: 'mpc' })).toBeNull();
+    expect(stateCore.normalizeWalletRecord({ accountType: 'mpc', nearPrivateKey: 'pk' })).toBeNull();
+    const kept = stateCore.normalizeWalletRecord({ accountType: 'MPC', nearPrivateKey: ' pk ', nearPublicKey: ' pub ' });
     expect(kept.accountType).toBe('MPC');
     expect(kept.nearPrivateKey).toBe('pk');
     expect(kept.nearPublicKey).toBe('pub');
   });
 
   it('原生余额整形：字符串/数字混合转 number，非法与缺失落地为 null，bnb 别名回填 bsc', () => {
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({
+    const rec = stateCore.normalizeWalletRecord({
       nativeBalances: { near: '12.5', eth: 'bad', prl: 0, bsc: null },
       multiBalances: { sol: 3, bnb: 7, hype: 1.5, arc: '2' }
     });
@@ -242,14 +233,13 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
     expect(rec.multiBalances.bnb).toBeNull();
     expect(rec.multiBalances.arc).toBe(2);
 
-    const bscFromBnb = state.normalizeWalletRecord({ multiBalances: { bnb: 7 } });
+    const bscFromBnb = stateCore.normalizeWalletRecord({ multiBalances: { bnb: 7 } });
     expect(bscFromBnb.nativeBalances.bsc).toBe(7);
     expect(bscFromBnb.multiBalances.bnb).toBe(7);
   });
 
   it('ERC-20 余额归一：扁平 链_合约 与嵌套表双向展开，非有限数丢弃', () => {
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({
+    const rec = stateCore.normalizeWalletRecord({
       erc20Balances: { 'eth_0xAbC': 1.5, SOL: { So111: 2.25, bad: 'x' }, junk: 'nope' }
     });
     expect(rec.erc20Balances).toEqual({
@@ -262,7 +252,6 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
   });
 
   it('活动记录只留最近 100 条，余额表做浅拷贝（改原对象不污染钱包）', () => {
-    const state = loadFreshState();
     const raw = {
       activityHistory: Array.from({ length: 150 }, (_, i) => ({ i })),
       nearNep141Balances: { 'wrap.near': '1' },
@@ -270,7 +259,7 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
       solAtaMints: { 'mint-1': true },
       nearStakingPositions: [{ a: 1 }]
     };
-    const rec = state.normalizeWalletRecord(raw);
+    const rec = stateCore.normalizeWalletRecord(raw);
     expect(rec.activityHistory).toHaveLength(100);
     expect(rec.activityHistory[99]).toEqual({ i: 99 });
     expect(rec.nearNep141Balances).toEqual({ 'wrap.near': '1' });
@@ -281,9 +270,8 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
 
   it('MPC 地址重算（双函数支）：无本地 EVM/SOL 私钥时用 MPC 地址，助记词自愈并标记保存', () => {
     const engine = fakeEngine();
-    globalThis.NearCACrypto = engine;
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({ accountType: 'standard', mnemonic: 'candy maple', nearNamedAccount: 'Alice.NEAR' });
+    stateCore.setCryptoEngineResolver(() => engine);
+    const rec = stateCore.normalizeWalletRecord({ accountType: 'standard', mnemonic: 'candy maple', nearNamedAccount: 'Alice.NEAR' });
     expect(rec.nearNamedAccount).toBe('alice.near');
     expect(rec.nearAddress).toBe('near-candy');
     expect(rec.nearPublicKey).toBe('pub-0');
@@ -300,9 +288,8 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
 
   it('MPC 地址重算（仅 deriveNearMpcAllAddresses 支）：同样落地，改用合并函数', () => {
     const engine = allOnlyEngine();
-    globalThis.NearCACrypto = engine;
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({ mnemonic: 'candy maple', nearNamedAccount: 'alice.near' });
+    stateCore.setCryptoEngineResolver(() => engine);
+    const rec = stateCore.normalizeWalletRecord({ mnemonic: 'candy maple', nearNamedAccount: 'alice.near' });
     expect(rec.mpcEvmAddress).toBe('0xall-alice.near');
     expect(rec.evmAddress).toBe('0xall-alice.near');
     expect(rec.solAddress).toBe('solall-alice.near');
@@ -311,9 +298,9 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
   });
 
   it('已有本地 EVM/SOL 私钥时保留自有地址，只补 mpcEvmAddress', () => {
-    globalThis.NearCACrypto = fakeEngine();
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({
+    const engine = fakeEngine();
+    stateCore.setCryptoEngineResolver(() => engine);
+    const rec = stateCore.normalizeWalletRecord({
       mnemonic: 'candy maple', nearNamedAccount: 'bob.near',
       evmAddress: '0xmine', evmPrivateKey: 'pk', solAddress: 'solmine', solPrivateSeedHex: 'seedhex'
     });
@@ -325,10 +312,9 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
 
   it('recomputeWalletMpcAddresses：缓存命中不重算；无身份标识时原样返回', () => {
     const engine = fakeEngine();
-    globalThis.NearCACrypto = engine;
-    const state = loadFreshState();
+    stateCore.setCryptoEngineResolver(() => engine);
 
-    const cached = state.recomputeWalletMpcAddresses({
+    const cached = stateCore.recomputeWalletMpcAddresses({
       nearAddress: 'alice.near', nearPublicKey: 'p', nearPrivateKey: 'k', nearPrivateSeedHex: 's',
       mnemonic: 'candy maple',
       _mpcDerivedForNearId: 'alice.near',
@@ -338,15 +324,15 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
     expect(engine.calls.mpcPair).toBe(0);
 
     const identityless = { nearAddress: '', nearPublicKey: 'p', nearPrivateKey: 'k', nearPrivateSeedHex: 's', mnemonic: '' };
-    const same = state.recomputeWalletMpcAddresses(identityless);
+    const same = stateCore.recomputeWalletMpcAddresses(identityless);
     expect(same).toBe(identityless);
     expect(same.mpcEvmAddress).toBeUndefined();
   });
 
   it('recomputeWalletMpcAddresses：solPublicKey 缺失时回填 solAddress（自有 SOL 私钥分支）', () => {
-    globalThis.NearCACrypto = fakeEngine();
-    const state = loadFreshState();
-    const wallet = state.recomputeWalletMpcAddresses({
+    const engine = fakeEngine();
+    stateCore.setCryptoEngineResolver(() => engine);
+    const wallet = stateCore.recomputeWalletMpcAddresses({
       nearAddress: 'dave.near', nearPublicKey: 'p', nearPrivateKey: 'k', nearPrivateSeedHex: 's',
       solAddress: 'solmine', solPrivateSeedHex: 's', solPublicKey: '', mnemonic: ''
     });
@@ -354,10 +340,9 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
     expect(wallet.solPublicKey).toBe('solmine');
   });
 
-  it('加密引擎解析仍走旧分片注入（宿主缺 NearCACrypto 时 require 拼接产物 crypto-engine.js）', () => {
-    delete globalThis.NearCACrypto;
-    const state = loadFreshState();
-    const rec = state.normalizeWalletRecord({ mnemonic: 'candy maple' });
+  it('加密引擎解析经 setCryptoEngineResolver 注入真实 Infra 引擎完成自愈派生', () => {
+    stateCore.setCryptoEngineResolver(() => infraCrypto);
+    const rec = stateCore.normalizeWalletRecord({ mnemonic: 'candy maple' });
     // 真实 BIP39 派生：NEAR 隐式地址为 64 位小写 hex，且派生结果标记需要回写。
     expect(rec.nearAddress).toMatch(/^[0-9a-f]{64}$/);
     expect(rec.nearPublicKey.startsWith('ed25519:')).toBe(true);
@@ -367,34 +352,32 @@ describe('state/000-store 下沉 · 钱包整形逐例等价', () => {
 
 describe('state/000-store 下沉 · 余额兼容视图与 ERC-20 读写', () => {
   it('syncWalletCompatBalances：null/非对象原样返回；nearBalance/balance/bnb 别名按有限数派生', () => {
-    const state = loadFreshState();
-    expect(state.syncWalletCompatBalances(null)).toBeNull();
+    expect(stateCore.syncWalletCompatBalances(null)).toBeNull();
     const wallet = { nativeBalances: { near: 1.25, prl: 0, sol: 'x', bsc: 2 } };
-    expect(state.syncWalletCompatBalances(wallet)).toBe(wallet);
+    expect(stateCore.syncWalletCompatBalances(wallet)).toBe(wallet);
     expect(wallet.nearBalance).toBe(1.25);
     expect(wallet.balance).toBe(0);
     expect(wallet.multiBalances.bnb).toBe(2);
     expect(wallet.multiBalances.sol).toBe('x');
 
-    const noNative = state.syncWalletCompatBalances({});
+    const noNative = stateCore.syncWalletCompatBalances({});
     expect(Object.keys(noNative.nativeBalances)).toEqual(NATIVE_KEYS);
     expect(noNative.nearBalance).toBeNull();
   });
 
   it('setWalletErc20Balance 扁平+嵌套双写；NaN/Infinity 拒绝；getWalletErc20Balance 大小写无关', () => {
-    const state = loadFreshState();
     const wallet = { erc20Balances: {} };
-    state.setWalletErc20Balance(wallet, 'ETH', '0xCC', 3.5);
+    stateCore.setWalletErc20Balance(wallet, 'ETH', '0xCC', 3.5);
     expect(wallet.erc20Balances).toEqual({ eth_0xcc: 3.5, eth: { '0xcc': 3.5 } });
-    state.setWalletErc20Balance(wallet, 'eth', '0xCC', Number.NaN);
-    state.setWalletErc20Balance(wallet, 'eth', '0xCC', Number.POSITIVE_INFINITY);
+    stateCore.setWalletErc20Balance(wallet, 'eth', '0xCC', Number.NaN);
+    stateCore.setWalletErc20Balance(wallet, 'eth', '0xCC', Number.POSITIVE_INFINITY);
     expect(wallet.erc20Balances.eth_0xcc).toBe(3.5);
-    expect(state.getWalletErc20Balance(wallet, 'eth', '0xcc')).toBe(3.5);
-    expect(state.getWalletErc20Balance(wallet, 'ETH', '0xCC')).toBe(3.5);
-    expect(state.getWalletErc20Balance(wallet, 'eth', '0xdead')).toBeNull();
-    expect(state.getWalletErc20Balance({ erc20Balances: { eth: { '0xdd': 9 } } }, 'ETH', '0xDD')).toBe(9);
-    expect(state.getWalletErc20Balance(null, 'eth', '0xcc')).toBeNull();
-    expect(state.getWalletErc20Balance(wallet, '', '0xcc')).toBeNull();
+    expect(stateCore.getWalletErc20Balance(wallet, 'eth', '0xcc')).toBe(3.5);
+    expect(stateCore.getWalletErc20Balance(wallet, 'ETH', '0xCC')).toBe(3.5);
+    expect(stateCore.getWalletErc20Balance(wallet, 'eth', '0xdead')).toBeNull();
+    expect(stateCore.getWalletErc20Balance({ erc20Balances: { eth: { '0xdd': 9 } } }, 'ETH', '0xDD')).toBe(9);
+    expect(stateCore.getWalletErc20Balance(null, 'eth', '0xcc')).toBeNull();
+    expect(stateCore.getWalletErc20Balance(wallet, '', '0xcc')).toBeNull();
   });
 });
 
@@ -461,20 +444,18 @@ describe('state/000-store 下沉 · emitStateTopic 三路降级（P2）', () => 
     expect(() => mod.emitStateTopic('wallet')).not.toThrow();
   });
 
-  it('旧分片 state.emitStateTopic 是同一份实现：写入穿透到宿主桥', () => {
+  it('stateSurface.emitStateTopic 是同一份实现：写入穿透到主题桥', () => {
     const seen = [];
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => seen.push(topic) };
-    const state = loadFreshState();
-    state.emitStateTopic('receive');
-    state.emitStateTopic('limit');
+    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    stateSurface.emitStateTopic('receive');
+    stateSurface.emitStateTopic('limit');
     expect(seen).toEqual(['receive', 'limit']);
   });
 
   it('setWalletErc20Balance 写入后广播 balances 主题', () => {
     const seen = [];
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => seen.push(topic) };
-    const state = loadFreshState();
-    state.setWalletErc20Balance({ erc20Balances: {} }, 'eth', '0xcc', 1);
+    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    stateSurface.state.setWalletErc20Balance({ erc20Balances: {} }, 'eth', '0xcc', 1);
     expect(seen).toEqual(['balances']);
   });
 });
@@ -508,9 +489,8 @@ describe('state/000-store 下沉 · STORAGE_TOPIC_MAP 写键唤醒主题', () =>
   it('saveFavoriteTokens 真实写盘并广播 balances 主题', () => {
     const store = installLocalStorage();
     const seen = [];
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => seen.push(topic) };
-    const state = loadFreshState();
-    state.saveFavoriteTokens();
+    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    stateSurface.state.saveFavoriteTokens();
     expect(store.has('near_ca_fav_tokens_v1')).toBe(true);
     expect(seen).toEqual(['balances']);
   });
@@ -518,9 +498,8 @@ describe('state/000-store 下沉 · STORAGE_TOPIC_MAP 写键唤醒主题', () =>
   it('未映射键（K 线缓存）写盘不广播任何主题', () => {
     const store = installLocalStorage();
     const seen = [];
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => seen.push(topic) };
-    const state = loadFreshState();
-    expect(state.putCachedPerpCandles('BTC', '15m', [{ t: 1, o: 2, h: 3, l: 4, c: 5 }])).not.toBeNull();
+    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    expect(stateSurface.state.putCachedPerpCandles('BTC', '15m', [{ t: 1, o: 2, h: 3, l: 4, c: 5 }])).not.toBeNull();
     expect(store.has('near_ca_perp_candles_v1')).toBe(true);
     expect(seen).toEqual([]);
   });

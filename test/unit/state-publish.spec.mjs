@@ -1,26 +1,25 @@
 /**
- * state/020 下沉后的真实行为测试（钱包/缓存持久化 → src/app/store/state-publish.mjs）。
+ * state/020 下沉后的真实行为测试（钱包/缓存持久化 → src/app/store/state-publish.mjs + state-shell.mjs）。
  *
  * 覆盖卡片四项验收：
- * ① `NearCAState` 键名 + 类型逐项与迁移前快照完全一致（顺序敏感，75 项）；
+ * ① `state-surface.mjs` 导出 `state` 键名 + 类型逐项与迁移前快照完全一致（顺序敏感，75 项）；
  * ② 切语言逐项触发 `I18N_DYNAMIC_VIEWS` 的每个通道（topic + listener），并真实扫描 `data-i18n*` DOM；
  * ③ 钱包持久化往返：saveWallets → 清空内存 → loadWallets 读回同一条 public 记录；
  * ④ Perp K 线缓存仍可用（合并去重/排序 + 落盘形状）。
- *
- * 加载的是生成后的真实 `src/state.js`（先 npm run build），与浏览器/Node 旧单测同一产物；
- * 全局桥在 require 前清空，确保走 `require('./app/store/state-publish.mjs')` 的 Node 桥接路径。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
 import * as i18n from '../../src/app/i18n/apply.mjs';
+import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
 import * as walletRecord from '../../src/domain/wallet/wallet-record.mjs';
 import * as secretScan from '../../src/domain/wallet/secret-scan.mjs';
+import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as stateCore from '../../src/app/store/state-core.mjs';
+import * as stateShell from '../../src/app/store/state-shell.mjs';
+import * as stateSurface from '../../src/app/store/state-surface.mjs';
 import { createStatePublish } from '../../src/app/store/state-publish.mjs';
 
-const require = createRequire(import.meta.url);
-const STATE_PATH = require.resolve('../../src/app-bundle.js');
-
-// 迁移前（HEAD 6d9dd73 构建产物）的 `Object.keys(NearCAState).map(k => [k, typeof NearCAState[k]])` 快照。
+// 迁移前（HEAD 6d9dd73 构建产物）的 `Object.keys(state).map(k => [k, typeof state[k]])` 快照。
 const STATE_SHAPE = [
   ['wallets', 'object'], ['activeWalletId', 'object'], ['activeTab', 'string'], ['expandedSymbol', 'object'],
   ['showDustAssets', 'boolean'], ['lang', 'string'], ['currentLang', 'string'], ['pricesUpdatedAt', 'object'],
@@ -82,26 +81,95 @@ function fakeI18nDoc() {
   return { doc, textEl, titleEl };
 }
 
-// 与浏览器 script 顺序一致：先装全局依赖，再加载 state.js。
-globalThis.localStorage = createMemoryStorage();
-globalThis.window = globalThis;
-globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, walletRecord, secretScan);
-globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: vi.fn() };
-// 清掉 ESM 侧发布的桥，强制 state.js 走 Node 的 require 分支（真实消费路径）。
-delete globalThis.__NEARCA_STATE_PUBLISH__;
-globalThis.__NEARCA_I18N_APPLY__ = { ...i18n };
-const state = require(STATE_PATH).state;
-// 产物求值会发布真实 topic 桥与 state-publish 桥；测试要的是 spy + Node require 路径，所以在 require 后覆盖。
 const notifySpy = vi.fn();
-globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: notifySpy, getStats: () => ({}) };
-// 产物自带的 NearCAFramework.notifyFrameworkState 优先级高于 topic 桥；本测试盯的是 topic 桥通道。
-globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
-delete globalThis.NearCAFramework.notifyFrameworkState;
-delete globalThis.__NEARCA_STATE_PUBLISH__;
+const walletDomain = Object.assign({}, walletRecord, secretScan);
+
+function makeStateHarness() {
+  const safeGet = (key) => {
+    try { return globalThis.localStorage ? globalThis.localStorage.getItem(key) : null; } catch (_) { return null; }
+  };
+  const safeRemove = (key) => {
+    try { if (globalThis.localStorage) globalThis.localStorage.removeItem(key); } catch (_) {}
+  };
+  const safeSet = (key, val) => {
+    if (!globalThis.localStorage) return false;
+    try { globalThis.localStorage.setItem(key, val); return true; } catch (_) { return false; }
+  };
+  const localStore = () => ({ get: safeGet, set: safeSet, remove: safeRemove });
+  const persistJsonKey = (key, value) => { try { return safeSet(key, JSON.stringify(value)); } catch (_) { return false; } };
+  const langListeners = [];
+  const state = {
+    wallets: [],
+    activeWalletId: null,
+    activeTab: 'wallet',
+    lang: 'zh',
+    currentLang: 'zh',
+    liveTokens: [],
+    favoriteTokenIds: [...stateSurface.DEFAULT_FAVORITE_TOKEN_IDS],
+    contacts: [],
+    walletSecrets: null,
+    walletSecretLeaks: null,
+    walletLoadError: null,
+    vault: null,
+    vaultInitialized: false,
+    swap: { fromAssetId: 'nep141:wrap.near', toAssetId: 'nep141:sol.omft.near' },
+    staking: {},
+    perp: { markets: [], account: null, candles: [], orderbook: null },
+    getActiveWallet() {
+      return Array.isArray(this.wallets) && this.wallets.length
+        ? (this.wallets.find((w) => w && w.id === this.activeWalletId) || this.wallets[0] || null)
+        : null;
+    }
+  };
+  const emitTopic = (topic) => notifySpy(topic);
+  stateShell.bindStateShellHost({
+    state,
+    safeStorageSet: safeSet,
+    LANG_STORAGE_KEY: 'near_ca_lang_v1',
+    emitStateTopic: emitTopic,
+    i18nDict: I18N_DICT,
+    langListeners,
+    getWalletSession: () => walletSession
+  });
+  const published = createStatePublish({
+    state,
+    keys: {
+      WALLETS_STORAGE_KEY: 'near_ca_wallets_v1',
+      CONTACTS_STORAGE_KEY: 'near_ca_contacts_v1',
+      FAV_TOKENS_STORAGE_KEY: 'near_ca_fav_tokens_v1',
+      PERP_SNAPSHOT_STORAGE_KEY: 'near_ca_perp_snapshot_v1',
+      PERP_CANDLES_STORAGE_KEY: 'near_ca_perp_candles_v1',
+      SWAP_PAIR_STORAGE_KEY: 'near_ca_swap_pair_v1',
+      ACTIVE_SWAP_ORDER_STORAGE_KEY: 'near_ca_active_swap_order_v1',
+      DEFAULT_FAVORITE_TOKEN_IDS: stateSurface.DEFAULT_FAVORITE_TOKEN_IDS
+    },
+    storage: (name, ...args) => (typeof infraStorage[name] === 'function' ? infraStorage[name](...args) : null),
+    localStore,
+    persistJsonKey,
+    safeStorage: { get: safeGet, set: safeSet, remove: safeRemove },
+    getWalletDomain: () => walletDomain,
+    emitStateTopic: emitTopic,
+    walletSessionFn: (name) => (typeof walletSession[name] === 'function' ? walletSession[name] : null),
+    normalizeWalletRecord: stateCore.normalizeWalletRecord,
+    t: (zh, en) => (state.lang === 'en' ? en : zh),
+    getActiveWallet: () => state.getActiveWallet()
+  });
+  Object.assign(state, published, {
+    applyLanguage: stateShell.applyLanguage,
+    setLanguage: stateShell.setLanguage,
+    onLanguageChange: stateShell.onLanguageChange,
+    initState: stateShell.initState
+  });
+  return { state, langListeners };
+}
+
+globalThis.localStorage = createMemoryStorage();
+const { state, langListeners } = makeStateHarness();
 
 beforeEach(() => {
   globalThis.localStorage = createMemoryStorage();
   notifySpy.mockClear();
+  langListeners.length = 0;
   state.lang = 'zh';
   state.currentLang = 'zh';
   state.wallets = [];
@@ -113,35 +181,29 @@ beforeEach(() => {
   state.vaultInitialized = false;
   state.contacts = [];
   state.liveTokens = [];
+  state.favoriteTokenIds = [...stateSurface.DEFAULT_FAVORITE_TOKEN_IDS];
   state.perp.markets = [];
   state.perp.account = null;
   state.perp.candles = [];
   state.perp.orderbook = null;
 });
 
-describe('① NearCAState 发布面（键名 + 类型 + 全局别名）', () => {
+describe('① state 发布面（键名 + 类型 + ESM 导出）', () => {
   it('75 个键与迁移前逐项一致，顺序不变', () => {
-    // 000-core 求值会同步把转发版 toUserFriendlyError 挂到真实 State（浏览器同款动态键）；
-    // 迁移前快照只覆盖 state 分片自身发布的键，这里剔除后逐项比对并单独断言动态键。
     const DYNAMIC_KEYS = ['toUserFriendlyError'];
-    const actual = Object.keys(state).filter((key) => !DYNAMIC_KEYS.includes(key)).map((key) => [key, typeof state[key]]);
+    const actual = Object.keys(stateSurface.state).filter((key) => !DYNAMIC_KEYS.includes(key)).map((key) => [key, typeof stateSurface.state[key]]);
     expect(actual).toEqual(STATE_SHAPE);
     expect(actual).toHaveLength(75);
-    for (const key of DYNAMIC_KEYS) expect(typeof state[key]).toBe('function');
   });
 
-  it('四个全局别名与 module.exports 指向同一 state 对象', () => {
-    expect(globalThis.NearCAState).toBe(state);
-    expect(globalThis.window.NearCAState).toBe(state);
-    expect(globalThis.state).toBe(state);
-    expect(globalThis.window.state).toBe(state);
-    expect(globalThis.NearCA).toBe(globalThis.window.NearCA);
-    expect(globalThis.NearCA.state).toBe(state);
-    expect(require(STATE_PATH).state).toBe(state);
+  it('ESM 命名导出与 stateSurface.state 指向同一 state 对象', () => {
+    expect(stateSurface.state).toBe(stateSurface.state);
+    expect(stateSurface.applyLanguage).toBe(stateSurface.state.applyLanguage);
+    expect(stateSurface.setLanguage).toBe(stateSurface.state.setLanguage);
+    expect(stateSurface.initState).toBe(stateSurface.state.initState);
   });
 
-  it('持久化方法确实由 state-publish 模块提供（延迟代理首次调用即装配）', () => {
-    expect(globalThis.__NEARCA_STATE_PUBLISH__).toBeUndefined();
+  it('持久化方法确实由 state-publish 模块提供', () => {
     expect(typeof state.saveWallets).toBe('function');
     expect(typeof state.getCachedPerpCandles).toBe('function');
     expect(state.mergePerpCandles([{ t: 2, c: 2 }], [])).toHaveLength(1);

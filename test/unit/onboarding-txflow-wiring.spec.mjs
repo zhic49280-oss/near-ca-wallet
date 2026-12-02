@@ -1,20 +1,19 @@
-// 接线测试（真实执行，不是读源码找字符串）：
-// - 030-onboarding：加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码），
-//   通过 globalHandlers 入口调用，断言流程状态机 / 助记词分类 / 双清计划来自 Domain。
-// - 115-tx-flow-ui：该分片的入口不对外暴露（只被 080/120/151/163 内部调用），因此把分片源码
-//   在注入上下文中执行（与拼接时同一份代码），断言步骤条状态机确实委托 Domain。
+// 接线测试（真实执行，不读全局桥）：
+// - store/onboarding：通过 createOnboardingFeature(ports) 直接装配真实模块，断言流程状态机 / 助记词分类 / 双清计划来自 Domain。
+// - store/tx-flow-ui：通过 createTxFlowUi(ports) + PanelSlot 登记装配真实模块，断言步骤条状态机委托 Domain。
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-
+import * as onboardingDomain from '../../src/domain/wallet/onboarding.mjs';
+import * as txFlowDomain from '../../src/domain/wallet/tx-flow.mjs';
+import * as txFlowPlanDomain from '../../src/domain/wallet/tx-flow-plan.mjs';
+import * as stateCore from '../../src/app/store/state-core.mjs';
+import { resetFormFields } from '../../src/app/store/dom.mjs';
+import { createOnboardingFeature } from '../../src/app/store/onboarding.mjs';
 import { createTxFlowUi } from '../../src/app/store/tx-flow-ui.mjs';
 import { registerPanelSlot } from '../../src/app/store/useWalletStore.js';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-
 const calls = { plan: 0, visibility: 0, classify: 0, submitPlan: 0, switchReset: 0, removal: 0, stepState: 0, stepUpdate: 0, mode: 0, view: 0 };
 const mounts = { txFlow: [] };
 const domMap = new Map();
@@ -73,10 +72,11 @@ const domIds = [
   'swap-amount-in', 'swap-recipient-input', 'mining-address-input', 'limit-amount-in', 'limit-target-rate', 'toast'
 ];
 
-let ui;
+let onboardApi;
 let state;
 let txPart;
 let unregisterTxFlowSlot = () => {};
+let spiedTxFlowDomain;
 
 function installDom() {
   for (const id of domIds) element(id);
@@ -104,30 +104,39 @@ function installDom() {
   };
 }
 
-function spyBridge() {
-  const onboarding = require('../../src/domain/wallet/onboarding.mjs');
-  const txFlow = require('../../src/domain/wallet/tx-flow.mjs');
-  const txFlowPlan = require('../../src/domain/wallet/tx-flow-plan.mjs');
-  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, {
-    onboarding: Object.assign({}, onboarding, {
-      buildOnboardingPanelPlan: (step) => { calls.plan += 1; return onboarding.buildOnboardingPanelPlan(step); },
-      buildOnboardingVisibilityPlan: (args) => { calls.visibility += 1; return onboarding.buildOnboardingVisibilityPlan(args); },
-      classifyMnemonicValidation: (res, opts) => { calls.classify += 1; return onboarding.classifyMnemonicValidation(res, opts); },
-      buildImportSubmitPlan: (args) => { calls.submitPlan += 1; return onboarding.buildImportSubmitPlan(args); },
-      buildWalletSwitchResetPlan: (args) => { calls.switchReset += 1; return onboarding.buildWalletSwitchResetPlan(args); },
-      planWalletRemoval: (args) => { calls.removal += 1; return onboarding.planWalletRemoval(args); }
-    }),
-    txFlow: Object.assign({}, txFlow, txFlowPlan, {
-      transitionTxFlow: (st, action) => { calls.mode += 1; return txFlow.transitionTxFlow(st, action); },
-      createTxFlowStepperState: (args) => { calls.stepState += 1; return txFlow.createTxFlowStepperState(args); },
-      applyTxFlowStepUpdate: (...args) => { calls.stepUpdate += 1; return txFlow.applyTxFlowStepUpdate(...args); },
-      buildTxFlowStepperView: (st) => { calls.view += 1; return txFlow.buildTxFlowStepperView(st); }
-    })
+function makeTestState() {
+  return {
+    lang: 'zh',
+    currentLang: 'zh',
+    activeTab: 'wallet',
+    activeWalletId: null,
+    wallets: [],
+    pendingMnemonic: '',
+    expandedSymbol: null,
+    swap: { amountIn: '', quoteData: null, recipientAddress: '', activeOrder: null },
+    limit: { amountIn: '', targetRate: '', errorMsg: '', pickerSide: null },
+    staking: { amountIn: '' },
+    perp: { account: null, fundingQuote: null },
+    mining: { minerAddress: '', telemetry: null, sweepQuote: null },
+    send: { recipient: '', amount: '', detectedNetwork: null, quote: null },
+    wc: { pendingProposal: null, pendingRequest: null },
+    txModal: { currentItem: null },
+    getActiveWallet() { return this.wallets.find((w) => w.id === this.activeWalletId) || null; },
+    normalizeWalletRecord: stateCore.normalizeWalletRecord,
+    saveWallets() {},
+    saveWalletsDebounced() {}
+  };
+}
+
+function buildSpiedTxFlowDomain() {
+  return Object.assign({}, txFlowDomain, txFlowPlanDomain, {
+    transitionTxFlow: (st, action) => { calls.mode += 1; return txFlowDomain.transitionTxFlow(st, action); },
+    createTxFlowStepperState: (args) => { calls.stepState += 1; return txFlowDomain.createTxFlowStepperState(args); },
+    applyTxFlowStepUpdate: (...args) => { calls.stepUpdate += 1; return txFlowDomain.applyTxFlowStepUpdate(...args); },
+    buildTxFlowStepperView: (st) => { calls.view += 1; return txFlowDomain.buildTxFlowStepperView(st); }
   });
 }
 
-// 115 已迁至 src/app/store/tx-flow-ui.mjs：直接装配真实模块，Domain 仍经同一份 NearCAExecution.txFlow
-// 间谍对象（证明调用确实到达 Domain 状态机），挂载端口用 PanelSlot 登记 + props 收集替身。
 function loadTxFlowPart() {
   return createTxFlowUi({
     $: (id) => domMap.get(id) || null,
@@ -138,26 +147,50 @@ function loadTxFlowPart() {
     isDirectOneClickQuote: () => false,
     getExplorerTxUrl: (chain, hash) => `https://explorer/${chain}/${hash}`,
     toUserFriendlyError: (err) => String(err),
-    getTxFlowDomain: () => globalThis.NearCAExecution.txFlow,
+    getTxFlowDomain: () => spiedTxFlowDomain,
     pushPanelProps: (slotId, props) => { if (slotId === 'sheet-tx-flow') mounts.txFlow.push(props); return true; }
   });
 }
 
 beforeAll(() => {
   installDom();
-  state = require('../../src/app-bundle.js').state;
-  require('../../src/app-bundle.js').intents;
-  require('../../src/app-bundle.js').contracts;
-  // 产物求值会重新发布 NearCAExecution/NearCAFramework：Domain 桩必须在 require 之后安装（调用期解析）。
-  spyBridge();
-  globalThis.NearCAFramework = {
-    mountTxFlowModal: (el, props) => { mounts.txFlow.push(props); return true; },
-    render: () => {}
-  };
-  if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
-  ui = require('../../src/app-bundle.js').ui;
-  state.initState();
-  state.lang = 'zh';
+  require('../../bip39-wordlist.js');
+  state = makeTestState();
+  spiedTxFlowDomain = buildSpiedTxFlowDomain();
+  onboardApi = createOnboardingFeature({
+    $: (id) => element(id),
+    getState: () => state,
+    getCrypto: () => infraCrypto,
+    getContracts: () => ({}),
+    t: (zh) => zh,
+    showToast: (msg) => { element('toast').textContent = String(msg); },
+    toUserFriendlyError: (err) => String(err),
+    escapeHtml: (s) => String(s),
+    shortenAddr: (a) => String(a || ''),
+    unmountPreactContainer: () => {},
+    copyText: () => {},
+    openSheet: () => {},
+    closeAllSheets: () => {},
+    switchTab: (tab) => { state.activeTab = tab; },
+    renderAll: () => {},
+    renderHeaderAndHero: () => {},
+    refreshAllBalancesAsync: async () => {},
+    ensureWalletVaultAsync: async () => ({}),
+    verifySecurityAuthAsync: async () => true,
+    showConfirmDialogAsync: async () => true,
+    resetFormFields,
+    clearDAppWalletConnections: () => {},
+    syncDAppSessionForWallet: () => {},
+    getFramework: () => ({
+      mountOnboardSeedGrid: () => {},
+      mountBackupSecretsPanel: () => {},
+      mountWalletListPanel: () => {}
+    }),
+    backupState: () => ({ revealActive: false, rows: null }),
+    setBackupRevealActive: () => {},
+    setBackupRows: () => {},
+    getTokenDetailState: () => null
+  });
   // 单根 Preact 应用里 `#sheet-tx-flow` 是 PanelSlot；登记后 hasMountTarget 才为 true（与真实 App 一致）。
   unregisterTxFlowSlot = registerPanelSlot('sheet-tx-flow');
   txPart = loadTxFlowPart();
@@ -165,16 +198,15 @@ beforeAll(() => {
 
 afterAll(() => {
   unregisterTxFlowSlot();
+  delete globalThis.BIP39_WORDLIST;
   delete globalThis.document;
   delete globalThis.window;
   delete globalThis.localStorage;
-  delete globalThis.NearCAFramework;
-  delete globalThis.NearCAExecution;
 });
 
-describe('接线 · 030 onboarding → Domain（真实拼接产物）', () => {
+describe('接线 · store/onboarding → Domain', () => {
   it('导入面板显隐来自 Domain 计划（三块面板互斥，输入框清空）', () => {
-    globalThis.openImportWalletFlow();
+    onboardApi.openImportWalletFlow();
     expect(element('onboard-choice-panel').classList.contains('hidden')).toBe(true);
     expect(element('onboard-create-panel').classList.contains('hidden')).toBe(true);
     expect(element('onboard-import-panel').classList.contains('hidden')).toBe(false);
@@ -183,7 +215,7 @@ describe('接线 · 030 onboarding → Domain（真实拼接产物）', () => {
 
   it('实时校验走 Domain 分类：合法 → 绿色 + 词数文案', () => {
     element('onboard-import-phrase').value = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-    const res = globalThis.validateOnboardImportLive();
+    const res = onboardApi.validateOnboardImportLive();
     expect(res.valid).toBe(true);
     expect(element('onboard-import-status').textContent).toContain('有效 12 词助记词');
     expect(element('onboard-import-status').style.color).toBe('var(--near-emerald)');
@@ -191,15 +223,15 @@ describe('接线 · 030 onboarding → Domain（真实拼接产物）', () => {
 
   it('少词输入 → 红色词数错误（Domain 判定，不落钱包）', () => {
     element('onboard-import-phrase').value = 'abandon abandon about';
-    globalThis.validateOnboardImportLive();
+    onboardApi.validateOnboardImportLive();
     expect(element('onboard-import-status').textContent).toContain('检测到 3 个单词');
     expect(element('onboard-import-status').style.color).toBe('var(--rose-alert)');
   });
 
   it('返回选择面板 = Domain back 转换；追加钱包入口 = startAdditional', () => {
-    globalThis.cancelOnboardSubPanel();
+    onboardApi.cancelOnboardSubPanel();
     expect(element('onboard-choice-panel').classList.contains('hidden')).toBe(false);
-    globalThis.startAdditionalWalletImport();
+    onboardApi.startAdditionalWalletImport();
     expect(element('view-onboarding').classList.contains('hidden')).toBe(false);
     expect(element('bottom-nav').classList.contains('hidden')).toBe(true);
   });
@@ -216,7 +248,7 @@ describe('接线 · 030 onboarding → Domain（真实拼接产物）', () => {
     element('swap-recipient-input').value = '0xr';
     element('limit-amount-in').value = '7';
     element('limit-target-rate').value = '3.5';
-    ui.switchActiveWallet(w2.id);
+    onboardApi.switchActiveWallet(w2.id);
     expect(state.activeWalletId).toBe(w2.id);
     expect(state.swap.amountIn).toBe('');
     expect(state.limit.amountIn).toBe('');
@@ -232,12 +264,12 @@ describe('接线 · 030 onboarding → Domain（真实拼接产物）', () => {
     const only = state.normalizeWalletRecord({ id: 'w_only', name: 'Only' });
     state.wallets = [only];
     state.activeWalletId = only.id;
-    globalThis.deleteWalletById('w_only');
+    onboardApi.deleteWalletById('w_only');
     expect(state.wallets.length).toBe(1);
   });
 });
 
-describe('接线 · 115 tx-flow 分片 → Domain（真实执行分片代码）', () => {
+describe('接线 · store/tx-flow-ui → Domain', () => {
   it('步骤条状态/视图来自 Domain，setStep 走 Domain 更新并生成 explorer 链接', () => {
     mounts.txFlow.length = 0;
     const stepper = txPart.createTxStepperController('正在执行兑换', [{ title: 'a' }, { title: 'b' }]);

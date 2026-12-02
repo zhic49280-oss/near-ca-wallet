@@ -1,22 +1,15 @@
-// 真实行为测试：生成后的 src/state.js 在浏览器 legacy 读取路径（loadWallets）的 secret 处理。
-// 红线：字段型秘密（mnemonic / 各链私钥）绝不能经 normalizeWalletRecord 装配进 NearCAState；
+// 真实行为测试：store/state-publish + store/state-shell 在读取路径（loadWallets / initState / saveWallets）的 secret 处理。
+// 红线：字段型秘密（mnemonic / 各链私钥）绝不能经 normalizeWalletRecord 装配进钱包 state；
 // 无法安全拆进 vault 的旧记录必须走带 code 的显式失败路径，且旧明文保持原样供重试。
-import { beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
-
-const require = createRequire(import.meta.url);
-
-// 与浏览器 script 顺序一致（state.js 依赖这些全局模块）
-require('../../src/app-bundle.js').crypto;
-require('../../src/app-bundle.js').tokens;
-require('../../src/app-bundle.js').intents;
-require('../../src/app-bundle.js').contracts;
-require('../../src/app-bundle.js').limitOrders;
-require('../../src/domain/mining/index.mjs');
-require('../../src/app/store/hyperliquid.mjs');
-const state = require('../../src/app-bundle.js').state;
+import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as stateCore from '../../src/app/store/state-core.mjs';
+import * as stateShell from '../../src/app/store/state-shell.mjs';
+import { createStatePublish } from '../../src/app/store/state-publish.mjs';
+import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
 
 const MNEMONIC_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const EVM_KEY_HEX = `0x${'ab'.repeat(32)}`;
@@ -25,13 +18,90 @@ const PRIMARY_KEY = 'near_ca_wallets_v1';
 const PUBLIC_KEY = 'near_ca_wallet_public_v1';
 const VAULT_KEY = 'near_ca_vault_v1';
 
-globalThis.NearCAFramework = Object.assign(
-  {},
-  globalThis.NearCAFramework || {},
-  walletRecordDomain,
-  secretScanDomain
-);
-if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
+const FULL_WALLET_DOMAIN = Object.assign({}, walletRecordDomain, secretScanDomain);
+let currentWalletDomain = FULL_WALLET_DOMAIN;
+
+function createStateInstance() {
+  const safeGet = (key) => {
+    try { return globalThis.localStorage ? globalThis.localStorage.getItem(key) : null; } catch (_) { return null; }
+  };
+  const safeRemove = (key) => {
+    try { if (globalThis.localStorage) globalThis.localStorage.removeItem(key); } catch (_) {}
+  };
+  const safeSet = (key, val) => {
+    if (!globalThis.localStorage) return false;
+    try { globalThis.localStorage.setItem(key, val); return true; } catch (_) { return false; }
+  };
+  const localStore = () => ({ get: safeGet, set: safeSet, remove: safeRemove });
+  const persistJsonKey = (key, value) => { try { return safeSet(key, JSON.stringify(value)); } catch (_) { return false; } };
+
+  const state = {
+    wallets: [],
+    activeWalletId: null,
+    activeTab: 'wallet',
+    lang: 'zh',
+    currentLang: 'zh',
+    liveTokens: [],
+    favoriteTokenIds: [],
+    contacts: [],
+    walletSecrets: null,
+    walletSecretLeaks: null,
+    walletLoadError: null,
+    vaultInitialized: false,
+    vault: null,
+    swap: {},
+    staking: {},
+    perp: { markets: [], candles: [] },
+    getActiveWallet() {
+      return Array.isArray(this.wallets) && this.wallets.length
+        ? (this.wallets.find((w) => w && w.id === this.activeWalletId) || this.wallets[0] || null)
+        : null;
+    }
+  };
+
+  const published = createStatePublish({
+    state,
+    keys: {
+      WALLETS_STORAGE_KEY: PRIMARY_KEY,
+      CONTACTS_STORAGE_KEY: 'near_ca_contacts_v1',
+      FAV_TOKENS_STORAGE_KEY: 'near_ca_fav_tokens_v1',
+      PERP_SNAPSHOT_STORAGE_KEY: 'near_ca_perp_snapshot_v1',
+      PERP_CANDLES_STORAGE_KEY: 'near_ca_perp_candles_v1',
+      SWAP_PAIR_STORAGE_KEY: 'near_ca_swap_pair_v1',
+      ACTIVE_SWAP_ORDER_STORAGE_KEY: 'near_ca_active_swap_order_v1',
+      DEFAULT_FAVORITE_TOKEN_IDS: []
+    },
+    storage: (name, ...args) => (typeof infraStorage[name] === 'function' ? infraStorage[name](...args) : null),
+    localStore,
+    persistJsonKey,
+    safeStorage: { get: safeGet, set: safeSet, remove: safeRemove },
+    getWalletDomain: () => currentWalletDomain,
+    emitStateTopic: () => {},
+    walletSessionFn: (name) => (typeof walletSession[name] === 'function' ? walletSession[name] : null),
+    normalizeWalletRecord: stateCore.normalizeWalletRecord,
+    t: (zh, en) => (state.lang === 'en' ? en : zh),
+    getActiveWallet: () => state.getActiveWallet()
+  });
+
+  Object.assign(state, published, {
+    normalizeWalletRecord: stateCore.normalizeWalletRecord,
+    initState: () => {
+      stateShell.bindStateShellHost({
+        state,
+        safeStorageSet: safeSet,
+        LANG_STORAGE_KEY: 'near_ca_lang_v1',
+        emitStateTopic: () => {},
+        i18nDict: I18N_DICT,
+        langListeners: [],
+        getWalletSession: () => walletSession
+      });
+      return stateShell.initState();
+    }
+  });
+  return state;
+}
+
+const state = createStateInstance();
 
 function createMemoryStorage() {
   const store = new Map();
@@ -48,6 +118,7 @@ function jsonState(wallets, activeWalletId) {
 }
 
 beforeEach(() => {
+  currentWalletDomain = FULL_WALLET_DOMAIN;
   globalThis.localStorage = createMemoryStorage();
   state.wallets = [];
   state.activeWalletId = null;
@@ -55,6 +126,11 @@ beforeEach(() => {
   state.walletLoadError = null;
   state.vaultInitialized = false;
   state.vault = null;
+});
+
+afterEach(() => {
+  currentWalletDomain = FULL_WALLET_DOMAIN;
+  stateShell.bindStateShellHost(null);
 });
 
 describe('state.loadWallets：legacy 明文记录里的字段型秘密 fail-closed', () => {
@@ -238,25 +314,15 @@ describe('state.saveWallets：vault 模式下安全扫描失败不得回退明�
 });
 
 describe('state.loadWallets：Domain 检查器桥接缺失时 fail-closed', () => {
-  function withoutFramework(run) {
-    const savedGlobal = globalThis.NearCAFramework;
-    const hadWindow = typeof globalThis.window !== 'undefined' && globalThis.window;
-    const savedWindow = hadWindow ? hadWindow.NearCAFramework : undefined;
-    delete globalThis.NearCAFramework;
-    if (hadWindow) delete hadWindow.NearCAFramework;
-    try {
-      return run();
-    } finally {
-      globalThis.NearCAFramework = savedGlobal;
-      if (hadWindow) hadWindow.NearCAFramework = savedWindow;
-    }
+  function withoutWalletDomain(run) {
+    return withWalletDomain(null, run);
   }
 
   it('无桥接时读取含 mnemonic 的 legacy wallet 显式拒绝，不装配也不带出 secret', () => {
     const raw = jsonState([{ id: 'bridge_w1', nearAddress: 'bridge.near', mnemonic: MNEMONIC_12 }], 'bridge_w1');
     globalThis.localStorage.setItem(LEGACY_KEY, raw);
 
-    const error = withoutFramework(() => {
+    const error = withoutWalletDomain(() => {
       try {
         state.loadWallets();
         return null;
@@ -276,7 +342,7 @@ describe('state.loadWallets：Domain 检查器桥接缺失时 fail-closed', () =
   it('无桥接时 initState 记录稳定 code，不静默吞错', () => {
     globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'bridge_w2', mnemonic: MNEMONIC_12 }], 'bridge_w2'));
 
-    withoutFramework(() => {
+    withoutWalletDomain(() => {
       expect(() => state.initState()).not.toThrow();
     });
 
@@ -286,38 +352,25 @@ describe('state.loadWallets：Domain 检查器桥接缺失时 fail-closed', () =
   });
 });
 
-function withGlobalFramework(value, run) {
-  const savedGlobal = globalThis.NearCAFramework;
-  const hadWindow = typeof globalThis.window !== 'undefined' && globalThis.window;
-  const savedWindow = hadWindow ? hadWindow.NearCAFramework : undefined;
-  if (value === null) {
-    delete globalThis.NearCAFramework;
-    if (hadWindow) delete hadWindow.NearCAFramework;
-  } else {
-    globalThis.NearCAFramework = value;
-    if (hadWindow) hadWindow.NearCAFramework = value;
-  }
+function withWalletDomain(value, run) {
+  const saved = currentWalletDomain;
+  currentWalletDomain = value;
   try {
     return run();
   } finally {
-    if (savedGlobal === undefined) delete globalThis.NearCAFramework;
-    else globalThis.NearCAFramework = savedGlobal;
-    if (hadWindow) {
-      if (savedWindow === undefined) delete hadWindow.NearCAFramework;
-      else hadWindow.NearCAFramework = savedWindow;
-    }
+    currentWalletDomain = saved;
   }
 }
 
 describe('state.saveWallets：vault 模式下 Domain bridge 缺失/不完整必须 fail-closed', () => {
   const vaultStub = () => ({ isUnlocked: () => true, writeSecretPayload: () => Promise.resolve(true) });
 
-  it('完全无 NearCAFramework 时返回 false，任何明文键都不写入', () => {
+  it('完全无 Domain 守卫端口时返回 false，任何明文键都不写入', () => {
     state.vaultInitialized = true;
     state.vault = vaultStub();
     state.wallets = [{ id: 'vault_w1', nearAddress: 'vault.near', mnemonic: MNEMONIC_12 }];
 
-    const saved = withGlobalFramework(null, () => state.saveWallets());
+    const saved = withWalletDomain(null, () => state.saveWallets());
 
     expect(saved).toBe(false);
     expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
@@ -331,7 +384,7 @@ describe('state.saveWallets：vault 模式下 Domain bridge 缺失/不完整必�
     state.wallets = [{ id: 'vault_w2', nearAddress: 'vault2.near', mnemonic: MNEMONIC_12 }];
 
     const partialBridge = { assertNoSecretFieldLeaks: secretScanDomain.assertNoSecretFieldLeaks };
-    const saved = withGlobalFramework(partialBridge, () => state.saveWallets());
+    const saved = withWalletDomain(partialBridge, () => state.saveWallets());
 
     expect(saved).toBe(false);
     expect(globalThis.localStorage.getItem(PRIMARY_KEY)).toBeNull();
@@ -425,7 +478,7 @@ describe('state.initState：读取被拒绝时清空内存里的旧 wallet secre
     state.activeWalletId = 'stale_w2';
     globalThis.localStorage.setItem(LEGACY_KEY, jsonState([{ id: 'legacy_w4', nearAddress: 'clean.near' }], 'legacy_w4'));
 
-    withGlobalFramework(null, () => {
+    withWalletDomain(null, () => {
       expect(() => state.initState()).not.toThrow();
     });
 
