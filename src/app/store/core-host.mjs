@@ -108,7 +108,7 @@ export function getContracts() {
 }
 
 export function getLimitOrders() {
-  // 唯一出口是 src/app/legacy/surface/limit-orders-globals.mjs（随 bundle 求值发布全局）。
+  // 唯一出口是 src/app/composition/limit-orders-global.mjs（随 bundle 求值发布全局）。
   return readGlobal(keyOf('LimitOrders')) || null;
 }
 

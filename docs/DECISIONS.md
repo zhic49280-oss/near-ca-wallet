@@ -2186,3 +2186,22 @@
 - **决定三（测试只改落点）**：`legacy-shells` 的 contracts 结构红线改指 `chains/shared/contracts-surface.mjs`；`test/{16,21,25}` 源码扫描改指 `store/hub-wiring.mjs`；`legacy-small-shards-esm` 新增「三个 surface 文件必须不存在」的真实文件断言，原断言口径不变。
 - **后果**：三个 surface 删除（−687 行），新增 `hub-wiring`(约 452) / `earn-wiring`(约 107) / `contracts-surface`(约 149)；surface 18→15 文件，`legacy/modules` 仍为 0；`docs/ui-globals-baseline.json` 旧路径换新路径（contracts 5 处移出 `src/app` 统计）。`npm run build` + `npx vitest run`（260 文件 / 3,490 例）+ `npm test`（357 例，含浏览器 E2E）+ 四项门禁全绿。
 - **剩余风险**：① 端口是「组合根求值期一次性绑定」，未来若有代码在模块求值期调用 hub/earn 入口会拿到 null（当前全部发生在渲染/动作期）；② `contracts-surface` 在 Chains 层写全局，属过渡出口，随旧全局删除一并消失；③ `runMiningDeepQuery` 仍读取全局 `event`（既有行为，未改）。
+
+## 2026-12-02 · L3-F：入口与零碎 surface 收口，UI 组合根迁出 legacy
+
+- **背景**：`src/app/legacy/` 还剩 18 个 surface。本卡负责总入口（`ui-surface`/`boot-surface`/`index`）与 lifecycle/navigation/onboarding/intents/dapp/hyperliquid/limit-orders-globals。入口文件同时承担三件事：发布 `NearCAInfra/Crypto/Tokens/State/Intents` 等过渡全局、组装 `NearCAUI/globalHandlers`、在 DOMContentLoaded 触发启动。
+- **决定一（组合根独立成目录，不叫 legacy）**：新增 `src/app/composition/`，`index.mjs` 是唯一装配入口（求值顺序、端口注入、启动、tx-detail 接线、Node 表面），`nearca-ui.mjs` 保留 `NearCAUI/globalHandlers` 逐字布局，`limit-orders-global.mjs` 承载必须同时读 Chains+Domain 的限价单组合。`.dependency-cruiser.cjs` 的 `ui-no-chains-or-infra` 例外从 `src/app/legacy/` 扩为 `src/app/(legacy|composition)/`：二者都是「唯一组合根」同一类例外，业务实现不得进入该目录。
+- **决定二（store 不得静态回引 surface，改端口注入）**：`lifecycle`/`navigation`/`onboarding`/`dapp` 搬到 `src/app/store/*`，跨 surface 的渲染与视图能力改为 `install*Ports()` 由组合根一次性注入；未注入时端口为 no-op（fail-closed）。这样 store 与剩余 surface 不再成环（`no-circular` 无豁免），后续 surface 删除时只删组合根的 import 行。
+- **决定三（纯 Domain 依赖的出口直接进 store）**：`intents`（只组装 `domain/swap/intents-api.mjs`）与 `hyperliquid`（只组装 `domain/perps/hl-service.mjs`）不需要跨层组合，直接落 `store/intents.mjs` / `store/hyperliquid.mjs`；`limit-orders-globals` 必须组合 Chains 适配器 + Domain 数学/文案，只能留在组合根。
+- **后果**：删除 10 个 legacy 文件；`legacy/` 仅剩其它卡负责的 11 个 surface；`main.jsx`/`App.jsx` 零 legacy import。`npm run build`、Vitest 260 文件/3,489 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
+- **剩余风险**：① 组合根仍静态 import 剩余 11 个 surface 与 Infra（等其它卡删完）；② `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens` 仍发布（真实消费方存在），清零后再删；③ `ui-globals` 基线重写为 61 条（总数不变，仅文件路径迁移）；④ 端口注入依赖组合根先求值，单独 import store/lifecycle 且不装配端口时渲染会被跳过（fail-closed）。
+
+## 2026-12-02 · L3-G：legacy 表面层整体删除（`src/app/legacy/` 消失）
+
+- **背景**：三条并行分支各自删掉 4~10 个 surface（wallet/send/wc/security、perps/swap/swap-exec/limit、入口+lifecycle/navigation/onboarding/intents/dapp/hyperliquid/limit-orders），但都改同一批入口文件，直接 merge 冲突。最终以 F 分支的 `composition/` 为基准合并，再取另两条分支的 store 模块。
+- **决定一（组合根唯一装配）**：`composition/index.mjs` 承担全部求值顺序、端口注入、tx-detail 接线、DOMContentLoaded 启动与 Node 表面补充；`nearca-ui.mjs` 只发布 `NearCAUI/globalHandlers` 与 Node 旧表面。组合根 import 剩余宿主模块改指 `store/*`，不再有 `legacy/` 路径。
+- **决定二（两张端口表在组合根合并）**：E5 的 `store/host-ports.mjs`（`platform.*` + 跨宿主同名能力，`hostDeps()` 代理）与 F3 的 `store/legacy-peers.mjs`（`legacyPeerFn` 按名转发）都保留，登记点从 `legacy/host-wiring.mjs` / `legacy/ui-surface.mjs` 统一搬到 `composition/index.mjs`。原 `legacy/host-wiring.mjs` 的 Infra/Chains import（WC SDK、签名器、链端口、QR、balance fanout、device-auth）原样上移组合根，store 层保持零底层 import。
+- **决定三（契约不变，只改落点）**：`send-host` 已导出 F3 需要的 `getSendSourceEntriesForWallet / isNativeSendAsset / getWalletNativeBalanceForToken`，`wallet-host` 已导出 `getSymbolPrice / getTokenUnitPrice`，因此 `registerLegacyPeers` 无需新增实现；`nearca-ui` 的 `NearCAUI/globalHandlers` 键集合逐字未变（257 项）。
+- **测试**：结构扫描从 `src/app/legacy` 改扫 `src/app/{composition,store}`（`test/{07,12,19}`）、`test/25` 的 perps/limit 路径改 `store/*-ui.mjs`、`test/17` 的缓存版本读 `store/wc-host.mjs`、`ui-store-globals` 改读 `store/wallet-host.mjs`；断言内容未改。`ui-globals` 基线 11 文件 53 引用 → 8 文件 45 引用。
+- **后果**：删除 `src/app/legacy/` 全部文件（最后 15 个 surface + 入口），新增 `store/{host-ports,legacy-peers,*-host,*-ui}.mjs` 与 `composition/*`。`npm run build`、Vitest 260 文件 / 3,490 例、`node --test` 357 例（含真实浏览器 E2E）与四项门禁全绿。
+- **剩余风险**：① `NearCAUI/globalHandlers` 与 `NearCAInfra/Crypto/Tokens/State/Contracts/Intents` 旧全局仍发布（E2E 与 Node 旧测试仍消费），清零后才能删除；② 端口表登记必须在组合根求值后，若单独 import store 模块而不装配端口，宿主能力 fail-closed；③ `store/legacy-core.mjs` 的 `safeRequire` 与 `chains/shared/contracts-surface.mjs` 的全局发布仍是过渡出口。

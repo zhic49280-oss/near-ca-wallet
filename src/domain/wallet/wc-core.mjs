@@ -6,7 +6,7 @@
 //
 // 分层：本模块零 DOM、零全局 —— 所有视图落笔经 ports.ui 交给 Preact 外壳 / 旧表面组合根。
 // 宿主能力（getState / t / showToast / config / getContracts / getInfra / openSheet …）由
-// surface/wc.mjs 在求值时通过 createWcCoreFeature(ports) 注入；模块求值不再发布任何全局桥。
+// store/wc-host.mjs 在求值时通过 createWcCoreFeature(ports) 注入；模块求值不再发布任何全局桥。
 import * as wcPairing from './wc-pairing.mjs';
 import * as wcSession from './wc-session.mjs';
 import * as wcRequest from './wc-request.mjs';

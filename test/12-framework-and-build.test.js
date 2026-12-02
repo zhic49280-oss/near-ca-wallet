@@ -3,7 +3,7 @@
 const { test, assert, fs, path, ROOT_DIR } = require('./helpers.js');
 const EOL = new RegExp(String.fromCharCode(92) + 'r?' + String.fromCharCode(92) + 'n');
 
-test('v6.41-v6.44 Architecture: single Vite IIFE bundle, minification, legacy surface size limits & CI npm ci', () => {
+test('v6.41-v6.44 Architecture: single Vite IIFE bundle, minification, surface/host size limits & CI npm ci', () => {
   // 1. F4：唯一产物 src/app-bundle.js（vite IIFE），并已同步到 dist/
   const bundleRoot = path.join(ROOT_DIR, 'src', 'app-bundle.js');
   const bundleDist = path.join(ROOT_DIR, 'dist', 'src', 'app-bundle.js');
@@ -21,11 +21,12 @@ test('v6.41-v6.44 Architecture: single Vite IIFE bundle, minification, legacy su
   const eagerScripts = [...html.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1].split('?')[0]);
   assert.deepEqual(eagerScripts, ['bip39-wordlist.js', 'src/app-bundle.js']);
 
-  // 3. F4：旧表面层每个模块 <= 600 行（src/parts 已删除，改为 ESM 分模块）
-  const surfaceDir = path.join(ROOT_DIR, 'src', 'app', 'legacy');
+  // 3. F4：组合根与旧表面层每个模块 <= 600 行（src/parts 已删除，改为 ESM 分模块）
+  const compositionDir = path.join(ROOT_DIR, 'src', 'app', 'composition');
+  const storeDir = path.join(ROOT_DIR, 'src', 'app', 'store');
   const surfaceFiles = [
-    path.join(surfaceDir, 'ui-surface.mjs'),
-    ...fs.readdirSync(path.join(surfaceDir, 'surface')).map((n) => path.join(surfaceDir, 'surface', n))
+    ...fs.readdirSync(compositionDir).map((n) => path.join(compositionDir, n)),
+    ...fs.readdirSync(storeDir).map((n) => path.join(storeDir, n))
   ];
   for (const full of surfaceFiles) {
     const lines = fs.readFileSync(full, 'utf8').split(EOL).length;
@@ -34,8 +35,8 @@ test('v6.41-v6.44 Architecture: single Vite IIFE bundle, minification, legacy su
   }
   assert.equal(fs.existsSync(path.join(ROOT_DIR, 'src', 'parts')), false, 'src/parts must be deleted (F4)');
 
-  // 4. ui-surface 的 NearCAUI / globalHandlers 字面量没有重复键
-  const surfaceSrc = fs.readFileSync(path.join(surfaceDir, 'ui-surface.mjs'), 'utf8');
+  // 4. 组合根的 NearCAUI / globalHandlers 字面量没有重复键
+  const surfaceSrc = fs.readFileSync(path.join(compositionDir, 'nearca-ui.mjs'), 'utf8');
   for (const objName of ['NearCAUI', 'globalHandlers']) {
     const m = surfaceSrc.match(new RegExp('const ' + objName + ' = \\{([\\s\\S]*?)\\n  \\};'));
     assert.ok(m, `${objName} block must exist in ui-surface.mjs`);

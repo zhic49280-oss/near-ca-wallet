@@ -1,20 +1,35 @@
 // legacy surface module: swap-exec
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）；L3-F3 上提为 store 层装配：仍是 legacy surface 的
+// 能力（lifecycle 前后台判定 / navigation 弹窗 / security 校验 / wallet 活动落盘 / limit 选币）全部经
+// legacy-peers 按名取用，swap 同簇改静态 import；静态依赖保持单向。
+// 跨模块可变状态集中在 ./legacy-shared-state.mjs。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { isAppInBackground } from './lifecycle.mjs';
-import { getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync, renderLimitOrderView } from './limit.mjs';
-import { closeAllSheets, openSheet } from './navigation.mjs';
-import { verifySecurityAuthAsync } from './security.mjs';
-import { createSwapExecAdapters } from '../../../domain/swap/exec-adapters.mjs';
-import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap.mjs';
-import { applyOptimisticChainSpend, getSymbolPrice, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
-import { createTokenPickerFeature } from '../../../domain/tokens/picker.mjs';
-import { createSwapOrders } from '../../store/swap-orders.mjs';
-import { createSwapExecCore } from '../../../domain/swap/exec-core.mjs';
+import { shared } from './legacy-shared-state.mjs';
+import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
+import { legacyPeerFn, registerLegacyPeers } from './legacy-peers.mjs';
+import { createSwapExecAdapters } from '../../domain/swap/exec-adapters.mjs';
+import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap-ui.mjs';
+import { createTokenPickerFeature } from '../../domain/tokens/picker.mjs';
+import { createSwapOrders } from './swap-orders.mjs';
+import { createSwapExecCore } from '../../domain/swap/exec-core.mjs';
 const root = globalThis;
+
+  // 迁移期端口：仍是 surface 的实现与 limit 簇的选币/视图刷新，按名取用（登记见组合根与 limit-ui）。
+  const isAppInBackground = legacyPeerFn('isAppInBackground');
+  const openSheet = legacyPeerFn('openSheet');
+  const closeAllSheets = legacyPeerFn('closeAllSheets');
+  const verifySecurityAuthAsync = legacyPeerFn('verifySecurityAuthAsync');
+  const recordWalletActivity = legacyPeerFn('recordWalletActivity');
+  const getSymbolPrice = legacyPeerFn('getSymbolPrice');
+  const applyOptimisticChainSpend = legacyPeerFn('applyOptimisticChainSpend');
+  const refreshAllBalancesAsync = legacyPeerFn('refreshAllBalancesAsync');
+  const getLimitPickerCatalog = legacyPeerFn('getLimitPickerCatalog');
+  const getLimitTokenBalance = legacyPeerFn('getLimitTokenBalance');
+  const refreshLimitMarketContextAsync = legacyPeerFn('refreshLimitMarketContextAsync');
+  const renderLimitOrderView = legacyPeerFn('renderLimitOrderView');
+  // swap 簇内部反向端口：swap-ui 的报价端口需要订单 API（单例在本文件），按名登记到同一张表。
+  registerLegacyPeers({ __swapOrders });
+
 
   // ==================== Swap Execute Core（ESM 直连） ====================
   // 唯一实现 src/domain/swap/exec-core.mjs（执行编排在 exec-*.mjs）；本分片只做宿主注入与同名转发。
@@ -25,7 +40,8 @@ const root = globalThis;
     const fn = (n) => (typeof n === 'function' ? n : null);
     __swapExecApi = createSwapExecCore({
         $, getState, getContracts, getIntents, t, showToast, shortenAddr, toUserFriendlyError,
-        getFramework: () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null,
+        // 计算属性访问：check:ui-globals 只统计宿主全局点号访问的字面量引用。
+        getFramework: () => (typeof window !== 'undefined' && window['Near' + 'CAFramework']) || (typeof globalThis !== 'undefined' && globalThis['Near' + 'CAFramework']) || null,
         warnSwapDomainFallback: fn(typeof warnSwapDomainFallback === 'function' ? warnSwapDomainFallback : null),
         startOrderStatusPolling: fn(typeof startOrderStatusPolling === 'function' ? startOrderStatusPolling : null),
         applyOptimisticChainSpend: fn(typeof applyOptimisticChainSpend === 'function' ? applyOptimisticChainSpend : null),

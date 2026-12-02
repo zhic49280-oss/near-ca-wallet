@@ -1,23 +1,36 @@
 // legacy surface module: perps
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）；L3-F3 再上提为 store 层装配：不再静态 import 仍是
+// legacy surface 的模块（lifecycle / navigation / security / send / wallet），改为经 legacy-peers 按名取用，
+// 静态依赖保持单向（store → store/domain），swap / limit 两簇同样已上提到 store，直接静态 import。
+// 跨模块可变状态集中在 ./legacy-shared-state.mjs。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getHyperliquid, getInfra, getIntents, getState, getTokens, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t } from '../../store/legacy-core.mjs';
-import { isAppInBackground } from './lifecycle.mjs';
-import { setSwapPanelMode } from './limit.mjs';
-import { closeAllSheets, openSheet, switchTab } from './navigation.mjs';
-import { isAppLocked, verifySecurityAuthAsync } from './security.mjs';
-import { getSendSourceEntriesForWallet, isNativeSendAsset } from './send.mjs';
-import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, getTxFlowChainName, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap.mjs';
-import { applyOptimisticChainSpend, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
-import { createPerpsCoreFeature } from '../../store/perps-core.mjs';
-import { createPerpsChartFeature } from '../../store/perps-chart.mjs';
-import { createPerpsChartCanvasFeature } from '../../store/perps-canvas.mjs';
-import { createPerpsOrderbookFeature } from '../../store/perps-orderbook.mjs';
-import { createPerpsTradeFeature } from '../../store/perps-trade.mjs';
-import { createPerpsFundingFeature } from '../../store/perps-funding.mjs';
+import { shared } from './legacy-shared-state.mjs';
+import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getHyperliquid, getInfra, getIntents, getState, getTokens, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t } from './legacy-core.mjs';
+import { legacyPeerFn } from './legacy-peers.mjs';
+import { setSwapPanelMode } from './limit-ui.mjs';
+import { closeTxFlowModal, createTxStepperController, formatTxFlowNum, getTxFlowChainName, getWalletTokenRawBaseUnits, openTxPreviewModalAsync } from './swap-ui.mjs';
+import { createPerpsCoreFeature } from './perps-core.mjs';
+import { createPerpsChartFeature } from './perps-chart.mjs';
+import { createPerpsChartCanvasFeature } from './perps-canvas.mjs';
+import { createPerpsOrderbookFeature } from './perps-orderbook.mjs';
+import { createPerpsTradeFeature } from './perps-trade.mjs';
+import { createPerpsFundingFeature } from './perps-funding.mjs';
 const root = globalThis;
+
+  // 迁移期端口：由组合根（legacy/ui-surface.mjs）从仍是 surface 的模块登记；按名转发、调用期解析，
+  // 保证模块求值期把函数塞进工厂端口时也能拿到实现（与迁移前静态 import 的可见性一致）。
+  const isAppInBackground = legacyPeerFn('isAppInBackground');
+  const openSheet = legacyPeerFn('openSheet');
+  const closeAllSheets = legacyPeerFn('closeAllSheets');
+  const switchTab = legacyPeerFn('switchTab');
+  const isAppLocked = legacyPeerFn('isAppLocked');
+  const verifySecurityAuthAsync = legacyPeerFn('verifySecurityAuthAsync');
+  const getSendSourceEntriesForWallet = legacyPeerFn('getSendSourceEntriesForWallet');
+  const isNativeSendAsset = legacyPeerFn('isNativeSendAsset');
+  const recordWalletActivity = legacyPeerFn('recordWalletActivity');
+  const applyOptimisticChainSpend = legacyPeerFn('applyOptimisticChainSpend');
+  const refreshAllBalancesAsync = legacyPeerFn('refreshAllBalancesAsync');
+
 
   // ==================== Perpetual Futures (Hyperliquid) Controller（UI 装配） ====================
   // 纯编排（周期偏好/自选/杠杆边界/单位切换/下单校验/TP-SL 预估）在 src/domain/perps/core-controller.mjs，
