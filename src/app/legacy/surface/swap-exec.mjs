@@ -8,6 +8,7 @@ import { isAppInBackground } from './lifecycle.mjs';
 import { getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync, renderLimitOrderView } from './limit.mjs';
 import { closeAllSheets, openSheet } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
+import { createSwapExecAdapters } from '../../../domain/swap/exec-adapters.mjs';
 import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap.mjs';
 import { applyOptimisticChainSpend, getSymbolPrice, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
 const root = globalThis;
@@ -85,40 +86,25 @@ const root = globalThis;
   function startSwapPolling(order) { return __swapExec().startSwapPolling(order); }
   function executeActiveSwap() { return __swapExec().executeActiveSwap(); }
   function broadcastOriginDepositTx(args) { return __swapExec().broadcastOriginDepositTx(args); }
-  // PRL 多段执行适配器（薄桥）：唯一实现在 src/app/legacy/modules/swap-exec-adapters.mjs，
-  // 纯编排在 src/domain/swap/exec-runner-prl.mjs；本片只做宿主注入与同名转发，失败文案留在 UI 层。
+  // PRL 多段 / Super-Aggregator 中继 / 直连 1Click 执行器适配器：唯一实现
+  // src/domain/swap/exec-adapters.mjs（纯编排在 exec-runner-{prl,relay,arc}.mjs）。
+  // 本片只注入宿主端口（双语文案 / Domain 解析器），失败文案留在 UI 层。
   // 第二阶段失败提示（可恢复）：'Stage 1 swapped to PRL; tap Resume for Stage 2'。
-  let __swapExecPrlBound = false;
-  function __swapExecPrl() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapExecAdapters']) || (safeRequire('./app/legacy/modules/swap-exec-adapters.mjs') || {}).SWAP_EXEC_ADAPTERS_API;
-    if (!api) throw new Error('[swap] exec adapters module unavailable (src/app/legacy/modules/swap-exec-adapters.mjs)');
-    if (!__swapExecPrlBound) {
-      __swapExecPrlBound = true;
-      api.bindSwapExecAdaptersHost({ t, getSwapExecDomain: typeof getSwapExecDomain === 'function' ? getSwapExecDomain : null,
-        describeStage2PrlBridgeFailure: (err) => toUserFriendlyError(err, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2') });
-    }
-    return api;
+  let __swapExecAdaptersApi = null;
+  function __swapExecAdapters() {
+    if (__swapExecAdaptersApi) return __swapExecAdaptersApi;
+    __swapExecAdaptersApi = createSwapExecAdapters({
+      t,
+      getSwapExecDomain: typeof getSwapExecDomain === 'function' ? getSwapExecDomain : null,
+      describeStage2PrlBridgeFailure: (err) => toUserFriendlyError(err, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2')
+    });
+    return __swapExecAdaptersApi;
   }
 
-  function buildSwapPrlPorts(args) { return __swapExecPrl().buildSwapPrlPorts(args); }
-  function runPrlSwapRoutesViaDomain(ctx, ports) { return __swapExecPrl().runPrlSwapRoutesViaDomain(ctx, ports); }
-  // Super-Aggregator 中继 / 直连 1Click 适配器（薄桥）：唯一实现在 src/app/legacy/modules/swap-exec-adapters.mjs，
-  // 纯编排在 src/domain/swap/exec-runner-{relay,arc}.mjs；本片只做宿主注入与同名转发。
-  let __swapExecRelayBound = false;
-  function __swapExecRelay() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapExecAdapters']) || (safeRequire('./app/legacy/modules/swap-exec-adapters.mjs') || {}).SWAP_EXEC_ADAPTERS_API;
-    if (!api) throw new Error('[swap] exec adapters module unavailable (src/app/legacy/modules/swap-exec-adapters.mjs)');
-    if (!__swapExecRelayBound) {
-      __swapExecRelayBound = true;
-      api.bindSwapExecAdaptersHost({ t, getSwapExecDomain: typeof getSwapExecDomain === 'function' ? getSwapExecDomain : null });
-    }
-    return api;
-  }
-
-  function buildSwapRelayPorts(args) { return __swapExecRelay().buildSwapRelayPorts(args); }
-  function runRelaySwapRoutesViaDomain(ctx, ports) { return __swapExecRelay().runRelaySwapRoutesViaDomain(ctx, ports); }
+  function buildSwapPrlPorts(args) { return __swapExecAdapters().buildSwapPrlPorts(args); }
+  function runPrlSwapRoutesViaDomain(ctx, ports) { return __swapExecAdapters().runPrlSwapRoutesViaDomain(ctx, ports); }
+  function buildSwapRelayPorts(args) { return __swapExecAdapters().buildSwapRelayPorts(args); }
+  function runRelaySwapRoutesViaDomain(ctx, ports) { return __swapExecAdapters().runRelaySwapRoutesViaDomain(ctx, ports); }
   // ==================== Swap Orders / History（薄桥，与 131 同簇共享一份解析器） ====================
   // 唯一实现：src/app/legacy/modules/swap-orders.mjs（视图模型 src/domain/swap/order-view.mjs）。
   // 本片只做宿主注入与同名转发；二维码画布仍由 000-core 的 renderQrInto 注入给 Preact 面板。
@@ -200,4 +186,4 @@ const root = globalThis;
   function renderTokenPickerList() { return __tokenPicker().renderTokenPickerList(); }
   function selectSwapToken(assetId) { return __tokenPicker().selectSwapToken(assetId); }
 
-export { __swapExecBound, __swapExecApi, __swapExec, getSwapExecDomain, startSwapPolling, executeActiveSwap, broadcastOriginDepositTx, __swapExecPrlBound, __swapExecPrl, buildSwapPrlPorts, runPrlSwapRoutesViaDomain, __swapExecRelayBound, __swapExecRelay, buildSwapRelayPorts, runRelaySwapRoutesViaDomain, __swapOrdersBound, __swapOrders, getSwapOrderStatusLabel, getSwapHistoryItems, renderSwapHistoryCard, renderSwapOrderCard, copySwapOrderDeposit, hasPendingSwapFollowUp, resumeActiveSwapFollowUp, refreshActiveSwapOrderStatus, submitSwapOrderTxHash, stopOrderStatusPolling, startOrderStatusPolling, clearActiveSwapOrder, getSwapFollowUpDomain, runActiveSwapFollowUp, __tokenPickerBound, __tokenPicker, openTokenPicker, openLimitTokenPicker, setTokenPickerChain, toggleTokenPickerMoreChains, toggleFavoriteSwapToken, renderTokenPickerList, selectSwapToken };
+export { __swapExecBound, __swapExecApi, __swapExec, getSwapExecDomain, startSwapPolling, executeActiveSwap, broadcastOriginDepositTx, __swapExecAdaptersApi, __swapExecAdapters, buildSwapPrlPorts, runPrlSwapRoutesViaDomain, buildSwapRelayPorts, runRelaySwapRoutesViaDomain, __swapOrdersBound, __swapOrders, getSwapOrderStatusLabel, getSwapHistoryItems, renderSwapHistoryCard, renderSwapOrderCard, copySwapOrderDeposit, hasPendingSwapFollowUp, resumeActiveSwapFollowUp, refreshActiveSwapOrderStatus, submitSwapOrderTxHash, stopOrderStatusPolling, startOrderStatusPolling, clearActiveSwapOrder, getSwapFollowUpDomain, runActiveSwapFollowUp, __tokenPickerBound, __tokenPicker, openTokenPicker, openLimitTokenPicker, setTokenPickerChain, toggleTokenPickerMoreChains, toggleFavoriteSwapToken, renderTokenPickerList, selectSwapToken };

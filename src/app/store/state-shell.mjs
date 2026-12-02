@@ -1,15 +1,15 @@
 /**
- * NearCAState 的语言渲染接线与启动装配（ESM 唯一实现）。
+ * NearCAState 的语言渲染接线与启动装配（唯一实现，README 见 docs/FEATURES_SPEC.md）。
  *
- * 分工（旧分片 `src/parts/state/020-i18n-render.part.js` 只保留端口注入与首帧同步发布）：
+ * 分工：
  * - 语言：归一化、`<html lang>`、`data-i18n*` 扫描与动态视图清单的实现在 `src/app/i18n/apply.mjs`，
  *   本模块只按迁移前的时序串起来（状态赋值 → 持久化 → DOM 扫描 → lang topic + 监听器）。
  * - 启动：钱包/联系人/自选/行情缓存逐项加载，钱包加载失败按 Domain 会话分类落地（不吞错）。
- * - 钱包会话判定：浏览器走 `NearCAExecution.walletSession`（domain/wallet/index.mjs 求值发布），
- *   Node 单测直接加载同一个 `src/domain/wallet/session.mjs`。
- * 宿主能力（state / safeStorageSet / 键名 / 广播 / 词典 / 监听器数组）由旧分片注入；本模块不读 localStorage。
+ * - 钱包会话判定：直接 import `src/domain/wallet/session.mjs`（与浏览器 `NearCAExecution.walletSession`
+ *   是同一份实现），不再经宿主全局兜底。
  *
- * 模块求值即把 API 发布到宿主全局桥（`BRIDGE_KEY`），旧分片首次调用时惰性取用。
+ * 宿主能力（state / safeStorageSet / 存储键 / 广播 / 词典 / 监听器数组）由调用方注入；本模块不读
+ * localStorage、不碰 DOM 之外的状态存储。
  */
 import {
   applyI18nLanguage,
@@ -17,12 +17,12 @@ import {
   publishLanguageListeners,
   subscribeLanguageListener,
   normalizeLang
-} from '../../i18n/apply.mjs';
-import * as walletSession from '../../../domain/wallet/session.mjs';
+} from '../i18n/apply.mjs';
+import * as walletSession from '../../domain/wallet/session.mjs';
 
 let _host = null;
 
-/** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
+/** 注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
 export function bindStateShellHost(next) {
   _host = next && typeof next === 'object' ? next : null;
   return _host;
@@ -33,13 +33,26 @@ function host() {
   return _host;
 }
 
-/** 钱包会话 Domain：宿主执行桥优先（每次实时读取，测试可换桩），fallback 到同一份 ESM；缺成员返回 null。 */
+/**
+ * 钱包会话 Domain 能力；缺成员返回 null（调用方 fail-closed，不静默降级成假结果）。
+ *
+ * 迁移期端口：宿主（`src/app/legacy/surface/state.mjs`）可注入 `getWalletSession()`，每次调用实时取浏览器
+ * Domain 门面（`NearCAExecution.walletSession`，与 `session.mjs` 是同一份实现）；取不到时用本模块 import 的 ESM。
+ * 本模块自身不读宿主上的 NearCA* 全局（门禁脚本按字面量统计，注释里也不要写点号形式）。
+ */
+function resolveWalletSession() {
+  const getter = _host && _host.getWalletSession;
+  if (typeof getter === 'function') {
+    try {
+      const injected = getter();
+      if (injected) return injected;
+    } catch (_) {}
+  }
+  return walletSession;
+}
+
 export function walletSessionFn(name) {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const execution = g && g['NearCAExecution'];
-  const fw = (g && g['NearCAFramework']) || null;
-  const session = (execution && execution.walletSession) ||
-    (fw && typeof fw.buildPublicWalletIndex === 'function' ? fw : null) || walletSession;
+  const session = resolveWalletSession();
   const fn = session && session[name];
   return typeof fn === 'function' ? fn : null;
 }
@@ -93,20 +106,4 @@ export function initState() {
   state.loadActiveSwapOrder();
   applyLanguage(state.lang);
   return state;
-}
-
-export const STATE_SHELL_API = {
-  bindStateShellHost,
-  applyLanguage,
-  setLanguage,
-  onLanguageChange,
-  initState,
-  walletSessionFn
-};
-
-const BRIDGE_KEY = 'Near' + 'CAStateShell';
-
-if (typeof globalThis !== 'undefined') {
-  // 用计算属性写入：check:ui-globals 只统计「宿主全局点号访问」的字面量引用。
-  globalThis[BRIDGE_KEY] = STATE_SHELL_API;
 }

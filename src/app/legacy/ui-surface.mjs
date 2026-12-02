@@ -2,7 +2,9 @@
 // 全部汇入 ESM 表面层。求值顺序 = 迁移前 index.html 的脚本顺序（infra -> state -> crypto/tokens/contracts/intents
 // -> ui-controller），随后发布全部旧全局；DOMContentLoaded 之后启动编排。
 //
-// 唯一实现仍在 src/app/legacy/modules/*.mjs（38 个 ESM 模块）；本文件与 surface/*.mjs 只是旧全局出口面。
+// 唯一实现仍在 src/app/legacy/modules/*.mjs（35 个 ESM 模块）；本文件与 surface/*.mjs 只是旧全局出口面。
+// 已下沉到新层的出口：代币注册表 src/infra/tokens/、密码学 src/infra/crypto/surface.mjs、
+// 兑换执行器适配 src/domain/swap/exec-adapters.mjs、语言/启动装配 src/app/store/state-shell.mjs。
 import './index.mjs';
 import './surface/infra-globals.mjs';
 import './surface/state.mjs';

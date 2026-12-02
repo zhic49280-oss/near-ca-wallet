@@ -14,7 +14,7 @@ import * as swapState from '../../src/app/legacy/modules/swap-state.mjs';
 import * as swapCatalog from '../../src/app/legacy/modules/swap-catalog.mjs';
 import * as swapQuote from '../../src/app/legacy/modules/swap-quote.mjs';
 import * as swapOrders from '../../src/app/legacy/modules/swap-orders.mjs';
-import * as swapExec from '../../src/app/legacy/modules/swap-exec-adapters.mjs';
+import { createSwapExecAdapters } from '../../src/domain/swap/exec-adapters.mjs';
 import * as tokenPicker from '../../src/app/legacy/modules/token-picker.mjs';
 import * as perpsCore from '../../src/app/legacy/modules/perps-core.mjs';
 
@@ -76,6 +76,8 @@ function buildEnv() {
 }
 
 let env;
+// 兑换执行器适配器（Domain 工厂）：每个用例用新的宿主端口实例，避免测试之间互相污染。
+let swapExec = null;
 
 beforeEach(() => {
   env = buildEnv();
@@ -141,7 +143,7 @@ beforeEach(() => {
     refreshAllBalancesAsync: async () => {}, isAppInBackground: () => false, ensureEthersLoaded: async () => {},
     getSwapStateApi: () => swapState.SWAP_STATE_API, getSwapCatalogApi: () => swapCatalog.SWAP_CATALOG_API
   });
-  swapExec.bindSwapExecAdaptersHost({
+  swapExec = createSwapExecAdapters({
     t: (zh) => zh, getSwapExecDomain: () => env.execDomain || null,
     describeStage2PrlBridgeFailure: (err) => `zh-stage2:${err && err.message}`
   });
@@ -172,7 +174,7 @@ afterEach(() => {
   swapCatalog.bindSwapCatalogHost(null);
   swapQuote.bindSwapQuoteHost(null);
   swapOrders.bindSwapOrdersHost(null);
-  swapExec.bindSwapExecAdaptersHost(null);
+  swapExec = null;
   tokenPicker.bindTokenPickerHost(null);
   perpsCore.bindPerpsCoreHost(null);
   delete globalThis['Near' + 'CAExecution'];
@@ -184,7 +186,7 @@ afterEach(() => {
 });
 
 describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性写入）', () => {
-  it('10 个新模块的桥与导出 API 是同一引用', () => {
+  it('9 个 legacy 模块求值时发布宿主全局桥（与导出 API 同一引用）；swap-exec 适配器已下沉 Domain，不再发布桥', () => {
     expect(globalThis['Near' + 'CAHomeShell']).toBe(homeShell.HOME_SHELL_API);
     expect(globalThis['Near' + 'CASendReceipt']).toBe(sendReceipt.SEND_RECEIPT_API);
     expect(globalThis['Near' + 'CATxFlowUi']).toBe(txFlowUi.TX_FLOW_UI_API);
@@ -192,9 +194,9 @@ describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性�
     expect(globalThis['Near' + 'CASwapCatalog']).toBe(swapCatalog.SWAP_CATALOG_API);
     expect(globalThis['Near' + 'CASwapQuote']).toBe(swapQuote.SWAP_QUOTE_API);
     expect(globalThis['Near' + 'CASwapOrders']).toBe(swapOrders.SWAP_ORDERS_API);
-    expect(globalThis['Near' + 'CASwapExecAdapters']).toBe(swapExec.SWAP_EXEC_ADAPTERS_API);
     expect(globalThis['Near' + 'CATokenPicker']).toBe(tokenPicker.TOKEN_PICKER_API);
     expect(globalThis['Near' + 'CAPerpsCore']).toBe(perpsCore.PERPS_CORE_API);
+    expect(globalThis['Near' + 'CASwapExecAdapters']).toBeUndefined();
   });
 
   it('未注入宿主时 DOM/状态类入口显式报错，不静默返回假值', () => {
@@ -542,8 +544,9 @@ describe('薄桥导出面 · 12 个分片仍向旧层暴露原有同名函数', 
   it('121/122 薄桥调用后真实到达模块（PRL 端口能力探测）', () => {
     const src121 = readSurfaceSlice('swap-exec', 'Swap Execute Core');
     const src122 = readSurfaceSlice('swap-exec', 'Swap Execute Core');
-    const mk = (src, names) => new Function('t', 'toUserFriendlyError', 'getSwapExecDomain', 'safeRequire', `${src}\nreturn { ${names.join(', ')} };`)(
-      (zh) => zh, (e, zh) => (e && e.message) || zh, () => null, legacyRequire
+    // 切片在 vm 里执行（import 行被剥掉），Domain 工厂以参数注入——与浏览器 bundle 的静态 import 等价。
+    const mk = (src, names) => new Function('t', 'toUserFriendlyError', 'getSwapExecDomain', 'safeRequire', 'createSwapExecAdapters', `${src}\nreturn { ${names.join(', ')} };`)(
+      (zh) => zh, (e, zh) => (e && e.message) || zh, () => null, legacyRequire, createSwapExecAdapters
     );
     const api = Object.assign(
       mk(src121, ['buildSwapPrlPorts', 'runPrlSwapRoutesViaDomain']),

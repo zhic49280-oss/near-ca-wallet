@@ -1,10 +1,10 @@
-// state/020 的语言/启动装配下沉为 src/app/legacy/modules/state-shell.mjs 的真实行为测试。
+// state/020 的语言/启动装配下沉为 src/app/store/state-shell.mjs 的真实行为测试。
 //
 // 覆盖：
 // 1) 未注入宿主时 fail-closed（STATE_SHELL_HOST_MISSING），绝不静默返回假语言/假状态；
 // 2) applyLanguage：状态赋值 → 持久化 → data-i18n* 扫描 → lang topic + listener 每通道恰好一次；
 // 3) initState：按顺序加载钱包/联系人/缓存并应用语言；钱包加载失败按 Domain 分类落地，不吞错；
-// 4) walletSessionFn / storage 缺宿主桥时回落同一份 Domain / Infra ESM（Node 单测真实路径）；
+// 4) walletSessionFn 直接取 Domain ESM（src/domain/wallet/session.mjs），不读旧全局；
 // 5) 旧分片在无 require / 无宿主桥的 vm 沙箱里保留最小同步兜底：切语言仍写 lang、仍广播，不抛错。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ import vm from 'node:vm';
 import { readSurfaceSource } from './surface-source.mjs';
 import { fileURLToPath } from 'node:url';
 
-import * as shell from '../../src/app/legacy/modules/state-shell.mjs';
+import * as shell from '../../src/app/store/state-shell.mjs';
 import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 
@@ -144,13 +144,49 @@ describe('state-shell：启动装配与错误分类', () => {
   });
 });
 
-describe('state-shell：Node 缺少宿主桥时回落同一份 ESM', () => {
-  it('walletSessionFn 直接加载 domain/wallet/session.mjs（已知答案：未知 code 归一为 LOAD_FAILED）', () => {
+describe('state-shell：walletSessionFn 直接取 Domain ESM（不读旧全局）', () => {
+  it('classifyWalletLoadError 走 domain/wallet/session.mjs（已知答案：未知 code 归一为 LOAD_FAILED）', () => {
     const classify = shell.walletSessionFn('classifyWalletLoadError');
     expect(typeof classify).toBe('function');
     expect(classify({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
     expect(classify({ code: 'WALLET_LEGACY_SECRETS_BLOCKED' }).statePatch.walletLoadError.code).toBe('WALLET_LEGACY_SECRETS_BLOCKED');
     expect(shell.walletSessionFn('doesNotExist')).toBeNull();
+  });
+
+  it('注入毒化 NearCAExecution / NearCAFramework 也不影响解析（证明模块自身不读宿主全局）', () => {
+    const prevExecution = globalThis.NearCAExecution;
+    const prevFramework = globalThis.NearCAFramework;
+    globalThis.NearCAExecution = { walletSession: { classifyWalletLoadError: () => ({ statePatch: { poisoned: true } }) } };
+    globalThis.NearCAFramework = { buildPublicWalletIndex: () => ({ poisoned: true }) };
+    try {
+      const classify = shell.walletSessionFn('classifyWalletLoadError');
+      expect(classify({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
+      expect(shell.walletSessionFn('buildPublicWalletIndex')).toBeTypeOf('function');
+    } finally {
+      if (prevExecution === undefined) delete globalThis.NearCAExecution; else globalThis.NearCAExecution = prevExecution;
+      if (prevFramework === undefined) delete globalThis.NearCAFramework; else globalThis.NearCAFramework = prevFramework;
+    }
+  });
+
+  it('宿主注入的 Domain 门面优先于内置 ESM（迁移期端口；缺成员仍返回 null）', () => {
+    const stub = {
+      classifyWalletLoadError: () => ({ statePatch: { walletLoadError: { code: 'INJECTED_BY_HOST' } } })
+    };
+    let reads = 0;
+    shell.bindStateShellHost({ getWalletSession: () => { reads += 1; return stub; } });
+    const classify = shell.walletSessionFn('classifyWalletLoadError');
+    expect(classify({})).toEqual({ statePatch: { walletLoadError: { code: 'INJECTED_BY_HOST' } } });
+    expect(shell.walletSessionFn('doesNotExist')).toBeNull();
+    expect(reads).toBe(2); // 每次调用实时解析，不在绑定时刻快照
+    shell.bindStateShellHost(null);
+    expect(shell.walletSessionFn('classifyWalletLoadError')({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
+  });
+
+  it('getWalletSession 抛错 / 返回 null 时回落内置 ESM（不抛给调用方）', () => {
+    shell.bindStateShellHost({ getWalletSession: () => { throw new Error('bridge down'); } });
+    expect(shell.walletSessionFn('classifyWalletLoadError')({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');
+    shell.bindStateShellHost({ getWalletSession: () => null });
+    expect(typeof shell.walletSessionFn('buildPublicWalletIndex')).toBe('function');
   });
 });
 

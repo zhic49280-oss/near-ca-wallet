@@ -20,13 +20,12 @@ import './modules/send-receipt.mjs';
 import './modules/home-shell.mjs';
 import './modules/tx-flow-ui.mjs';
 import './modules/token-picker.mjs';
-// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）/ exec adapters（121+122）互相经
+// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
 // 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
 import './modules/swap-state.mjs';
 import './modules/swap-catalog.mjs';
 import './modules/swap-quote.mjs';
 import './modules/swap-orders.mjs';
-import './modules/swap-exec-adapters.mjs';
 import './modules/perps-core.mjs';
 import './modules/limit-orders-core.mjs';
 import './modules/limit-orders-ui.mjs';
@@ -40,9 +39,6 @@ import './modules/perps-orderbook.mjs';
 import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
 import './modules/security.mjs';
-import './modules/crypto-engine.mjs';
-import './modules/token-registry.mjs';
-import './modules/state-shell.mjs';
 import './modules/token-detail.mjs';
 import './modules/receive.mjs';
 import './modules/near-storage.mjs';
