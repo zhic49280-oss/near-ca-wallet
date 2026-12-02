@@ -92,13 +92,13 @@
   - 测试侧 `fs.rmSync(..., { maxRetries: 8, retryDelay: 150 })`（已全量加上）；
   - 兜底靠 `npm run clean:dev` 清扫 10 分钟前的残留（已内置）。
 
-## 12. F4 完成后的新架构（2026-12-02）
+## 12. 四层架构最终形态（2026-12-02 迁移完成）
 
 旧分片架构已彻底退役，以下事实必须按新结构理解（上面 §7/§10 中涉及 `src/parts`、`build-parts.js`、拼接产物的描述均为**历史记录**）：
 
 - `src/parts/` **已删除**；`scripts/build-parts.js`、`scripts/build-infra.js` 已删除。**禁止再新建 `.part.js`**。
 - 构建 = `node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js`；唯一 app 产物是 `src/app-bundle.js`（IIFE），`index.html` 只引用它与 `bip39-wordlist.js`。
-- `src/app/legacy/` 是旧 UI 逻辑的 ESM 化落点：`modules/*.mjs`（35 个业务模块，模块求值发布 `NearCA*` 宿主桥）+ `surface/*.mjs`（22 个表面层，替代原 `ui-controller` 的共享作用域）。
-- 旧全局（`NearCAUI` / `NearCAState` / `NearCAInfra` / `NearCACrypto` / `NearCATokens` / `NearCAContracts` / `NearCAIntents` / `NearCAExecution` / `NearCAFramework`）**仍被过渡期代码与测试使用**，由 `legacy/ui-surface.mjs` 统一发布；新增代码**禁止**再读这些全局，必须走 ESM import。
+- **`src/app/legacy/` 已整体删除**（2026-12-02）：业务逻辑已全部下沉 `src/domain`、`src/chains`、`src/infra`、`src/app/store`；唯一组合根在 `src/app/composition/`（`index.mjs` 装配 + `nearca-ui.mjs` 发布旧 UI 面）。
+- 旧全局（`NearCAUI` / `NearCAExecution` / `NearCAFramework` / `NearCAInfra` 等）仍由组合根发布，**仅**供旧单测注入与 E2E 使用；读取已收敛到唯一过渡边界 `src/app/store/legacy-globals.mjs`（21 处，只减不增）：**新增代码禁止**读这些全局，必须走 ESM import。
 - Node 单测通过 `require('../../src/app-bundle.js')` 取得同一个产物表面（`__NEARCA_NODE_SURFACE__`）；**改源码后必须先 `npm run build` 再跑 node 测试**。
 - 无 DOM 环境（Node / 最小桩）**不得触发 Preact 渲染**：挂载入口必须检查真实 DOM（`createElementNS` 等），这是 `main.jsx` 的 `__hasRealDom` 约定。
