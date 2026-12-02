@@ -40,7 +40,7 @@ const INTENTS_CLIENT_MODULES = Object.freeze({
 });
 
 export function createIntentsRuntime(opts, peers) {
-  const { root, getInfra, getChainsShared, consts, requireLegacyModule } = opts || {};
+  const { root, getInfra, getCrypto, getTokens, getContracts, getState, getLang: getLangPort, getChainsShared, consts, requireLegacyModule } = opts || {};
   const { NEXUS_ENDPOINTS, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL, SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, NEAR_USDC_ASSET_ID, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX, ARC_USDC_CONTRACT } = consts || {};
   const normalizeDefuseToken = (...args) => peers.normalizeDefuseToken(...args);
   const fetchNearFtMetadataIcons = (...args) => peers.fetchNearFtMetadataIcons(...args);
@@ -48,8 +48,7 @@ export function createIntentsRuntime(opts, peers) {
     const _nearSharedWarned = Object.create(null);
     function getSharedImplementation(name, relPath) {
       if (_nearSharedCache[name]) return _nearSharedCache[name];
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[name]) || null;
-      const mod = bridge || SHARED_IMPLEMENTATIONS[name] || null;
+      const mod = SHARED_IMPLEMENTATIONS[name] || null;
       if (mod) { _nearSharedCache[name] = mod; return mod; }
       if (!_nearSharedWarned[name]) {
         _nearSharedWarned[name] = true;
@@ -82,10 +81,6 @@ export function createIntentsRuntime(opts, peers) {
 
     const _intentsClientCache = Object.create(null);
     function requireNearIntentsClient(propName, relPath) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-      if (bridge && bridge[propName] !== undefined) return bridge;
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (fw && fw[propName] !== undefined) return fw;
       if (_intentsClientCache[relPath] && _intentsClientCache[relPath][propName] !== undefined) return _intentsClientCache[relPath];
       const mod = INTENTS_CLIENT_MODULES[relPath] || null;
       if (mod && mod[propName] !== undefined) return (_intentsClientCache[relPath] = mod);
@@ -93,18 +88,27 @@ export function createIntentsRuntime(opts, peers) {
     }
 
     function getCryptoEngine() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCACrypto) || (typeof window !== 'undefined' && window.NearCACrypto) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.crypto);
+      if (typeof getCrypto === 'function') return getCrypto() || null;
+      const infra = getInfra();
+      return (infra && infra.crypto) || null;
     }
     function getTokenRegistry() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCATokens) || (typeof window !== 'undefined' && window.NearCATokens) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.tokens);
+      return typeof getTokens === 'function' ? (getTokens() || null) : null;
     }
     function getContractsEngine() {
-      return (typeof globalThis !== 'undefined' && globalThis.NearCAContracts) || (typeof window !== 'undefined' && window.NearCAContracts) || (typeof globalThis !== 'undefined' && globalThis.NearCA && globalThis.NearCA.contracts);
+      return typeof getContracts === 'function' ? (getContracts() || null) : null;
     }
     function getContractsHelper() { return getContractsEngine(); }
 
     function getLang() {
-      const lang = (typeof globalThis !== 'undefined' && globalThis.NearCAState && globalThis.NearCAState.lang) || (typeof globalThis !== 'undefined' && globalThis.state && globalThis.state.currentLang) || 'en';
+      if (typeof getLangPort === 'function') {
+        const v = getLangPort();
+        if (v) return String(v).toLowerCase().startsWith('zh') ? 'zh' : 'en';
+      }
+      const st = typeof getState === 'function' ? getState() : null;
+      const lang = (st && (st.lang || st.currentLang))
+        || (typeof globalThis !== 'undefined' && globalThis.state && globalThis.state.currentLang)
+        || 'en';
       return String(lang).toLowerCase().startsWith('zh') ? 'zh' : 'en';
     }
     function t(zh, en) { return getLang() === 'zh' ? zh : en; }
@@ -128,10 +132,6 @@ export function createIntentsRuntime(opts, peers) {
     function getAmountsDomain() {
       if (_amountsDomainCache !== undefined) return _amountsDomainCache;
       const hasAll = (m) => m && typeof m.toBaseUnits === 'function' && typeof m.fromBaseUnits === 'function' && typeof m.normalizeDecimalInput === 'function';
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-      if (hasAll(bridge)) return (_amountsDomainCache = bridge);
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (hasAll(fw) && fw.toBaseUnits !== toBaseUnits) return (_amountsDomainCache = fw);
       const mod = intentsAmountsModule;
       if (hasAll(mod)) return (_amountsDomainCache = mod);
       return null;

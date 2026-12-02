@@ -1,7 +1,8 @@
 // 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：集中向浏览器 E2E 暴露状态、UI 动作、
 // 框架面板挂载/主题通道、双语词典、Domain 纯函数与可变端口，取代对旧全局命名空间的注入。
 import { state } from '../store/state-surface.mjs';
-import { legacyHostPort, mountPanel, registerLegacyHostPorts } from '../store/host-ports.mjs';
+import { legacyHostPort, registerLegacyHostPorts } from '../store/host-ports.mjs';
+import { mountPanel } from '../store/mount-panel.mjs';
 import {
   getFrameworkNotifyStats,
   isPanelSlotRegistered,

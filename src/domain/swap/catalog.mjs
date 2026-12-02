@@ -137,7 +137,7 @@ export function createSwapCatalogFeature(ports = {}) {
   const gasTtlMs = () => stateApi().SWAP_LIVE_GAS_TTL_MS;
 
   /** 框架实例与 document 均经端口实时解析（测试/热更新会替换实例，缓存会让缺失符号探测失效）。 */
-  function getNearCAFramework() {
+  function getFramework() {
     return p && typeof p.getFramework === 'function' ? p.getFramework() : null;
   }
 
@@ -151,12 +151,12 @@ export function createSwapCatalogFeature(ports = {}) {
   }
 
   function floorToDecimals(val, decimals = 6) {
-    const fw = getNearCAFramework();
+    const fw = getFramework();
     return fw && typeof fw.floorToDecimals === 'function' ? fw.floorToDecimals(val, decimals) : 0;
   }
 
   function formatMaxDecimalString(amountNum, decimals = 6, rawBaseUnits = null) {
-    const fw = getNearCAFramework();
+    const fw = getFramework();
     return fw && typeof fw.formatMaxDecimalString === 'function' ? fw.formatMaxDecimalString(amountNum, decimals, rawBaseUnits, host().getContracts()) : '0';
   }
 
@@ -165,7 +165,7 @@ export function createSwapCatalogFeature(ports = {}) {
   }
 
   function computeExactMaxSpendable(opts = {}) {
-    const fw = getNearCAFramework();
+    const fw = getFramework();
     return fw && typeof fw.computeExactMaxSpendable === 'function'
       ? fw.computeExactMaxSpendable({ ...opts, contracts: host().getContracts() })
       : { maxAmountStr: '0', maxAmountNum: 0, gasReserve: 0 };
@@ -173,7 +173,7 @@ export function createSwapCatalogFeature(ports = {}) {
 
   function resolveNativeFeeDeductPlan(opts = {}) {
     const h = host();
-    const fw = getNearCAFramework();
+    const fw = getFramework();
     return fw && typeof fw.resolveNativeFeeDeductPlan === 'function'
       ? fw.resolveNativeFeeDeductPlan({ ...opts, contracts: h.getContracts(), getWalletChainNativeBalance: typeof h.getWalletChainNativeBalance === 'function' ? h.getWalletChainNativeBalance : null })
       : { mode: 'extra', effectiveAmount: 0, totalInputAmount: 0, gasReserve: 0, maxSpendable: 0, maxSpendableStr: '0', avail: 0 };
@@ -329,7 +329,7 @@ export function createSwapCatalogFeature(ports = {}) {
   }
 
   return {
-    getNearCAFramework,
+    getFramework,
     floorToDecimals,
     formatMaxDecimalString,
     getWalletTokenRawBaseUnits,

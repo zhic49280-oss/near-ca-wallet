@@ -10,6 +10,7 @@ import { h, render } from 'preact';
 import { SwapHistoryPanel } from '../components/SwapHistoryPanel.jsx';
 import { hasRealDocument, isRealDomNode } from '../components/realDom.js';
 import { isPanelSlotRegistered, setPanelProps } from './useWalletStore.js';
+import { legacyHostPort } from './host-ports.mjs';
 import * as orderViewDomain from '../../domain/swap/order-view.mjs';
 import { getSwapOrderStatusLabel as domainGetOrderStatusLabel, hasPendingSwapFollowUp as domainHasPendingFollowUp } from '../../domain/swap/execution.mjs';
 import { createSwapOrderController } from '../../domain/swap/order-controller.mjs';
@@ -92,7 +93,13 @@ export function createSwapOrders(deps = {}) {
         const i = d.getIntents();
         return typeof i.fetchNearcomConfidentialDepositStatus === 'function' ? i.fetchNearcomConfidentialDepositStatus(a) : null;
       },
-      fetchSwapOrderStatus: (addr) => d.getIntents().fetchSwapOrderStatus(addr),
+      fetchSwapOrderStatus: (addr) => {
+        const testIntents = legacyHostPort('testHooks.intents');
+        const fn = testIntents && typeof testIntents.fetchSwapOrderStatus === 'function'
+          ? testIntents.fetchSwapOrderStatus
+          : d.getIntents().fetchSwapOrderStatus;
+        return fn(addr);
+      },
       submitExternalDepositTxHash: (a) => d.getIntents().submitExternalDepositTxHash(a),
       quoteIntentSwapOrWithdraw: (a) => d.getIntents().quoteIntentSwapOrWithdraw(a),
       fetchNearNep141Balances: (id, map) => d.getIntents().fetchNearNep141Balances(id, map),

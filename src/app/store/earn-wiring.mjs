@@ -3,7 +3,7 @@
 // 跨表面依赖（导航/鉴权/兑换流程/钱包视图）不静态 import 其它 legacy surface（会与 surface→store 形成环，
 // no-circular 门禁直接红），改为组合根 composition/nearca-ui.mjs 调用 bindEarnWiringPorts 注入。
 
-import { mountPanel } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
 import { EarnPoolsPanel } from '../components/EarnPoolsPanel.jsx';
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
 import * as earnDomain from '../../domain/earn/index.mjs';

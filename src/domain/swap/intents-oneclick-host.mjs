@@ -42,10 +42,6 @@ export function createIntentsOneClickHost(opts, peers) {
     function getOneClickRelayExecDomain() {
       if (_oneClickRelayExecCache !== undefined) return _oneClickRelayExecCache;
       const mod = relayExecDomainModule;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      const host = [bridge, fw].find((m) => m && typeof m.pickPreferredCompositeQuote === 'function') || null;
-      if (host) return (_oneClickRelayExecCache = mod ? Object.assign({}, mod, host) : host);
       if (mod && typeof mod.pickPreferredCompositeQuote === 'function') return (_oneClickRelayExecCache = mod);
       if (!_relayExecWarned) {
         _relayExecWarned = true;

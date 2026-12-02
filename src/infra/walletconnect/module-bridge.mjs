@@ -1,9 +1,10 @@
-// Domain · WalletConnect Domain/Chains 模块桥（过渡期唯一实现）。
-// 浏览器里旧分片是经典脚本，只能读 globalThis.NearCAExecution.wcDomain / wcChains（由 framework bundle 发布）；
-// Node 旧测试/构建期用注入的 requireModule 直接加载 ESM。未就绪时不缓存空值（桥可能比旧分片晚就绪）。
+// Infra · WalletConnect Domain/Chains 模块桥（端口 + Node requireModule 注入）。
 // 只返回模块引用：本模块不含任何签名或密钥能力。
 export function createWcModuleBridge({
-  host = null,
+  domain: injectedDomain = null,
+  chains: injectedChains = null,
+  getDomain = null,
+  getChains = null,
   requireModule = null,
   errorText = (code) => `${code}`,
   log = typeof console !== 'undefined' && console.warn ? console.warn.bind(console) : null
@@ -11,14 +12,11 @@ export function createWcModuleBridge({
   let domain = null;
   let chains = null;
   let warned = false;
-  const globalHost = () => host || (typeof globalThis !== 'undefined' ? globalThis : null);
 
   function loadModules() {
-    const g = globalHost();
-    const bridge = g && g.NearCAExecution ? g.NearCAExecution : null;
-    const bridgedDomain = (bridge && bridge.wcDomain) || null;
-    const bridgedChains = (bridge && bridge.wcChains) || null;
-    if (bridgedDomain && bridgedChains) return { domain: bridgedDomain, chains: bridgedChains };
+    const portDomain = (typeof getDomain === 'function' ? getDomain() : null) || injectedDomain || null;
+    const portChains = (typeof getChains === 'function' ? getChains() : null) || injectedChains || null;
+    if (portDomain && portChains) return { domain: portDomain, chains: portChains };
 
     const req = typeof requireModule === 'function' ? requireModule : null;
     const mergedDomain = {};
@@ -32,8 +30,8 @@ export function createWcModuleBridge({
     const solana = req ? req('./chains/solana/wc-signer.mjs') : null;
     const near = req ? req('./chains/near/wc-signer.mjs') : null;
     return {
-      domain: bridgedDomain || (Object.keys(mergedDomain).length > 0 ? mergedDomain : null),
-      chains: bridgedChains || ((evm || solana || near) ? { evm, solana, near } : null)
+      domain: portDomain || (Object.keys(mergedDomain).length > 0 ? mergedDomain : null),
+      chains: portChains || ((evm || solana || near) ? { evm, solana, near } : null)
     };
   }
 

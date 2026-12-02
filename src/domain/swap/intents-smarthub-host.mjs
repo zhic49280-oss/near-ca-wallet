@@ -18,8 +18,6 @@ export function createIntentsSmartHubHost(opts, peers) {
     const _smartHubDomainWarned = {};
     function getSmartHubDomain() {
       if (_smartHubDomainCache) return _smartHubDomainCache;
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (fw && typeof fw.rankHubCandidates === 'function') return (_smartHubDomainCache = fw);
       const mod = smartHubDomainModule;
       return mod && typeof mod.rankHubCandidates === 'function' ? (_smartHubDomainCache = mod) : null;
     }
