@@ -1,75 +1,58 @@
-// 真实行为测试：000-core 助手函数 ESM 化（src/app/legacy/modules/core-helpers.mjs）。
-// 直接调用真实模块 + 真实 Chains 错误清洗实现（src/chains/shared/errors.mjs 经 chain-contracts 运行时），
-// 不做任何源码文本断言。覆盖：格式化已知答案、i18n、HTTP/JSON/WebAuthn 错误文案、DOM 双清、
-// Node 确认弹窗回退，以及拼接产物里旧分片转发链（42 个消费方依赖的同一批符号）仍然可用。
+// 真实行为测试：core-helpers 拆分后的四个落点。
+// - 纯函数：src/domain/shared/format.mjs
+// - DOM：src/app/store/dom.mjs
+// - Toast：src/app/store/toast.mjs
+// - 框架桥：src/app/store/core-host.mjs
+// 直接调用真实模块 + 真实 Chains 错误清洗实现（经 bundle 发布的 NearCAContracts），不做任何源码文本断言。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  CORE_HELPERS_API,
-  bindCoreHelpersHost,
-  resetCoreHelpersState,
-  formatBal,
-  formatUsd,
-  formatTokenPrice,
-  escapeHtml,
-  shortenAddr,
-  isValidHttpsUrl,
-  getState,
-  getContracts,
-  t,
-  toUserFriendlyError,
-  resetFormFields,
-  loadScriptOnce,
-  showToast,
-  showConfirmDialogAsync,
-  dismissConfirmDialog
-} from '../../src/app/legacy/modules/core-helpers.mjs';
+  escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
+} from '../../src/domain/shared/format.mjs';
+import {
+  getContracts, getInfra, getState, loadScriptOnce, resetCoreHostState, t, toUserFriendlyError
+} from '../../src/app/store/core-host.mjs';
+import { resetToastState, showToast } from '../../src/app/store/toast.mjs';
+import {
+  dismissConfirmDialog, resetDomState, resetFormFields, showConfirmDialogAsync
+} from '../../src/app/store/dom.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
 // 与旧分片同一解析基准：拼接产物 src/<name>.js 所在目录。
 const requireCJS = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 
-requireCJS('./app-bundle.js'); // 唯一产物：发布 NearCAInfra / NearCAContracts 旧全局
-// 真实 State：000-core 会把 toUserFriendlyError 挂到这个对象上（与浏览器/旧测试同一对象）。
-const REAL_STATE = requireCJS('./app-bundle.js').state;
+const BUNDLE = requireCJS('./app-bundle.js'); // 唯一产物：发布 NearCAInfra / NearCAContracts 旧全局
+const REAL_STATE = BUNDLE.state;
 
 function installState(lang) {
   REAL_STATE.lang = lang;
   return REAL_STATE;
 }
 
-let toastTimerGuard = null;
+let savedDocument;
+
 beforeEach(() => {
-  resetCoreHelpersState();
+  resetCoreHostState();
+  resetToastState();
+  resetDomState();
   installState('zh');
-  bindCoreHelpersHost({
-    safeRequire: requireCJS,
-    getInfra: () => globalThis.NearCAInfra
-  });
+  savedDocument = Object.prototype.hasOwnProperty.call(globalThis, 'document') ? globalThis.document : undefined;
 });
 
 afterEach(() => {
-  if (toastTimerGuard) {
-    clearTimeout(toastTimerGuard);
-    toastTimerGuard = null;
-  }
+  if (savedDocument === undefined) delete globalThis.document;
+  else globalThis.document = savedDocument;
   delete globalThis.confirm;
-  resetCoreHelpersState();
+  resetCoreHostState();
+  resetToastState();
+  resetDomState();
 });
 
-describe('格式化已知答案', () => {
-  it('发布桥暴露消费方依赖的符号契约', () => {
-    for (const key of ['getState', 'getContracts', 't', 'formatBal', 'formatUsd', 'formatTokenPrice',
-      'showToast', 'escapeHtml', 'shortenAddr', 'resetFormFields', 'toUserFriendlyError',
-      'showConfirmDialogAsync', 'dismissConfirmDialog', 'ensureQrcodeLoaded', 'loadScriptOnce']) {
-      expect(typeof CORE_HELPERS_API[key]).toBe('function');
-    }
-  });
-
+describe('格式化已知答案（domain/shared/format.mjs）', () => {
   it('formatBal：空值 -> --，0 -> 0，极小值科学计数，按 maxDec 截断', () => {
     expect(formatBal(null)).toBe('--');
     expect(formatBal(undefined)).toBe('--');
@@ -118,7 +101,13 @@ describe('格式化已知答案', () => {
   });
 });
 
-describe('i18n 与错误文案（真实 Chains 清洗实现，已知答案）', () => {
+describe('框架桥与 i18n（真实 bundle 全局 + Chains 错误清洗）', () => {
+  it('getState / getContracts / getInfra 读取 bundle 发布的同一份旧全局', () => {
+    expect(getState()).toBe(REAL_STATE);
+    expect(getContracts()).toBe(globalThis.NearCAContracts);
+    expect(getInfra()).toBe(globalThis.NearCAInfra);
+  });
+
   it('t 读取当前 State 语言的动态实现', () => {
     expect(t('中文', 'English')).toBe('中文');
     installState('en');
@@ -148,23 +137,13 @@ describe('i18n 与错误文案（真实 Chains 清洗实现，已知答案）', 
   });
 });
 
-describe('宿主端口与 DOM 双清', () => {
-  it('getState / getContracts 走注入宿主与真实全局桥', () => {
-    expect(getState()).toBe(REAL_STATE);
-    expect(getContracts()).toBe(globalThis.NearCAContracts);
-    expect(typeof CORE_HELPERS_API.formatBal).toBe('function');
-  });
-
+describe('DOM 双清与确认弹窗（app/store/dom.mjs）', () => {
   it('resetFormFields：清空 input 值、取消 checkbox，并回写 State 默认值', () => {
     const els = {
       'inp-a': { type: 'text', value: 'stale' },
       'chk-a': { type: 'checkbox', checked: true }
     };
-    bindCoreHelpersHost({
-      safeRequire: requireCJS,
-      getInfra: () => globalThis.NearCAInfra,
-      $: (id) => els[id] || null
-    });
+    globalThis.document = { getElementById: (id) => els[id] || null };
     const target = { amount: '9', coin: 'ETH' };
     resetFormFields(['inp-a', 'chk-a', 'missing'], target, { amount: '', coin: '' });
     expect(els['inp-a'].value).toBe('');
@@ -172,9 +151,15 @@ describe('宿主端口与 DOM 双清', () => {
     expect(target).toEqual({ amount: '', coin: '' });
   });
 
-  it('loadScriptOnce：无懒加载引擎（无 DOM 端口）时返回 false，而不是假成功', async () => {
-    bindCoreHelpersHost({ safeRequire: requireCJS, getInfra: () => null });
-    await expect(loadScriptOnce('probe.js')).resolves.toBe(false);
+  it('loadScriptOnce：无懒加载引擎（无 Infra）时返回 false，而不是假成功', async () => {
+    const savedInfra = globalThis.NearCAInfra;
+    delete globalThis.NearCAInfra;
+    resetCoreHostState();
+    try {
+      await expect(loadScriptOnce('probe.js')).resolves.toBe(false);
+    } finally {
+      globalThis.NearCAInfra = savedInfra;
+    }
   });
 
   it('showToast：无 DOM、无框架时静默返回，不抛错', () => {
@@ -190,20 +175,8 @@ describe('宿主端口与 DOM 双清', () => {
   });
 });
 
-describe('拼接产物薄桥：旧分片转发链仍生效（42 个消费方依赖的同一批符号）', () => {
-  it('require(src/app-bundle.js) 后 NearCACoreHelpers 全局桥已发布且可真实计算', () => {
-    requireCJS(path.join(ROOT, 'src', 'app-bundle.js'));
-    const bridge = globalThis.NearCACoreHelpers;
-    expect(bridge).toBeTruthy();
-    expect(typeof bridge.formatBal).toBe('function');
-    expect(bridge.formatBal('1.23456789')).toBe('1.234568');
-    expect(bridge.escapeHtml('<b>')).toBe('&lt;b&gt;');
-  });
-
-  it('000-core 挂到 State 的 toUserFriendlyError 经转发调用真实实现（已知答案）', () => {
-    const ui = requireCJS(path.join(ROOT, 'src', 'app-bundle.js')).ui;
-    expect(typeof ui).toBe('object');
-    // 000-core 求值时应把转发版 toUserFriendlyError 挂到真实 State 上。
+describe('000-core 表面层仍把 toUserFriendlyError 挂到真实 State 上', () => {
+  it('State.toUserFriendlyError 经表面层转发调用真实实现（已知答案）', () => {
     const st = REAL_STATE;
     expect(typeof st.toUserFriendlyError).toBe('function');
     st.lang = 'zh';

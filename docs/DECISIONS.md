@@ -2129,3 +2129,12 @@
 - **后果**：两模块删除（−656 行，legacy 模块 29→27），新增 227 + 158 + 265 行（均 <300 软目标）；`surface/{swap,swap-exec}.mjs` 去掉全局桥解析与 `bind*Host`；新增 45 例真实行为测试（三段落盘 + 终态定时器清零、失败终态停轮询、失败恢复重试、skip/4 跳/skipPersist/写回、目录缓存与 PRL 价格失效、收件人锁定、Gas 模式 DOM、价格影响阈值、15s 实时 Gas TTL）；`wallet-pages-wiring` 的 `planSwapTokenSelect` 桥计数器改为「翻转 + 三清」真实断言（Domain 已静态 import，桥不可插桩）。`npm run build` + 四项门禁 + vitest 3,390 + `node --test` 357 全绿。
 - **剩余风险**：① `swap-catalog`/`swap-quote` 仍是 legacy 模块（另一张卡），它们经 `getSwapStateApi`/`getSwapOrdersApi` 消费本批实现，桥名与端口保持不变；② `getSwapDomain()` 现在返回 Domain 命名空间（只读），若有代码对其 `Object.assign` 写入会失效（当前无此类调用）；③ `surface/swap-exec.mjs` 的订单 API 在首次运行期调用时构造，求值期调用会在 `__swapState()` 之前失败（现有调用均为运行期）。
 >>>>>>> d5475e4
+
+## 2026-12-02 · L3-C5：最后一批 legacy 模块下沉（core-helpers 拆分、token-detail/onboarding 进 UI、swap 执行进 Domain）
+
+- **背景**：`core-helpers` 是 40+ 个旧模块共享的工具集，同时装着纯格式化、DOM、Toast、旧全局访问与 `safeRequire` 懒加载；另外三个模块仍以 `bind*Host` + `NearCAExecution` 全局桥解析 Domain。全局桥既制造第二份实现，也让测试只能靠 spy 证明接线。
+- **决定一（core-helpers 按职责四分，禁止搬 `safeRequire`）**：纯函数进 `domain/shared/format.mjs`；DOM 进 `app/store/dom.mjs`；Toast/剪贴板进 `app/store/toast.mjs`；框架桥（旧全局读取 + Infra 懒脚本加载）进 `app/store/core-host.mjs`。`safeRequire` 不进入任何新模块，调用方改为静态 import；仅 `surface/core.mjs` 保留旧 `safeRequire` 供尚未迁移的其它模块使用。
+- **决定二（两个 UI 模块改工厂 + 静态 Domain）**：`token-detail` 与 `onboarding` 分别落 `app/store/{token-detail,onboarding}.mjs`，导出 `create*Feature(deps)`；Domain 模块（token-detail-flow/history/format、wallet/onboarding、onboarding-flow）全部静态 import，不再读 `NearCAExecution` 桥。DOM/State/导航/框架面板仍由 surface 注入，避免 store 反向依赖 legacy surface 形成环。
+- **决定三（兑换执行编排进 Domain）**：`swap-exec-core` 落 `domain/swap/exec-core.mjs`，导出 `createSwapExecCore(deps)`；纯编排经 `exec-bridge.mjs` 导出的 `SWAP_EXEC_DOMAIN` 静态取用（同一份对象也继续发布给旧全局）。链上调用仍只经注入的 contracts/Chains 端口，Domain 不持私钥、不直接发 RPC。
+- **后果**：4 个 legacy 模块（1,490 行）删除，`legacy/modules` 21→17；新增 7 个文件均 ≤462 行。`legacy/index.mjs` 与 4 个 surface 的全局桥/safeRequire 加载链清零（模块内 `safeRequire` 52→39 处）。测试改为直接断言新落点、真实 DOM/State 与活动历史；`npm run build` + `npm run check` 全绿（Vitest 3,427 / node 357）。
+- **剩余风险**：① `core-host.mjs` 仍读过渡期旧全局（这是框架桥的唯一定位，随旧全局删除）；② `token-detail`/`onboarding` 的 UI 端口仍是显式 deps 注入，surface 侧转发函数数量未减，只是解析路径从桥变静态；③ `docs/REFACTOR_PLAN.md` 与本文档在基线 HEAD 已含未解决的合并冲突标记（非本卡引入），本卡只在冲突块之前/之后追加，未改动冲突区。

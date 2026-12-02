@@ -4,7 +4,6 @@
 //
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
 import './modules/near-keys.mjs';
-import './modules/core-helpers.mjs';
 import './modules/wc-core.mjs';
 import './modules/wc-flow.mjs';
 import './modules/dapp-browser.mjs';
@@ -18,14 +17,11 @@ import './modules/send-sheet.mjs';
 import './modules/limit-orders-core.mjs';
 import './modules/limit-orders-ui.mjs';
 import './modules/navigation.mjs';
-import './modules/onboarding.mjs';
 import './modules/balance-sync.mjs';
-import './modules/swap-exec-core.mjs';
 import './modules/perps-orderbook.mjs';
 import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
 import './modules/security.mjs';
-import './modules/token-detail.mjs';
 import './modules/earn.mjs';
 
 export {};

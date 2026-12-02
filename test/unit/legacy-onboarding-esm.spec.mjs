@@ -1,22 +1,47 @@
-// 真实行为测试：030-onboarding → src/app/legacy/modules/onboarding.mjs（分片只剩薄桥）。
+// 真实行为测试：onboarding → src/app/store/onboarding.mjs（工厂 + 真实 Domain）。
 // 直接调用真实模块 + 真实 Domain（src/domain/wallet/{onboarding,onboarding-flow}.mjs），断言：
 // 1) 引导可见性/创建流程走 Domain 计划；2) 原始助记词只在模块闭包，绝不进 NearCAState；
-// 3) 备份面板（reveal 前后复制权限）与钱包列表挂载真实接线；4) 未注入宿主 / Domain 缺失时 fail-closed。
+// 3) 备份面板（reveal 前后复制权限）与钱包列表挂载真实接线；4) 未注入宿主时 fail-closed，Domain 静态可用。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  bindOnboardingHost, resetOnboardingState, getOnboardCtrl, renderOnboardingVisibility,
-  openCreateWalletFlow, cancelOnboardSubPanel, copyPendingMnemonic, openBackupKeysSheet,
-  toggleBackupKeysReveal, copyTextValue, openWalletSwitcherSheet, renderWalletSwitcherList,
-  ONBOARDING_API
-} from '../../src/app/legacy/modules/onboarding.mjs';
+import { createOnboardingFeature } from '../../src/app/store/onboarding.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 const onboardingDomain = safeRequire('./domain/wallet/onboarding.mjs');
+
+// 兼容原测试调用形态：bind 时新建工厂实例；reset 时按同一 host 重建（清空闭包内的助记词/控制器）。
+let _boundHost = null;
+let _feature = null;
+
+function bindOnboardingHost(host) {
+  _boundHost = host && typeof host === 'object' ? host : null;
+  _feature = _boundHost ? createOnboardingFeature(_boundHost) : null;
+  return _feature;
+}
+
+function resetOnboardingState() {
+  _feature = _boundHost ? createOnboardingFeature(_boundHost) : null;
+}
+
+function api() {
+  if (!_feature) throw new Error('ONBOARDING_HOST_MISSING');
+  return _feature;
+}
+
+const getOnboardCtrl = () => api().getOnboardCtrl();
+const renderOnboardingVisibility = () => api().renderOnboardingVisibility();
+const openCreateWalletFlow = () => api().openCreateWalletFlow();
+const cancelOnboardSubPanel = () => api().cancelOnboardSubPanel();
+const copyPendingMnemonic = () => api().copyPendingMnemonic();
+const openBackupKeysSheet = () => api().openBackupKeysSheet();
+const toggleBackupKeysReveal = () => api().toggleBackupKeysReveal();
+const copyTextValue = (...args) => api().copyTextValue(...args);
+const openWalletSwitcherSheet = () => api().openWalletSwitcherSheet();
+const renderWalletSwitcherList = () => api().renderWalletSwitcherList();
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -159,11 +184,12 @@ afterEach(() => {
 });
 
 describe('onboarding ESM · 模块契约与 fail-closed', () => {
-  it('模块求值即发布宿主全局桥（计算属性写入），API 形状与旧分片一致', () => {
-    expect(globalThis['Near' + 'CAOnboarding']).toBe(ONBOARDING_API);
+  it('createOnboardingFeature 返回与旧 API 同形的实例方法，且不再发布旧全局桥', () => {
+    expect(globalThis['Near' + 'CAOnboarding']).toBeUndefined();
+    const feature = bindOnboardingHost(env.host);
     for (const name of ['renderOnboardingVisibility', 'openCreateWalletFlow', 'confirmCreateWallet',
       'openImportWalletFlow', 'confirmImportWallet', 'copyTextValue', 'openBackupKeysSheet', 'switchActiveWallet']) {
-      expect(typeof ONBOARDING_API[name]).toBe('function');
+      expect(typeof feature[name]).toBe('function');
     }
   });
 
@@ -172,10 +198,10 @@ describe('onboarding ESM · 模块契约与 fail-closed', () => {
     expect(() => renderOnboardingVisibility()).toThrow('ONBOARDING_HOST_MISSING');
   });
 
-  it('Domain 不可用且无宿主出口时抛 ONBOARDING_FLOW_UNAVAILABLE', () => {
-    bindOnboardingHost({ ...env.host, safeRequire: () => null, getExecution: () => null });
-    expect(() => getOnboardCtrl()).toThrow(/Onboarding flow domain unavailable/);
-    try { getOnboardCtrl(); } catch (err) { expect(err.code).toBe('ONBOARDING_FLOW_UNAVAILABLE'); }
+  it('Domain 是静态 import：控制器始终可用，不再依赖 getExecution/safeRequire 出口', () => {
+    bindOnboardingHost(env.host);
+    expect(typeof onboardingDomain.buildOnboardingVisibilityPlan).toBe('function');
+    expect(getOnboardCtrl().getFlowState().step).toBeTruthy();
   });
 });
 

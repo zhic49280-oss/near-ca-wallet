@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **最后一批 legacy 模块下沉：core-helpers 拆分 / token-detail / swap-core / onboarding（2026-12-02，`wt/l3-c5`）**：
+  - `legacy/modules/core-helpers.mjs`(480) 按职责拆分后删除：纯函数 → `src/domain/shared/format.mjs`(60)；DOM（`$`/表单双清/确认弹窗/二维码/Preact 卸载）→ `src/app/store/dom.mjs`(239)；Toast/剪贴板 → `src/app/store/toast.mjs`(110)；框架桥（State/Crypto/Tokens/Contracts/Intents/LimitOrders/Hyperliquid/Infra + 懒脚本加载）→ `src/app/store/core-host.mjs`(143)。`surface/core.mjs` 改为静态 import 并保持同名 re-export。
+  - `token-detail`(487) → `src/app/store/token-detail.mjs`(462) `createTokenDetailFeature(deps)`，Domain 三模块静态 import；`onboarding`(257) → `src/app/store/onboarding.mjs`(269) `createOnboardingFeature(deps)`；`swap-exec-core`(266) → `src/domain/swap/exec-core.mjs`(257) `createSwapExecCore(deps)`，纯编排经 `exec-bridge.SWAP_EXEC_DOMAIN` 静态取用。
+  - 四个 `surface/*` 的 `globalThis['NearCA*']` + `safeRequire('./app/legacy/modules/*')` 加载链全部改为静态 import；`safeRequire` 不再进入任何新模块（legacy modules 内 52→39 处，本卡 4 个原模块的 13 处清零）。
+  - 测试：核心 4 个 spec 改为直接断言新落点与工厂 API；`onboarding-txflow-wiring` / `token-detail-flow` 去掉 `NearCAExecution.*` spy 计数，改断言真实 DOM/State/活动历史。
+  - 验收：`npm run build` 通过；`npx vitest run` 255 文件 / 3,427 例全绿；`npm test` 357 例全绿；`npm run check`（deps 554 模块 / legacy 0 片 / ui-globals 97 / file-size / Vitest / node test）全绿。
+
 <<<<<<< HEAD
 - **最后一个手写经典脚本退役：`src/dapp-browser.js`（2,236 行 / 88 KB）拆入四层（2026-12-02，`wt/l3-dapp`）**：
   - **Chains**：`src/chains/shared/dapp-request-core.mjs`(211，错误契约/来源标签/授权与设备验证端口/桥接 Uint8Array 还原)、`src/chains/evm/dapp-request.mjs`(474，EVM 读请求 + personal_sign/eth_sign/typed-data/sendTransaction、EIP-712 prune、无限授权解码、MPC yParity 恢复)、`src/chains/solana/dapp-request.mjs`(136)、`src/chains/near/dapp-request.mjs`(285，NEP-413 与交易批量)、`src/chains/shared/dapp-router.mjs`(16)。私钥/seed 只在对应链模块内交给 contracts。

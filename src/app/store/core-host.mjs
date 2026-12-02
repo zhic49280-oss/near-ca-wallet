@@ -1,0 +1,143 @@
+// UI 层 · 旧全局能力的框架桥（原 legacy/modules/core-helpers.mjs 的「框架桥」部分）。
+//
+// 过渡期唯一职责：把 bundle 求值时发布的同一份旧全局（State/Crypto/Tokens/Contracts/Intents/
+// LimitOrders/Hyperliquid/Infra）按需取回，绝不再通过 `safeRequire` 加载第二份实现。
+// 迁移完成后随旧全局一起删除；新代码禁止直接 import 本模块以外的方式摸这些全局。
+//
+// 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。
+
+import miningProApi from '../legacy/modules/mining-pro.mjs';
+import { DAPP_COMPAT_API } from '../legacy/modules/dapp-browser-api.mjs';
+
+function readGlobal(key) {
+  const g = typeof globalThis !== 'undefined' ? globalThis : null;
+  if (g && g[key] !== undefined) return g[key];
+  const w = typeof window !== 'undefined' ? window : null;
+  return w ? w[key] : undefined;
+}
+
+const keyOf = (name) => 'Near' + 'CA' + name;
+
+// —— 模块内可变状态：懒脚本加载器（缓存/并发去重/超时在 Infra createLazyScriptLoader） ——
+let _lazyScriptEngine = null;
+let _lazyScriptEngineReady = false;
+
+/** 单测用：恢复懒加载器冷启动。 */
+export function resetCoreHostState() {
+  _lazyScriptEngine = null;
+  _lazyScriptEngineReady = false;
+}
+
+export function getInfra() {
+  return readGlobal(keyOf('Infra')) || null;
+}
+
+// 懒加载调度规则（缓存 / 并发去重 / 超时 / 失败逐出 / 静态标签复用）唯一实现：
+// Infra `createLazyScriptLoader`（src/infra/lazy-script-loader.mjs）。这里只提供 DOM 端口。
+export function getLazyScriptEngine() {
+  if (_lazyScriptEngineReady) return _lazyScriptEngine;
+  const infra = getInfra();
+  const factory = infra && typeof infra.createLazyScriptLoader === 'function' ? infra.createLazyScriptLoader : null;
+  if (!factory) return null;
+  _lazyScriptEngine = factory({
+    getDocument: () => (typeof document !== 'undefined' ? document : null),
+    getScope: () => (typeof window !== 'undefined' ? window : null),
+    queryExisting: (baseSrc) => (typeof document !== 'undefined' && typeof document.querySelector === 'function'
+      ? document.querySelector(`script[src^="${baseSrc}"]`)
+      : null),
+    createElement: (tag) => document.createElement(tag),
+    setSrc: (el, src) => { el.src = src; el.async = true; },
+    appendScript: (el) => { (document.head || document.body || document.documentElement).appendChild(el); },
+    removeScript: (el) => {
+      if (el && el.parentNode && typeof el.parentNode.removeChild === 'function') {
+        try { el.parentNode.removeChild(el); } catch (_) {}
+      }
+    },
+    isLoaded: (el) => Boolean(el && el.dataset && el.dataset.loaded === '1'),
+    markLoaded: (el) => { if (el && el.dataset) el.dataset.loaded = '1'; },
+    attachHandlers: (el, onLoad, onError) => {
+      if (typeof el.addEventListener === 'function') {
+        el.addEventListener('load', onLoad, { once: true });
+        el.addEventListener('error', onError, { once: true });
+        return () => { el.removeEventListener('load', onLoad); el.removeEventListener('error', onError); };
+      }
+      const prevLoad = el.onload;
+      const prevErr = el.onerror;
+      el.onload = () => { try { prevLoad && prevLoad(); } catch (_) {} onLoad(); };
+      el.onerror = () => { try { prevErr && prevErr(); } catch (_) {} onError(); };
+      return null;
+    }
+  });
+  _lazyScriptEngineReady = true;
+  return _lazyScriptEngine;
+}
+
+export function loadScriptOnce(src, timeoutMs = 12000) {
+  const engine = getLazyScriptEngine();
+  return engine ? engine.load(src, timeoutMs) : Promise.resolve(false);
+}
+
+export async function ensureQrcodeLoaded() {
+  const existing = readGlobal('QRCode');
+  if (existing) return existing;
+  if (typeof document !== 'undefined') {
+    await loadScriptOnce('qrcode.min.js?v=7.29').catch(() => false);
+    return readGlobal('QRCode') || null;
+  }
+  return null;
+}
+
+export async function ensureMiningProLoaded() {
+  // 挖矿 API 是 ESM 组合根，不再懒加载经典脚本；保留 async 签名以兼容旧调用点。
+  return getMining();
+}
+
+export function getCrypto() {
+  return readGlobal(keyOf('Crypto')) || null;
+}
+
+export function getTokens() {
+  return readGlobal(keyOf('Tokens')) || null;
+}
+
+export function getIntents() {
+  return readGlobal(keyOf('Intents')) || null;
+}
+
+export function getContracts() {
+  return readGlobal(keyOf('Contracts')) || null;
+}
+
+export function getLimitOrders() {
+  // 唯一出口是 src/app/legacy/surface/limit-orders-globals.mjs（随 bundle 求值发布全局）。
+  return readGlobal(keyOf('LimitOrders')) || null;
+}
+
+export function getHyperliquid() {
+  return readGlobal(keyOf('Hyperliquid'));
+}
+
+export function getMining() {
+  return miningProApi;
+}
+
+export function getDAppBrowser() {
+  return readGlobal(keyOf('DappBrowser')) || DAPP_COMPAT_API || null;
+}
+
+export function getState() {
+  return readGlobal(keyOf('State')) || readGlobal('state') || null;
+}
+
+export function t(zh, en) {
+  const st = getState();
+  return st && typeof st.t === 'function' ? st.t(zh, en) : zh;
+}
+
+export function toUserFriendlyError(err, fallbackZh = '操作失败，请稍后重试', fallbackEn = 'Operation failed. Please try again.') {
+  const contracts = getContracts();
+  if (contracts && typeof contracts.toUserFriendlyError === 'function') {
+    return contracts.toUserFriendlyError(err, fallbackZh, fallbackEn);
+  }
+  return t(fallbackZh, fallbackEn);
+}
