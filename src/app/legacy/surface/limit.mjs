@@ -1,50 +1,19 @@
 // legacy surface module: limit
 // 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+//
+// 限价簇唯一实现已下沉：核心编排 src/domain/limit/core.mjs，UI 编排 src/app/store/limit-orders.mjs。
+// 本分片只做宿主注入、链适配器端口表、UI 边界重入锁与挂单列表刷新并发状态机；挂单列表/表单的 DOM
+// 落笔仍由 Preact（LimitOrder*.jsx）独占。
 
 import { shared } from './shared-state.mjs';
-import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, safeRequire, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
+import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
 import { getWalletNativeBalanceForToken } from './send.mjs';
 import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap.mjs';
 import { getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
+import { createLimitCore } from '../../../domain/limit/core.mjs';
+import { createLimitOrdersUi } from '../../store/limit-orders.mjs';
 const root = globalThis;
-
-  // ==================== Multi-Chain Limit Orders（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/limit-orders-core.mjs + limit-orders-ui.mjs（模块求值发布全局桥，
-  // 由 src/app/legacy/index.mjs 引入 bundle）。本分片只做宿主注入、链适配器端口表与同名转发；
-  // 挂单列表/表单的 DOM 落笔仍由 Preact（LimitOrder*.jsx）独占。
-  const __LIMIT_PATHS = {
-    Core: './app/legacy/modules/limit-orders-core.mjs',
-    Ui: './app/legacy/modules/limit-orders-ui.mjs'
-  };
-  function __limitClusterApi(suffix, relPath) {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = g ? g['Near' + 'CALimitOrders' + suffix] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    return typeof safeRequire === 'function' ? safeRequire(relPath) : null;
-  }
-  function __limitBridgeLookup(name) {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const suffixes = ['Core', 'Ui'];
-    for (let i = 0; i < suffixes.length; i += 1) {
-      const api = g ? g['Near' + 'CALimitOrders' + suffixes[i]] : null;
-      if (api && typeof api[name] === 'function') return api[name];
-    }
-    return null;
-  }
-  // core ↔ ui 交叉调用在调用期按名字解析（跨模块回调），避免模块顶层互相 import 成环。
-  function __limitPeer(name) {
-    if (name === 'renderLimitOrdersList') return () => renderLimitOrdersList();
-    if (name === 'refreshLimitOrdersAsync') return (show) => refreshLimitOrdersAsync(show);
-    const hit = __limitBridgeLookup(name);
-    if (hit) return hit;
-    if (typeof safeRequire === 'function') {
-      Object.keys(__LIMIT_PATHS).forEach((key) => safeRequire(__LIMIT_PATHS[key]));
-      return __limitBridgeLookup(name);
-    }
-    return null;
-  }
 
   // 链适配器端口表（Domain 只消费端口，不直接摸 src/chains/*/limit-orders.mjs）。
   const LIMIT_ADAPTER_PORTS = [
@@ -64,33 +33,25 @@ const root = globalThis;
   // 宿主端口：limit 簇两个模块共用同一份能力集合（全部是 IIFE 作用域里的函数/引用）。
   function __limitHostCore() {
     return {
-      $, getState, t, showToast, resetFormFields, safeRequire,
+      $, getState, t, showToast, resetFormFields,
       getTokens, getContracts, getLimitOrders, getSwapTokenCatalog, getSymbolPrice, getTokenUnitPrice,
       getWalletNativeBalanceForToken, getWalletTokenRawBaseUnits, formatBal, formatTokenPrice, formatUsd,
       formatMaxDecimalString, isStablecoinSymbol, ensureEthersLoaded, renderSwapView, showConfirmDialogAsync,
-      requireLimitOrdersDomain: () => {
-        const g = typeof globalThis !== 'undefined' ? globalThis : null;
-        return (g && g.NearCAExecution && g.NearCAExecution.limitUi) || null;
-      },
       adapterPortPairs: LIMIT_ADAPTER_PORTS, contractPortPairs: LIMIT_CONTRACT_PORTS,
-      pushPanel: (formVm) => pushLimitPanelProps(formVm), peer: __limitPeer
+      pushPanel: (formVm) => pushLimitPanelProps(formVm),
+      // core ↔ ui 交叉调用在调用期按名字解析（避免模块顶层互相 import 成环）。
+      peer: (name) => {
+        if (name === 'renderLimitOrdersList') return () => renderLimitOrdersList();
+        if (name === 'refreshLimitOrdersAsync') return (show) => refreshLimitOrdersAsync(show);
+        if (name === 'renderLimitOrderView') return () => __limitUi().renderLimitOrderView();
+        if (name === 'refreshLimitMarketContextAsync') return () => __limitUi().refreshLimitMarketContextAsync();
+        return null;
+      }
     };
   }
 
-  function __limitTryBind(getApi) {
-    try { getApi(); } catch (_) { /* bundle 未加载时延后到首次调用再抛，避免整份旧脚本起不来 */ }
-  }
-
-  let __limitCoreApi = null;
-  function __limitCore() {
-    if (__limitCoreApi) return __limitCoreApi;
-    const api = __limitClusterApi('Core', __LIMIT_PATHS.Core);
-    if (!api) throw new Error('[limit] core module unavailable (src/app/legacy/modules/limit-orders-core.mjs)');
-    __limitCoreApi = api;
-    api.bindLimitOrdersCoreHost(__limitHostCore());
-    return api;
-  }
-  __limitTryBind(__limitCore);
+  const __limitCoreApi = createLimitCore(__limitHostCore());
+  function __limitCore() { return __limitCoreApi; }
 
   let _limitPanelBridgeWarned = false;
   const limitFrameworkBridge = () => (typeof window !== 'undefined' && window.NearCAFramework)
@@ -129,7 +90,7 @@ const root = globalThis;
   function getLimitPickerCatalog(side) { return __limitCore().getLimitPickerCatalog(side); }
   function getLimitTokenBalance(wallet, token) { return __limitCore().getLimitTokenBalance(wallet, token); }
   // ==================== Multi-Chain Limit Orders UI（薄桥） ====================
-  // 编排唯一实现 src/app/legacy/modules/limit-orders-ui.mjs；本分片只做宿主注入、同名转发与 UI 边界的
+  // 编排唯一实现 src/app/store/limit-orders.mjs；本分片只做宿主注入、同名转发与 UI 边界的
   // 重入锁 / 挂单列表刷新并发状态机。挂单列表 DOM 仍由 Preact（LimitOrdersPanel）独占。
   let _limitOrdSeq = 0;
   let _limitOrderActionInFlight = false;
@@ -137,17 +98,14 @@ const root = globalThis;
   let __limitUiApi = null;
   function __limitUi() {
     if (__limitUiApi) return __limitUiApi;
-    const api = __limitClusterApi('Ui', __LIMIT_PATHS.Ui);
-    if (!api) throw new Error('[limit] ui module unavailable (src/app/legacy/modules/limit-orders-ui.mjs)');
-    __limitUiApi = api;
-    api.bindLimitOrdersUiHost({
+    __limitUiApi = createLimitOrdersUi({
       ...__limitHostCore(),
+      core: __limitCoreApi,
       refreshOrders: (show) => refreshLimitOrdersAsync(show),
       renderList: () => renderLimitOrdersList()
     });
-    return api;
+    return __limitUiApi;
   }
-  __limitTryBind(__limitUi);
 
   function renderLimitOrderView() { return __limitUi().renderLimitOrderView(); }
   function refreshLimitMarketContextAsync() { return __limitUi().refreshLimitMarketContextAsync(); }
@@ -230,4 +188,4 @@ const root = globalThis;
     finally { _limitOrderActionInFlight = false; }
   }
 
-export { __LIMIT_PATHS, __limitClusterApi, __limitBridgeLookup, __limitPeer, LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS, __limitHostCore, __limitTryBind, __limitCoreApi, __limitCore, _limitPanelBridgeWarned, limitFrameworkBridge, pushLimitPanelProps, setSwapPanelMode, setLimitChain, resolveLimitPriceOrientation, toggleLimitPriceOrientation, evaluateLimitOrderState, stepLimitDclPoint, applyLimitRateOffset, applyLimitRateOffsetByIndex, toggleLimitSplitTicks, setLimitExpiryDays, setLimitOrdersTab, setLimitMaxAmount, flipLimitTokens, handleLimitInput, handleLimitRateInput, getLimitPickerCatalog, getLimitTokenBalance, _limitOrdSeq, _limitOrderActionInFlight, __limitUiApi, __limitUi, renderLimitOrderView, refreshLimitMarketContextAsync, refreshLimitOrdersAsync, renderLimitOrdersList, wrapNativeForLimitUI, executeLimitOrderAction, claimLimitOrderUI, cancelLimitOrderUI };
+export { LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS, __limitHostCore, __limitCoreApi, __limitCore, _limitPanelBridgeWarned, limitFrameworkBridge, pushLimitPanelProps, setSwapPanelMode, setLimitChain, resolveLimitPriceOrientation, toggleLimitPriceOrientation, evaluateLimitOrderState, stepLimitDclPoint, applyLimitRateOffset, applyLimitRateOffsetByIndex, toggleLimitSplitTicks, setLimitExpiryDays, setLimitOrdersTab, setLimitMaxAmount, flipLimitTokens, handleLimitInput, handleLimitRateInput, getLimitPickerCatalog, getLimitTokenBalance, _limitOrdSeq, _limitOrderActionInFlight, __limitUiApi, __limitUi, renderLimitOrderView, refreshLimitMarketContextAsync, refreshLimitOrdersAsync, renderLimitOrdersList, wrapNativeForLimitUI, executeLimitOrderAction, claimLimitOrderUI, cancelLimitOrderUI };
