@@ -111,7 +111,13 @@
   - `legacy/modules/earn.mjs`(261) → `src/app/store/earn.mjs`（编排仍在 `domain/earn/earn-controller.mjs`，本模块只做 DOM 落笔与交互转发）。
   - `surface/{wallet,hub,earn,contracts}.mjs` 改静态 import + 一次宿主绑定；`legacy/index.mjs` 去掉四行注册；新增 `test/unit/domain-balance-sync-price-facade.spec.mjs` 7 例已知答案（价格优先级/图标回退/中英 TVL/池 TVL 退化 `--`）；`wallet-balance-wiring` 的桥计数器断言改为「10 条 EVM 计划各抓一次」真实行为。
   - 验收：`npm run build`；`npx vitest run` 256 文件 / 3,436 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`/`check:legacy`/`check:ui-globals`/`check:file-size` 全绿。
-<<<<<<< HEAD
+- **最后一批 legacy 模块下沉：core-helpers 拆分 / token-detail / swap-core / onboarding（2026-12-02，`wt/l3-c5`）**：
+  - `legacy/modules/core-helpers.mjs`(480) 按职责拆分后删除：纯函数 → `src/domain/shared/format.mjs`(60)；DOM（`$`/表单双清/确认弹窗/二维码/Preact 卸载）→ `src/app/store/dom.mjs`(239)；Toast/剪贴板 → `src/app/store/toast.mjs`(110)；框架桥（State/Crypto/Tokens/Contracts/Intents/LimitOrders/Hyperliquid/Infra + 懒脚本加载）→ `src/app/store/core-host.mjs`(143)。`surface/core.mjs` 改为静态 import 并保持同名 re-export。
+  - `token-detail`(487) → `src/app/store/token-detail.mjs`(462) `createTokenDetailFeature(deps)`，Domain 三模块静态 import；`onboarding`(257) → `src/app/store/onboarding.mjs`(269) `createOnboardingFeature(deps)`；`swap-exec-core`(266) → `src/domain/swap/exec-core.mjs`(257) `createSwapExecCore(deps)`，纯编排经 `exec-bridge.SWAP_EXEC_DOMAIN` 静态取用。
+  - 四个 `surface/*` 的 `globalThis['NearCA*']` + `safeRequire('./app/legacy/modules/*')` 加载链全部改为静态 import；`safeRequire` 不再进入任何新模块（legacy modules 内 52→39 处，本卡 4 个原模块的 13 处清零）。
+  - 测试：核心 4 个 spec 改为直接断言新落点与工厂 API；`onboarding-txflow-wiring` / `token-detail-flow` 去掉 `NearCAExecution.*` spy 计数，改断言真实 DOM/State/活动历史。
+  - 验收：`npm run build` 通过；`npx vitest run` 255 文件 / 3,427 例全绿；`npm test` 357 例全绿；`npm run check`（deps 554 模块 / legacy 0 片 / ui-globals 97 / file-size / Vitest / node test）全绿。
+
 - **最后一个手写经典脚本退役：`src/dapp-browser.js`（2,236 行 / 88 KB）拆入四层（2026-12-02，`wt/l3-dapp`）**：
   - **Chains**：`src/chains/shared/dapp-request-core.mjs`(211，错误契约/来源标签/授权与设备验证端口/桥接 Uint8Array 还原)、`src/chains/evm/dapp-request.mjs`(474，EVM 读请求 + personal_sign/eth_sign/typed-data/sendTransaction、EIP-712 prune、无限授权解码、MPC yParity 恢复)、`src/chains/solana/dapp-request.mjs`(136)、`src/chains/near/dapp-request.mjs`(285，NEP-413 与交易批量)、`src/chains/shared/dapp-router.mjs`(16)。私钥/seed 只在对应链模块内交给 contracts。
   - **Infra**：`src/infra/dapp/injected-{provider,script-prelude,script-evm,script-solana,script-near}.mjs`；注入脚本按顺序拼接后与迁移前**逐字节一致**（同参数 `buildInjectedProviderScript` 输出相等），只保留一个 CFG 插值点。
@@ -119,7 +125,6 @@
   - **删除**：`src/dapp-browser.js`；`boot-surface.mjs` 不再 import 经典脚本，`core-helpers.getDAppBrowser` 回退改指新 ESM；`test/07`、`helpers.js`、`walletconnect-metadata` 改读新 API，`test/27` 的桥接 handler 提取改读 Infra 片段，源码扫描不再引用已删文件。
   - **安全红线验证**：`test/38` 未授权签名 4100 且直签入口 0 调用、授权签名只经 WC 路径；`test/90` E2E 11 无限授权横幅 + eth_sign 二次确认；`test/39` Preact 面板独占渲染全部继续绿；新增 `test/unit/dapp-request-migration.spec.mjs` 9 例（确定性注入脚本、风险解码、路由与签名前置闸门）。
   - **验收**：`npm run build` 通过；`npx vitest run` 250 文件 / 3,354 例全绿；`npm test` 357 例（含 39/90 真实浏览器 E2E）全绿；`check:deps` / `check:legacy` / `check:ui-globals` / `check:file-size` 全绿。
-=======
 - **L3-B3 · 兑换订单/状态两模块下沉（2026-12-02，`hermes-subagent/subagent-sa-2-ab0a5028`）**：`legacy/modules/{swap-orders(335),swap-state(321)}` 删除（−656 行，legacy 模块 29→27），按职责拆成三处：
   - `src/domain/swap/orders.mjs`(227)：多段订单后续交付执行引擎 `createSwapFollowUpRunner`（描述符驱动「读链→调子→落盘→重启轮询」，4 跳上限/3 次读前准备/`skip` 换步/`skipPersist` 交还/失败恢复`followUpFailed`），链上命名空间/状态写入/面板刷新/Toast 全部端口注入，零 DOM 零全局；导出 `SWAP_FOLLOWUP_DOMAIN`（followup-actions + order-followup 合并）与跳数常量。
   - `src/app/store/swap-orders.mjs`(158)：订单 API 装配（状态文案/历史过滤/SwapHistoryPanel 挂载/复制充值地址/`nexus:state-updated` 推送/`createSwapOrderController` 端口/凭证提交/关闭/委托），直接 import `order-controller`、`order-view`、`execution` 与域执行引擎，不再经 `safeRequire`/`NearCA*` 桥。
@@ -128,7 +133,6 @@
   - 测试：新增 `test/unit/{domain-swap-orders,app-store-swap-orders,app-store-swap-state}.spec.mjs` 45 例真调用（待签名→已广播→成功三段落盘 + 终态定时器清零、失败终态停轮询、无单手动刷新只提示、凭证提交、强制关闭、失败恢复重试、skip/4 跳/skipPersist/写回回调、目录缓存与 PRL 价格失效、收件人锁定/第三方可编辑、Gas 模式切换 DOM、价格影响阈值、USD 不伪造、15s 实时 Gas TTL）；`wallet-pages-wiring` 的 `planSwapTokenSelect` 桥计数器改为翻转+三清真实行为断言。
   - 验收：`npm run build` OK；`npx vitest run` 252 文件 / 3,390 例；`npm test` 357 例（含 90/96/97 浏览器 E2E）；`check:deps` / `check:legacy` / `check:ui-globals` / `check:file-size` 全绿。
   - 风险：① `surface/swap-exec.mjs` 的 `__swapOrders()` 在 `__swapState()` 首次解析时按需构造，若未来有代码在 `swap-exec` 求值期就调用订单 API 需注意求值顺序（现有调用均为运行期）；② `SwapHistoryPanel` 挂载改为 `isPanelSlotRegistered`/`setPanelProps` + Preact `render` 两条路（与 `main.jsx#mountSwapHistory` 语义等价），Node 假 DOM 下仍不渲染；③ `swap-catalog`/`swap-quote` 仍在 `legacy/modules`（另一张卡），它们经 `getSwapStateApi`/`getSwapOrdersApi` 消费本批实现，桥名未变。
->>>>>>> d5475e4
 
 - **经典脚本 ESM 化 · `src/limit-orders.js` 拆除（2026-12-02，`wt/limit`）**：1,518 行 / 62 KB 的 NEAR DCL + Jupiter Trigger + CoW 单文件删除，按层落到 `src/chains/near/limit-orders.mjs`(585)、`src/chains/solana/limit-orders.mjs`(290)、`src/chains/evm/limit-orders.mjs`(467)、`src/domain/limit/errors.mjs`(114，错误 code→中英文案唯一表) 与组合根 `src/app/legacy/surface/limit-orders-globals.mjs`(101)；`boot-surface.mjs` 改为 import 组合根并把 API 补进 Node 单测表面。Chains 不 import Domain：点价数学经注入的 `math`（`domain/limit/dcl.mjs`）复用，错误文案经注入的 `errors`（Domain）渲染，私钥仍只在 chains 内交给 contracts 宿主。删除 `src/limit-orders.js`；`test/28` 的源码 grep 改为 CoW x402 真实行为断言，`test/helpers` 与 6 个 unit spec 改读 bundle 的 `limitOrders`。新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案（`-5800 → 1.78599`、`-6000 → 1.82206`、两档比 `1.0001^200`、USDC/wNEAR 混合精度往返、fee→tick 表 1/8/40/200、CoW EIP-712 字段序与 appData keccak 固定向量、$5/$2 最低额、余额前置拦截零 RPC）。验收：vitest 234 文件 / 3,254 例、`npm test` 356 例（含 90/92/96 浏览器 E2E）、四项门禁全绿。
 

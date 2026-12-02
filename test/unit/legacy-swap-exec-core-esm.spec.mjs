@@ -1,22 +1,35 @@
-// 真实行为测试：120-swap-execute-core → src/app/legacy/modules/swap-exec-core.mjs（分片只剩薄桥）。
+// 真实行为测试：swap exec core → src/domain/swap/exec-core.mjs（Domain 工厂 + 真实 exec-*.mjs）。
 // 直接调用真实模块 + 真实 Domain（src/domain/swap/exec-*.mjs / origin-deposit.mjs），断言：
 // 1) 入口准入命中即本地中止（0 网络 0 签名）且文案来自 Domain；
 // 2) 源链充值转出只走真实 Chains 端口，不支持时抛 Domain 文案（绝不假执行）；
-// 3) 未注入宿主 / Domain 缺失时 fail-closed。
+// 3) 未注入宿主时 fail-closed；纯编排 Domain 静态可用。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  bindSwapExecHost, resetSwapExecState, getSwapExecDomain, executeActiveSwap,
-  broadcastOriginDepositTx, startSwapPolling, SWAP_EXEC_CORE_API
-} from '../../src/app/legacy/modules/swap-exec-core.mjs';
+import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 const execGuard = safeRequire('./domain/swap/exec-guard.mjs');
 const originDeposit = safeRequire('./domain/swap/origin-deposit.mjs');
+
+// 兼容原测试调用形态：工厂实例。
+let _feature = null;
+function bindSwapExecHost(host) {
+  _feature = host && typeof host === 'object' ? createSwapExecCore(host) : null;
+  return _feature;
+}
+function resetSwapExecState() { _feature = null; }
+function api() {
+  if (!_feature) throw new Error('SWAP_EXEC_HOST_MISSING');
+  return _feature;
+}
+const getSwapExecDomain = () => api().getSwapExecDomain();
+const executeActiveSwap = async () => api().executeActiveSwap();
+const broadcastOriginDepositTx = (...args) => api().broadcastOriginDepositTx(...args);
+const startSwapPolling = (...args) => api().startSwapPolling(...args);
 
 function buildEnv({ swap = {}, wallet = { id: 'w_swap', name: 'Main' }, originSupported = true } = {}) {
   const calls = { toast: [], swapError: [], resetQuote: 0, optimistic: [], nearTransfer: 0, pearlTransfer: 0, evmTransfer: 0, resolveToken: 0 };
@@ -120,10 +133,11 @@ afterEach(() => {
 });
 
 describe('swap-exec-core ESM · 模块契约与 fail-closed', () => {
-  it('模块求值即发布宿主全局桥（计算属性写入），API 形状与旧分片一致', () => {
-    expect(globalThis['Near' + 'CASwapExecCore']).toBe(SWAP_EXEC_CORE_API);
+  it('createSwapExecCore 返回同形工厂方法，且不再发布旧全局桥', () => {
+    expect(globalThis['Near' + 'CASwapExecCore']).toBeUndefined();
+    const feature = bindSwapExecHost(env.host);
     for (const name of ['getSwapExecDomain', 'startSwapPolling', 'broadcastOriginDepositTx', 'setSwapControlsDisabled', 'executeActiveSwap']) {
-      expect(typeof SWAP_EXEC_CORE_API[name]).toBe('function');
+      expect(typeof feature[name]).toBe('function');
     }
   });
 
@@ -132,10 +146,11 @@ describe('swap-exec-core ESM · 模块契约与 fail-closed', () => {
     await expect(executeActiveSwap()).rejects.toThrow('SWAP_EXEC_HOST_MISSING');
   });
 
-  it('Domain 执行模块不可用时抛「模块未加载」，不进入任何链上路径', async () => {
-    bindSwapExecHost({ ...env.host, safeRequire: () => null, getExecution: () => null });
-    expect(getSwapExecDomain()).toBe(null);
-    await expect(executeActiveSwap()).rejects.toThrow(/兑换执行模块未加载/);
+  it('纯编排 Domain 静态可用（不依赖 getExecution/safeRequire 桥）', () => {
+    bindSwapExecHost(env.host);
+    const domain = getSwapExecDomain();
+    expect(typeof domain.runSwapExecutionCore).toBe('function');
+    expect(domain.planSwapExecutionEntry({ amountIn: 0 })).toEqual(execGuard.planSwapExecutionEntry({ amountIn: 0 }));
   });
 
   it('getSwapExecDomain 走真实 exec-*.mjs（序列/订单/守卫同源）', () => {

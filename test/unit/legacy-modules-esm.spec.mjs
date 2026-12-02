@@ -4,7 +4,7 @@
 // 与 E2E 92/93/94 覆盖。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import * as tokenDetail from '../../src/app/legacy/modules/token-detail.mjs';
+import { createTokenDetailFeature } from '../../src/app/store/token-detail.mjs';
 import { createReceiveFeature } from '../../src/domain/wallet/receive.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import { createNearStorageReclaimController } from '../../src/chains/near/storage.mjs';
@@ -53,11 +53,12 @@ const t = (zh, en) => (en === undefined ? zh : en);
 const formatBal = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : `${Number(v).toFixed(d || 2)}`);
 
 describe('ESM 模块：迁移后不再发布旧全局桥，未注入端口 fail-closed', () => {
-  it('token-detail 仍发布 globalThis[计算键]；earn 已下沉 store，旧桥不存在', () => {
-    expect(globalThis[BRIDGE_KEYS[0]]).toBe(tokenDetail.TOKEN_DETAIL_API);
+  it('token-detail / receive / earn 均已下沉新层，三个旧全局桥都不存在', () => {
+    expect(globalThis[BRIDGE_KEYS[0]]).toBeUndefined();
+    expect(globalThis[BRIDGE_KEYS[1]]).toBeUndefined();
     expect(globalThis[BRIDGE_KEYS[2]]).toBeUndefined();
-    expect(typeof earn.EARN_API.getEarnCtrl).toBe('function');
-    expect(typeof globalThis[BRIDGE_KEYS[0]].openTokenDetailSheet).toBe('function');
+    // 新落点仍可用：token-detail 工厂 + earn 编排入口
+    expect(typeof createTokenDetailFeature).toBe('function');
     expect(typeof earn.getEarnCtrl).toBe('function');
     // receive 已迁入 src/domain/wallet/receive.mjs，不再有 legacy 模块/全局桥。
     expect(globalThis[BRIDGE_KEYS[1]]).toBeUndefined();
@@ -68,7 +69,7 @@ describe('ESM 模块：迁移后不再发布旧全局桥，未注入端口 fail-
   it('未注入端口时抛 HOST_MISSING，不静默跑空', () => {
     const receive = createReceiveFeature({});
     earn.bindEarnHost(null);
-    tokenDetail.bindTokenDetailHost(null);
+    const tokenDetail = createTokenDetailFeature(null);
     expect(() => receive.renderReceiveSheet()).toThrow(/RECEIVE_HOST_MISSING/);
     expect(() => earn.renderEarnView()).toThrow(/EARN_HOST_MISSING/);
     expect(() => tokenDetail.openTokenDetailSheet('PRL')).toThrow(/TOKEN_DETAIL_HOST_MISSING/);
@@ -287,44 +288,19 @@ describe('NEAR 存储押金 · 扫描/选择/回收编排（Chains createNearSto
   });
 });
 
-describe('061 token-detail · 视图模型推送与活动写回端口', () => {
-  it('openTokenDetailSheet 把 state/弹窗/取数端口交给 Domain 控制器，页面零 innerHTML', async () => {
+describe('token-detail（app/store）· 视图模型推送与活动写回', () => {
+  function makeFeature(extra = {}) {
     const ds = { symbolKey: '', chainFilter: 'all', historyLoading: false, partial: false, historyItems: [], fetchSeq: 0 };
     const wallet = { id: 'w1', nearNamedAccount: 'bob.near' };
     const merged = [{ txHash: 'h1' }];
     const openSheet = vi.fn();
-    const pushed = [];
     const htmlWrites = [];
     const el = fakeElement('sheet-token-detail');
     const innerHTMLDesc = Object.getOwnPropertyDescriptor(el, 'innerHTML');
     Object.defineProperty(el, 'innerHTML', { get: innerHTMLDesc.get, set: (v) => { htmlWrites.push(v); } });
-
-    const domain = {
-      getMergedTokenHistoryItems: vi.fn(() => merged),
-      createTokenDetailController: vi.fn((ports) => ({
-        openTokenDetailSheet: (sym, cf) => {
-          expect(ports.getDetailState()).toBe(ds);
-          expect(typeof ports.renderTokenDetailSheet).toBe('function');
-          expect(typeof ports.fetchTokenDetailHistoryAsync).toBe('function');
-          ports.getDetailState().symbolKey = String(sym).toUpperCase();
-          ports.getDetailState().chainFilter = cf;
-          ports.openSheet('sheet-token-detail');
-        },
-        setTokenDetailChain: vi.fn(),
-        openTokenDetailPool: vi.fn(),
-        openAllTokenHistorySheet: vi.fn(),
-        openAllMiningPayoutHistorySheet: vi.fn(),
-        navigateBackFromTxHistory: vi.fn(),
-        navigateBackFromTxDetail: vi.fn(),
-        openTxDetailSheet: vi.fn()
-      })),
-      recordWalletActivity: vi.fn(() => true)
-    };
-    globalThis['Near' + 'CAExecution'] = { tokenDetail: domain };
-
-    tokenDetail.bindTokenDetailHost({
+    const feature = createTokenDetailFeature({
       $: (id) => (id === 'sheet-token-detail' ? el : null),
-      getState: () => ({ lang: 'en', getActiveWallet: () => wallet, txModal: {} }),
+      getState: () => ({ lang: 'en', getActiveWallet: () => wallet, txModal: {}, saveWallets: vi.fn() }),
       getTokens: () => ({ getChainMeta: () => ({ name: 'NEAR', shortName: 'NEAR' }) }),
       getContracts: () => ({}),
       getDetailState: () => ds,
@@ -332,42 +308,57 @@ describe('061 token-detail · 视图模型推送与活动写回端口', () => {
       setLastMergedItems: vi.fn(),
       getLastMiningPayouts: () => [],
       t,
-      formatBal,
+      copyText: vi.fn(),
+      unmountPreactContainer: vi.fn(),
+      buildAllOnChainAssetGroups: () => [],
+      getWalletDefaultRecipientForChain: () => '',
+      getSwapTokenCatalog: () => [],
+      getPoolCategoryMeta: () => ({}),
+      getPoolIconUrl: () => '',
+      formatPoolApyText: () => '',
       openSheet,
       closeAllSheets: vi.fn(),
       switchTab: vi.fn(),
       selectStakingPool: vi.fn(),
       ensureStakingMetricsFresh: vi.fn(),
+      openReceiveSheet: vi.fn(),
+      quickActionSendFromEntry: vi.fn(),
+      quickActionSwapFromEntry: vi.fn(),
+      renderSwapView: vi.fn(),
+      refreshAllBalancesAsync: vi.fn(),
+      isAppInBackground: () => false,
+      isAppLocked: () => false,
+      setCapAppBackgrounded: vi.fn(),
+      isRefreshing: () => false,
       clearSheetScrollPositions: vi.fn(),
-      saveSheetScrollPosition: vi.fn()
+      saveSheetScrollPosition: vi.fn(),
+      ...extra
     });
+    return { ds, wallet, merged, openSheet, htmlWrites, el, feature };
+  }
 
-    tokenDetail.openTokenDetailSheet('prl', 'near');
-    expect(ds.symbolKey).toBe('PRL');
-    expect(ds.chainFilter).toBe('near');
-    expect(openSheet).toHaveBeenCalledWith('sheet-token-detail');
-    expect(htmlWrites).toEqual([]);
+  it('openTokenDetailSheet 把 state/弹窗交给真实 Domain 控制器，页面零 innerHTML', async () => {
+    const ctx = makeFeature();
+    ctx.feature.openTokenDetailSheet('prl', 'near');
+    expect(ctx.ds.symbolKey).toBe('PRL');
+    expect(ctx.ds.chainFilter).toBe('near');
+    expect(ctx.openSheet).toHaveBeenCalledWith('sheet-token-detail');
+    expect(ctx.htmlWrites).toEqual([]);
   });
 
-  it('recordWalletActivity 只在 Domain 真正记录后通知 Preact 换币历史（hooks.onRecorded）', () => {
-    const onRecorded = vi.fn();
+  it('recordWalletActivity 走真实 Domain：写入活动历史并调用 saveWallets', () => {
     const saveWallets = vi.fn();
-    const domain = {
-      getMergedTokenHistoryItems: vi.fn(() => []),
-      recordWalletActivity: vi.fn((wallet, activity, hooks) => { hooks.saveWallets(); hooks.onRecorded(); return true; })
-    };
-    globalThis['Near' + 'CAExecution'] = { tokenDetail: domain };
-    tokenDetail.bindTokenDetailHost({
+    const wallet = { id: 'w1' };
+    const feature = createTokenDetailFeature({
       getState: () => ({ saveWallets }),
       t
     });
-    tokenDetail.recordWalletActivity({ id: 'w1' }, { type: 'send' }, { onRecorded });
-    expect(domain.recordWalletActivity).toHaveBeenCalledTimes(1);
+    const entry = feature.recordWalletActivity(wallet, { type: 'send', symbol: 'near', amount: 1.5, txHash: 'H1' });
     expect(saveWallets).toHaveBeenCalledTimes(1);
-    expect(onRecorded).toHaveBeenCalledTimes(1);
+    expect(wallet.activityHistory).toHaveLength(1);
+    expect(entry).toMatchObject({ type: 'send', symbol: 'NEAR', amount: 1.5, txHash: 'H1' });
   });
 });
-
 describe('170 earn · 渲染编排走 Domain 计划 + 面板端口', () => {
   function plan() {
     return {

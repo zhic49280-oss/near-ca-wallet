@@ -13,7 +13,7 @@ import * as execRunnerPrl from './exec-runner-prl.mjs';
 import * as execRunnerArc from './exec-runner-arc.mjs';
 import * as execRunnerRelay from './exec-runner-relay.mjs';
 
-publishExecutionBridge('swapExec', {
+export const SWAP_EXEC_DOMAIN = {
   ...execSequence,
   ...execOrder,
   ...execGuard,
@@ -24,4 +24,6 @@ publishExecutionBridge('swapExec', {
   ...execRunnerPrl,
   ...execRunnerArc,
   ...execRunnerRelay
-});
+};
+
+publishExecutionBridge('swapExec', SWAP_EXEC_DOMAIN);

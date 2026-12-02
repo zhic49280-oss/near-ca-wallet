@@ -2111,7 +2111,6 @@
 - **决定四（单实例契约修正假绿测试）**：迁移前 Node 测试同时存在 bundle 内联副本与 `require` 副本，spy 打在副本上而流程走内联实例，导致 `test/28`、`test/36` 的「0 次交易所调用」是假绿。单实例后 spy 真实拦截到编排，断言改为「合法 TP/SL 原样透传、平仓编排恰好一次」；负数/NaN 等本地拒绝断言不变。
 - **后果**：1,566 行经典脚本删除，新增 Chains 6 文件（≤163 行）与 Domain 5 文件（≤443 行）；`npx vitest run` 3,251 例、`npm test` 356 例全绿，四项门禁全绿；像素/文案与 Preact Perps 组件零改动。
 
-<<<<<<< HEAD
 ## 2026-12-02 · 删除 `src/dapp-browser.js`：DApp 协议按四层拆分
 
 - **决定一（协议与签名按链进 Chains，不再有跨链巨型 IIFE）**：`handleDAppRpcRequest` 的命名空间路由放 `chains/shared/dapp-router.mjs`，EVM/Solana/NEAR 各自持有读请求、签名与广播；公共错误契约、来源标签、授权/设备验证端口调用、桥接 Uint8Array 还原放 `chains/shared/dapp-request-core.mjs`。私钥/seed 与 MPC yParity 恢复只存在于对应链模块，UI/Domain 仍只接触地址级钱包视图。
@@ -2119,7 +2118,6 @@
 - **决定三（兼容 API 只做组装，不改键名）**：`app/legacy/modules/dapp-browser-api.mjs` 把 Domain 策略、Domain 目录、Infra 注入脚本、Chains 请求处理拼回旧的 9 个键；`DAPP_CATALOG` 进 Domain（纯数据）。旧测试与 core-helpers 仍按原键名读取。
 - **决定四（流程 API 与协议 API 共用全局键，协议方法挂原型）**：改为 ESM 后 `NearCADappBrowser` 既需要 `bindDappBrowserHost` 等流程方法，也需要 `handleDAppRpcRequest` 等协议方法。把协议 API 设为流程 API 的原型，既保持 `test/38` 对兼容对象做运行时替换（签名闸门计数）的语义，也让浏览器里两种调用方拿到同一份对象。
 - **后果**：2,236 行经典脚本删除，`boot-surface.mjs` 不再 import 任何手写经典脚本；新增 Chains 5 文件（≤474 行）、Infra 5 文件（≤360 行）、Domain 1 文件（127 行）、组装根 1 文件。新增 9 例真实行为测试；`npm run check` 全绿，`test/38`/`test/39`/`test/90 E2E 11` 安全路径零变化。
-=======
 ## 2026-12-02 · L3-B3：`legacy/modules/{swap-orders,swap-state}` 下沉（订单执行引擎进 Domain、DOM 装配进 app/store）
 
 - **背景**：两模块是 F4 之前的「宿主注入薄桥」：`swap-orders` 用 `safeRequire`/`NearCAExecution` 解析订单控制器与后续交付 Domain，`swap-state` 用三源优先级（`NearCAExecution` → `NearCAFramework` → `safeRequire` 合并 16 个 Domain 模块）取规则。浏览器里 `NearCAFramework` 只带裁剪版命名导出（见 2026-12-01 C3-SWAP-STATE-01），这些解析路径既是重复实现也是真实页面 TypeError 的温床。
@@ -2128,7 +2126,6 @@
 - **决定三（历史列表挂载不再借道 NearCAFramework）**：`renderSwapHistoryCard` 改为 `isPanelSlotRegistered(id)` → `setPanelProps`，否则真实 DOM 下 `render(SwapHistoryPanel)`；与 `main.jsx#mountSwapHistory`（`mountOrDispatch`）语义等价，但不再依赖 `window.NearCAFramework.mountSwapHistory`。
 - **后果**：两模块删除（−656 行，legacy 模块 29→27），新增 227 + 158 + 265 行（均 <300 软目标）；`surface/{swap,swap-exec}.mjs` 去掉全局桥解析与 `bind*Host`；新增 45 例真实行为测试（三段落盘 + 终态定时器清零、失败终态停轮询、失败恢复重试、skip/4 跳/skipPersist/写回、目录缓存与 PRL 价格失效、收件人锁定、Gas 模式 DOM、价格影响阈值、15s 实时 Gas TTL）；`wallet-pages-wiring` 的 `planSwapTokenSelect` 桥计数器改为「翻转 + 三清」真实断言（Domain 已静态 import，桥不可插桩）。`npm run build` + 四项门禁 + vitest 3,390 + `node --test` 357 全绿。
 - **剩余风险**：① `swap-catalog`/`swap-quote` 仍是 legacy 模块（另一张卡），它们经 `getSwapStateApi`/`getSwapOrdersApi` 消费本批实现，桥名与端口保持不变；② `getSwapDomain()` 现在返回 Domain 命名空间（只读），若有代码对其 `Object.assign` 写入会失效（当前无此类调用）；③ `surface/swap-exec.mjs` 的订单 API 在首次运行期调用时构造，求值期调用会在 `__swapState()` 之前失败（现有调用均为运行期）。
->>>>>>> d5475e4
 
 ## 2026-12-02 · L3-C4：余额同步/合约表/NEAR 密钥/Earn 四模块下沉
 
@@ -2138,3 +2135,11 @@
 - **决定三（Chains 不进 UI）**：`near-keys` 的 `chains/near/keys-ops.mjs` 与 `balance-fanout` 仍由 UI 组合根注入端口（`getExecution`/`getBalanceFanout`），UI 层不新增对 chains/infra 的静态 import。
 - **后果**：legacy 模块 21→17（−1,328 行），新增 5 个目标文件（均 ≤ 479 行）；「bridge 缺失」类 fail-closed 断言随桥删除改为「静态同一实现 + 无宿主 fail-closed」；`npm run check` 全绿（vitest 3,436 / node 357）。
 - **剩余风险**：① `balance-sync` 的 `getBalanceFanout` 保留「注入优先、旧宿主 getInfra/safeRequire 回退」两支，回退支是过渡兼容，可在删除 legacy surface 时一并剪掉；② `chain-contracts` 的 `CONTRACTS_BRIDGE` 仍是按名转发表，等 Chains 正式适配器接口收敛后删除；③ 恢复默认 PRL / 轮换密钥等仍依赖 surface 注入的秘密布尔端口（私钥字段从未进入模块）。
+## 2026-12-02 · L3-C5：最后一批 legacy 模块下沉（core-helpers 拆分、token-detail/onboarding 进 UI、swap 执行进 Domain）
+
+- **背景**：`core-helpers` 是 40+ 个旧模块共享的工具集，同时装着纯格式化、DOM、Toast、旧全局访问与 `safeRequire` 懒加载；另外三个模块仍以 `bind*Host` + `NearCAExecution` 全局桥解析 Domain。全局桥既制造第二份实现，也让测试只能靠 spy 证明接线。
+- **决定一（core-helpers 按职责四分，禁止搬 `safeRequire`）**：纯函数进 `domain/shared/format.mjs`；DOM 进 `app/store/dom.mjs`；Toast/剪贴板进 `app/store/toast.mjs`；框架桥（旧全局读取 + Infra 懒脚本加载）进 `app/store/core-host.mjs`。`safeRequire` 不进入任何新模块，调用方改为静态 import；仅 `surface/core.mjs` 保留旧 `safeRequire` 供尚未迁移的其它模块使用。
+- **决定二（两个 UI 模块改工厂 + 静态 Domain）**：`token-detail` 与 `onboarding` 分别落 `app/store/{token-detail,onboarding}.mjs`，导出 `create*Feature(deps)`；Domain 模块（token-detail-flow/history/format、wallet/onboarding、onboarding-flow）全部静态 import，不再读 `NearCAExecution` 桥。DOM/State/导航/框架面板仍由 surface 注入，避免 store 反向依赖 legacy surface 形成环。
+- **决定三（兑换执行编排进 Domain）**：`swap-exec-core` 落 `domain/swap/exec-core.mjs`，导出 `createSwapExecCore(deps)`；纯编排经 `exec-bridge.mjs` 导出的 `SWAP_EXEC_DOMAIN` 静态取用（同一份对象也继续发布给旧全局）。链上调用仍只经注入的 contracts/Chains 端口，Domain 不持私钥、不直接发 RPC。
+- **后果**：4 个 legacy 模块（1,490 行）删除，`legacy/modules` 21→17；新增 7 个文件均 ≤462 行。`legacy/index.mjs` 与 4 个 surface 的全局桥/safeRequire 加载链清零（模块内 `safeRequire` 52→39 处）。测试改为直接断言新落点、真实 DOM/State 与活动历史；`npm run build` + `npm run check` 全绿（Vitest 3,427 / node 357）。
+- **剩余风险**：① `core-host.mjs` 仍读过渡期旧全局（这是框架桥的唯一定位，随旧全局删除）；② `token-detail`/`onboarding` 的 UI 端口仍是显式 deps 注入，surface 侧转发函数数量未减，只是解析路径从桥变静态；③ `docs/REFACTOR_PLAN.md` 与本文档在基线 HEAD 已含未解决的合并冲突标记（非本卡引入），本卡只在冲突块之前/之后追加，未改动冲突区。

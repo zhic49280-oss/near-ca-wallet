@@ -15,6 +15,7 @@ import { getActiveWalletWcSessions } from './wc.mjs';
 import { createHomeShell } from '../../store/home-shell.mjs';
 import { BALANCE_SYNC_API } from '../../store/balance-sync.mjs';
 import { createBalanceFanout, settleFetch } from '../../../infra/balance-fanout.mjs';
+import { createTokenDetailFeature } from '../../store/token-detail.mjs';
 import { createReceiveFeature } from '../../../domain/wallet/receive.mjs';
 const root = globalThis;
 
@@ -220,18 +221,10 @@ const root = globalThis;
   let __tokenDetailApi = null;
   function __tokenDetail() {
     if (__tokenDetailApi) return __tokenDetailApi;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    let api = g ? g['Near' + 'CATokenDetail'] : null;
-    if (api && api.TOKEN_DETAIL_API) api = api.TOKEN_DETAIL_API;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/token-detail.mjs';
-    if (!api && typeof safeRequire === 'function') { const mod = safeRequire(rel); api = (mod && mod.TOKEN_DETAIL_API) || mod; }
-    if (!api) throw new Error('[token-detail] module unavailable (src/app/legacy/modules/token-detail.mjs)');
-    __tokenDetailApi = api;
-    api.bindTokenDetailHost({
-      $, getState, getTokens, getContracts, safeRequire, t, escapeHtml, shortenAddr, formatBal, formatUsd, formatTokenPrice,
-      isValidHttpsUrl, copyText, unmountPreactContainer, getWalletDefaultRecipientForChain, buildAllOnChainAssetGroups,
-      getInfra, getSwapTokenCatalog, getPoolCategoryMeta, getPoolIconUrl, formatPoolApyText,
+    __tokenDetailApi = createTokenDetailFeature({
+      $, getState, getTokens, getContracts, t, copyText, unmountPreactContainer,
+      getWalletDefaultRecipientForChain, buildAllOnChainAssetGroups,
+      getSwapTokenCatalog, getPoolCategoryMeta, getPoolIconUrl, formatPoolApyText,
       openSheet, closeAllSheets, switchTab, selectStakingPool, openReceiveSheet, quickActionSendFromEntry,
       quickActionSwapFromEntry, renderSwapView, refreshAllBalancesAsync, ensureStakingMetricsFresh,
       isAppInBackground, isAppLocked, setCapAppBackgrounded, isRefreshing: () => Boolean(_isRefreshing),
@@ -242,7 +235,7 @@ const root = globalThis;
       setLastMergedItems: (items) => { _lastTokenDetailMergedItems = Array.isArray(items) ? items : []; },
       getLastMiningPayouts: () => shared.lastMiningNormalizedPayouts
     });
-    return api;
+    return __tokenDetailApi;
   }
 
   // 落盘 + 「通知 Preact 换币历史面板」是旧层端口；Domain 调用与结果透传在模块里。

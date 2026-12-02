@@ -505,10 +505,9 @@ describe('Wiring · 060/061 delegates to NearCAExecution.tokenDetail with zero i
 
     expect(ui.getExplorerTxUrl('prl', 'tx99')).toBe('https://prlscan.com/tx/tx99');
     ui.recordWalletActivity(w, { type: 'send', symbol: 'PRL', chain: 'prl', amount: 1, txHash: 'tx99' });
+    expect(w.activityHistory.length).toBe(1);
+    expect(w.activityHistory[0]).toMatchObject({ type: 'send', symbol: 'PRL', txHash: 'tx99' });
     ui.openTokenDetailSheet('PRL');
-    expect(spyCalls).toContain('getExplorerTxUrl');
-    expect(spyCalls).toContain('recordWalletActivity');
-    expect(spyCalls).toContain('buildTokenDetailViewModel');
     expect(pushedViews.at(-1).symbol).toBe('PRL');
     expect(htmlWrites).toEqual([]);
   });

@@ -3,7 +3,7 @@
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
 import { shared } from './shared-state.mjs';
-import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
+import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
 import { isAppInBackground } from './lifecycle.mjs';
 import { getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync, renderLimitOrderView } from './limit.mjs';
 import { closeAllSheets, openSheet } from './navigation.mjs';
@@ -13,33 +13,20 @@ import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPl
 import { applyOptimisticChainSpend, getSymbolPrice, recordWalletActivity, refreshAllBalancesAsync } from './wallet.mjs';
 import { createTokenPickerFeature } from '../../../domain/tokens/picker.mjs';
 import { createSwapOrders } from '../../store/swap-orders.mjs';
+import { createSwapExecCore } from '../../../domain/swap/exec-core.mjs';
 const root = globalThis;
 
-  // ==================== Swap Execute Core（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/swap-exec-core.mjs；本分片只做宿主注入与同名转发。
+  // ==================== Swap Execute Core（ESM 直连） ====================
+  // 唯一实现 src/domain/swap/exec-core.mjs（执行编排在 exec-*.mjs）；本分片只做宿主注入与同名转发。
   // 121/122 与本分片共享同一作用域：getSwapExecDomain 必须以 `function` 声明暴露（本分片先求值，声明可提升）。
-  let __swapExecBound = false;
-  function __swapExecApi() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridged = g ? g['Near' + 'CASwapExecCore'] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/swap-exec-core.mjs';
-    const mod = safeRequire(rel);
-    return (mod && (mod.SWAP_EXEC_CORE_API || mod)) || null;
-  }
+  let __swapExecApi = null;
   function __swapExec() {
-    const api = __swapExecApi();
-    if (!api) throw new Error('[swap-exec] core module unavailable (src/app/legacy/modules/swap-exec-core.mjs)');
-    if (!__swapExecBound) {
-      __swapExecBound = true;
-      const fn = (n) => (typeof n === 'function' ? n : null);
-      api.bindSwapExecHost({
-        $, getState, getContracts, getIntents, safeRequire, t, showToast, shortenAddr, toUserFriendlyError,
-        getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null,
+    if (__swapExecApi) return __swapExecApi;
+    const fn = (n) => (typeof n === 'function' ? n : null);
+    __swapExecApi = createSwapExecCore({
+        $, getState, getContracts, getIntents, t, showToast, shortenAddr, toUserFriendlyError,
         getFramework: () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null,
         warnSwapDomainFallback: fn(typeof warnSwapDomainFallback === 'function' ? warnSwapDomainFallback : null),
-        getSwapPlanDomain: fn(typeof getSwapPlanDomain === 'function' ? getSwapPlanDomain : null),
         startOrderStatusPolling: fn(typeof startOrderStatusPolling === 'function' ? startOrderStatusPolling : null),
         applyOptimisticChainSpend: fn(typeof applyOptimisticChainSpend === 'function' ? applyOptimisticChainSpend : null),
         ensureEthersLoaded: fn(typeof ensureEthersLoaded === 'function' ? ensureEthersLoaded : null),
@@ -80,8 +67,7 @@ const root = globalThis;
         buildSwapRelayPorts: fn(typeof buildSwapRelayPorts === 'function' ? buildSwapRelayPorts : null),
         runRelaySwapRoutesViaDomain: fn(typeof runRelaySwapRoutesViaDomain === 'function' ? runRelaySwapRoutesViaDomain : null)
       });
-    }
-    return api;
+    return __swapExecApi;
   }
 
   function getSwapExecDomain() { return __swapExec().getSwapExecDomain(); }
@@ -228,4 +214,4 @@ const root = globalThis;
   function renderTokenPickerList() { return __tokenPicker().renderTokenPickerList(); }
   function selectSwapToken(assetId) { return __tokenPicker().selectSwapToken(assetId); }
 
-export { __swapExecBound, __swapExecApi, __swapExec, getSwapExecDomain, startSwapPolling, executeActiveSwap, broadcastOriginDepositTx, __swapExecAdaptersApi, __swapExecAdapters, buildSwapPrlPorts, runPrlSwapRoutesViaDomain, buildSwapRelayPorts, runRelaySwapRoutesViaDomain, __swapOrdersBound, __swapOrders, getSwapOrderStatusLabel, getSwapHistoryItems, renderSwapHistoryCard, renderSwapOrderCard, copySwapOrderDeposit, hasPendingSwapFollowUp, resumeActiveSwapFollowUp, refreshActiveSwapOrderStatus, submitSwapOrderTxHash, stopOrderStatusPolling, startOrderStatusPolling, clearActiveSwapOrder, getSwapFollowUpDomain, runActiveSwapFollowUp, __tokenPickerBound, __tokenPicker, openTokenPicker, openLimitTokenPicker, setTokenPickerChain, toggleTokenPickerMoreChains, toggleFavoriteSwapToken, renderTokenPickerList, selectSwapToken };
+export { __swapExecApi, __swapExec, getSwapExecDomain, startSwapPolling, executeActiveSwap, broadcastOriginDepositTx, __swapExecAdaptersApi, __swapExecAdapters, buildSwapPrlPorts, runPrlSwapRoutesViaDomain, buildSwapRelayPorts, runRelaySwapRoutesViaDomain, __swapOrdersBound, __swapOrders, getSwapOrderStatusLabel, getSwapHistoryItems, renderSwapHistoryCard, renderSwapOrderCard, copySwapOrderDeposit, hasPendingSwapFollowUp, resumeActiveSwapFollowUp, refreshActiveSwapOrderStatus, submitSwapOrderTxHash, stopOrderStatusPolling, startOrderStatusPolling, clearActiveSwapOrder, getSwapFollowUpDomain, runActiveSwapFollowUp, __tokenPickerBound, __tokenPicker, openTokenPicker, openLimitTokenPicker, setTokenPickerChain, toggleTokenPickerMoreChains, toggleFavoriteSwapToken, renderTokenPickerList, selectSwapToken };
