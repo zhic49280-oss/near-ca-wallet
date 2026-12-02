@@ -10,7 +10,6 @@ import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypt
 import { NEAR_KEYS_API } from './near-keys.mjs';
 import * as toolsUiController from '../../domain/tools/tools-ui-controller.mjs';
 import * as contactsDomainModule from '../../domain/contacts/index.mjs';
-import { loadSrcModule } from './src-module-loader.mjs';
 import { MiningTelemetryPanel, MiningWorkersPanel } from '../components/MiningProPanel.jsx';
 import { NearStoragePanel, SolRentPanel } from '../components/HubToolsPanels.jsx';
 import { ContactsPanel } from '../components/ContactsPanel.jsx';
@@ -56,9 +55,8 @@ const __hubFramework = {
     walletHasLocalSolKey: (w) => Boolean(w && w.solPrivateSeedHex),
     checkNearRotationSameKey: (newMnemonic) => {
       const wallet = getState().getActiveWallet();
-      const rel = './chains/near/keys-ops.mjs';
-      const ops = legacyHostPort('platform.nearKeysOps') || loadSrcModule(rel);
-      if (!ops || typeof ops.checkNearRotationSameKey !== 'function') throw new Error('NEAR_KEYS_OPS_UNAVAILABLE');
+      const ops = legacyHostPort('platform.nearKeysOps');
+      if (!ops || typeof ops.checkNearRotationSameKey !== 'function') throw new Error('NEAR_KEYS_OPS_PORT_REQUIRED');
       return ops.checkNearRotationSameKey({
         newMnemonic, currentPublicKeys: [wallet.nearPublicKey], currentMnemonic: wallet.mnemonic,
         deriveNearFromSeed: (p, i) => getCrypto().deriveNearFromSeedAsync(p, i)
@@ -77,7 +75,7 @@ const __hubFramework = {
         detectDeviceBiometricProfileAsync: __hubPorts.detectDeviceBiometricProfileAsync, requestBiometricAuth: __hubPorts.requestBiometricAuth, getNativeSecurityPlugin: __hubPorts.getNativeSecurityPlugin,
         getCachedBioProfile: () => (typeof __hubPorts.getCachedBioProfile === 'function' ? __hubPorts.getCachedBioProfile() : null),
         openBackupKeysSheet: typeof __hubPorts.openBackupKeysSheet === 'function' ? __hubPorts.openBackupKeysSheet : null,
-        getExecution: () => ({ nearKeysOps: legacyHostPort('platform.nearKeysOps') || loadSrcModule('./chains/near/keys-ops.mjs') || null }),
+        getExecution: () => ({ nearKeysOps: legacyHostPort('platform.nearKeysOps') || null }),
         ...__nearKeysSecretPorts
       };
     }
@@ -230,7 +228,11 @@ const __hubFramework = {
     _solRentCtrl = mod.createSolRentController({
       getState,
       getContracts,
-      getChains: () => legacyHostPort('platform.solanaRent') || loadSrcModule('./chains/solana/rent.mjs') || null,
+      getChains: () => {
+        const chains = legacyHostPort('platform.solanaRent');
+        if (!chains) throw new Error('SOLANA_RENT_PORT_REQUIRED');
+        return chains;
+      },
       t,
       formatBal,
       shortenAddr,

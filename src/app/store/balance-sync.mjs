@@ -8,7 +8,7 @@
 import * as balanceSyncDomain from '../../domain/wallet/balance-sync.mjs';
 import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.mjs';
 import * as balanceAggregate from '../../domain/wallet/balances.mjs';
-import { loadSrcModule } from './src-module-loader.mjs';
+import { legacyHostPort } from './host-ports.mjs';
 
 let _host = null;
 
@@ -72,17 +72,20 @@ export function getBalanceFanout() {
       return (_balanceFanout = injected);
     }
   }
-  // 兼容旧宿主：经注入的 Infra 端口建扇出；都没有时退回无上限 Promise.all 并告警一次。
   const infra = call('getInfra');
-  const api = (infra && typeof infra.createBalanceFanout === 'function') ? infra : loadSrcModule('./infra/balance-fanout.mjs');
-  if (api && typeof api.createBalanceFanout === 'function') {
-    _balanceFanout = api.createBalanceFanout({});
-    _balanceFanout.settle = typeof api.settleFetch === 'function' ? api.settleFetch : defaultSettle;
-  } else {
-    console.warn('[legacy] infra balance-fanout unavailable (NearCAInfra.createBalanceFanout / src/infra/balance-fanout.mjs); falling back to unbounded Promise.all');
-    _balanceFanout = { settle: defaultSettle, run: (targets, worker) => Promise.all((Array.isArray(targets) ? targets : []).map((tgt, i) => worker(tgt, i))), clear: () => {} };
+  if (infra && typeof infra.createBalanceFanout === 'function') {
+    _balanceFanout = infra.createBalanceFanout({});
+    _balanceFanout.settle = typeof infra.settleFetch === 'function' ? infra.settleFetch : defaultSettle;
+    return _balanceFanout;
   }
-  return _balanceFanout;
+  const createFanout = legacyHostPort('platform.createBalanceFanout');
+  if (typeof createFanout === 'function') {
+    _balanceFanout = createFanout({});
+    const settle = legacyHostPort('platform.settleFetch');
+    _balanceFanout.settle = typeof settle === 'function' ? settle : defaultSettle;
+    return _balanceFanout;
+  }
+  throw new Error('BALANCE_FANOUT_PORT_REQUIRED');
 }
 
 export const getPendingSpendStore = () => _pendingSpendStore || (_pendingSpendStore = balanceSyncDomain.createPendingSpendStore());

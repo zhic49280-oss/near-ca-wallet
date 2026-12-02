@@ -6,7 +6,6 @@
 
 import { shared } from './legacy-shared-state.mjs';
 import { $, escapeHtml, formatBal, formatTokenPrice, formatUsd, getContracts, getIntents, getState, getTokens, resetFormFields, shortenAddr, t, toUserFriendlyError } from './legacy-core.mjs';
-import { loadSrcModule } from './src-module-loader.mjs';
 import { legacyPeerFn } from './legacy-peers.mjs';
 import { DEFAULT_EVM_CHAIN_KEYS as EVM_CHAIN_KEYS } from '../../domain/wallet/balance-sync-flow.mjs';
 import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.mjs';
@@ -118,7 +117,9 @@ const root = globalThis;
     if (__swapQuoteApi) return __swapQuoteApi;
     const fn = (f) => (typeof f === 'function' ? f : null);
     __swapQuoteApi = createSwapQuoteFeature({
-      $, getState, getTokens, getContracts, getIntents, t, resolveDomainModule: loadSrcModule, formatBal, formatUsd, formatTokenPrice, getTokenUnitPrice, escapeHtml, getFramework: __swapFramework,
+      $, getState, getTokens, getContracts, getIntents, t,
+      resolveDomainModule: (rel) => (typeof rel === 'string' && rel.startsWith('./domain/swap/') ? __swapState().getSwapDomain() : null),
+      formatBal, formatUsd, formatTokenPrice, getTokenUnitPrice, escapeHtml, getFramework: __swapFramework,
       getDocument: () => (typeof document !== 'undefined' ? document : null),
       toUserFriendlyError: fn(typeof toUserFriendlyError === 'function' ? toUserFriendlyError : null),
       resetFormFields: fn(typeof resetFormFields === 'function' ? resetFormFields : null),

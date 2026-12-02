@@ -16,6 +16,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 import * as balanceSyncDomain from '../../src/domain/wallet/balance-sync.mjs';
+import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.mjs';
 const balanceAggregate = safeRequire('./domain/wallet/balances.mjs');
 const { syncWalletCompatBalances } = safeRequire('./app/store/state-core.mjs');
 
@@ -94,6 +95,7 @@ function buildEnv() {
       fetchPearlNativeBalance: async () => { network.pearl += 1; throw new Error('pearl rpc down'); }
     }),
     getInfra: () => null,
+    getBalanceFanout: () => Object.assign(createBalanceFanout({}), { settle: settleFetch }),
     safeRequire,
     t: (zh) => zh,
     showToast: (msg) => toasts.push(String(msg)),
@@ -145,6 +147,11 @@ describe('balance-sync ESM · 模块契约与 fail-closed', () => {
   it('未注入宿主时显式报错（不静默返回 0 / 假余额）', async () => {
     bindBalanceSyncHost(null);
     await expect(refreshAllBalancesAsync(false)).rejects.toThrow('BALANCE_SYNC_HOST_MISSING');
+  });
+
+  it('未注入扇出端口时显式报错 BALANCE_FANOUT_PORT_REQUIRED', async () => {
+    bindBalanceSyncHost({ ...env.host, getBalanceFanout: null, getInfra: () => null });
+    await expect(refreshAllBalancesAsync(false)).rejects.toThrow('BALANCE_FANOUT_PORT_REQUIRED');
   });
 
   it('价格外观由 Domain 缓存实现：liveTokens 换新引用后旧价格索引失效', () => {
