@@ -258,7 +258,9 @@
 
 ## 5.2 新对话恢复流程（给 AI）
 
-1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 §5.1 → `docs/DECISIONS.md` 最近几条。
+1. 读 `AGENTS.md` → `docs/DEVELOPMENT_GUIDE.md` → `docs/ARCHITECTURE.md` → 本文件 
+> **状态：迁移完成（2026-12-02）。** `src/parts/` 已清零，构建改为单入口 `vite build`（`src/app-bundle.js`），旧逻辑全部落在 `src/app/legacy/{modules,surface}` + 四层。以下 §5.1 内容为历史进度记录。
+§5.1 → `docs/DECISIONS.md` 最近几条。
 2. `git log --oneline -10`、`git status`、`npm run check`，确认与 §5.1 描述一致；不一致先向用户说明。
 3. 从“下一步”里挑一项，按 `DEVELOPMENT_GUIDE` §2.4 五步法执行；完成后更新 §5.1 与 `DECISIONS.md`。
 ## 6. 每次改动的检查清单
