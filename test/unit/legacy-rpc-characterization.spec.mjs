@@ -5,7 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const chain = require('../../src/chain-contracts.js');
+const chain = require('../../src/app-bundle.js').contracts;
 
 const NEAR_URLS = ['https://free.rpc.fastnear.com', 'https://near.drpc.org', 'https://rpc.mainnet.near.org'];
 const SOL_URLS = chain.SOLANA_RPC_ENDPOINTS.slice();

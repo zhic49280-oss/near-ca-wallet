@@ -209,14 +209,14 @@ describe('接线：真实生成产物 src/state.js 的读写确实走 Infra 存�
       const secretScanDomain = await import('../../src/domain/wallet/secret-scan.mjs');
       globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, walletRecordDomain, secretScanDomain);
       if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
-      require('../../src/crypto-engine.js');
-      require('../../src/token-registry.js');
-      require('../../src/near-intents.js');
-      require('../../src/chain-contracts.js');
+      require('../../src/app-bundle.js').crypto;
+      require('../../src/app-bundle.js').tokens;
+      require('../../src/app-bundle.js').intents;
+      require('../../src/app-bundle.js').contracts;
       require('../../src/limit-orders.js');
       require('../../src/hyperliquid-perps.js');
       require('../../src/mining-pro.js');
-      state = require('../../src/state.js');
+      state = require('../../src/app-bundle.js').state;
     }
     state.wallets = [];
     state.activeWalletId = null;

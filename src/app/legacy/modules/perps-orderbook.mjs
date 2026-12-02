@@ -76,22 +76,26 @@ export function renderPerpOrderbook() {
   const can = (name) => typeof fw[name] === 'function';
   const sides = [['perp-ob-bids', 'bid'], ['perp-ob-asks', 'ask']];
   if (!sides.every(([id]) => h.$(id))) return;
-  sides.forEach(([id, side]) => {
-    if (can('mountPerpOrderbookSide')) fw.mountPerpOrderbookSide(h.$(id), { side, orderbook: ob, szDecimals: szDec, formatPerpPx: h.formatPerpPx });
-    else renderPerpOrderbookLegacySide(h.$(id), ob, side, szDec);
+  const mountedSides = sides.map(([id, side]) => {
+    const el = h.$(id);
+    if (can('mountPerpOrderbookSide') && fw.mountPerpOrderbookSide(el, { side, orderbook: ob, szDecimals: szDec, formatPerpPx: h.formatPerpPx })) return true;
+    renderPerpOrderbookLegacySide(el, ob, side, szDec);
+    return false;
   });
 
   const szHdrEl = h.$('perp-ob-bid-sz-hdr');
   const midWrapEl = h.$('perp-ob-mid-wrap');
   const powerWrapEl = h.$('perp-ob-power-wrap');
-  if (can('mountPerpOrderbookSizeLabel') && szHdrEl) fw.mountPerpOrderbookSizeLabel(szHdrEl, { coin, market });
-  if (can('mountPerpOrderbookMid') && midWrapEl) fw.mountPerpOrderbookMid(midWrapEl, { orderbook: ob, market, coin, formatPerpPx: h.formatPerpPx });
-  if (can('mountPerpOrderbookPower') && powerWrapEl) fw.mountPerpOrderbookPower(powerWrapEl, { orderbook: ob, market, coin, formatPerpPx: h.formatPerpPx });
-  // 中间价/买卖占比/深度条：Preact 槽位在位就交给它，否则用 Domain 的 chrome 视图兜底落笔。
-  if (midWrapEl && powerWrapEl && can('mountPerpOrderbookMid') && can('mountPerpOrderbookPower')) return;
+  const mountedSize = Boolean(can('mountPerpOrderbookSizeLabel') && szHdrEl && fw.mountPerpOrderbookSizeLabel(szHdrEl, { coin, market }));
+  // 中间价/买卖占比/深度条：Preact 槽位在位且真的挂载成功才交给它，否则用 Domain 的 chrome 视图兜底落笔。
+  const mountedMid = midWrapEl && can('mountPerpOrderbookMid')
+    && fw.mountPerpOrderbookMid(midWrapEl, { orderbook: ob, market, coin, formatPerpPx: h.formatPerpPx });
+  const mountedPower = powerWrapEl && can('mountPerpOrderbookPower')
+    && fw.mountPerpOrderbookPower(powerWrapEl, { orderbook: ob, market, coin, formatPerpPx: h.formatPerpPx });
+  if (mountedMid && mountedPower) return;
   const chrome = h.perpDomainFn('buildPerpOrderbookChromeView')?.({ orderbook: ob, market, coin, tr: h.t, formatPx: h.formatPerpPx }) || null;
   if (!chrome) return;
-  if (szHdrEl && !can('mountPerpOrderbookSizeLabel')) szHdrEl.textContent = chrome.sizeHeader;
+  if (szHdrEl && !mountedSize) szHdrEl.textContent = chrome.sizeHeader;
   applyPerpDomOps(chrome.fallback);
 }
 
@@ -234,7 +238,9 @@ export function updatePerpFundingCountdown() {
   if (!el) return;
   const market = h.getSelectedPerpMarket();
   const fw = framework();
-  if (fw && typeof fw.mountPerpFundingCountdown === 'function') { fw.mountPerpFundingCountdown(el, { market }); return; }
+  // Preact 挂载端口返回 false = 当前环境没有真实 DOM（Node 单测桩），继续走文本兜底而不是静默留空。
+  if (fw && typeof fw.mountPerpFundingCountdown === 'function'
+    && fw.mountPerpFundingCountdown(el, { market }) !== false) return;
   const formatRate = h.perpDomainFn('formatFundingRate');
   const nextSettle = h.perpDomainFn('resolveNextFundingSettlement');
   const frText = formatRate ? formatRate(market && market.fundingRate, 4) : '--';

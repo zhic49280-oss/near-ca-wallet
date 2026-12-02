@@ -10,10 +10,10 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 
-require('../../src/crypto-engine.js');
-const infra = require('../../src/infra.js');
-const tokenRegistry = require('../../src/token-registry.js');
-const ui = require('../../src/ui-controller.js');
+require('../../src/app-bundle.js').crypto;
+const infra = require('../../src/app-bundle.js').infra;
+const tokenRegistry = require('../../src/app-bundle.js').tokens;
+const ui = require('../../src/app-bundle.js').ui;
 
 const LOCK_IDS = ['app-lock-overlay', 'app-lock-status', 'btn-app-lock-unlock', 'app-privacy-shield'];
 
@@ -171,7 +171,7 @@ describe('认证结果对象只含设备原生语义', () => {
 describe('叶子壳 ESM 化：唯一实现与同一引用', () => {
   it('NearCACrypto 与 NearCAInfra.crypto 是同一对象（浏览器/Node 出口一致）', () => {
     expect(globalThis.NearCACrypto).toBe(infra.crypto);
-    expect(require('../../src/crypto-engine.js')).toBe(infra.crypto);
+    expect(require('../../src/app-bundle.js').crypto).toBe(infra.crypto);
     expect(globalThis.__clearPbkdf2Cache).toBe(infra.clearPbkdf2Cache);
     expect(globalThis.NearCACryptoBridge.installCryptoEngineBridge({ root: globalThis })).toBe(infra.crypto);
   });

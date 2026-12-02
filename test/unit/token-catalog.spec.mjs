@@ -269,13 +269,13 @@ describe('目录访问器与价格回填', () => {
 });
 
 describe('兼容层 NearCATokens 只转发引用（数据表只有一份）', () => {
-  const legacyPath = path.join(ROOT, 'src', 'token-registry.js');
-  const infraPath = path.join(ROOT, 'src', 'infra.js');
+  const legacyPath = path.join(ROOT, 'src', 'app-bundle.js');
+  const infraPath = path.join(ROOT, 'src', 'app-bundle.js');
   const built = fs.existsSync(legacyPath) && fs.existsSync(infraPath);
 
   it.skipIf(!built)('window.NearCATokens 暴露的是 Infra 打包产物的原对象而非副本', () => {
-    const legacy = require(legacyPath);
-    const bundle = require(infraPath);
+    const legacy = require(legacyPath).tokens;
+    const bundle = require(infraPath).infra;
     expect(legacy.UNIFIED_CORE_TOKENS).toBe(bundle.UNIFIED_CORE_TOKENS);
     expect(legacy.DEX_CHAIN_TOKENS).toBe(bundle.DEX_CHAIN_TOKENS);
     expect(legacy.TOKEN_ICON_MAP).toBe(bundle.TOKEN_ICON_MAP);

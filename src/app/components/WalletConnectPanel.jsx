@@ -7,6 +7,7 @@ import {
   buildWcDappLabel,
   buildWcRequestText
 } from './WalletConnectPanelText.jsx';
+import { hasRealDocument } from './realDom.js';
 
 export function WcSessionsPanel({
   sessions = [],
@@ -260,7 +261,7 @@ function WcPillText({ zh = '', en = '' }) {
  * @param {boolean} vm.approving       审批在途（两个按钮立即禁用）
  */
 export function applyWcRequestCard(vm = {}) {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || !hasRealDocument()) return false;
   const card = document.getElementById('wc-request-card');
   if (!card) return false;
   ownHost(card);
@@ -274,7 +275,7 @@ export function applyWcRequestCard(vm = {}) {
 
 /** 配对提示条（`#wc-pair-hint`）：hidden / text-rose / text-emerald 三态。 */
 export function applyWcPairHint(vm = {}) {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || !hasRealDocument()) return false;
   const el = document.getElementById('wc-pair-hint');
   if (!el) return false;
   ownHost(el);
@@ -291,7 +292,7 @@ export function applyWcPairHint(vm = {}) {
 
 /** 连接状态胶囊（`#wc-status-pill`）。 */
 export function applyWcStatusPill(vm = {}) {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function' || !hasRealDocument()) return false;
   const el = document.getElementById('wc-status-pill');
   if (!el) return false;
   ownHost(el);

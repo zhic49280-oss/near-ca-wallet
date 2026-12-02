@@ -236,11 +236,11 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
     globalThis.scrollTo = (x, y) => { scrolled = [x, y]; };
     globalThis.fetch = async () => { throw new Error('network blocked in test'); };
 
-    state = require('../../src/state.js');
-    require('../../src/crypto-engine.js');
-    require('../../src/token-registry.js');
-    require('../../src/near-intents.js');
-    require('../../src/chain-contracts.js');
+    state = require('../../src/app-bundle.js').state;
+    require('../../src/app-bundle.js').crypto;
+    require('../../src/app-bundle.js').tokens;
+    require('../../src/app-bundle.js').intents;
+    require('../../src/app-bundle.js').contracts;
 
     navCalls = [];
     const spy = (name) => (...args) => { navCalls.push(name); return nav[name](...args); };
@@ -261,7 +261,7 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
       }
     };
 
-    ui = require('../../src/ui-controller.js');
+    ui = require('../../src/app-bundle.js').ui;
     state.initState();
     state.lang = 'zh';
     restoreEnv = () => {
@@ -281,8 +281,10 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
     scrolled = null;
     globalThis.scrollY = 0;
     // 旧分片内部持有返回栈/滚动位置等模块级状态：每个用例重新加载拼接产物，保证隔离。
-    delete require.cache[require.resolve('../../src/ui-controller.js')];
-    ui = require('../../src/ui-controller.js');
+    delete require.cache[require.resolve('../../src/app-bundle.js')];
+    // 重新求值产物会重新创建 NearCAState，必须同步更新本测试持有的引用。
+    state = require('../../src/app-bundle.js').state;
+    ui = require('../../src/app-bundle.js').ui;
     state.initState();
     state.lang = 'zh';
     for (const view of nav.NAV_TABS) viewOf[view].classList.add('hidden');

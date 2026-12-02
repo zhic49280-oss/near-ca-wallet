@@ -90,7 +90,7 @@ export function pushNearKeysPanel(patch = {}) {
   const listEl = $('near-keys-list');
   Object.assign(_nearKeysPanelState, patch);
   const view = { ..._nearKeysPanelState, isEn: getState().lang === 'en', shortenAddr };
-  if (listEl && fw && typeof fw.mountNearKeysPanel === 'function') return Boolean(fw.mountNearKeysPanel(listEl, view));
+  if (listEl && fw && typeof fw.mountNearKeysPanel === 'function' && fw.mountNearKeysPanel(listEl, view)) return true;
   if (!_nearKeysPanelWarned) { _nearKeysPanelWarned = true; console.warn('[legacy] Preact NEAR keys panel unavailable; legacy fallback render in use'); }
   const summary = view.summary || null;
   const status = typeof view.unactivated === 'boolean' ? requireNearKeysView('renderNearAccessKeys').nearAccountKeyStatusBadge({ namedAccount: view.namedAccount, unactivated: view.unactivated, t }) : null;
@@ -313,8 +313,9 @@ export function renderHubView() {
   const addrList = $('hub-addresses-list');
   if (addrList) {
     const fw = frameworkBridge();
-    if (fw && typeof fw.mountWalletAddressesPanel === 'function') fw.mountWalletAddressesPanel(addrList, { items: vm.addressItems, isEn: st.lang === 'en', shortenAddr });
-    else addrList.innerHTML = vm.addressItems.map((x) => `<div class="meta-row hub-addr-row"><span class="meta-key">${escapeHtml(x.k)}</span><div class="flex items-center gap-2" style="flex-shrink:0;"><span class="mono" style="font-size:11px;">${escapeHtml(shortenAddr(x.v, 8, 6))}</span><button type="button" class="btn-ghost-sm hub-addr-copy-btn" data-action="copy-text" data-val="${escapeHtml(x.v || '')}" data-label="${escapeHtml(x.k)}">${t('复制', 'Copy')}</button></div></div>`).join('');
+    if (fw && typeof fw.mountWalletAddressesPanel === 'function' && fw.mountWalletAddressesPanel(addrList, { items: vm.addressItems, isEn: st.lang === 'en', shortenAddr })) {
+      // Preact 已接管
+    } else addrList.innerHTML = vm.addressItems.map((x) => `<div class="meta-row hub-addr-row"><span class="meta-key">${escapeHtml(x.k)}</span><div class="flex items-center gap-2" style="flex-shrink:0;"><span class="mono" style="font-size:11px;">${escapeHtml(shortenAddr(x.v, 8, 6))}</span><button type="button" class="btn-ghost-sm hub-addr-copy-btn" data-action="copy-text" data-val="${escapeHtml(x.v || '')}" data-label="${escapeHtml(x.k)}">${t('复制', 'Copy')}</button></div></div>`).join('');
   }
   setIf('prl-bind-mode-badge', vm.prlBadgeText, vm.prlBadgeClass); $('btn-prl-restore-default')?.classList.toggle('hidden', !vm.showRestorePrl);
   renderHubBiometricCardAsync();

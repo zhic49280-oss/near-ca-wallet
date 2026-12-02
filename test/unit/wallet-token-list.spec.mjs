@@ -14,7 +14,7 @@ import {
 } from '../../src/domain/wallet/token-list.mjs';
 
 const require = createRequire(import.meta.url);
-const registry = require('../../src/token-registry.js');
+const registry = require('../../src/app-bundle.js').tokens;
 
 const PRICES = { PRL: 0.42, ETH: 2000, BONK: 0.00002, NEAR: 2, USDC: 1, USDT: 1 };
 

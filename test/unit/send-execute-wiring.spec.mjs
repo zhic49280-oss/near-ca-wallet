@@ -118,19 +118,23 @@ beforeAll(() => {
   }
   env = installDomEnv();
 
-  state = require('../../src/state.js');
-  intents = require('../../src/near-intents.js');
-  contracts = require('../../src/chain-contracts.js');
+  state = require('../../src/app-bundle.js').state;
+  intents = require('../../src/app-bundle.js').intents;
+  contracts = require('../../src/app-bundle.js').contracts;
 
   // 旧分片通过 NearCAFramework 读取 Domain 纯函数（浏览器由 main.jsx 挂载）。
-  // 这里挂真实 Domain 模块，并触发 index.mjs 的 NearCAExecution.send 桥接发布。
+  // 产物求值会重新发布 NearCAFramework（含真实 Preact mount*），所以桩必须在 require 之后安装，
+  // 并摘掉 mount*：本测试用假 DOM，不能让 Preact 真渲染。
   const sendDomain = require('../../src/domain/send/send-asset.mjs');
   const sendDispatch = require('../../src/domain/send/dispatch.mjs');
   const amountsDomain = require('../../src/domain/amounts/fee-plan.mjs');
   require('../../src/domain/send/index.mjs');
-  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, sendDomain, sendDispatch, amountsDomain);
 
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
+  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, sendDomain, sendDispatch, amountsDomain);
+  for (const k of Object.keys(globalThis.NearCAFramework)) {
+    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
+  }
 
   state.initState();
   const wallet = state.normalizeWalletRecord({

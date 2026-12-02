@@ -9,6 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
+import { readSurfaceSlice } from './surface-source.mjs';
+
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -85,6 +87,7 @@ function installDom() {
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement: (tag) => makeElement('', tag),
+    createElementNS: (ns, tag) => makeElement('', tag),
     addEventListener() {},
     removeEventListener() {}
   };
@@ -123,7 +126,8 @@ function spyBridge() {
 
 // 在注入上下文中执行 115 分片源码，拿到它内部的函数（与 build-parts 拼接的是同一份文本）。
 function loadTxFlowPart() {
-  const src = readFileSync(path.join(ROOT, 'src/parts/ui-controller/115-tx-flow-ui.part.js'), 'utf8');
+  // F4：115 分片已并入 src/app/legacy/surface/swap.mjs，去掉生成的 import/export 后逐字执行。
+  const src = readSurfaceSlice('swap', 'Transaction Preview & Stepper Flow');
   const factory = new Function(
     '$', 't', 'safeRequire', 'getState', 'shortenAddr', 'getWalletDefaultRecipientForChain',
     'isDirectOneClickQuote', 'getExplorerTxUrl', 'toUserFriendlyError',
@@ -148,16 +152,17 @@ function loadTxFlowPart() {
 
 beforeAll(() => {
   installDom();
+  state = require('../../src/app-bundle.js').state;
+  require('../../src/app-bundle.js').intents;
+  require('../../src/app-bundle.js').contracts;
+  // 产物求值会重新发布 NearCAExecution/NearCAFramework：Domain 桩必须在 require 之后安装（调用期解析）。
   spyBridge();
-  state = require('../../src/state.js');
-  require('../../src/near-intents.js');
-  require('../../src/chain-contracts.js');
   globalThis.NearCAFramework = {
     mountTxFlowModal: (el, props) => { mounts.txFlow.push(props); return true; },
     render: () => {}
   };
   if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
   state.initState();
   state.lang = 'zh';
   txPart = loadTxFlowPart();

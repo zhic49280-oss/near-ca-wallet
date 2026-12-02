@@ -180,7 +180,7 @@ describe('intents-tokens-utils & meta: NEAR RPC 余额与 Jupiter 搜索', () =>
   });
 
   it('createNearRpcClient 按池顺序调用并在未知账户时直接返回', async () => {
-    const realInfra = require('../../src/infra.js');
+    const realInfra = require('../../src/app-bundle.js').infra;
     const fetchJson = vi.fn(async () => ({ ok: true, data: { result: { amount: '100' } } }));
     const client = createNearRpcClient({
       endpoints: ['https://rpc.test'],
@@ -352,7 +352,7 @@ describe('intents-near-pair & intents-smarthub: 多池与跨链缓存编排', ()
 
 describe('intents-bridge & intents-relay: Arc 双桥比价、中继冷却与去重', () => {
   it('compareEvmBridgesClient / quoteRelayToArcClient / quoteRelayFromArcClient 已知答案换算', async () => {
-    const realInfra = require('../../src/infra.js');
+    const realInfra = require('../../src/app-bundle.js').infra;
     const EVM_USER = '0x1111111111111111111111111111111111111111';
     const fetchJson = vi.fn(async (url) => {
       if (String(url).includes('api.relay.link/quote')) {

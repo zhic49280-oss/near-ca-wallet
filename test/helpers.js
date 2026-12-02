@@ -10,16 +10,16 @@ const nodeCrypto = require('node:crypto');
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 // Load all 7 core modules in browser script order (each attaches cleanly to globalThis.NearCA* & module.exports)
-const cryptoEngine = require('../src/crypto-engine.js');
-const tokenRegistry = require('../src/token-registry.js');
-const nearIntents = require('../src/near-intents.js');
-const chainContracts = require('../src/chain-contracts.js');
+const cryptoEngine = require('../src/app-bundle.js').crypto;
+const tokenRegistry = require('../src/app-bundle.js').tokens;
+const nearIntents = require('../src/app-bundle.js').intents;
+const chainContracts = require('../src/app-bundle.js').contracts;
 const limitOrders = require('../src/limit-orders.js');
 const hlPerps = require('../src/hyperliquid-perps.js');
 const miningPro = require('../src/mining-pro.js');
-const state = require('../src/state.js');
+const state = require('../src/app-bundle.js').state;
 const dappBrowser = require('../src/dapp-browser.js');
-const uiController = require('../src/ui-controller.js');
+const uiController = require('../src/app-bundle.js').ui;
 
 // Legacy Node tests do not load the Preact bundle, but ui-controller reads
 // window.NearCAFramework for domain helpers. Expose the real domain module

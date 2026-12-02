@@ -104,6 +104,12 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **F4 终局：删 `src/parts/`、单入口 `src/app-bundle.js`，并修复剩余 16 个红测（2026-12-02）**：
+  - **结构**：76 个旧分片全部删除；`index.html` 只保留 `src/app-bundle.js` 一个应用脚本；`vite.config.mjs` lib 入口 `src/app/main.jsx` 输出 IIFE `src/app-bundle.js`（Node footer 发布 `__NEARCA_NODE_SURFACE__`）；`scripts/build-parts.js` / `build-infra.js` 删除，`npm run build` = `build-jsqr → vite build → sync-assets`。
+  - **旧表面**：`src/app/legacy/{ui-surface.mjs,boot-surface.mjs,surface/*.mjs}` 汇总 `NearCAUI/State/Crypto/Tokens/Contracts/Intents` 与 `globalHandlers`，唯一实现仍在 `modules/*.mjs`；`main.jsx` 的 mount 助手改一行式 `export const`（619→522 行，守住 600 行硬门禁）。
+  - **红测修复**：① DOM 能力守卫：需要真实挂载路径的测试桩补齐 `createElement/createElementNS`（115 步骤条、onboarding 预览）；② 只读已删产物的断言改为真实行为或 `src/app/legacy` 现路径（`src/parts`、`src/ui-controller.js`、`scripts/build-parts.js`、50KB 分片上限）；③ bundle 内联使「同一函数对象」不成立 → C4 改同输入同输出行为等价；④ `getSwapPlanDomain` 去掉框架引用缓存（缺失符号即时探测）；⑤ 资金费率倒计时在 Preact 挂载端口返回 `false`（无真实 DOM）时回退文本渲染。
+  - **验收**：`npx vitest run` 230 文件 / 3,226 例全绿；`npm test` 362 例（含 90-SW、95–97 真实浏览器 E2E）全绿；`npm run build` 后 `dist/index.html` 仅 1 个应用脚本；`check:deps` / `check:legacy` / `check:ui-globals` / `check:file-size` 全绿。
+
 - **C-SHELL-CC-NI 收口（2026-12-02，`chain-contracts` 18 片 + `near-intents` 10 片全部薄壳化，28 片 3,359→404 行，−2,955）**：
   - **盘点结论**：28 片里已经没有「算法实现」，剩下的全是**端口装配 + 常量 + i18n 错误映射**。因此不再逐函数搬去某个既有适配器，而是把每片整块搬进一个「过渡宿主」模块（`src/chains/**/contracts-host.mjs`、`src/domain/swap/intents-*-host.mjs`），旧片退化为「常量 + 一行转发」的壳。
   - **依赖注入三分法**：宿主工厂只用注入的 `rt`（运行时：端点/常量/工具/RPC 池/余额校验）、`peers`（其它宿主，调用期解析，容忍 `070↔080` 互引）、`consts`（旧片加载期常量引用，保证壳与宿主共享同一份数组/Proxy）；宿主内部不 `import` UI/Domain/旧全局，符合 §10.1 依赖方向。

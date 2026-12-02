@@ -18,7 +18,7 @@ const EVM_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b786
 const EVM_ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const EXPECTED_PERSONAL_SIGN =
   '0x1f5ab21532719eaea8a32815e885be00e936fc1ba7d686b7c6e257f08d6f497273f8a0f8852df118d831b2a6a17f5a19d0f6ab9d445f3a0ffa7b7c439be682851c';
-const UI_PATH = require.resolve('../../src/ui-controller.js');
+const UI_PATH = require.resolve('../../src/app-bundle.js');
 
 function makeDom() {
   const classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
@@ -32,21 +32,32 @@ function makeDom() {
     addEventListener() {},
     removeEventListener() {},
     documentElement: { lang: 'en', classList },
-    body: { classList }
+    body: { classList, appendChild() {}, removeChild() {} }
   };
 }
 
+let savedGlobals = null;
+
 function loadUi({ signerSpy }) {
   delete require.cache[UI_PATH];
-  globalThis.NearCAExecution = {
+  const ui = require('../../src/app-bundle.js').ui;
+  // 产物求值会发布 NearCAExecution.bytes/solana 等，WC 桩在 require 之后安装（调用期解析）。
+  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, {
     wcDomain: { ...wcPairing, ...wcSession, ...wcRequest, ...wcRequestFlow },
     wcChains: {
       evm: { ...evmSigner, signWcPersonalMessage: signerSpy },
       solana: solanaSigner,
       near: nearSigner
     }
-  };
-  return require('../../src/ui-controller.js');
+  });
+  // 产物求值会重新发布 NearCAState/NearCAContracts，harness 的桩必须在 require 之后装回。
+  if (savedGlobals) Object.assign(globalThis, savedGlobals);
+  // 假 DOM：摘掉真实 Preact 挂载入口（toast/面板），保留纯函数。
+  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
+  for (const k of Object.keys(globalThis.NearCAFramework)) {
+    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
+  }
+  return ui;
 }
 
 function makeHarness({ sessionChains = ['eip155:1'], sessionMethods = ['personal_sign'], request }) {
@@ -99,6 +110,7 @@ function makeHarness({ sessionChains = ['eip155:1'], sessionMethods = ['personal
   };
   globalThis.ethers = ethers;
   globalThis.document = makeDom();
+  savedGlobals = { NearCAState: state, NearCAContracts: globalThis.NearCAContracts };
   return { wallet, session, responded, mpcSpy };
 }
 

@@ -6,8 +6,8 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const infra = require('../../src/infra.js');
-const legacyEngine = require('../../src/crypto-engine.js');
+const infra = require('../../src/app-bundle.js').infra;
+const legacyEngine = require('../../src/app-bundle.js').crypto;
 const crypto = infra.crypto;
 
 const hex = (bytes) => Buffer.from(bytes).toString('hex');

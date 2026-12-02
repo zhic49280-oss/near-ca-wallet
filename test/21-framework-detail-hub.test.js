@@ -202,19 +202,18 @@ test('FW-3.3: HubToolsPanels exports NearKeysPanel, SolRentPanel, NearStoragePan
   assert.equal(storageChecks[1].props.disabled, true);
 });
 
-test('FW-3.4: ui-controller part integrations exist, preserve fallback, and stay under 60KB', () => {
+test('FW-3.4: ui-controller integrations exist, preserve fallback, and stay under 60KB', () => {
   const checks = [
-    // 代币详情弹窗的渲染已整体迁入 Preact（components/TokenDetailPanel.jsx）：
-    // 061 不再按节点调 fw.mount*，而是把视图模型推到独立全局桥，由面板唯一次写入。
-    ['061-token-detail-ui.part.js', '__NEARCA_TOKEN_DETAIL_SHEET__'],
-    ['220-contacts.part.js', 'fw.mountContactsPanel'],
-    // 180 的编排已迁入 src/app/legacy/modules/near-keys.mjs，面板挂载断言随之指向新宿主，口径不变。
+    // 代币详情弹窗的渲染已整体迁入 Preact（components/TokenDetailPanel.jsx）。
+    ['../../app/components/TokenDetailPanel.jsx', '__NEARCA_TOKEN_DETAIL_SHEET__'],
+    ['../../app/legacy/surface/hub.mjs', 'fw.mountContactsPanel'],
+    // 180 的编排已迁入 src/app/legacy/modules/near-keys.mjs。
     ['../../app/legacy/modules/near-keys.mjs', 'fw.mountNearKeysPanel'],
-    ['200-solana-rent.part.js', 'fw.mountSolRentPanel'],
-    ['210-near-storage.part.js', 'fw.mountNearStoragePanel']
+    ['../../app/legacy/surface/hub.mjs', 'fw.mountSolRentPanel'],
+    ['../../app/legacy/surface/hub.mjs', 'fw.mountNearStoragePanel']
   ];
   for (const [file, token] of checks) {
-    const fullPath = path.join(ROOT_DIR, 'src/parts/ui-controller', file);
+    const fullPath = path.join(ROOT_DIR, 'src/app/legacy/', file);
     const stat = fs.statSync(fullPath);
     assert.ok(stat.size <= 60 * 1024, `${file} (${stat.size} bytes) must stay <= 60KB`);
     const src = fs.readFileSync(fullPath, 'utf8');
@@ -248,6 +247,6 @@ test('FW-3.5: Sol rent scan disables #btn-execute-sol-rent during scan and on fa
   assert.equal(summaries[summaries.length - 1], '--');
   assert.equal(refreshCalls[refreshCalls.length - 1].busy, false);
 
-  const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/000-config-evm-chains.part.js'), 'utf8');
+  const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/contracts.mjs'), 'utf8');
   assert.ok(cfgSrc.includes("const SOLANA_RPC_ENDPOINTS = ['https://api.mainnet-beta.solana.com'"), 'SOLANA_RPC_ENDPOINTS must prioritize working api.mainnet-beta.solana.com');
 });

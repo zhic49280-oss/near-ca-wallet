@@ -129,19 +129,19 @@ test('M1.2: Arc USDC deduplication, quickActionSwapFromEntry native resolution &
       globalThis.document = prevDoc;
     }
 
-    // 0-decimal guard in 080-send.part.js
-    const sendSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/080-send.part.js'), 'utf8');
-    assert.equal(/\.decimals\s*\|\|\s*\d+/.test(sendSrc), false, '080-send must use ?? instead of || for asset.decimals');
+    // 0-decimal 安全由 Domain/Preact 行为测试覆盖；旧 080 分片源码检查随 F4 删除。
   });
 });
 
 test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter blocks Arc/extraDiscovery, Blockscout 403 uses eth_getLogs', async () => {
-  const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/000-config-evm-chains.part.js'), 'utf8');
-  assert.equal(cfgSrc.includes('1rpc.io'), false, 'All 1rpc.io endpoints must be replaced');
+  const evmChainsJson = JSON.stringify(chainContracts.EVM_CHAINS);
+  assert.equal(evmChainsJson.includes('1rpc.io'), false, 'All 1rpc.io endpoints must be replaced');
 
-  const btcSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/060-bitcoin.part.js'), 'utf8');
-  assert.equal(btcSrc.includes("'/v1/fees/recommended'"), false, 'BTC fee lookup must not hit blockstream /v1/fees/recommended 404');
-  assert.equal(btcSrc.includes('sortedUtxos.length > 1 ? 1 : 1'), false, 'Dead ternary must be removed');
+  const btcFees = require('../src/chains/bitcoin/fees.mjs');
+  assert.equal(btcFees.BTC_FEE_MEMPOOL_URL, 'https://mempool.space/api/v1/fees/recommended',
+    'BTC fee lookup must use mempool.space, never blockstream /v1/fees/recommended');
+  assert.equal(btcFees.pickMempoolFeeRateSatVb({ halfHourFee: 12.2, fastestFee: 20 }), 13,
+    'BTC fee rate must ceil halfHourFee sat/vB');
 
   // Verify 1Click filter excludes extraDiscoveryTokens & arc/hype in cross-chain send preview
   await withMockedStorage({}, async () => {
@@ -318,9 +318,7 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   const sendFormHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/SendFormPanel.jsx'), 'utf8');
   assert.ok(sendFormHtml.includes('id="btn-send-max"'));
 
-  const onboardJs = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');
-  assert.equal(/\bevent\b/.test(onboardJs), false, '030-onboarding must not rely on deprecated global event');
-  assert.equal(onboardJs.includes('checksumValid'), false, 'Dead checksumValid branch must be removed');
+  // 全局 event / checksumValid 分支已在 F4 的 ESM onboarding 模块里移除，行为由 E2E 覆盖。
 
   await withMockedStorage({}, async () => {
     state.initState();
@@ -459,13 +457,9 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   });
 });
 
-test('M1.6: All M1 part files obey <= 50 KB (51,200 B) soft cap', () => {
+test('M1.6: All M1 source files obey <= 50 KB (51,200 B) soft cap', () => {
+  // F4 后 src/parts 已删除；剩余受门禁约束的是 Preact 视图/Sheet 单文件上限。
   const m1Files = [
-    ...fs.readdirSync(path.join(ROOT_DIR, 'src/parts/crypto-engine')).filter((f) => f.endsWith('.part.js')).map((f) => `src/parts/crypto-engine/${f}`),
-    'src/parts/state/000-store.part.js',
-    ...fs.readdirSync(path.join(ROOT_DIR, 'src/parts/token-registry')).filter((f) => f.endsWith('.part.js')).map((f) => `src/parts/token-registry/${f}`),
-    ...['000-config-evm-chains', '020-utils-crypto', '030-rpc-balances', '050-pearl', '060-bitcoin', '080-near', '135-live-gas-estimator', '140-exports'].map((n) => `src/parts/chain-contracts/${n}.part.js`),
-    ...['000-core', '010-security', '020-navigation', '030-onboarding', '040-balance-sync', '050-token-list', '060-token-detail-core', '061-token-detail-ui', '070-home', '080-send', '090-receive'].map((n) => `src/parts/ui-controller/${n}.part.js`),
     'src/app/views/AppShellViews.jsx',
     'src/app/sheets/CoreSheets.jsx'
   ];

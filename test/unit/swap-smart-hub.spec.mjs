@@ -230,7 +230,7 @@ describe('阶段明细与服务费', () => {
 
 // ---- 070 薄 delegate 端到端（注入 1Click / Ref 报价端口，已知答案） ----
 function loadNearIntentsWithHubStubs({ oneClickRate = 95n } = {}) {
-  const realInfra = require('../../src/infra.js');
+  const realInfra = require('../../src/app-bundle.js').infra;
   globalThis.NearCAInfra = Object.assign({}, realInfra, {
     createOneClickService: () => ({
       quote: vi.fn(async (params) => ({ ok: true, amountOut: String((BigInt(params.amountRaw) * oneClickRate) / 100n) }))
@@ -239,9 +239,19 @@ function loadNearIntentsWithHubStubs({ oneClickRate = 95n } = {}) {
   globalThis.NearCAContracts = {
     quoteNearRefFinanceSwap: vi.fn(async ({ amountRaw }) => ({ ok: true, amountOut: String((BigInt(amountRaw) * 99n) / 100n), label: 'Ref v2' }))
   };
-  const intentsPath = require.resolve('../../src/near-intents.js');
+  const intentsPath = require.resolve('../../src/app-bundle.js');
   delete require.cache[intentsPath];
-  return require('../../src/near-intents.js');
+  const surface = require('../../src/app-bundle.js');
+  // 产物求值会发布真实 NearCAInfra/NearCAContracts：端口桩必须在 require 之后装上。
+  globalThis.NearCAInfra = Object.assign({}, globalThis.NearCAInfra || {}, {
+    createOneClickService: () => ({
+      quote: vi.fn(async (params) => ({ ok: true, amountOut: String((BigInt(params.amountRaw) * oneClickRate) / 100n) }))
+    })
+  });
+  globalThis.NearCAContracts = {
+    quoteNearRefFinanceSwap: vi.fn(async ({ amountRaw }) => ({ ok: true, amountOut: String((BigInt(amountRaw) * 99n) / 100n), label: 'Ref v2' }))
+  };
+  return surface.intents;
 }
 
 describe('070 薄 delegate 端到端（路径选择 + 已知答案金额）', () => {

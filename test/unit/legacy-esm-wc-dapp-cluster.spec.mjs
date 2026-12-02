@@ -21,7 +21,8 @@ import * as dappBrowser from '../../src/app/legacy/modules/dapp-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
-const infra = require(path.join(SRC, 'infra.js'));
+// F4：不要 require 整包（会重新求值模块并覆盖桥对象）；直接取 Infra ESM 源。
+const infra = require(path.join(SRC, 'infra', 'index.mjs'));
 const safeRequire = (rel) => {
   try { return require(path.join(SRC, rel)); } catch (_) { return null; }
 };

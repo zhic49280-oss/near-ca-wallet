@@ -6,14 +6,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const INTENTS_PATH = require.resolve('../../src/near-intents.js');
+const INTENTS_PATH = require.resolve('../../src/app-bundle.js');
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_USDC = '0x3600000000000000000000000000000000000000';
 const EVM_USER = '0x1111111111111111111111111111111111111111';
 
 function loadIntents({ requestJson }) {
   delete require.cache[INTENTS_PATH];
-  const realInfra = require('../../src/infra.js');
+  const realInfra = require('../../src/app-bundle.js').infra;
   globalThis.NearCAInfra = Object.assign({}, realInfra, { requestJson });
   return require(INTENTS_PATH);
 }
@@ -117,9 +117,10 @@ describe('045：dry 报价超时预算来自 Domain（7000ms）+ 净额由 Domai
       }
       return { ok: false, status: 404, data: {} };
     });
-    const cryptoEngine = require('../../src/crypto-engine.js');
-    cryptoEngine.signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
     const intents = loadIntents({ requestJson });
+    // loadIntents 会重载产物（重新发布 NearCACrypto），引擎桩必须在其后安装。
+    const cryptoEngine = require('../../src/app-bundle.js').crypto;
+    cryptoEngine.signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
 
     const res = await intents.quoteNearcomConfidentialSwap({
       fromToken: { blockchain: 'near', assetId: 'nep141:wrap.near', decimals: 24 },

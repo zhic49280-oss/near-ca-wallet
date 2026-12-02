@@ -186,7 +186,6 @@ test('Wave-3: TxStepperModal handles doneTitle, inTransit & failure states and z
   assert.ok(txModalSrc.includes("t('交易未完成', 'Transaction Failed')"), 'TxStepperModal should render 交易未完成 on failure');
 
   const scanDirs = [
-    path.join(root, 'src/parts/ui-controller'),
     path.join(root, 'src/app')
   ];
   const walkFiles = (dir) => {
@@ -232,7 +231,7 @@ test('Wave-3: useI18n reactive tr() and RemainingIslandsPanels mount helpers are
     'mountTokenPickerPills'
   ];
   for (const helper of expectedHelpers) {
-    assert.ok(mainSrc.includes(`export function ${helper}`), `main.jsx must export ${helper}`);
+    assert.ok(new RegExp(`export (function|const) ${helper}\\b`).test(mainSrc), `main.jsx must export ${helper}`);
     assert.ok(mainSrc.includes(helper), `NearCAFramework must expose ${helper}`);
   }
 });
@@ -242,7 +241,7 @@ test('Wave-4 OKX Perps: zero L/S ratio dead code, 10-field floating HUD, Price-l
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
-  const dictSrc = fs.readFileSync(path.join(root, 'src/parts/state/010-i18n-dict.part.js'), 'utf8');
+  const dictSrc = fs.readFileSync(path.join(root, 'src/app/i18n/dict.mjs'), 'utf8');
   assert.equal(dictSrc.includes('perp.lsRatioLabel'), false, 'Dead i18n key perp.lsRatioLabel must be removed');
 
   const hlSrc = fs.readFileSync(path.join(root, 'src/hyperliquid-perps.js'), 'utf8');
@@ -265,8 +264,8 @@ test('Wave-4 OKX Perps: zero L/S ratio dead code, 10-field floating HUD, Price-l
   assert.match(cssSrc, /\.perp-ob-funding-row\s*\{[^}]*flex-direction:\s*column/s, '.perp-ob-funding-row must stack vertically');
   assert.match(cssSrc, /\.perp-okx-dual-actions\s*\{[^}]*flex-direction:\s*column/s, '.perp-okx-dual-actions must stack vertically');
 
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.ok(obPartSrc.includes('clearPerpPctDots()'), '162-perps-orderbook must clear .active on pct dots on manual input/reset');
+  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/legacy/modules/perps-orderbook.mjs'), 'utf8');
+  assert.ok(obPartSrc.includes('clearPerpPctDots()'), 'perps-orderbook must clear .active on pct dots on manual input/reset');
 });
 
 test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in positions & desktop mouse drag pan', () => {
@@ -281,8 +280,8 @@ test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in posi
   ].join('\n');
   assert.equal(perpsViewSrc.includes('perp-funding-rate'), false, 'PerpsView.jsx must not render duplicate #perp-funding-rate');
 
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.equal(obPartSrc.includes('perp-funding-rate'), false, '162-perps-orderbook must not reference removed #perp-funding-rate');
+  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/legacy/modules/perps-orderbook.mjs'), 'utf8');
+  assert.equal(obPartSrc.includes('perp-funding-rate'), false, 'perps-orderbook must not reference removed #perp-funding-rate');
 
   const obCompSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
   assert.ok(obCompSrc.includes('cumFunding'), 'PerpOrderbookAndPositions.jsx must display cumFunding on position card');

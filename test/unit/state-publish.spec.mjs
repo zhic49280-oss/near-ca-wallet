@@ -18,7 +18,7 @@ import * as secretScan from '../../src/domain/wallet/secret-scan.mjs';
 import { createStatePublish } from '../../src/app/store/state-publish.mjs';
 
 const require = createRequire(import.meta.url);
-const STATE_PATH = require.resolve('../../src/state.js');
+const STATE_PATH = require.resolve('../../src/app-bundle.js');
 
 // 迁移前（HEAD 6d9dd73 构建产物）的 `Object.keys(NearCAState).map(k => [k, typeof NearCAState[k]])` 快照。
 const STATE_SHAPE = [
@@ -90,9 +90,14 @@ globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: vi.fn() };
 // 清掉 ESM 侧发布的桥，强制 state.js 走 Node 的 require 分支（真实消费路径）。
 delete globalThis.__NEARCA_STATE_PUBLISH__;
 globalThis.__NEARCA_I18N_APPLY__ = { ...i18n };
-const state = require(STATE_PATH);
-
-const notifySpy = globalThis.__NEARCA_FRAMEWORK_TOPICS__.notify;
+const state = require(STATE_PATH).state;
+// 产物求值会发布真实 topic 桥与 state-publish 桥；测试要的是 spy + Node require 路径，所以在 require 后覆盖。
+const notifySpy = vi.fn();
+globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: notifySpy, getStats: () => ({}) };
+// 产物自带的 NearCAFramework.notifyFrameworkState 优先级高于 topic 桥；本测试盯的是 topic 桥通道。
+globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
+delete globalThis.NearCAFramework.notifyFrameworkState;
+delete globalThis.__NEARCA_STATE_PUBLISH__;
 
 beforeEach(() => {
   globalThis.localStorage = createMemoryStorage();
@@ -116,9 +121,13 @@ beforeEach(() => {
 
 describe('① NearCAState 发布面（键名 + 类型 + 全局别名）', () => {
   it('75 个键与迁移前逐项一致，顺序不变', () => {
-    const actual = Object.keys(state).map((key) => [key, typeof state[key]]);
+    // 000-core 求值会同步把转发版 toUserFriendlyError 挂到真实 State（浏览器同款动态键）；
+    // 迁移前快照只覆盖 state 分片自身发布的键，这里剔除后逐项比对并单独断言动态键。
+    const DYNAMIC_KEYS = ['toUserFriendlyError'];
+    const actual = Object.keys(state).filter((key) => !DYNAMIC_KEYS.includes(key)).map((key) => [key, typeof state[key]]);
     expect(actual).toEqual(STATE_SHAPE);
     expect(actual).toHaveLength(75);
+    for (const key of DYNAMIC_KEYS) expect(typeof state[key]).toBe('function');
   });
 
   it('四个全局别名与 module.exports 指向同一 state 对象', () => {
@@ -128,7 +137,7 @@ describe('① NearCAState 发布面（键名 + 类型 + 全局别名）', () => 
     expect(globalThis.window.state).toBe(state);
     expect(globalThis.NearCA).toBe(globalThis.window.NearCA);
     expect(globalThis.NearCA.state).toBe(state);
-    expect(require(STATE_PATH)).toBe(state);
+    expect(require(STATE_PATH).state).toBe(state);
   });
 
   it('持久化方法确实由 state-publish 模块提供（延迟代理首次调用即装配）', () => {

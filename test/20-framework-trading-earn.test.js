@@ -48,18 +48,18 @@ test('FW-2.2: EarnPoolsPanel.jsx exists, exports EarnPoolsPanel, enforces zero f
   assert.ok(src.includes('data-action="select-staking-pool"'));
 });
 
-test('FW-2.3: 151-limit-orders-ui and 170-earn wire their Preact panels without a second DOM copy', () => {
-  const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
-  const coreSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/150-limit-orders-core.part.js'), 'utf8');
-  const earnSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/170-earn.part.js'), 'utf8');
+test('FW-2.3: limit and earn surfaces wire Preact panels without a second DOM copy', () => {
+  const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/limit.mjs'), 'utf8');
+  const limitUiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/modules/limit-orders-ui.mjs'), 'utf8');
+  const earnSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/earn.mjs'), 'utf8');
 
-  // 限价挂单列表/表单读面：旧分片只推视图模型给 #limit-orders-list 的 Preact 岛
-  assert.ok(coreSrc.includes("setPanelProps('limit-orders-list',"), '150-limit-orders-core must push props to the limit-orders-list slot');
-  assert.ok(limitSrc.includes('pushLimitPanelProps('), '151-limit-orders-ui must delegate list rendering to the framework bridge');
-  assert.equal(limitSrc.includes('setHtmlIfChanged(listEl,'), false, '151-limit-orders-ui must not keep a second HTML list copy');
+  // 限价挂单列表/表单读面：旧层只推视图模型给 #limit-orders-list 的 Preact 岛
+  assert.ok(limitSrc.includes("setPanelProps('limit-orders-list',"), 'limit surface must push props to the limit-orders-list slot');
+  assert.ok(limitSrc.includes('pushLimitPanelProps('), 'limit surface must delegate list rendering to the framework bridge');
+  assert.equal(limitUiSrc.includes('setHtmlIfChanged(listEl,'), false, 'limit UI module must not keep a second HTML list copy');
 
-  assert.ok(earnSrc.includes('fw.mountEarnPoolsPanel(listEl,'), '170-earn must wire fw.mountEarnPoolsPanel');
-  assert.ok(earnSrc.includes('setHtmlIfChanged(listEl,'), '170-earn must preserve innerHTML fallback for Node tests');
+  assert.ok(earnSrc.includes('fw.mountEarnPoolsPanel(listEl,'), 'earn surface must wire fw.mountEarnPoolsPanel');
+  assert.ok(earnSrc.includes('setHtmlIfChanged(listEl,'), 'earn surface must preserve innerHTML fallback for Node tests');
 });
 
 test('FW-2.4: TokenIconBadge.jsx uses camelCase SVG presentation attributes (D2-01/02)', () => {
@@ -73,7 +73,7 @@ test('FW-2.4: TokenIconBadge.jsx uses camelCase SVG presentation attributes (D2-
 });
 
 test('FW-2.5: refreshLimitOrdersAsync clears ordersLoading before renderLimitOrdersList and re-renders on error', () => {
-  const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
+  const limitSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/limit.mjs'), 'utf8');
   const fnIdx = limitSrc.indexOf('async function refreshLimitOrdersAsync');
   const nextFnIdx = limitSrc.indexOf('function renderLimitOrdersList', fnIdx);
   assert.ok(fnIdx !== -1 && nextFnIdx !== -1, 'refreshLimitOrdersAsync and renderLimitOrdersList must exist');

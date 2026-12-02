@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const crypto = require('../../src/crypto-engine.js');
+const crypto = require('../../src/app-bundle.js').crypto;
 const ethers = require('../../ethers.umd.min.js');
 
 const MNEMONIC =

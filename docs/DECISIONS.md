@@ -1605,3 +1605,11 @@
 - **决定二（宿主只吃注入的 `rt` / `peers` / `consts`，不 import 上层）**：`rt` 是运行时（端点、常量、工具、RPC 池、余额校验），`peers` 是其它宿主（调用期解析，允许 `070↔080` 互相引用），`consts` 是旧片在加载期算好的常量引用。这样 Chains 宿主不依赖 Domain/UI，Domain 宿主不依赖 infra/UI，删除 `src/parts` 时只需把 `rt` 换成正式构造参数。
 - **决定三（全局出口形状冻结成测试资产）**：把迁移前的 `NearCAContracts`(107 键) / `NearCAIntents`(53 键) 真实对象快照写入 `test/fixtures/legacy-exports-baseline.json`，由 `test/unit/legacy-shells.spec.mjs` 比对键集合 + typeof，并钉住别名同一函数、`NearCA.contracts/intents` 同引用、`STAKING_POOLS` 与 Infra 同数组引用（禁止复制）。任何「顺手改出口」都会红。
 - **后果**：`chain-contracts` 2,502→247 行、`near-intents` 857→157 行（28 片合计 3,359→404，−2,955；单片最大 55 行），legacy 总量 15,062→12,135；新增 11 个 Chains 宿主（≤365 行）与 10 个 Domain 宿主（≤218 行），`npm run build` + `npm run check` 全绿（vitest 2,875 例、`node --test` 363 例含浏览器 E2E）。
+
+## 2026-12-02 · F4 终局：单入口 `app-bundle.js` + 16 个红测收口
+
+- **决定一（挂载守卫按 DOM 能力判定，测试桩补齐能力而非放宽守卫）**：`hasMountTarget` 继续要求 `document.createElement/createElementNS`；需要验证「步骤条/预览确实挂到框架」的测试桩补齐这两个方法。这样真实浏览器之外的 Preact 渲染仍由 `main.jsx` 的 `hasRealDom` 拒绝，同时交换执行类测试保留「无真实 DOM 时预览自动确认」的既有语义。
+- **决定二（bundle 内联后，跨边界断言改为行为等价）**：Domain 模块被 Vite 内联进 `app-bundle.js`，`NearCAExecution.perps.f === domain.f` 的函数对象身份不可能成立；C4 改为同一参数下 `deepEqual` 输出，保留「桥不是另一份实现」的语义而不依赖打包边界。
+- **决定三（删除只验证已删构建机制的断言）**：`src/parts` 路径、单片 50KB 上限、`scripts/build-parts.js` 装配等断言随 F4 删除；其余迁移为 `src/app/legacy` 现路径或真实行为断言（prlscan URL、WC deep link、i18n 死键、CSPRNG 失败即抛、send 地址校验等）。
+- **决定四（框架实例替换即时生效）**：`swap-quote.getSwapPlanDomain` 不再缓存 `NearCAFramework` 引用，Domain 符号缺失探测与回退告警每次渲染重新解析（代价仅一次对象查找），避免测试/热更新替换框架后仍走旧缓存。
+- **后果**：`src/parts` 76 片删除，`src/app-bundle.js` 成为唯一应用产物；`npx vitest run` 3,226 例、`npm test` 362 例（含真实浏览器 E2E）全绿，四项门禁全绿。

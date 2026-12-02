@@ -86,11 +86,11 @@ beforeAll(() => {
     delete globalThis.fetch;
   };
 
-  state = require('../../src/state.js');
-  require('../../src/crypto-engine.js');
-  require('../../src/token-registry.js');
-  require('../../src/near-intents.js');
-  require('../../src/chain-contracts.js');
+  state = require('../../src/app-bundle.js').state;
+  require('../../src/app-bundle.js').crypto;
+  require('../../src/app-bundle.js').tokens;
+  require('../../src/app-bundle.js').intents;
+  require('../../src/app-bundle.js').contracts;
   limitOrders = require('../../src/limit-orders.js');
 
   // 浏览器里 main.jsx 只挂了少量 Domain 符号；这里挂真实模块（不含 mock 逻辑），
@@ -101,7 +101,7 @@ beforeAll(() => {
     require('../../src/domain/limit/form-model.mjs'),
     { setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') globalThis.__limitVm = props; } });
 
-  ui = require('../../src/ui-controller.js');
+  ui = require('../../src/app-bundle.js').ui;
   state.initState();
   state.lang = 'zh';
 });

@@ -5,7 +5,6 @@
 // 宿主依赖（$ / State / Tokens / 格式化 / 表单双清）由 110 薄桥首次调用时注入；模块零上层 import。
 
 let _host = null;
-let _swapPlanDomainCache;
 let _swapQuoteCtrl = null;
 let _swapMaxSeq = 0;
 const _swapDomainWarned = {};
@@ -13,7 +12,6 @@ const _swapDomainWarned = {};
 /** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
 export function bindSwapQuoteHost(next) {
   _host = next && typeof next === 'object' ? next : null;
-  _swapPlanDomainCache = undefined;
   _swapQuoteCtrl = null;
   _swapMaxSeq = 0;
   return _host;
@@ -36,10 +34,11 @@ const catApi = () => peer('getSwapCatalogApi');
 const ordersApi = () => peer('getSwapOrdersApi');
 
 export function getSwapPlanDomain() {
-  if (_swapPlanDomainCache !== undefined) return _swapPlanDomainCache;
+  // 不缓存 NearCAFramework 引用：测试/热更新会替换框架实例，缓存会让缺失符号探测失效；
+  // 每次调用按当前全局重新解析（纯对象查找，成本可忽略）。
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
   const fw = (g && g['Near' + 'CAFramework']) || null;
-  if (fw && typeof fw.buildSwapQuoteView === 'function') return (_swapPlanDomainCache = fw);
+  if (fw && typeof fw.buildSwapQuoteView === 'function') return fw;
   const merged = {};
   const safeRequire = _host && typeof _host.safeRequire === 'function' ? _host.safeRequire : null;
   if (safeRequire) {
@@ -47,7 +46,7 @@ export function getSwapPlanDomain() {
     const rels = stateApi && typeof stateApi.getSwapDomainModules === 'function' ? stateApi.getSwapDomainModules() : [];
     rels.forEach((rel) => { const mod = safeRequire(rel); if (mod) Object.assign(merged, mod); });
   }
-  return (_swapPlanDomainCache = typeof merged.buildSwapQuoteView === 'function' ? merged : null);
+  return typeof merged.buildSwapQuoteView === 'function' ? merged : null;
 }
 
 export function warnSwapDomainFallback(feature) {

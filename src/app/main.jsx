@@ -1,3 +1,4 @@
+import './legacy/boot-surface.mjs';
 import { h, render } from 'preact';
 import { App } from './App.jsx';
 import { SwapHistoryPanel } from './components/SwapHistoryPanel.jsx';
@@ -135,8 +136,19 @@ import {
   resolveNativeFeeDeductPlan
 } from '../domain/amounts/index.mjs';
 
+const __hasRealDom = (el) => {
+  const doc = el && el.ownerDocument;
+  return Boolean(doc && typeof doc.createElementNS === 'function' && typeof doc.createElement === 'function');
+};
+
 function mountOrDispatch(containerEl, Component, props) {
   if (!containerEl) return false;
+  // Node 单测会注入最小 document 桩（无 createElementNS）：此时不挂载 Preact，
+  // 只登记 props，避免把 DOM 依赖泄漏到无 DOM 环境（浏览器路径不受影响）。
+  if (!__hasRealDom(containerEl)) {
+    if (containerEl.id && isPanelSlotRegistered(containerEl.id)) setPanelProps(containerEl.id, props || {});
+    return false;
+  }
   const id = containerEl.id;
   if (id && isPanelSlotRegistered(id)) {
     setPanelProps(id, props || {});
@@ -147,6 +159,7 @@ function mountOrDispatch(containerEl, Component, props) {
 }
 
 function frameworkRender(vnode, containerEl) {
+  if (!__hasRealDom(containerEl)) return undefined;
   if (vnode === null && containerEl && containerEl.id && isPanelSlotRegistered(containerEl.id)) {
     clearPanelProps(containerEl.id);
     return;
@@ -154,45 +167,25 @@ function frameworkRender(vnode, containerEl) {
   return render(vnode, containerEl);
 }
 
-export function mountSwapHistory(containerEl, opts = {}) {
-  return mountOrDispatch(containerEl, SwapHistoryPanel, { getStatusLabel: opts.getStatusLabel });
-}
+export const mountSwapHistory = (containerEl, opts = {}) => mountOrDispatch(containerEl, SwapHistoryPanel, { getStatusLabel: opts.getStatusLabel });
 
-export function mountAssetList(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, AssetListPanel, props);
-}
+export const mountAssetList = (containerEl, props = {}) => mountOrDispatch(containerEl, AssetListPanel, props);
 
-export function mountTokenPicker(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenPickerPanel, props);
-}
+export const mountTokenPicker = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenPickerPanel, props);
 
-export function mountPerpOverview(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpOverviewPanel, props);
-}
+export const mountPerpOverview = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpOverviewPanel, props);
 
-export function mountPerpOrderbookSide(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpOrderbookSidePanel, props);
-}
+export const mountPerpOrderbookSide = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpOrderbookSidePanel, props);
 
-export function mountPerpOrderbookSizeLabel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpOrderbookSizeLabelPanel, props);
-}
+export const mountPerpOrderbookSizeLabel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpOrderbookSizeLabelPanel, props);
 
-export function mountPerpOrderbookMid(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpOrderbookMidPanel, props);
-}
+export const mountPerpOrderbookMid = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpOrderbookMidPanel, props);
 
-export function mountPerpOrderbookPower(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpOrderbookPowerPanel, props);
-}
+export const mountPerpOrderbookPower = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpOrderbookPowerPanel, props);
 
-export function mountPerpFundingCountdown(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpFundingCountdownPanel, props);
-}
+export const mountPerpFundingCountdown = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpFundingCountdownPanel, props);
 
-export function mountPerpBottomList(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpBottomListPanel, props);
-}
+export const mountPerpBottomList = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpBottomListPanel, props);
 
 export function mountPerpOverviewPositionsPanel(containerEl, props = {}) {
   if (!containerEl) return false;
@@ -208,157 +201,81 @@ export function mountPerpOverviewPositionsPanel(containerEl, props = {}) {
   return mountOrDispatch(containerEl, PerpOverviewPositionsPanel, props);
 }
 
-export function mountLimitOrdersPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, LimitOrdersPanel, props);
-}
+export const mountLimitOrdersPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, LimitOrdersPanel, props);
 
-export function mountEarnPoolsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, EarnPoolsPanel, props);
-}
+export const mountEarnPoolsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, EarnPoolsPanel, props);
 
-export function mountTokenHistoryPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenHistoryPanel, props);
-}
+export const mountTokenHistoryPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenHistoryPanel, props);
 
-export function mountContactsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, ContactsPanel, props);
-}
+export const mountContactsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, ContactsPanel, props);
 
-export function mountNearKeysPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, NearKeysPanel, props);
-}
+export const mountNearKeysPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, NearKeysPanel, props);
 
-export function mountSolRentPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, SolRentPanel, props);
-}
+export const mountSolRentPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, SolRentPanel, props);
 
-export function mountNearStoragePanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, NearStoragePanel, props);
-}
+export const mountNearStoragePanel = (containerEl, props = {}) => mountOrDispatch(containerEl, NearStoragePanel, props);
 
-export function mountWalletListPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, WalletListPanel, props);
-}
+export const mountWalletListPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, WalletListPanel, props);
 
-export function mountBackupSecretsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, BackupSecretsPanel, props);
-}
+export const mountBackupSecretsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, BackupSecretsPanel, props);
 
-export function mountWalletAddressesPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, WalletAddressesPanel, props);
-}
+export const mountWalletAddressesPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, WalletAddressesPanel, props);
 
-export function mountSendFeeSummaryPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, SendFeeSummaryPanel, props);
-}
+export const mountSendFeeSummaryPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, SendFeeSummaryPanel, props);
 
-export function mountReceiveAddressListPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, ReceiveAddressListPanel, props);
-}
+export const mountReceiveAddressListPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, ReceiveAddressListPanel, props);
 
-export function mountTokenBreakdownPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenBreakdownPanel, props);
-}
+export const mountTokenBreakdownPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenBreakdownPanel, props);
 
-export function mountTxDetailPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TxDetailPanel, props);
-}
+export const mountTxDetailPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, TxDetailPanel, props);
 
-export function mountTxHistorySheetPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TxHistorySheetPanel, props);
-}
+export const mountTxHistorySheetPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, TxHistorySheetPanel, props);
 
-export function mountSwapActiveOrderPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, SwapActiveOrderPanel, props);
-}
+export const mountSwapActiveOrderPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, SwapActiveOrderPanel, props);
 
-export function mountSwapRouteInfoPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, SwapRouteInfoPanel, props);
-}
+export const mountSwapRouteInfoPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, SwapRouteInfoPanel, props);
 
-export function mountPerpMarketsSheetPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpMarketsSheetPanel, props);
-}
+export const mountPerpMarketsSheetPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpMarketsSheetPanel, props);
 
-export function mountPerpFundingInfoPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpFundingInfoPanel, props);
-}
+export const mountPerpFundingInfoPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpFundingInfoPanel, props);
 
-export function mountPerpChartHudPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpChartHudPanel, props);
-}
+export const mountPerpChartHudPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpChartHudPanel, props);
 
-export function mountPerpMarketStatsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpMarketStatsPanel, props);
-}
+export const mountPerpMarketStatsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpMarketStatsPanel, props);
 
-export function mountPerpCoinNamePanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpCoinNamePanel, props);
-}
+export const mountPerpCoinNamePanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpCoinNamePanel, props);
 
-export function mountPerpChangeBadgePanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, PerpChangeBadgePanel, props);
-}
+export const mountPerpChangeBadgePanel = (containerEl, props = {}) => mountOrDispatch(containerEl, PerpChangeBadgePanel, props);
 
-export function mountEarnStakeSheetPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, EarnStakeSheetPanel, props);
-}
+export const mountEarnStakeSheetPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, EarnStakeSheetPanel, props);
 
-export function mountEarnValidatorsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, EarnValidatorsPanel, props);
-}
+export const mountEarnValidatorsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, EarnValidatorsPanel, props);
 
-export function mountMiningTelemetryPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, MiningTelemetryPanel, props);
-}
+export const mountMiningTelemetryPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, MiningTelemetryPanel, props);
 
-export function mountMiningWorkersPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, MiningWorkersPanel, props);
-}
+export const mountMiningWorkersPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, MiningWorkersPanel, props);
 
-export function mountWcSessionsPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, WcSessionsPanel, props);
-}
+export const mountWcSessionsPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, WcSessionsPanel, props);
 
-export function mountWcProposalPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, WcProposalPanel, props);
-}
+export const mountWcProposalPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, WcProposalPanel, props);
 
-export function mountDAppBookmarksPanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, DAppBookmarksPanel, props);
-}
+export const mountDAppBookmarksPanel = (containerEl, props = {}) => mountOrDispatch(containerEl, DAppBookmarksPanel, props);
 
-export function mountDAppApprovePanel(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, DAppApprovePanel, props);
-}
+export const mountDAppApprovePanel = (containerEl, props = {}) => mountOrDispatch(containerEl, DAppApprovePanel, props);
 
-export function mountToastBanner(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, ToastBanner, props);
-}
+export const mountToastBanner = (containerEl, props = {}) => mountOrDispatch(containerEl, ToastBanner, props);
 
-export function mountTxFlowModal(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TxFlowModal, props);
-}
+export const mountTxFlowModal = (containerEl, props = {}) => mountOrDispatch(containerEl, TxFlowModal, props);
 
-export function mountOnboardSeedGrid(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, OnboardSeedGridPanel, props);
-}
+export const mountOnboardSeedGrid = (containerEl, props = {}) => mountOrDispatch(containerEl, OnboardSeedGridPanel, props);
 
-export function mountTokenDetailIcon(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenDetailIconPanel, props);
-}
+export const mountTokenDetailIcon = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenDetailIconPanel, props);
 
-export function mountTokenDetailChains(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenDetailChainsPanel, props);
-}
+export const mountTokenDetailChains = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenDetailChainsPanel, props);
 
-export function mountTokenDetailEarnList(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenDetailEarnPanel, props);
-}
+export const mountTokenDetailEarnList = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenDetailEarnPanel, props);
 
-export function mountTokenPickerPills(containerEl, props = {}) {
-  return mountOrDispatch(containerEl, TokenPickerPillsPanel, props);
-}
+export const mountTokenPickerPills = (containerEl, props = {}) => mountOrDispatch(containerEl, TokenPickerPillsPanel, props);
 
 export {
   App,
@@ -583,11 +500,18 @@ if (typeof window !== 'undefined') {
   window.NearCAFramework = NearCAFramework;
 }
 
-if (typeof document !== 'undefined') {
-  const appRoot = document.getElementById('app-root');
-  if (appRoot) {
-    mountAppRoot(appRoot);
-  }
+// 只在**真实浏览器 DOM** 下自动挂载：Node 单测会 require 本 bundle 并注入最小 document 桩，
+// 桩里没有 createElementNS/addEventListener，若仍在此处挂载会让 Preact 直接抛错。
+const __canAutoMount = typeof document !== 'undefined'
+  && typeof document.createElementNS === 'function'
+  && typeof document.addEventListener === 'function';
+if (__canAutoMount) {
+  const __startApp = () => {
+    const appRoot = document.getElementById('app-root');
+    if (appRoot) mountAppRoot(appRoot);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __startApp);
+  else __startApp();
 }
 
 export default NearCAFramework;

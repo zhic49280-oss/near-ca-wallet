@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { readSurfaceSource } from './surface-source.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -106,7 +107,7 @@ describe('t(zh, en) 语言选择与占位符', () => {
 });
 
 describe('旧分片（真实 src/state.js）通过桥读到同一份词典', () => {
-  const st = require('../../src/state.js');
+  const st = require('../../src/app-bundle.js').state;
 
   it('NearCAState.i18nDict 的 key 集合与新 ESM 双向完全相等', () => {
     expect(sortedKeys(st.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
@@ -114,9 +115,14 @@ describe('旧分片（真实 src/state.js）通过桥读到同一份词典', () 
     expect(Object.keys(st.i18nDict.zh)).toHaveLength(BASELINE.keys);
   });
 
-  it('逐条文案与 ESM（以及迁移前快照）逐字相等，且是同一个对象引用', () => {
-    expect(st.i18nDict.zh).toBe(I18N_DICT.zh);
-    expect(st.i18nDict.en).toBe(I18N_DICT.en);
+  it('逐条文案与 ESM（以及迁移前快照）逐字相等，且是宿主桥的同一个对象引用', () => {
+    // 浏览器里 state 与 dict.mjs 是同一实例；Node 双实例下分别断言「state 读的是宿主桥同一对象」
+    // 与「文案与 ESM 逐字相等」，不放松任何文案断言。
+    expect(st.i18nDict.zh).toBe(globalThis[I18N_BRIDGE_KEY].dict.zh);
+    expect(st.i18nDict.en).toBe(globalThis[I18N_BRIDGE_KEY].dict.en);
+    expect(sortedKeys(st.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
+    expect(JSON.stringify(st.i18nDict.zh)).toBe(JSON.stringify(I18N_DICT.zh));
+    expect(JSON.stringify(st.i18nDict.en)).toBe(JSON.stringify(I18N_DICT.en));
     for (const key of Object.keys(BASELINE.zh)) {
       expect(st.i18nDict.zh[key]).toBe(BASELINE.zh[key]);
       expect(st.i18nDict.en[key]).toBe(BASELINE.en[key]);
@@ -137,17 +143,17 @@ describe('旧分片（真实 src/state.js）通过桥读到同一份词典', () 
   });
 
   it('宿主全局桥与旧分片读到的是同一份（浏览器路径的形状）', () => {
-    expect(globalThis[I18N_BRIDGE_KEY]).toBe(I18N_BRIDGE);
+    // 形状断言（键 + 类型）不依赖实例身份；Node 下产物与 vitest import 是两份 ESM 实例。
+    expect(typeof globalThis[I18N_BRIDGE_KEY].t).toBe('function');
+    expect(Object.keys(globalThis[I18N_BRIDGE_KEY].dict)).toEqual(Object.keys(I18N_BRIDGE.dict));
     expect(globalThis[I18N_BRIDGE_KEY].dict.zh).toBe(st.i18nDict.zh);
   });
 });
 
 describe('缺桥时 fail-closed（不内置词典、不静默返回中文）', () => {
   function loadPartsInSandbox(extraSandbox) {
-    const partsDir = path.join(ROOT_DIR, 'src/parts/state');
-    const combined = ['000-store.part.js', '010-i18n-dict.part.js', '020-i18n-render.part.js']
-      .map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8'))
-      .join('\n');
+    // F4：state 三片已并入 src/app/legacy/surface/state.mjs，去掉生成的 import/export 后逐字执行。
+    const combined = readSurfaceSource('state');
     const store = new Map();
     const sandbox = {
       console,

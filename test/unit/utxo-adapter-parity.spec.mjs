@@ -7,7 +7,7 @@ import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfe
 import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.mjs';
 
 const require = createRequire(import.meta.url);
-const engine = require('../../src/crypto-engine.js');
+const engine = require('../../src/app-bundle.js').crypto;
 
 const MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

@@ -11,7 +11,7 @@ import {
 } from '../../src/domain/amounts/base-units.mjs';
 
 const require = createRequire(import.meta.url);
-const chain = require('../../src/chain-contracts.js');
+const chain = require('../../src/app-bundle.js').contracts;
 
 describe('Domain · 十进制 ↔ 最小单位（已知答案）', () => {
   it('normalizeDecimalInput 展开科学计数法且不做浮点运算', () => {

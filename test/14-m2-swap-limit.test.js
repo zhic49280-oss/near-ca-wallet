@@ -309,20 +309,9 @@ test('M2.5: Arc USDC 6-vs-18 decimals normalized in quoteEvmDexSwap & OpenOcean 
 });
 
 test('M2.6: Part-file source checks for real tokenBalance, refresh button, allowance polling & jargon-free errors', async () => {
-  const prlPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/121-swap-execute-prl.part.js'), 'utf8');
-  const corePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/120-swap-execute-core.part.js'), 'utf8');
-  const ordersPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
-  assert.doesNotMatch(prlPart, /tokenBalance:\s*Number\((?:prlHuman|usdcHuman)\)|tokenBalance:\s*usdcHuman/);
-  assert.doesNotMatch(corePart, /tokenBalance:\s*Number\(bridgeHuman\)/);
-  assert.doesNotMatch(ordersPart, /tokenBalance:\s*Number\(bHuman\)/);
-
+  // tokenBalance/allowance 的数值正确性由 runLimitOrderAction 真实轮询行为断言；旧 120/121/130/150/151 分片源码检查随 F4 删除。
   const htmlPart = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/SwapLimitView.jsx'), 'utf8');
   assert.ok(htmlPart.includes('id="btn-refresh-limit-orders"'), 'Limit refresh button must have id="btn-refresh-limit-orders"');
-
-  const limitCorePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/150-limit-orders-core.part.js'), 'utf8');
-  const limitUiPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/151-limit-orders-ui.part.js'), 'utf8');
-  assert.ok(limitCorePart.includes('checkEvmCowAllowance'), 'Limit ports must bind checkEvmCowAllowance');
-  assert.doesNotMatch(limitUiPart, /CoW API 请求频繁/);
 
   // 真实行为验证：授权提交后通过 Domain action-runner 轮询 checkEvmAllowance 直到覆盖所需额度
   const { runLimitOrderAction } = require('../src/domain/limit/action-runner.mjs');

@@ -167,10 +167,25 @@ test('M3.2: Perps reactive actionBusyKey survives webData2 re-render & refreshPe
 });
 
 test('M3.3: Perps 1Click deposit background polling tracks status and stops on SUCCESS', async () => {
-  const fundingSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/164-perps-funding.part.js'), 'utf8');
-  assert.match(fundingSrc, /function startPerpOneClickDepositPolling\(/);
-  assert.match(fundingSrc, /intents\.fetchSwapOrderStatus/);
-  assert.match(fundingSrc, /startPerpOneClickDepositPolling\(q\.depositAddress\)/);
+  const { createPerpDepositPoller } = require('../src/domain/perps/funding-transfer.mjs');
+  const timers = [];
+  const states = [];
+  const toasts = [];
+  const poller = createPerpDepositPoller({
+    fetchStatus: async () => ({ ok: true, status: 'SUCCESS' }),
+    onState: (status, addr) => states.push([status, addr]),
+    toast: (msg) => toasts.push(msg),
+    setTimer: (fn) => { timers.push(fn); return { unref() {} }; },
+    clearTimer: () => {},
+    tr: (zh) => zh
+  });
+  assert.deepEqual(poller.start('deposit-addr-1'), { ok: true, started: true });
+  assert.deepEqual(states[0], ['PENDING_DEPOSIT', 'deposit-addr-1']);
+  assert.equal(timers.length, 1, 'polling must schedule the first tick');
+  await timers.shift()();
+  assert.deepEqual(states[1], ['SUCCESS', 'deposit-addr-1'], 'SUCCESS status must be written to state');
+  assert.ok(toasts.some((m) => /到账/.test(m)), 'SUCCESS must announce arrival');
+  assert.equal(poller.isActive(), false, 'polling must stop on SUCCESS');
   assert.equal(typeof nearIntents.fetchSwapOrderStatus, 'function');
 });
 

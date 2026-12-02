@@ -11,7 +11,7 @@ import {
 } from '../../src/domain/swap/near-pair.mjs';
 
 const require = createRequire(import.meta.url);
-const nearIntents = require('../../src/near-intents.js');
+const nearIntents = require('../../src/app-bundle.js').intents;
 
 const PRL = 'prl.omft.near';
 const WRAP = 'wrap.near';

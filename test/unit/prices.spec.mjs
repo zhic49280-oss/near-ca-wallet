@@ -366,11 +366,13 @@ describe('createPriceService：真实编排行为', () => {
 
 describe('旧分片接线：020-prices 必须调用 Infra 价格服务', () => {
   function loadIntents(infra) {
-    const intentsPath = require.resolve('../../src/near-intents.js');
+    const intentsPath = require.resolve('../../src/app-bundle.js');
     delete require.cache[intentsPath];
+    const surface = require(intentsPath);
+    // 产物求值会发布真实 NearCAInfra；注入的桩必须在 require 之后安装（模块按调用期解析）。
     if (infra === undefined) delete globalThis.NearCAInfra;
     else globalThis.NearCAInfra = infra;
-    return require(intentsPath);
+    return surface;
   }
 
   it('注入的 Infra 服务被调用，缺失价格原样透传 null', async () => {

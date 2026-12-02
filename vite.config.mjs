@@ -16,11 +16,15 @@ export default defineConfig({
       entry: path.resolve(__dirname, 'src/app/main.jsx'),
       name: 'NearCAFramework',
       formats: ['iife'],
-      fileName: () => 'framework-ui.js'
+      fileName: () => 'app-bundle.js'
     },
     rollupOptions: {
       output: {
-        inlineDynamicImports: true
+        inlineDynamicImports: true,
+        exports: 'named',
+        // Node 旧单测直接 require 产物：导出旧表面（NearCAUI/NearCAState/... 合并后的扁平 API + 命名空间）。
+        // 浏览器里没有 module，footer 不生效。
+        footer: "if (typeof module !== 'undefined' && module.exports) { module.exports = (typeof globalThis !== 'undefined' && globalThis.__NEARCA_NODE_SURFACE__) || {}; }"
       }
     }
   }

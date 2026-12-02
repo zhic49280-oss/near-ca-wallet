@@ -2,7 +2,7 @@
 // 全部调用真实模块 + 真实 Domain（src/domain/{swap,send,perps}/*），不读源码文本、不伪造返回值。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readSurfaceSlice } from './surface-source.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -285,7 +285,13 @@ describe('115 tx-flow-ui · 弹窗状态与 Domain 控制器', () => {
   });
 
   it('链名与忙碌态来自真实 Domain 控制器', () => {
-    globalThis.document = { hidden: false };
+    // 挂载守卫要求 DOM 具备 createElement/createElementNS（真实浏览器同样具备）；
+    // 这里给出能力桩，让控制器走挂载路径（stub 框架只记录，不渲染 Preact）。
+    globalThis.document = {
+      hidden: false,
+      createElement: () => makeEl(''),
+      createElementNS: () => makeEl('')
+    };
     globalThis['Near' + 'CAFramework'] = { mountTxFlowModal: () => true, render: () => {} };
     expect(txFlowUi.getTxFlowChainName('hood')).toBe('Robinhood Chain');
     expect(txFlowUi.isTxFlowBusy()).toBe(false);
@@ -502,16 +508,22 @@ describe('薄桥导出面 · 12 个分片仍向旧层暴露原有同名函数', 
     ['160-perps-core', ['getPerpsDomain', 'perpDomainFn', 'sanitizePinnedIntervals', 'loadPerpIntervalPrefs', 'savePerpIntervalPrefs', 'getPerpIntervalLabel', 'openPerpIntervalSheet', 'togglePerpIntervalEditMode', 'handlePerpIntervalPick', 'getPerpFavoriteCoins', 'togglePerpFavorite', 'formatPerpDisplayPair', 'getSelectedPerpMarket', 'formatPerpPx', 'syncPerpInputUnitUI', 'evaluatePerpOrderState', 'formatCompactUsd', 'updatePerpTpSlEstimateTooltip']]
   ];
 
-  // 与 browser 同一份分片文本、同一份模块桥：函数声明必须存在（120 在 121 之前调用，靠 function 提升）。
-  it.each(SHARDS)('%s 的同名转发函数全部存在', (file, names) => {
-    const src = readFileSync(path.join(ROOT, 'src/parts/ui-controller', `${file}.part.js`), 'utf8');
-    const factory = new Function(`${src}\nreturn { ${names.map((n) => `${n}`).join(', ')} };`);
-    const api = factory();
-    for (const name of names) expect(typeof api[name], `${file}:${name}`).toBe('function');
+  // F4：分片文本已并入 surface 模块（一模块多片）；函数声明必须存在（120 在 121 之前调用，靠 function 提升）。
+  // F4：分片文本已并入 surface 模块（一模块多片）；同名转发必须是模块真实导出的函数。
+  const SURFACE_OF = {
+    '070-home': 'wallet', '081-send-receipt': 'send', '115-tx-flow-ui': 'swap',
+    '121-swap-execute-prl': 'swap-exec', '122-swap-execute-relay': 'swap-exec',
+    '100-swap-state': 'swap', '101-swap-catalog': 'swap', '110-swap-quote': 'swap',
+    '130-swap-orders': 'swap-exec', '131-swap-orders-followup': 'swap-exec',
+    '140-token-picker': 'swap-exec', '160-perps-core': 'perps'
+  };
+  it.each(SHARDS)('%s 的同名转发函数全部存在', async (file, names) => {
+    const mod = await import(`../../src/app/legacy/surface/${SURFACE_OF[file]}.mjs`);
+    for (const name of names) expect(typeof mod[name], `${file}:${name}`).toBe('function');
   });
 
   it('070 薄桥调用后真实到达模块 + 宿主（Hero 视图模型）', () => {
-    const src = readFileSync(path.join(ROOT, 'src/parts/ui-controller', '070-home.part.js'), 'utf8');
+    const src = readSurfaceSlice('wallet', 'Header & Home Wallet Rendering');
     const applied = [];
     const factory = new Function(
       'getState', 't', 'shortenAddr', 'getActiveWalletWcSessions', 'renderUnifiedAssetList', 'copyText', 'openNearAccountSheet', 'switchTab', 'safeRequire',
@@ -528,8 +540,8 @@ describe('薄桥导出面 · 12 个分片仍向旧层暴露原有同名函数', 
   });
 
   it('121/122 薄桥调用后真实到达模块（PRL 端口能力探测）', () => {
-    const src121 = readFileSync(path.join(ROOT, 'src/parts/ui-controller', '121-swap-execute-prl.part.js'), 'utf8');
-    const src122 = readFileSync(path.join(ROOT, 'src/parts/ui-controller', '122-swap-execute-relay.part.js'), 'utf8');
+    const src121 = readSurfaceSlice('swap-exec', 'Swap Execute Core');
+    const src122 = readSurfaceSlice('swap-exec', 'Swap Execute Core');
     const mk = (src, names) => new Function('t', 'toUserFriendlyError', 'getSwapExecDomain', 'safeRequire', `${src}\nreturn { ${names.join(', ')} };`)(
       (zh) => zh, (e, zh) => (e && e.message) || zh, () => null, legacyRequire
     );

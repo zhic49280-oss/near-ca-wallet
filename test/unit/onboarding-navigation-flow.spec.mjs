@@ -19,7 +19,7 @@ import {
 } from '../../src/domain/wallet/navigation-flow.mjs';
 
 const require = createRequire(import.meta.url);
-const validateRealMnemonic = require('../../src/infra.js').crypto.validateMnemonic;
+const validateRealMnemonic = require('../../src/app-bundle.js').infra.crypto.validateMnemonic;
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 function createMockWalletState(wallets = []) {

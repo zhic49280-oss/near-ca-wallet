@@ -45,15 +45,8 @@ const APPROVED_GRANDFATHERED = Object.freeze(
 const GENERATED_FILES = new Set(
   [
     'index.html',
-    'src/chain-contracts.js',
-    'src/crypto-engine.js',
-    'src/framework-ui.js',
-    'src/infra.js',
-    'src/jsqr-lazy.js',
-    'src/near-intents.js',
-    'src/state.js',
-    'src/token-registry.js',
-    'src/ui-controller.js'
+    'src/app-bundle.js',
+    'src/jsqr-lazy.js'
   ].map((p) => p.toLowerCase())
 );
 

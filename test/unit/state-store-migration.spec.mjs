@@ -16,7 +16,7 @@ import * as stateCore from '../../src/app/store/state-core.mjs';
 
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const STATE_PATH = path.resolve(HERE, '../../src/state.js');
+const STATE_PATH = path.resolve(HERE, '../../src/app-bundle.js');
 
 /** 迁移前 src/state.js 的导出键（75 项，逐字冻结；键集合只允许在此同步，不允许悄悄增删）。 */
 const EXPECTED_STATE_EXPORT_KEYS = [
@@ -39,8 +39,17 @@ const NATIVE_KEYS = ['near', 'sol', 'eth', 'base', 'arb', 'bsc', 'op', 'pol', 'a
 
 function loadFreshState() {
   const resolved = require.resolve(STATE_PATH);
+  // 重新求值产物会重新发布 NearCAStateCore / NearCACrypto / NearCAFramework：
+  // 用例注入的宿主桩必须在 require 之后装回（state 分片按调用期解析这些全局）。
+  const coreBefore = globalThis.NearCAStateCore;
+  const cryptoBefore = globalThis.NearCACrypto;
+  const frameworkBefore = globalThis.NearCAFramework;
   delete require.cache[resolved];
-  return require(STATE_PATH);
+  const st = require(STATE_PATH).state;
+  if (coreBefore) globalThis.NearCAStateCore = coreBefore;
+  if (cryptoBefore) globalThis.NearCACrypto = cryptoBefore;
+  if (frameworkBefore) globalThis.NearCAFramework = frameworkBefore; else delete globalThis.NearCAFramework;
+  return st;
 }
 
 function fakeEngine() {
@@ -97,7 +106,10 @@ afterEach(() => {
 describe('state/000-store 下沉 · 导出面与单一实现', () => {
   it('导出键集合与迁移前逐项相等（75 项，真实对象比对）', () => {
     const state = loadFreshState();
-    expect(Object.keys(state).sort()).toEqual(EXPECTED_STATE_EXPORT_KEYS);
+    // 000-core 求值会同步挂上转发版 toUserFriendlyError（浏览器同款动态键），冻结快照只含 state 分片自身导出键。
+    const keys = Object.keys(state).filter((k) => k !== 'toUserFriendlyError').sort();
+    expect(keys).toEqual(EXPECTED_STATE_EXPORT_KEYS);
+    expect(typeof state.toUserFriendlyError).toBe('function');
   });
 
   it('状态核心桥发布的就是 state-core.mjs 的同一份函数对象（不复制实现）', () => {

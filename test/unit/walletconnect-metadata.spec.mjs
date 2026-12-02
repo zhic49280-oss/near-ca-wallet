@@ -9,16 +9,16 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 
 // 与旧测试一致的加载顺序（这些模块依次挂到 globalThis 上）
-require('../../src/crypto-engine.js');
-require('../../src/token-registry.js');
-require('../../src/near-intents.js');
-require('../../src/chain-contracts.js');
+require('../../src/app-bundle.js').crypto;
+require('../../src/app-bundle.js').tokens;
+require('../../src/app-bundle.js').intents;
+require('../../src/app-bundle.js').contracts;
 require('../../src/limit-orders.js');
 require('../../src/hyperliquid-perps.js');
 require('../../src/mining-pro.js');
-require('../../src/state.js');
+require('../../src/app-bundle.js').state;
 require('../../src/dapp-browser.js');
-const ui = require('../../src/ui-controller.js');
+const ui = require('../../src/app-bundle.js').ui;
 
 describe('WalletConnect 钱包元数据', () => {
   const meta = ui.resolveWcMetadata();

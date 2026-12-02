@@ -7,8 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const chain = require('../../src/chain-contracts.js');
-const cryptoEngine = require('../../src/crypto-engine.js');
+const chain = require('../../src/app-bundle.js').contracts;
+const cryptoEngine = require('../../src/app-bundle.js').crypto;
 
 // v1.signer 主网 golden 向量：alice.near + ethereum-1（与 test/01-core-modules 同一已知答案）
 const ALICE_EVM_ADDRESS = '0xa2869D3977DEa9afc9B9c069491ac08F06F9e458';

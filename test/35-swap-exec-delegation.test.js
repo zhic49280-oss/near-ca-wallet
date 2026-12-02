@@ -6,7 +6,7 @@
  */
 
 const { test, assert, uiController, state, tokenRegistry, TEST_MNEMONIC } = require('./helpers.js');
-const cryptoEngine = require('../src/crypto-engine.js');
+const cryptoEngine = require('../src/app-bundle.js').crypto;
 
 function makeDom() {
   const domMap = new Map();
@@ -122,14 +122,12 @@ test('C3-SWAP-EXEC: Domain 符号缺失时显式回退旧实现并 console.warn 
   const prevWarn = console.warn;
   const warnings = [];
   console.warn = (...args) => warnings.push(args.join(' '));
-  // 重新加载一份 ui-controller，让 Domain 桥缓存按缺失符号重新解析。
-  const entry = require.resolve('../src/ui-controller.js');
-  delete require.cache[entry];
-  const freshUi = require('../src/ui-controller.js');
+  // F4：bundle 内联了 state，重载 require 会重置钱包状态；Domain 解析按当前 NearCAFramework 实时解析
+  // （见 swap-quote.getSwapPlanDomain，不缓存框架引用），所以无需重载产物。
   globalThis.NearCAFramework = Object.assign({}, prevFw, { buildSwapQuoteView: () => null });
   delete globalThis.NearCAFramework.resolveSwapRouteBadgeText;
   try {
-    freshUi.renderSwapView();
+    uiController.renderSwapView();
     assert.equal(dom.get('swap-auto-route-badge').textContent, 'NEAR 最优路由');
     assert.ok(
       warnings.some((w) => w.includes('Domain resolveSwapRouteBadgeText unavailable')),
@@ -138,7 +136,5 @@ test('C3-SWAP-EXEC: Domain 符号缺失时显式回退旧实现并 console.warn 
   } finally {
     globalThis.NearCAFramework = prevFw;
     console.warn = prevWarn;
-    delete require.cache[entry];
-    require('../src/ui-controller.js');
   }
 });

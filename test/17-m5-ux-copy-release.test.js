@@ -9,13 +9,12 @@ const {
   state
 } = require('./helpers.js');
 
-test('M5.1: 6-file cache version parity', () => {
+test('M5.1: cache version parity across shipped entry points', () => {
   const swText = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  const headText = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/index-html/000-head-shell.part.html'), 'utf8');
+  const indexText = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
   const onboardText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
-  const footerText = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/index-html/090-scripts-footer.part.html'), 'utf8');
-  const coreText = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/000-core.part.js'), 'utf8');
-  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
+  const coreText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/core.mjs'), 'utf8');
+  const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/wc.mjs'), 'utf8');
 
   const swCacheMatch = swText.match(/const\s+CACHE_NAME\s*=\s*'nexus-wallet-v([^']+)'/);
   assert.ok(swCacheMatch, 'sw.js should define CACHE_NAME');
@@ -30,11 +29,10 @@ test('M5.1: 6-file cache version parity', () => {
   };
 
   extractVersions(swText, 'sw.js');
-  extractVersions(headText, '000-head-shell.part.html');
+  extractVersions(indexText, 'index.html');
   extractVersions(onboardText, 'AppShellViews.jsx');
-  extractVersions(footerText, '090-scripts-footer.part.html');
-  extractVersions(coreText, '000-core.part.js');
-  extractVersions(wcText, '230-walletconnect.part.js');
+  extractVersions(coreText, 'surface/core.mjs');
+  extractVersions(wcText, 'surface/wc.mjs');
 });
 
 test('M5.2: style.css has pan-y chart touch-action, badge-rose & 375px narrow-screen rules', () => {
@@ -63,7 +61,7 @@ test('M5.3: i18nDict has TP/SL modal keys in zh and en and zero raw developer ja
   }
 });
 
-test('M5.4: 240-lifecycle.part.js has no zombie hub-mpc references', () => {
-  const lifecycleText = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
+test('M5.4: lifecycle surface has no zombie hub-mpc references', () => {
+  const lifecycleText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/lifecycle.mjs'), 'utf8');
   assert.ok(!/recomputeHubMpcAddress|copyHubMpcAddress|executeHubMpcSign|hub-mpc-/i.test(lifecycleText));
 });

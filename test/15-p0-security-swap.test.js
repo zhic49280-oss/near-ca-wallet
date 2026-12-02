@@ -30,10 +30,9 @@ test('P0.1: Vault refuses empty overwrite & biometricEnabled=false disables biom
     });
     assert.equal(uiController.shouldEnableAppLockForWallet(bioOff, { nativePlugin: {} }), false);
 
-    // Verify zero calls to removed PIN helpers in 010-security.part.js
-    const secSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-    assert.equal(/\bopenSetWalletPinPrompt\s*\(/.test(secSrc), false);
-    assert.equal(/\bhasConfiguredWalletPin\b/.test(secSrc), false);
+    // PIN 体系已删除：旧 010-security 分片的入口不再存在（行为断言替代源码扫描）。
+    assert.equal(uiController.openSetWalletPinPrompt, undefined);
+    assert.equal(state.hasConfiguredWalletPin, undefined);
   });
 });
 

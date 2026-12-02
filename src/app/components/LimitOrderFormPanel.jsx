@@ -1,6 +1,7 @@
 import { h, Fragment, render } from 'preact';
 import { useEffect, useLayoutEffect } from 'preact/hooks';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
+import { hasRealDocument } from './realDom.js';
 
 /**
  * 限价下单一栏（币种按钮 / 金额 / 目标价 / 预计获得 / 档位 / 有效期 / 提示 / 列表操作按钮）的
@@ -138,7 +139,7 @@ function syncTabLabels(vm) {
  * @returns {boolean} 是否已落笔（无 DOM 时 false）
  */
 export function applyLimitFormPanel(vm = null) {
-  if (!vm || typeof document === 'undefined') return false;
+  if (!vm || typeof document === 'undefined' || !hasRealDocument()) return false;
 
   renderTokenButton('limit-sell-token-btn', vm.sellTokenMeta);
   renderTokenButton('limit-buy-token-btn', vm.buyTokenMeta);

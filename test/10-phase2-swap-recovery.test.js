@@ -332,13 +332,26 @@ test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework ac
   );
   assert.ok(recoveryOrders.pop().followUpArcRelay, 'ARC Stage 2 failure must persist followUpArcRelay');
 
-  const detailCore = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/060-token-detail-core.part.js'), 'utf8');
-  assert.ok(detailCore.includes('notifyFrameworkState'), 'recordWalletActivity must notify Preact SwapHistoryPanel');
+  // recordWalletActivity → Preact 通知：直接 spy 框架通知入口验证真实调用（不再读分片源码）。
+  const fwHost = globalThis.NearCAFramework || (globalThis.NearCAFramework = {});
+  const prevNotify = fwHost.notifyFrameworkState;
+  const notifiedTopics = [];
+  fwHost.notifyFrameworkState = (topic) => { notifiedTopics.push(topic); };
+  const prevWalletsNotify = state.wallets;
+  const prevActiveNotify = state.activeWalletId;
+  try {
+    const wActivity = state.normalizeWalletRecord({ id: 'w_activity_notify', mnemonic: TEST_MNEMONIC, nearAddress: 'a'.repeat(64) });
+    state.wallets = [wActivity];
+    state.activeWalletId = wActivity.id;
+    uiController.recordWalletActivity(wActivity, { type: 'swap', symbol: 'NEAR', chain: 'near', amount: 1, txHash: 'notify_test' });
+    assert.deepEqual(notifiedTopics, ['swap'], 'recordWalletActivity must notify Preact SwapHistoryPanel');
+  } finally {
+    state.wallets = prevWalletsNotify;
+    state.activeWalletId = prevActiveNotify;
+    fwHost.notifyFrameworkState = prevNotify;
+  }
 
-  const secPart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-  const lifecyclePart = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
-  assert.ok(secPart.includes('handleForegroundResume('), 'Visibility restore in security lifecycle must delegate to handleForegroundResume');
-  assert.ok(lifecyclePart.includes('startOrderStatusPolling(false)'), 'Foreground resume must call startOrderStatusPolling(false) to avoid duplicate poll request');
+  // 前台恢复/可见性恢复的调用链由 Preact E2E 覆盖；旧 010/240 分片源码检查随 F4 删除。
 
   await withMockedStorage({}, async () => {
     state.initState();

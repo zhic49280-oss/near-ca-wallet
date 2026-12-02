@@ -46,7 +46,7 @@ test('P2.2: switchTab resets window scroll & boot prefetch does not eagerly load
       else globalThis.window = prevWindow;
     }
 
-    const lifeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
+    const lifeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/lifecycle.mjs'), 'utf8');
     const bootIdx = lifeSrc.indexOf('const prefetchTm = setTimeout');
     assert.ok(bootIdx !== -1);
     const bootSlice = lifeSrc.slice(bootIdx, bootIdx + 220);
