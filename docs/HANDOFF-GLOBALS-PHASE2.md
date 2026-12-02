@@ -36,17 +36,14 @@
 
 ---
 
-## 3. 活跃 Worktree 状态（重要：若切新会话，勿忘先处理/清理）
+## 3. 挂起分支现场（已安全保存并清理 worktree）
 
-当前有两个 share worktree 待处理：
-1. **`swarm-chains-ports-wire-1c031d2f`（已提交待合入）**
-   - 路径：`C:\Users\35337\.gemini\antigravity\worktrees\61ada652-252c-4386-af6c-60e0f9b4f22b\swarm-chains-ports-wire-1c031d2f`
-   - 分支 / 提交：`swarm-chains-ports-wire-1c031d2f` @ `dc87abf554437efd95901610fec49bb1a82eab49`
-   - 状态：**已完成并提交**（21 个 `src/chains/**` 文件，`NearCA*` 读端已清零，`check:deps`/`check:file-size`/`npm run build` 全过）。之所以未直接合入主仓，是因为它依赖 `src/app/composition/contracts-ports.mjs` 补齐 `earn`、`intents`、`send`、`nearStorageTools` 端口（否则 `earn-limit-wiring.spec.mjs` 与 `legacy-shells.spec.mjs` 会报红）；下个会话补好 `contracts-ports.mjs` 后可直接 `git merge dc87abf554437efd95901610fec49bb1a82eab49`。
-   - 另在板消息 `#47` 提醒：`dapp-browser.mjs` 需向 `ctx` 传递 `recordWalletActivity`（或 `recordActivity`）。
-2. **`swarm-store-ports-wire-3c575c71`**
-   - 路径：`C:\Users\35337\.gemini\antigravity\worktrees\61ada652-252c-4386-af6c-60e0f9b4f22b\swarm-store-ports-wire-3c575c71`
-   - 状态：工作区干净，尚未提交。
+两个并行 worker 的成果已分别保存为本地分支（原 worktree 已停机清理，防止额度耗尽空转）：
+1. **分支 `wip/chains-ports-wire`（`dc87abf554437efd95901610fec49bb1a82eab49`）**
+   - **已完成并通过校验**：21 个 `src/chains/**` 文件已清零 `NearCA*` 读端（`check:deps`/`check:file-size`/`npm run build` 全过）。之所以暂未合入 `refactor/layered-architecture`，是因为依赖 `contracts-ports.mjs` 补齐 `earn`、`intents`、`send`、`nearStorageTools` 端口（否则 `earn-limit-wiring.spec.mjs` 与 `legacy-shells.spec.mjs` 会报红）。
+   - 另提醒：`dapp-browser.mjs` 需向 `ctx` 传递 `recordWalletActivity`（或 `recordActivity`）。
+2. **分支 `wip/store-ports-wire`（`7e78aa48dd190feeb5367877b7cf8e48fab677d7`，WIP 快照）**
+   - **未验证 WIP 快照**：包含 29 个修改/新增文件（`src/app/{composition,store}/**`、`src/domain/{perps,swap}/**`、`src/infra/{token-icons,walletconnect/module-bridge}.mjs`），覆盖 `contracts-ports.mjs`、`platform-ports.mjs`、`state-core.mjs`、`state-surface.mjs`、`core-host.mjs`、`swap-orders.mjs` 等端口接线。合入前需检视 diff 并跑 `check:deps` + `npm run build` + `npx vitest run` 验证（注意该快照同时包含了 `e2e-hooks` 之后的 `test-hooks.mjs` 与 `contracts-ports.mjs`）。
 
 > **清理提醒（AGENTS §11）**：任何时候删除 worktree 前，必须先 `cmd /c rmdir <worktree>\node_modules` 解除 junction 链接，再清理目录，严禁直接递归删除。
 
@@ -117,7 +114,9 @@
   npm run build && npx vitest run && npm run check:deps && npm run check:ui-globals
 
 然后按以下顺序收尾（每步独立 worktree + node_modules junction，不 push、不合并 main、不放宽断言）：
-1. 完成 `src/` 剩余 `NearCA*` 读端改端口（`src/chains/**` 已完成在提交 `dc87abf554437efd95901610fec49bb1a82eab49` / 分支 `swarm-chains-ports-wire-1c031d2f`，补齐 `contracts-ports.mjs` 的 `earn`/`intents`/`send`/`nearStorageTools` 后直接合入；并补齐 `state-core`, `state-surface`, `core-host`, `swap-orders`, `dapp-browser` 等 `src/app/` 端口）。
+1. 检视并合入已保存的两个本地分支（注意先看 diff 并补齐/验证，避免重复劳动）：
+   - `wip/chains-ports-wire`（`dc87abf5`：`src/chains/**` 21 文件 `NearCA*` 读端已清零）
+   - `wip/store-ports-wire`（`7e78aa48`：`src/app/`+`src/domain/`+`src/infra/` 29 文件 WIP 快照，需检查并跑通 `check:deps` + `npm run build` + `npx vitest run`）
 2. 迁移最后 3 个浏览器 E2E（`96-swap-orders`, `96-walletconnect`, `97-framework-state-topic`）到 `window.__TEST_HOOKS__`，并清理剩余 9 个 `test/unit/*.spec.mjs` 残留（含修复 `state-publish.spec.mjs:40` 自等断言）。
 3. 迁移 `test/helpers.js` + `test/*.test.js`（Group 2 共 19 个 Node 测试）摆脱 `NearCA*` 全局注入。
 4. 删除 `src/app/store/legacy-globals.mjs` 与 8 个写端文件的 `NearCA*` 全局发布，清理 `contracts-ports.mjs:3` 注释的 `loadSrcModule` 字样，运行 `node scripts/check-ui-globals.js --write-baseline` 把 `docs/ui-globals-baseline.json` 清零。
