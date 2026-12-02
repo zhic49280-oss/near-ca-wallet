@@ -76,7 +76,7 @@ describe('Infra · lazy-script-loader 常量与归一', () => {
     expect(hasScriptGlobalSentinel('ethers.umd.min.js', null)).toBe(false);
   });
 
-  it('Infra 统一出口导出了调度器（浏览器 NearCAInfra 同一实现）', () => {
+  it('Infra 统一出口导出了调度器（与 store 共用同一实现）', () => {
     expect(typeof infra.createLazyScriptLoader).toBe('function');
     expect(typeof infra.createSheetRegistry).toBe('function');
     expect(typeof infra.planSheetOpen).toBe('function');

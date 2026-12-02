@@ -1,8 +1,8 @@
 // 旧分片 chain-contracts / near-intents 收口成薄壳后的真实行为验收：
-// 1) 全局出口（NearCAContracts / NearCAIntents）键集合与 typeof 与迁移前基线逐字一致（真实对象比对）；
+// 1) 表面出口（contracts-surface / intents-api）键集合与 typeof 与迁移前基线逐字一致（真实对象比对）；
 // 2) 薄壳 → 宿主的接线：常量共享同一引用、别名保持同一函数对象、桥接模块是同一命名空间；
 // 3) 已下沉函数的已知答案（精度换算、EVM chainId、Gas 预留、Taproot scriptPubKey、i18n 拦截文案）；
-// 4) 结构红线：每片 legacy 分片 < 60 行（收口目标，超过即视为把实现写回旧层）。
+// 4) 结构红线：每片 surface 模块 <= 600 行（收口目标，超过即视为把实现写回表层）。
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -15,6 +15,9 @@ import * as evmRegistry from '../../src/chains/evm/registry.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.mjs';
+import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.mjs';
+import * as chainsShared from '../../src/chains/shared/index.mjs';
+import * as infraMod from '../../src/infra/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import * as limitExecute from '../../src/domain/limit/execute.mjs';
 import * as earnMetrics from '../../src/domain/earn/metrics.mjs';
@@ -23,26 +26,26 @@ import * as earnExit from '../../src/domain/earn/exit.mjs';
 import * as earnPositions from '../../src/domain/earn/positions.mjs';
 import * as earnErrors from '../../src/domain/earn/errors.mjs';
 import { createIntentsHosts } from '../../src/domain/swap/intents-hosts.mjs';
-import { getExecutionBridge } from '../../src/domain/bridge/legacy-bridge.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const srcRequire = createRequire(path.join(ROOT, 'src', 'chain-contracts.js'));
 const rootRequire = createRequire(path.join(ROOT, 'package.json'));
 
-rootRequire('./src/app-bundle.js'); // 旧全局表面（infra/contracts/intents）由唯一产物发布
-const infra = globalThis.NearCAInfra;
-const cryptoEngine = globalThis.NearCACrypto;
-const contracts = globalThis.NearCAContracts;
-const intents = globalThis.NearCAIntents;
+const bundle = rootRequire('./src/app-bundle.js');
+const infra = bundle.infra;
+const cryptoEngine = bundle.crypto;
+const contracts = bundle.contracts;
+const intents = bundle.intents;
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'test', 'fixtures', 'legacy-exports-baseline.json'), 'utf8'));
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const legacyHostOpts = () => ({
-  root: globalThis,
+  root: {},
   safeRequire: srcRequire,
-  getInfra: () => globalThis.NearCAInfra || srcRequire('./app-bundle.js').infra,
-  getChainsShared: () => getExecutionBridge('chainsShared') || srcRequire('./chains/shared/index.mjs'),
+  getInfra: () => infra,
+  getChainsShared: () => srcRequire('./chains/shared/index.mjs'),
   ports: {
     amounts: amountsDomain,
     gas: amountsDomain,
@@ -65,19 +68,28 @@ function restoreShape(api) {
   return { keys, types };
 }
 
-describe('全局出口形状：收口后与迁移前逐字一致', () => {
-  it('NearCAContracts 键集合 + typeof 与基线一致（107 项）', () => {
+describe('表面出口形状：收口后与基线逐字一致', () => {
+  it('contracts 表面键集合 + typeof 与基线一致（107 项）', () => {
     const shape = restoreShape(contracts);
     expect(shape.keys).toEqual([...baseline.NearCAContracts.keys].sort());
     expect(shape.types).toEqual(baseline.NearCAContracts.types);
     expect(shape.keys.length).toBe(107);
+
+    const esmShape = restoreShape(esmContractsApi);
+    expect(esmShape.keys).toEqual(shape.keys);
+    expect(esmShape.types).toEqual(shape.types);
   });
 
-  it('NearCAIntents 键集合 + typeof 与基线一致（53 项）', () => {
+  it('intents 表面键集合 + typeof 与基线一致（53 项）', () => {
     const shape = restoreShape(intents);
     expect(shape.keys).toEqual([...baseline.NearCAIntents.keys].sort());
     expect(shape.types).toEqual(baseline.NearCAIntents.types);
     expect(shape.keys.length).toBe(53);
+
+    const esmIntents = createIntentsApi({ root: {}, getInfra: () => infraMod });
+    for (const key of shape.keys) {
+      expect(typeof esmIntents[key], `esmIntents.${key}`).toBe(shape.types[key]);
+    }
   });
 
   it('键的顺序也与迁移前逐字一致（比较 Object.keys 插入序，不是排好序的集合）', () => {
@@ -86,11 +98,11 @@ describe('全局出口形状：收口后与迁移前逐字一致', () => {
     expect(Object.keys(intents)).toEqual(baseline.NearCAIntents.keys);
   });
 
-  it('NearCA.contracts / NearCA.intents 指向同一对象，CommonJS 出口也是同一对象', () => {
-    expect(globalThis.NearCA.contracts).toBe(contracts);
-    expect(globalThis.NearCA.intents).toBe(intents);
-    expect(globalThis.NearCAContracts).toBe(contracts);
-    expect(globalThis.NearCAIntents).toBe(intents);
+  it('bundle.contracts / bundle.intents 与顶层 CommonJS 转发指向同一对象', () => {
+    expect(bundle.contracts).toBe(contracts);
+    expect(bundle.intents).toBe(intents);
+    expect(bundle.executeOnChainStaking).toBe(contracts.executeOnChainStaking);
+    expect(bundle.fetchLiveStakingMetrics).toBe(contracts.fetchLiveStakingMetrics);
   });
 
   it('历史别名仍是同一函数对象（executePoolStake ≡ executeOnChainStaking，fetchAllStakingRates ≡ fetchLiveStakingMetrics）', () => {
@@ -106,7 +118,7 @@ describe('数据表只传引用，绝不复制（复制会让指标回填 / 链�
   const nearRefDexCjs = srcRequire('./chains/near/ref-dex.mjs');
 
   it('EVM_CHAINS 读穿透到 Chains 注册表：逐链等于唯一实现，且只读（不是快照副本）', () => {
-    // F4：产物自带 NearCAExecution.chainsShared（vite 侧实例），与测试的 createRequire 实例是两份 ESM；
+    // 产物自带 chainsShared 实例，与测试的 createRequire 实例是两份 ESM；
     // 跨加载器无法比对象身份，改为逐链逐值相等 + 只读代理 + 写入失败（仍能证明没有字面量副本）。
     expect(Object.keys(contracts.EVM_CHAINS)).toEqual(Object.keys(evmRegistryCjs.EVM_CHAINS));
     for (const chainKey of Object.keys(evmRegistryCjs.EVM_CHAINS)) {
@@ -189,9 +201,9 @@ describe('薄壳 → 宿主接线：常量共享同一引用、桥接是同一�
 
 describe('薄壳 → 宿主接线：near-intents', () => {
   const hosts = createIntentsHosts({
-    root: globalThis,
+    root: {},
     safeRequire: srcRequire,
-    getInfra: () => globalThis.NearCAInfra || srcRequire('./app-bundle.js').infra,
+    getInfra: () => infra,
     consts: {}
   });
 
@@ -248,7 +260,7 @@ describe('结构红线（F4）：旧分片已删除，chain-contracts / near-int
     }
   });
 
-  it('全局出口键数仍与迁移前冻结快照一致（NearCAContracts 107 / NearCAIntents 53）', () => {
+  it('表面出口键数仍与迁移前冻结快照一致（contracts 107 / intents 53）', () => {
     expect(Object.keys(contracts).length).toBe(107);
     expect(Object.keys(intents).length).toBe(53);
   });

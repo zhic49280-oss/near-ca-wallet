@@ -1,7 +1,15 @@
 // Chains 层 · NEAR 账户适配（src/chains/near/account.mjs）真实行为测试。
 // 只调用模块对外导出的函数 + 模拟 RPC 节点；不读源码文本、不做字符串断言。
-import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import * as accountMod from '../../src/chains/near/account.mjs';
+import * as chainsShared from '../../src/chains/shared/index.mjs';
+import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
+import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
+import * as infraMod from '../../src/infra/index.mjs';
+import * as cryptoMod from '../../src/infra/crypto/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+
+vi.mock('../../src/chains/near/account.mjs', { spy: true });
 import {
   NearAccountError,
   classifyNearRpcResponse,
@@ -29,8 +37,6 @@ import {
   encodeU128LE,
   sha256Bytes
 } from '../../src/chains/near/transfer.mjs';
-
-const require = createRequire(import.meta.url);
 
 const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function base58(bytes) {
@@ -358,22 +364,45 @@ describe('sendNearActions：真实构造、真实 Ed25519 签名、广播一次'
   });
 });
 
-describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => {
-  const chainContracts = require('../../src/app-bundle.js').contracts;
-  const accountMod = require('../../src/chains/near/account.mjs');
-
-  // 桥接在旧层只解析一次并缓存，所以探针必须在第一次调用前安装好，并在本组测试内共享。
-  // 放在 beforeAll：describe 体在收集阶段执行，会早于上面的桥接测试，导致探针被覆盖。
-  const bridgeCalls = [];
-  const proxy = {};
-  for (const [key, value] of Object.entries(accountMod)) {
-    proxy[key] = typeof value === 'function'
-      ? (...args) => { bridgeCalls.push(key); return value(...args); }
-      : value;
-  }
-  beforeAll(() => {
-    globalThis.NearCAExecution = { ...(globalThis.NearCAExecution || {}), nearAccount: proxy };
+function createTestNearHosts(cooldownStore = Object.create(null)) {
+  const ENDPOINTS = ['https://free.rpc.fastnear.com', 'https://near.drpc.org', 'https://rpc.mainnet.near.org'];
+  const rpcRegistry = chainsShared.createChainRpcPoolRegistry({
+    getInfra: () => infraMod,
+    shouldCooldown: infraMod.shouldCooldownHttpError,
+    nearEndpoints: ENDPOINTS,
+    nearCooldownStore: cooldownStore
   });
+  const rt = {
+    root: {},
+    getInfra: () => infraMod,
+    V1_SIGNER_CONTRACT: 'v1.signer',
+    NEAR_EXPLORER_TX: 'https://nearblocks.io/txns/',
+    getNearRpcPool: () => rpcRegistry.getNearRpcPool(),
+    translateInfraRequestError: (err, infra) => chainsShared.translateInfraRequestError(err, infra, (zh) => zh),
+    getCryptoEngine: () => cryptoMod.crypto,
+    t: (zh) => zh,
+    toBaseUnits: amountsDomain.toBaseUnits,
+    fromBaseUnits: amountsDomain.fromBaseUnits,
+    base64ToBytes: cryptoMod.base64ToBytes,
+    fetchJsonWithTimeout: (url, options = {}, timeoutMs = 8000) => chainsShared.fetchJsonWithTimeout({ url, options, timeoutMs, infra: infraMod, translate: (zh) => zh }),
+    fetchFastNearAccountFt: async () => ({}),
+    ensureWalletSigningKeysAsync: async (w) => w,
+    resolveWalletChainBalance: () => 0,
+    validateSufficientChainBalance: () => {},
+    withQuoteCacheAndDedup: (_k, _ttl, fn) => fn(),
+    toUserFriendlyError: (err, z, e) => chainsShared.toUserFriendlyError(err, z, e, { lang: 'zh' }),
+    api: {}
+  };
+  const near = createNearContractsHost({ rt }, {});
+  const refdex = createNearRefDexContractsHost({ rt, consts: {} }, {
+    requireNearAccountChains: near.requireNearAccountChains,
+    nearRpcPostAsync: near.nearRpcPostAsync
+  });
+  return { near, refdex, ENDPOINTS };
+}
+
+describe('NEAR 宿主是薄 delegate：真实调用 Chains 适配器', () => {
+  const { near, refdex } = createTestNearHosts();
 
   it('signAndSendNearFunctionCall 走 Chains 的 action 编码 + 广播实现', async () => {
     const broadcasts = [];
@@ -387,7 +416,7 @@ describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => 
       return jsonResponse({ jsonrpc: '2.0', id: body.id, result: { status: { SuccessValue: '' }, transaction: { hash: 'DELEGATED_TX' } } });
     };
     try {
-      const txHash = await chainContracts.signAndSendNearFunctionCall({
+      const txHash = await near.signAndSendNearFunctionCall({
         accountId: 'alice.near',
         publicKeyStr: RFC_PUB_KEY,
         privateKeyStr: RFC_PRIVATE_KEY,
@@ -399,16 +428,16 @@ describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => 
       });
       expect(txHash).toBe('DELEGATED_TX');
       expect(broadcasts).toHaveLength(1);
-      expect(bridgeCalls).toContain('encodeFunctionCallAction');
-      expect(bridgeCalls).toContain('sendNearActions');
+      expect(accountMod.encodeFunctionCallAction).toHaveBeenCalled();
+      expect(accountMod.sendNearActions).toHaveBeenCalled();
     } finally {
       globalThis.fetch = realFetch;
     }
   });
 
   it('getWalletNearSignerCredentials / viewNearContractCall 也走同一份 Chains 实现', async () => {
-    expect(chainContracts.getWalletNearSignerCredentials({ nearNamedAccount: 'alice.near' })).toMatchObject({ accountId: 'alice.near' });
-    expect(bridgeCalls).toContain('shapeNearSignerCredentials');
+    expect(near.getWalletNearSignerCredentials({ nearNamedAccount: 'alice.near' })).toMatchObject({ accountId: 'alice.near' });
+    expect(accountMod.shapeNearSignerCredentials).toHaveBeenCalled();
 
     const realFetch = globalThis.fetch;
     globalThis.fetch = async (url, options = {}) => {
@@ -416,8 +445,8 @@ describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => 
       return jsonResponse({ jsonrpc: '2.0', id: body.id, result: { result: jsonBytes('12345') } });
     };
     try {
-      expect(await chainContracts.viewNearContractCall('wrap.near', 'ft_balance_of', { account_id: 'alice.near' })).toBe('12345');
-      expect(bridgeCalls).toContain('viewNearContractCall');
+      expect(await refdex.viewNearContractCall('wrap.near', 'ft_balance_of', { account_id: 'alice.near' })).toBe('12345');
+      expect(accountMod.viewNearContractCall).toHaveBeenCalled();
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -425,8 +454,8 @@ describe('旧分片 080 是薄 delegate：真实调用 Chains 适配器', () => 
 });
 
 describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/网络错才换节点', () => {
-  const chainContracts = require('../../src/app-bundle.js').contracts;
-  const ENDPOINTS = ['https://free.rpc.fastnear.com', 'https://near.drpc.org', 'https://rpc.mainnet.near.org'];
+  const cooldownStore = Object.create(null);
+  const { near, ENDPOINTS } = createTestNearHosts(cooldownStore);
   const payload = {
     jsonrpc: '2.0',
     id: 'ak',
@@ -441,8 +470,7 @@ describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/�
     calls = [];
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.now() + 60 * 60_000);
-    const store = globalThis.__nearRpc429Until || (globalThis.__nearRpc429Until = Object.create(null));
-    for (const key of Object.keys(store)) delete store[key];
+    for (const key of Object.keys(cooldownStore)) delete cooldownStore[key];
   });
 
   afterEach(() => {
@@ -463,7 +491,7 @@ describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/�
       id: 'ak',
       error: { code: -32000, data: { error_message: 'UNKNOWN_ACCOUNT: account does not exist' } }
     }, 200));
-    const res = await chainContracts.nearRpcPostAsync(payload, 4000);
+    const res = await near.nearRpcPostAsync(payload, 4000);
     expect(res.error).toBeTruthy();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toBe(ENDPOINTS[0]);
@@ -473,7 +501,7 @@ describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/�
     mock((url) => (url === ENDPOINTS[0]
       ? jsonResponse({ jsonrpc: '2.0', id: 'ak', error: { code: -429, message: 'rate limit exceeded' } }, 200)
       : jsonResponse({ jsonrpc: '2.0', id: 'ak', result: { nonce: 1, block_hash: BLOCK_HASH } }, 200)));
-    const res = await chainContracts.nearRpcPostAsync(payload, 4000);
+    const res = await near.nearRpcPostAsync(payload, 4000);
     expect(res.result).toMatchObject({ nonce: 1 });
     expect(calls).toEqual([ENDPOINTS[0], ENDPOINTS[1]]);
   });
@@ -483,7 +511,7 @@ describe('旧分片 nearRpcPostAsync：确定性错误不重试、只有限流/�
       if (url === ENDPOINTS[0]) throw new TypeError('Failed to fetch');
       return jsonResponse({ jsonrpc: '2.0', id: 'ak', result: { nonce: 2, block_hash: BLOCK_HASH } }, 200);
     });
-    const res = await chainContracts.nearRpcPostAsync(payload, 4000);
+    const res = await near.nearRpcPostAsync(payload, 4000);
     expect(res.result).toMatchObject({ nonce: 2 });
     expect(calls).toEqual([ENDPOINTS[0], ENDPOINTS[1]]);
   });

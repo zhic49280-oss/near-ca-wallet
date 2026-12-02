@@ -1,7 +1,14 @@
 // 行为单元测试：验证 NEAR / Staking / Storage / Ref-DCL 迁移到 src/chains/near/*.mjs 后的真实执行、
-// 桥接发布（NearCAExecution）、本地前置校验、交易构造与错误映射（零源码字符串断言）。
+// ESM 模块导出（无私钥泄漏）、本地前置校验、交易构造与错误映射（零源码字符串断言）。
 import { createRequire } from 'node:module';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import * as txExecMod from '../../src/chains/near/tx-exec.mjs';
+import * as keysExecMod from '../../src/chains/near/keys-exec.mjs';
+import * as stakingMetricsMod from '../../src/chains/near/staking-metrics.mjs';
+import * as stakingExecMod from '../../src/chains/near/staking-exec.mjs';
+import * as refDexExecMod from '../../src/chains/near/ref-dex-exec.mjs';
+import * as storageMiscMod from '../../src/chains/near/storage-misc.mjs';
+import * as earnMultichainExitMod from '../../src/chains/near/earn-multichain-exit.mjs';
 import {
   executeNearActionsBatch,
   executeNearNativeTransfer,
@@ -43,26 +50,22 @@ const require = createRequire(import.meta.url);
 const zh = (z) => z;
 const en = (_z, e) => e;
 
-describe('chains-near-bridge：浏览器桥接发布与私钥零泄漏校验', () => {
-  beforeEach(() => { delete globalThis.NearCAExecution; });
-  afterEach(() => { delete globalThis.NearCAExecution; });
-
-  it('domain/earn/index.mjs 发布 7 个新的 NEAR Chains 桥接命名空间且无钱包/私钥字段', async () => {
-    await import('../../src/domain/earn/index.mjs?bust=' + Date.now());
-    const host = globalThis.NearCAExecution || {};
-    const expectedBridges = [
-      'nearTxExec',
-      'nearKeysExec',
-      'nearStakingMetrics',
-      'nearStakingExec',
-      'nearRefDexExec',
-      'nearStorageMisc',
-      'nearEarnMultichainExit'
-    ];
+describe('chains-near-esm：7 个 NEAR Chains 模块直接 ESM 导出且私钥零泄漏', () => {
+  it('7 个 NEAR Chains 模块只导出函数且不含任何钱包/私钥字段', () => {
+    const modules = {
+      txExec: txExecMod,
+      keysExec: keysExecMod,
+      stakingMetrics: stakingMetricsMod,
+      stakingExec: stakingExecMod,
+      refDexExec: refDexExecMod,
+      storageMisc: storageMiscMod,
+      earnMultichainExit: earnMultichainExitMod
+    };
     const forbidden = new Set(['privateKey', 'nearPrivateKey', 'mnemonic', 'wallet', 'secretKey', 'seed', 'nearPrivateSeedHex']);
-    for (const name of expectedBridges) {
-      expect(host[name], `NearCAExecution.${name}`).toBeTruthy();
-      for (const [k, v] of Object.entries(host[name])) {
+    for (const [name, mod] of Object.entries(modules)) {
+      const entries = Object.entries(mod);
+      expect(entries.length, `${name} must export functions`).toBeGreaterThan(0);
+      for (const [k, v] of entries) {
         expect(forbidden.has(k), `${name}.${k} must not leak secret keys`).toBe(false);
         expect(typeof v).toBe('function');
       }

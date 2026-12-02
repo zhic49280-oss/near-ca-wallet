@@ -79,22 +79,25 @@ describe('精度换算（旧分片导出面保留，已知答案）', () => {
   });
 });
 
-describe('桥接发布：唯一实现取自 Chains / Domain，而不是旧分片的副本', () => {
-  it('NearCAExecution.bytes 就是 src/chains/utils/bytes.mjs 的同一模块命名空间', async () => {
-    const bridge = await import('../../src/domain/bridge/legacy-bridge.mjs');
+describe('唯一实现取自 Chains / Domain + 组合根端口（而非旧分片副本）', () => {
+  it('bytes 编码助手由 src/chains/utils/bytes.mjs 唯一提供并与 Crypto Engine 一致', async () => {
     const bytesMod = await import('../../src/chains/utils/bytes.mjs');
-    expect(bridge.getExecutionBridge('bytes')).toBe(bytesMod);
+    const sample = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+    expect(bytesMod.bytesToHex(sample)).toBe(cryptoEngine.bytesToHex(sample));
+    expect(Array.from(bytesMod.hexToBytes('deadbeef'))).toEqual([0xde, 0xad, 0xbe, 0xef]);
+    expect(bytesMod.bytesToBase64(sample)).toBe(cryptoEngine.bytesToBase64(sample));
+    expect(Array.from(bytesMod.base64ToBytes(bytesMod.bytesToBase64(sample)))).toEqual([0xde, 0xad, 0xbe, 0xef]);
   });
 
-  it('NearCAExecution.earnMetrics 同时提供 APY 归一与格式化（旧分片一个桥接够用）', async () => {
-    const bridge = await import('../../src/domain/bridge/legacy-bridge.mjs');
+  it('earnMetrics 端口直接指向 Domain metrics.mjs，并与 format-metrics 共享同一格式化函数', async () => {
+    const { buildDefaultContractsDomainPorts } = await import('../../src/app/composition/contracts-ports.mjs');
     const metricsMod = await import('../../src/domain/earn/metrics.mjs');
     const formats = await import('../../src/domain/earn/format-metrics.mjs');
-    const published = bridge.getExecutionBridge('earnMetrics');
-    expect(published).toBe(metricsMod);
-    expect(published.formatCompactNumber).toBe(formats.formatCompactNumber);
-    expect(published.runTasksWithLimit).toBe(metricsMod.runTasksWithLimit);
-    expect(published.boundedApy).toBe(metricsMod.boundedApy);
+    const ports = buildDefaultContractsDomainPorts();
+    expect(ports.earnMetrics).toBe(metricsMod);
+    expect(ports.earnMetrics.formatCompactNumber).toBe(formats.formatCompactNumber);
+    expect(typeof ports.earnMetrics.runTasksWithLimit).toBe('function');
+    expect(typeof ports.earnMetrics.boundedApy).toBe('function');
   });
 });
 

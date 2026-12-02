@@ -127,10 +127,9 @@ describe('旧分片 000 的 EVM 配置 = 注册表（同一份数据，不是副
     expect(chain.getNativeGasReserve('unknown-chain')).toBe(0);
   });
 
-  it('浏览器桥接 NearCAExecution.evm 暴露旧分片需要的全部新入口（Domain 出口发布）', async () => {
-    await import('../../src/domain/send/index.mjs'); // 触发 publishExecutionBridge('evm', chains/evm/index.mjs)
-    const published = globalThis.NearCAExecution && globalThis.NearCAExecution.evm;
-    expect(published).toBeTruthy();
+  it('Chains EVM 统一出口（src/chains/evm/index.mjs）暴露完整入口并与注册表共享同一引用', async () => {
+    const evmChains = await import('../../src/chains/evm/index.mjs');
+    expect(evmChains.EVM_CHAINS).toBe(registry.EVM_CHAINS);
     for (const name of [
       'EVM_CHAINS',
       'getEvmChainGasReserve',
@@ -141,10 +140,10 @@ describe('旧分片 000 的 EVM 配置 = 注册表（同一份数据，不是副
       'isValidEvmAddress',
       'assertPositiveBaseUnits'
     ]) {
-      expect(published[name], `NearCAExecution.evm.${name}`).toBeDefined();
+      expect(evmChains[name], `evmChains.${name}`).toBeDefined();
     }
-    expect(published.EVM_CHAINS.base.chainId).toBe(8453);
-    expect(published.encodeErc20TransferCalldata({ to: '0x3535353535353535353535353535353535353535', amountRaw: '1' }).slice(0, 10))
+    expect(evmChains.EVM_CHAINS.base.chainId).toBe(8453);
+    expect(evmChains.encodeErc20TransferCalldata({ to: '0x3535353535353535353535353535353535353535', amountRaw: '1' }).slice(0, 10))
       .toBe('0xa9059cbb');
   });
 

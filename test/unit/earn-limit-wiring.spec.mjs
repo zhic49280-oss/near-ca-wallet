@@ -52,8 +52,8 @@ describe('legacy shard delegates · earn', () => {
 });
 
 describe('legacy shard delegates · limit / DCL', () => {
-  beforeEach(() => { delete globalThis.NearCAExecution; bundle.installContractsDomainPorts(); });
-  afterEach(() => { delete globalThis.NearCAExecution; bundle.installContractsDomainPorts(); vi.restoreAllMocks(); });
+  beforeEach(() => { bundle.installContractsDomainPorts(); });
+  afterEach(() => { bundle.installContractsDomainPorts(); vi.restoreAllMocks(); });
 
   it('routes DCL swaps through injected limit port with swap ports', async () => {
     const captured = [];

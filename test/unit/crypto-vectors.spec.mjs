@@ -14,7 +14,7 @@ const hex = (bytes) => Buffer.from(bytes).toString('hex');
 const utf8 = (s) => new TextEncoder().encode(s);
 const fromHex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
 
-// 迁移前 `Object.keys(globalThis.NearCACrypto)` 的完整清单（60 项，顺序即历史顺序）。
+// 历史表面 `Object.keys(crypto)` 的完整清单（60 项，顺序即历史顺序）。
 const EXPECTED_SURFACE = [
   'getBip39Wordlist',
   'getBip39WordSet',
@@ -82,7 +82,7 @@ const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abando
 const BIP39_SEED_TREZOR =
   'c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04';
 
-describe('API 表面等价（NearCAInfra.crypto === 旧 NearCACrypto）', () => {
+describe('API 表面等价（infra.crypto === bundle.crypto）', () => {
   it('键集合与迁移前完全一致（同名同序，60 个，一个不少）', () => {
     expect(Object.keys(crypto)).toEqual(EXPECTED_SURFACE);
   });
@@ -94,9 +94,8 @@ describe('API 表面等价（NearCAInfra.crypto === 旧 NearCACrypto）', () => 
     expect(EXPECTED_SURFACE.map((k) => typeof crypto[k])).toEqual(expectedTypes);
   });
 
-  it('旧全局 NearCACrypto 就是 NearCAInfra.crypto（薄 shim 不再自带实现）', () => {
+  it('bundle.crypto 就是 infra.crypto（唯一实现，不重复构造）', () => {
     expect(legacyEngine).toBe(crypto);
-    expect(globalThis.NearCACrypto).toBe(crypto);
   });
 
   it('旧分片依赖的 __clearPbkdf2Cache 仍指向同一个缓存清理函数', () => {
@@ -352,35 +351,27 @@ describe('Chains 层 NEAR MPC 适配器（src/chains/near/mpc.mjs）', () => {
   });
 });
 
-describe('新分层不读全局 NearCACrypto（Chains 的 Ed25519 引擎来自 Infra）', () => {
-  it('删除全局 NearCACrypto 后 Solana 本地签名仍可用（64 字节真实签名）', async () => {
+describe('新分层直接使用 Infra Ed25519 引擎与端口注入', () => {
+  it('Solana 本地签名直接走 Infra 默认引擎且支持注入引擎（64 字节真实签名）', async () => {
     const { createLocalSolanaSigner } = require('../../src/chains/solana/transfer.mjs');
-    const saved = globalThis.NearCACrypto;
-    delete globalThis.NearCACrypto;
-    try {
-      const seedHex = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
-      const pub = await crypto.ed25519PublicKeyFromSeedAsync(seedHex);
-      const address = crypto.base58Encode(pub);
-      const signer = createLocalSolanaSigner({ seedHex, address });
-      const msg = utf8('solana-transfer-without-global');
-      const sig = await signer.signMessage(msg);
-      expect(sig.length).toBe(64);
-      expect(await crypto.ed25519VerifyAsync(sig, msg, pub)).toBe(true);
-    } finally {
-      globalThis.NearCACrypto = saved;
-    }
+    const seedHex = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
+    const pub = await crypto.ed25519PublicKeyFromSeedAsync(seedHex);
+    const address = crypto.base58Encode(pub);
+    const signer = createLocalSolanaSigner({ seedHex, address });
+    const msg = utf8('solana-transfer-without-global');
+    const sig = await signer.signMessage(msg);
+    expect(sig.length).toBe(64);
+    expect(await crypto.ed25519VerifyAsync(sig, msg, pub)).toBe(true);
+
+    const injectedSigner = createLocalSolanaSigner({ cryptoEngine: crypto, seedHex, address });
+    const sig2 = await injectedSigner.signMessage(msg);
+    expect(sig2).toEqual(sig);
   });
 
-  it('Domain 的 Solana 处理器不再依赖全局引擎（无全局也返回处理器）', () => {
+  it('Domain 的 Solana 处理器只依赖 contracts RPC 能力（无全局依赖）', () => {
     const { createSolanaTransferHandlers } = require('../../src/domain/send/solana-transfer.mjs');
-    const saved = globalThis.NearCACrypto;
-    delete globalThis.NearCACrypto;
-    try {
-      const handlers = createSolanaTransferHandlers({ contracts: { callSolanaRpc: async () => ({}) } });
-      expect(typeof handlers.executeNativeTransfer).toBe('function');
-      expect(createSolanaTransferHandlers({ contracts: {} })).toBe(null);
-    } finally {
-      globalThis.NearCACrypto = saved;
-    }
+    const handlers = createSolanaTransferHandlers({ contracts: { callSolanaRpc: async () => ({}) } });
+    expect(typeof handlers.executeNativeTransfer).toBe('function');
+    expect(createSolanaTransferHandlers({ contracts: {} })).toBe(null);
   });
 });

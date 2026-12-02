@@ -1,7 +1,12 @@
 // Chains 层 · Ref Finance / Rhea DCL（src/chains/near/ref-dex.mjs）真实行为测试。
 // 全部通过模块导出函数 + 注入的假节点/假 API 完成；成交金额与滑点边界用已知答案对照。
-import { describe, it, expect } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, it, expect, vi } from 'vitest';
+import * as refDexMod from '../../src/chains/near/ref-dex.mjs';
+import * as chainsShared from '../../src/chains/shared/index.mjs';
+import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
+import * as infraMod from '../../src/infra/index.mjs';
+
+vi.mock('../../src/chains/near/ref-dex.mjs', { spy: true });
 import {
   DCL_CONTRACT_ID,
   KNOWN_REF_V2_POOLS,
@@ -17,7 +22,6 @@ import {
   resolveNearDclPoolIds
 } from '../../src/chains/near/ref-dex.mjs';
 
-const require = createRequire(import.meta.url);
 const USDC = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 const QTC = 'qtc.omft.near';
 
@@ -317,20 +321,35 @@ describe('quoteNearRefFinanceSwap：多来源竞速与逐级回退', () => {
   });
 });
 
-describe('旧分片 120 是薄 delegate：注入端口后真实调用 Chains', () => {
-  const chainContracts = require('../../src/app-bundle.js').contracts;
-  const refDexMod = require('../../src/chains/near/ref-dex.mjs');
-
-  it('quoteNearRefFinanceSwap 走 Chains，RPC/HTTP 端口由旧层注入', async () => {
-    const bridgeCalls = [];
-    const proxy = {};
-    for (const [key, value] of Object.entries(refDexMod)) {
-      proxy[key] = typeof value === 'function'
-        ? (...args) => { bridgeCalls.push(key); return value(...args); }
-        : value;
+describe('Ref-DEX 宿主是薄 delegate：注入端口后真实调用 Chains', () => {
+  const refdex = createNearRefDexContractsHost({
+    rt: {
+      root: {},
+      withQuoteCacheAndDedup: (_k, _ttl, fn) => fn(),
+      NEAR_EXPLORER_TX: 'https://nearblocks.io/txns/',
+      t: (zh) => zh,
+      toUserFriendlyError: (err, z, e) => chainsShared.toUserFriendlyError(err, z, e, { lang: 'zh' }),
+      fetchJsonWithTimeout: (url, options = {}, timeoutMs = 8000) => chainsShared.fetchJsonWithTimeout({ url, options, timeoutMs, infra: infraMod, translate: (zh) => zh }),
+      ensureWalletSigningKeysAsync: async (w) => w,
+      resolveWalletChainBalance: () => 0,
+      validateSufficientChainBalance: () => {}
+    },
+    consts: {
+      REF_FINANCE_CONTRACT,
+      REF_SMART_ROUTER_URL: refDexMod.REF_SMART_ROUTER_URL,
+      DCL_CONTRACT_ID,
+      WRAP_NEAR_CONTRACT,
+      NEAR_USDC_CONTRACT_REF: USDC,
+      KNOWN_REF_V2_POOLS,
+      NEAR_DCL_POOLS
     }
-    globalThis.NearCAExecution = { ...(globalThis.NearCAExecution || {}), nearRefDex: proxy };
+  }, {
+    requireNearAccountChains: () => ({}),
+    nearRpcPostAsync: async () => ({}),
+    raceWithGraceWindow: (promises) => Promise.allSettled(promises)
+  });
 
+  it('quoteNearRefFinanceSwap 走 Chains，RPC/HTTP 端口由宿主注入', async () => {
     const realFetch = globalThis.fetch;
     const seen = [];
     globalThis.fetch = async (url, options = {}) => {
@@ -347,7 +366,7 @@ describe('旧分片 120 是薄 delegate：注入端口后真实调用 Chains', (
       return jsonResponse({}, 404, 'Not Found');
     };
     try {
-      const quote = await chainContracts.quoteNearRefFinanceSwap({
+      const quote = await refdex.quoteNearRefFinanceSwap({
         tokenIn: 'prl.omft.near',
         tokenOut: USDC,
         amountRaw: '42',
@@ -355,7 +374,7 @@ describe('旧分片 120 是薄 delegate：注入端口后真实调用 Chains', (
       });
       expect(quote.ok).toBe(true);
       expect(quote.amountOut).toBe('99');
-      expect(bridgeCalls).toContain('quoteNearRefFinanceSwap');
+      expect(refDexMod.quoteNearRefFinanceSwap).toHaveBeenCalled();
       expect(seen.some((u) => u.startsWith('https://smartrouter.ref.finance/findPath'))).toBe(true);
     } finally {
       globalThis.fetch = realFetch;
@@ -363,12 +382,11 @@ describe('旧分片 120 是薄 delegate：注入端口后真实调用 Chains', (
   });
 
   it('computeSlippageMinAmount / resolveNearDclPoolIds 也来自同一份 Chains 实现', () => {
-    // 只有行情类函数导出于旧层；这里通过 NearCAContracts 暴露的 Slippage 逻辑是间接的，
-    // 因此直接断言“旧层报出的 DCL 池 ID”与 Chains 的池表一致（数据单一来源）。
-    const dclQuote = chainContracts.NEAR_DCL_POOLS;
+    // 直接比对导出池表与合约常量（数据单一来源）。
+    const dclQuote = refdex.NEAR_DCL_POOLS;
     expect(dclQuote[`${USDC}|${QTC}`]).toEqual(refDexMod.NEAR_DCL_POOLS[`${USDC}|${QTC}`]);
-    expect(chainContracts.DCL_CONTRACT_ID).toBe(DCL_CONTRACT_ID);
-    expect(chainContracts.REF_FINANCE_CONTRACT).toBe(REF_FINANCE_CONTRACT);
+    expect(refdex.DCL_CONTRACT_ID).toBe(DCL_CONTRACT_ID);
+    expect(refdex.REF_FINANCE_CONTRACT).toBe(REF_FINANCE_CONTRACT);
   });
 });
 

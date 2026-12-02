@@ -1,7 +1,19 @@
 // 真实行为测试：Solana 余额/签名能力下沉 + NEAR FT 规划/批量结果整形（C-SOL/NEAR-SINK-03）。
 // 含旧分片接线断言：040/050/060/080 的剩余链内逻辑必须经 Chains 完成，确认失败错误必须保留 txHash。
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createRequire } from 'node:module';
+import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
+import * as pearlChains from '../../src/chains/pearl/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.mjs';
+import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.mjs';
+import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.mjs';
+import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.mjs';
+import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
+import * as infraMod from '../../src/infra/index.mjs';
+import * as cryptoMod from '../../src/infra/crypto/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+
+vi.mock('../../src/chains/bitcoin/index.mjs', { spy: true });
+vi.mock('../../src/chains/pearl/index.mjs', { spy: true });
 import {
   resolveSolanaFeeAta,
   shapeSolanaNativeAndSplBalances
@@ -19,9 +31,41 @@ import {
 import { shapeNearBatchOutcome } from '../../src/chains/near/actions.mjs';
 import { encodeBase58 } from '../../src/chains/utils/bytes.mjs';
 
-const require = createRequire(import.meta.url);
-const engine = require('../../src/app-bundle.js').crypto;
-const chainContracts = require('../../src/app-bundle.js').contracts;
+const engine = cryptoMod.crypto;
+
+function createHostInstances() {
+  const rt = {
+    root: {},
+    getInfra: () => infraMod,
+    getChainsShared: () => chainsShared,
+    SOLANA_RPC_ENDPOINTS: ['https://api.mainnet-beta.solana.com'],
+    _solRpcCooldownUntil: Object.create(null),
+    DEFAULT_TIMEOUT_MS: 8000,
+    V1_SIGNER_CONTRACT: 'v1.signer',
+    NEAR_EXPLORER_TX: 'https://nearblocks.io/txns/',
+    getNearRpcPool: () => ({ run: async () => ({}) }),
+    translateInfraRequestError: (err, infra) => chainsShared.translateInfraRequestError(err, infra, (zh) => zh),
+    getCryptoEngine: () => engine,
+    t: (zh) => zh,
+    toBaseUnits: amountsDomain.toBaseUnits,
+    fromBaseUnits: amountsDomain.fromBaseUnits,
+    base64ToBytes: cryptoMod.base64ToBytes,
+    fetchJsonWithTimeout: (url, options = {}, timeoutMs = 8000) => chainsShared.fetchJsonWithTimeout({ url, options, timeoutMs, infra: infraMod, translate: (zh) => zh }),
+    fetchFastNearAccountFt: async () => ({}),
+    ensureWalletSigningKeysAsync: async (w) => w,
+    resolveWalletChainBalance: () => 0,
+    validateSufficientChainBalance: () => {},
+    withQuoteCacheAndDedup: (_k, _ttl, fn) => fn(),
+    toUserFriendlyError: (err, z, e) => chainsShared.toUserFriendlyError(err, z, e, { lang: 'zh' }),
+    api: {}
+  };
+  return {
+    bitcoin: createBitcoinContractsHost({ rt }, {}),
+    pearl: createPearlContractsHost({ rt }, {}),
+    solana: createSolanaContractsHost({ rt }, {}),
+    near: createNearContractsHost({ rt }, {})
+  };
+}
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const JUP_MINT = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
@@ -156,7 +200,8 @@ describe('Solana 确认超时保留 txHash', () => {
         result: { value: [{ err: { InstructionError: [0, 'Custom'] }, confirmationStatus: 'confirmed' }] }
       })
     );
-    const err = await chainContracts.waitForSolanaTxConfirmation(TX_SIG, 2000).catch((e) => e);
+    const hosts = createHostInstances();
+    const err = await hosts.solana.waitForSolanaTxConfirmation(TX_SIG, 2000).catch((e) => e);
     expect(err.code).toBe('SOLANA_TX_FAILED');
     expect(err.txHash).toBe(TX_SIG);
     expect(String(err.message)).toContain(TX_SIG);
@@ -243,28 +288,9 @@ describe('NEAR FT 账户校验与存储押金规划', () => {
   });
 });
 
-describe('旧分片接线：060/050 余额整形与 080 账户校验都走 Chains', () => {
+describe('宿主接线：BTC / Pearl 余额整形与 NEAR FT 账户校验都走 Chains', () => {
   it('fetchBitcoinNativeBalance / fetchPearlNativeBalance 调用 Chains 整形函数', async () => {
-    const bitcoinChains = await import('../../src/chains/bitcoin/index.mjs');
-    const pearlChains = await import('../../src/chains/pearl/index.mjs');
-    const calls = { bitcoin: [], pearl: [] };
-    const wrap = (mod, bucket) =>
-      new Proxy(
-        {},
-        {
-          get: (_target, key) =>
-            typeof mod[key] === 'function'
-              ? (...args) => {
-                  bucket.push(key);
-                  return mod[key](...args);
-                }
-              : mod[key]
-        }
-      );
-    globalThis.NearCAExecution = {
-      bitcoin: wrap(bitcoinChains, calls.bitcoin),
-      pearl: wrap(pearlChains, calls.pearl)
-    };
+    const hosts = createHostInstances();
     globalThis.fetch = vi.fn(async (url) =>
       String(url).includes('blockbook')
         ? jsonRes({ balance: '1049344800', unconfirmedBalance: '0' })
@@ -274,20 +300,21 @@ describe('旧分片接线：060/050 余额整形与 080 账户校验都走 Chain
           })
     );
 
-    const btc = await chainContracts.fetchBitcoinNativeBalance('bc1ptest');
+    const btc = await hosts.bitcoin.fetchBitcoinNativeBalance('bc1ptest');
     expect(btc.formatted).toBeCloseTo(0.001, 12);
     expect(btc.confirmedRaw).toBe('100000');
-    expect(calls.bitcoin).toContain('shapeBitcoinAddressBalance');
+    expect(bitcoinChains.shapeBitcoinAddressBalance).toHaveBeenCalled();
 
-    const prl = await chainContracts.fetchPearlNativeBalance('prl1test');
+    const prl = await hosts.pearl.fetchPearlNativeBalance('prl1test');
     expect(prl.formatted).toBeCloseTo(10.493448, 12);
     expect(prl.confirmedRaw).toBe('1049344800');
-    expect(calls.pearl).toContain('shapePearlAddressBalance');
-    expect(calls.pearl).toContain('buildPearlApiUrl');
+    expect(pearlChains.shapePearlAddressBalance).toHaveBeenCalled();
+    expect(pearlChains.buildPearlApiUrl).toHaveBeenCalled();
   });
 
   it('executeNearNep141Transfer 在发网络前拦截非法收款账户', async () => {
-    const err = await chainContracts
+    const hosts = createHostInstances();
+    const err = await hosts.near
       .executeNearNep141Transfer({
         wallet: { nearNamedAccount: 'alice.near', nearPublicKey: 'ed25519:x', nearPrivateKey: 'ed25519:y' },
         tokenContract: 'wrap.near',

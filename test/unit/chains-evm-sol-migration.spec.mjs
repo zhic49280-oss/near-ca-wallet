@@ -307,11 +307,11 @@ describe('chains/evm dex-quote, dex-exec, send-bridge, and bridge publish', () =
     expect(sent[0].approvalAmount).toBe('1000000');
   });
 
-  it('domain/send/index.mjs publishes NearCAExecution.chainsShared with required helpers', () => {
+  it('chains/shared/index.mjs and domain/send/index.mjs expose required helpers via ESM', () => {
     expect(sendDomain).toBeTruthy();
-    expect(globalThis.NearCAExecution?.chainsShared).toBeTruthy();
-    expect(typeof globalThis.NearCAExecution.chainsShared.toUserFriendlyError).toBe('function');
-    expect(typeof globalThis.NearCAExecution.chainsShared.ensureWalletSigningKeys).toBe('function');
-    expect(typeof globalThis.NearCAExecution.chainsShared.fetchNearAccountStakingPositions).toBe('function');
+    expect(typeof sendDomain.dispatchSendOnChain).toBe('function');
+    expect(typeof chainsShared.toUserFriendlyError).toBe('function');
+    expect(typeof chainsShared.ensureWalletSigningKeys).toBe('function');
+    expect(typeof chainsShared.fetchNearAccountStakingPositions).toBe('function');
   });
 });
