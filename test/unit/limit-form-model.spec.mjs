@@ -13,7 +13,15 @@ import {
   isLimitAllowanceConfirmed,
   buildLimitFlipPatch,
   buildLimitChainResetPatch,
-  buildLimitDraftClearPatch
+  buildLimitDraftClearPatch,
+  normalizeLimitTargetRateInput,
+  describeLimitButtonBusy,
+  buildLimitOrdersLoadPatch,
+  describeLimitOrdersRefreshToast,
+  describeLimitClosedToast,
+  canFlipLimitTokens,
+  resolveLimitOrderLimits,
+  decideLimitOrderActionById
 } from '../../src/domain/limit/form-model.mjs';
 
 // 与 DCL 相同的单调点价：point = round(100·ln(rate))，rate = e^(point/100)。
@@ -200,5 +208,112 @@ describe('表单清理补丁（双清红线）', () => {
     expect(patch).toEqual({ amountIn: '', targetRate: '', snappedPoint: null, errorMsg: '' });
     expect('sellContract' in patch).toBe(false);
     expect('buyContract' in patch).toBe(false);
+  });
+});
+
+describe('委托价输入与按钮文案', () => {
+  it('keeps the typed canonical rate when not inverted and takes the reciprocal when inverted', () => {
+    expect(normalizeLimitTargetRateInput({ raw: ' 4 ', inverted: false })).toBe('4');
+    expect(normalizeLimitTargetRateInput({ raw: '4', inverted: true })).toBe('0.25');
+    // 1/3 按 8 位有效数字收口（与旧层 toPrecision(8) 一致）
+    expect(normalizeLimitTargetRateInput({ raw: '3', inverted: true })).toBe('0.33333333');
+  });
+
+  it('returns an empty string for empty / non-positive / junk input instead of a fake price', () => {
+    expect(normalizeLimitTargetRateInput({ raw: '', inverted: true })).toBe('');
+    expect(normalizeLimitTargetRateInput({ raw: 'abc', inverted: false })).toBe('abc');
+    expect(normalizeLimitTargetRateInput({ raw: 'abc', inverted: true })).toBe('');
+    expect(normalizeLimitTargetRateInput({ raw: '0', inverted: true })).toBe('');
+    expect(normalizeLimitTargetRateInput({ raw: '-2', inverted: true })).toBe('');
+    expect(normalizeLimitTargetRateInput({})).toBe('');
+  });
+
+  it('maps refresh / wrap busy kinds to their own bilingual copy', () => {
+    expect(describeLimitButtonBusy({ kind: 'setRefreshBusy', busy: true })).toEqual({
+      busy: true,
+      busyText: { zh: '刷新中...', en: 'Refreshing...' },
+      idleText: { zh: '刷新', en: 'Refresh' }
+    });
+    expect(describeLimitButtonBusy({ kind: 'setWrapBusy', busy: false })).toEqual({
+      busy: false,
+      busyText: { zh: '封装中...', en: 'Wrapping...' },
+      idleText: { zh: '封装', en: 'Wrap' }
+    });
+  });
+});
+
+describe('挂单列表载入结果（补丁 / 刷新提示）', () => {
+  it('maps a successful response to the order lists and clears them when fields are missing', () => {
+    const patch = buildLimitOrdersLoadPatch({
+      chain: 'near',
+      res: { active: [{ orderId: 'a1' }], history: [{ orderId: 'h1' }], rateLimited: 1, unavailable: true }
+    });
+    expect(patch).toEqual({ ordersActive: [{ orderId: 'a1' }], ordersHistory: [{ orderId: 'h1' }], rateLimited: true });
+    expect('solUnavailable' in patch).toBe(false);
+
+    expect(buildLimitOrdersLoadPatch({ chain: 'near', res: null })).toEqual({
+      ordersActive: [], ordersHistory: [], rateLimited: false
+    });
+  });
+
+  it('records the Solana availability flag only on the sol chain', () => {
+    expect(buildLimitOrdersLoadPatch({ chain: 'sol', res: { active: [], history: [], unavailable: true } }))
+      .toMatchObject({ solUnavailable: true, ordersActive: [], ordersHistory: [] });
+    expect(buildLimitOrdersLoadPatch({ chain: 'BASE', res: { unavailable: true } }))
+      .not.toHaveProperty('solUnavailable');
+  });
+
+  it('describes the manual-refresh toast per chain and stays silent when the service is unavailable', () => {
+    expect(describeLimitOrdersRefreshToast({ chain: 'near', rateLimited: false }))
+      .toEqual({ zh: '已刷新挂单列表', en: 'Orders refreshed' });
+    expect(describeLimitOrdersRefreshToast({ chain: 'bsc', rateLimited: true }).zh).toContain('BSC');
+    expect(describeLimitOrdersRefreshToast({ chain: 'sol', rateLimited: true }).zh).toBe('限价单服务请求频繁，请稍后刷新');
+    expect(describeLimitOrdersRefreshToast({ chain: 'near', rateLimited: true, unavailable: true })).toBeNull();
+  });
+});
+
+describe('撤单/翻币对本地闸门', () => {
+  it('blocks terminal orders with an action-specific toast while a filled order stays claimable', () => {
+    const active = [{ orderId: 'o1', status: 'OPEN' }];
+    const history = [{ orderId: 'o2', status: 'FILLED' }, { orderId: 'o3', status: 'CANCELLED' }];
+
+    expect(decideLimitOrderActionById({ active, history, orderId: 'o1', action: 'cancel' }))
+      .toEqual({ allowed: true, code: 'LIMIT_ACTION_ALLOWED' });
+    expect(decideLimitOrderActionById({ active, history, orderId: 'o2', action: 'cancel' }))
+      .toMatchObject({ allowed: false, code: 'LIMIT_ORDER_FILLED', toast: { zh: '该挂单已结束，无法撤销' } });
+    expect(decideLimitOrderActionById({ active, history, orderId: 'o2', action: 'claim' }))
+      .toMatchObject({ allowed: true });
+    expect(decideLimitOrderActionById({ active, history, orderId: 'o3', action: 'claim' }))
+      .toMatchObject({ allowed: false, toast: { zh: '该挂单已结束，无可领取资产' } });
+    // 订单号未知：交给链上返回真相，本地不误伤
+    expect(decideLimitOrderActionById({ active, history, orderId: 'ghost', action: 'cancel' }))
+      .toEqual({ allowed: true, code: 'LIMIT_ACTION_ALLOWED' });
+  });
+
+  it('describes closed-order toasts for claim and cancel', () => {
+    expect(describeLimitClosedToast({ action: 'claim' }).en).toBe('Nothing left to claim for this order');
+    expect(describeLimitClosedToast({ action: 'cancel' }).en).toBe('Order already closed; cannot cancel');
+    expect(describeLimitClosedToast({})).toEqual({ zh: '该挂单已结束，无法撤销', en: 'Order already closed; cannot cancel' });
+  });
+
+  it('lets NEAR/SOL flip their native coin but blocks the EVM native sentinel as sell side', () => {
+    const sentinel = (addr) => addr === '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    expect(canFlipLimitTokens({ chain: 'near', buyContract: 'wrap.near', isEvmNativeSentinel: sentinel }))
+      .toEqual({ allowed: true, code: 'LIMIT_FLIP_ALLOWED' });
+    expect(canFlipLimitTokens({ chain: 'sol', buyContract: 'So11111111111111111111111111111111111111112', isEvmNativeSentinel: sentinel }))
+      .toEqual({ allowed: true, code: 'LIMIT_FLIP_ALLOWED' });
+    expect(canFlipLimitTokens({ chain: 'base', buyContract: '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', isEvmNativeSentinel: sentinel }))
+      .toEqual({ allowed: false, code: 'LIMIT_FLIP_NATIVE_SELL' });
+    expect(canFlipLimitTokens({ chain: 'base', buyContract: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', isEvmNativeSentinel: sentinel }))
+      .toEqual({ allowed: true, code: 'LIMIT_FLIP_ALLOWED' });
+  });
+
+  it('reads chain limits from the adapter with product defaults as the single fallback', () => {
+    expect(resolveLimitOrderLimits(null)).toEqual({
+      dclStorageDeposit: 0.5, dclGasReserve: 0.05, solMinUsd: 5, solGasReserve: 0.005
+    });
+    expect(resolveLimitOrderLimits({
+      DCL_STORAGE_DEPOSIT_NEAR: 0.3, DCL_GAS_RESERVE_NEAR: 0.02, SOL_LIMIT_MIN_USD: 10, SOL_LIMIT_GAS_RESERVE: 0.01
+    })).toEqual({ dclStorageDeposit: 0.3, dclGasReserve: 0.02, solMinUsd: 10, solGasReserve: 0.01 });
   });
 });

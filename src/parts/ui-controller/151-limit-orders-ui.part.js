@@ -98,10 +98,7 @@
       }, null);
       if (reqSeq !== _limitOrdSeq || (st.limit.chain || 'near') !== chain || st.getActiveWallet()?.id !== activeWalletId) return;
       if (res) {
-        st.limit.ordersActive = res.active || [];
-        st.limit.ordersHistory = res.history || [];
-        st.limit.rateLimited = Boolean(res.rateLimited);
-        if (chain === 'sol') st.limit.solUnavailable = Boolean(res.unavailable);
+        Object.assign(st.limit, limitCall('buildLimitOrdersLoadPatch', { chain, res }, null) || {});
         if (res.unavailable && showFeedback) {
           showToast(toUserFriendlyError(res.error, '当前链限价单服务暂不可用', 'Limit order service unavailable on this chain'));
         }
@@ -109,11 +106,9 @@
       if (reqSeq === _limitOrdSeq && st.getActiveWallet()?.id === activeWalletId) st.limit.ordersLoading = false;
       if (typeof st.emitStateTopic === 'function') st.emitStateTopic('limit');
       renderLimitOrdersList();
-      if (showFeedback && !(res && res.unavailable)) {
-        const rateLimitMsg = chain === 'bsc'
-          ? t('BSC 限价单服务当前请求频繁，请稍后刷新', 'BSC limit order service rate limited; refresh shortly')
-          : t('限价单服务请求频繁，请稍后刷新', 'Limit order service rate limited; refresh shortly');
-        showToast(st.limit.rateLimited ? rateLimitMsg : t('已刷新挂单列表', 'Orders refreshed'));
+      if (showFeedback) {
+        const toastPair = limitCall('describeLimitOrdersRefreshToast', { chain, rateLimited: Boolean(st.limit.rateLimited), unavailable: Boolean(res && res.unavailable) }, null);
+        if (toastPair) showToast(limitText(toastPair));
       }
     } catch (_) {
       if (reqSeq !== _limitOrdSeq || (st.limit.chain || 'near') !== chain || st.getActiveWallet()?.id !== activeWalletId) return;
@@ -191,22 +186,17 @@
     }
   }
 
-  // 终态订单不可撤销：先在本地用 Domain 判定，命中就直接提示，零签名、零网络请求。
-  function findLimitOrderRecord(orderId) {
-    return limitCall('findLimitOrderRecord', {
-      active: getState().limit.ordersActive,
-      history: getState().limit.ordersHistory,
-      orderId
-    }, { order: null, isHistory: false });
-  }
-
+  // 终态订单不可撤销/领取：本地按 Domain 的「订单记录 + 闸门」一次判定，命中就直接提示，零签名、零网络请求。
   function blockClosedLimitOrder(orderId, action) {
-    const { order, isHistory } = findLimitOrderRecord(orderId);
-    const decision = limitCall('decideLimitOrderAction', { order, isHistory, action }, { allowed: true, code: 'LIMIT_ACTION_ALLOWED' });
+    const st = getState();
+    const decision = limitCall('decideLimitOrderActionById', {
+      active: st.limit.ordersActive,
+      history: st.limit.ordersHistory,
+      orderId,
+      action
+    }, { allowed: true });
     if (decision.allowed) return false;
-    showToast(action === 'claim'
-      ? t('该挂单已结束，无可领取资产', 'Nothing left to claim for this order')
-      : t('该挂单已结束，无法撤销', 'Order already closed; cannot cancel'));
+    showToast(limitText(decision.toast, t('该挂单已结束，无法撤销', 'Order already closed; cannot cancel')));
     return true;
   }
 

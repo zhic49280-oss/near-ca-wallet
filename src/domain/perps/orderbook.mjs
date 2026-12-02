@@ -191,9 +191,27 @@ export function buildOrderbookSideView({
 }
 
 /**
- * 最优可成交价（BBO）：多头取买一、空头取卖一；该侧无档时回落 markPx；都没有返回 null。
- * 原始盘口按“最优价在前”排序，这里保留首档语义（不重新排序），与旧 fillPerpBboPrice 一致。
+ * 单侧盘口行标记（Node / 无 Preact 宿主的兜底渲染，与 `PerpOrderbookPanels` 同一口径）：
+ * 档位、深度条、价格与数量文案全部来自 `buildOrderbookSideView`，这里只拼模板。
+ * 空盘口返回单行 `--`（不补 0 档）；`escapeText` / `formatPx` 由调用方注入。
  */
+export function buildOrderbookSideMarkup({
+  orderbook = null,
+  side = 'bid',
+  rows = 8,
+  tickSize = 0,
+  szDecimals = null,
+  formatPx = (value) => String(value),
+  escapeText = (value) => String(value)
+} = {}) {
+  const view = buildOrderbookSideView({ orderbook, side, rows, tickSize, szDecimals });
+  if (!view.rows.length) return '<div class="perp-ob-row"><span>--</span><span>--</span></div>';
+  const esc = typeof escapeText === 'function' ? escapeText : (value) => String(value);
+  const fmt = typeof formatPx === 'function' ? formatPx : (value) => String(value);
+  return view.rows.map((r) => `<button type="button" class="perp-ob-row ${side}" data-action="fill-perp-ob-px" data-px="${esc(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(r.depthPct / 100).toFixed(3)})"></div><span class="perp-ob-px">${esc(String(fmt(r.px)))}</span><span>${esc(r.szText)}</span></button>`).join('');
+}
+
+/** 最优可成交价（BBO）：多头取买一、空头取卖一；该侧无档回落 markPx；都没有返回 null。 */
 export function selectPerpBboPrice({ orderbook = null, side = 'long', markPx = null } = {}) {
   const ob = orderbook && typeof orderbook === 'object' ? orderbook : null;
   const isLong = side !== 'short';

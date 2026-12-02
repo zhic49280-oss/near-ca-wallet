@@ -104,6 +104,39 @@ export function planLimitTickStep({
 }
 
 /**
+ * 「高一档 / 低一档」的完整编排：解析几何（tokenX / pointDelta）→ 判断卖出币是不是池子 tokenX
+ * → 步进到下一个对齐 point。`normalizeContract` 由调用方注入（NEAR 合约地址归一）。
+ * 缺 tick / 缺币 / 几何解析失败一律返回 null，界面保持原价，不猜档位。
+ * @returns {{ point:number, targetRate:string }|null}
+ */
+export function planLimitTickStepFromState({
+  direction = 1,
+  inverted = false,
+  sellToken = null,
+  tick = null,
+  poolInfo = null,
+  point = null,
+  targetRate = '',
+  liveMarketRate = null,
+  normalizeContract = null
+} = {}) {
+  if (!tick || !sellToken) return null;
+  const geometry = resolveLimitTickGeometry({ poolId: tick.poolId, poolInfo });
+  const sellAddr = String(sellToken.contractAddress || '');
+  const normalized = typeof normalizeContract === 'function' ? String(normalizeContract(sellAddr)) : sellAddr;
+  return planLimitTickStep({
+    direction,
+    inverted,
+    sellIsX: normalized === geometry.tokenX,
+    pointDelta: geometry.pointDelta,
+    point,
+    targetRate,
+    liveMarketRate,
+    tick
+  });
+}
+
+/**
  * 档位步进需要知道「卖出币是不是池子的 tokenX」与格子宽度：优先池子状态，其次 poolId 描述，
  * 最后按费率表反推（与旧层一致：poolInfo.pointDelta → descriptor.pointDelta → feeToPointDelta(fee) → 40）。
  */

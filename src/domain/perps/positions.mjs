@@ -224,6 +224,16 @@ export function normalizePerpPosition(position = null, market = null) {
 }
 
 /**
+ * 概览页「持仓」面板的显隐：无持仓（含账户未加载）时整块隐藏，不渲染空行冒充有仓。
+ * @returns {{ hidden:boolean, count:number, empty:boolean }}
+ */
+export function resolvePerpPositionsPanelVisibility(positions = []) {
+  const list = Array.isArray(positions) ? positions.filter(Boolean) : [];
+  const count = list.length;
+  return { hidden: count === 0, count, empty: count === 0 };
+}
+
+/**
  * 持仓列表现状：归一 + 按名义降序（同名义按币名）排序 + 按币种分组 + 组合计。
  * 合计只在所有条目都有该字段时才求和，任一条缺失即返回 null（避免把未知当 0）。
  */

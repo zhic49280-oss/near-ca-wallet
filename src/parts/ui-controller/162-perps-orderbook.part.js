@@ -38,11 +38,9 @@
       _perpLegacyOrderbookWarned = true;
       console.warn('[perps] mountPerpOrderbookSide 不可用，盘口回退旧 innerHTML 渲染（仅 Node/无框架环境）');
     }
-    const buildView = perpDomainFn('buildOrderbookSideView');
-    const view = buildView ? buildView({ orderbook: ob, side, rows: 8, szDecimals: szDec }) : null;
-    el.innerHTML = (view && view.rows.length)
-      ? view.rows.map((r) => `<button type="button" class="perp-ob-row ${side}" data-action="fill-perp-ob-px" data-px="${escapeHtml(String(r.px))}"><div class="perp-ob-row-depth" style="transform:scaleX(${(r.depthPct / 100).toFixed(3)})"></div><span class="perp-ob-px">${escapeHtml(formatPerpPx(r.px))}</span><span>${escapeHtml(r.szText)}</span></button>`).join('')
-      : '<div class="perp-ob-row"><span>--</span><span>--</span></div>';
+    // 行模板（档位/深度条/价格/数量文案）只有 Domain 一份，这里只落 innerHTML。
+    el.innerHTML = perpDomainFn('buildOrderbookSideMarkup')?.({ orderbook: ob, side, rows: 8, szDecimals: szDec, formatPx: formatPerpPx, escapeText: escapeHtml })
+      || '<div class="perp-ob-row"><span>--</span><span>--</span></div>';
   }
 
   function renderPerpOrderbook() {
@@ -51,33 +49,27 @@
     const market = getSelectedPerpMarket();
     const coin = (st.perp && st.perp.selectedCoin) || 'BTC';
     const szDec = market ? market.szDecimals : undefined;
-    const fw = getPerpFramework();
-    const bidsEl = $('perp-ob-bids');
-    const asksEl = $('perp-ob-asks');
-    if (!bidsEl || !asksEl) return;
-
-    if (fw && typeof fw.mountPerpOrderbookSide === 'function') {
-      fw.mountPerpOrderbookSide(bidsEl, { side: 'bid', orderbook: ob, szDecimals: szDec, formatPerpPx });
-      fw.mountPerpOrderbookSide(asksEl, { side: 'ask', orderbook: ob, szDecimals: szDec, formatPerpPx });
-    } else {
-      renderPerpOrderbookLegacySide(bidsEl, ob, 'bid', szDec);
-      renderPerpOrderbookLegacySide(asksEl, ob, 'ask', szDec);
-    }
+    const fw = getPerpFramework() || {};
+    const can = (name) => typeof fw[name] === 'function';
+    const sides = [['perp-ob-bids', 'bid'], ['perp-ob-asks', 'ask']];
+    if (!sides.every(([id]) => $(id))) return;
+    sides.forEach(([id, side]) => {
+      if (can('mountPerpOrderbookSide')) fw.mountPerpOrderbookSide($(id), { side, orderbook: ob, szDecimals: szDec, formatPerpPx });
+      else renderPerpOrderbookLegacySide($(id), ob, side, szDec);
+    });
 
     const szHdrEl = $('perp-ob-bid-sz-hdr');
     const midWrapEl = $('perp-ob-mid-wrap');
     const powerWrapEl = $('perp-ob-power-wrap');
-    if (fw && typeof fw.mountPerpOrderbookSizeLabel === 'function' && szHdrEl) fw.mountPerpOrderbookSizeLabel(szHdrEl, { coin, market });
-    if (fw && typeof fw.mountPerpOrderbookMid === 'function' && midWrapEl) fw.mountPerpOrderbookMid(midWrapEl, { orderbook: ob, market, coin, formatPerpPx });
-    if (fw && typeof fw.mountPerpOrderbookPower === 'function' && powerWrapEl) fw.mountPerpOrderbookPower(powerWrapEl, { orderbook: ob, market, coin, formatPerpPx });
-    if (!fw || typeof fw.mountPerpOrderbookMid !== 'function' || typeof fw.mountPerpOrderbookPower !== 'function' || !midWrapEl || !powerWrapEl) {
-      const chromeFn = perpDomainFn('buildPerpOrderbookChromeView');
-      const chrome = chromeFn ? chromeFn({ orderbook: ob, market, coin, tr: t, formatPx: formatPerpPx }) : null;
-      if (chrome) {
-        if (szHdrEl && (!fw || typeof fw.mountPerpOrderbookSizeLabel !== 'function')) szHdrEl.textContent = chrome.sizeHeader;
-        applyPerpDomOps(chrome.fallback);
-      }
-    }
+    if (can('mountPerpOrderbookSizeLabel') && szHdrEl) fw.mountPerpOrderbookSizeLabel(szHdrEl, { coin, market });
+    if (can('mountPerpOrderbookMid') && midWrapEl) fw.mountPerpOrderbookMid(midWrapEl, { orderbook: ob, market, coin, formatPerpPx });
+    if (can('mountPerpOrderbookPower') && powerWrapEl) fw.mountPerpOrderbookPower(powerWrapEl, { orderbook: ob, market, coin, formatPerpPx });
+    // 中间价/买卖占比/深度条：Preact 槽位在位就交给它，否则用 Domain 的 chrome 视图兜底落笔。
+    if (midWrapEl && powerWrapEl && can('mountPerpOrderbookMid') && can('mountPerpOrderbookPower')) return;
+    const chrome = perpDomainFn('buildPerpOrderbookChromeView')?.({ orderbook: ob, market, coin, tr: t, formatPx: formatPerpPx }) || null;
+    if (!chrome) return;
+    if (szHdrEl && !can('mountPerpOrderbookSizeLabel')) szHdrEl.textContent = chrome.sizeHeader;
+    applyPerpDomOps(chrome.fallback);
   }
 
   function renderPerpBottomList() {
@@ -137,7 +129,9 @@
     const posWrap = $('perp-overview-positions-wrap');
     if (posWrap) {
       const positions = acct && Array.isArray(acct.positions) ? acct.positions : [];
-      posWrap.classList.toggle('hidden', positions.length === 0);
+      // 显隐判定（无持仓 = 整块隐藏）在 Domain，旧层只切 class。
+      const { hidden } = perpDomainFn('resolvePerpPositionsPanelVisibility')?.(positions) || { hidden: positions.length === 0 };
+      posWrap.classList.toggle('hidden', hidden);
       if (fw && typeof fw.mountPerpOverviewPositionsPanel === 'function') {
         fw.mountPerpOverviewPositionsPanel(posWrap, {
           positions, formatPair: formatPerpDisplayPair, formatPerpPx,

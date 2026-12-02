@@ -209,6 +209,103 @@ export function findLimitOrderRecord({ active = [], history = [], orderId = '' }
   return { order: null, isHistory: false };
 }
 
+/**
+ * 委托价输入归一：界面反向显示时用户输入的是「买单价」，canonical 汇率要取倒数。
+ * 非反向原样保留用户输入（非法串也保留，由下单闸门给 `need_input` code）；
+ * 反向且非正数/非法 → 空串（宁可空态也不写一个假价格）。
+ */
+export function normalizeLimitTargetRateInput({ raw = '', inverted = false } = {}) {
+  const text = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!text) return '';
+  if (!inverted) return text;
+  const num = Number(text);
+  return Number.isFinite(num) && num > 0 ? Number((1 / num).toPrecision(8)).toString() : '';
+}
+
+/**
+ * 刷新 / 封装按钮的忙态文案（中英成对，唯一一份）。Preact 只负责按 `busy` 落字。
+ * kind 取旧层的 `setRefreshBusy` / `setWrapBusy`。
+ */
+export function describeLimitButtonBusy({ kind = 'setRefreshBusy', busy = false } = {}) {
+  const wrap = String(kind).toLowerCase().indexOf('wrap') !== -1;
+  return {
+    busy: Boolean(busy),
+    busyText: wrap ? { zh: '封装中...', en: 'Wrapping...' } : { zh: '刷新中...', en: 'Refreshing...' },
+    idleText: wrap ? { zh: '封装', en: 'Wrap' } : { zh: '刷新', en: 'Refresh' }
+  };
+}
+
+/**
+ * 挂单列表请求结果 → State 补丁：缺字段一律清空（不保留旧快照冒充最新），
+ * `solUnavailable` 只在 Solana 记录（各链能力不同，别的链不该带这个标志）。
+ */
+export function buildLimitOrdersLoadPatch({ chain = 'near', res = null } = {}) {
+  const payload = res && typeof res === 'object' ? res : {};
+  const patch = {
+    ordersActive: Array.isArray(payload.active) ? payload.active : [],
+    ordersHistory: Array.isArray(payload.history) ? payload.history : [],
+    rateLimited: Boolean(payload.rateLimited)
+  };
+  if (lower(chain) === 'sol') patch.solUnavailable = Boolean(payload.unavailable);
+  return patch;
+}
+
+/**
+ * 手动刷新挂单后的 toast 文案：服务不可用时不提示「已刷新」；限频按链区分。
+ * @returns {{ zh:string, en:string }|null} null 表示这条路径不提示。
+ */
+export function describeLimitOrdersRefreshToast({ chain = 'near', rateLimited = false, unavailable = false } = {}) {
+  if (unavailable) return null;
+  if (!rateLimited) return { zh: '已刷新挂单列表', en: 'Orders refreshed' };
+  return lower(chain) === 'bsc'
+    ? { zh: 'BSC 限价单服务当前请求频繁，请稍后刷新', en: 'BSC limit order service rate limited; refresh shortly' }
+    : { zh: '限价单服务请求频繁，请稍后刷新', en: 'Limit order service rate limited; refresh shortly' };
+}
+
+/** 终态挂单被本地拦截时的提示：claim 与 cancel 是两句话，文案唯一一份。 */
+export function describeLimitClosedToast({ action = 'cancel' } = {}) {
+  return action === 'claim'
+    ? { zh: '该挂单已结束，无可领取资产', en: 'Nothing left to claim for this order' }
+    : { zh: '该挂单已结束，无法撤销', en: 'Order already closed; cannot cancel' };
+}
+
+/**
+ * 撤单/领取的本地闸门（一口价）：按订单号找回记录 → 判定是否可操作 → 拦截时给成对文案。
+ * 订单不存在时放行（链上返回真相），与 `decideLimitOrderAction` 一致。
+ * @returns {{ allowed:boolean, code:string, toast?:{zh:string,en:string} }}
+ */
+export function decideLimitOrderActionById({ active = [], history = [], orderId = '', action = 'cancel' } = {}) {
+  const { order, isHistory } = findLimitOrderRecord({ active, history, orderId });
+  const decision = decideLimitOrderAction({ order, isHistory, action });
+  return decision.allowed ? decision : Object.assign({}, decision, { toast: describeLimitClosedToast({ action }) });
+}
+
+/**
+ * 翻币对前的本地闸门：EVM 的「原生 Gas 币」只是占位地址，不能当卖出币；
+ * NEAR / Solana 的原生币可以挂单（各自有 wrap / 冻结租金规则），所以放行。
+ * @returns {{ allowed:boolean, code:string }}
+ */
+export function canFlipLimitTokens({ chain = 'near', buyContract = '', isEvmNativeSentinel = null } = {}) {
+  const key = lower(chain) || 'near';
+  if (key === 'near' || key === 'sol') return { allowed: true, code: 'LIMIT_FLIP_ALLOWED' };
+  const sentinel = typeof isEvmNativeSentinel === 'function' ? Boolean(isEvmNativeSentinel(buyContract)) : false;
+  return sentinel ? { allowed: false, code: 'LIMIT_FLIP_NATIVE_SELL' } : { allowed: true, code: 'LIMIT_FLIP_ALLOWED' };
+}
+
+/**
+ * 限价单链级参数（押金 / Gas 预留 / Solana 最低额）的唯一口径。
+ * 链适配器给了就用真实值，缺省值是产品参数（不是行情数据），但仍集中在 Domain 一处。
+ */
+export function resolveLimitOrderLimits(limitOrders = null) {
+  const lo = limitOrders && typeof limitOrders === 'object' ? limitOrders : {};
+  return {
+    dclStorageDeposit: Number(lo.DCL_STORAGE_DEPOSIT_NEAR ?? 0.5),
+    dclGasReserve: Number(lo.DCL_GAS_RESERVE_NEAR ?? 0.05),
+    solMinUsd: Number(lo.SOL_LIMIT_MIN_USD ?? 5),
+    solGasReserve: Number(lo.SOL_LIMIT_GAS_RESERVE ?? 0.005)
+  };
+}
+
 /** 每次换链/翻币对都要作废的派生缓存（价格方向、点位、授权、链可用性、错误）。 */
 export function buildLimitDerivedResetPatch() {
   return {

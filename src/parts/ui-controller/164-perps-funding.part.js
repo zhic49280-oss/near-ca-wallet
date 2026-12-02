@@ -99,10 +99,12 @@
     const liveGas = isNative && contracts && typeof contracts.estimateLiveNativeGasAsync === 'function'
       ? await contracts.estimateLiveNativeGasAsync({ wallet, chain: bc, kind: 'transfer' }).catch(() => null)
       : null;
-    if (liveGas) {
-      const walletKey = wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default';
-      st.perp._ocLiveGas = { key: `${walletKey}:${bc}:transfer`, ts: Date.now(), data: liveGas };
-    }
+    // 缓存键（钱包:链:动作）与时间戳口径在 Domain，没有实时结果就不写缓存。
+    const gasCache = perpDomainFn('buildPerpOneClickGasCache')?.({
+      walletKey: wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default',
+      chain: bc, liveGas, now: () => Date.now()
+    }) || null;
+    if (gasCache) st.perp._ocLiveGas = gasCache;
     const plan = perpDomainFn('planPerpOneClickMaxAmount');
     const rawBaseUnits = getWalletTokenRawBaseUnits(wallet, entry.blockchain, entry.contractAddress);
     const out = plan ? plan({ entry, isNative, rawBaseUnits, liveGas, defaultBuffers: (contracts && contracts.DEFAULT_GAS_BUFFERS) || {}, contracts }) : { text: '' };
@@ -171,9 +173,7 @@
   /** 打开 / 切 tab 前统一清空报价与在途请求（报价请求序号由 Domain 调度器维护）。 */
   function resetPerpFundingQuoteState(st) {
     perpQuoteScheduler()?.cancel();
-    st.perp.fundingQuote = null;
-    st.perp.fundingQuoteError = '';
-    st.perp.fundingQuoting = false;
+    Object.assign(st.perp, perpDomainFn('buildPerpFundingQuoteResetPatch')?.() || { fundingQuote: null, fundingQuoteError: '', fundingQuoting: false });
   }
 
   function openPerpFundingSheet(modeOrTab = 'deposit') {
@@ -267,15 +267,8 @@
           : { status: 'skipped' };
       },
       onResult: (res) => {
-        const st = getState();
-        if (res.status === 'quoted') {
-          st.perp.fundingQuote = res.quote;
-          st.perp.fundingQuoteError = '';
-        } else if (res.status === 'failed') {
-          st.perp.fundingQuote = null;
-          st.perp.fundingQuoteError = res.error;
-        }
-        st.perp.fundingQuoting = false;
+        // quoted 才覆盖报价、failed 清空并记错误，落 state 的规则在 Domain。
+        Object.assign(getState().perp, perpDomainFn('buildPerpQuoteResultPatch')?.(res) || { fundingQuoting: false });
         evaluatePerpOneClickUI();
       }
     });
@@ -287,13 +280,15 @@
     const sel = $('perp-oc-origin-select');
     if (sel && sel.value && st.perp.fundingOriginAssetId !== sel.value) st.perp.fundingOriginAssetId = sel.value;
     if (isOriginChange === true) resetFormFields(['perp-oc-amount']);
-    st.perp.fundingQuote = null;
-    st.perp.fundingQuoteError = '';
+    Object.assign(st.perp, perpDomainFn('buildPerpFundingQuoteResetPatch')?.() || { fundingQuote: null, fundingQuoteError: '' });
     const scheduler = perpQuoteScheduler();
     if (!scheduler) return;
-    const amt = Number($('perp-oc-amount')?.value || 0);
-    const { entry } = pickPerpOneClickEntry(st, (sel && sel.value) || st.perp.fundingOriginAssetId || '');
-    if (!entry || !Number.isFinite(amt) || amt <= 0 || amt > Number(entry.balance || 0)) {
+    // 本地闸门（无资产 / 空数量 / 超余额）在 Domain：不通过就取消请求，零网络调用。
+    const req = perpDomainFn('resolvePerpOneClickQuoteRequest')?.({
+      entries: pickPerpOneClickEntry(st, (sel && sel.value) || st.perp.fundingOriginAssetId || '').entries,
+      amount: $('perp-oc-amount')?.value
+    }) || { status: 'skip' };
+    if (req.status !== 'ready') {
       scheduler.cancel();
       st.perp.fundingQuoting = false;
       renderPerpFundingSheet();
@@ -301,7 +296,7 @@
     }
     st.perp.fundingQuoting = true;
     renderPerpFundingSheet();
-    scheduler.schedule({ entry, amount: amt });
+    scheduler.schedule({ entry: req.entry, amount: req.amount });
   }
 
   // 预览 → 生物识别/系统锁屏 → 步骤条（三个资金流程共用；busy 锁在调用前已置位）。
