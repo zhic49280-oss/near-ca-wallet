@@ -3,8 +3,6 @@
 
 import { buildMiningTelemetryView } from './mining.mjs';
 import { buildRentSummaryText, buildRentExecuteLabel, buildRentReclaimView } from './solana-rent.mjs';
-import * as defaultTxFlow from '../wallet/tx-flow.mjs';
-import * as defaultTxFlowPlan from '../wallet/tx-flow-plan.mjs';
 
 /** 创建 Solana 租金回收 & 粉尘销毁编排控制器。 */
 export function createSolRentController(runtime = {}) {
@@ -289,102 +287,6 @@ export function createMiningController(runtime = {}) {
   };
 }
 
-/** 创建交易预览与步骤条 UI 编排控制器（单态机守护防顶替 + 承诺结算）。 */
-export function createTxFlowUiController(runtime = {}) {
-  const {
-    getState, t = (zh) => zh, shortenAddr = (a) => String(a || ''),
-    resolveRecipient = () => '', isDirectOneClickQuote = () => false,
-    getExplorerUrl = () => '', toUserFriendlyError = (err, zh) => String(err || zh),
-    getTxFlowDomain = () => ({ ...defaultTxFlow, ...defaultTxFlowPlan }),
-    hasMountTarget = () => false, setSheetOpen = () => {}, mountModal = () => {},
-    bindBackdropOnce = () => {}, onWarn = () => {}
-  } = runtime;
-
-  let _resolve = null;
-  let _backdropBound = false;
-  let _state = null;
-
-  const txFn = (name) => {
-    const dom = getTxFlowDomain();
-    const fn = dom && dom[name];
-    if (typeof fn !== 'function') throw Object.assign(new Error(`Tx-flow domain unavailable: ${name}`), { code: 'TX_FLOW_DOMAIN_UNAVAILABLE' });
-    return fn;
-  };
-  const flowState = () => (_state || (_state = txFn('createTxFlowState')()));
-  const transitionMode = (action) => {
-    try { _state = txFn('transitionTxFlow')(flowState(), action); return true; }
-    catch (e) { onWarn((e && e.code) || action); return false; }
-  };
-
-  function closeModal() {
-    transitionMode('close');
-    if (_resolve) { const pending = _resolve; _resolve = null; try { pending(false); } catch (_) {} }
-    setSheetOpen(false);
-    mountModal({ open: false });
-  }
-
-  function buildSwapPlan(input) {
-    const st = getState();
-    return txFn('buildSwapTxFlowPlan')(Object.assign({}, input, {
-      amountOut: st.swap.amountOut, slippageBps: input.slippageBps || st.swap.slippageBps
-    }), { t, shortenAddr, resolveRecipient, isDirectOneClickQuote });
-  }
-
-  function openPreviewModal(previewConfig) {
-    if (!hasMountTarget()) return Promise.resolve(true);
-    if (_resolve) { const prev = _resolve; _resolve = null; prev(false); }
-    if (!transitionMode('open_preview')) return Promise.resolve(false);
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (confirmed) => {
-        if (settled) { if (!confirmed && flowState().mode === 'preview') closeModal(); return; }
-        settled = true;
-        _resolve = null;
-        if (!confirmed) closeModal();
-        resolve(Boolean(confirmed));
-      };
-      _resolve = finish;
-      if (!_backdropBound) {
-        _backdropBound = true;
-        bindBackdropOnce(() => { if (_resolve) _resolve(false); else if (flowState().mode === 'preview') closeModal(); });
-      }
-      setSheetOpen(true);
-      mountModal({ open: true, mode: 'preview', preview: previewConfig || {}, onCancel: () => finish(false), onConfirm: () => finish(true) });
-    });
-  }
-
-  function createStepper(titleOrConfig, initialSteps = []) {
-    const cfg = (titleOrConfig && typeof titleOrConfig === 'object' && !Array.isArray(titleOrConfig))
-      ? titleOrConfig : { title: titleOrConfig, steps: initialSteps };
-    const stepsInput = Array.isArray(cfg.steps) ? cfg.steps : initialSteps;
-    if (!hasMountTarget()) return { setStep() {}, finish() {}, close() {} };
-    let stepper = txFn('createTxFlowStepperState')({ title: cfg.title || t('正在执行交易', 'Executing Transaction'), steps: stepsInput });
-    const renderStepper = () => {
-      if (!transitionMode(stepper.finished ? 'finish_stepper' : 'start_stepper')) return;
-      setSheetOpen(true);
-      mountModal({ open: true, mode: 'stepper', stepper: txFn('buildTxFlowStepperView')(stepper), onClose: () => closeModal() });
-    };
-    renderStepper();
-    return {
-      setStep(index, status, opts = {}) {
-        try {
-          stepper = txFn('applyTxFlowStepUpdate')(stepper, index, status, {
-            desc: opts.desc, txHash: opts.txHash, chain: opts.chain, explorerUrl: opts.explorerUrl,
-            error: opts.error ? toUserFriendlyError(opts.error, '该步骤执行失败，请稍后重试', 'Step failed. Please try again.') : ''
-          }, { getExplorerUrl });
-        } catch (e) { onWarn((e && e.code) || `setStep:${index}`); return; }
-        renderStepper();
-      },
-      finish(ok, summaryOrOpts = '') { stepper = txFn('applyTxFlowFinish')(stepper, ok, summaryOrOpts); renderStepper(); },
-      close() { closeModal(); }
-    };
-  }
-
-  return {
-    isBusy: () => txFn('isTxFlowBusy')(flowState()),
-    getChainName: (k) => txFn('resolveTxFlowChainName')(k),
-    formatUsd: (v) => txFn('formatTxFlowUsd')(v),
-    formatNum: (v, d = 6) => txFn('formatTxFlowNum')(v, d),
-    closeModal, buildSwapPlan, openPreviewModal, createStepper
-  };
-}
+// 交易预览/步骤条控制器已迁至 src/domain/wallet/tx-flow/ui-controller.mjs；这里保留同名出口，
+// 让既有消费者（domain/tools/index.mjs → NearCAExecution.toolsUi）继续取到同一实现。
+export { createTxFlowUiController } from '../wallet/tx-flow/ui-controller.mjs';

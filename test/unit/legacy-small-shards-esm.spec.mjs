@@ -7,9 +7,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as swapDomain from '../../src/domain/swap/index.mjs';
-import * as homeShell from '../../src/app/legacy/modules/home-shell.mjs';
-import * as sendReceipt from '../../src/app/legacy/modules/send-receipt.mjs';
-import * as txFlowUi from '../../src/app/legacy/modules/tx-flow-ui.mjs';
 import * as swapState from '../../src/app/legacy/modules/swap-state.mjs';
 import * as swapCatalog from '../../src/app/legacy/modules/swap-catalog.mjs';
 import * as swapQuote from '../../src/app/legacy/modules/swap-quote.mjs';
@@ -82,34 +79,6 @@ beforeEach(() => {
   // Domain 桥（浏览器里由 framework-ui.js 发布同一份引用）。
   globalThis['Near' + 'CAExecution'] = Object.assign({}, globalThis['Near' + 'CAExecution'] || {}, { swap: swapDomain });
 
-  homeShell.bindHomeShellHost({
-    getState: () => env.state, t: env.tZh, shortenAddr: (a) => String(a || ''),
-    getActiveWalletWcSessions: () => [{ topic: 'wc1' }],
-    renderUnifiedAssetList: () => { env.assetListRenders = (env.assetListRenders || 0) + 1; },
-    copyText: (text, label) => env.copies.push({ text, label }),
-    openNearAccountSheet: () => { env.openedNearAccountSheet = true; },
-    switchTab: (tab) => { env.switchedTab = tab; }
-  });
-
-  sendReceipt.bindSendReceiptHost({
-    $: env.el, t: env.tZh, formatBal: (v) => String(v), shortenAddr: (a) => String(a || ''),
-    requireSendDomain: () => legacyRequire('./domain/send/index.mjs'),
-    pushSendPanelProps: (slot, props) => { env.panels.set(slot, props); return true; },
-    closeAllSheets: () => { env.closedSheets = true; },
-    getExplorerTxUrl: (chain, hash) => `https://explorer.test/${chain}/${hash}`,
-    isValidHttpsUrl: (u) => String(u).startsWith('https://'),
-    formatTxFlowNum: (v) => String(v), formatTxFlowUsd: (v) => `$${v}`, getSymbolPrice: () => 0,
-    openTxDetailSheet: () => { env.txDetailOpened = true; }
-  });
-
-  txFlowUi.bindTxFlowUiHost({
-    $: env.el, t: env.tZh, shortenAddr: (a) => String(a || ''), safeRequire: legacyRequire,
-    getState: () => ({ txFlow: {} }),
-    getWalletDefaultRecipientForChain: () => '', isDirectOneClickQuote: () => false,
-    getExplorerTxUrl: (chain, hash) => `https://explorer.test/${chain}/${hash}`,
-    toUserFriendlyError: (err) => String(err && err.message || err)
-  });
-
   swapState.bindSwapStateHost({
     $: env.el, getState: () => env.state, getTokens: () => env.tokens, getContracts: () => env.contracts, getIntents: () => env.intents,
     t: env.tZh, safeRequire: legacyRequire, evmChainKeys: ['eth', 'base'],
@@ -165,9 +134,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  homeShell.bindHomeShellHost(null);
-  sendReceipt.bindSendReceiptHost(null);
-  txFlowUi.bindTxFlowUiHost(null);
   swapState.bindSwapStateHost(null);
   swapCatalog.bindSwapCatalogHost(null);
   swapQuote.bindSwapQuoteHost(null);
@@ -183,11 +149,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性写入）', () => {
-  it('10 个新模块的桥与导出 API 是同一引用', () => {
-    expect(globalThis['Near' + 'CAHomeShell']).toBe(homeShell.HOME_SHELL_API);
-    expect(globalThis['Near' + 'CASendReceipt']).toBe(sendReceipt.SEND_RECEIPT_API);
-    expect(globalThis['Near' + 'CATxFlowUi']).toBe(txFlowUi.TX_FLOW_UI_API);
+describe('ESM 化契约 · 剩余模块求值即发布宿主全局桥（计算属性写入）', () => {
+  it('7 个模块的桥与导出 API 是同一引用；已迁出的 4 个模块不再发布全局桥', () => {
     expect(globalThis['Near' + 'CASwapState']).toBe(swapState.SWAP_STATE_API);
     expect(globalThis['Near' + 'CASwapCatalog']).toBe(swapCatalog.SWAP_CATALOG_API);
     expect(globalThis['Near' + 'CASwapQuote']).toBe(swapQuote.SWAP_QUOTE_API);
@@ -195,116 +158,19 @@ describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性�
     expect(globalThis['Near' + 'CASwapExecAdapters']).toBe(swapExec.SWAP_EXEC_ADAPTERS_API);
     expect(globalThis['Near' + 'CATokenPicker']).toBe(tokenPicker.TOKEN_PICKER_API);
     expect(globalThis['Near' + 'CAPerpsCore']).toBe(perpsCore.PERPS_CORE_API);
+    // home-shell / send-receipt / tx-flow-ui / earn-helpers 已迁入 src/app/store 与 src/domain，
+    // 通过 ESM import 直连，不再写任何宿主全局桥。
+    expect(globalThis['Near' + 'CAHomeShell']).toBeUndefined();
+    expect(globalThis['Near' + 'CASendReceipt']).toBeUndefined();
+    expect(globalThis['Near' + 'CATxFlowUi']).toBeUndefined();
+    expect(globalThis['Near' + 'CAEarnHelpers']).toBeUndefined();
   });
 
   it('未注入宿主时 DOM/状态类入口显式报错，不静默返回假值', () => {
-    homeShell.bindHomeShellHost(null);
-    expect(() => homeShell.renderWalletView()).toThrow('HOME_SHELL_HOST_MISSING');
     swapState.bindSwapStateHost(null);
     expect(() => swapState.getSwapTokenCatalog()).toThrow('SWAP_STATE_HOST_MISSING');
     perpsCore.bindPerpsCoreHost(null);
     expect(() => perpsCore.getPerpCoreCtrl()).toThrow('PERPS_CORE_HOST_MISSING');
-  });
-});
-
-describe('070 home-shell · Hero 视图模型（缺面板不写假数据）', () => {
-  it('有面板桥时推送 NEAR ID / 注册按钮 / WC 连接数', () => {
-    const applied = [];
-    globalThis.__NEARCA_HOME_PANEL__ = { apply: (vm) => { applied.push(vm); return true; } };
-    homeShell.renderHeaderAndHero();
-    expect(applied[0]).toMatchObject({ heroIdText: 'alice.near', registerVisible: true, wcConnected: true, wcCount: 1 });
-  });
-
-  it('缺面板桥时返回 false 并只告警一次（Hero 保持 --）', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(homeShell.renderHomePortfolioUsd('$1.00')).toBe(false);
-    expect(homeShell.renderHomePortfolioUsd('$1.00')).toBe(false);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toContain('home panel bridge unavailable');
-  });
-
-  it('copyActiveNearId 走宿主 copyText 且带双语标签', () => {
-    homeShell.copyActiveNearId();
-    expect(env.copies[0].text).toBe('alice.near');
-    expect(env.copies[0].label).toBe('NEAR 账户');
-  });
-
-  it('renderWalletView 先刷 Hero 再刷资产列表', () => {
-    globalThis.__NEARCA_HOME_PANEL__ = { apply: () => true };
-    homeShell.renderWalletView();
-    expect(env.assetListRenders).toBe(1);
-  });
-});
-
-describe('081 send-receipt · 回执与确认步骤摘要走真实 Domain', () => {
-  it('buildSendTxFlowPlan 产出真实预览配置与步骤', () => {
-    const plan = sendReceipt.buildSendTxFlowPlan({
-      asset: { symbol: 'NEAR', blockchain: 'near', decimals: 24 },
-      exactAmt: '1', amountNum: 1, recipient: 'bob.near', isSameChain: true, detectedNet: 'near', targetEvmChain: 'eth'
-    });
-    expect(plan.previewConfig.subtitle).toBe('1 NEAR');
-    expect(plan.previewConfig.recipientText).toBe('bob.near');
-    expect(plan.steps.length).toBeGreaterThan(0);
-    expect(plan.steps[0].chain).toBe('near');
-  });
-
-  it('无资产时返回 null（不伪造预览）', () => {
-    expect(sendReceipt.buildSendTxFlowPlan({ asset: null })).toBeNull();
-  });
-
-  it('renderSendTxReceipt 推送面板 props 并显示回执、隐藏确认按钮', () => {
-    env.el('send-tx-receipt').classList.add('hidden');
-    sendReceipt.renderSendTxReceipt({
-      chain: 'near', symbol: 'NEAR', amount: 1, recipient: 'bob.near', txHash: '0xtx', statusText: '成功'
-    });
-    const props = env.panels.get('send-tx-receipt');
-    expect(props.visible).toBe(true);
-    expect(props.explorerUrl).toBe('https://explorer.test/near/0xtx');
-    expect(props.rows.length).toBeGreaterThan(0);
-    expect(env.el('send-tx-receipt').classList.contains('hidden')).toBe(false);
-    expect(env.el('btn-confirm-send').classList.contains('hidden')).toBe(true);
-  });
-
-  it('resetSendTxReceipt 推送 visible:false 并复原按钮', () => {
-    sendReceipt.resetSendTxReceipt();
-    expect(env.panels.get('send-tx-receipt')).toEqual({ visible: false });
-    expect(env.el('btn-confirm-send').classList.contains('hidden')).toBe(false);
-  });
-});
-
-describe('115 tx-flow-ui · 弹窗状态与 Domain 控制器', () => {
-  it('setTxFlowSheetOpen 同步 open/aria 属性', () => {
-    globalThis.document = { hidden: false };
-    txFlowUi.setTxFlowSheetOpen(true);
-    expect(env.el('sheet-tx-flow').classList.contains('open')).toBe(true);
-    expect(env.el('sheet-tx-flow').getAttribute('aria-hidden')).toBe('false');
-    expect(env.el('tx-flow-backdrop').classList.contains('hidden')).toBe(false);
-    txFlowUi.setTxFlowSheetOpen(false);
-    expect(env.el('sheet-tx-flow').classList.contains('open')).toBe(false);
-    expect(env.el('tx-flow-backdrop').classList.contains('hidden')).toBe(true);
-  });
-
-  it('链名与忙碌态来自真实 Domain 控制器', () => {
-    // 挂载守卫要求 DOM 具备 createElement/createElementNS（真实浏览器同样具备）；
-    // 这里给出能力桩，让控制器走挂载路径（stub 框架只记录，不渲染 Preact）。
-    globalThis.document = {
-      hidden: false,
-      createElement: () => makeEl(''),
-      createElementNS: () => makeEl('')
-    };
-    globalThis['Near' + 'CAFramework'] = { mountTxFlowModal: () => true, render: () => {} };
-    expect(txFlowUi.getTxFlowChainName('hood')).toBe('Robinhood Chain');
-    expect(txFlowUi.isTxFlowBusy()).toBe(false);
-    txFlowUi.createTxStepperController('正在执行兑换', [{ title: 'a' }, { title: 'b' }]);
-    expect(txFlowUi.isTxFlowBusy()).toBe(true);
-    txFlowUi.closeTxFlowModal();
-    expect(txFlowUi.isTxFlowBusy()).toBe(false);
-  });
-
-  it('Domain 不可用时抛出可读错误（fail-closed）', () => {
-    txFlowUi.bindTxFlowUiHost({ $: env.el, t: env.tZh, shortenAddr: (a) => String(a), safeRequire: () => null, getState: () => ({}) });
-    const err = (() => { try { txFlowUi.getTxFlowCtrl(); } catch (e) { return e; } return null; })();
-    expect(err && err.code).toBe('TX_FLOW_CONTROLLER_UNAVAILABLE');
   });
 });
 
@@ -520,23 +386,6 @@ describe('薄桥导出面 · 12 个分片仍向旧层暴露原有同名函数', 
   it.each(SHARDS)('%s 的同名转发函数全部存在', async (file, names) => {
     const mod = await import(`../../src/app/legacy/surface/${SURFACE_OF[file]}.mjs`);
     for (const name of names) expect(typeof mod[name], `${file}:${name}`).toBe('function');
-  });
-
-  it('070 薄桥调用后真实到达模块 + 宿主（Hero 视图模型）', () => {
-    const src = readSurfaceSlice('wallet', 'Header & Home Wallet Rendering');
-    const applied = [];
-    const factory = new Function(
-      'getState', 't', 'shortenAddr', 'getActiveWalletWcSessions', 'renderUnifiedAssetList', 'copyText', 'openNearAccountSheet', 'switchTab', 'safeRequire',
-      `${src}\nreturn { renderHeaderAndHero, copyActiveNearId };`
-    );
-    const api = factory(
-      () => ({ getActiveWallet: () => ({ nearNamedAccount: 'bob.near' }), wc: {} }),
-      (zh) => zh, (a) => String(a), () => [], () => {},
-      (text) => applied.push(text), () => {}, () => {}, legacyRequire
-    );
-    expect(api.renderHeaderAndHero()).toBeUndefined();
-    api.copyActiveNearId();
-    expect(applied[0]).toBe('bob.near');
   });
 
   it('121/122 薄桥调用后真实到达模块（PRL 端口能力探测）', () => {

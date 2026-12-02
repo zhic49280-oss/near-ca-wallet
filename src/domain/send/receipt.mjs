@@ -50,6 +50,26 @@ export function buildSendReceiptModel({
   };
 }
 
+/**
+ * 回执面板视图模型（唯一组装口径）：解析浏览器链接（只认 https）→ 生成行/标签。
+ * ports: { t, formatAmount, shortenAddress, getExplorerTxUrl(chain, txHash), isValidHttpsUrl }
+ */
+export function composeSendReceiptViewModel(input = {}, ports = {}) {
+  const {
+    chain = '', symbol = '', amount = null, recipient = '', txHash = '', statusText = ''
+  } = input || {};
+  const rawUrl = typeof ports.getExplorerTxUrl === 'function' ? ports.getExplorerTxUrl(chain, txHash) : '';
+  const explorerUrl = resolveSendReceiptExplorerUrl({
+    rawUrl,
+    isValidHttpsUrl: typeof ports.isValidHttpsUrl === 'function' ? ports.isValidHttpsUrl : null
+  });
+  const model = buildSendReceiptModel(
+    { chain, symbol, amount, recipient, txHash, statusText, explorerUrl },
+    ports
+  );
+  return { rows: model.rows, labels: model.labels, explorerUrl: model.explorerUrl };
+}
+
 /** 表单提交成功后的清空清单（跨币种/跨弹窗不残留金额与收款人）。 */
 export function buildSendFormResetPlan() {
   return {

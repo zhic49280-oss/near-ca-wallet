@@ -14,11 +14,7 @@ import './modules/dapp-browser.mjs';
 // near-intents 的全局出口），所以先求值 near-intents，保证 chain-contracts 求值时该出口已就位。
 import './modules/near-intents.mjs';
 import './modules/chain-contracts.mjs';
-import './modules/earn-helpers.mjs';
 import './modules/send-sheet.mjs';
-import './modules/send-receipt.mjs';
-import './modules/home-shell.mjs';
-import './modules/tx-flow-ui.mjs';
 import './modules/token-picker.mjs';
 // 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）/ exec adapters（121+122）互相经
 // 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。

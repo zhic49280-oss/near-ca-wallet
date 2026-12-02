@@ -9,7 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-import { readSurfaceSlice } from './surface-source.mjs';
+import { createTxFlowUi } from '../../src/app/store/tx-flow-ui.mjs';
+import { registerPanelSlot } from '../../src/app/store/useWalletStore.js';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -75,6 +76,7 @@ const domIds = [
 let ui;
 let state;
 let txPart;
+let unregisterTxFlowSlot = () => {};
 
 function installDom() {
   for (const id of domIds) element(id);
@@ -124,30 +126,21 @@ function spyBridge() {
   });
 }
 
-// 在注入上下文中执行 115 分片源码，拿到它内部的函数（与 build-parts 拼接的是同一份文本）。
+// 115 已迁至 src/app/store/tx-flow-ui.mjs：直接装配真实模块，Domain 仍经同一份 NearCAExecution.txFlow
+// 间谍对象（证明调用确实到达 Domain 状态机），挂载端口用 PanelSlot 登记 + props 收集替身。
 function loadTxFlowPart() {
-  // F4：115 分片已并入 src/app/legacy/surface/swap.mjs，去掉生成的 import/export 后逐字执行。
-  const src = readSurfaceSlice('swap', 'Transaction Preview & Stepper Flow');
-  const factory = new Function(
-    '$', 't', 'safeRequire', 'getState', 'shortenAddr', 'getWalletDefaultRecipientForChain',
-    'isDirectOneClickQuote', 'getExplorerTxUrl', 'toUserFriendlyError',
-    `${src}
-     return { createTxStepperController, openTxPreviewModalAsync, closeTxFlowModal, isTxFlowBusy,
-              getTxFlowChainName, formatTxFlowUsd, formatTxFlowNum, buildSwapTxFlowPlan };`
-  );
-  return factory(
-    (id) => domMap.get(id) || null,
-    (zh) => zh,
-    (rel) => {
-      try { return require(`../../src/${String(rel).replace(/^\.\//, '')}`); } catch (_) { return null; }
-    },
-    () => state,
-    (addr) => String(addr || '').slice(0, 6),
-    () => '0xrecipient',
-    () => false,
-    (chain, hash) => `https://explorer/${chain}/${hash}`,
-    (err) => String(err)
-  );
+  return createTxFlowUi({
+    $: (id) => domMap.get(id) || null,
+    getState: () => state,
+    t: (zh) => zh,
+    shortenAddr: (addr) => String(addr || '').slice(0, 6),
+    getWalletDefaultRecipientForChain: () => '0xrecipient',
+    isDirectOneClickQuote: () => false,
+    getExplorerTxUrl: (chain, hash) => `https://explorer/${chain}/${hash}`,
+    toUserFriendlyError: (err) => String(err),
+    getTxFlowDomain: () => globalThis.NearCAExecution.txFlow,
+    pushPanelProps: (slotId, props) => { if (slotId === 'sheet-tx-flow') mounts.txFlow.push(props); return true; }
+  });
 }
 
 beforeAll(() => {
@@ -165,10 +158,13 @@ beforeAll(() => {
   ui = require('../../src/app-bundle.js').ui;
   state.initState();
   state.lang = 'zh';
+  // 单根 Preact 应用里 `#sheet-tx-flow` 是 PanelSlot；登记后 hasMountTarget 才为 true（与真实 App 一致）。
+  unregisterTxFlowSlot = registerPanelSlot('sheet-tx-flow');
   txPart = loadTxFlowPart();
 });
 
 afterAll(() => {
+  unregisterTxFlowSlot();
   delete globalThis.document;
   delete globalThis.window;
   delete globalThis.localStorage;
