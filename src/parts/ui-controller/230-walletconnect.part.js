@@ -320,5 +320,5 @@
 
   /** 二维码解码库懒加载（Infra 唯一实现）。 */
   async function ensureJsQrLoaded() {
-    return getWcInfra().loadWcQrModule({ scriptUrl: 'src/jsqr-lazy.js?v=7.25', loadScript: loadScriptOnce, globalObj: WC_HOST });
+    return getWcInfra().loadWcQrModule({ scriptUrl: 'src/jsqr-lazy.js?v=7.26', loadScript: loadScriptOnce, globalObj: WC_HOST });
   }
