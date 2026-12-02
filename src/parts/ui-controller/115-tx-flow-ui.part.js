@@ -1,69 +1,31 @@
-  // ==================== Transaction Preview & Stepper Flow (Thin Adapter) ====================
-  // 状态机转换、步骤更新与兑换预览计划已迁至 src/domain/tools/tools-ui-controller.mjs；
-  // 本分片仅保留 `#sheet-tx-flow` DOM 属性切换与 Preact 弹窗挂载端口。
-
-  let _txFlowCtrl = null;
-  const getTxFlowFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
-
-  function setTxFlowSheetOpen(isOpen) {
-    if (typeof document === 'undefined') return;
-    const sheet = $('sheet-tx-flow');
-    const backdrop = $('tx-flow-backdrop');
-    if (backdrop) {
-      backdrop.classList.toggle('hidden', !isOpen);
-      backdrop.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
+  // ==================== Transaction Preview & Stepper Flow（薄桥） ====================
+  // 唯一实现：src/app/legacy/modules/tx-flow-ui.mjs（状态机与步骤更新在 src/domain/{wallet/tx-flow*,tools/tools-ui-controller}.mjs）。
+  // 本片只做宿主注入与同名转发；`#sheet-tx-flow` 的真实渲染仍由 Preact TxFlowModal 独占。
+  let __txFlowUiBound = false;
+  function __txFlowUi() {
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const api = (g && g['Near' + 'CATxFlowUi']) || (safeRequire('./app/legacy/modules/tx-flow-ui.mjs') || {}).TX_FLOW_UI_API;
+    if (!api) throw new Error('[tx-flow] ui module unavailable (src/app/legacy/modules/tx-flow-ui.mjs)');
+    if (!__txFlowUiBound) {
+      __txFlowUiBound = true;
+      const fn = (f) => (typeof f === 'function' ? f : null);
+      api.bindTxFlowUiHost({
+        $, t, shortenAddr, safeRequire,
+        getState: typeof getState === 'function' ? getState : null,
+        getWalletDefaultRecipientForChain: fn(typeof getWalletDefaultRecipientForChain === 'function' ? getWalletDefaultRecipientForChain : null),
+        isDirectOneClickQuote: fn(typeof isDirectOneClickQuote === 'function' ? isDirectOneClickQuote : null),
+        getExplorerTxUrl: fn(typeof getExplorerTxUrl === 'function' ? getExplorerTxUrl : null),
+        toUserFriendlyError: fn(typeof toUserFriendlyError === 'function' ? toUserFriendlyError : null)
+      });
     }
-    if (sheet) {
-      sheet.classList.toggle('open', isOpen);
-      sheet.setAttribute('aria-hidden', isOpen ? 'false' : 'true');
-    }
+    return api;
   }
 
-  function getTxFlowCtrl() {
-    if (_txFlowCtrl) return _txFlowCtrl;
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const mod = (host && host.NearCAExecution && host.NearCAExecution.toolsUi)
-      || safeRequire('./domain/tools/tools-ui-controller.mjs')
-      || null;
-    if (!mod || typeof mod.createTxFlowUiController !== 'function') {
-      throw Object.assign(new Error('Tx-flow controller unavailable'), { code: 'TX_FLOW_CONTROLLER_UNAVAILABLE' });
-    }
-    _txFlowCtrl = mod.createTxFlowUiController({
-      getState,
-      t,
-      shortenAddr,
-      resolveRecipient: (wallet, chain) => (typeof getWalletDefaultRecipientForChain === 'function' ? getWalletDefaultRecipientForChain(wallet, chain) : ''),
-      isDirectOneClickQuote: (q) => (typeof isDirectOneClickQuote === 'function' ? isDirectOneClickQuote(q) : false),
-      getExplorerUrl: (chainKey, txHash) => (typeof getExplorerTxUrl === 'function' ? getExplorerTxUrl(chainKey, txHash) : ''),
-      toUserFriendlyError: (err, zh, en) => (typeof toUserFriendlyError === 'function' ? toUserFriendlyError(err, zh, en) : String(err)),
-      getTxFlowDomain: () => {
-        const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.txFlow) || null;
-        if (bridge) return bridge;
-        const s = safeRequire('./domain/wallet/tx-flow.mjs');
-        const p = safeRequire('./domain/wallet/tx-flow-plan.mjs');
-        return (s || p) ? Object.assign({}, s || {}, p || {}) : null;
-      },
-      hasMountTarget: () => Boolean(typeof document !== 'undefined' && $('sheet-tx-flow') && typeof getTxFlowFw()?.mountTxFlowModal === 'function'),
-      setSheetOpen: setTxFlowSheetOpen,
-      mountModal: (props) => {
-        const sheet = $('sheet-tx-flow');
-        const fw = getTxFlowFw();
-        if (sheet && fw && typeof fw.mountTxFlowModal === 'function') fw.mountTxFlowModal(sheet, props);
-      },
-      bindBackdropOnce: (onBackdrop) => {
-        const backdrop = $('tx-flow-backdrop');
-        if (backdrop) backdrop.addEventListener('click', onBackdrop);
-      },
-      onWarn: (msg) => console.warn('[legacy] tx-flow ignored:', msg)
-    });
-    return _txFlowCtrl;
-  }
-
-  const isTxFlowBusy = () => getTxFlowCtrl().isBusy();
-  const getTxFlowChainName = (chainKey) => getTxFlowCtrl().getChainName(chainKey);
-  const closeTxFlowModal = () => getTxFlowCtrl().closeModal();
-  const formatTxFlowUsd = (val) => getTxFlowCtrl().formatUsd(val);
-  const formatTxFlowNum = (val, maxDec = 6) => getTxFlowCtrl().formatNum(val, maxDec);
-  const buildSwapTxFlowPlan = (input) => getTxFlowCtrl().buildSwapPlan(input);
-  const openTxPreviewModalAsync = (previewConfig) => getTxFlowCtrl().openPreviewModal(previewConfig);
-  const createTxStepperController = (titleOrConfig, initialSteps = []) => getTxFlowCtrl().createStepper(titleOrConfig, initialSteps);
+  function isTxFlowBusy() { return __txFlowUi().isTxFlowBusy(); }
+  function getTxFlowChainName(chainKey) { return __txFlowUi().getTxFlowChainName(chainKey); }
+  function closeTxFlowModal() { return __txFlowUi().closeTxFlowModal(); }
+  function formatTxFlowUsd(val) { return __txFlowUi().formatTxFlowUsd(val); }
+  function formatTxFlowNum(val, maxDec = 6) { return __txFlowUi().formatTxFlowNum(val, maxDec); }
+  function buildSwapTxFlowPlan(input) { return __txFlowUi().buildSwapTxFlowPlan(input); }
+  function openTxPreviewModalAsync(previewConfig) { return __txFlowUi().openTxPreviewModalAsync(previewConfig); }
+  function createTxStepperController(titleOrConfig, initialSteps = []) { return __txFlowUi().createTxStepperController(titleOrConfig, initialSteps); }
