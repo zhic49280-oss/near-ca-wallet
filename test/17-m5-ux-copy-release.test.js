@@ -13,7 +13,7 @@ test('M5.1: cache version parity across shipped entry points', () => {
   const swText = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
   const indexText = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
   const onboardText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
-  const coreText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/core.mjs'), 'utf8');
+  const coreText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/legacy-core.mjs'), 'utf8');
   const wcText = fs.readFileSync(path.join(ROOT_DIR, 'src/app/legacy/surface/wc.mjs'), 'utf8');
 
   const swCacheMatch = swText.match(/const\s+CACHE_NAME\s*=\s*'nexus-wallet-v([^']+)'/);
@@ -31,7 +31,7 @@ test('M5.1: cache version parity across shipped entry points', () => {
   extractVersions(swText, 'sw.js');
   extractVersions(indexText, 'index.html');
   extractVersions(onboardText, 'AppShellViews.jsx');
-  extractVersions(coreText, 'surface/core.mjs');
+  extractVersions(coreText, 'store/legacy-core.mjs');
   extractVersions(wcText, 'surface/wc.mjs');
 });
 

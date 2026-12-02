@@ -10,8 +10,8 @@
 // 本分片只保留：原生插件事件入口装配所需端口、DApp 会话对象（020 导航读 pendingApproval）与启动标志。
 // 安全红线：签名请求一律经 Domain 授权裁决后走 buildWcPorts（Chains wc-signer），UI 与 Domain 不触碰私钥。
 
-import { shared } from './shared-state.mjs';
-import { $, getContracts, getCrypto, getInfra, getState, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
+import { shared } from '../../store/legacy-shared-state.mjs';
+import { $, getContracts, getCrypto, getInfra, getState, safeRequire, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
 import { closeAllSheets, openSheet, syncSheetScrollLock } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { buildWcPorts, handleIncomingWcDeepLink } from './wc.mjs';

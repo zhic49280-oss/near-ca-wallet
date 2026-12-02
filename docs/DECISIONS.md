@@ -2169,3 +2169,12 @@
 - **决定四（交易详情入口改为组合根注册，消掉循环依赖）**：`openTxDetailSheet` 的唯一实现是 surface 装配的 token-detail 单例，组件直接 import `surface/wallet.mjs` 会被 `no-circular` 判违规（surface → store → components 已成环）。新增 `src/app/store/tx-detail-actions.mjs` 作为 UI 层接线点（`register/get/clear`，未注册时 no-op），由 `main.jsx` 在求值时注册 surface 的同一份函数；面板只 import 接线点。
 - **后果**：`check:ui-globals` 87→65 处、24→14 文件，`src/app/{components,views,sheets}` 的 `NearCA*` 字面量 0；新增 2 文件（`tx-detail-actions.mjs` 33 行、`test/unit/ui-store-globals.spec.mjs` 16 例）。`npm run build` + `npm run check` 全绿（Vitest 3,475 / node 357，含浏览器 E2E）。
 - **剩余风险**：① 状态与代币注册表仍经由 `core-host` 框架桥读取旧全局（唯一批准入口，随旧全局一起删除）；② 组合根 `main.jsx` 仍 import `legacy/surface/wallet.mjs`（为了取得 token-detail 单例），删 surface 时该行与 `tx-detail-actions` 注册需一并改到新归属；③ 面板点击打开交易详情只由「接线点持有 surface 同一引用」的单测 + E2E 渲染覆盖，尚无专门的浏览器点击断言。
+## 2026-12-02 · L3-E4：低耦合 legacy surface 拆除（6 个，surface 24→18 文件）
+
+- **背景**：`src/app/legacy/surface/*.mjs`（24 文件 / 3,627 行）是旧全局出口面。`crypto` / `tokens` / `infra-globals` 只是「构造 + 发布全局」，`core` 是纯转发，`state` 是存储键 + 状态发布，`shared-state` 只是一个共享 holder，均无业务实现，适合直接上提到 store / 组合根。
+- **决定一（发布逻辑归组合根，不复制引用）**：`installCryptoGlobals({root})`、`root.NearCATokens = TOKEN_REGISTRY`、`root.NearCAInfra = infra 命名空间` 三条发布移入 `legacy/ui-surface.mjs` 的自有体（`root` 变量），仍是各层唯一实现的同一对象引用；`NearCA.contracts/intents` 保持原有惰性桥不变。
+- **决定二（core / state / shared-state 平移进 store）**：`surface/core.mjs` → `app/store/legacy-core.mjs`（`safeRequire` / `ensureEthersLoaded` 宿主端口与同名 re-export 原样保留；`NearCAUI` 读取改计算属性键，避免新增 ui-globals 字面量耦合）；`surface/state.mjs` → `app/store/state-surface.mjs`（75 键发布顺序与 vm 同步兜底路径不变）；`surface/shared-state.mjs` → `app/store/legacy-shared-state.mjs`（同一对象引用）。15 个 surface 改 shared import、14 个 surface 改 core import，只改说明符、无逻辑改动。
+- **决定三（结构测试只改进口、不改断言）**：`test/unit/surface-source.mjs` 为 `state` 增加 `store/state-surface.mjs` 路径映射，`test/17` 的缓存版本扫描改读 `store/legacy-core.mjs`；断言内容与前缀语义未改。
+- **保留原因**：`contracts` 被 `legacy-shells.spec` 结构红线钉住路径且承载 107 键冻结快照；`security` 被 11 个 surface 消费并与 lifecycle/perps 构成调用环，而 depcruise `no-circular` 只豁免 `legacy/surface/**`；`ui-surface` / `boot-surface` 是总入口（其余 18 个 surface 未拆完，且 `boot-surface` 被 `legacy-small-shards-esm.spec` 直接 import）。
+- **后果**：删除 6 个 surface（−328 行），新增 3 个 store 文件（282 行）；`npm run build` + `npx vitest run`（257 文件 / 3,459 例）+ `npm test`（357 例）+ 四项门禁全绿。
+- **剩余风险**：① `ui-surface.mjs` 里的三行发布语句随总入口删除一并消失；② `store/legacy-core.mjs` 的 `safeRequire` 仍是过渡端口，等旧 surface 全部拆完后删除；③ `state-surface.mjs` 的 `require('./app/store/state-publish.mjs')` 相对路径依赖 bundle 位于 `src/`，移动文件未改变 bundle 位置，Node 单测已验证。

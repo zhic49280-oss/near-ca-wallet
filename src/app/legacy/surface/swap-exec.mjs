@@ -2,8 +2,8 @@
 // 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
-import { shared } from './shared-state.mjs';
-import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './core.mjs';
+import { shared } from '../../store/legacy-shared-state.mjs';
+import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
 import { isAppInBackground } from './lifecycle.mjs';
 import { getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync, renderLimitOrderView } from './limit.mjs';
 import { closeAllSheets, openSheet } from './navigation.mjs';

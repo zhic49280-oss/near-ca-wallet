@@ -9,7 +9,7 @@
 // - 链端口工厂与签名器：src/chains/{evm,solana,near}/wc-{ports,signer}.mjs（静态 import 后注入）
 // 卡片 UI 由 Preact 渲染；本文件只做输入框/按钮/抽屉的 DOM 读写与 Preact 挂载。
 
-import { $, ensureEthersLoaded, getContracts, getState, loadScriptOnce, showConfirmDialogAsync, showToast, t } from './core.mjs';
+import { $, ensureEthersLoaded, getContracts, getState, loadScriptOnce, showConfirmDialogAsync, showToast, t } from '../../store/legacy-core.mjs';
 import { _dappSession } from './dapp.mjs';
 import { closeAllSheets, openSheet } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';

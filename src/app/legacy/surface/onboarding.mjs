@@ -2,8 +2,8 @@
 // 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
 // 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
 
-import { shared } from './shared-state.mjs';
-import { $, copyText, escapeHtml, getContracts, getCrypto, getState, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError, unmountPreactContainer } from './core.mjs';
+import { shared } from '../../store/legacy-shared-state.mjs';
+import { $, copyText, escapeHtml, getContracts, getCrypto, getState, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError, unmountPreactContainer } from '../../store/legacy-core.mjs';
 import { clearDAppWalletConnections, syncDAppSessionForWallet } from './dapp.mjs';
 import { ensureWalletVaultAsync, renderAll } from './lifecycle.mjs';
 import { closeAllSheets, openSheet, switchTab } from './navigation.mjs';

@@ -6,9 +6,11 @@
 // 已下沉到新层的出口：代币注册表 src/infra/tokens/、密码学 src/infra/crypto/surface.mjs、
 // 兑换执行器适配 src/domain/swap/exec-adapters.mjs、语言/启动装配 src/app/store/state-shell.mjs。
 import './index.mjs';
-import './surface/infra-globals.mjs';
-import './surface/state.mjs';
-import { dismissConfirmDialog, ensureEthersLoaded, ensureMiningProLoaded, ensureQrcodeLoaded, formatTokenPrice, formatUsd, loadScriptOnce, showConfirmDialogAsync } from './surface/core.mjs';
+import '../store/state-surface.mjs';
+import { dismissConfirmDialog, ensureEthersLoaded, ensureMiningProLoaded, ensureQrcodeLoaded, formatTokenPrice, formatUsd, loadScriptOnce, showConfirmDialogAsync } from '../store/legacy-core.mjs';
+import { installCryptoGlobals } from '../../infra/crypto/surface.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
+import * as infraNamespace from '../../infra/index.mjs';
 import { confirmDAppApproval, disconnectAllDAppOrigins, disconnectDAppOrigin, launchDAppUrl, openDAppBrowserSheet, openDAppFromInput, rejectDAppApproval, setDAppCatalogFilter } from './surface/dapp.mjs';
 import { executeEarnPositionAction, executeSelectedStake, formatPoolApyText, handleEarnPoolSearch, refreshEarnMetricsAsync, refreshStakingMetrics, renderEarnView, selectEarnLockTier, selectStakingPool, setEarnMaxAmount, setEarnPoolFilter, updateEarnEstimatedOut } from './surface/earn.mjs';
 import { addContactFromSheet, addNearMnemonicKeyOnlyFromSheet, bindNearDomainFromHub, bindOrReplacePrlMnemonicUI, checkNearDomainAvailabilityUI, confirmRotateNearAccountKey, deleteContactById, deleteNearAccessKeyFromSheet, executeNearStorageReclaimUI, executeSolRentReclaimUI, generateRotateMnemonicInSheet, openContactsPicker, openContactsSheet, openMiningProSheet, openNearAccessKeysSheet, openNearAccountSheet, openNearStorageReclaimSheet, openSolRentReclaimSheet, openWalletAddressesSheet, pickContactAddress, refreshNearAccessKeysSheet, registerNearDomainFromHub, removeSavedMiner, renderHubBiometricCardAsync, renderMiningTelemetry, renderNearAccountSummary, restoreDefaultPrlAccountUI, runMiningDeepQuery, saveCurrentMinerAddress, scanNearStorageReclaimUI, scanSolRentReclaimUI, selectSavedMiner, setMiningPoolKey, testBiometricAuthNow, toggleNearBindDrawer, toggleNearStorageItem, toggleSolRentItem } from './surface/hub.mjs';
@@ -23,7 +25,6 @@ import { applySwapMaxSpendableFix, computeExactMaxSpendable, computeNetSwapOutpu
 import { clearActiveSwapOrder, copySwapOrderDeposit, executeActiveSwap, openLimitTokenPicker, openTokenPicker, refreshActiveSwapOrderStatus, renderSwapOrderCard, renderTokenPickerList, resumeActiveSwapFollowUp, selectSwapToken, setTokenPickerChain, submitSwapOrderTxHash, toggleFavoriteSwapToken, toggleTokenPickerMoreChains } from './surface/swap-exec.mjs';
 import { applyOptimisticChainSpend, buildAggregatedAssetGroups, buildAllOnChainAssetGroups, computePtrPullDistance, copyActiveNearId, copyReceiveAddress, copyTokenDetailAddress, ensureStakingMetricsFresh, focusMpcInspector, getExplorerAddressUrl, getExplorerTxUrl, getMergedTokenHistoryItems, initHomePullToRefresh, jumpToNearDomainManager, navigateBackFromTxDetail, navigateBackFromTxHistory, openAllMiningPayoutHistorySheet, openAllTokenHistorySheet, openReceiveSheet, openTokenDetailPool, openTokenDetailSheet, openTxDetailSheet, partitionDustAssetGroups, quickActionSendFromEntry, quickActionSwapFromEntry, reconcileFetchedChainBalance, recordWalletActivity, refreshAllBalancesAsync, renderTokenDetailSheet, renderUnifiedAssetList, selectReceiveNetwork, setTokenDetailChain, startAutoPriceAndBalanceSync, stopAutoPriceAndBalanceSync, toggleHomeDustAssets, tokenDetailAction } from './surface/wallet.mjs';
 import { approveWcProposal, approveWcRequest, closeQrScannerSheet, disconnectWcSession, extractWcPairingUri, handleIncomingWcDeepLink, handleQrScanResultAsync, handleQrScannerFileSelect, openQrScannerSheet, openWalletConnectSheet, pairWalletConnectUri, parseScannedAddressPayload, pasteToWcUri, reconnectWcRelayerIfNeeded, rejectWcProposal, rejectWcRequest, resolveWcMetadata, saveWalletConnectProjectId, toggleWcAdvancedSettings, triggerQrScannerFileInput } from './surface/wc.mjs';
-import './surface/core.mjs';
 import './surface/security.mjs';
 import './surface/navigation.mjs';
 import './surface/onboarding.mjs';
@@ -38,12 +39,20 @@ import './surface/hub.mjs';
 import './surface/wc.mjs';
 import './surface/dapp.mjs';
 import './surface/lifecycle.mjs';
-import './surface/crypto.mjs';
-import './surface/tokens.mjs';
 import './surface/contracts.mjs';
 import './surface/intents.mjs';
 
 const root = globalThis;
+
+// 旧全局出口（原 surface/infra-globals.mjs、surface/crypto.mjs、surface/tokens.mjs 的构造已上提到组合根）。
+// 发布的是各层唯一实现的同一引用：Infra 命名空间 / Crypto 引擎 / 代币注册表，绝不复制。
+if (root) {
+  root.NearCAInfra = infraNamespace;
+  root.NearCA = root.NearCA || {};
+  root.NearCA.infra = infraNamespace;
+  root.NearCATokens = TOKEN_REGISTRY;
+}
+installCryptoGlobals({ root });
 
   const NearCAUI = {
   bootstrapApp, initHomePullToRefresh, loadScriptOnce, ensureEthersLoaded, ensureQrcodeLoaded, ensureMiningProLoaded, formatTokenPrice, formatUsd, renderAll, switchTab, toggleLanguage,
