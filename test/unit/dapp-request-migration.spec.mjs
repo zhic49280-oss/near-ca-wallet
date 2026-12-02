@@ -2,10 +2,14 @@
 // 覆盖：协议 API 形状、注入脚本逐字节确定性、EVM 风险解码、命名空间路由与签名前置闸门。
 // 全部直接调用真实模块函数并断言运行结果，不做源码字符串扫描。
 import { describe, it, expect, vi } from 'vitest';
-import { DAPP_COMPAT_API } from '../../src/app/legacy/modules/dapp-browser-api.mjs';
-import { buildInjectedProviderScript } from '../../src/infra/dapp/injected-provider.mjs';
+import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.mjs';
+import { buildInjectedProviderScript, DEFAULT_WALLET_ICON } from '../../src/infra/dapp/injected-provider.mjs';
 import { DAPP_CATALOG } from '../../src/domain/wallet/dapp-catalog.mjs';
 import { decodeEvmApprovalCalldata, pruneEip712Types, resolveEvmChainByIdOrKey } from '../../src/chains/evm/dapp-request.mjs';
+
+// 旧 9 键兼容 API 已删除：这里直接引用真实落点（Domain 协议聚合 + Infra 注入脚本），
+// 验证生产入口仍提供同一份能力，而不是再造一个兼容层。
+const DAPP_COMPAT_API = { ...DAPP_PROTOCOL, DEFAULT_WALLET_ICON, buildInjectedProviderScript };
 
 const EVM_CHAINS = { eth: { key: 'eth', chainId: 1, symbol: 'ETH', name: 'Ethereum' }, base: { key: 'base', chainId: 8453, symbol: 'ETH', name: 'Base' } };
 

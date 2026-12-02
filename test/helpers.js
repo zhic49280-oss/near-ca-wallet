@@ -18,7 +18,15 @@ const limitOrders = require('../src/app-bundle.js').limitOrders;
 const miningPro = require('../src/app/legacy/modules/mining-pro.mjs').default;
 const hlPerps = require('../src/app/legacy/surface/hyperliquid.mjs').default;
 const state = require('../src/app-bundle.js').state;
-const dappBrowser = require('../src/app/legacy/modules/dapp-browser-api.mjs').DAPP_COMPAT_API;
+// 旧 DAPP_COMPAT_API（9 键）已删除：测试侧直接静态引用真实模块组装同一形状，
+// 生产调用方改由 src/domain/dapp/ + src/infra/dapp/injected-provider.mjs 静态 import。
+const dappProtocol = require('../src/domain/dapp/protocol.mjs').DAPP_PROTOCOL;
+const dappInjectedProvider = require('../src/infra/dapp/injected-provider.mjs');
+const dappBrowser = {
+  ...dappProtocol,
+  DEFAULT_WALLET_ICON: dappInjectedProvider.DEFAULT_WALLET_ICON,
+  buildInjectedProviderScript: dappInjectedProvider.buildInjectedProviderScript
+};
 const uiController = require('../src/app-bundle.js').ui;
 
 // Legacy Node tests do not load the Preact bundle, but ui-controller reads

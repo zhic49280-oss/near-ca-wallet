@@ -11,7 +11,6 @@ const {
   cryptoEngine,
   chainContracts,
   state,
-  dappBrowser,
   uiController,
   TEST_MNEMONIC,
   withMockedStorage,
@@ -105,17 +104,12 @@ async function withDappHarness(fn) {
 }
 
 function installLegacySignerSpies() {
-  const counts = { handleDappRequest: 0, executeEvmRawSteps: 0, sendEvmContractCall: 0, mpcSignature: 0, nearBatch: 0 };
+  const counts = { executeEvmRawSteps: 0, sendEvmContractCall: 0, mpcSignature: 0, nearBatch: 0 };
   const orig = {
-    handle: dappBrowser.handleDAppRpcRequest,
     rawSteps: chainContracts.executeEvmRawSteps,
     contractCall: chainContracts.sendEvmContractCall,
     mpc: chainContracts.requestNearMpcChainSignature,
     nearBatch: chainContracts.signAndSendNearActionsBatch
-  };
-  dappBrowser.handleDAppRpcRequest = async (...args) => {
-    counts.handleDappRequest += 1;
-    return orig.handle.apply(dappBrowser, args);
   };
   chainContracts.executeEvmRawSteps = async (...args) => {
     counts.executeEvmRawSteps += 1;
@@ -135,7 +129,6 @@ function installLegacySignerSpies() {
     return orig.nearBatch.apply(chainContracts, args);
   };
   const restore = () => {
-    dappBrowser.handleDAppRpcRequest = orig.handle;
     chainContracts.executeEvmRawSteps = orig.rawSteps;
     chainContracts.sendEvmContractCall = orig.contractCall;
     chainContracts.requestNearMpcChainSignature = orig.mpc;
@@ -189,10 +182,8 @@ test('DApp 签名闸门：授权来源 personal_sign 走 WalletConnect 路径且
         await waitFor(() => responses.some((r) => r.id === 'read-1'), 'eth_accounts response');
         const readRes = responses.find((r) => r.id === 'read-1');
         assert.deepEqual(JSON.parse(readRes.resultJson), [LOCAL_EVM_ADDRESS]);
-        assert.ok(counts.handleDappRequest >= 1, 'read-only request must still be handled by dapp-browser');
 
         // 3) 签名请求：先出审批弹窗，确认后经 WC 路径（Chains wc-signer）签名
-        const beforeHandle = counts.handleDappRequest;
         const beforeRawSteps = counts.executeEvmRawSteps;
         const beforeMpc = counts.mpcSignature;
         sendBridgeMessage(listeners, {
@@ -220,7 +211,6 @@ test('DApp 签名闸门：授权来源 personal_sign 走 WalletConnect 路径且
           'signature must recover to the active wallet address'
         );
 
-        assert.equal(counts.handleDappRequest, beforeHandle, 'signing request must never reach legacy dapp-browser handler');
         assert.equal(counts.executeEvmRawSteps, beforeRawSteps, 'signing must not use legacy raw-step executor');
         assert.equal(counts.mpcSignature, beforeMpc, 'local-key wallet must not call MPC signer');
         assert.equal(counts.sendEvmContractCall, 0, 'no legacy contract-call path for personal_sign');
@@ -248,7 +238,6 @@ test('DApp 签名闸门：授权来源 personal_sign 走 WalletConnect 路径且
         const evilRes = responses.find((r) => r.id === 'sign-evil');
         assert.equal(JSON.parse(evilRes.errorJson).code, 4100, 'unconnected origin must be rejected with 4100');
         assert.equal(evilRes.resultJson, undefined, 'unauthorized request must not return a signature');
-        assert.equal(counts.handleDappRequest, beforeHandle, 'unauthorized request must not reach legacy handler');
         assert.equal(counts.executeEvmRawSteps, beforeRawSteps, 'unauthorized request must not execute');
 
         // 5) 已连接来源但命名空间未授权（Solana 未连接）：同样 4100
@@ -306,7 +295,6 @@ test('DApp 签名闸门：NEAR 消息签名同样经 WalletConnect 路径，返�
       const { counts, restore } = installLegacySignerSpies();
       try {
         await uiController.launchDAppUrl('https://app.uniswap.org');
-        const beforeHandle = counts.handleDappRequest;
         const nonce = Buffer.from('11'.repeat(32), 'hex').toString('base64');
         sendBridgeMessage(listeners, {
           nativeOrigin: 'https://app.uniswap.org',
@@ -329,7 +317,6 @@ test('DApp 签名闸门：NEAR 消息签名同样经 WalletConnect 路径，返�
         assert.ok(String(signed.publicKey || '').startsWith('ed25519:'), 'must return the NEAR public key');
         const sigBytes = Buffer.from(String(signed.signature || ''), 'base64');
         assert.equal(sigBytes.length, 64, 'NEP-413 signature must be 64 bytes');
-        assert.equal(counts.handleDappRequest, beforeHandle, 'NEAR signing must not reach legacy dapp-browser handler');
         assert.equal(counts.nearBatch, 0, 'near_signMessage must not use the transaction batch signer');
       } finally {
         restore();

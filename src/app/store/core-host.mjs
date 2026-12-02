@@ -7,7 +7,6 @@
 // 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。
 
 import miningProApi from '../legacy/modules/mining-pro.mjs';
-import { DAPP_COMPAT_API } from '../legacy/modules/dapp-browser-api.mjs';
 
 function readGlobal(key) {
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
@@ -119,10 +118,6 @@ export function getHyperliquid() {
 
 export function getMining() {
   return miningProApi;
-}
-
-export function getDAppBrowser() {
-  return readGlobal(keyOf('DappBrowser')) || DAPP_COMPAT_API || null;
 }
 
 export function getState() {
