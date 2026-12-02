@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-02T07:38:58.467Z",
-  "totalLines": 5000,
+  "generatedAt": "2026-12-02T07:44:51.968Z",
+  "totalLines": 4199,
   "files": [
     {
       "path": "src/parts/chain-contracts/000-config-evm-chains.part.js",
@@ -120,15 +120,15 @@
     },
     {
       "path": "src/parts/state/000-store.part.js",
-      "lines": 179
+      "lines": 79
     },
     {
       "path": "src/parts/state/010-i18n-dict.part.js",
-      "lines": 211
+      "lines": 50
     },
     {
       "path": "src/parts/state/020-i18n-render.part.js",
-      "lines": 292
+      "lines": 72
     },
     {
       "path": "src/parts/token-registry/000-core-icon-data.part.js",
@@ -136,7 +136,7 @@
     },
     {
       "path": "src/parts/ui-controller/000-core.part.js",
-      "lines": 510
+      "lines": 190
     },
     {
       "path": "src/parts/ui-controller/010-security.part.js",

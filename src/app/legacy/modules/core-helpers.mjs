@@ -107,7 +107,7 @@ export async function ensureQrcodeLoaded() {
   const existing = readGlobal('QRCode');
   if (existing) return existing;
   if (typeof document !== 'undefined') {
-    await loadScriptOnce('qrcode.min.js?v=7.27').catch(() => false);
+    await loadScriptOnce('qrcode.min.js?v=7.29').catch(() => false);
     return readGlobal('QRCode') || null;
   }
   return null;
@@ -117,7 +117,7 @@ export async function ensureMiningProLoaded() {
   const existing = getMining();
   if (existing) return existing;
   if (typeof document !== 'undefined') {
-    await loadScriptOnce('src/mining-pro.js?v=7.27').catch(() => false);
+    await loadScriptOnce('src/mining-pro.js?v=7.29').catch(() => false);
     return getMining();
   }
   return null;

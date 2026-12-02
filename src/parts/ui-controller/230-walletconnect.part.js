@@ -27,7 +27,7 @@
           defaultProjectId: DEFAULT_WC_PROJECT_ID,
           timeoutMs: WC_TIMEOUT_MS,
           wcHost: WC_HOST,
-          jsQrScriptUrl: 'src/jsqr-lazy.js?v=7.28'
+          jsQrScriptUrl: 'src/jsqr-lazy.js?v=7.29'
         },
         getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null
       };
