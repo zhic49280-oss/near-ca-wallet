@@ -227,7 +227,10 @@ test('Wave-4 OKX Perps: zero L/S ratio dead code and stacked OB funding rows', (
   const dictSrc = fs.readFileSync(path.join(root, 'src/app/i18n/dict.mjs'), 'utf8');
   assert.equal(dictSrc.includes('perp.lsRatioLabel'), false, 'Dead i18n key perp.lsRatioLabel must be removed');
 
-  const hlSrc = fs.readFileSync(path.join(root, 'src/hyperliquid-perps.js'), 'utf8');
+  const hlSrc = [
+    ...fs.readdirSync(path.join(root, 'src/chains/hyperliquid')).map((f) => path.join(root, 'src/chains/hyperliquid', f)),
+    ...fs.readdirSync(path.join(root, 'src/domain/perps')).filter((f) => f.startsWith('hl-')).map((f) => path.join(root, 'src/domain/perps', f))
+  ].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   assert.equal(hlSrc.includes('fetchGlobalLongShortAccountRatio'), false, 'Deprecated L/S fetch must be removed');
   assert.equal(hlSrc.includes('resolveBinanceFuturesSymbol'), false, 'Deprecated Binance symbol helper must be removed');
 

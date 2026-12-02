@@ -1613,3 +1613,11 @@
 - **决定三（删除只验证已删构建机制的断言）**：`src/parts` 路径、单片 50KB 上限、`scripts/build-parts.js` 装配等断言随 F4 删除；其余迁移为 `src/app/legacy` 现路径或真实行为断言（prlscan URL、WC deep link、i18n 死键、CSPRNG 失败即抛、send 地址校验等）。
 - **决定四（框架实例替换即时生效）**：`swap-quote.getSwapPlanDomain` 不再缓存 `NearCAFramework` 引用，Domain 符号缺失探测与回退告警每次渲染重新解析（代价仅一次对象查找），避免测试/热更新替换框架后仍走旧缓存。
 - **后果**：`src/parts` 76 片删除，`src/app-bundle.js` 成为唯一应用产物；`npx vitest run` 3,226 例、`npm test` 362 例（含真实浏览器 E2E）全绿，四项门禁全绿。
+
+## 2026-12-02 · Hyperliquid 永续经典脚本退役：Chains/Domain 分层落地
+
+- **决定一（适配器为唯一链出口，端口注入而非读全局）**：`createHyperliquidChainAdapter` 收口常量、msgpack、EIP-712 action hash/签名（L1 Agent 与 UserSigned）与 Info/Exchange HTTP；ethers、typed-data 签名器、`requestJson` 由构造参数注入，缺省才回落到宿主全局。私钥不进入 Domain/UI，签名仍只发生在注入的 `signEvmTypedDataUnified`。
+- **决定二（Domain 拥有解析/校验/编排，Chains 只发请求与签名）**：行情与 clearinghouse 映射、HIP-3 资产索引、止盈止损回填、最小名义/保证金/TP-SL 方向校验、下单/撤单/平仓/反手与资金编排全部进 `domain/perps/hl-*.mjs`；Domain 通过 Chains 适配器接口调用，不直接读 DOM/State。
+- **决定三（旧全局只留发布壳）**：`src/app/legacy/surface/hyperliquid.mjs` 装配 `createHyperliquidApi` 并发布 `NearCAHyperliquid`/`NearCA.hyperliquid`，`boot-surface.mjs` 原位替换 classic script import；删除 `src/hyperliquid-perps.js` 与 `core-helpers` 的已删文件回退。
+- **决定四（单实例契约修正假绿测试）**：迁移前 Node 测试同时存在 bundle 内联副本与 `require` 副本，spy 打在副本上而流程走内联实例，导致 `test/28`、`test/36` 的「0 次交易所调用」是假绿。单实例后 spy 真实拦截到编排，断言改为「合法 TP/SL 原样透传、平仓编排恰好一次」；负数/NaN 等本地拒绝断言不变。
+- **后果**：1,566 行经典脚本删除，新增 Chains 6 文件（≤163 行）与 Domain 5 文件（≤443 行）；`npx vitest run` 3,251 例、`npm test` 356 例全绿，四项门禁全绿；像素/文案与 Preact Perps 组件零改动。

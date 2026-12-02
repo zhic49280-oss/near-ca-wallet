@@ -14,7 +14,7 @@ require('../../src/app-bundle.js').tokens;
 require('../../src/app-bundle.js').intents;
 require('../../src/app-bundle.js').contracts;
 require('../../src/limit-orders.js');
-require('../../src/hyperliquid-perps.js');
+require('../../src/app/legacy/surface/hyperliquid.mjs');
 require('../../src/mining-pro.js');
 require('../../src/app-bundle.js').state;
 require('../../src/dapp-browser.js');

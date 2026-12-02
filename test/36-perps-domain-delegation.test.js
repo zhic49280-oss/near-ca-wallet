@@ -140,7 +140,7 @@ test('C4-PERPS: 资金费率倒计时走 Domain 结算周期（8h 口径下文�
   assert.equal(perpsDomain.formatFundingCountdown(0), '00:00');
 });
 
-test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，绝不发交易所请求）', async () => {
+test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，单实例客户端只收到一次平仓编排）', async () => {
   const hlPerps = require('./helpers.js').hlPerps;
   const prevDoc = globalThis.document;
   const prevPerp = { ...state.perp };
@@ -178,7 +178,10 @@ test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，绝
   const plan = perpsDomain.planPerpPositionExit({ position: { coin: 'BTC', szi: '-0.5', isLong: false, unrealizedPnl: '12.5' } });
   assert.equal(plan.size, 0.5, 'short szi -0.5 must render as size 0.5');
   assert.equal(plan.direction, 'close_short');
-  assert.equal(closed.length, 0, 'no exchange close call is allowed in this wiring test');
+  // F4 单实例契约：旧实现下本用例 patch 的是「另外 require 出来的副本」，流程实际用的是 bundle 内联副本，
+  // 所以 0 次调用并不能证明接线正确；现在全局客户端唯一，patch 必须真实拦截到这一次平仓编排。
+  assert.equal(closed.length, 1, 'close preview must hand exactly one close request to the exchange client');
+  assert.equal(closed[0].position.coin, 'BTC', 'close request must carry the same position the Domain plan sized');
 });
 
 test('C4-PERPS-163: 批量操作摘要来自 Domain，空目标直接返回', async () => {

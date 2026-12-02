@@ -3,5 +3,5 @@
 import './ui-surface.mjs';
 import '../../dapp-browser.js';
 import '../../limit-orders.js';
-import '../../hyperliquid-perps.js';
+import './surface/hyperliquid.mjs';
 import '../../mining-pro.js';

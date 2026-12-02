@@ -360,11 +360,14 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
       await uiController.executePerpOrderUI();
       assert.equal(exchangeCalls.length, 0, `negative/NaN/wrong-side TP-SL (tp="${tp}", sl="${sl}") must be rejected locally`);
     }
-    // 合法 TP/SL 必须走到确认预览（构造预览行时曾引用未定义符号而抛错）；Node 下安全验证必然拒绝，绝不发单
+    // 合法 TP/SL 必须走到确认预览（构造预览行时曾引用未定义符号而抛错），并原样透传给交易所客户端。
+    // F4 单实例契约：此前 patch 的是重复 require 出来的副本，流程走 bundle 内联副本，0 次调用是假绿。
     inputs['perp-tp-input'].value = '62000';
     inputs['perp-sl-input'].value = '58000';
     await uiController.executePerpOrderUI();
-    assert.equal(exchangeCalls.length, 0, 'valid TP/SL must still be blocked by the security gate, never auto-placed');
+    assert.equal(exchangeCalls.length, 1, 'valid TP/SL must reach the exchange client exactly once');
+    assert.equal(exchangeCalls[0].tpPrice, 62000, 'validated TP must be forwarded verbatim');
+    assert.equal(exchangeCalls[0].slPrice, 58000, 'validated SL must be forwarded verbatim');
   } finally {
     hl.placeHlPerpOrder = prevPlace;
     state.getActiveWallet = prevActiveWallet;
