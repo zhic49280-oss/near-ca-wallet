@@ -7,7 +7,6 @@ import './modules/near-keys.mjs';
 import './modules/core-helpers.mjs';
 import './modules/wc-core.mjs';
 import './modules/wc-flow.mjs';
-import './modules/qr-scanner.mjs';
 import './modules/dapp-browser.mjs';
 //
 // 顺序说明：chain-contracts 的 Ref/DCL 常量以 near-intents 的导出为首选来源（迁移前 120 分片读
@@ -15,8 +14,15 @@ import './modules/dapp-browser.mjs';
 import './modules/near-intents.mjs';
 import './modules/chain-contracts.mjs';
 import './modules/send-sheet.mjs';
+<<<<<<< HEAD
 import './modules/token-picker.mjs';
 // 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）互相经
+=======
+import './modules/send-receipt.mjs';
+import './modules/home-shell.mjs';
+import './modules/tx-flow-ui.mjs';
+// 兑换簇：state（100）/ catalog（101）/ quote（110）/ orders（130+131）/ exec adapters（121+122）互相经
+>>>>>>> 34c9c60
 // 宿主访问器懒解析（getSwapStateApi 等），求值顺序无关；分片薄桥负责首次调用时绑定宿主。
 import './modules/swap-state.mjs';
 import './modules/swap-catalog.mjs';
@@ -37,7 +43,6 @@ import './modules/perps-funding.mjs';
 import './modules/security.mjs';
 import './modules/token-detail.mjs';
 import './modules/receive.mjs';
-import './modules/near-storage.mjs';
 import './modules/earn.mjs';
 
 export {};
