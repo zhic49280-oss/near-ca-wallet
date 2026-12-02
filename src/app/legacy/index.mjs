@@ -1,12 +1,12 @@
 // 旧分片 ESM 化的统一入口。
 // 每个模块求值即把 API 发布到各自的宿主全局桥（键名见各模块 BRIDGE_KEY）；这里的 import 只有一个目的：
-// 让模块进入 framework-ui.js 的模块图（旧分片是经典脚本，浏览器里拿不到 ESM，只能走全局桥）。
+// 让模块进入 bundle 的模块图（旧分片是经典脚本，浏览器里拿不到 ESM，只能走全局桥）。
 //
-// 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
+// 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行。
+// WalletConnect（wc-core / wc-flow）与 security 已下沉（domain/wallet + app/store + infra/security），
+// 由 surface/{wc,security}.mjs 静态 import 装配，不再有 legacy 模块注册与全局桥。
 import './modules/near-keys.mjs';
 import './modules/core-helpers.mjs';
-import './modules/wc-core.mjs';
-import './modules/wc-flow.mjs';
 import './modules/dapp-browser.mjs';
 //
 // near-intents 已下沉到 src/domain/swap（intents-api.mjs + intents-* 宿主），不再有 legacy 模块注册。
@@ -24,7 +24,6 @@ import './modules/swap-exec-core.mjs';
 import './modules/perps-orderbook.mjs';
 import './modules/perps-trade.mjs';
 import './modules/perps-funding.mjs';
-import './modules/security.mjs';
 import './modules/token-detail.mjs';
 import './modules/earn.mjs';
 
