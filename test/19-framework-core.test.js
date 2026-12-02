@@ -57,6 +57,8 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
       if (id === 'preact/hooks') return mockPreactHooks;
       // useWalletStore 以 side-effect import 引入 i18n 词典（发布 globalThis.NearCAI18n），这里返回同一 ESM 命名空间。
       if (id === '../i18n/dict.mjs') return require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
+      // 钱包/缓存持久化装配的唯一实现（020 下沉目标）：返回同一 ESM 命名空间。
+      if (id === './state-publish.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
       throw new Error(`Unexpected require: ${id}`);
     },
     mod,
@@ -159,6 +161,9 @@ test('000-store.part.js emits framework state topics on storage & balance mutati
   // 010 已改为向宿主桥惰性取词典（src/app/i18n/dict.mjs 发布同一份），沙箱里没有 require，只能显式注入。
   const i18nModule = require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
   sandbox.NearCAI18n = i18nModule.I18N_BRIDGE;
+  // 020 已把钱包/缓存持久化装配下沉到 src/app/store/state-publish.mjs（ESM 模块求值即发布全局桥），
+  // 沙箱里没有 require，只能显式注入（与词典桥同一处理方式）。
+  sandbox.__NEARCA_STATE_PUBLISH__ = require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
 
   vm.runInNewContext(combined, sandbox);
   const st = sandbox.NearCAState;

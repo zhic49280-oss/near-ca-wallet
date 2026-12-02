@@ -3,6 +3,9 @@ import { useState, useEffect } from 'preact/hooks';
 // i18n 词典的 ESM 唯一副本（src/app/i18n/dict.mjs）在求值时把 { dict, t } 发布到 globalThis.NearCAI18n，
 // 供拼接后的旧分片 010-i18n-dict 惰性读取。这条 import 是词典进入 framework-ui.js 的唯一入口。
 import '../i18n/dict.mjs';
+// 钱包/缓存持久化装配的唯一实现（src/app/store/state-publish.mjs）在求值时发布 __NEARCA_STATE_PUBLISH__，
+// 供拼接后的旧分片 020-i18n-render 惰性取用；同样是 side-effect import。
+import './state-publish.mjs';
 
 const _pendingTopics = new Set();
 let _flushScheduled = false;
