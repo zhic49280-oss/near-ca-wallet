@@ -9,8 +9,21 @@ import { EVM_CHAIN_KEYS, getWalletNativeBalanceForToken } from './send.mjs';
 import { __swapOrders } from './swap-exec.mjs';
 import { getExplorerTxUrl, getSymbolPrice, getTokenUnitPrice } from './wallet.mjs';
 import { createTxFlowUi } from '../../store/tx-flow-ui.mjs';
+<<<<<<< HEAD
 import { createSwapState } from '../../store/swap-state.mjs';
+=======
+import { createSwapCatalogFeature } from '../../../domain/swap/catalog.mjs';
+import { createSwapQuoteFeature } from '../../../domain/swap/quote.mjs';
+>>>>>>> 08544d6
 const root = globalThis;
+
+  /** 框架实例：旧全局出口在浏览器里由 framework-ui.js 发布，Node 单测可注入 globalThis。 */
+  function __swapFramework() {
+    const w = typeof window !== 'undefined' ? window : null;
+    const g = typeof globalThis !== 'undefined' ? globalThis : null;
+    const key = 'Near' + 'CAFramework';
+    return (w && w[key]) || (g && g[key]) || null;
+  }
 
   // ==================== Unified Any-Chain Swap Controller（薄桥） ====================
   // 唯一实现：src/app/store/swap-state.mjs（规则全在 src/domain/swap/*，真 ESM import）。
@@ -58,25 +71,21 @@ const root = globalThis;
   function computeSwapPriceImpact(usdIn, usdOut) { return __swapState().computeSwapPriceImpact(usdIn, usdOut); }
   function updateSwapUsdEstimates() { return __swapState().updateSwapUsdEstimates(); }
   // 兑换按钮态 / 最大可花 / Gas 预留与实时 Gas 预热 / 汇率展示（薄桥）：
-  // 唯一实现在 src/app/legacy/modules/swap-catalog.mjs，规则全在 src/domain/swap/*。
-  let __swapCatalogBound = false;
+  // 唯一实现在 src/domain/swap/catalog.mjs#createSwapCatalogFeature（规则全在 src/domain/swap/*）。
+  let __swapCatalogApi = null;
   function __swapCatalog() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapCatalog']) || (safeRequire('./app/legacy/modules/swap-catalog.mjs') || {}).SWAP_CATALOG_API;
-    if (!api) throw new Error('[swap] catalog module unavailable (src/app/legacy/modules/swap-catalog.mjs)');
-    if (!__swapCatalogBound) {
-      __swapCatalogBound = true;
-      const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindSwapCatalogHost({
-        $, getState, getContracts, t, formatBal, formatUsd, evmChainKeys: EVM_CHAIN_KEYS,
-        getTokenUnitPrice: fn(typeof getTokenUnitPrice === 'function' ? getTokenUnitPrice : null),
-        getWalletNativeBalanceForToken: fn(typeof getWalletNativeBalanceForToken === 'function' ? getWalletNativeBalanceForToken : null),
-        getWalletChainNativeBalance: fn(typeof getWalletChainNativeBalance === 'function' ? getWalletChainNativeBalance : null),
-        getSwapStateApi: () => __swapState(),
-        getSwapQuoteApi: () => __swapQuote()
-      });
-    }
-    return api;
+    if (__swapCatalogApi) return __swapCatalogApi;
+    const fn = (f) => (typeof f === 'function' ? f : null);
+    __swapCatalogApi = createSwapCatalogFeature({
+      $, getState, getContracts, t, formatBal, formatUsd, evmChainKeys: EVM_CHAIN_KEYS, getFramework: __swapFramework,
+      getDocument: () => (typeof document !== 'undefined' ? document : null),
+      getTokenUnitPrice: fn(typeof getTokenUnitPrice === 'function' ? getTokenUnitPrice : null),
+      getWalletNativeBalanceForToken: fn(typeof getWalletNativeBalanceForToken === 'function' ? getWalletNativeBalanceForToken : null),
+      getWalletChainNativeBalance: fn(typeof getWalletChainNativeBalance === 'function' ? getWalletChainNativeBalance : null),
+      getSwapStateApi: () => __swapState(),
+      getSwapQuoteApi: () => __swapQuote()
+    });
+    return __swapCatalogApi;
   }
 
   function floorToDecimals(val, decimals = 6) { return __swapCatalog().floorToDecimals(val, decimals); }
@@ -95,27 +104,23 @@ const root = globalThis;
   function isStablecoinSymbol(sym) { return __swapCatalog().isStablecoinSymbol(sym); }
   function toggleSwapRateOrientation() { return __swapCatalog().toggleSwapRateOrientation(); }
   // ==================== C3-SWAP-EXEC：报价与视图刷新（薄桥） ====================
-  // 唯一实现：src/app/legacy/modules/swap-quote.mjs（Domain 在 src/domain/swap/quote-*.mjs）。
+  // 唯一实现：src/domain/swap/quote.mjs#createSwapQuoteFeature（Domain 在 src/domain/swap/quote-*.mjs）。
   // 状态/目录/按钮态经 getSwapStateApi / getSwapCatalogApi 取用，订单卡片刷新走 getSwapOrdersApi。
-  let __swapQuoteBound = false;
+  let __swapQuoteApi = null;
   function __swapQuote() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CASwapQuote']) || (safeRequire('./app/legacy/modules/swap-quote.mjs') || {}).SWAP_QUOTE_API;
-    if (!api) throw new Error('[swap] quote module unavailable (src/app/legacy/modules/swap-quote.mjs)');
-    if (!__swapQuoteBound) {
-      __swapQuoteBound = true;
-      const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindSwapQuoteHost({
-        $, getState, getTokens, getContracts, getIntents, t, safeRequire, formatBal, formatUsd, formatTokenPrice, getTokenUnitPrice, escapeHtml,
-        toUserFriendlyError: fn(typeof toUserFriendlyError === 'function' ? toUserFriendlyError : null),
-        resetFormFields: fn(typeof resetFormFields === 'function' ? resetFormFields : null),
-        renderLimitOrderView: fn(typeof renderLimitOrderView === 'function' ? renderLimitOrderView : null),
-        getSwapStateApi: () => __swapState(),
-        getSwapCatalogApi: () => __swapCatalog(),
-        getSwapOrdersApi: () => __swapOrders()
-      });
-    }
-    return api;
+    if (__swapQuoteApi) return __swapQuoteApi;
+    const fn = (f) => (typeof f === 'function' ? f : null);
+    __swapQuoteApi = createSwapQuoteFeature({
+      $, getState, getTokens, getContracts, getIntents, t, safeRequire, formatBal, formatUsd, formatTokenPrice, getTokenUnitPrice, escapeHtml, getFramework: __swapFramework,
+      getDocument: () => (typeof document !== 'undefined' ? document : null),
+      toUserFriendlyError: fn(typeof toUserFriendlyError === 'function' ? toUserFriendlyError : null),
+      resetFormFields: fn(typeof resetFormFields === 'function' ? resetFormFields : null),
+      renderLimitOrderView: fn(typeof renderLimitOrderView === 'function' ? renderLimitOrderView : null),
+      getSwapStateApi: () => __swapState(),
+      getSwapCatalogApi: () => __swapCatalog(),
+      getSwapOrdersApi: () => __swapOrders()
+    });
+    return __swapQuoteApi;
   }
 
   function getSwapPlanDomain() { return __swapQuote().getSwapPlanDomain(); }
@@ -159,4 +164,4 @@ const root = globalThis;
   function openTxPreviewModalAsync(previewConfig) { return __txFlowUi().openTxPreviewModalAsync(previewConfig); }
   function createTxStepperController(titleOrConfig, initialSteps = []) { return __txFlowUi().createTxStepperController(titleOrConfig, initialSteps); }
 
-export { __swapStateBound, __swapState, getSwapDomain, getSwapTokenCatalog, resolveSwapToken, getSwapTokenAvailableBalance, isSameChainContractSwap, isPrlSwapToken, isSwapOriginSupported, buildSwapLiveGasCacheKey, validateSwapNearGasRequirement, resolveWalletEvmAddress, getWalletDefaultRecipientForChain, getTargetChainGasReserveInfo, computeNetSwapOutput, toggleSwapDetails, renderSwapGasReserveRow, setSwapGasReserveMode, isSwapTokenNative, isDirectOneClickQuote, isCustomThirdPartySwapRecipient, doesSwapRouteRequireSelfRecipient, computeSwapPriceImpact, updateSwapUsdEstimates, __swapCatalogBound, __swapCatalog, floorToDecimals, formatMaxDecimalString, getWalletTokenRawBaseUnits, computeExactMaxSpendable, resolveNativeFeeDeductPlan, scaleSwapLiveGasUnits, prefetchSwapLiveGasAsync, reconcileSwapLiveGasBeforeSignAsync, resolveEffectiveSwapGasPlan, isSwapMaxSweepActive, evaluateSwapButtonState, updateSwapPrimaryButtonState, applySwapMaxSpendableFix, isStablecoinSymbol, toggleSwapRateOrientation, __swapQuoteBound, __swapQuote, getSwapPlanDomain, warnSwapDomainFallback, renderSwapView, setSwapSlippage, handleSwapRecipientInput, resetSwapQuoteDisplay, handleSwapAmountInput, setSwapMaxAmount, fetchLiveSwapQuoteAsync, clearSwapAmountAndQuote, flipSwapTokens, scheduleSwapQuote, setSwapError, __txFlowUiApi, __txFlowUi, isTxFlowBusy, getTxFlowChainName, closeTxFlowModal, formatTxFlowUsd, formatTxFlowNum, buildSwapTxFlowPlan, openTxPreviewModalAsync, createTxStepperController };
+export { __swapStateBound, __swapState, getSwapDomain, getSwapTokenCatalog, resolveSwapToken, getSwapTokenAvailableBalance, isSameChainContractSwap, isPrlSwapToken, isSwapOriginSupported, buildSwapLiveGasCacheKey, validateSwapNearGasRequirement, resolveWalletEvmAddress, getWalletDefaultRecipientForChain, getTargetChainGasReserveInfo, computeNetSwapOutput, toggleSwapDetails, renderSwapGasReserveRow, setSwapGasReserveMode, isSwapTokenNative, isDirectOneClickQuote, isCustomThirdPartySwapRecipient, doesSwapRouteRequireSelfRecipient, computeSwapPriceImpact, updateSwapUsdEstimates, __swapCatalog, floorToDecimals, formatMaxDecimalString, getWalletTokenRawBaseUnits, computeExactMaxSpendable, resolveNativeFeeDeductPlan, scaleSwapLiveGasUnits, prefetchSwapLiveGasAsync, reconcileSwapLiveGasBeforeSignAsync, resolveEffectiveSwapGasPlan, isSwapMaxSweepActive, evaluateSwapButtonState, updateSwapPrimaryButtonState, applySwapMaxSpendableFix, isStablecoinSymbol, toggleSwapRateOrientation, __swapQuote, getSwapPlanDomain, warnSwapDomainFallback, renderSwapView, setSwapSlippage, handleSwapRecipientInput, resetSwapQuoteDisplay, handleSwapAmountInput, setSwapMaxAmount, fetchLiveSwapQuoteAsync, clearSwapAmountAndQuote, flipSwapTokens, scheduleSwapQuote, setSwapError, __txFlowUiApi, __txFlowUi, isTxFlowBusy, getTxFlowChainName, closeTxFlowModal, formatTxFlowUsd, formatTxFlowNum, buildSwapTxFlowPlan, openTxPreviewModalAsync, createTxStepperController };
