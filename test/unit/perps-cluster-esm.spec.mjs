@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import * as perpsDomain from '../../src/domain/perps/index.mjs';
 import { groupOrderbookLevels } from '../../src/domain/perps/orderbook.mjs';
+import { isRealDomNode } from '../../src/app/components/realDom.js';
 import { createPerpsOrderbookFeature } from '../../src/app/store/perps-orderbook.mjs';
 import { createPerpsTradeFeature } from '../../src/app/store/perps-trade.mjs';
 import { createPerpsFundingFeature } from '../../src/app/store/perps-funding.mjs';
@@ -32,7 +33,6 @@ function el(extra = {}) {
 
 afterEach(() => {
   delete globalThis.__NEARCA_PERP_FUNDING_PANEL__;
-  delete globalThis.NearCAFramework;
 });
 
 describe('perps store · 盘口聚合与兜底 DOM', () => {
@@ -95,9 +95,9 @@ describe('perps store · 盘口聚合与兜底 DOM', () => {
     expect(toasted).toBe('合约数据已刷新');
   });
 
-  it('无真实 DOM 时资金费率倒计时走文本兜底（Preact 挂载返回 false）', () => {
+  it('无真实 DOM 时资金费率倒计时走文本兜底（Preact 挂载不可用）', () => {
     const countdownEl = el();
-    globalThis.NearCAFramework = { mountPerpFundingCountdown: () => false };
+    expect(isRealDomNode(countdownEl)).toBe(false);
     const feature = createPerpsOrderbookFeature({
       $: (id) => (id === 'perp-ob-funding-countdown' ? countdownEl : null),
       getState: () => ({ perp: {} }),

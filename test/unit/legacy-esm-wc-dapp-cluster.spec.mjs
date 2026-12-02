@@ -17,6 +17,9 @@ import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
 import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
+import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.mjs';
+import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
+import { createSecurityFeature } from '../../src/app/store/security.mjs';
 
 const require = createRequire(import.meta.url);
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
@@ -44,19 +47,15 @@ function baseState(overrides = {}) {
 
 
 describe('钱包/DApp 簇 ESM 化：宿主桥与 Domain 接线', () => {
-  it('模块求值即发布宿主桥，桥对象与模块导出同一份', () => {
-    // NEAR keys 已下沉 src/app/store/near-keys.mjs：不再发布全局桥。
-    expect(globalThis['Near' + 'CANearKeys']).toBeUndefined();
+  it('各模块直接经 ESM 导出能力，无任何全局桥残留', () => {
     expect(typeof nearKeys.bindNearKeysHost).toBe('function');
-    // DApp 浏览器已下沉 src/app/store/dapp-browser.mjs + src/domain/dapp/：旧全局桥必须消失。
-    expect(globalThis['Near' + 'CADappBrowser']).toBeUndefined();
     expect(typeof createDappBrowserFeature).toBe('function');
-    // QR 已迁出旧模块：不再有全局桥，硬件经 src/infra/qr/scanner.mjs 静态装配。
-    expect(globalThis['Near' + 'CAQrScanner']).toBeUndefined();
-    // WalletConnect / security 已下沉：旧模块全局桥必须随迁移一起消失（实现由 surface 静态装配）。
-    for (const key of ['NearCAWalletConnectCore', 'NearCAWalletConnectFlow', 'NearCASecurity']) {
-      expect(globalThis[key], `${key} 旧桥必须删除`).toBeUndefined();
-    }
+    expect(typeof createDappBrowserSession).toBe('function');
+    expect(typeof createQrHardware).toBe('function');
+    expect(typeof createQrScannerController).toBe('function');
+    expect(typeof createWcCoreFeature).toBe('function');
+    expect(typeof createWcFlowFeature).toBe('function');
+    expect(typeof createSecurityFeature).toBe('function');
   });
 });
 

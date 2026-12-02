@@ -1,10 +1,13 @@
-// 接线测试：加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码），
-// 断言 040 的余额刷新真的把「目标计划 / 结果整形 / 写回」交给 Domain 聚合模块（静态 import 同一份实现），
+// 接线测试：加载真实 store/balance-sync.mjs，
+// 断言余额刷新把「目标计划 / 结果整形 / 写回」交给 Domain 聚合模块（静态 import 同一份实现），
 // 并且失败链不写 0（UI 显示 --）、成功链真实落盘、部分失败时给「仍在后台同步」提示。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { bindBalanceSyncHost, refreshAllBalancesAsync } from '../../src/app/store/balance-sync.mjs';
+import * as balanceSyncFlow from '../../src/domain/wallet/balance-sync-flow.mjs';
+import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { syncWalletCompatBalances, setWalletErc20Balance } from '../../src/app/store/state-core.mjs';
 
-const require = createRequire(import.meta.url);
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function makeClassList(el) {
@@ -62,10 +65,11 @@ function element(id) {
 }
 
 let env = null;
-let ui;
 let state;
 let intents;
 let contracts;
+let isRefreshing = false;
+let flowSpy;
 const fetchCounts = {};
 let wallet;
 
@@ -103,19 +107,6 @@ beforeAll(() => {
     delete globalThis.localStorage;
   };
 
-  state = require('../../src/app-bundle.js').state;
-  intents = require('../../src/app-bundle.js').intents;
-  contracts = require('../../src/app-bundle.js').contracts;
-
-  ui = require('../../src/app-bundle.js').ui;
-  // 假 DOM 下不能走真实 Preact 面板：产物自带的 NearCAFramework 有 mount*，这里只保留纯函数。
-  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework);
-  for (const k of Object.keys(globalThis.NearCAFramework)) {
-    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
-  }
-  state.initState();
-  state.lang = 'en';
-
   wallet = {
     id: 'w_balance_wiring',
     name: 'Wiring',
@@ -131,8 +122,24 @@ beforeAll(() => {
     solAtaMints: {},
     erc20Balances: {}
   };
-  state.wallets = [wallet];
-  state.activeWalletId = wallet.id;
+  state = {
+    lang: 'en',
+    activeTab: 'wallet',
+    wallets: [wallet],
+    activeWalletId: wallet.id,
+    liveTokens: [],
+    dynamicSolTokens: [],
+    pricesUpdatedAt: null,
+    staking: { pools: null, updatedAt: null, loading: false },
+    getActiveWallet: () => wallet,
+    syncWalletCompatBalances,
+    setWalletErc20Balance,
+    saveWallets: () => true,
+    saveWalletsDebounced: () => {},
+    saveCachedLiveTokens: () => {}
+  };
+  intents = {};
+  contracts = {};
 
   stub(contracts, 'ensureWalletSigningKeysAsync', async () => wallet);
   stub(intents, 'fetchLiveDefuseTokenPrices', async () => []);
@@ -147,17 +154,45 @@ beforeAll(() => {
     if (chain === 'arb') throw new Error('HTTP 502 Bad Gateway');
     return { nativeFormatted: chain === 'eth' ? 1.25 : 0, tokens: {} };
   });
+
+  flowSpy = vi.spyOn(balanceSyncFlow, 'runBalanceRefreshFlow');
+  bindBalanceSyncHost({
+    $: (id) => domMap.get(id) || null,
+    getState: () => state,
+    getTokens: () => TOKEN_REGISTRY,
+    getIntents: () => intents,
+    getContracts: () => contracts,
+    getInfra: () => ({}),
+    getBalanceFanout: () => {
+      const fanout = createBalanceFanout({});
+      fanout.settle = settleFetch;
+      return fanout;
+    },
+    t: (zh, en) => (state.lang === 'en' ? en : zh),
+    showToast: (msg) => { element('toast').textContent = String(msg || ''); },
+    toUserFriendlyError: (err, zh, en) => (err && err.message) || (state.lang === 'en' ? en : zh),
+    formatBal: (v) => (v == null ? '--' : String(v)),
+    isRefreshing: () => isRefreshing,
+    setRefreshing: (v) => { isRefreshing = Boolean(v); },
+    renderHeaderAndHero: () => {},
+    renderUnifiedAssetList: () => {},
+    renderTokenDetailSheet: () => {},
+    renderReceiveSheet: () => {},
+    renderSendSheet: null,
+    renderWalletView: () => {},
+    renderAll: () => {}
+  });
 });
 
 afterAll(() => {
   vi.restoreAllMocks();
-  delete globalThis.NearCAExecution;
   if (env) env();
 });
 
 describe('040 余额刷新 · 真实产物接线', () => {
   it('目标计划/整形/写回都由 Domain 聚合模块执行，每个链只抓一次', async () => {
-    await ui.refreshAllBalancesAsync(true);
+    await refreshAllBalancesAsync(true);
+    expect(flowSpy).toHaveBeenCalledTimes(1);
 
     // near:native + near:nep141 + sol + prl + btc + 10 条 EVM = 15 个目标，Domain 静态计划只扇出一次/链
     expect(Object.values(fetchCounts).reduce((a, b) => a + b, 0)).toBe(10);

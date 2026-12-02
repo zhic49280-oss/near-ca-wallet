@@ -1,33 +1,48 @@
-// 接线测试：src/parts/ui-controller/240-lifecycle 的前台恢复闸门必须真的调用 Domain（lifecycle.mjs）。
-// 做法：把带 spy 的 Domain 门面注入 globalThis.NearCAExecution.walletLifecycle，再加载真实 src/ui-controller.js，
+// 接线测试：security-host -> lifecycle.mjs 的前台恢复闸门必须真的调用 Domain（lifecycle.mjs）。
+// 做法：通过 vi.spyOn 监听 src/domain/wallet/lifecycle.mjs，用 installLifecyclePorts / registerLegacyHostPorts 接线，
 // 用真实的「后台 → 前台」可见性事件驱动，断言是否继续跑网络/DOM 工作完全由 Domain 判定决定。
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const require = createRequire(import.meta.url);
-
-// 与浏览器 script 顺序一致
-require('../../src/app-bundle.js').crypto;
-require('../../src/app-bundle.js').tokens;
-require('../../src/app-bundle.js').intents;
-require('../../src/app-bundle.js').contracts;
-require('../../src/app-bundle.js').limitOrders;
-require('../../src/domain/mining/index.mjs');
-require('../../src/app/store/hyperliquid.mjs');
-
-const UI_PATH = require.resolve('../../src/app-bundle.js');
 const WC_SHEET_ID = 'sheet-walletconnect';
 
-function loadUi(walletLifecycle) {
-  delete require.cache[UI_PATH];
-  // 产物求值会重新发布 NearCAExecution.* 桥，Domain 桩必须在 require 之后再装（模块按调用期解析）。
-  const ui = require('../../src/app-bundle.js').ui;
-  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, { walletLifecycle });
-  return ui;
-}
+async function loadHarness(over = {}, { missingDomain = false } = {}) {
+  vi.resetModules();
+  if (missingDomain) {
+    vi.doMock('../../src/domain/wallet/lifecycle.mjs', async (importOriginal) => {
+      const actual = await importOriginal();
+      return {
+        ...actual,
+        decideForegroundResume: undefined,
+        planWalletSwitchCleanup: undefined,
+        shouldPollSwapOrder: undefined
+      };
+    });
+  } else {
+    vi.doUnmock('../../src/domain/wallet/lifecycle.mjs');
+  }
+  const lifecycleDomain = await import('../../src/domain/wallet/lifecycle.mjs');
+  const { state } = await import('../../src/app/store/state-surface.mjs');
+  const { clearLegacyHostPorts, registerLegacyHostPorts } = await import('../../src/app/store/host-ports.mjs');
+  const lifecycle = await import('../../src/app/store/lifecycle.mjs');
+  const securityHost = await import('../../src/app/store/security-host.mjs');
 
-function fakeState(over = {}) {
-  const st = {
+  clearLegacyHostPorts();
+  registerLegacyHostPorts({
+    handleForegroundResume: lifecycle.handleForegroundResume,
+    isAppInBackground: lifecycle.isAppInBackground,
+    setCapAppBackgrounded: lifecycle.setCapAppBackgrounded,
+    isAppLocked: securityHost.isAppLocked
+  });
+  lifecycle.installLifecyclePorts({
+    isAppLocked: securityHost.isAppLocked,
+    getAppLockState: () => securityHost._appLockState,
+    refreshActiveSwapOrderStatus: async () => {},
+    reconnectWcRelayerIfNeeded: async () => {},
+    refreshPerpOrderbookAndCandlesAsync: async () => {},
+    refreshPerpDataAsync: async () => {},
+    refreshLimitOrdersAsync: async () => {}
+  });
+  Object.assign(state, {
     lang: 'zh',
     activeTab: 'wallet',
     activeWalletId: 'w1',
@@ -37,13 +52,9 @@ function fakeState(over = {}) {
     wc: {},
     vault: null,
     vaultInitialized: false,
-    getActiveWallet() {
-      return this.wallets[0] || null;
-    },
     ...over
-  };
-  globalThis.NearCAState = st;
-  return st;
+  });
+  return { lifecycleDomain, state, securityHost };
 }
 
 function fakeDocument() {
@@ -65,11 +76,11 @@ function fakeDocument() {
   return calls;
 }
 
-/** 用真实可见性事件走 010-security → 240-lifecycle 的前台恢复路径。 */
-function backgroundThenForeground(ui) {
-  ui.handleAppVisibilityChange(true, Date.now());
+/** 用真实可见性事件走 security-host → lifecycle 的前台恢复路径。 */
+function backgroundThenForeground(securityHost) {
+  securityHost.handleAppVisibilityChange(true, Date.now());
   const calls = fakeDocument();
-  ui.handleAppVisibilityChange(false, Date.now());
+  securityHost.handleAppVisibilityChange(false, Date.now());
   return calls;
 }
 
@@ -89,14 +100,22 @@ beforeEach(() => {
   }
 });
 
-describe('前台恢复闸门：Domain 判定决定是否继续', () => {
-  it('Domain 判定不恢复 → 不轮询、不进入恢复后的 DOM 流程', () => {
-    const decideForegroundResume = vi.fn(() => ({ resume: false, requireReverify: true, reason: 'locked' }));
-    const shouldPollSwapOrder = vi.fn(() => ({ poll: true, reason: 'in_flight' }));
-    const ui = loadUi({ decideForegroundResume, shouldPollSwapOrder });
-    fakeState({ swap: { activeOrder: { depositAddress: '0x1', status: 'PENDING' } } });
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.doUnmock('../../src/domain/wallet/lifecycle.mjs');
+});
 
-    const calls = backgroundThenForeground(ui);
+describe('前台恢复闸门：Domain 判定决定是否继续', () => {
+  it('Domain 判定不恢复 → 不轮询、不进入恢复后的 DOM 流程', async () => {
+    const { lifecycleDomain, securityHost } = await loadHarness({
+      swap: { activeOrder: { depositAddress: '0x1', status: 'PENDING' } }
+    });
+    const decideForegroundResume = vi.spyOn(lifecycleDomain, 'decideForegroundResume')
+      .mockReturnValue({ resume: false, requireReverify: true, reason: 'locked' });
+    const shouldPollSwapOrder = vi.spyOn(lifecycleDomain, 'shouldPollSwapOrder')
+      .mockReturnValue({ poll: true, reason: 'in_flight' });
+
+    const calls = backgroundThenForeground(securityHost);
 
     expect(decideForegroundResume).toHaveBeenCalledTimes(1);
     expect(decideForegroundResume.mock.calls[0][0]).toMatchObject({
@@ -110,14 +129,18 @@ describe('前台恢复闸门：Domain 判定决定是否继续', () => {
     expect(calls.ids).not.toContain(WC_SHEET_ID);
   });
 
-  it('Domain 判定可以恢复 → 继续执行，并把真实订单字段交给 Domain 轮询判定', () => {
-    const decideForegroundResume = vi.fn(() => ({ resume: true, requireReverify: false, reason: 'ok' }));
-    const planWalletSwitchCleanup = vi.fn(() => ({ switched: false, blockResume: false, clear: [], reason: 'ok' }));
-    const shouldPollSwapOrder = vi.fn(() => ({ poll: true, reason: 'in_flight' }));
-    const ui = loadUi({ decideForegroundResume, planWalletSwitchCleanup, shouldPollSwapOrder });
-    fakeState({ swap: { activeOrder: { depositAddress: '0xdeposit', status: 'PENDING', followUpFailed: false } } });
+  it('Domain 判定可以恢复 → 继续执行，并把真实订单字段交给 Domain 轮询判定', async () => {
+    const { lifecycleDomain, securityHost } = await loadHarness({
+      swap: { activeOrder: { depositAddress: '0xdeposit', status: 'PENDING', followUpFailed: false } }
+    });
+    vi.spyOn(lifecycleDomain, 'decideForegroundResume')
+      .mockReturnValue({ resume: true, requireReverify: false, reason: 'ok' });
+    const planWalletSwitchCleanup = vi.spyOn(lifecycleDomain, 'planWalletSwitchCleanup')
+      .mockReturnValue({ switched: false, blockResume: false, clear: [], reason: 'ok' });
+    const shouldPollSwapOrder = vi.spyOn(lifecycleDomain, 'shouldPollSwapOrder')
+      .mockReturnValue({ poll: true, reason: 'in_flight' });
 
-    const calls = backgroundThenForeground(ui);
+    const calls = backgroundThenForeground(securityHost);
 
     expect(planWalletSwitchCleanup).toHaveBeenCalledWith({
       previousWalletId: '',
@@ -132,44 +155,44 @@ describe('前台恢复闸门：Domain 判定决定是否继续', () => {
     expect(calls.ids).toContain(WC_SHEET_ID);
   });
 
-  it('钱包上下文切换且 vault 未解锁 → Domain 阻塞恢复，不进入恢复流程', () => {
-    const decideForegroundResume = vi.fn(() => ({ resume: true, requireReverify: false, reason: 'ok' }));
-    const planWalletSwitchCleanup = vi.fn(() => ({
-      switched: true,
-      requireReverify: true,
-      blockResume: true,
-      clear: ['wcPendingDeepLink'],
-      reason: 'reverify_required'
-    }));
-    const ui = loadUi({ decideForegroundResume, planWalletSwitchCleanup });
-    fakeState();
+  it('钱包上下文切换且 vault 未解锁 → Domain 阻塞恢复，不进入恢复流程', async () => {
+    const { lifecycleDomain, securityHost } = await loadHarness();
+    vi.spyOn(lifecycleDomain, 'decideForegroundResume')
+      .mockReturnValue({ resume: true, requireReverify: false, reason: 'ok' });
+    const planWalletSwitchCleanup = vi.spyOn(lifecycleDomain, 'planWalletSwitchCleanup')
+      .mockReturnValue({
+        switched: true,
+        requireReverify: true,
+        blockResume: true,
+        clear: ['wcPendingDeepLink'],
+        reason: 'reverify_required'
+      });
 
-    const calls = backgroundThenForeground(ui);
+    const calls = backgroundThenForeground(securityHost);
 
     expect(planWalletSwitchCleanup).toHaveBeenCalledTimes(1);
     expect(calls.ids).not.toContain(WC_SHEET_ID);
   });
 
-  it('缺 Domain 生命周期模块 → 不恢复（fail-closed），且不抛异常', () => {
-    const ui = loadUi({});
-    fakeState();
+  it('缺 Domain 生命周期模块 → 不恢复（fail-closed），且不抛异常', async () => {
+    const { securityHost } = await loadHarness({}, { missingDomain: true });
 
     let calls = null;
     expect(() => {
-      calls = backgroundThenForeground(ui);
+      calls = backgroundThenForeground(securityHost);
     }).not.toThrow();
     expect(calls.ids).not.toContain(WC_SHEET_ID);
   });
 
-  it('停留在后台（document.hidden=true）→ 完全不进入恢复流程', () => {
-    const decideForegroundResume = vi.fn(() => ({ resume: true, requireReverify: false, reason: 'ok' }));
-    const ui = loadUi({ decideForegroundResume });
-    fakeState();
+  it('停留在后台（document.hidden=true）→ 完全不进入恢复流程', async () => {
+    const { lifecycleDomain, securityHost } = await loadHarness();
+    const decideForegroundResume = vi.spyOn(lifecycleDomain, 'decideForegroundResume')
+      .mockReturnValue({ resume: true, requireReverify: false, reason: 'ok' });
 
-    ui.handleAppVisibilityChange(true, Date.now());
+    securityHost.handleAppVisibilityChange(true, Date.now());
     const calls = fakeDocument();
     globalThis.document.hidden = true;
-    ui.handleAppVisibilityChange(false, Date.now());
+    securityHost.handleAppVisibilityChange(false, Date.now());
 
     expect(decideForegroundResume).not.toHaveBeenCalled();
     expect(calls.ids).not.toContain(WC_SHEET_ID);

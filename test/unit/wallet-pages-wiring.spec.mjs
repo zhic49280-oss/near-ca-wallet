@@ -1,14 +1,31 @@
-// 接线测试：加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码），断言
-// 050/140/070/090 四个分片真的把「聚合 / 搜索筛选排序 / 换币清金额 / 收款视图」交给 Domain，
+// 接线测试：加载真实 ESM 模块（wallet-host / swap-exec-ui / main），断言
+// 四个页面分片真的把「聚合 / 搜索筛选排序 / 换币清金额 / 收款视图」交给 Domain，
 // 自己只剩视图模型推送；DOM 写入归 Preact 面板，旧层不再写 innerHTML。
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 
-const require = createRequire(import.meta.url);
+const capturedSlots = { asset: [], picker: [], pills: [] };
+let slotsRegistered = true;
+
+vi.mock('../../src/app/store/useWalletStore.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    isPanelSlotRegistered: vi.fn((slotId) => slotsRegistered && [
+      'home-unified-asset-list',
+      'token-picker-list',
+      'token-picker-chains',
+      'token-picker-favorites',
+      'token-picker-more-chains'
+    ].includes(slotId)),
+    setPanelProps: vi.fn((slotId, props) => {
+      if (slotId === 'home-unified-asset-list') capturedSlots.asset.push(props);
+      else if (slotId === 'token-picker-list') capturedSlots.picker.push(props);
+      else if (slotId && slotId.startsWith('token-picker-')) capturedSlots.pills.push(props);
+    })
+  };
+});
 
 const htmlWrites = [];
-const mounts = { asset: [], picker: [], pills: [], failures: [] };
-const bridgeCalls = { assetVm: 0, pickerRows: 0, swapSelect: 0, limitSelect: 0 };
 
 function makeClassList(el) {
   return {
@@ -68,10 +85,12 @@ function element(id, tag = 'div') {
   return domMap.get(id);
 }
 
-let ui;
+let walletHost;
+let swapExecUi;
 let state;
+let assetVmSpy;
 
-beforeAll(() => {
+beforeAll(async () => {
   for (const id of [
     'home-unified-asset-list', 'hero-total-usd', 'hero-near-id', 'btn-hero-register-near',
     'header-wc-dot', 'hub-wc-count-badge',
@@ -90,8 +109,6 @@ beforeAll(() => {
     querySelector: () => null,
     querySelectorAll: () => [],
     createElement: (tag) => makeElement('', tag),
-    // F4 之后产物自带真实 Preact 面板槽（main.jsx 同款），假 DOM 需提供 createElementNS 才能渲染。
-    createElementNS: (ns, tag) => makeElement('', tag),
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text || ''), childNodes: [] }),
     addEventListener() {},
     removeEventListener() {}
@@ -106,57 +123,15 @@ beforeAll(() => {
     get length() { return this._data.size; }
   };
 
-  state = require('../../src/app-bundle.js').state;
-  require('../../src/app-bundle.js').intents;
-  require('../../src/app-bundle.js').contracts;
+  const tokenList = await import('../../src/domain/wallet/token-list.mjs');
+  assetVmSpy = vi.spyOn(tokenList, 'buildAssetListViewModel');
 
-  const tokenList = require('../../src/domain/wallet/token-list.mjs');
-  const tokenPicker = require('../../src/domain/wallet/token-picker.mjs');
-  const formState = require('../../src/domain/swap/form-state.mjs');
-  const limitSelect = require('../../src/domain/limit/token-select.mjs');
-  const catalog = require('../../src/domain/swap/catalog.mjs');
-  const buttonState = require('../../src/domain/swap/button-state.mjs');
-  const receiveDomain = require('../../src/domain/wallet/receive-addresses.mjs');
+  await import('../../src/app/main.jsx');
+  const stateMod = await import('../../src/app/store/state-surface.mjs');
+  state = stateMod.state;
+  walletHost = await import('../../src/app/store/wallet-host.mjs');
+  swapExecUi = await import('../../src/app/store/swap-exec-ui.mjs');
 
-  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, {
-    tokenList: Object.assign({}, tokenList, {
-      buildAssetListViewModel: (wallet, deps) => {
-        bridgeCalls.assetVm += 1;
-        return tokenList.buildAssetListViewModel(wallet, deps);
-      }
-    }),
-    tokenPicker: Object.assign({}, tokenPicker, {
-      buildPickerRows: (args) => {
-        bridgeCalls.pickerRows += 1;
-        return tokenPicker.buildPickerRows(args);
-      }
-    }),
-    // 100 的 getSwapDomain() 只认带 buildSwapTokenCatalog + evaluateSwapButtonState 的桥。
-    swap: Object.assign({}, catalog, buttonState, formState, {
-      planSwapTokenSelect: (args) => {
-        bridgeCalls.swapSelect += 1;
-        return formState.planSwapTokenSelect(args);
-      }
-    }),
-    limitUi: Object.assign({}, limitSelect, {
-      planLimitTokenSelect: (args) => {
-        bridgeCalls.limitSelect += 1;
-        return limitSelect.planLimitTokenSelect(args);
-      }
-    })
-  });
-
-  globalThis.NearCAFramework = {
-    ...receiveDomain,
-    mountAssetList: (el, props) => { mounts.asset.push(props); return true; },
-    mountTokenPicker: (el, props) => { mounts.picker.push(props); return true; },
-    mountTokenPickerPills: (el, props) => { mounts.pills.push(props); return true; },
-    render: () => {}
-  };
-  if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
-
-  ui = require('../../src/app-bundle.js').ui;
-  // 假 DOM 下不让真实 Preact 面板槽渲染：删掉产物发布的面板桥，模块走「缺桥不写 DOM」分支（断言不变）。
   delete globalThis.__NEARCA_RECEIVE_PANEL__;
   state.initState();
   state.lang = 'zh';
@@ -181,20 +156,19 @@ beforeAll(() => {
 });
 
 afterAll(() => {
+  vi.restoreAllMocks();
   delete globalThis.document;
   delete globalThis.window;
   delete globalThis.localStorage;
-  delete globalThis.NearCAFramework;
-  delete globalThis.NearCAExecution;
 });
 
 describe('接线 · 四个页面分片 → Domain / Preact', () => {
   it('050 首页资产列表：视图模型来自 Domain，props 原样推给 Preact，innerHTML 0 次', () => {
-    const vm = ui.renderUnifiedAssetList();
-    expect(bridgeCalls.assetVm).toBeGreaterThan(0);
+    const vm = walletHost.renderUnifiedAssetList();
+    expect(assetVmSpy).toHaveBeenCalled();
     expect(vm.mainGroups.some((g) => g.symbolKey === 'PRL')).toBe(true);
-    expect(mounts.asset.length).toBeGreaterThan(0);
-    const props = mounts.asset[mounts.asset.length - 1];
+    expect(capturedSlots.asset.length).toBeGreaterThan(0);
+    const props = capturedSlots.asset[capturedSlots.asset.length - 1];
     expect(props.mainGroups).toBe(vm.mainGroups);
     expect(props.dustGroups).toBe(vm.dustGroups);
     expect(props.dustTotalUsd).toBe(vm.dustTotalUsd);
@@ -208,15 +182,13 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.swap.pickerChainFilter = 'all';
     state.swap.pickerShowMoreChains = false;
     element('token-picker-search').value = 'prl';
-    const vm = ui.renderTokenPickerList();
-    // token-picker 已静态 import src/domain/tokens/picker.mjs（不再经 execution 全局包装），
-    // 因此以真实 Domain 产出的行/胶囊断言，计数器 bridgeCalls.pickerRows 不再适用。
+    const vm = swapExecUi.renderTokenPickerList();
     expect(vm.rows.length).toBeGreaterThan(0);
     expect(vm.rows.every((r) => String(r.tok.symbol).toLowerCase().includes('prl'))).toBe(true);
-    const listProps = mounts.picker[mounts.picker.length - 1];
+    const listProps = capturedSlots.picker[capturedSlots.picker.length - 1];
     expect(listProps.rows).toBe(vm.rows);
     expect(listProps.showFavoriteBtn).toBeUndefined();
-    const chainProps = mounts.pills.find((p) => p.kind === 'chains');
+    const chainProps = capturedSlots.pills.find((p) => p.kind === 'chains');
     expect(chainProps.items[0].chain).toBe('all');
     expect(chainProps.items.every((i) => i.isMoreToggle || i.chain)).toBe(true);
     expect(htmlWrites).toEqual([]);
@@ -233,10 +205,9 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.swap.pickerSide = 'from';
     element('swap-amount-in').value = '42';
 
-    globalThis.selectSwapToken('nep141:sol.omft.near'); // 选中项正是当前目标币 → 自动翻转
+    swapExecUi.selectSwapToken('nep141:sol.omft.near'); // 选中项正是当前目标币 → 自动翻转
 
-    // swap-state 已下沉为 src/app/store/swap-state.mjs 并静态 import Domain，不再经可插桩的
-    // NearCAExecution.swap 桥；下面「翻转 + 金额/旧报价/DOM 三清」即 planSwapTokenSelect 的真实行为。
+    // swap-state 静态 import Domain：下面「翻转 + 金额/旧报价/DOM 三清」即 planSwapTokenSelect 的真实行为。
     expect(state.swap.fromAssetId).toBe('nep141:sol.omft.near');
     expect(state.swap.toAssetId).toBe('nep141:wrap.near');
     expect(state.swap.amountIn).toBe('');
@@ -255,12 +226,8 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.limit.poolInfo = { id: 7 };
     state.limit.evmAllowanceFailed = true;
 
-    globalThis.selectSwapToken('usdc.near');
+    swapExecUi.selectSwapToken('usdc.near');
 
-    // 限价选择器已静态 import src/domain/tokens/picker.mjs → src/domain/limit/token-select.mjs，
-    // 不再经 execution 全局包装；以真实 Domain 的表单/派生缓存清理结果断言。
-    // 合约对翻转的精确断言在 Domain 侧（swap-token-select.spec：planLimitTokenSelect 已知答案）；
-    // 这里断言分片真的按 Domain 补丁清空了表单与派生缓存（夹具合约 id 会被 renderLimitOrderView 归一，故不断言它们）。
     expect(state.limit.amountIn).toBe('');
     expect(state.limit.targetRate).toBe('');
     expect(state.limit.poolInfo).toBeNull();
@@ -271,14 +238,14 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
   });
 
   it('090 收款：视图模型来自 Domain，地址/胶囊推给 Preact，旧层不写文本节点', () => {
-    const vm = ui.openReceiveSheet('near');
+    const vm = walletHost.openReceiveSheet('near');
     expect(vm.mode).toBe('address');
     expect(vm.selectedNetwork).toBe('near');
     expect(vm.options.map((o) => o.key)).toEqual(['near', 'evm', 'sol', 'btc', 'prl', 'qtc']);
     expect(vm.addrText).toBe('b'.repeat(64));
     expect(vm.qrText).toBe('b'.repeat(64));
     expect(vm.drawQr).toBeTypeOf('function');
-    const pillsProps = mounts.pills.filter((p) => p.kind === 'pills');
+    const pillsProps = capturedSlots.pills.filter((p) => p.kind === 'pills');
     expect(pillsProps.length).toBe(0); // 收款胶囊走 PanelSlot，不走 mountTokenPickerPills
     expect(element('receive-addr-value').textContent).toBe('');
     expect(element('receive-addr-label').textContent).toBe('');
@@ -286,18 +253,14 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
   });
 
   it('缺 Preact 桥时不回退 innerHTML（同时不伪造数据）', () => {
-    const saved = globalThis.NearCAFramework.mountAssetList;
-    const savedPicker = globalThis.NearCAFramework.mountTokenPicker;
-    delete globalThis.NearCAFramework.mountAssetList;
-    delete globalThis.NearCAFramework.mountTokenPicker;
+    slotsRegistered = false;
     try {
-      const vm = ui.renderUnifiedAssetList();
+      const vm = walletHost.renderUnifiedAssetList();
       expect(vm.mainGroups.length).toBeGreaterThan(0);
-      ui.renderTokenPickerList();
+      swapExecUi.renderTokenPickerList();
       expect(htmlWrites).toEqual([]);
     } finally {
-      globalThis.NearCAFramework.mountAssetList = saved;
-      globalThis.NearCAFramework.mountTokenPicker = savedPicker;
+      slotsRegistered = true;
     }
   });
 });

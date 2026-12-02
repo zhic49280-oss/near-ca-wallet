@@ -1,9 +1,21 @@
 // 真实行为测试：发送页在“余额不足”时必须在本地拒绝 —— 零 fetch、零签名、零报价请求。
-// 通过加载真实拼接产物 src/ui-controller.js（与浏览器同一份代码）触发 executeUnifiedSend。
+// 直接加载 ESM store/send-sheet.mjs 并注入 Domain/Chains/Infra 端口触发 executeUnifiedSend。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createRequire } from 'node:module';
-
-const require = createRequire(import.meta.url);
+import { createSendSheet } from '../../src/app/store/send-sheet.mjs';
+import { EVM_CHAIN_KEYS } from '../../src/app/store/send-host.mjs';
+import { resetFormFields } from '../../src/app/store/dom.mjs';
+import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
+import * as sendDispatch from '../../src/domain/send/dispatch.mjs';
+import { buildAllOnChainAssetGroups, DEFAULT_VISIBLE_SYMBOLS } from '../../src/domain/wallet/token-list.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { formatBal, shortenAddr } from '../../src/domain/shared/format.mjs';
+import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.mjs';
+import { resolveWalletChainBalance, validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
+import * as evmRegistry from '../../src/chains/evm/registry.mjs';
+import { readMergedGasBuffers } from '../../src/chains/shared/config.mjs';
+import * as infra from '../../src/infra/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -88,7 +100,7 @@ function installDomEnv() {
   };
 }
 
-let ui;
+let sendApi;
 let state;
 let intents;
 let contracts;
@@ -118,26 +130,8 @@ beforeAll(() => {
   }
   env = installDomEnv();
 
-  state = require('../../src/app-bundle.js').state;
-  intents = require('../../src/app-bundle.js').intents;
-  contracts = require('../../src/app-bundle.js').contracts;
-
-  // 旧分片通过 NearCAFramework 读取 Domain 纯函数（浏览器由 main.jsx 挂载）。
-  // 产物求值会重新发布 NearCAFramework（含真实 Preact mount*），所以桩必须在 require 之后安装，
-  // 并摘掉 mount*：本测试用假 DOM，不能让 Preact 真渲染。
-  const sendDomain = require('../../src/domain/send/send-asset.mjs');
-  const sendDispatch = require('../../src/domain/send/dispatch.mjs');
-  const amountsDomain = require('../../src/domain/amounts/fee-plan.mjs');
-  require('../../src/domain/send/index.mjs');
-
-  ui = require('../../src/app-bundle.js').ui;
-  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, sendDomain, sendDispatch, amountsDomain);
-  for (const k of Object.keys(globalThis.NearCAFramework)) {
-    if (k.startsWith('mount') || k === 'render') delete globalThis.NearCAFramework[k];
-  }
-
-  state.initState();
-  const wallet = state.normalizeWalletRecord({
+  const $ = (id) => domMap.get(id) || null;
+  const wallet = normalizeWalletRecord({
     id: 'w_send_wiring',
     mnemonic: MNEMONIC,
     nearNamedAccount: 'alice.near',
@@ -146,9 +140,65 @@ beforeAll(() => {
     splBalances: {},
     solAtaMints: {}
   });
-  state.wallets = [wallet];
-  state.activeWalletId = wallet.id;
-  state.lang = 'en';
+  state = {
+    lang: 'en',
+    wallets: [wallet],
+    activeWalletId: wallet.id,
+    liveTokens: [],
+    send: { symbol: 'NEAR', chainKey: 'near', assetId: 'nep141:wrap.near', recipient: '', amount: '', detectedNetwork: null, quote: null, _liveGas: null },
+    getActiveWallet: () => state.wallets.find((w) => w && w.id === state.activeWalletId) || state.wallets[0] || null,
+    getWalletErc20Balance: () => 0
+  };
+  const t = (zh, en) => (state.lang === 'en' ? en : zh);
+  const showToast = (msg) => { const el = $('toast'); if (el) el.textContent = String(msg || ''); };
+  const DEFAULT_GAS_BUFFERS = readMergedGasBuffers(() => evmRegistry);
+  intents = createIntentsApi({ root: globalThis, getInfra: () => infra });
+  contracts = {
+    EVM_CHAINS: evmRegistry.EVM_CHAINS,
+    DEFAULT_GAS_BUFFERS,
+    toBaseUnits,
+    fromBaseUnits,
+    resolveWalletChainBalance,
+    validateSufficientChainBalance,
+    ensureWalletSigningKeysAsync: async (w) => w,
+    signAndSendNearTransfer: async () => ({ txHash: 'tx_ok_default' })
+  };
+
+  sendApi = createSendSheet({
+    $,
+    getState: () => state,
+    getTokens: () => TOKEN_REGISTRY,
+    getContracts: () => contracts,
+    getIntents: () => intents,
+    getCrypto: () => cryptoEngine,
+    t,
+    showToast,
+    formatBal,
+    shortenAddr,
+    toUserFriendlyError: (err, zh) => String((err && err.message) || zh),
+    resetFormFields,
+    ensureEthersLoaded: async () => null,
+    buildAllOnChainAssetGroups: (w) => buildAllOnChainAssetGroups(w, {
+      dexChainTokens: TOKEN_REGISTRY.DEX_CHAIN_TOKENS || {},
+      unifiedCoreTokens: TOKEN_REGISTRY.UNIFIED_CORE_TOKENS || [],
+      liveTokens: [],
+      priceFor: () => null,
+      chainNameFor: (bc) => TOKEN_REGISTRY.getChainMeta(bc)?.name || '',
+      erc20BalanceFor: () => 0
+    }),
+    recordWalletActivity: () => {},
+    applyOptimisticChainSpend: () => {},
+    verifySecurityAuthAsync: async () => true,
+    refreshAllBalancesAsync: async () => {},
+    resetSendTxReceipt: () => {},
+    renderSendTxReceipt: () => {},
+    buildSendTxFlowPlan: () => ({ steps: [] }),
+    evmChainKeys: EVM_CHAIN_KEYS,
+    defaultVisibleSymbols: DEFAULT_VISIBLE_SYMBOLS,
+    getCrossQuoteTimer: () => null,
+    setCrossQuoteTimer: () => {},
+    getFramework: () => ({ ...sendDispatch, setPanelProps: () => {} })
+  });
 });
 
 afterAll(() => {
@@ -174,7 +224,7 @@ describe('send wiring · 余额不足时零网络/零签名', () => {
     try {
       domMap.get('send-recipient-input').value = 'bob.near';
       domMap.get('send-amount-input').value = '2';
-      await ui.executeUnifiedSend();
+      await sendApi.executeUnifiedSend();
 
       expect(fetchSpy).toHaveBeenCalledTimes(0);
       expect(signSpy).toHaveBeenCalledTimes(0);
@@ -195,7 +245,7 @@ describe('send wiring · 余额不足时零网络/零签名', () => {
     try {
       domMap.get('send-recipient-input').value = 'bob.near';
       domMap.get('send-amount-input').value = '0.0000000000000000000000001';
-      await ui.executeUnifiedSend();
+      await sendApi.executeUnifiedSend();
       expect(fetchSpy).toHaveBeenCalledTimes(0);
       expect(signSpy).toHaveBeenCalledTimes(0);
       expect(domMap.get('toast').textContent).toMatch(/精度|decimal/i);
@@ -217,8 +267,8 @@ describe('send wiring · 余额不足时零网络/零签名', () => {
     try {
       domMap.get('send-recipient-input').value = 'bob.near';
       domMap.get('send-amount-input').value = '0.5';
-      const first = ui.executeUnifiedSend();
-      const second = ui.executeUnifiedSend();
+      const first = sendApi.executeUnifiedSend();
+      const second = sendApi.executeUnifiedSend();
       await Promise.all([first, second]);
       expect(calls.length, '并发两次提交只能有一次真实签名/广播').toBe(1);
       expect(signSpy).toHaveBeenCalledTimes(1);
@@ -241,7 +291,7 @@ describe('send wiring · 余额不足文案（本地拦截口径）', () => {
     try {
       domMap.get('send-recipient-input').value = 'bob.near';
       domMap.get('send-amount-input').value = '2';
-      await ui.executeUnifiedSend();
+      await sendApi.executeUnifiedSend();
       expect(fetchSpy).toHaveBeenCalledTimes(0);
       expect(signSpy).toHaveBeenCalledTimes(0);
       expect(quoteSpy).toHaveBeenCalledTimes(0);

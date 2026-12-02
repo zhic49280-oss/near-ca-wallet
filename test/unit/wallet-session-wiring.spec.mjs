@@ -1,23 +1,15 @@
-// 接线测试：src/parts/state/020-i18n-render 必须真的调用 Domain（session.mjs）。
-// 做法：把带 spy 的 Domain 门面注入 globalThis.NearCAExecution.walletSession，再加载真实 src/state.js，
-// 断言"判定由 Domain 给出、且旧分片按判定执行"（不读源码字符串）。
+// 接线测试：state-shell + state-publish 必须真的调用 Domain（session.mjs）。
+// 做法：把带 spy 的 Domain 门面通过 bindStateShellHost + createStatePublish 端口注入，
+// 断言"判定由 Domain 给出、且存储按判定执行"（不读源码字符串）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
 import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
+import * as infraStorage from '../../src/infra/storage/index.mjs';
+import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
+import { createStatePublish } from '../../src/app/store/state-publish.mjs';
+import { bindStateShellHost, initState, walletSessionFn } from '../../src/app/store/state-shell.mjs';
+import { I18N_BRIDGE } from '../../src/app/i18n/dict.mjs';
 
-const require = createRequire(import.meta.url);
-
-// 与浏览器 script 顺序一致（state.js 依赖这些全局模块）
-require('../../src/app-bundle.js').crypto;
-require('../../src/app-bundle.js').tokens;
-require('../../src/app-bundle.js').intents;
-require('../../src/app-bundle.js').contracts;
-require('../../src/app-bundle.js').limitOrders;
-require('../../src/domain/mining/index.mjs');
-require('../../src/app/store/hyperliquid.mjs');
-
-const STATE_PATH = require.resolve('../../src/app-bundle.js');
 const PRIMARY_KEY = 'near_ca_wallets_v1';
 const LEGACY_KEY = 'pearl_user_wallets_v4';
 const PUBLIC_KEY = 'near_ca_wallet_public_v1';
@@ -35,11 +27,72 @@ function createMemoryStorage() {
 }
 
 function loadState(walletSession) {
-  delete require.cache[STATE_PATH];
-  const st = require('../../src/app-bundle.js').state;
-  // 产物求值会重新发布 NearCAFramework/NearCAExecution，Domain 桩必须在 require 之后安装（调用期解析）。
-  globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, walletRecordDomain, secretScanDomain);
-  globalThis.NearCAExecution = Object.assign({}, globalThis.NearCAExecution || {}, { walletSession });
+  const safeStorage = {
+    get: (k) => { try { return globalThis.localStorage.getItem(k); } catch (_) { return null; } },
+    set: (k, v) => { try { globalThis.localStorage.setItem(k, v); return true; } catch (_) { return false; } },
+    remove: (k) => { try { globalThis.localStorage.removeItem(k); } catch (_) {} }
+  };
+  const st = {
+    wallets: [],
+    activeWalletId: null,
+    lang: 'zh',
+    currentLang: 'zh',
+    vault: null,
+    vaultInitialized: false,
+    walletSecrets: null,
+    walletSecretLeaks: null,
+    walletLoadError: null,
+    contacts: [],
+    favoriteTokenIds: [],
+    liveTokens: [],
+    pricesUpdatedAt: null,
+    perp: {},
+    swap: {},
+    staking: {},
+    getActiveWallet() {
+      return Array.isArray(this.wallets) && this.wallets.length
+        ? (this.wallets.find((w) => w && w.id === this.activeWalletId) || this.wallets[0] || null)
+        : null;
+    }
+  };
+  bindStateShellHost({
+    state: st,
+    safeStorageSet: safeStorage.set,
+    LANG_STORAGE_KEY: 'near_ca_lang_v1',
+    emitStateTopic: () => {},
+    i18nDict: I18N_BRIDGE.dict,
+    langListeners: [],
+    getWalletSession: () => walletSession
+  });
+  const published = createStatePublish({
+    state: st,
+    keys: {
+      WALLETS_STORAGE_KEY: PRIMARY_KEY,
+      CONTACTS_STORAGE_KEY: 'near_ca_contacts_v1',
+      FAV_TOKENS_STORAGE_KEY: 'near_ca_fav_tokens_v1',
+      PERP_SNAPSHOT_STORAGE_KEY: 'near_ca_perp_snapshot_v1',
+      PERP_CANDLES_STORAGE_KEY: 'near_ca_perp_candles_v1',
+      SWAP_PAIR_STORAGE_KEY: 'near_ca_swap_pair_v1',
+      ACTIVE_SWAP_ORDER_STORAGE_KEY: 'near_ca_active_swap_order_v1',
+      DEFAULT_FAVORITE_TOKEN_IDS: []
+    },
+    storage: (name, ...args) => (typeof infraStorage[name] === 'function' ? infraStorage[name](...args) : null),
+    localStore: () => safeStorage,
+    persistJsonKey: (key, value) => {
+      try { return safeStorage.set(key, JSON.stringify(value)); } catch (_) { return false; }
+    },
+    safeStorage,
+    getWalletDomain: () => ({ ...walletRecordDomain, ...secretScanDomain }),
+    emitStateTopic: () => {},
+    walletSessionFn,
+    normalizeWalletRecord,
+    t: (zh, en) => (st.lang === 'en' ? en : zh),
+    getActiveWallet: () => st.getActiveWallet(),
+    tokenRegistry: () => null,
+    getContracts: () => null,
+    getIntents: () => null
+  });
+  Object.assign(st, published, { initState });
   return st;
 }
 
@@ -47,7 +100,6 @@ const guardOk = () => ({ available: true, missing: [] });
 
 beforeEach(() => {
   globalThis.localStorage = createMemoryStorage();
-  if (typeof globalThis.window !== 'undefined') globalThis.window.NearCAFramework = globalThis.NearCAFramework;
 });
 
 describe('state.saveWallets：载荷与写盘判定来自 Domain', () => {
