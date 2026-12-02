@@ -170,7 +170,9 @@ export function getContracts() {
 }
 
 export function getLimitOrders() {
-  return readGlobal('Near' + 'CALimitOrders') || safeRequire('./limit-orders.js');
+  // 唯一出口是 src/app/legacy/surface/limit-orders-globals.mjs（随 bundle 求值发布全局）；
+  // 经典脚本 src/limit-orders.js 已删除，Node 单测与浏览器都直接读同一个全局对象。
+  return readGlobal('Near' + 'CALimitOrders') || null;
 }
 
 export function getHyperliquid() {

@@ -12,11 +12,13 @@ import * as limitMarketContext from './market-context.mjs';
 import * as limitActionRunner from './action-runner.mjs';
 import * as limitSubmitView from './submit-view.mjs';
 import * as limitPanelModel from './panel-model.mjs';
+import * as limitErrors from './errors.mjs';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './price.mjs';
 export * from './eligibility.mjs';
 export * from './dcl.mjs';
+export * from './errors.mjs';
 export * from './execute.mjs';
 export * from './token-select.mjs';
 export * from './selection.mjs';
@@ -38,5 +40,6 @@ publishExecutionBridge('limitUi', {
   ...limitMarketContext,
   ...limitActionRunner,
   ...limitSubmitView,
-  ...limitPanelModel
+  ...limitPanelModel,
+  ...limitErrors
 });

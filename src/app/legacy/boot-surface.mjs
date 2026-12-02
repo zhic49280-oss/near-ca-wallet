@@ -1,7 +1,11 @@
-// 旧全局表面 + 3 个手写经典脚本的唯一加载入口（main.jsx 只保留一行 import 以满足 600 行文件门禁）。
+// 旧全局表面 + 唯一剩下的手写经典脚本（dapp-browser.js）的唯一加载入口。
 // 求值顺序 = 迁移前的 index.html 脚本顺序：先发布旧全局表面，再执行只会在调用期读这些全局的经典脚本。
-// mining-pro.js 已迁入四层（Chains + Domain + ESM 组合根），不再从这里 side-effect 加载。
+// mining-pro / limit-orders / hyperliquid-perps 已迁入四层，改为各自的 ESM 组合根。
 import './ui-surface.mjs';
+import { LIMIT_ORDERS_API } from './surface/limit-orders-globals.mjs';
 import '../../dapp-browser.js';
-import '../../limit-orders.js';
-import '../../hyperliquid-perps.js';
+
+const nodeSurface = globalThis.__NEARCA_NODE_SURFACE__;
+if (nodeSurface) {
+  nodeSurface.limitOrders = LIMIT_ORDERS_API;
+}

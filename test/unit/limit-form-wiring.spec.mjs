@@ -91,7 +91,7 @@ beforeAll(() => {
   require('../../src/app-bundle.js').tokens;
   require('../../src/app-bundle.js').intents;
   require('../../src/app-bundle.js').contracts;
-  limitOrders = require('../../src/limit-orders.js');
+  limitOrders = require('../../src/app-bundle.js').limitOrders;
 
   // 浏览器里 main.jsx 只挂了少量 Domain 符号；这里挂真实模块（不含 mock 逻辑），
   // 同时验证 150 的 limitUiFn 能同时吃 NearCAFramework 与 safeRequire 两条路径。

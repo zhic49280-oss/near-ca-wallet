@@ -48,6 +48,7 @@ test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
     ...roots.flatMap(walk),
     path.join(ROOT_DIR, 'src/hyperliquid-perps.js'),
     path.join(ROOT_DIR, 'src/limit-orders.js')
+    path.join(ROOT_DIR, 'src/mining-pro.js')
   ];
   const forbidden = [
     /\b_followUpRunning\b/,

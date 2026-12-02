@@ -38,7 +38,7 @@ const MIME = {
   '.ico': 'image/x-icon'
 };
 
-// RHEA / oRHEA 都是 18 位小数（src/limit-orders.js NEAR_LIMIT_TOKEN_META）。
+// RHEA / oRHEA 都是 18 位小数（src/chains/near/limit-orders.mjs NEAR_LIMIT_TOKEN_META）。
 const UNIT = 10n ** 18n;
 const units = (n) => (BigInt(n) * UNIT).toString();
 

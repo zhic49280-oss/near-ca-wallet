@@ -46,7 +46,7 @@ const root = globalThis;
     return null;
   }
 
-  // 链适配器端口表（Domain 只消费端口，不直接摸 src/limit-orders.js）。
+  // 链适配器端口表（Domain 只消费端口，不直接摸 src/chains/*/limit-orders.mjs）。
   const LIMIT_ADAPTER_PORTS = [
     ['resolvePoolId', 'resolveNearLimitPoolId'], ['pointToPrice', 'dclPointToPrice'], ['priceToPoint', 'priceToDclPoint'],
     ['fetchPool', 'fetchNearDclPoolInfo'], ['checkStorage', 'checkNearDclStorage'], ['checkEvmAllowance', 'checkEvmCowAllowance'],

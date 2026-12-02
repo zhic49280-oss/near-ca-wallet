@@ -104,6 +104,8 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **经典脚本 ESM 化 · `src/limit-orders.js` 拆除（2026-12-02，`wt/limit`）**：1,518 行 / 62 KB 的 NEAR DCL + Jupiter Trigger + CoW 单文件删除，按层落到 `src/chains/near/limit-orders.mjs`(585)、`src/chains/solana/limit-orders.mjs`(290)、`src/chains/evm/limit-orders.mjs`(467)、`src/domain/limit/errors.mjs`(114，错误 code→中英文案唯一表) 与组合根 `src/app/legacy/surface/limit-orders-globals.mjs`(101)；`boot-surface.mjs` 改为 import 组合根并把 API 补进 Node 单测表面。Chains 不 import Domain：点价数学经注入的 `math`（`domain/limit/dcl.mjs`）复用，错误文案经注入的 `errors`（Domain）渲染，私钥仍只在 chains 内交给 contracts 宿主。删除 `src/limit-orders.js`；`test/28` 的源码 grep 改为 CoW x402 真实行为断言，`test/helpers` 与 6 个 unit spec 改读 bundle 的 `limitOrders`。新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案（`-5800 → 1.78599`、`-6000 → 1.82206`、两档比 `1.0001^200`、USDC/wNEAR 混合精度往返、fee→tick 表 1/8/40/200、CoW EIP-712 字段序与 appData keccak 固定向量、$5/$2 最低额、余额前置拦截零 RPC）。验收：vitest 234 文件 / 3,254 例、`npm test` 356 例（含 90/92/96 浏览器 E2E）、四项门禁全绿。
+
 - **F4 终局：删 `src/parts/`、单入口 `src/app-bundle.js`，并修复剩余 16 个红测（2026-12-02）**：
   - **结构**：76 个旧分片全部删除；`index.html` 只保留 `src/app-bundle.js` 一个应用脚本；`vite.config.mjs` lib 入口 `src/app/main.jsx` 输出 IIFE `src/app-bundle.js`（Node footer 发布 `__NEARCA_NODE_SURFACE__`）；`scripts/build-parts.js` / `build-infra.js` 删除，`npm run build` = `build-jsqr → vite build → sync-assets`。
   - **旧表面**：`src/app/legacy/{ui-surface.mjs,boot-surface.mjs,surface/*.mjs}` 汇总 `NearCAUI/State/Crypto/Tokens/Contracts/Intents` 与 `globalHandlers`，唯一实现仍在 `modules/*.mjs`；`main.jsx` 的 mount 助手改一行式 `export const`（619→522 行，守住 600 行硬门禁）。

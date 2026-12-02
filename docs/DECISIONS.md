@@ -1,478 +1,953 @@
-# 架构决策记录（ADR）
-
-> 规则：每做一个影响结构、选型、行为的决定，追加一条；写“为什么”，而不只是“做了什么”。新对话的 AI 先读最近几条，避免推翻已有决定或忘记原因。
-> 格式：日期 · 标题 / 背景 / 决定 / 后果。
-
-## 2026-11-29 · 采用四层架构，依赖只能向下
-- 背景：每次改动不是引入新 bug，就是旧 bug 没修好；AI 常把逻辑写进前端；`ui-controller` 同时包含视图、业务、链调用。
-- 决定：UI → Domain → Chains → Infra 四层，依赖方向用 `dependency-cruiser` 强制检查（`npm run check:deps`）。
-- 后果：新代码必须放入对应目录；违规时构建失败。
-
-## 2026-11-29 · 逐步迁移，不推倒重写
-- 背景：功能多（兑换、永续、限价、质押、WalletConnect、DApp 浏览器），钱包已在手机上运行，重写风险大。
-- 决定：用“特征测试 → 新模块 → 薄封装替换 → 清理”的五步法逐块迁移（见 DEVELOPMENT_GUIDE §2.4）。
-- 后果：过渡期会同时存在新模块与旧分片；旧分片不得再堆新功能。
-
-## 2026-11-29 · 测试策略：真实行为测试 + 特征测试，淘汰“读源码找文字”
-- 背景：旧测试约 1291 处检查是读源码找文字，测试全绿但实际有问题。
-- 决定：新测试放 `test/unit/*.spec.mjs`（Vitest）；关键密码学用公开向量/独立实现对照；迁移前先写特征测试；旧测试按“浏览器端到端保留、构建同步测试迁移期保留、读源码测试逐步替换”处理。
-- 后果：`npm run check` = 边界检查 + Vitest + 旧测试。
-
-## 2026-11-29 · Infra 以 ES 模块编写，打包成全局脚本 `src/infra.js` 供旧代码使用（过渡桥）
-- 背景：旧代码是全局 IIFE 脚本，不能直接 `import`。
-- 决定：`src/infra/*.mjs` 为源码，`scripts/build-infra.js`（esbuild）打成 `src/infra.js`（全局 `NearCAInfra`，同时 CommonJS 导出以兼容 Node 测试），在 `index.html`、`sw.js`、`sync-assets.js` 中先于其他脚本加载。
-- 后果：`src/infra.js` 是生成文件（已加入 .gitignore）；最终阶段统一 Vite 构建后这座桥会拆除。
-
-## 2026-11-29 · RpcPool 只管“选节点/冷却/对冲”，响应是否失败由各链决定
-- 背景：Solana/EVM/NEAR 各写一份故障切换循环，错误分类与冷却时长不同。
-- 决定：`createRpcPool({endpoints, cooldownStore, shouldCooldown})`，attempt 返回 `success / retry(cooldownMs) / fatal(error)`；支持延迟对冲（`hedgeDelayMs`）与本地代理优先（`preferFirstAlone`）。
-- 后果：新链接入不得再手写 `for (url of endpoints)`。
-
-## 2026-11-29 · 确定性错误不冷却节点，也不换节点
-- 背景：发现 Solana 旧代码里确定性错误的 `throw` 被同一 `try` 的 `catch` 吞掉，白白请求备用节点并误冷却健康主节点。
-- 决定：用 `fatal(error)` 表达“业务层已确定的错误”，立即抛出；revert/参数无效/余额不足属于此类。
-- 后果：已有测试覆盖（`legacy-rpc-characterization.spec.mjs`）。
-
-## 2026-11-29 · WalletConnect 钱包图标使用仓库 Logo 的 GitHub raw 链接
-- 背景：`icons` 指向 `near.org/favicon.ico`，DApp 加载失败显示文字图标；钱包是原生应用，没有自己的网站。
-- 决定：使用 `raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-{192,512}.png`。
-- 后果：仓库必须保持公开，Logo 文件不能删除或改名；将来有自有域名后应改成自有链接。
-
-## 2026-11-29 · 技术选型方向（尚未全部落地）
-- 构建：最终统一用 Vite 单次构建（ES 模块 + 按需拆分），拆除 `src/parts/` 拼接与全局变量。
-- 语言：新代码目前用 JS + JSDoc（`.mjs`）；计划逐步迁移到 TypeScript，且迁移顺序与分层顺序一致（Infra → Chains → Domain → UI）。
-- 理由：先把“边界”立住，再加类型，避免同时做两件大事导致无法定位问题。
-
-## 2026-11-30 · 钱包 secret 与 public 分离，Vault 只存 secret
-- 背景：`near_ca_wallets_v1` 把 mnemonic/各链私钥与余额混在一个 wallet 对象里，`window.NearCAState.getActiveWallet()` 原样返回，UI 可读明文。
-- 决定：新增 `WalletPublic`（地址/余额/设置）与 `WalletSecret`（助记词/私钥）；`NearCAState` 只持有 public；secret 只进 `src/infra/vault` 的加密信封；新增字段若名字像 secret 默认归 secret。
-- 后果：UI 取数接口、签名路径、启动页锁屏检测都要改为 public/vault 两套；迁移必须先加密回读校验，再删旧明文。
-
-## 2026-11-30 · Vault 密钥交给系统安全区 + 生物识别，不加 App PIN
-- 背景：用户要求“只要生物识别就能解锁”，与 AGENTS §9 一致；生物识别本身不能当 KDF。
-- 决定：随机主密钥加密 secret；主密钥由 iOS Keychain / Android Keystore 托管，读取时用 Face ID/指纹（系统密码兜底）授权；无锁屏设备降级为设备绑定密钥并提示；不引入应用内 PIN，不使用 iCloud Keychain 同步。
-- 后果：NativeVault 插件需要真机验证覆盖安装/重签名/升级/卸载重装；换机/卸载丢 key 时靠助记词恢复。
-
-## 2026-11-30 · 执行方式：安全优先的纵向切片，不做一次性大爆炸
-- 背景：86 个旧分片、50,106 行，43 个 `ui-controller` 分片共享一个 IIFE 作用域；旧测试大量是“读源码找文字”。
-- 决定：一条连续执行线 + 看板卡片；每个切片穿透 UI/Domain/Chains/Infra，做完删旧代码；层只作为依赖方向，不作为施工顺序。安全/护栏/测试可并行，UI 切片串行。
-- 后果：不追求一次性提交；`src/parts` 只减不增；每片必须真测试 + E2E + 本地 commit。
-
-## 2026-11-30 · Vault v0 只是基础，尚未接入 App
-- 背景：本轮实现了加密信封、key provider、vault store、public/secret 拆分与测试，但没有 NativeVault 插件，也没有切换现有状态存储。
-- 决定：明确标注“未接入”；现有 App 仍走明文 `near_ca_wallets_v1`，不得对外宣称已安全。
-- 后果：下一步必须先做 NativeVault + 迁移 dry-run + 状态接入，再谈切片。
-
-## 2026-11-30 · 护栏：legacy 只减不增 + UI 全局耦合只减不增
-- 背景：计划要求“旧分片不再堆新功能”，但靠人自觉不可靠；UI 继续新增 `window.NearCA*` 会让迁移永远无法收口。
-- 决定：`scripts/check-legacy-freeze.js` 以 `docs/legacy-inventory.json` 为基线，禁止新增/变大 `src/parts` 分片；`scripts/check-ui-globals.js` 以 `docs/ui-globals-baseline.json` 为基线，禁止新增 `window/globalThis.NearCA*` 引用；两者接入 `npm run check`。
-- 后果：迁移时只允许删旧代码；如确需改旧分片，先说明原因并更新基线，不能悄悄加回去。
-
-## 2026-11-30 · NativeVault 用 GitHub Actions 免费 runner 编译验证
-- 背景：本机没有 JDK/Android SDK/Xcode，但仓库已有 Android/iOS workflow；CI 可以编译但不能替代真机生物识别/Keychain 验证。
-- 决定：Android `NativeVaultPlugin.java` 用平台 Keystore + `BiometricPrompt.CryptoObject`；iOS `NativeVaultPlugin.swift` 用 Keychain + `SecAccessControl(.userPresence)`；两个 workflow 拷贝/注册插件，并把测试步骤改为 `npm run check`。
-- 后果：分支 `refactor/layered-architecture` 的 APK/IPA 已编译通过；**插件尚未接入 JS/状态**，现有 App 仍走明文。iOS 在 feature branch 上不再 rebase main 推送 SideStore source，只有 main 才提交该文件。
-
-## 2026-11-30 · A4 vault 接入是一次性 legacy wiring 例外，基线更新后继续 freeze
-- 背景：`020-i18n-render` / `010-security` / `240-lifecycle` 必须改启动、保存、锁定/解锁路径才能把 vault 接上；这与“`src/parts` 只减不增”的护栏冲突。
-- 决定：只允许这一轮 A4 wiring；把冻结基线更新到 50,292 行，并在 `EXECUTION_PLAN` / `REFACTOR_PLAN` 写明原因；之后任何新增仍被 freeze 拒绝。业务新功能不得再进旧分片。
-- 后果：A4 能落地且护栏仍有效；后续切片以“删旧代码”为主，不能再靠更新基线绕过。冻结基线已从 `docs/legacy-inventory.json` 拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 只更新报告、不再自动放宽冻结；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline`。
-
-## 2026-11-30 · C1 Contacts/Receive 先抽纯函数，旧分片只留 UI glue
-- 背景：联系人/收款的大部分逻辑是地址比较、网络兼容、QTC 过期与选项构造，适合先进 Domain；完整 UI 事件迁移牵涉 DOM 双主人，风险高。
-- 决定：新增 `src/domain/contacts/contact-record.mjs` 与 `src/domain/wallet/receive-addresses.mjs`；旧 `220-contacts` / `090-receive` 只调用 `window.NearCAFramework` 暴露的纯函数，地址格式校验仍暂留 `crypto-engine`（Chains 层未建）。
-- 后果：单元测试覆盖去重/删除/网络兼容/收款选项；E2E 20 个与旧 275 个测试全绿。旧分片行数不增长（`090` +10、`220` -5，冻结基线仍 50,292）。
-
-## 2026-11-30 · C2 Send 先抽资产/余额/Gas 纯函数，签名广播暂留旧层
-- 背景：`080-send` 1106 行，最容易出错的是“这个资产算不算原生、余额该读哪个字段、Gas 预留多少”；这些是纯计算，不依赖 DOM。
-- 决定：新增 `src/domain/send/send-asset.mjs`；旧 `080-send` 的 `isNativeSendAsset / sendDec / getWalletNativeBalanceForToken / isSendMaxSweepActive / resolveEffectiveSendGasPlan` 改为调用 Domain，签名/广播仍在 `082-send-execute`。
-- 后果：`080-send` 1106 → 1068 行；新增 5 个真实行为测试。WNEAR 规则明确为：符号 `WNEAR` 读 `nearNep141Balances['wrap.near']`，符号 `NEAR` + wrap.near 仍读原生余额（修复旧源码测试只查字符串、不查行为的盲区）；`test/25` 的对应源码断言删除，由 `test/unit/send-asset.spec.mjs` 接管。
-
-## 2026-11-30 · C3 Swap 先抽价格影响，阈值/无效输入可单测
-- 背景：价格影响是 Swap 最容易被“报价缺失/负值”搞错的地方，且逻辑完全纯；报价/路由/执行仍依赖大量 RPC 与状态，暂不搬。
-- 决定：新增 `src/domain/swap/price-impact.mjs`（5% high、15% critical、无效输入 none、负影响夹到 0）；旧 `100-swap-state` 只调用 Domain。
-- 后果：`100-swap-state` 减少 6 行；新增 3 个真实行为测试；报价/路由/执行留在旧层，后续切片继续拆。
-
-## 2026-11-30 · C4 Earn 先抽池筛选/分类/APY，链上余额查询留在旧层
-- 背景：Earn 的筛选、分类、锁仓费率、APY 文案是纯展示逻辑；`getEarnPoolAvailableBalance` 依赖链适配器/合约，暂不搬。
-- 决定：新增 `src/domain/earn/pools.mjs`；旧 `169-earn-helpers` 只调用 Domain，`getPoolCategoryMeta/formatLockTierLabel/formatPoolApyText` 的 i18n 函数由旧层注入。
-- 后果：`169-earn-helpers` 减少 35 行；新增 5 个真实行为测试；Perps/Limit/DApp/WC 仍留在旧层。
-
-## 2026-11-30 · C4 Perps 先抽周期/格式化/TP-SL 估算，交易与行情留在旧层
-- 背景：周期清洗、价格/USD 格式化、TP-SL 盈亏估算是纯函数，且最容易被非法输入搞崩；下单/保证金/行情依赖 Hyperliquid 与状态，暂不搬。
-- 决定：新增 `src/domain/perps/format.mjs`；旧 `160-perps-core` 只调用 Domain，默认周期常量仍保留在旧层用于兼容。
-- 后果：`160-perps-core` 减少 25 行；新增 4 个真实行为测试；交易/下单/行情仍在旧层。
-
-## 2026-11-30 · C4 Limit 先抽价格方向/显示价，DCL 与下单留在旧层
-- 背景：限价单“卖稳定币自动反转报价方向”和显示价格式化是纯函数；DCL point 换算与 Near 下单依赖链适配器/池信息，暂不搬。
-- 决定：新增 `src/domain/limit/price.mjs`；旧 `150-limit-orders-core` 注入 `priceInverted` 与 `isStablecoinSymbol`。
-- 后果：`150-limit-orders-core` 减少 2 行；新增 4 个真实行为测试；DCL/Near 下单仍在旧层。
-
-## 2026-11-30 · ChainAdapter v0 只暴露 sendTransfer，先让 C2 消费者定义接口
-- 背景：按 strangler 规则，不能先造完整 `buildTx/sign/broadcast` 适配器再找消费者；C2 Send 的 `dispatchOnChainSend` 是第一个真实消费者。
-- 决定：`src/chains/base/chain-adapter.mjs` 只定义 `chain + sendTransfer`；`src/chains/legacy/contracts-adapter.mjs` 把 `NearCAContracts` 的 `signAndSendNearTransfer / executeNearNep141Transfer / executeSolana* / executeEvmTransfer / executePearlTransfer / executeBitcoinTransfer` 包成 5 个适配器；`src/domain/send/dispatch.mjs` 按资产链选适配器。Domain→Chains 是允许方向，UI 不直接 import Chains。
-- 后果：`082-send-execute` 的链分支从 49 行降到 17 行；新增 5 个真实行为测试；接口仍窄，等签名/广播原生实现落地再扩展，避免凭空设计。
-
-## 2026-11-30 · 金额/Gas 抵扣计划进 Domain，Send/Swap/Limit/Perps 共用一份
-- 背景：`formatMaxDecimalString`、`computeExactMaxSpendable`、`resolveNativeFeeDeductPlan` 原本只在 `101-swap-catalog` 定义，却被 Send/Swap/Limit/Perps 通过共享 IIFE 作用域调用；这是“看起来共用一个函数，实际没有模块边界”。
-- 决定：搬到 `src/domain/amounts/fee-plan.mjs`，contracts 与余额查询由调用方注入；旧分片只保留薄 delegate，`getContracts()` / `getWalletChainNativeBalance` 在旧层注入。
-- 后果：`101-swap-catalog` 减少 152 行，旧分片总量降到 50,002 行；新增 6 个真实行为测试；所有 gas precision 旧测试仍 275/275 绿。
-
-## 2026-11-30 · C4 Earn 可用余额也进 Domain，合约查询由调用方注入
-- 背景：`getEarnPoolAvailableBalance` 的 Burrow/Aave 原生+包装、Token Stake、Native Stake 分支是纯选择逻辑，只是偶尔调用 `contracts.resolveWalletPoolTokenBalance`；留在旧分片会被其他分片继续耦合。
-- 决定：新增 `src/domain/earn/available.mjs`，contracts 由旧层注入；旧 `169-earn-helpers` 只保留 delegate。
-- 后果：`169-earn-helpers` 再减少 21 行，旧分片总量 49,981；新增 4 个真实行为测试；Earn Max 旧测试仍绿。
-
-## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
-- 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
-- 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。
-- 后果：E2E 19 已验证 `window.NearCAFramework.splitWalletState` 可用；以后新增跨 bundle 接口先检查 namespace 形状。
-
-## 2026-11-30 · Vault 解锁后在 store 内缓存 session key，避免每次写入重复生物识别
-- 背景：`vaultStore.write()` 原先每次都 `cipher.getKey()`；NativeVault 的 `getKey()` 会触发一次生物识别，导致每次保存钱包都弹窗。
-- 决定：`unlock()`/`initialize()` 成功后把 key 缓存在 store 的 `sessionKey`；`write()` 优先复用，`lock()`/`destroy()` 清空。原生 cipher 的 session 只活到锁定。
-- 后果：解锁一次后保存不再重复弹窗；锁定后第一次写入仍会重新认证（符合预期）。
-
-## 2026-11-30 · 新用户 onboarding 直接建 vault（不再先写明文）
-- 背景：A4 只覆盖“启动时把旧明文迁移进 vault”；新装设备上 `ensureWalletVaultAsync` 没有旧明文就直接返回，创建/导入钱包后 `saveWallets()` 仍写 `near_ca_wallets_v1` 明文，助记词落盘。
-- 决定：`vault-runtime.initializeFromState(state)` 以当前内存状态为源（不读旧明文），`splitWalletState` 拆完加密 secret、只写 public，再用 `vault-store.verifyRoundTrip()` 真解密一回校验，最后删旧明文 key；`030-onboarding` 在创建/导入后、`saveWallets()` 前 `await ensureWalletVaultAsync(st)`；`240-lifecycle.ensureWalletVaultAsync` 增加“无旧明文 + 已有钱包 → initializeFromState”分支。
-- 取舍：verify 用 store 的 `sessionKey` 直接 `cipher.decrypt`，不调 `cipher.getKey()`，所以 native 上不会为了校验再弹一次生物识别；已初始化但锁定时 `initializeFromState` 抛 `VAULT_LOCKED`，宁可失败也不静默丢 secret。浏览器无插件仍然明文（降级路径，不假装加密）。
-- 后果：`src/parts` 净减 1 行（49,971）；新增 8 个 Vitest 行为测试 + E2E 20（onboarding → reload → public-only → 解锁合并），E2E 20 已做“移除 hook 必红”的变异验证；`npm run check` 全绿（Vitest 159、旧测试 276）。
-
-## 2026-11-30 · C3 Swap 执行计划进 Domain，状态/合约/i18n 由旧层注入
-- 背景：`getTargetChainGasReserveInfo`、`computeNetSwapOutput`、`validateSwapNearGasRequirement`、`resolveEffectiveSwapGasPlan`、`getSwapOrderStatusLabel`、`hasPendingSwapFollowUp` 是纯决策逻辑（阈值、预留模式、报价阶段、状态词条），但分散在 `100-swap-state` / `101-swap-catalog` / `130-swap-orders` 三个分片里，且被 quote/execute/lifecycle 多处通过共享 IIFE 作用域调用。
-- 决定：新增 `src/domain/swap/execution.mjs`；`getState().swap` 缓存、`contracts.DEFAULT_GAS_BUFFERS`、`intents.fromBaseUnits`、NEAR Gas 计划解析、`t()` 文案全部由旧层通过 deps 注入，Domain 不 import UI/Chains/Infra，也不保存 i18n 文案。
-- 桥接：旧分片优先读 `window.NearCAFramework`（浏览器 bundle 的 namespace export，必须同时加入 `main.jsx` 的 `export { ... }` 列表），缺失时退回 `safeRequire('./domain/swap/execution.mjs')`——因为旧测试会把 `globalThis.NearCAFramework` 临时替换成只含 mount 函数的桩，不能让这类测试因桥接缺失而崩。
-- 测试口径：`130-swap-orders` 里“读源码找 `order.followUpXxx`”的断言（`10-phase2`、`11-ux-audit`、`25-wave1`）改为断言 `hasPendingSwapFollowUp` 的真实行为；行为覆盖同时写进 `test/unit/swap-execution.spec.mjs`，并用变异测试确认 4 处改动都会让测试变红。
-- 后果：`100-swap-state` 661→563 行、`101-swap-catalog` 673→624 行、`130-swap-orders` 519→496 行；旧分片总量 49,802 行；Vitest 110→180、旧测试 275/275 全绿；`execution.mjs` 306 行（软目标 300、硬上限 600 以内）；遗留债务：`resolveSwapNearGasRequirementPlan` / `buildSwapLiveGasCacheKey` 仍留在旧层，以函数注入形式被 Domain 使用，等 NEAR Hub Gas 估算切到 Chains 时再搬。
-
-## 2026-11-30 · C2-EVM-02 EVM 转账 build/sign/broadcast 进 Chains，旧层只留校验与回退
-- 背景：`070-evm.part.js` 的 `executeEvmTransfer` 把余额校验、金额换算、EIP-1559 字段、签名（本地私钥 / NEAR MPC）、广播与回执混在一个函数里；但 `sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 还被 Swap、Staking、WalletConnect、DApp 复用，不能随转账一起搬。
-- 决定：新增 `src/chains/evm/transfer.mjs`——`buildEvmTxRequest`（EIP-1559 / legacy 字段纯函数）、`resolveEvmGasLimit`（估算 ×buffer、调用方下限、链兜底）、`encodeErc20TransferData`、`createLocalEvmSigner` / `createMpcEvmSigner`（对未签名哈希取签名并复原地址校验）、`waitForEvmReceipt`、`sendEvmTransfer`；依赖全部注入（ethers / runWithProvider / getReceipt / 签名器），不 import UI/Domain/旧全局。新增 `src/domain/send/evm-transfer.mjs` 选择签名方式（本地私钥 12% gas buffer、MPC 12.5%，保持旧数值），并把 MPC 返回的 `big_r/s/recovery_id` 归一化。`executeEvmTransfer` 只保留余额校验与最小单位换算，委托 `NearCAFramework.executeEvmTransferOnChain`；桥接缺失时显式走旧路径。
-- 后果：`070-evm` 905 → 889 行；新增 25 个 Vitest（字段形状、真实 ethers 签名已知答案、广播失败、回执 revert/超时、MPC 复原校验、适配器派发）与 3 个真实 JSON-RPC mock 接线测试（桥接被调用、显式回退、revert 冒泡）+ E2E 20（真实 bundle namespace 形状）；Swap/Staking/WC/DApp 仍走旧 `sendEvm*SignedTransaction`，等各自切片迁移。
-- 已知取舍：本地私钥路径发送地址以私钥派生地址为准（旧行为），忽略钱包记录里的 `mpcEvmAddress`；MPC 路径对签名复原地址的校验比旧代码更严（旧代码 `tx.from` 为空时放行，现在直接拒绝）。
-- 顺带修复：`sendNearNativeTransfer`（C2-NEAR-01 新增）只挂在 `NearCAFramework` 对象上、没进 `src/app/main.jsx` 的 `export {}` 名单，导致真实 bundle 的 IIFE namespace 上取不到；本次与 `executeEvmTransferOnChain` 一起补齐，并由 E2E 20 断言运行时形状。
-
-
-## 2026-11-30 · C2-EVM-FIX-01 补齐 MPC 签名接线（REVIEW-02 P1 回归修复）
-- 背景：C2-EVM-02 把签名搬进 Domain 后，`070-evm` 的 `chainsBridge` 只注入了 ethers / RPC / 回执依赖，漏了 `requestMpcSignature`；Domain 在 `wallet.evmPrivateKey` 为空时要求该回调，否则抛 `EVM_SIGNER_REQUIRED`，MPC 钱包（无本地私钥）转账实际被阻断。
-- 决定：桥接内补 `requestMpcSignature: (req) => api.requestNearMpcChainSignature(req)`，与旧 `sendEvmMpcSignedTransaction` 的调用参数（wallet / payloadHash32Bytes / path='ethereum-1' / domainId=0）保持一致；不改旧签名函数，Swap/Staking/WC/DApp 路径不受影响。
-- 后果：`070-evm` 889 → 891 行（仍低于基线 905）。新增 1 个真实 MPC 接线测试：钱包无 `evmPrivateKey`、有 `mpcEvmAddress` + NEAR 凭据，用真实 ethers 私钥对 unsignedHash 签名并还原成 `big_r/s/recovery_id` 形状，断言 requestNearMpcChainSignature 被调用一次、广播原始交易 `from === mpcEvmAddress`、`txHash === keccak256(raw)`、签名摘要 === `unsignedHash`、MPC gas buffer 81,250；删除桥接该行时测试即失败（已做变异验证）。
-
-## 2026-11-30 · C2-BTC-PRL-01 Pearl/Bitcoin 转账进 Chains，UTXO 规划与字节编码抽成共享模块
-- 背景：`050-pearl` / `060-bitcoin` 各自手写 VarInt/U32/U64 编码、地址脚本、Schnorr 签名循环、选币与手续费震荡收敛、广播；两份实现高度重复，且一旦改手续费策略就得同时改两个分片。旧测试直接调用 `buildSignedPearlTaprootTx` / `buildSignedBitcoinTaprootTx` / `pearlOutputScriptPubKey`，不能直接删名。
-- 决定：新增 `src/chains/utxo/{bytes,fee-plan}.mjs`（字节编码 + UTXO 选币/费率收敛纯函数，PRL 与 BTC 共用），`src/chains/{pearl,bitcoin}/transfer.mjs`（脚本构建、BIP-340 签名、本地验签、广播、可选轮询核验），`src/domain/send/{pearl,bitcoin}-transfer.mjs`（取 UTXO/费率 → 规划 → 构建 → 广播 → 核验；crypto/HTTP/广播全部注入）。旧分片保留同名函数作为薄 delegate；`NearCAFramework` 暴露 Domain 用例与纯函数，桥接缺失时抛“转账模块不可用”而不是在旧分片重建交易。
-- 后果：`050-pearl` 407→208 行、`060-bitcoin` 479→342 行，旧分片总量 50,292→49,452；Domain/Chains 依赖方向不变（Domain → Chains，Chains 不依赖旧全局）。新增 29 个 Vitest（真实 BIP-340 签名与 sighash 验证、输出/找零/手续费守恒、546 粉尘边界、广播失败、费率缺失、广播体解析、适配器 parity）与 3 个真实接线 `node --test`（真实签名 + 广播原始交易解析 + 桥接缺失显式报错）；变异验证：伪造 `sig64`、写死 `hasChange` 都会让测试变红。
-- 已知取舍：核验（轮询 `/api/v2/tx/{hash}`）默认关闭（`verifyTimeoutMs=0`），保持旧层“广播成功即返回”的交互时延；需要时可显式开启。BTC 广播仍走旧分片的主备节点轮换（`btcBroadcastRawTx`），因为节点冷却状态属于 Infra 迁移范围，本切片只注入传输函数。
-## 2026-11-30 · C2-SOL-01 Solana 原生/SPL 转账 build/sign/broadcast 进 Chains
-- 背景：`040-solana.part.js` 的 `executeSolanaNativeTransfer` / `executeSolanaSplTransfer` 把指令构建、消息编译、ATA 派生、签名（本地 seed / NEAR MPC）、广播确认混在一起，且 Swap / Perps 有 3 处直接调用这两个函数，不能直接删。
-- 决定：新增 `src/chains/solana/transfer.mjs`——base58 / compact-u16 / u32-u64 编解码、`buildSystemTransferInstruction`、`buildSplTransferCheckedInstruction`、`buildCreateAssociatedTokenAccountIdempotentInstruction`、`compileSolanaMessage`（账户顺序/去重/header 与旧实现一致）、`deriveAssociatedTokenAddress`（含 Ed25519 非曲线点检查）、本地 seed 与 NEAR MPC 签名器、`sendSolanaTransaction`（blockhash → 编译 → 签名 → sendTransaction → getSignatureStatuses 轮询）。新增 `src/domain/send/solana-transfer.mjs`：`toBaseUnits`、mint 精度 / Token Program 解析、SPL ATA 租金与 SOL 手续费前置校验、签名方式选择，以及 `createSolanaTransferHandlers({contracts})` 过渡接线。
-- 接线：`040-solana` 两个函数改为薄 delegate，注入 `callSolanaRpc` / `getCryptoEngine()` / `api.requestNearMpcChainSignature` / `validateSufficientChainBalance` / `resolveWalletChainBalance`；`contracts-adapter.mjs` 的 sol 分支优先调用 Domain 处理器（`dispatchSendOnChain` 注入），`contracts.callSolanaRpc` 缺失时显式回退旧 `executeSolana*`（有专门测试，不静默吞掉）。`src/app/main.jsx` 的 `export { ... }` 名单同时加入两个 Domain 函数，让它们出现在真实 bundle 的 IIFE namespace（E2E 22 断言形状与 guard）。
-- 取舍：余额 / Gas 校验仍由旧层注入的 `validateSufficientChainBalance` / `resolveWalletChainBalance` 执行（先校验再发请求的既有红线不变），Domain 不 import UI/State；SPL 租金/手续费不足的错误改为英文 + 稳定 code，其余余额不足文案仍由旧层双语抛出。本地私钥路径不额外校验 seed 派生地址与 `solAddress` 一致（保持旧行为，避免历史钱包迁移被新校验阻断），记为后续决策债。
-- 后果：`040-solana` 1,184 → 1,025 行；legacy 86 分片 / 49,630 行（基线 50,292）；新增 26 个 Vitest（指令/消息形状、真实 Ed25519 签名可被公钥独立验证、广播失败冒泡、status.err 与确认超时、SPL 精度 6/9、ATA 主网已知答案、MPC 签名与非法签名拒绝、适配器派发与回退）+ 4 个真实 JSON-RPC mock 接线测试 + E2E 22；3 组变异（opcode 12→11、SOL 精度 9→8、移除 dispatch 接线）均使测试变红。
-
-## 2026-11-30 · C2-SOL-FIX-01 Solana 错误映射与确认超时文案（REVIEW-03）
-- 背景：C2-SOL-01 的两个旧层 delegate 直接透传 Domain 的英文错误，`toUserFriendlyError` 的 `/timeout|timed out|failed to fetch/` 启发式把“已广播但未确认”改写成“网络不稳定，请重试”并丢失 txHash，会诱导用户重复转账。
-- 决定：`040-solana` 新增 `mapSolanaChainsError(err)`，按 code 映射为 `t(zh, en)` 双语（Gas/ATA 租金带所需与可用 SOL），并把 `code` / `txHash` / `requiredSol` / `availableSol` 挂回新 Error；两个 delegate 的 rejection 统一穿过该映射。`020-utils-crypto.toUserFriendlyError` 在网络启发式之前增加 `SOLANA_CONFIRM_TIMEOUT` / `SOLANA_TX_FAILED` / `SOLANA_GAS_INSUFFICIENT` 的 code 显式分支，文案不含 ASCII timeout/timed out/failed to fetch。
-- 基线：legacy freeze 是逐文件冻结，`020-utils-crypto` 因此 +24 行。本次用 `node scripts/check-legacy-freeze.js --update-baseline` 重新锚定基线（显式命令 + 本段理由）：020 725 → 749，但同次迁移里 `040-solana` 由 1184（基线上限）实际降到 1095，全仓 legacy 总行数 50,292 → 49,723（-569），整体仍只减不增。
-- 后果：新增 2 个真实行为测试（Domain 以 SOLANA_CONFIRM_TIMEOUT 带 txHash reject → delegate 映射后 zh 含“区块浏览器”+txHash、en 含 tx、均不再落到“网络连接超时”；真实 Domain 的 SPL 手续费不足 → zh 含“余额不足以支付交易费”与所需/可用数字且零网络请求）；删除 delegate 的 catch 或删除 020 的 timeout 分支，测试均变红（已做变异验证）。
-
-## 2026-11-30 · B1B5-GUARDS-01 src/parts 纳入依赖边界 + 文件体积门禁
-- 背景：`check:deps` 只扫 `src` 且 `options.exclude` 把 `src/parts` 整个排除，legacy 区既不参与“新层不得回引旧分片”的检查，也没人挡 `src/parts` 反向依赖 UI；同时缺少单文件体积上限，`src/app` 已出现 665 / 604 行的单体视图。
-- 决定：`src/parts` 从 exclude 移除（保留 6+2 个 build 拼接产物的 exclude），新增 depcruise 规则 `new-layers-no-legacy-parts`（`^src/(app|domain|chains|infra)/` → `^src/parts/`）与 `parts-inward-only`（`^src/parts/` → `^src/(app|[^/]+\.js)`，即只许向内引用 chains/domain/infra，不许回引 UI 与 src 根目录旧模块）。`check:deps` 改为 `scripts/check-dep-boundary.js`：跑 depcruise JSON、按 `file:line -> target` 对齐 `docs/dep-boundary-legacy-baseline.json`，新违规直接失败，**基线失效条目也失败**（强制剪枝），且脚本不提供 `--update-baseline`，放宽只能人工改 JSON 走审查。新增 `scripts/check-file-size.js`（`check:file-size` 进 `npm run check`）：新分层源码硬 600 行/超 300 行警告，`src/parts` 单分片硬 60KB，生成产物排除；存量超 600 行的 2 个文件（`ToolsAndChainSheets.jsx` 665、`PerpsView.jsx` 604）按当时行数冻结在 `docs/file-size-baseline.json`，只能变小，降到 600 行内必须删条目。
-- 后果：账本 module 数 92 → 184（parts 参与巡航），依赖违规仍为 0，基线 0 条；文件体积门禁 15 条 warning（300–600 行的存量债务）、0 error。变异验证：`src/app/main.jsx` 顶部加 `import './../parts/chain-contracts/020-utils-crypto.part.js';` → `check:deps` 报 `[new-layers-no-legacy-parts] src/app/main.jsx:1 -> src/parts/chain-contracts/020-utils-crypto.part.js` 退出 1；`src/domain/swap/execution.mjs` 撑到 700 行 → `check-file-size` 报 “700 lines exceeds the 600-line hard limit” 退出 1。两者验证后均已还原（`git status` 无残留）。
-- 取舍：depcruise 18 的 JSON 违规条目不携带行号，脚本按 import 说明符在 source 中回查行号（找不到时记 `?`）；`parts-inward-only` 目前对 `src/parts → src/parts` 不设限（分片之间靠全局而非 import），后续若要拆跨分片依赖再加规则。
-
-## 2026-11-30 · B1B5-GUARDS-01 复审收紧：审批集合锁进代码 + parts 按目标目录约束
-- 背景：首轮实现的“基线只减不增”只校验“违规已有对应 key + 失效条目报错”，因此往空 JSON 基线里加一条新违规边就会被当成豁免，等于门禁可被改 JSON 绕过；同样地，任何新建超 600 行文件只要追加到 `file-size-baseline.json` 就会进入 grandfather 分支；`parts-inward-only` 只匹配 `^src/(app|[^/]+\.js)`，`src` 根目录的 `.mjs/.jsx/.cjs` 反向目标逃逸。
-- 决定：审批集合从 JSON 移到脚本常量并锁死——`scripts/check-dep-boundary.js` 的 `APPROVED_LEGACY_EDGES`（当前空集）与 `APPROVED_PARTS_UNRESOLVED`（仅两条拼接产物引用）；`scripts/check-file-size.js` 的 `APPROVED_GRANDFATHERED`（仅 `ToolsAndChainSheets.jsx` ≤665、`PerpsView.jsx` ≤604）。JSON 基线降级为可读记录，必须是常量的子集：新增路径/新增边/提高行数/缺 line/非正整数 line/规则不符/重复条目一律失败，文件降到硬上限内仍留条目也失败（强制剪枝）。`.dependency-cruiser.cjs` 的 `parts-inward-only` 改为 `to: { path: '^src/', pathNot: ['^src/(chains|domain|infra)/', <build 拼接产物确切路径>] }`，未登记的 `src/parts` 不可解析相对引用由 `collectPartsUnresolved` 额外拦截。
-- 后果：`check:deps` 184 modules / 0 条豁免边 / 2 条已登记拼接产物引用；`check-file-size` 15 条 warning / 0 error；新增 `test/unit/guard-baselines.spec.mjs` 18 个纯函数行为测试（含“空审批集合拒绝任何条目”“新文件写进基线被拒”“抬高/缩小档位”）。变异验证（均已还原）：违规 import 写进 JSON 基线 → `is NOT in the approved legacy edge set` 退出 1；缺 line / line=0 → `line must be a positive integer` 退出 1；700 行新文件写进体积基线 → `NOT an approved grandfathered file` 退出 1；`PerpsView` 条目抬到 666 → 退出 1、文件涨到 605 → 退出 1、删除条目但文件仍超限 → `baseline entry is missing` 退出 1；`src/parts` 反引 `../_tmp-guard-probe.mjs` → `[parts-inward-only]` 退出 1，改引 `../chains/base/chain-adapter.mjs` → 退出 0，未登记 `require('./not-built-yet.js')` → `[parts-unresolved]` 退出 1。
-- 取舍：`src/parts` 的 2 条历史拼接产物引用（`./chain-contracts.js`、`./crypto-engine.js`）因分片单独巡航不可解析，登记在常量里而不是 JSON 基线；它们同样只减不增（消失即报“stale approved unresolved reference”）。
-
-## 2026-11-30 · B1B5-GUARDS-01 复审收紧 2：TS 源码纳入体积门禁 + parts 本地目标全约束
-- 背景：`LAYER_SOURCE_RE` 只匹配 `.js/.jsx/.mjs/.cjs`，新分层里新增的 `.ts/.tsx`（`docs/ARCHITECTURE.md` 明确新代码逐步用 TypeScript）完全不参与 600 行硬上限；`parts-inward-only` 限定 `to.path: '^src/'`，`src/parts/foo.part.js` 引用 `../../server.js` 这类解析到 `src/` 之外的本地目标不匹配规则，等于绕过“只允许向内依赖 chains/domain/infra”。
-- 决定：`LAYER_SOURCE_RE` 扩到 `.js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts`，扫描逻辑抽成 `scanLayers()` / `scanParts()`（`rootDir` 可指向临时目录），用真实临时文件做行为测试；`parts-inward-only` 改为只看解析到本地文件的依赖（`dependencyTypes: ['local']`），只放行 `src/chains|domain|infra` 与显式 build 拼接产物，仓库根/其他目录的本地目标一律拦截；bare npm / Node core / 不可解析相对引用不在该规则内（后者由 `collectPartsUnresolved` 锁死在两条已登记引用）。
-- 后果：`check:deps` 184 modules / 0 违规；`check-file-size` 15 warning / 0 error；guard 测试 22 个（新增 4 个真实文件行为测试：`.ts/.tsx` 超限失败、300 行以上只警告、60KB 分片失败）。变异验证（均已还原，退出码实测）：`src/domain/_tmp-huge.ts` 700 行 → `700 lines exceeds the 600-line hard limit` 退出 1；`src/app/_tmp-huge.tsx` 700 行 → 退出 1；`src/domain/swap/execution.mjs` 撑到 700 行 → 退出 1（还原后 307 行退出 0）；`src/parts/_tmp-probe.part.js` 引 `../../server.js` → `[parts-inward-only] ... -> server.js` 退出 1，同一探针引 `preact` / `path` / `../chains/base/chain-adapter.mjs` → 退出 0。
-- 取舍：用 `dependencyTypes: ['local']` 而不是 `pathNot` 白名单区分“本地源码 vs 外部包”——npm 包（node_modules 是 junction 时解析到仓库外）依赖类型是 `npm`/`npm-dev`，Node 核心模块是 `core`，都不会命中该规则；被 `options.exclude` 排除的 build 拼接产物不会出现在依赖图里，等价于放行。
-## 2026-11-30 · B4-SECRET-SCAN-01 运行时 secret 深扫（Domain 纯判断 + 旧读取路径清空）
-- 背景：`splitWalletState` 的深扫只认键名，挡不住“藏在字符串里的 secret”（二次 `JSON.stringify` 的缓存/日志字段、贴了前缀的 `0x` 私钥）；而浏览器 legacy 读取路径（`020-i18n-render.loadWallets`）此前也没有任何 secret 检查，命中后只会原样把字符串送进 `NearCAState`。
-- 决定：新增 `src/domain/wallet/secret-scan.mjs`（纯函数）：`findSecretLeaks` 深扫对象/数组，键名先归一化（去 `_`/`-` 后小写）再匹配 `mnemonic / privateKey / secretKey / seed / seedHex / seedPhrase / privateKeyHex / secret`，同时扫字符串值里的 12/24 词助记词、`0x`+64 hex，并递归解析字符串里的 JSON；**只返回路径**（如 `wallets[0].backupMeta`），绝不返回值内容。`scrubSecretLeaks` 按路径把命中的字符串叶子清空（返回新对象）。`splitWalletState` 在键名深扫之后追加值扫描，命中抛 `WalletRecordError('WALLET_PUBLIC_SECRET_LEAK')`（message 只含路径）。`020-i18n-render.loadWallets` 对旧状态用 `keys:false` 扫值（旧明文 state 的 `mnemonic` 等是设计内字段，不能当泄漏），命中后清空泄漏字符串、把路径写入 `state.walletSecretLeaks`、`console.error` 只打印路径；public 读取的 catch 不再静默，改为打印错误 code。
-- 兼容：`keys:false` 只忽略“真实对象上的 secret 键”，序列化字符串内部出现的 secret 键仍然算泄漏（字符串本身不该承载 secret），因此二次 stringify 不会被放过。
-- 基线：为守住 legacy freeze，删掉 `loadWallets` 里永远不可达的二次 legacy 回退（`primaryRaw === null && !migratedFromLegacy` 时 `legacyRaw` 必为空），`020-i18n-render` 1047 → 1044 行，全仓 legacy 49,387 → 49,385。
-- 后果：新增 17 个 Vitest（嵌套/数组/变体键名、JSON.stringify 残留、明文助记词、`0x` 私钥、环引用、干净 state、路径不含值、splitWalletState 拦截、scrub）；真实产物探针（build 后的 `src/state.js` + 真实 Domain 函数）验证旧状态命中→清空+记录、public 状态命中→拒绝装配；变异验证：键名只留 `mnemonic` 时 3 个测试变红，去掉 `splitWalletState` 的值扫描时拦截测试变红。`npm run check` 全绿（Vitest 285、旧测试 292）。
-- 已知取舍：整串恰好 12 个全小写 3–8 字母单词的普通文案会被当成助记词（宁可误报不漏报，已在测试里钉住）；浏览器无 vault 的明文降级模式本身仍在磁盘保留 mnemonic/私钥（与 A4b 的“明确降级”一致），本卡只保证它们不被当作普通字段透传到 state/UI 之外的字符串里。
-
-## 2026-11-30 · B4-SECRET-SCAN-01 复审修复（legacy 读取 fail-closed + public 变体键归入 secret）
-- 复审独立复现：`loadWallets` 用 `findSecretLeaks(parsed, { keys:false })` 刻意跳过字段型秘密，旧明文 `mnemonic`/`evmPrivateKey` 仍经 `normalizeWalletRecord` 装配进 `NearCAState`；`splitWalletState` 的字段拆分仍是大小写敏感匹配，`EVM_PRIVATE_KEY` / `snake_case` 变体留在 public，补扫又跑 `{ keys:false }` 不拦。
-- 决定：`isSecretField` 改为“登记表精确匹配 + secret-scan 键名归一化匹配”（`EVM_PRIVATE_KEY` / `sol_private_key` / `near-private-seed-hex` 均归 secret）；`assertNoSecretFieldsDeep` 带完整路径；`splitWalletState` 的 public 补扫改为完整 `findSecretLeaks(publicState)`（键名+值）fail-closed；新增 Domain 纯判断 `assertNoSecretFieldLeaks`（只报字段型秘密，抛带 `code`+`leakPaths` 的错误，不带值）；`020-i18n-render.loadWallets` 对旧明文先做该检查，命中直接抛 `WALLET_LEGACY_SECRETS_BLOCKED`，不装配、不改写/删除旧明文（留给 vault 迁移重试）；`initState` 捕获后写入 `state.walletLoadError`（code+路径）并 `console.error`，`240-lifecycle.bootstrapApp` 用 `t(zh,en)` toast 明确告知；normalize 后统一 `splitWalletRecord` 剔除空 secret 键，`NearCAState` 只留 public 字段。
-- 取舍：旧明文里只有字符串值残留 secret（如 `backupMeta` 里的二次 stringify）仍按原设计清空后继续装配；字段型秘密无法在同步读取里安全转交 vault，因此走显式失败（web vault / 启动迁移正常时不会进入该路径）。这段 fail-closed 接线必须留在旧读取层，故显式重锚 legacy 冻结基线：`020-i18n-render` 1047→1063、`240-lifecycle` 1034→1037、全仓 49,387→49,406（`node scripts/check-legacy-freeze.js --update-baseline`）。
-- 后果：新增 `test/unit/legacy-wallet-load.spec.mjs`（真实生成 `src/state.js`：字段型秘密拒绝且 state/持久化无 secret、旧明文保留、干净记录正常迁移、字符串残留清空、public 变体键不进 state）+ split 变体与 `assertNoSecretFieldLeaks` 断言；旧 `test/01` 迁移测试改为覆盖“含秘密→拒绝 / public-only→迁移”两条真实路径。变异验证：键名只留 `mnemonic` → 7 红；`isSecretField` 退回大小写敏感 → 3 红；删掉 loadWallets 的 fail-closed 接线 → legacy 2 红 + 旧 node 测试 1 红（均已还原）。`npm run check` 全绿（Vitest 31 文件 / 295、旧 `node --test` 293、依赖 0 违规）。
-
-## 2026-11-30 · B4-SECRET-SCAN-01 二次复审修复（扫描预算 fail-closed + 缺失桥接 fail-closed）
-- 复审独立复现：(a) `findSecretLeaks` 在 JSON 字符串 >20,000、深度 >10、节点 >5,000 时直接停止/跳过且不报告，返回空数组，真实 `loadWallets()` 因而把预算之后的 `privateKey`/助记词装进 `NearCAState`；(b) 删除 `NearCAFramework` 桥接后 `loadWallets` 跳过断言与 secret 剥离，原始 `normalizeWalletRecord` 结果仍进 state（`error:null`）。
-- 决定：`findSecretLeaks` 预算改为显式 fail-closed——默认 `maxDepth 64` / `maxNodes 200,000` / `maxStringLength 1,000,000`（可用 opts 收紧），任何一项耗尽抛 `SecretLeakError('WALLET_SECRET_SCAN_INCOMPLETE')`，错误只带 code/原因/路径，绝不带值；`assertNoSecretFieldLeaks` 同样继承该行为。`020-i18n-render.loadWallets` 新增 `requireWalletSecretGuard(fw)`：`assertNoSecretFieldLeaks` / `findSecretLeaks` / `scrubSecretLeaks` / `splitWalletRecord` 任一缺失即抛 `WALLET_SECRET_SCAN_UNAVAILABLE`（不装配、不改写旧明文）；vault public 读取在 `splitWalletState` 不可用时也不再回退原始 JSON；`240-lifecycle` 对两个新 code 用 `t(zh,en)` toast 告知；`saveWallets` 在 vault 模式下遇到 `WALLET_PUBLIC_SECRET_LEAK` / `WALLET_SECRET_SCAN*` 时不再回退明文 legacy key（fail-closed，避免超预算 state 把 secret 写盘）。
-- 取舍：预算上限按“真实 state 远小于、异常构造不放过”设，超限即拒绝加载而不是继续半扫；旧明文里只有字符串值残留时仍在清空后继续装配（字段型秘密阻塞）。
-- 基线：这段接线必须留在旧读取层，再次显式重锚 legacy 冻结基线：`020-i18n-render` 1063→1090、`240-lifecycle` 1037→1043、全仓 49,406→49,439（`node scripts/check-legacy-freeze.js --update-baseline`）。
-- 后果：`test/unit/secret-scan.spec.mjs` 新增 5 个预算行为测试（深度/节点/字符串长度耗尽抛 INCOMPLETE、默认预算完整扫描 >10 层 / >5,000 节点 / >20,000 字符串三类 payload、错误不含值）；`test/unit/legacy-wallet-load.spec.mjs` 新增 6 个真实 `src/state.js` 测试（80 层嵌套 → INCOMPLETE 且 state 为空、6,000 节点后 privateKey → BLOCKED 且只暴露路径、2 万+ JSON 字符串 → 清空后装配、无桥接 → UNAVAILABLE、initState 记录稳定 code、vault 模式拆分失败不回退明文存储）。变异验证：键名只留 `mnemonic` → 11 红；预算 fail-closed 改回静默返回 → 5 红（含真实 loadWallets 深扫）；删掉 `requireWalletSecretGuard` → 无桥接 2 红（均已还原）。真实产物探针（build 后 `src/state.js`）：深层/6,000 节点/无桥接三例 `walletCount=0`、`stateContainsSecret=false`；2 万+ 字符串用例 `scannerPaths=1`、state 无 secret。
-
-## 2026-11-30 · B4-SECRET-SCAN-01 三轮复审修复（保存路径 / 内存残留 / JSON 标量 fail-closed）
-- 复审独立复现：(a) vault 模式下删除 `NearCAFramework` 后 `saveWallets()` 仍跳过拆分、把含 mnemonic 的 `near_ca_wallets_v1` 明文写盘并返回 `true`；(b) 内存预置含 mnemonic 的 wallet 后再以字段型秘密的 legacy storage 调 `initState()`，返回 `WALLET_LEGACY_SECRETS_BLOCKED` 但旧内存 wallet 仍留在 `NearCAState`；(c) `findSecretLeaks` 对 `JSON.stringify(mnemonic)`（带引号的字符串标量）与 `JSON.stringify(JSON.stringify({...}))`（双重编码）返回空数组，legacy state 把它们当干净值放行。
-- 决定：`tryParseJsonText` 接受 `"` 开头的 JSON 字符串标量（解析结果非空且不同于原文才继续递归，避免自循环），`#json` 多层链在归并时一并收敛到外层路径；`saveWallets` 在 vault 模式下先 `requireWalletSecretGuard(fw)`，guard 不可用直接 `return false`，拆分/序列化任何异常也不再有明文回退（旧行为会把 secret 写进 legacy key）；`loadWallets` 读取前复位 `state.wallets` / `state.walletSecrets`，`initState` 的 catch 再清空 `wallets` / `walletSecrets` / `activeWalletId`，拒绝/不完整/不可用路径都不保留旧 secret。均不新增依赖、不改 vault 加密与 native 路径、不加新文案（沿用既有 `WALLET_SECRET_SCAN_*` toast）。
-- 取舍：`saveWallets` 在 vault 模式下不再“vault 故障时回退明文保底”，故障时宁可本次不落盘（public 列表由 vault 存储与下次保存恢复），以杜绝明文 secret 落盘；读取失败时清空内存 wallet 也意味着 UI 立即变为无钱包状态，由既有 `walletLoadError` toast 告知。
-- 基线：这段 fail-closed 接线仍必须留在旧读写层，显式重锚 legacy 冻结基线：`020-i18n-render` 1090→1100、全仓 49,439→49,449（`node scripts/check-legacy-freeze.js --update-baseline`）。
-- 后果：`test/unit/secret-scan.spec.mjs` 新增 5 个 JSON 标量/多编码测试（单层标量、双重对象、双重标量、编码链超预算 INCOMPLETE、普通引号字符串不误报）；`test/unit/legacy-wallet-load.spec.mjs` 新增 5 个真实 `src/state.js` 测试（无桥接 saveWallets 不写盘、不完整 bridge 同样拒绝、预置污染 state 后 initState 清空、UNAVAILABLE 路径清空、直接 loadWallets 抛错先复位、JSON 标量与双重编码清空后装配）。变异验证：键名只留 `mnemonic` → 7 红；禁用 JSON 标量解析 → 6 红；`saveWallets` 还原旧的明文回退 → 3 红；删掉复位/清空 → 3 红（均已还原）。`npm run build` / `npm run check` 全绿。
-
-## 2026-11-30 · B4-SECRET-SCAN-01 四轮复审修复（前缀/大小写助记词 + vault runtime fail-closed + 缓存版本）
-- 复审独立复现：(a) `findSecretLeaks({note:'Recovery phrase: <12 词>'})` 与大小写变体返回 `[]`，`JSON.stringify` 包裹的前缀文本同样漏过，legacy load 会把 `note` 原样留在 state；(b) `vaultInitialized === true` 但 `state.vault === null` 时 `saveWallets()` 落在明文分支写 `near_ca_wallets_v1` 并返回 `true`；(c) 缓存版本未按 AGENTS §5 递增；(d) `REFACTOR_PLAN.md` 进度行仍写 49,439。
-- 决定：`isMnemonicText` 不再要求“整串恰好 12/24 词且全小写”，改为按 `[^A-Za-z]+` 切分统计连续 3–8 字母单词，连续 12 个即命中（24 词自然覆盖）；数字/标点/引号/下划线断开序列，避免把长标识符当单词。`saveWallets` 改为 `if (state.vaultInitialized)` 进入 vault 分支，`state.vault` 缺失时打印稳定 tag 并 `return false`，不写 public/legacy/明文任何键；`test/09`、`test/10` 的缓存版本下限断言由 `v6.NN` 改为跨主版本比较（语义仍是 `>= v6.27/6.28/6.29/6.37`），缓存版本 `6.99 → 7.00` 同步 6 处。
-- 取舍：助记词识别比旧实现更宽，连续 12 个 3–8 字母单词的英文长句仍可能被判为助记词（宁可误报不漏报，已用三段普通文案钉住不误报）；vault 已初始化但 runtime 不可用时 saveWallets 本次不落盘，由调用方 toast/A4b 迁移路径恢复。
-- 基线：这段 fail-closed 接线必须留在旧保存层，显式重锚 legacy 冻结基线：`020-i18n-render` 1100→1106、全仓 49,449→49,455（`node scripts/check-legacy-freeze.js --update-baseline`）。
-- 后果：`test/unit/secret-scan.spec.mjs` 新增 4 个测试（前缀助记词、全大写/混合大小写、JSON.stringify 包裹前缀、普通长句不误报）；`test/unit/legacy-wallet-load.spec.mjs` 新增 3 个真实 `src/state.js` 测试（前缀 note 清空后装配、大写 + JSON 包裹双字段清空、`vaultInitialized=true`/`vault=null` 时 saveWallets 返回 false 且零明文键）。变异验证：还原整串/小写匹配 → 5 红；还原 `state.vaultInitialized && state.vault` → 1 红（均已还原）。`npm run build` / `npm run check` 全绿（Vitest 31 文件 / 325、旧 `node --test` 293、依赖 0 违规、freeze 86/49,455 = baseline）。
-## 2026-11-30 · C2-EVM-ADAPTER-01 通用 EVM 合约调用走 Chains + Domain，旧实现降级为显式兜底
-- 背景：`sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 被 Swap、Staking、WalletConnect、DApp、Earn 共用，内含 approve 顺序、gas 覆盖、MPC 签名与回执确认；C2-EVM-02 只迁了原生/ERC-20 转账，这些路径仍直连旧实现。
-- 决定：新增 `src/chains/evm/call.mjs`（任意 calldata、approve 计划含 USDT 归零、批量步骤、回执 revert/超时复用 `transfer.mjs`）；新增 `src/domain/send/evm-signer.mjs`（签名方式选择：`mode=auto/local/mpc`）与 `src/domain/send/evm-call.mjs`（approve → 复核 allowance → 主调用、失败 stage、批量步骤、`mapEvmSendError` 文案映射，`t` 由旧层注入）；`070-evm` 的两个旧函数变薄 delegate（保留原名与 `{ txHash, explorerUrl, receipt }`），`071/110/135/230` 统一调用 `sendEvmContractCall`，批量步骤整批交给 `executeEvmStepsOnChain`。
-- 旧路径：迁移前的两套实现逐行搬入 `src/chains/legacy/evm-send.mjs`（依赖全注入），仅当 `executeEvmContractCallOnChain` 缺失时调用并 `console.warn` 留痕；桥接存在但业务失败时直接抛错，绝不回退（避免重复广播）。
-- 取舍：WalletConnect 保持既有实际语义（旧 `sendEvmSignedTransaction` 从未导出，实际一直走 MPC），用 `mode='mpc'` 显式固定；approve gas 沿用旧 buffer（本地 1.0、MPC 1.25），主调用 1.2/1.25；带 `approvalToken` 的主调用不套用调用方 gasPrice/gasLimit（旧行为）。
-- 后果：`070-evm` 892→717、`071-evm-transfers` 580→537、`110-staking-execute` 526→524、`135-near-storage-misc` 997→993、`230-walletconnect` 796→795、`140-exports` 124→124；legacy 总行 49,387→49,162。新增 12 个 Vitest + 6 个真实 JSON-RPC mock 接线测试（含 MPC 注入、批处理、桥接缺失回退留痕）+ E2E 21 形状/守卫断言；变异验证：反转 approve 顺序、把 MPC 分支写死为本地私钥，测试均变红。
-
-## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：跨链 batch 按步绑定链、EVM 私钥留在 Chains
-- 背景：Artifact 审查发现三处缺陷：① `executeEvmStepsOnChain` 允许每个 step 用 `chainId` 改写链，但旧层只按初始 `chainKey` 注入一次 `runWithProvider`/`getReceipt`，跨链 batch 的后续步骤可能在错误网络上广播；② `src/domain/send/evm-signer.mjs` 在 Domain 直接读 `wallet.evmPrivateKey`，并把原始 wallet（含 EVM 私钥）传进 MPC 回调；③ REFACTOR_PLAN/ARCHITECTURE 仍把本卡列为未完成。
-- 决定：① Domain 新增注入式 `createChainDeps(resolvedStep)`，Chains `sendEvmCallSteps` 每步优先使用 step 自带的 `runWithProvider`/`getReceipt`；缺工厂且存在跨链步骤时显式抛 `EVM_CROSS_CHAIN_BATCH_UNSUPPORTED`（宁可拒绝也不在错误链发送）。② 签名器解析整体移入 `src/chains/evm/signer.mjs`：私钥只在 Chains 内读取，MPC 请求只含 `{ payloadHash32Bytes, path, domainId }`，钱包由旧层注入点 `(req) => api.requestNearMpcChainSignature({ ...req, wallet })` 绑定，Domain 不再接触私钥或原始 wallet 进回调。
-- 取舍：MPC 回调保持“旧层绑定钱包”的形式，而不是把 NEAR 字段白名单化下传——旧层 `requestNearMpcChainSignature` 依赖 `ensureWalletSigningKeysAsync` 的助记词自愈（缺 near 私钥的历史缓存钱包），裁剪 wallet 会触发 Pearl/BTC 重复派生并有回归风险；安全边界改为“Domain/Chains 不传钱包、私钥只在 Chains 签名流程内”，测试断言回调参数不含 wallet 与私钥。本地私钥路径用 `JSON.stringify(result)` 断言结果不带私钥。
-- 后果：`070-evm` 717→721 行（+4 注释与工厂注入），`src/domain/send/evm-signer.mjs` 删除（等价实现迁到 Chains），legacy 总行 49,166（基线 49,387）；新增 2 个 Vitest（跨链 batch 分别发往正确链 RPC、缺工厂显式拒绝）+ 1 个真实 JSON-RPC 跨链接线测试 + MPC 回调边界断言（Vitest + test/34）；变异验证：注释掉按链 deps、给 MPC 请求加回 `wallet` 均使测试变红。
-
-## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：签名能力在 Chains 边界解析为 opaque capability
-- 背景：上一轮把私钥读取移进 `src/chains/evm/signer.mjs`，但旧层仍把完整 `wallet`（含 `evmPrivateKey`）作为 Domain 用例入参传入，Domain 再转交给 Chains 解析；`executeEvmTransferOnChain` 同样接收 wallet。Domain-visible args 仍持有私钥对象，不满足“私钥只出现在 Chains 签名流程内”。
-- 决定：`src/chains/evm/signer.mjs` 导出 `createEvmSignerCapability({ wallet, ethers, requestMpcSignature, mode, mpcPath })`，在 Chains 边界一次性解析签名方式，返回 `{ mode, signer, fromAddress, bufferBps }`；`signer` 只暴露 `address` 与 `signTransaction(txRequest)`，私钥被闭包在 Chains 内部。旧层（`070-evm` 的 `sendEvmContractCall` / `sendEvmStepsOnChains` / `executeEvmTransfer` 桥接）先调用该工厂，再把 `signer/fromAddress/mode/bufferBps` 交给 Domain；Domain 的 `executeEvmContractCallOnChain` / `executeEvmStepsOnChain` / `executeEvmTransferOnChain` 不再接受 `wallet`、`requestMpcSignature`、`mpcPath`，缺能力时显式抛 `EVM_SIGNER_REQUIRED`。MPC 钱包绑定继续留在旧层回调闭包（090 的助记词自愈语义不变）。
-- 后果：Domain 入参/返回值/错误上下文都不含 wallet 或私钥，`NearCAFramework` 新增 `createEvmSignerCapability`（E2E 21 断言之）。测试新增：capability 形状与无密钥断言、Domain 缺能力拒绝、真实接线断言 Domain 入参无 `wallet`/`evmPrivateKey`/`requestMpcSignature`/`mpcPath` 且本地私钥值不出现在可见参数（Vitest + test/32 + test/34）；变异（把 wallet 塞回 Domain 入参）会使接线测试变红。
-
-
-## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：未知 step chainId fail closed，禁止回退初始链 RPC
-- 背景：第 3 轮 Contract 审查指出，注入 `resolveChain` 后若某步显式 `chainId` 解析为 null，Domain 仍保留初始 `chainKey` 并把未识别的 `chainId` 原样塞进交易，随后 `createChainDeps` 用初始链 RPC 成功广播（可能发到错误网络）；同时 `test/27` 仍以 `readFileSync + includes` 源码字符串冒充授权复核的行为验证。
-- 决定：`executeEvmStepsOnChain` 在任何 RPC/广播前完成链解析校验——显式 `chainId` 无法解析到同一 id 的已知链即抛稳定错误码 `EVM_UNSUPPORTED_CHAIN`（携带 `stepIndex`/`chainId`），存在跨链步骤却缺少 `resolveChain` 时同样拒绝；链解析校验单点放在 Domain（`070` 不新增守卫，保持分片行数不增）。只有“显式 chainId 等于初始链”或未注入解析器的单链批量保持原有语义（不改变既有调用方）。错误文案由 `mapEvmSendError` 补中英双语。
-- 后果：新增 Vitest（resolver 返回 null → `EVM_UNSUPPORTED_CHAIN`、零广播、`createChainDeps` 未被调用；显式同链 chainId 仍正常发送）+ 真实 JSON-RPC 接线测试（`executeEvmRawSteps` 第二步 chainId 424242 → 拒绝且零 `eth_sendRawTransaction`）；变异（禁用校验）使两处测试同时变红。删除 `test/27` 的源码 `includes` 断言，其行为已由 Vitest `EVM_APPROVAL_NOT_EFFECTIVE` 真实调用测试覆盖（变异关闭 allowance 复核 → 该测试变红）。全部 `src/parts` 分片行数与本轮起点一致（`070` 748 等），legacy 49,194（基线 49,387）。
-
-## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：Domain 经注入的 ChainAdapter 端口发送 EVM
-
-- 背景：第 4 轮 Contract 审查指出 `src/domain/send/evm-call.mjs` 直接 import/调用 `src/chains/evm/{call,transfer,signer}.mjs` 的 `sendEvmCalldata`、`sendEvmCallSteps`、allowance/approve 计划与 buffer 常量。虽然 `AGENTS.md` 与 `ARCHITECTURE.md` 的依赖方向允许 Domain→Chains，但层间契约要求 Domain 只通过 ChainAdapter 接口调用链；直接绑定具体 Chains 实现会让替换适配器仍要改 Domain，也不符合本卡“依赖全部注入”。
-- 决定：新增 Chains 层 `src/chains/evm/adapter.mjs` 的 `createEvmCallAdapter({ ethers, capability, chainKey, chainId, explorerBase, runWithProvider, getReceipt, ... })`，把真实发送（任意 calldata/原生与 ERC-20 转账/批量步骤）、allowance 查询、approve 计划、地址与原生代币判断、gas buffer 收敛为一组端口方法。旧层（`070-evm`）在 Chains 边界先 `createEvmSignerCapability` 再创建适配器，Domain 用例只接收 `{ adapter, ...业务参数 }`：`sendCall/sendSteps/sendTransfer/needsApproval/readAllowance/planApproval/validateAddress/isNativeToken/encodeTransferData`。`src/domain/send/evm-call.mjs` / `evm-transfer.mjs` 不再 import `src/chains`；缺适配器抛 `EVM_SIGNER_REQUIRED`，端口不完整抛 `EVM_ADAPTER_INVALID`（均双语文案）。UI 组合根的转发出口 `src/domain/send/index.mjs` 继续 re-export Chains 工厂（仅装配，不含编排逻辑）。
-- 取舍：没有把 `(chainId) => chainConfig` 的链注册表塞进适配器，也没有让适配器持有 wallet；批量步骤的链解析与 per-chain RPC 工厂仍由旧层注入（`resolveChain` / `createChainDeps`），因为那属于“本次调用的路由上下文”，不是链实现本身。适配器对象被 `Object.freeze`，不暴露 `ethers` / `signer` / `wallet`，`JSON.stringify(adapter)` 不含私钥。
-- 后果：`src/parts/chain-contracts/070-evm.part.js` 748 行（与上一提交同）、其余分片不变；legacy 49,194（基线 49,387）。新增/改写行为测试：stub adapter（无 ethers/RPC）完成 approve→主调用编排、适配器形状无密钥、真实 ethers+mock RPC 的 local/MPC/批量/跨链/fail-closed 全部走注入适配器，`test/32`+`test/34` 真实接线断言 Domain 入参只有 adapter（无 wallet/evmPrivateKey/ethers/signer），E2E 21 断言适配器工厂与守卫。`.dependency-cruiser.cjs` 新增 `domain-evm-use-cases-no-concrete-chains`：`npm run check:deps` 会静态阻止这两个 Domain 文件再次 import `src/chains`。变异：把 approve 步骤顺序反转、把 MPC 分支写死本地，测试均变红。
-
-## 2026-11-30 · C4-EARN-LIMIT-EXEC-01：Earn 质押 / DCL 交换真实执行进 Domain，旧分片只留薄 delegate
-
-- 背景：`110-staking-execute` 的 NEAR 质押（原生 deposit_and_stake、token ft_transfer_call、Burrow wNEAR wrap→supply、LockConvert Oneshot）与 `130-near-ref-dcl-swap` 的 Ref/DCL 交换（行情补全、wNEAR wrap 预置、失败回滚、收益解包）都把业务规则（前置校验、步骤顺序、消息编码）写死在旧分片里，无法单测也无法复用。
-- 决定：把“校验 + 步骤计划 + 顺序执行”搬进 Domain，链动作仍由旧层在边界提供的**端口**完成（`nearCall` 闭包持有 wallet/私钥并签名广播，Domain 入参/返回值不含私钥）。`src/domain/earn/execute.mjs`、`src/domain/limit/execute.mjs` 不 import `src/chains`、不碰 UI/State；缺端口抛稳定 code（`EARN_PORTS_REQUIRED` / `LIMIT_PORTS_REQUIRED` / `*_ROUTE_UNAVAILABLE` / `*_NO_TX_HASH`），链上调用返回空 txHash 一律判失败，绝不假成功。
-- 取舍一（过渡桥接）：旧分片是拼接出来的经典脚本，无法 `import` ESM；唯一官方出口 `src/app/main.jsx` 的 `NearCAFramework` 名单本卡**禁止触碰**（避免与其他并行卡冲突）。因此本卡用独立命名空间：Domain 出口（`src/domain/{earn,limit}/index.mjs`）调用 `publishExecutionBridge()` 把执行用例发布到 `globalThis.NearCAExecution.{earn,limit}`，旧分片薄 delegate 读取该命名空间；`framework-ui.js` 一加载即发布（已用真实构建产物验证），Node 旧单测没有该桥接时**显式回退旧实现并 console.warn**，绝不静默。待 main.jsx 卡把 `executeEarnStake` / `executeNearDclSwap` / `executeNearRefSwap` 正式登记进 `NearCAFramework` 后，删除 `src/domain/bridge/legacy-bridge.mjs` 与两个出口里的 publish，把 delegate 改为读 framework。
-- 取舍二（范围）：`110` 只把 **NEAR 池**接到 Domain；Solana Jupiter DAO / LST 交换与 EVM（Kyber/ERC-4626/Aave/Lido）分支仍走旧实现（`console.warn` 标注“Domain 仅覆盖 NEAR”），因为它们的指令/calldata 构建属于 Chains 层，需另开卡迁移。赎回/解质押的真实入口在 `135-near-storage-misc`（本卡禁止触碰），故 `src/domain/earn/redeem.mjs` 先落地**纯计划 + 前置校验**（validator unstake_all/withdraw_all 冷却期门禁、ERC-4626/Aave/Burrow 赎回、LST 退出），并由真实行为测试钉住，接线留待 135 卡。
-- 取舍三（旧实现去重不重复实现）：`110` 保留逐行旧实现作为兜底，但把 4 处相同结果对象收敛为 `stakeExecutionResult()`、把 `ensureNearStorageIfExplicitlyNull` 提到分片作用域（Domain 端口与旧实现共用同一实现）；`130` 的 Ref/DCL 两个入口原本各自复制“余额校验 → 签名 → wrap 快照 → 预置 → 发送 → 回滚 → 解包”（约 60 行 ×2），抽成 `legacyRunNearSwapMailbox` 等 5 个小函数，行为不变。分片行数：`110` 523→520、`130` 317→317，均不增。
-- 基线：legacy 86 分片 / **49,259** 行（冻结基线 49,455 不变，只减不增）；新增 `test/unit/{earn-execute,limit-execute,earn-limit-wiring}.spec.mjs` 共 51 个真实行为测试（Vitest 36 文件 / 421）；旧 `node --test` 301 全绿。
-- 变异验证（均已还原）：① 禁用 `assertNativeGas` 前置校验 → earn 4 红；② `computeDclRawPoint` 去掉 sell-Y 方向反转 → limit 2 红（方向 + 双档）；③ `isDuplicateDclCancel` 恒返回 true → 幂等 1 红；④ `110` delegate 绕过 Domain 桥接 → 接线测试 1 红。
-- 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡**未执行**——`sw.js`、`000-core`、`230-walletconnect`（ui-controller）与 `src/app/main.jsx` 等文件在本卡禁止触碰清单内，强行改会与并行卡冲突；合并时由主分支统一递增一次。
-## 2026-11-30 · C5-TOOLS-01 NEAR 存储押金扫描/回收纯逻辑进 Domain
-
-- 背景：`135-near-storage-misc` 的 `scanNearReclaimableStorageAsync` 把候选集合并、代币元数据解析、空账本判定、排序与汇总、回收前置校验全部内联，无法单测；金额/押金口径只能靠旧 Node 测试间接覆盖。
-- 决定：新增 `src/domain/tools/near-storage.mjs`（`formatBaseUnits`、候选构建、元数据解析、单账户分类、汇总排序、Gas 规则、合约归一化、扫描/回收编排、错误码 `NEAR_STORAGE_*` 与 `describeNearStorageError`）与 `src/domain/tools/near-storage-contracts.mjs`（默认合约与已知 symbol/decimals 表，纯数据）。链上读写、Registry 查询、余额与签名字段全部由旧层注入；Domain 不接触钱包、私钥、`window`/`globalThis`。旧分片只保留 `fetchFastNearAccountFt`/`viewNearContractCall`/`NearCATokens`/`api.signAndSendNearFunctionCall` 的注入与 `t()` 文案。
-- 旧层桥接：`getNearStorageTools()` 先取 `NearCAFramework.nearStorageTools`（浏览器组合根的唯一注入点），Node 旧测试/脚本再用 `__dirname` 定位生成物同级的 `src/domain/tools/near-storage.mjs`；两者都拿不到时抛 `NEAR_TOOLS_BRIDGE_UNAVAILABLE` 并映射为中英双语「工具模块暂不可用」（fail-closed，不回退旧实现、不伪造数据）。本卡未改 `src/app/main.jsx`（并行卡保留文件），浏览器侧需要该文件补一行 import + `nearStorageTools` 键才能启用（Node 路径已全绿）。
-- 后果：`135-near-storage-misc` 992→927 行；legacy 总行 49,455→49,197；新增 26 个 Vitest（押金边界 1 yocto / 1.25e21、类别与排序、回收 Gas 0.002/0.0005×N、`storage_unregister` 载荷、错误码映射）。旧特征测试 `test/05` 的存储扫描/回收断言现在实际走新 Domain 路径（变异：`depositYocto` 改 `'0'` 使其变红）。
-## 2026-11-30 · C3-SWAP-EXEC Swap 执行切片的纯逻辑进 Domain，旧分片只留薄 delegate + 显式回退
-
-- 背景：`110-swap-quote` / `120-swap-execute-core` / `121-swap-execute-prl` / `122-swap-execute-relay` 共 3,195 行，把报价校验、路由比较、阶段金额增量、Gas 预留判定与失败订单载荷都写在同一个 `executeActiveSwap` 里；同一段“前后余额差 → 可跨链金额”逻辑重复 7 次，失败订单载荷重复 6 次，任何一处边界改动都要改多份。
-- 决定：新增 Domain 模块（全部纯函数、依赖注入、不 import UI/Chains/Infra）：`quote-select.mjs`（金额/币对校验、缓存键、请求快照与过期、路由徽标/复合路由文案）、`quote-view.mjs`（净值/汇率/USD/服务费展示数值，复用 `execution.mjs` 的 `computeNetSwapOutput`）、`preflight.mjs`（余额校验计划、主链 Gas 预留、Base 中继 Gas、风险二次确认边界、风险文案）、`stage-amount.mjs`（BigInt 阶段增量、SOL 可跨链 lamports、扣预留、Arc 18/6 位换算）、`route-plan.mjs`（路由分类、同链执行分支、第三方收款拦截、收款/退款地址、实时 Gas 预取计划）、`recovery.mjs`（终态判定、新单阻断、`followUp*` 载荷、失败订单基底）、`origin-deposit.mjs`（源链转出路径判定 + 稳定错误码）。旧分片改成薄 delegate：`getSwapPlanDomain()` 优先取 `NearCAFramework`（调度方在 `src/app/main.jsx` 统一接线），Node 下 `safeRequire` 真实模块；符号缺失时显式走旧表达式/旧对象并 `console.warn` 一次（`warnSwapDomainFallback`），绝不静默。
-- 取舍：真实签名/发送没有搬进 Domain——源链转出仍调用 `contracts.*`（其内部已是 `src/chains/{near,evm,solana,pearl,bitcoin}/transfer.mjs`），EVM DEX 仍走 `sendEvmContractCall` → `createEvmCallAdapter` 端口；Domain 只产出“计划与金额”，因此签名私钥不出现在 Domain 入参/返回值。单次使用的分支（如 Arc→Base 的多段编排、1Click 跨链主流程）暂留旧层，避免为迁而迁。
-- 后果：`110` 618→597、`120` 1110→1069、`121` 600→546、`122` 867→855，四个分片合计 3195→3067（-128 行），legacy 总行 49,455→49,134；新增 63 个 Vitest 真实行为测试（报价选择/缓存边界、路由比较、阶段金额已知答案、Gas 预留与滑点边界、失败恢复载荷、真实私钥 + mock RPC 的 EVM swap 端到端）与 1 个 Node 接线测试（Domain 优先调用 + 缺失时回退留痕）；3 组变异（阶段零增量放行、滑点阈值 300→250、净值不扣 Gas 预留）分别使 1/1/2 个测试变红。
-
-## 2026-12-01 · C2-SOL-02 / 3a-INFRA-RPC / C4-EARN-METRICS-01：Solana 适配、节点池与质押指标下沉，旧分片只留薄 delegate
-
-- 背景：`040-solana`（1,095 行）里 RPC 调用、base58/compact-u16 编解码、Ed25519 曲线数学、PDA 派生、代币账户整形、租金回收分类与指令、质押指令、外部交易签名位解析全部内联；`030-rpc-balances` 又自己实现了一套 Solana 持仓字节解析；`100-staking-metrics` 的 APY/年化/奖励率公式散落在 20 多处；`020-utils-crypto` 与 `chains/solana/transfer.mjs`、`chains/utxo/bytes.mjs` 三处各有一份字节工具。任何一处修正（例如 escrow 偏移、冷却规则）都要改多份。
-- 决定一（Chains）：Solana 的链特有规则写进适配器，而不是继续留在旧分片——`chains/solana/rpc.mjs` 负责「哪些方法允许延迟对冲」「本地代理优先」「哪些 JSON-RPC 响应是确定性失败（模拟失败/blockhash 过期/余额不足/参数错误 → 不冷却节点、立即抛）」「哪些是节点抖动（限流/超时/不可用 → 冷却换节点）」；`accounts.mjs` 只做纯整形与指令构建（金额格式化由调用方注入）；`sign-raw.mjs` 用注入的签名能力填签名位；`pda.mjs` 是与 ATA 派生共用的唯一 PDA 实现。`transfer.mjs` 的重复工具全部删除并 re-export `utils/bytes.mjs`（其 concatBytes/u32/u64/hex 又直接复用 `utxo/bytes.mjs`，不写第二份实现）。
-- 决定二（Infra）：节点池逻辑只有一套——`createRpcPool` 继续负责冷却/顺序/对冲，新增 `createJsonRpcCaller` 把「构造 JSON-RPC 请求体 + 选节点 + 传输层冷却判定 + 链侧失败分类」收敛为一个 executor；`shouldCooldownHttpError` 明确「无 status（网络）/AbortError/401/403/408/410/429/5xx 冷却，其余 4xx 只换节点不冷却」，避免参数错误熔断健康节点。Solana 适配器只提供 classify，不复制节点池。
-- 决定三（Domain）：APY/年化/奖励率/锁仓档位/DeFiLlama 兜底选择进 `domain/earn/metrics.mjs`，全部返回 `null` 表示缺值（UI 显示 `--`），绝不回填默认 APY。旧的 `((rps * 31536000) / locked) * 100`、`value * 100`、日度序列 `* 100`、`1e26` 锁仓换算、`/10^12/1e6` 两级精度换算都换成同一组函数。
-- 决定四（过渡桥接与缺失行为）：旧分片是拼接出来的经典脚本，不能 import ESM；`src/app/main.jsx` 与 `sw.js` 在本卡禁止触碰清单内，所以继续用 `globalThis.NearCAExecution` 过渡命名空间（在 `domain/bridge/legacy-bridge.mjs` 发布 `bytes` / `solana` / `earnMetrics`，随 `framework-ui.js` 加载生效），Node 旧测试用 `safeRequire` 直接加载真实模块。桥接缺失时：`040` 一次性 `console.warn` 后抛 `SOLANA_CHAINS_UNAVAILABLE`（fail-closed，绝不返回假余额/假签名），`030` 的 Solana 持仓返回空数组，`100` 的 APY 保持 `null`。这里刻意不保留第二份旧实现作兜底：「回退」等于再写一遍链上逻辑，正是本卡要消除的重复。
-- 后果：`020` 749→638、`030` 615→579、`040` 1095→828、`100` 911→871，legacy 总量 49,066→48,613（-453 行，只减不增）；新增 117 个 Vitest + 4 个真实接线 `node --test`；5 组变异（Solana 失败分类恒 retryable、传输层恒冷却、escrow 偏移 105→104、年化漏乘 100、旧层绕过 Chains 解析）分别 3/2/1/1/1 红并已还原。`npm run build` / `npm run check` 全绿（Vitest 48 文件 627 例、旧 `node --test` 307 例）。
-- 迁移期风险：`src/chains/solana/{rpc,accounts}` 与 `src/chains/utils/bytes.mjs` 会被打进 `framework-ui.js`（经 Domain 出口的过渡发布），体积略有增加（构建总产物 +约 5KB 未压缩）；删除 `src/parts` 后应把 `legacy-bridge.mjs` 的 publish 一并删除，改由 `main.jsx` 的 `NearCAFramework` 直接登记。
-
-## 2026-12-01 · C2-SEND-FORM 发送页表单/余额/Gas/执行编排的纯逻辑进 Domain
-
-- 背景：`080-send`（1068 行）把金额解析、逐链地址策略、余额与 Gas 预留判定、签名前实时 Gas 校准（约 120 行）、最大可花金额、执行守卫、跨链报价参数与失败文案全部内联在 DOM 事件里；`081` 的确认弹窗/回执与 `082` 的 1Click 资产解析、报价缓存同样无法单测，任何阈值调整只能靠旧 Node 测试与浏览器 E2E 间接验证。
-- 决定：新增 `src/domain/send/{input,preflight,gas-reconcile,execute,route,cross-quote,preview,receipt}.mjs`，规则与判定进 Domain，能力（crypto 的 `detectAddressNetwork`/`validateChainAddress`、`estimateLiveNativeGasAsync`、`fromBaseUnits`、链名、金额格式化、i18n `t`）全部由旧层注入；返回值只给稳定 `code` + 参数，文案仍在 UI 生成。私钥、wallet、`window`/`localStorage` 不进 Domain。
-- 取舍一（顺序红线）：前置校验分三步且严格本地：收款地址 → 金额精度 → 余额/Gas（原生币 `amount + gasBuffer ≤ balance`、ERC20 需主链 Gas 预留、Solana 剩余 SOL 免租 0.000891），全部通过后才进入幂等守卫与报价/签名。这样“余额不足”必然发生在任何 `fetch`/签名之前——`send-execute-wiring.spec.mjs` 直接加载真实 `src/ui-controller.js` 断言零 fetch、零签名、零报价。
-- 取舍二（过渡桥接）：沿用 Earn/Limit 的做法，`src/domain/send/index.mjs` 用 `publishExecutionBridge('send', …)` 发布到 `globalThis.NearCAExecution.send`，旧分片优先读桥接、Node 单测 `safeRequire('./domain/send/*.mjs')`，都缺失时显式回退旧表达式并 `console.warn` 一次（`requireSendDomain`），绝不静默；本卡未改 `src/app/main.jsx`。
-- 取舍三（签名方式选择只做能力位）：`selectSendSigningMode({ hasLocalKey, hasMpcSigner })` 只接收布尔能力位，绝不下探钱包字段；真实 EVM/NEAR/Solana 签名器仍由 `src/chains/*` 在边界解析（C2-EVM-02 / C2-NEAR-01 / C2-SOL-01）。
-- 后果：`080` 1068→1054、`081` 93→90、`082` 219→191（合计 -45），legacy 49,066→49,021（冻结基线 49,066 只减不增）；新增 4 个 Vitest（60 个用例）+ 1 个真实产物接线测试（3 个用例）；`npm run check` 全绿（Vitest 46/570、旧 `node --test` 303、E2E 24）。5 组变异均还原：余额判定失效 2 红、Gas 微调阈值收紧 1 红 + 旧 `test/30` 1 红、重复窗口 8s→0 1 红、精度校验失效 2 红、实时余额固定 18 位（NEAR 24 位被放大 1e6，本卡真实踩过）4 红 + 旧 `test/30` 1 红。
-- 已知缺陷修复：分片传给 Domain 的 1Click 解析端口曾误写成 `resolveOneClickId`（实际函数名 `resolve1ClickId`），在浏览器触发 `ReferenceError` 并让 E2E 12 报“页面异常”；已改为显式 `resolveOneClickId: resolve1ClickId`。
-- 仍留旧层：DOM/事件/动画、K 线、发送成功后的活动记录与余额刷新、`applyOptimisticChainSpend`、真实签名广播（Chains）、`getSendSourceEntriesForWallet` 的资产分组（依赖 token-registry 展示名）。
-
-
-## 2026-12-01 · C3-WALLET-SESSION 钱包会话/生命周期判定进 Domain，旧分片改薄 delegate 且缺桥一律 fail-closed
-
-- 背景：`020-i18n-render`（1105 行）把「哪些字段落盘、vault 锁定时能否写 secret、加载失败怎么分类、渲染前如何把记录投影成 public」全写在 `saveWallets`/`loadWallets`/`initState` 里；`240-lifecycle`（1042 行）把「能否在前台恢复做网络同步、订单是否还要轮询、Service Worker 要不要立刻重载、启动时是否解封 secret 并上锁、vault 该迁移还是初始化」散落在 `handleForegroundResume`/`bootstrapApp`/`ensureWalletVaultAsync` 的事件代码里。这些判定只能靠浏览器 E2E 或旧 Node 测试间接验证，且 vault 分支里任何一处写错就是 fail-open（明文落盘 / 锁屏外解封 secret）。
-- 决定一（Domain 只放判定）：新增 `src/domain/wallet/session.mjs` 与 `src/domain/wallet/lifecycle.mjs`，全部纯函数 + 依赖注入（`splitWalletRecord`/`normalizeWalletRecord`/`normalizeRecord`、infra、宿主 state 由旧层传入），不 import UI/State/具体链、不碰 DOM/i18n/私钥；返回值只给稳定 `code`/`reason`，文案仍在 UI 层用 `t(zh,en)` 生成。`bootstrapWalletVault` 是唯一的"编排"函数，它接收注入的 infra 适配器，因此 Domain 仍不依赖 Infra 模块。
-- 决定二（fail-closed 优先于"保留旧实现兜底"）：桥接缺失时**不回退宽松旧实现**，而是拒绝写盘（vault 模式返回 false、零明文键）、拒绝装配（抛 `WALLET_SESSION_DOMAIN_UNAVAILABLE` / `WALLET_LOAD_PLAN_INVALID`）、不恢复不轮询、不立刻重载，并 `console.warn` 留痕一次。理由：这些旧分支在 vault 场景本身就是 fail-open（例如 vault runtime 缺失时仍写 legacy 明文），把它保留成 fallback 等于把红线写回代码里。唯一保留的旧路径是"vault 未初始化"的浏览器明文模式（既有产品取舍，SECURITY_BASELINE §3），且它与安全判定无关。
-- 决定三（vault 已初始化不得重跑初始化）：启动时 `ensureWalletVaultAsync` 在 `initState()` 之前执行，此刻内存 `wallets` 还是空的。若把"有钱包才初始化"当成前置条件，重载后会被判成"无事可做"而漏掉 `vaultInitialized=true`（本卡真实踩到，E2E 19/20 直接红）。因此拆成 `decideVaultBootstrap`（是否允许建 vault）与 `decideVaultInitialization`（已初始化 → 什么都不做；否则先迁移旧明文，再按内存钱包初始化）。
-- 决定四（钱包切换清理清单）：`planWalletSwitchCleanup` 只给"切换了、要清哪些瞬时上下文、是否阻塞恢复/要求重新验证"的判定；vault 未解锁时 `blockResume=true`，旧层据此不做任何网络工作，避免拿上一个钱包的 secret 继续跑。
-- 后果：`020` 1105→1084、`240` 1042→1033，legacy 48,433→48,403（冻结基线同步重锚到 48,403，只减不增）；新增 4 个 Vitest 文件 66 个真实行为测试 + 2 个真实接线测试（加载真实 `src/state.js` / `src/ui-controller.js`，注入 spy 断言判定来自 Domain、`blockResume` 生效、缺桥时零写入且零 DOM 工作）；`npm run check` 全绿（Vitest 61 文件 / 800 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均已还原：vault 缺失不拒绝 2 红、拆分能力缺失放行 1 红、锁定不阻断恢复 1 红、已初始化仍重跑初始化 2 红、旧分片忽略 `blockResume` 1 红。
-- 仍留旧层：DOM/渲染/事件/i18n 词典、`renderAll` 的分片渲染分派、`flushPendingWcDeepLink` 的配对流程、余额与行情刷新编排、真实签名与 vault 加密（Chains/Infra）；`ensureWalletVaultAsync`/`bootstrapApp` 仍是 240 的入口，只是把判定交给 Domain。
-- 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡未执行——`sw.js`、`src/parts/index-html/*`、`src/app/main.jsx`、`000-core`、`230-walletconnect` 都在本卡禁止触碰清单内，改会与并行卡冲突；合并时由主分支统一递增一次。
-- 剩余风险：`020` 的"缺桥 → 旧明文模式仍可写"这条路径解析度较低（只在 vault 未初始化的浏览器里生效）；`planWalletSwitchCleanup` 的清理清单目前只驱动"清 WC 深链 + 暂停 perp 实时流"，其余条目（订单轮询、DApp 会话）仍由各业务分片自行停机，待后续卡收敛。
-## 2026-12-01 · C4-EARN-LIMIT-UI：Earn 页与限价单页的纯逻辑再下沉一层（筛选/APY 口径/金额分区/列表与下单判定）
-
-- 背景：`170-earn`（956 行）、`150-limit-orders-core`（768 行）、`151-limit-orders-ui`（944 行）仍把「冷启动快照合并、Max 可花上限、仓位金额分区、锁仓提示判定」「下单可用性（113 行）、有效期归一、价格偏移、精确买入量」「订单状态文案、进度、分组排序、撤单/领取可用性」写在 DOM 事件里，阈值或口径调整只能靠旧 Node 测试与 E2E 间接验证。
-- 决定一（Domain 只收纯函数，返回 code 不返回文案）：`domain/earn/pools.mjs` 增 `mergeStakingPoolSnapshot / resolvePoolUnitRate / resolvePoolApyPercent / resolveLockTierPercent / buildStakingPoolSnapshot / resolveEarnPoolMinStake / computeEarnOutputAmount / getEarnPoolLockupKind`，`domain/earn/available.mjs` 增 `partitionStakingPositionAmounts` 与 `resolveEarnMaxSpend`；`domain/limit/{price,eligibility,amounts}.mjs` 分别承载展示口径、下单可用性、BigInt 金额换算。文案仍由分片用 `t()` 生成，Domain 一律不碰 i18n、DOM、钱包与私钥。
-- 决定二（缺失数据一律 `--`，不回退默认值）：APY 只接受有限的非负数，`typeof apy === 'string'` / `undefined` / 负数 → `null`；锁仓档位比率缺失 → `--`（旧实现会渲染 `NaN%~NaN%`）；兑换率 `0` 视为缺值（旧实现显示 `1 X = 0.0000 Y`）；Max 一键填数在可用余额缺失时 `ok:false` 且不写输入框。真实 0% 仍显示 `0.00%`，不与缺值混淆。
-- 决定三（过渡桥接不变）：`domain/earn/index.mjs` 增 `publishExecutionBridge('earnUi', …)`，`domain/limit/index.mjs` 增 `'limitUi'`（沿用已有 legacy-bridge，未改该共用文件）；`price.mjs` 再 `export * from './eligibility.mjs' | './amounts.mjs'`，让只挂 `price.mjs` 的旧 Node 测试（`test/helpers.js` 的 `Object.assign`）与浏览器拿到同一份实现，不写第二套。旧分片探测顺序：`NearCAExecution.*Ui` → `NearCAFramework` → `safeRequire` → 一次性 `console.warn` 后显式兜底（金额类宁缺勿造，`el` 为空时直接返回）。
-- 后果：`170` 956→952、`150` 768→746、`151` 944→912（合计 -58，只减不增），legacy 48,433→48,375；新增 3 个 Vitest 文件 41 例（Domain 已知答案 35 例 + 真实产物接线 6 例），`npm run check` 全绿（Vitest 60 文件 775 例、旧 `node --test` 311 例）。3 组变异均还原：排序分组反转 3 红（含真实产物接线）、APY 缺失回退 0% 1 红、撤单可用性放开历史页 2 红。`test/11` 的 `includes("typeof wnearEntry === 'object'")`、`includes('computeExactBuyRaw')` 两处源码字符串断言换成真实行为断言（BigInt 精确买入量已知答案；wNEAR 解包由 `test/07` 自动封装断言覆盖）。
-- 仍留旧层：Earn 持仓列表的分片特有组装（chain 常量表、图标/徽标 HTML）、限价单 DCL tick 吸附与授权轮询、`LimitOrdersPanel.jsx` 内一份重复的状态文案/进度（属 UI 层，待该面板切到 Domain 同函数）、以及缓存版本号 6 处（`sw.js` / `index-html` / `AppShellViews.jsx` / `000-core` / `230-walletconnect`）按本卡文件范围留给集成提交。
-
-## 2026-12-01 · C2-EVM-03 EVM 查询/回执/gas/参数归一进 Chains，旧分片只留注入与 i18n
-
-- 背景：`070-evm`（748 行）与 `071-evm-transfers`（536 行）里还留着整条 EVM 读路径与确认链：JSON-RPC 发包与节点选择（`callEvmRpc`）、Multicall3 编解码、余额三级降级、回执轮询与 revert、provider 故障转移、EIP-712 本地/MPC 签名、Arc USDC 精度换算。这些实现与 `src/chains/evm/transfer.mjs` 已经存在的能力（EIP-1559 字段、gas 缓冲、回执轮询）重复且互不知情：例如同一份「revert 不换节点」判定在两处各写一遍，`isEvmReceiptSuccess` 更是 `transfer.mjs` 与 070 各一份。
-- 决定一（Chains 只吃注入，不持全局）：新模块只接收 `pool`（infra 的 `createRpcPool`）、`send`（旧层的 `fetchJsonWithTimeout`）、`toUnits`（Domain 的 `baseUnitsToNumber`）、`getReceipt`/`sleep`/`now`。Chains 不 import UI/Domain/旧全局，节点池与冷却表由旧层传入，保证同一进程内所有 EVM 请求共享同一张冷却表（不新建第二套池）。
-- 决定二（确定性错误不冷却、不换节点，且不抛给调用方）：`callEvmJsonRpc` 对 `-32000/-32602/3` 与 revert/insufficient/already known 等返回 `success(null)`——既不冷却当前节点、也不试下一个节点，读路径直接降级为 null（UI `--`）；只有传输层错误（超时/CORS/5xx/401/403/408/410/429）才 `retry(90s)` 换节点。测试用两个 mock 节点断言「revert 只打第一个节点、两个节点都没冷却」，网络错误则断言「第一个节点被冷却、实际请求落到第二个节点」。
-- 决定三（旧分片桥接沿用既有 publish 模式，不碰共用桥文件）：浏览器侧由 `src/domain/send/index.mjs` 用 `publishExecutionBridge('evm', …)` 发布 `globalThis.NearCAExecution.evm`（与 `domain/wallet/index.mjs` 发布 `nearKeys` 完全同构；`legacy-bridge.mjs` 与 `src/app/main.jsx` 未改动），Node 旧测试/构建走 `safeRequire('./chains/evm/index.mjs')`；两者都缺时一次性 `console.warn` 并让读路径返回 null。副作用：`framework-ui.js` 体积增加（这些实现现在进主包 `framework-ui.js`，构建输出 512.45 kB / gzip 144.82 kB），换掉 286 行重复实现。
-- 决定四（i18n 只留旧层）：Chains 只抛稳定 code（`EVM_TX_REVERTED`/`EVM_RECEIPT_TIMEOUT`/`EVM_TX_HASH_MISSING`/`EVM_SIGNER_MISMATCH`/`EVM_INSUFFICIENT_FUNDS_FOR_GAS`/`EVM_CHAINS_UNAVAILABLE`）+ `txHash` + 解码后的 revert 原因，`mapEvmReceiptError`/`mapEvmTypedDataError` 在 070 里映射成原中英文案（保持既有提示文本不变）。
-- 后果：`070-evm` 748→488、`071-evm-transfers` 536→510（-286 行），新增 `src/chains/evm/{chain-config,rpc,multicall,balances,receipt,provider,gas,typed-data,arc-usdc,index}.mjs`（单文件 16–276 行）；legacy 冻结基线 48,249→47,963（86 分片）；`src/chains/evm/call.mjs` 仅新增 `flattenEvmCallSteps` 导出（未改既有签名），`src/domain/send/index.mjs` 仅新增 1 行 publish + 1 行 import。新增 4 个 Vitest 文件 50 例；`npm run check` 全绿（Vitest 71 文件 943 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均已还原：确定性错误改判 retry（2 红）、revert 解码忽略 offset（3 红）、预检漏算 value（1 红）、Multicall3 allowFailure 位写反（1 红）、MPC 不翻转 yParity（1 红）。
-- 仍留旧层：`EVM_CHAINS` 配置数据（000-config，属数据不属逻辑）、`getEvmRpcPool` 池实例缓存（020，未在文件范围）、`071` 的聚合器报价与路由构建（Kyber/ParaSwap/LI.FI/OpenOcean 的 URL 与 routeData 解析，属集成/Domain 方向）、`createEvmSignerCapability`/`createEvmSendAdapter` 的组装（依赖注入边界）、`src/chains/legacy/evm-send.mjs` 兜底（待删）。
-- 剩余风险：①`balances.mjs` 三级降级的 `allCooling()` 由旧层注入，若某条链的池被全冷却，读路径返回 null 而不是重试到底；②`decodeEvmAbiString` 对非标准 symbol（bytes32 带非 UTF-8 字节）返回空串而非抛错；③MPC EIP-712 只校验复原地址、不校验 digest 与请求一致性（MPC 端点责任）；④缓存版本 6 处 `?v=`（`sw.js`、`index-html` 两处、`AppShellViews.jsx`、`000-core`、`230-walletconnect`）在本卡禁止触碰清单内，合并时由主分支统一递增。
-## 2026-12-01 · C3-SWAP-EXEC-02 Swap 多段执行序列/中止点/订单状态与轮询停止判定进 Domain
-
-- 背景：`120/121/122`（合计 2,470 行）里，多段路由的「哪几段、什么顺序、哪一步失败就停」完全由 if-chain 与 `smartStep`/`arcStep` 自增决定；`advanceStep` 对同一段重复标记是幂等的，失败后是否继续只靠控制流「碰巧」不执行；15 处 `startOrderStatusPolling()` 无条件轮询，终态订单靠 `130` 内部的旧判定兜底；订单载荷对象在 8 处重复手写。
-- 决定一（Domain 收阶段计划与执行日志）：`exec-sequence.mjs` 的 `planSwapExecSequence` 是阶段划分/顺序的唯一来源（智能路由固定 `origin_dex→bridge_in→near_swap→bridge_out→dest_dex`），未知阶段/顺序错乱在**任何网络请求之前**抛 `SWAP_STAGE_UNSUPPORTED`/`SWAP_STAGE_OUT_OF_ORDER`；`createSwapExecJournal` 拒绝已完成段重放、跳段、失败后继续（`SWAP_STAGE_REPLAY`/`SWAP_STAGE_OUT_OF_ORDER`/`SWAP_STAGE_BLOCKED_AFTER_ABORT`）。旧分片只把 `mark()` 接到 stepper 上，catch 里 `fail()` 记录中止点。
-- 决定二（金额守恒在 Domain）：`planStageSweep` 把阶段实际增量截断到预期，并强制 `发送 + 留存 = 预期`；`reconcileStageConservation` 对「发送+费>预期」判 `SWAP_AMOUNT_OVERSPEND`、负数/不可解析判 `SWAP_AMOUNT_INVALID`，杜绝把同一笔增量当成新余额再发一次。`stageDeltaOf` 只保留薄 delegate。
-- 决定三（订单状态机与轮询停止）：`exec-order.mjs` 把 `PENDING_DEPOSIT/PENDING_ARC_BRIDGE/PENDING_BASE_BRIDGE/PROCESSING/SUCCESS/COMPLETED/FAILED/REFUNDED` 归类成 pending/sending/done/failed/refund，合法推进表 + 非法推进抛 `SWAP_ORDER_ILLEGAL_TRANSITION`；`decideSwapOrderPolling` 在终态且无待执行后续、无充值地址、或 `followUpFailed` 时停止自动轮询（失败后续交给用户手动续跑）。旧分片的 15 个轮询点改为先问 Domain，缺桥时保留「有充值地址才轮询」的保守回退。
-- 决定四（桥接用 NearCAExecution，不用 NearCAFramework）：实测发现 `src/app/main.jsx` 的 `...swapPlanDomain` 在打包产物里没有把 Domain 导出挂到 `window.NearCAFramework`（`buildSwapQuoteView` 等均为 undefined，浏览器一直走旧回退）。`main.jsx` 在本卡禁止触碰清单内，因此新增 `src/domain/swap/exec-bridge.mjs` 用既有的 `publishExecutionBridge('swapExec', …)` 发布到 `globalThis.NearCAExecution.swapExec`，旧分片优先读它；`index.mjs` 只新增 `import './exec-bridge.mjs'` 触发发布，不改任何已有导出。
-- 后果：`120` 1069→1064、`121` 546→511、`122` 855→832（-63，只减不增），legacy 86 分片 48,249→48,186；新增 3 个 Vitest 文件 25 例 + E2E 24（真实 bundle 验证桥接与行为）；4 组变异（调换段序 5 红、去掉重放保护 2 红、放宽终态 5 红、去掉金额上限 1 红）均还原。`npm run build` / `npm run check` 全绿。
-- 仍留旧层：DOM/stepper/toast/i18n、同一链 NEAR/Solana/EVM 的 DEX 调用、各路由的真实链上调用与 `broadcastOriginDepositTx` 的 contracts 端口、`130/131` 的轮询/续跑（本卡未改其分片，状态机已就绪）。
-- 剩余风险：`advanceStep` 索引与 `flowPlan.steps` 步数在个别路由可能不一致（旧 stepper 允许重复标记同一段），Domain 日志用 `minStages: 3` 兜住索引，`commitSmartHubBridgeOrder` 重复标记时跳过 done；真实链上多段路由仍需真机小额冒烟验证。
-## 2026-12-01 · C3-INTENTS-PRICES-ONECLICK-RELAY：价格进 Infra、1Click 进 Infra、中继决策进 Domain
-
-- 背景：`020-prices`（872 行）把 1Click/Defuse 目录、DexScreener、Prlscan、Hyperliquid、Ref、CoinGecko、Jupiter xStock、KyberSwap、Li.Fi 十个行情源的抓取、冷却、软上限与价格回退链全写在一个函数里；`040-oneclick`（718 行）把报价参数归一、dry/real 差异、NEAR 收款兼容重试、错误分类与 10s 缓存写在 DOM 相邻的位置；`080-cross-chain-relay`（899 行）把中继阶段、候选比较、NEP-413 发布/冷却回落、订单状态与充值凭证提交混在路由函数里。这三片都只能靠旧 Node 测试 + 浏览器 E2E 间接验证，任何阈值（TTL、0.3% 容忍、冷却时长）调整都没有可复现的单测。
-- 决定一（价格是外部数据源编排 → Infra）：`src/infra/prices.mjs` 只做编排与缓存，`prices-catalog.mjs` 只做解析/索引/图标/价格回退链，`prices-arc.mjs` 只做 Arc 的 KyberSwap 路由兜底。三者都不内置任何默认价格：`parsePrlscanPrice`/`parseHyperliquidMidPrice`/`hydrateRegistryPrices` 在缺值或非正数时返回 `null`，管线末端显式 `token.price === undefined → null`，测试用 `toBeNull()` + `not.toBe(0)` 钉死「缺失不是 0」。缓存与冷却都带 `fetchRef`（`globalThis.fetch` 身份），避免浏览器热更新或测试替换 fetch 后命中上一轮的假缓存——这是本卡真实踩到的回归（旧 PRL 用例靠它区分两段 mock）。
-- 决定二（1Click 是 HTTP 客户端 → Infra，重试与错误分类同源）：`oneclick.mjs` 的 `postJson` 重试判定直接调用 `classifyQuoteError(...).retryable`，而不是另写一份 `status === 429 || >= 500`；端点冷却复用 `rpc-pool.mjs` 的 `RETRYABLE_HTTP_STATUSES`/`shouldCooldownHttpError`，全仓仍然只有一套「哪些 HTTP 状态算可恢复」。错误一律带稳定 `code`（`ONECLICK_AMOUNT_TOO_LOW` 等），中文文案由 `040` 用 `t()` 生成，Infra 不做国际化。
-- 决定三（中继决策 → Domain，签名与广播留在外层端口）：`domain/swap/relay.mjs` 只收纯判定（阶段、候选、对账、状态机、超时、恢复、去重、轮询），`intent-publish.mjs` 只收 NEP-413 消息/签名归一与发布编排；签名器、Solver Relay HTTP、链上 `execute_intents` 全部由 `080` 以 `ports` 注入，Domain 内没有 `fetch`、没有钱包、没有私钥。`publishIntentWithFallback` 明确「无回落就抛错、403 就更新 10 分钟冷却」，不允许把失败包装成成功。
-- 决定四（拒绝 0 额度候选）：旧比较逻辑用 `BigInt(quote.amountOut)`，对 `'0'`/空串也会得到一个候选并可能被返回。新 `selectRelayQuote` 只承认 `^\d+$` 且 `> 0n` 的 `amountOut`，全无正数候选时返回 `quote: null`（旧层据此返回「暂无跨链报价」），避免 UI 显示 0 成交。
-- 决定五（缺桥行为分片分级，不伪造）：`020` 缺 Infra → `null`（UI `--`）；`040` 缺 Infra → `{ok:false, errorCode:'ONECLICK_*'}`；`080` 报价缺 Domain → 回落旧的直连报价路径（仍是真实网络请求），发布缺 Domain → 走旧的最小发布逻辑且失败如实抛出。三者都只 `console.warn` 一次。
-- 后果：`020` 872→64、`040` 718→595、`080` 899→842，legacy 48,249→47,261（冻结基线只减不增）；新增 3 个 Vitest 文件 104 例 + 真实 `src/near-intents.js` 接线断言；`npm run check` 全绿（Vitest 70 文件 / 997 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均还原：TTL 90s→180s 2 红、429 分类改 REJECTED 2 红（分类与重试同源后连重试用例一起红）、状态机放行 PENDING→CONFIRMED 1 红、阶段容忍 0.3%→20% 2 红、去重恒放行 2 红。
-- 仍留旧层：`080` 的 `quoteCrossChainWithDexRelayLegacy`（跨链组合路由决策树，约 558 行）与 `070-smart-hub`/`045-nearcom-confidential` 的报价拼装；`020` 的 `_livePricesCache`/`_livePricesInFlight`/`_ftIconBgStarted` 三个旧变量已无写入方（在 010 分片内，本卡文件范围外），删除随 010 切片处理；缓存版本 6 处未递增（文件均在禁止触碰清单内）。
-- 剩余风险：`020` 的行情源 URL 与超时仍是硬编码（未来若要做用户可配置的行情源，需要先抽成配置）；`080` 报价侧对 Smart Hub 仍保留 2s 软上限，超时后按 legacy 结果返回，若上游长期变慢会持续偏向 legacy（有 `console` 无告警，属既有行为）。
-
-## 2026-12-01 · C4-EARN-REDEEM-01：135 赎回/退出/持仓整形进 Domain
-
-- 背景：`135-near-storage-misc` 的存储扫描已迁走，剩下 8 个赎回/退出函数仍把「选哪条退出路径、最小输出、冷却/到期判定、数量换算」与 RPC、calldata、签名广播混在一起，共 927 行。
-- 决定一（纯决策进 Domain，calldata/指令留 Chains 端口）：`redeem.mjs` 收 `planAaveWithdraw`/`planBurrowWithdraw`/`planErc4626Redeem`/`assertEarnEvmGas`，`exit.mjs` 收 NEAR LST 动作表、`planLiquidStakeExit` 三链路径、`planJupiterDaoExit` 冷却状态机、Rhea 领取判定，`positions.mjs` 收 EVM 持仓阈值/状态/文案整形。Domain 只抛稳定 `EARN_*` code，用户可见中英文案与 `toFixed` 位数仍由旧层 `localizeEarnError` 决定。
-- 决定二（先本地校验再发网络请求）：Aave/ERC-4626 的链原生 Gas 下限、Burrow 0.05 NEAR、LST/Rhea 0.03 NEAR、验证人 0.02 NEAR 全部在计划阶段判定；Burrow 非 max 提取仅当 Gas 足够才读 `get_asset`，避免「余额不足仍打 RPC」。
-- 决定三（验证人提取不做假就绪）：`planValidatorWithdraw` 只有在调用方提供 `canWithdraw`/`unstakedNear` 时才强制冷却门；旧层拿不到冷却数据时只做 Gas 校验并发出 `withdraw_all`，由合约自身拒绝——不伪造「已就绪」，也不新增一次 RPC 读取改变交互。
-- 决定四（sUSDe 三态判定唯一来源）：`mode=unstake` 未到期 → `EARN_COOLDOWN_ACTIVE`（附 `remainHours`）；到期 → `unstake`；有份额未冷却 → `cooldownShares`；否则 `redeem`/`EARN_NO_REDEEMABLE_SHARES`。旧层只按 `op` 编码对应 calldata。
-- 决定五（桥接用 NearCAExecution 而非 main.jsx）：`src/domain/earn/index.mjs` 用既有 `publishExecutionBridge` 发布 `earnRedeem`/`earnExit`/`earnPositions`；旧分片三级解析（`NearCAExecution` → `safeRequire('./domain/earn/*.mjs')` → 一次性 `console.warn` + 显式失败）。`main.jsx` 与 `legacy-bridge.mjs` 未改。
-- 决定六（测试）：`test/28` 的「135 源码含 `startMs + lockDays`」是源码字符串断言，改为直接调用 `resolveRheaClaimableIds` 验证 3 尺度时间戳与 lockDays 到期；不降低覆盖（同时新增独立 Vitest 断言）。
-- 后果：`135` 927→796 行，legacy 46,912→46,781；新增 `earn-{redeem,exit,positions}.spec.mjs` 39 例；3 组变异（退出路径、最小输出、冷却步骤）全红并还原；`npm run build` 通过、`npm run check` 全绿（Vitest 80 文件 1111 例、`node --test` 312 例）。
-- 仍留旧层：`findStakingPool` 池表、`DEFAULT_GAS_BUFFERS`、`ethReadCall`/`callEvmRpc`/Multicall3 编解码、NEAR view/sign、Solana PDA 与指令字节、ethers ABI 编码、i18n 与 toast。
-- 剩余风险：验证人 `withdraw_all` 仍无冷却期读取（沿用旧行为）；`planNearLstAction` 在无有效报价时保留 `min_expected_near: '1'` 的旧兜底（等于不设最小输出保护），需产品确认是否改为拒绝；JUP escrow 账户布局偏移（105/121/161）仍硬编码在旧层解码处。
-## 2026-12-01 · C3-WALLET-STORAGE/BOOT-PLAN：020 持久化进 Infra、240 启动编排进 Domain
-
-- 背景：`020-i18n-render` 里钱包/联系人/自选/行情缓存/质押指标/在途订单的读写、TTL、形状校验、旧键迁移与 JSON 解析混在一起；`240-lifecycle` 的 `bootstrapApp` 把 vault→initState→事件→渲染→解锁→联网→注册 SW 的顺序写成一串 if。两者都只能靠旧 Node 测试与 E2E 间接验证。
-- 决定一（Infra 认字节，不认业务）：`src/infra/storage/{keys,local-store,wallet-store,caches,swap-orders}.mjs` 只做键常量、句柄、JSON 容错、载荷拆分与 TTL/形状校验；「能不能写、写哪个模式、投影是否安全」仍由 Domain（`session.mjs`）判定。secret 只在 `writeVaultWalletSplit` 的入参里透传给调用方注入的写入函数，Infra 不做模块级暂存、不进返回值。
-- 决定二（沿用旧 `safeStorage*`）：`020` 把 `000-store` 的 `safeStorageGet/Set/Remove` 包成 `{get,set,remove}` 句柄传给 Infra，而不是在 Infra 里直连 `localStorage`——否则会丢掉 `STORAGE_TOPIC_MAP` 的主题广播与配额回收（删行情/质押缓存后重试写入）。这层间接是必需的：Infra 直连 `localStorage` 会丢主题广播与配额回收。
-- 决定三（启动计划是纯函数）：`boot-plan.mjs` 的 `BOOT_STEPS`/`nextBootAction` 只回答「下一步是谁、要不要中止」，DOM/网络/timer 仍由 `240` 的 `BOOT_ACTIONS` 执行；`planBootFlags` 内部复用 `lifecycle.decideBootSecretAccess`/`shouldPollSwapOrder`，避免第二套 secret/锁判定。非法进度返回 `INVALID_STATE` 且不给步骤（fail-closed）。
-- 决定四（resume 的闸门仍走 lifecycle）：`test/unit/wallet-lifecycle-wiring.spec.mjs` 用 spy 钉死「前台恢复必须先问 `decideForegroundResume`/`planWalletSwitchCleanup`/`shouldPollSwapOrder`」。因此 `planResumeWork` 只决定「哪些动作、什么顺序」，闸门调用留在旧分片按原样调用 Domain，不在 boot-plan 里重复判定（否则接线测试变红，也等于把两套闸门并列）。
-- 决定五（缺桥降级）：`020` 缺 Infra 时钱包读返回空快照（fail-closed）、几个简单写盘退化为 `safeStorageSet + JSON.stringify`（只在没有 `src/infra.js` 的拼装宿主上生效，例如只拼三个 state 分片的 vm 沙箱，那里没有 `require` 也没有 `NearCAInfra`）；`240` 缺 `nextBootAction` 时不启动（console.warn 一次），不再保留本地兜底顺序——`index.html` 的 `framework-ui.js` 必然先于 `DOMContentLoaded` 发布桥接，缺桥等同于应用已经坏了。
-- 后果：`020` 1084→897、`240` 1033→1026，legacy 46,912→46,718（冻结基线只减不增）；新增 115 个真实行为用例（含真实 `src/state.js` 的明文写盘/旧键迁移接线）；`npm run build` + `npm run check` 全绿（Vitest 81 文件 / 1187 例、旧 `node --test` 312 例含 E2E 1–24）。4 组变异（键名、TTL、`clear_lock` 互斥、迁移标记）分别 2/2/1/1 红。
-- 剩余风险：`planBootFlags` 在渲染后一次性计算，`engage_lock`/`clear_lock` 的互斥仍依赖 Domain 的判定顺序（测试已表驱动覆盖）；在途订单/行情缓存的写入仍经旧 `safeStorage*`，配额回收行为与旧版一致但未被单测直接覆盖（E2E 覆盖了 vault 迁移与冷启动 SWR）；`240` 只减 7 行，后续若要显著瘦身需把 `renderAll`/委托事件 switch 一起改造成数据驱动（属独立卡，涉及 DOM 风险）。
-## 2026-12-01 · 永续自选（Watchlist）以 Preact 为渲染单源，旧分片只委托
-
-- 背景：永续总览列表行本身已在 Preact（`PerpOverviewPanel`），但星标状态、`⭐ 自选 (n)` 数量与自选持久化仍由旧分片 160/162 各自维护（`rows[].isFav` 下发 + `document` 直改 DOM），点星依赖整页 `renderPerpView` 才刷新；自选读写逻辑在 `160-perps-core` 内还有一份私有实现。
-- 决定：自选的**存储协议**进 Domain（`src/domain/perps/favorites.mjs`，storage 端口注入、键沿用 `near_ca_perp_favorites_v1`、损坏/非数组回落默认自选），**前端单源**为 `src/app/store/usePerpFavorites.js`（localStorage 注入 + 变更广播 + `usePerpFavorites()`），列表星标由 Preact 按该状态渲染（自选计数 `⭐ 自选 (n)` 暂由旧分片 textContent 兜底写入，值与单源一致，待 162 解冻后改声明式）；`160` 的三个自选函数改为薄 delegate（浏览器走单源，无框架环境才用等价旧读写），不再存在第二份自选状态。为遵守 `check:ui-globals`（UI 不新增 NearCA* 全局引用），不再把列表镜像回 `state.perp.favoriteCoins` —— 该字段历史上只写不读，没有消费者。
-- 后果：星标与计数点一下即刷新（不再等整页重绘），自选只有一处真值；`160` 行数持平（377），legacy 总量 46,912 不变（冻结门禁只减不增）。新增 8 个 Vitest 真实行为测试 + E2E 25（真实浏览器断言 class/数量/列头文案/筛选/搜索/自选/进详情/无重复列表 DOM）。踩到并记录：`main.jsx` 内的 `window.NearCAFramework =` 会被 bundle 顶层 `var NearCAFramework = (function(){…})()` 覆盖成命名导出集合，新能力必须写成命名导出才能在浏览器取到。
-- 仍留旧层（越界未改）：`162-perps-orderbook` 的分类 pill / 排序指示仍用 `querySelectorAll` 直改 DOM（现在与新渲染值一致，属幂等兜底），`163-perps-trade` 的市场弹窗保留 `.perp-mkt-row` innerHTML 兜底分支；两张卡解冻后应一并删除。
-
-
-## 2026-12-01 · P0-CRYPTO-01：crypto-engine 五片并入四层（Infra 唯一实现 + Chains MPC 适配器）
-
-- 背景：`src/parts/crypto-engine/` 5 片 2,340 行零依赖密码学（哈希/BIP-39/BIP-32/secp256k1/Ed25519/SLIP-0010/MPC 派生/NEP-413）一直是全局 `NearCACrypto`，17 处旧分片在读；新层（`chains/solana/transfer.mjs`、`domain/send/solana-transfer.mjs`）也还在兜底读全局。密码学是推理与测试密度最高的一块，必须落到有边界、有公开向量测试的层。
-- 决定一（纯密码学进 Infra，不设第五层）：`src/infra/crypto/{env,bytes,hash,bip39,encoding,math,secp256k1,bip32,ed25519,near-mpc,derive,nep413,index}.mjs`。全部实现从旧分片逐字搬入，只补 ESM 的 import/export；`src/infra/crypto/index.mjs` 用**显式对象字面量**冻结旧表面（60 键，顺序即历史顺序），`NearCAInfra.crypto` 就是它。这样「API 表面等价」是可断言事实（`test/unit/crypto-vectors.spec.mjs` 逐键对比），而不是口头承诺。
-- 决定二（MPC 派生内核在 Infra、链语义在 Chains）：任务书原计划把 MPC 派生整体放 `src/chains/near/mpc.mjs`，但三条硬约束互相冲突——(a) `infra-no-upper-layers` 禁止 Infra import Chains；(b) 浏览器只加载 `src/infra.js`（第 3 行）再加载 `src/crypto-engine.js`（第 4 行），Chains 没有独立浏览器产物，`legacy state/balance` 分片在首屏就要用 MPC 地址；(c) 要求 `NearCAInfra.crypto` 键集合与旧全局完全一致。因此把**纯密钥材料计算**（对账户 ID+路径做 sha3-256 tweak、曲线点加法、地址编码，无 RPC、无链状态、无私钥）放 `src/infra/crypto/near-mpc.mjs`，把**链语义**（mainnet/testnet 枚举、`v1.signer` 合约名、domain_id 含义、NEAR 账户 ID 合法性、地址聚合视图、`NearMpcError`）放 `src/chains/near/mpc.mjs`，后者调用前者同一份公式，不写第二套。`domain/send/solana-transfer.mjs` 的 MPC 签名路径与 domain_id 也改为从 Chains 取常量（消除两处硬编码）。
-- 决定三（旧分片降为 40 行 shim，文件名不许新起）：`src/parts/crypto-engine/` 只留 `000-core-hash-bip39.part.js`（39 行正文），内容是 `globalThis.NearCACrypto = NearCAInfra.crypto` + `module.exports` + `__clearPbkdf2Cache`，并用变量化 `require('./infra.js')` 让 Node 单测直接 `require('src/crypto-engine.js')` 也能自举。文件名沿用历史分片名：`scripts/check-legacy-freeze.js` 禁止新增 `.part.js` 名字（新名会被判 `new legacy fragment` 直接失败），这一点在文件头注释里写明。
-- 决定四（新层不读全局，Domain 不 import Infra）：`chains/solana/transfer.mjs` 的 `createLocalSolanaSigner` 默认引擎取 `src/infra/crypto`（Chains→Infra 合法），注入优先；`domain/send/solana-transfer.mjs` 删除 `host.NearCACrypto` 兜底（`domain-no-ui-or-infra` 禁止 Domain import Infra，所以只保留注入，未注入时由 Chains 侧默认 Infra）。全仓 `grep -rn NearCACrypto src/{chains,domain,infra,app}` 只剩 1 条错误文案 + 3 条注释。
-- 决定五（等价性用对拍而不是「看着一样」）：从 git HEAD 抽出旧 5 片拼成一份实现，与新实现跑 573 项随机/边界对拍（4 种哈希 × 12 种长度、HMAC、PBKDF2、Base58/Bech32/Base64、BIP-39、BIP-32/Ed25519/Schnorr、NEP-413 全字段、MPC 三账户 × 多路径 × mainnet/testnet/includeLegacy/hashAlg、Borsh、键集合与 typeof），0 差异。这一步同时暴露了「旧实现 250 词兜底只在词库文件找不到时生效」这类细节，避免误判。
-- 决定六（构建目标 es2019 → es2020）：`scripts/build-infra.js` 原先 target `es2019`，Infra 一旦包含 BigInt 代码，esbuild 会对每处 BigInt 字面量刷 warning。BigInt 本就是运行环境硬要求（旧 crypto-engine 同款），改 `es2020` 只消除告警，不改产物语义。
-- 后果：legacy 45,719→43,414 行（82 分片，冻结基线重锚）；`src/infra.js` 137KB→224KB（并入全部密码学），`src/crypto-engine.js` 87KB→1.8KB；`src/framework-ui.js` 591KB→636KB（gzip 169→183KB），因为 `chains/solana/transfer.mjs` 现在 import Infra——`sync-assets` 报告的 24 个资源压缩后总量 1109KB→1108KB，总传输量基本持平。`npm run build` + `npm run check` 全绿（Vitest 92 文件 / 1349 例，`node --test` 318 例含 E2E 1–30）；3 组变异（keccak 轮常量、Solana 派生路径 502、BASE58 字符表换序）分别 10/1/5 例变红并全部还原。
-- 剩余风险：① 密码学错误文案仍读 `globalThis.state.currentLang`（`src/infra/crypto/i18n.mjs`，为保持旧文案逐字不变而保留），应在删除 `src/parts` 时改为调用方注入 `translate(zh,en)`；② `src/chains/utils/bytes.mjs` 里仍有一份独立的 base58/sha256（020 分片的 Chains 桥），与 Infra 重复，属于另一张卡的去重范围，本卡未动以免改变 020 的编码行为；③ `framework-ui.js` 因 Domain→Chains→Infra 的合法依赖再次包含密码学代码（gzip +14KB），彻底消除需要等单次 Vite 构建（阶段 4）把 `src/infra.js` 也并进同一个 bundle；④ Node 下 Infra 走原生 `crypto`（快），浏览器走纯 JS/WebCrypto，两条路径本次都用公开向量覆盖，但纯 JS 路径只在测试进程里验证过，没有浏览器 profiling 数据。
-
-## 2026-12-01 · SA-TOKENREG-01：token-registry 六片并入 Infra（唯一数据表 + 引用转发 shim）
-
-- 背景：`src/parts/token-registry/` 6 片 2,211 行把「代币静态表 + 图标映射 + 链元信息 + DEX 索引 + 渲染 helper」混在一个 IIFE 里，任何新增链/币都要改旧分片，且 Node 测试只能 require 拼接产物。数据必须只有一份，否则后续价格回填（原地改价）会出现两份真值。
-- 决定一（数据与纯函数进 Infra，按 600 行门禁切分）：`token-icon-map`（内联 SVG/PNG + 多 CDN 映射）、`token-icon-local-map`（assets/icons 打包映射）、`token-icon-utils`（转义/URL 消毒/圆形兜底图标/动态图标 localStorage/perp 符号归一）、`token-chains`（别名 + `CHAIN_META` + 角标 SVG）、`token-icons`（珍珠 SVG、兜底 SVG、`resolveTokenIcon` 回退顺序、`renderTokenIconWithBadge`）、`token-catalog-core`（核心表）、`token-catalog-dex`（DEX 表）、`token-catalog-index`（索引 + 价格回填 + 访问器）。旧的 `token-catalog.mjs`（NEAR NEP-141/1Click）保持不动并与之共存——它是另一张表，不是重复实现。
-- 决定二（模块图必须是 DAG）：链元信息里的 `logoUrl` 需要 `makeLocalIcon`，而图标解析需要 `getChainMeta`。为断环，把「原语」（makeLocalIcon / makeChainBadgeSvg / escapeHtml / LOCAL_ICON_SPECS）放 `token-icon-utils`，`token-chains` 单向依赖它，`token-icons` 再依赖两者；绝不把 `getChainMeta` 塞进 utils 或让 chains 反向 import icons。副作用：`resolveTokenIcon` 的链条变成 icon-map/local-map → icon-utils → token-chains → token-icons，任意入口单独 import 都不会踩 TDZ。
-- 决定三（旧层只做 getter 转发，不做第二份）：shim 用 `Object.defineProperty` 为 18 个键生成 getter，读时返回 `NearCAInfra` 的同名导出——数组/对象是**同一个引用**，所以 `setLiveDefuseTokens` 原地回填价格对旧消费者立即可见；不做深拷贝，也不缓存快照。shim 加载时校验每个键存在，缺失直接抛错（对齐 crypto shim 的 fail-closed），避免半残注册表继续跑。
-- 决定四（等价性靠旧实现对拍，不靠「看起来一样」）：从 git HEAD 抽出旧 6 片拼成一份实现，与新实现并排调用：8 张表 JSON 逐字节比较、208 组图标用例 × 43 个链别名、价格回填、动态图标登记、索引查找，全部 0 差异。有一个坑被这套对拍抓到：珍珠 SVG 的模板字符串缩进本身是输出内容的一部分，机械 dedent 会改变渲染结果，必须按原文保留缩进。
-- 决定五（文件名沿用历史分片名）：`check-legacy-freeze.js` 禁止新增 `.part.js` 文件名，因此 shim 复用 `000-core-icon-data.part.js`（内容与旧名无关，文件头写明）。同理不能把 shim 换目录。
-- 后果：token-registry 目录 2,211→65 行，legacy 总量 40,587（冻结基线 42,739，只减不增）；`src/token-registry.js` 由 100KB+ 降到 2.5KB，`src/infra.js` 承接全部图标/表格数据（`data:` 内联图标与 base64 图片仍随首屏下载，体积基本持平）。新增 `test/unit/token-catalog.spec.mjs` 20 例已知答案；`npm run build` + `npm run check` 全绿（Vitest 100 文件 1547 例、`node --test` 322 例含 E2E 1–33）。3 组变异（JUP 精度 6→9、打包图标与 CDN 映射顺序对调、arbitrum 别名指向 eth）各 1 红并还原。
-- 剩余风险：① 旧分片仍通过 `globalThis.NearCATokens` 读注册表（17 处），本卡不迁移消费者，目录要真正删除需先迁移这些调用点与两个 `src/app` 组件；② `src/app/components/{TokenIconBadge,SwapHistoryPanel}.jsx` 直接读全局，属 UI 读全局的历史欠账（`check:ui-globals` 已锁死不许新增）；③ 6 处 `?v=` 缓存版本未在本地递增（相关文件在本卡禁改清单内），集成提交时必须一起递增，否则手机会继续命中旧 `token-registry.js`；④ 图标的 `eip55ChecksumAddress` 仍从 `globalThis.NearCACrypto` 取（Node/ESM 直调时为原始小写地址），与旧行为一致，但依赖全局，后续应由调用方注入。
-
-## 2026-12-01 · EVM 链配置/ERC-20 ABI 的唯一实现位置
-
-- **链配置是数据，不是逻辑**：`EVM_CHAINS`（chainId/RPC/浏览器/聚合器 slug/gas 预留）只在 `src/chains/evm/registry.mjs` 保存一份；旧分片（经典脚本、先于 `framework-ui.js` 执行）用**只读 lazy 代理**在每次访问时读注册表，而不是复制字面量或提前快照。
-- **注册表不可用即失败**：代理读到 `undefined`，调用方按「不支持的 EVM 链」显式报错；绝不回退到内置表或默认链参数（红线条：不伪造链/余额）。
-- **ERC-20 ABI 编码不依赖 ethers**：`erc20.mjs` 手写 32 字节字（transfer `0xa9059cbb` / approve `0x095ea7b3`），测试与 ethers `Interface` 逐字节对照；`transfer.mjs`/`call.mjs` 只 re-export，避免出现第三份编码（`src/chains/legacy/evm-send.mjs` 属白名单外的历史实现，待其分片删除时一并收敛）。
-- **十进制↔最小单位只有一套**：`src/domain/amounts/base-units.mjs`（`normalizeDecimalInput`/`toBaseUnits`/`fromBaseUnits`），`decimalToBaseUnits` 是其保留 `null` 契约的旧接口包装；旧分片 `020` 只做 delegate。`gas-plan.baseUnitsToNumber` 与 `base-units.baseUnitsToNumber` 语义不同（精确/null vs 展示/0），因此 `domain/amounts/index.mjs` 不整体 `export *` base-units，只显式导出换算入口。
-- **单飞/冷却判定不在旧层重写**：报价去重与 TTL 缓存用 Infra `createSingleFlight`（旧层只保留「成功报价才缓存」），节点冷却判定用 Infra `shouldCooldownHttpError`。
-## 2026-12-01 · C4-EARN-METRICS-02 / C5-TOOLS-02：五片下沉（指标编排 / 池表 / NEAR swap 资金准备 / DCL 去重）
-
-- 背景：`100-staking-metrics`（787 行）把 39 个上游读取、DeFiLlama 竞速/快照、16 类池的字段整形、早渲染回调与 localStorage 持久化塞在一个函数里；`010-staking-pools-data`（484 行）是纯数据却长期占着旧分片；`130-near-ref-dcl-swap` 在 Domain 执行用例落地后仍留着两份逐段重复的 legacy 执行器（桥接缺失才走）；`135-near-storage-misc` 的 code→中文文案 switch 与验证人 unstake/withdraw 两份近似函数属于可去重的胶水；`120-near-ref-dex` 的 wNEAR 充值 + NEP-141 押金准备是链特有的注入式 I/O。
-- 决定一（指标按「口径 / 编排 / 整形」三分，且模块图必须是 DAG）：`metrics.mjs` 原本既是唯一实现又是出口。若把编排也塞回同文件，`metrics-pools*` 需要 helper 就必然反向 import 形成循环（`no-circular` 是 error 级门禁）。因此把原 292 行逐字下移为 `metrics-core.mjs`（纯口径 + 纯调度），`metrics-pools.mjs` 只依赖 core/format 并负责 39 个任务的编排，`metrics-pools-near.mjs`/`metrics-pools-evm.mjs` 各自 import core/format 做池整形；`metrics.mjs` 退化为 13 行 barrel。旧分片与 `NearCAExecution.earnMetrics` 的 import 面完全不变（测试逐项断言 `formatCompactNumber`/`runTasksWithLimit`/`boundedApy` 仍是同一引用）。
-- 决定二（Domain 只编排、端口全注入）：39 个读取统一走 `ports.{fetchJson,viewCall,ethCall,solanaCall,fromBaseUnits,readJupiterLockerLocked,resolveNearPriceUsd}`，Domain 里没有 `fetch`、没有 localStorage、没有 `globalThis`；`100` 只剩「桥接解析 + 快照持久化 + 300s 结果缓存与单飞 + 端口注入」156 行。任务名表 `STAKING_METRIC_TASK_NAMES` 与任务数组一一对应，`shapeResults` 在数量不符时抛错（字段错位比缺值更危险）。
-- 决定三（数据进 Infra，旧分片只留同引用 shim）：池表/图标进 `src/infra/staking-pools.mjs`，`010` 用变量化 `require('./infra.js')` 自举并只取 `STAKING_POOLS`（与 `NearCAInfra` **同一数组引用**，`Object.assign` 回填对 030/169/170 立即可见）；`findStakingPool` 的别名规则（`near/metapool/stNEAR → metapool_stnear` 等 10 条 + `legacyIds`）一并进 Infra，旧层 1 行 delegate。Node 下 ESM 源与 esbuild 打包产物是两个模块实例，测试分别断言「旧分片 === 打包产物」与「ESM 源数据逐项相等」，避免把实例差异误判成数据漂移。
-- 决定四（重复实现删掉而不是留着兜底）：`130` 的 legacy 执行器与 `domain/limit/execute.mjs` 是同一套逻辑的两份拷贝（正是 DEVELOPMENT_GUIDE §2.4 第 5 步要清理的对象），删掉后缺少桥接时走 `safeRequire` 同一模块，两者都没有才抛 `LIMIT_EXECUTION_DOMAIN_UNAVAILABLE`。为了避免「删旧实现顺手丢掉用户可见校验」，钱包空值守卫、`兑换数量必须大于 0` / `NEAR 兑换未返回交易哈希` 的本地化仍留在薄 delegate，且解析结果**不缓存**（桥接可能晚于首个调用发布，旧测试也会动态替换 `globalThis.NearCAExecution`；缓存曾导致测试串味）。
-- 决定五（错误文案与存储押金换算的主题归属）：`135` 的 code→文案 switch 与 `near-storage.mjs` 的 `describeNearStorageError` 属同一类「Domain 给稳定 code、调用方注入 `t`」约定，故迁到 `src/domain/earn/errors.mjs` 的 `describeEarnError(err, t, ctx)`（未知 code 返回 null，桥接缺失时旧层保留原错误，绝不吞错）。存储押金只补「字节 × 1e19 yocto」这条协议口径与批量 key 计划，`bytesPerKey` 必须由调用方实测给出——本模块**不猜** near-sdk 的存储布局（猜测会把押金算错成真实资金损失）。
-- 后果：五片 2,658→1,273 行（`100` 787→156、`010` 484→20、`130` 317→112、`135` 792→728、`120` 278→257），legacy 39,825→38,441（冻结基线只减不增）；新增 5 个 Vitest 文件 42 例（已知答案：验证人净值 6.5%、`1e12 yocto/s × 31,536,000 / 3.1536e22 × 100 = 0.1%`、`1.045` 两段精度汇率、100 key × 64 B = 6.4e22 yocto、wNEAR 缺口 1500-500=1000）；`test/11` 与 `test/unit/earn-limit-wiring` 的源码/回退断言改成真实行为断言。`npm run build` + `npm run check` 全绿（Vitest 114 文件 1,703 例、`node --test` 327 例含 E2E、依赖边界 315 模块 0 违规）。7 组变异均还原（奖励率权重、存储单价、wNEAR 缺口、池别名、kHYPE 汇率折算、130 回退、LST 错误文案）。
-- 剩余风险：① `100` 的 llama 快照仍由旧层写 `localStorage`（Infra 已有键常量，迁移会改 E2E 冷启动首屏时序，另开卡）；② `135` 的赎回/退出仍含 EVM calldata 与 Solana 指令拼装，属 `src/chains/evm|solana` 范围（本卡白名单外）；③ `120` 的 DCL 报价仍先查 `NearCAIntents` 再落 Chains，收敛需先迁 `near-intents` 包；④ 6 处缓存版本 `?v=` 未在本卡递增（相关文件在禁改清单），集成提交必须一起升版，否则手机会继续命中旧 `chain-contracts.js`。
-
-## 2026-12-01 · C3-WALLET-BALANCES-01：040 余额聚合进 Domain、扇出进 Infra
-
-- 背景：`ui-controller/040-balance-sync` 把「14 条链的抓取编排 + EVM 查询列去重 + 结果整形 + 写回钱包 + 价格索引」混在一起，其中 EVM/SPL 的写回逻辑各写了两遍（渐进渲染一次、Promise.all 结束后再一次），失败链靠 `.catch(() => null)` 静默吞错，整轮 14 个 RPC 无并发上限。
-- 决定一（聚合纯函数进 Domain，不碰钱包状态以外的世界）：`src/domain/wallet/balances.mjs` 承载查询列生成（`buildEvmChainTokenQueries` / `buildSolanaSplMints`）、目标计划（`planChainSyncTargets`）、结果整形（`normalizeChainFetchResult`）、写回（`applyChainBalanceResults`，`setErc20` / `reconcileChainBalance` 由旧层注入）与价格索引（`buildPriceIndexMap` / `resolveSymbolPrice`）。**失败链的契约固定为 `{ status:'failed', isLive:false, native:null, tokens:[] }`**，写回端只接受 `isLive === true`，因此「失败写 0」在类型/断言层面就无法表达；真实 0 与失败 null 严格区分。
-- 决定二（扇出只编排网络，不猜业务）：`src/infra/balance-fanout.mjs` 的 `createBalanceFanout` 直接复用 `rpc-pool` 的 `mapWithConcurrency`（并发上限 4，结果按输入序）与 `createSingleFlight`（同 key 在途去重；`ttlMs` 默认 0，**不缓存余额**，余额必须每次真实读链）。`settleFetch` 把 reject 变成 `{ ok:false, error }`，超时用 `timeoutValue: { ok:false, error: { code:'TIMEOUT' } }` 参与同一套失败分类，旧分片不再写 `.catch(() => null)`。
-- 决定三（写回只发生一次，且保持渐进渲染）：旧实现把每条链的结果写两遍（各自 `.then` + 汇总后），本次把写回搬进 worker：每条链一 settled 就整形、写回、`scheduleProgressiveWalletRender()`，汇总阶段只做落盘/`renderAll`/状态汇总。首屏渐进渲染时序、DOM 结构、class 与文案全部不变；地址中途重新派生（.near 发现 / 助记词自愈）仍按旧规则丢弃旧地址结果，且该门槛只作用于 `chain === 'near'` 的目标（旧实现也只 gate near）。
-- 决定四（缺桥显式化）：Domain 聚合缺桥抛 `BALANCE_AGGREGATE_UNAVAILABLE`（不复制第二份聚合逻辑）；价格读取降级为 `null`（UI `--`）；Infra 缺桥回退到旧的无上限 `Promise.all` 并 `console.warn` 一次，回退路径在代码里可读、可审查。
-- 后果：`040` 855→793 行（基线口径），legacy 38,175→38,113（冻结基线重锚）。新增 34 例真实行为测试，其中 3 例加载真实 `src/ui-controller.js`（15 个目标、每链一次抓取、失败链 `arb` 保持 `null` 且不进总额）。5 组变异全部还原：去重移除 2 红、失败链写 0 5 红、NEP-141 进汇总 1 红、并发上限移除 2 红、跳过乐观扣款对账 1 红。
-- 剩余风险：① 并发上限 4 是新增行为（旧实现 14 条全并发），弱网下首屏总耗时可能略增，需要真机 profiling 再定 4/6；② `EXTRA_EVM_VAULT_TOKENS`（stETH/rETH/aToken 等 8 个地址）从分片搬进 Domain 常量，后续应收敛到 Chains 的代币注册表；③ 价格索引仍由旧层做「引用比较」失效判定，`getSymbolPrice` 在缺桥时静默返回 `null`（有一次性 warn），彻底移除需等 `src/app` 接管取数；④ 6 处 `?v=` 缓存版本未在本卡递增（`sw.js`/index-html/`AppShellViews.jsx`/`000-core`/`230-walletconnect` 在禁改清单内）。
-## 2026-12-01 · UI-TOKEN-DETAIL-01：代币详情弹窗由 Preact 独占，旧分片只推视图模型
-
-- 背景：`060/061-token-detail` 里同一个详情页的渲染散在 12 个固定 id 上（图标/标题/链胶囊/余额/USD/地址行/分块明细/赚币卡/最近交易/价格栏），一半走 `fw.mount*`（Preact），一半走 `textContent`/`innerHTML`，每种都带一份「框架缺失时自建 HTML」的兜底；Node 单测只能靠 innerHTML 字符串断言，看不出像素与写入者。
-- 决定一（唯一写入者，外壳不改）：`#sheet-token-detail` 的静态外壳在 `src/app/sheets/CoreSheets.jsx`（本卡白名单外），因此不新增 `PanelSlot`，而是由 `src/app/components/TokenDetailPanel.jsx` 的 `applyTokenDetailSheet(vm)` 统一落笔：叶子文本用 Preact `render`（`SheetLabel` 订阅 `useLang`），列表复用既有 `TokenDetailIconPanel`/`TokenDetailChainsPanel`/`TokenDetailEarnPanel`，两个已注册 PanelSlot 用 `setPanelProps` 推 props，卡片显隐只 toggle 既有 `hidden` class。旧分片的 `innerHTML` 与 `textContent` 直写全部删除，缺桥时故意留空态（丢一帧好过双渲染）。
-- 决定二（桥的形态和 `NearStoragePanel` 一致）：`main.jsx` 在白名单外，无法新增 `mountTokenDetailSheet`，且 bundle 顶层 IIFE 会把 `window.NearCAFramework` 覆盖成命名导出集合。因此面板模块加载时把入口挂到独立全局键 `globalThis.__NEARCA_TOKEN_DETAIL_SHEET__`，`TokenDetailPanels.jsx` 只加一行 `export {…} from './TokenDetailPanel.jsx'` 保证它进入模块图。
-- 决定三（数据在旧层、像素在 UI）：`buildTokenDetailViewModel()` 只做「取钱包 → 聚合组 → 格式化」（余额 `formatBal`、USD `formatUsd`、价格 `formatTokenPrice`、链胶囊 `formatBal(…,4)`、池匹配与 `getPoolCategoryMeta/formatPoolApyText`），面板不重算任何数值、不 import chains/infra；`全部网络`、`实时参考价` 这类静态文案由面板用 `t(zh,en)` 给出，切语言不再依赖整页重绘。
-- 决定四（测试跟着契约走，不放宽断言）：Node 单测无 DOM/Preact，`03/05/07/13/21` 原先的 innerHTML/textContent 断言改为「视图模型契约」——截获推到桥里的 vm，断言余额/USD/价格文案、链胶囊顺序、分块条目、历史 items 与 `resolveTxDisplayParts` 输出，并额外断言旧节点 `innerHTML === ''`（证明旧层不再写 DOM）。像素与写入者交给新增 E2E 93（真实 Chrome 375×812，零 innerHTML 写入 + 行宽/字号基线 + 语言跟随 + 重复推 props 不长第二份 DOM）。
-- 后果：`061` 821→729、`060` 555→509（合计 -138，legacy 冻结只减不增），`renderTokenDetailSheet` 267→176 行；新增 E2E 93。3 组变异（旧层回写 innerHTML / 链胶囊写死中文 / 余额写死 0）均变红并还原。
-- 剩余风险：① `sheet-tx-history` 与 `sheet-tx-detail` 的 legacy innerHTML 兜底未动（另一张卡）；② `_lastTokenDetailMergedItems` 仍由旧层维护（`240-lifecycle` 的 tx 详情回退要用）；③ 缓存版本 `?v=` 未在本地递增（`sw.js`/`index-html`/`AppShellViews.jsx` 在禁改清单，需发布卡统一升版）。
-## 2026-12-01 · C3-SWAP-STATE-01：swap 状态/目录/报价进 Domain，并用 NearCAExecution.swap 发布
-
-- 背景：`100-swap-state`/`101-swap-catalog`/`110-swap-quote` 三片 1,784 行里混着目录去重、翻币对/重置、余额与 Gas 前置校验、报价防抖/过期/路由选择；同时有一个隐蔽的浏览器陷阱：`window.NearCAFramework` 只带 `src/app/main.jsx` 显式暴露的**裁剪版** named export（`getTargetChainGasReserveInfo` 等旧集合），新 Domain 符号不在里面，直接依赖会在真实页面 `TypeError`，而 Node 单测因 `safeRequire` 可用完全发现不了。
-- 决定一（纯逻辑进 Domain，DOM/缓存留旧层）：目录与链兼容、表单补丁（含「翻币对必须清金额/旧报价/Max 标记」）、按钮状态机、NEAR Gas 计划、价差闸门、报价编排决策都成纯函数；合约校验、余额读取、i18n、格式化、计时器与 DOM 写入仍由旧分片注入。`evaluateSwapButtonState` 保留原有分支顺序（执行中→源链→空金额→余额/Gas→报价中→报价错误→价差），只把外部能力换成 deps。
-- 决定二（浏览器同步桥接必须独立于 framework 全局）：新增 `src/domain/swap/swap-bridge.mjs`，用既有 `publishExecutionBridge('swap', …)` 把同一份函数引用挂到 `globalThis.NearCAExecution.swap`；旧分片解析顺序 = `NearCAExecution.swap` → 完整 `NearCAFramework` → `safeRequire`（Node 测试）→ 空对象（调用处显式失败）。这不是第二份实现，桥接测试逐项断言引用相等。
-- 决定三（阈值与文案只有一套）：价格影响 5%/15% 与横幅文案、`余额不足 (当前可用: …)`、NEAR Gas 0.02/0.03/0.005 与 MPC 叠加 0.01 全部收敛到 Domain 常量/函数，旧层不再复制字符串或数字。
-- 后果：三片 1,784→1,480 行（-304），legacy 冻结只减不增；新增 6 个 Vitest 文件 71 例（切币清金额、余额不足文案、4%/5%/15%/22% 价差、NEAR Gas 已知答案、Arc 取整、桥接符号齐全），5 组变异全部变红并还原；`npm run build` + `npm run check` 全绿（Vitest 1,867 例、`node --test` 327 例）。
-- 剩余风险：① `140-token-picker` 的换币选择（`selectSwapToken`）不在本卡白名单，仍由旧层 `resetFormFields` 清金额；换币选择的状态补丁尚未下沉（Domain 目前只覆盖翻币对/金额/重置），需在 140 迁移时统一收敛。② `110` 的 `buildSwapQuoteView`/路由徽标仍走 `getSwapPlanDomain()`（framework 优先、缺失时旧表达式兜底 + `console.warn`），因为 `test/35` 明确要求该回退留痕；浏览器里 framework 无此符号时继续走兜底。③ 6 处 `?v=` 缓存版本未在本卡递增（相关文件在禁改清单内），集成提交时必须一起升版。
-
-## 2026-12-01 · UI-WALLET-PAGES-01：首页/资产列表/换币/收款四页搬进 Preact，换币双清收敛到 Domain
-
-- 背景：`050-token-list`(520)、`140-token-picker`(438)、`070-home`(60)、`090-receive`(190) 四片共 1,208 行里，聚合/排序/搜索一半在旧层、一半已经在 `fw.mount*` 里预演，每处还留一份「框架缺失时自建 HTML」的兜底（13 处 innerHTML/textContent 直写）；上一张 swap 卡在 DECISIONS 里明确留下「`140` 的 `selectSwapToken` 仍由旧层 `resetFormFields` 清金额，补丁未下沉」的尾巴。
-- 决定一（业务进 Domain，注入不 import）：`src/domain/wallet/token-list-tables.mjs`（核心符号/主链映射/NEP-141 定义/LST 元数据/0.05 阈值）是静态表唯一数据源，`token-list-groups.mjs` 只做「符号 → 多链条目」聚合，`token-list.mjs` 只做可见性/排序/小额拆分/组合总 USD；`token-picker.mjs` 承载查询归一、字段匹配（swap 侧含 networkName、limit 侧不含）、源链过滤、链胶囊顺序与临时补位、自选、余额优先排序与 80 行截断、Solana 联想去重。价格、目录、ERC-20 余额、`t`、格式化全部由旧层注入 —— Domain 不 import UI/State/Chains/Infra，也绝不产出默认价或 0 余额（未知一律 `null` → UI `--`）。
-- 决定二（换币双清的唯一实现）：`planSwapTokenSelect`（`domain/swap/form-state.mjs`）返回 `{nextFromAssetId,nextToAssetId,amountCleared,domIds,patch}`：切源币必清金额+旧报价+Max 快照；切目标币非翻转只清收款地址与旧报价；选中项等于对侧时自动翻转。`planLimitTokenSelect`（`domain/limit/token-select.mjs`）统一限价侧的合约对回退与「金额/目标价/池/授权/链可用性/错误」清单。旧层只做 `Object.assign(st.swap, patch)` + 既有 `resetFormFields(domIds, target, defaults)` 清 DOM，业务判定一律回 Domain —— 这就是上一卡标注的尾巴。
-- 决定三（写入者唯一，外壳不改）：`#home-unified-asset-list`、`#token-picker-list`、`#receive-network-pills`、`#receive-addr-value` 都是 `AppShellViews.jsx`/`CoreSheets.jsx` 里已注册的 PanelSlot，沿用 `mountAssetList`/`mountTokenPicker`/`mountTokenPickerPills` 与 `setPanelProps` 推 props；`TokenListPanel.jsx`（原 `AssetListPanel` 实现迁入，原文件变 re-export 壳）与 `SendReceivePanels.jsx` 的 `applyReceiveSheet` 是各自区域的唯一写入者。Hero 的五个固定节点（`#hero-near-id`/`#hero-total-usd`/`#btn-hero-register-near`/`#header-wc-dot`/`#hub-wc-count-badge`）与 `#receive-addr-label` 在禁改外壳里，只能由 `HomePanel.jsx`/`applyReceiveSheet` 以 textContent/Preact 文本落笔（与 `NearKeysPanel` 同一约定）；`#header-account-label` 与 `NEAR CA` 徽标本来就由 `AppHeader` 按 state 渲染，旧层这两处直写直接删除，避免两棵树抢同一节点。
-- 决定四（桥的形态与失败姿态）：`main.jsx` 在白名单外，无法新增 `mountHomePanel`/`mountReceivePanel`，因此两个面板模块加载时把入口挂到独立全局键（`__NEARCA_HOME_PANEL__` / `__NEARCA_RECEIVE_PANEL__`），由已经在模块图里的 `AssetListPanel.jsx`（re-export）与 `SendReceivePanels.jsx`（main.jsx 直接 import）保证被执行。缺桥时只告警一次并保持 `--` 空态，绝不回退 innerHTML 双渲染；Domain 缺桥抛 `TOKEN_LIST_DOMAIN_UNAVAILABLE`/`TOKEN_PICKER_DOMAIN_UNAVAILABLE`。
-- 决定五（测试跟着契约走）：Node 单测没有 DOM/Preact，`01/02/03/09/10/18` 原先对四页的 innerHTML/textContent 断言改为「视图模型契约」（并且新增「旧层 innerHTML 仍为 ''」的反向断言）；真实 DOM/像素/写入者交给 E2E 94（真实 Chrome 375×812 + innerHTML setter 计数）。新增 4 个 Vitest 文件 37 例，其中 `wallet-pages-wiring.spec.mjs` 加载真实 `src/ui-controller.js`，用计数包装的 Domain 桥证明四个分片真的在调 Domain，并断言全程 innerHTML 0 次。
-- 后果：四片 1,208→690 行（`050` 520→141、`070` 60→55、`090` 190→164、`140` 438→330），legacy 37,671→37,154（冻结基线重锚）；`npm run build` + `npm run check` 全绿（Vitest 137 文件 1,938 例、`node --test` 329 例）。5 组变异（050 回写 innerHTML、切源币不清金额、Hero 无条件覆盖、换币行忽略链筛选、小额阈值 0.05→0.5）全部变红并还原。
-- 剩余风险：① `050` 保留 `DEFAULT_VISIBLE_SYMBOLS`/`PRIMARY_CHAIN_BY_DEFAULT_SYMBOL` 两个只读引用，因为 `060-token-detail`/`080-send`（禁改）直接引用它们；值优先取 Domain 桥，缺桥退回同值字面量。② Hero 与 `#receive-addr-label` 在 `AppShellViews.jsx`/`CoreSheets.jsx` 内部，落笔方式是 textContent 而非 vdom diff（外壳改成 PanelSlot 后应一并迁走）。③ 二维码仍是 `000-core` 的 `renderQrInto` 共享画布（`130` 同源，含 `qrcode.min.js` 懒加载），面板只注入绘制能力。④ 4 处 `?v=` 缓存版本未在本卡递增（`sw.js`/index-html 在禁改清单），发布卡统一升版。
-## 2026-12-01 · 工具类四片（190-mining / 200-solana-rent / 220-contacts / 169-earn-helpers）下沉：挖矿/租金/联系人/质押前置进 Domain/Chains
-
-- 背景：`190-mining`/`200-solana-rent`/`220-contacts`/`169-earn-helpers` 共 900 行里，KPI 文案、阈值行三元表达式、打款记录 map、销毁清单 `reduce`、WSOL 常量、质押最低量与原生 Gas 两支判断、APY/锁定期/手续费文案都写在分片里，同一口径在不同函数中各写一遍（如 `totalSol` 在 200 的两处各 reduce 一次）。
-- 决定一（展示整形进 Domain，文案仍靠注入的 `t`）：`domain/tools/mining.mjs` 的 `buildMiningTelemetryView` 一次产出 KPI 文案/阈值行/份额计数/打款记录，`domain/tools/solana-rent.mjs` 的 `buildRentReclaimView` 一次产出鉴权提示、预览弹窗 `detailRows` 与销毁二次确认文案。分片只按 id 写节点、只调 `openTxPreviewModalAsync`。缺值一律 `--`/`null`，`amount === 0` 与「没有金额」严格区分。
-- 决定二（链语义留在 Chains）：`chains/solana/rent.mjs` 增 `selectReclaimAccounts`/`defaultRentSelection`（空账户/粉尘计数、选中集合、可回收 SOL、WSOL 以外的销毁清单）。分片里本地的 `WSOL_MINT` 字面量与两处 `reduce(rentSol)` 删除，复用 `SOLANA_WSOL_MINT`（`transfer.mjs` 唯一实现）。
-- 决定三（联系人地址校验：Domain 定规则、Infra 供原语）：`domain/contacts/address.mjs` 负责 EIP-55（混合大小写必须命中校验和）与 Solana（base58 解码必须 32 字节）判定，`keccak256`/`base58Decode` 由调用方注入；BTC/TRON/PRL/NEAR/QTC 的编码校验仍由 crypto 引擎以 `fallbackValidate` 端口注入——不把编码层搬进 Domain（会与 `domain/contacts` 既有的「不依赖 Chains/Infra」约定冲突）。缺原语时显式失败（`CONTACT_EVM_CHECKSUM_UNAVAILABLE`/`CONTACT_SOL_DECODER_UNAVAILABLE`），绝不放行。
-- 决定四（质押前置与预览只有一套）：`assertStakePreconditions`（最低质押量 + wrap-supply 原生缺口 + 链级 Gas buffer）落在 `domain/earn/execute.mjs`，错误码文案落 `errors.mjs`；`buildStakePreviewView` 落 `domain/earn/pools.mjs`。169 的 6 个 `fw.*` 直读包装改为复用 170 已声明的 `earnUiFn`（同一解析链：`NearCAExecution.earnUi` → `NearCAFramework` → `safeRequire`），不再各写一份 `window.NearCAFramework` 探测。
-- 后果：四片 900→829 行（`190` 236→232、`200` 244→235、`220` 121→118、`169` 299→244），legacy 37,671→37,600。新增 4 个 Vitest 文件 45 例真调用断言（EIP-55 官方向量、Solana 31/32 字节反例、租金选中/销毁已知答案、挖矿时间戳 1795184040、质押 8+0.12 缺口）。5 组变异全部变红并还原。`npm run check` 全绿。
-- 剩余风险：① `220-contacts` 只减 3 行——地址校验的真实实现搬到 Domain 后需要一层「Domain + crypto 原语」适配器，行数被抵掉，后续随 Preact `ContactsPanel` 接管校验可整段删除；② 挖矿的 RPC 抓取仍在 `mining-pro.js`（白名单外，属 Chains/Infra 范围的下一张卡）；③ `npm run check` 里 `test/93` 的 USD 断言存在**既有**竞态（后台刷新用空响应覆盖行情），本卡在空闲机器上全绿、基线 HEAD `f6b2b62` 在同样负载下也能复现 327/1，非本卡引入，需另开卡把该断言改为等待终态。
+# 架构决策记录（ADR）
+
+
+
+> 规则：每做一个影响结构、选型、行为的决定，追加一条；写“为什么”，而不只是“做了什么”。新对话的 AI 先读最近几条，避免推翻已有决定或忘记原因。
+
+> 格式：日期 · 标题 / 背景 / 决定 / 后果。
+
+
+
+## 2026-11-29 · 采用四层架构，依赖只能向下
+
+- 背景：每次改动不是引入新 bug，就是旧 bug 没修好；AI 常把逻辑写进前端；`ui-controller` 同时包含视图、业务、链调用。
+
+- 决定：UI → Domain → Chains → Infra 四层，依赖方向用 `dependency-cruiser` 强制检查（`npm run check:deps`）。
+
+- 后果：新代码必须放入对应目录；违规时构建失败。
+
+
+
+## 2026-11-29 · 逐步迁移，不推倒重写
+
+- 背景：功能多（兑换、永续、限价、质押、WalletConnect、DApp 浏览器），钱包已在手机上运行，重写风险大。
+
+- 决定：用“特征测试 → 新模块 → 薄封装替换 → 清理”的五步法逐块迁移（见 DEVELOPMENT_GUIDE §2.4）。
+
+- 后果：过渡期会同时存在新模块与旧分片；旧分片不得再堆新功能。
+
+
+
+## 2026-11-29 · 测试策略：真实行为测试 + 特征测试，淘汰“读源码找文字”
+
+- 背景：旧测试约 1291 处检查是读源码找文字，测试全绿但实际有问题。
+
+- 决定：新测试放 `test/unit/*.spec.mjs`（Vitest）；关键密码学用公开向量/独立实现对照；迁移前先写特征测试；旧测试按“浏览器端到端保留、构建同步测试迁移期保留、读源码测试逐步替换”处理。
+
+- 后果：`npm run check` = 边界检查 + Vitest + 旧测试。
+
+
+
+## 2026-11-29 · Infra 以 ES 模块编写，打包成全局脚本 `src/infra.js` 供旧代码使用（过渡桥）
+
+- 背景：旧代码是全局 IIFE 脚本，不能直接 `import`。
+
+- 决定：`src/infra/*.mjs` 为源码，`scripts/build-infra.js`（esbuild）打成 `src/infra.js`（全局 `NearCAInfra`，同时 CommonJS 导出以兼容 Node 测试），在 `index.html`、`sw.js`、`sync-assets.js` 中先于其他脚本加载。
+
+- 后果：`src/infra.js` 是生成文件（已加入 .gitignore）；最终阶段统一 Vite 构建后这座桥会拆除。
+
+
+
+## 2026-11-29 · RpcPool 只管“选节点/冷却/对冲”，响应是否失败由各链决定
+
+- 背景：Solana/EVM/NEAR 各写一份故障切换循环，错误分类与冷却时长不同。
+
+- 决定：`createRpcPool({endpoints, cooldownStore, shouldCooldown})`，attempt 返回 `success / retry(cooldownMs) / fatal(error)`；支持延迟对冲（`hedgeDelayMs`）与本地代理优先（`preferFirstAlone`）。
+
+- 后果：新链接入不得再手写 `for (url of endpoints)`。
+
+
+
+## 2026-11-29 · 确定性错误不冷却节点，也不换节点
+
+- 背景：发现 Solana 旧代码里确定性错误的 `throw` 被同一 `try` 的 `catch` 吞掉，白白请求备用节点并误冷却健康主节点。
+
+- 决定：用 `fatal(error)` 表达“业务层已确定的错误”，立即抛出；revert/参数无效/余额不足属于此类。
+
+- 后果：已有测试覆盖（`legacy-rpc-characterization.spec.mjs`）。
+
+
+
+## 2026-11-29 · WalletConnect 钱包图标使用仓库 Logo 的 GitHub raw 链接
+
+- 背景：`icons` 指向 `near.org/favicon.ico`，DApp 加载失败显示文字图标；钱包是原生应用，没有自己的网站。
+
+- 决定：使用 `raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-{192,512}.png`。
+
+- 后果：仓库必须保持公开，Logo 文件不能删除或改名；将来有自有域名后应改成自有链接。
+
+
+
+## 2026-11-29 · 技术选型方向（尚未全部落地）
+
+- 构建：最终统一用 Vite 单次构建（ES 模块 + 按需拆分），拆除 `src/parts/` 拼接与全局变量。
+
+- 语言：新代码目前用 JS + JSDoc（`.mjs`）；计划逐步迁移到 TypeScript，且迁移顺序与分层顺序一致（Infra → Chains → Domain → UI）。
+
+- 理由：先把“边界”立住，再加类型，避免同时做两件大事导致无法定位问题。
+
+
+
+## 2026-11-30 · 钱包 secret 与 public 分离，Vault 只存 secret
+
+- 背景：`near_ca_wallets_v1` 把 mnemonic/各链私钥与余额混在一个 wallet 对象里，`window.NearCAState.getActiveWallet()` 原样返回，UI 可读明文。
+
+- 决定：新增 `WalletPublic`（地址/余额/设置）与 `WalletSecret`（助记词/私钥）；`NearCAState` 只持有 public；secret 只进 `src/infra/vault` 的加密信封；新增字段若名字像 secret 默认归 secret。
+
+- 后果：UI 取数接口、签名路径、启动页锁屏检测都要改为 public/vault 两套；迁移必须先加密回读校验，再删旧明文。
+
+
+
+## 2026-11-30 · Vault 密钥交给系统安全区 + 生物识别，不加 App PIN
+
+- 背景：用户要求“只要生物识别就能解锁”，与 AGENTS §9 一致；生物识别本身不能当 KDF。
+
+- 决定：随机主密钥加密 secret；主密钥由 iOS Keychain / Android Keystore 托管，读取时用 Face ID/指纹（系统密码兜底）授权；无锁屏设备降级为设备绑定密钥并提示；不引入应用内 PIN，不使用 iCloud Keychain 同步。
+
+- 后果：NativeVault 插件需要真机验证覆盖安装/重签名/升级/卸载重装；换机/卸载丢 key 时靠助记词恢复。
+
+
+
+## 2026-11-30 · 执行方式：安全优先的纵向切片，不做一次性大爆炸
+
+- 背景：86 个旧分片、50,106 行，43 个 `ui-controller` 分片共享一个 IIFE 作用域；旧测试大量是“读源码找文字”。
+
+- 决定：一条连续执行线 + 看板卡片；每个切片穿透 UI/Domain/Chains/Infra，做完删旧代码；层只作为依赖方向，不作为施工顺序。安全/护栏/测试可并行，UI 切片串行。
+
+- 后果：不追求一次性提交；`src/parts` 只减不增；每片必须真测试 + E2E + 本地 commit。
+
+
+
+## 2026-11-30 · Vault v0 只是基础，尚未接入 App
+
+- 背景：本轮实现了加密信封、key provider、vault store、public/secret 拆分与测试，但没有 NativeVault 插件，也没有切换现有状态存储。
+
+- 决定：明确标注“未接入”；现有 App 仍走明文 `near_ca_wallets_v1`，不得对外宣称已安全。
+
+- 后果：下一步必须先做 NativeVault + 迁移 dry-run + 状态接入，再谈切片。
+
+
+
+## 2026-11-30 · 护栏：legacy 只减不增 + UI 全局耦合只减不增
+
+- 背景：计划要求“旧分片不再堆新功能”，但靠人自觉不可靠；UI 继续新增 `window.NearCA*` 会让迁移永远无法收口。
+
+- 决定：`scripts/check-legacy-freeze.js` 以 `docs/legacy-inventory.json` 为基线，禁止新增/变大 `src/parts` 分片；`scripts/check-ui-globals.js` 以 `docs/ui-globals-baseline.json` 为基线，禁止新增 `window/globalThis.NearCA*` 引用；两者接入 `npm run check`。
+
+- 后果：迁移时只允许删旧代码；如确需改旧分片，先说明原因并更新基线，不能悄悄加回去。
+
+
+
+## 2026-11-30 · NativeVault 用 GitHub Actions 免费 runner 编译验证
+
+- 背景：本机没有 JDK/Android SDK/Xcode，但仓库已有 Android/iOS workflow；CI 可以编译但不能替代真机生物识别/Keychain 验证。
+
+- 决定：Android `NativeVaultPlugin.java` 用平台 Keystore + `BiometricPrompt.CryptoObject`；iOS `NativeVaultPlugin.swift` 用 Keychain + `SecAccessControl(.userPresence)`；两个 workflow 拷贝/注册插件，并把测试步骤改为 `npm run check`。
+
+- 后果：分支 `refactor/layered-architecture` 的 APK/IPA 已编译通过；**插件尚未接入 JS/状态**，现有 App 仍走明文。iOS 在 feature branch 上不再 rebase main 推送 SideStore source，只有 main 才提交该文件。
+
+
+
+## 2026-11-30 · A4 vault 接入是一次性 legacy wiring 例外，基线更新后继续 freeze
+
+- 背景：`020-i18n-render` / `010-security` / `240-lifecycle` 必须改启动、保存、锁定/解锁路径才能把 vault 接上；这与“`src/parts` 只减不增”的护栏冲突。
+
+- 决定：只允许这一轮 A4 wiring；把冻结基线更新到 50,292 行，并在 `EXECUTION_PLAN` / `REFACTOR_PLAN` 写明原因；之后任何新增仍被 freeze 拒绝。业务新功能不得再进旧分片。
+
+- 后果：A4 能落地且护栏仍有效；后续切片以“删旧代码”为主，不能再靠更新基线绕过。冻结基线已从 `docs/legacy-inventory.json` 拆到 `docs/legacy-freeze-baseline.json`，`npm run inventory` 只更新报告、不再自动放宽冻结；更新基线必须显式 `node scripts/check-legacy-freeze.js --update-baseline`。
+
+
+
+## 2026-11-30 · C1 Contacts/Receive 先抽纯函数，旧分片只留 UI glue
+
+- 背景：联系人/收款的大部分逻辑是地址比较、网络兼容、QTC 过期与选项构造，适合先进 Domain；完整 UI 事件迁移牵涉 DOM 双主人，风险高。
+
+- 决定：新增 `src/domain/contacts/contact-record.mjs` 与 `src/domain/wallet/receive-addresses.mjs`；旧 `220-contacts` / `090-receive` 只调用 `window.NearCAFramework` 暴露的纯函数，地址格式校验仍暂留 `crypto-engine`（Chains 层未建）。
+
+- 后果：单元测试覆盖去重/删除/网络兼容/收款选项；E2E 20 个与旧 275 个测试全绿。旧分片行数不增长（`090` +10、`220` -5，冻结基线仍 50,292）。
+
+
+
+## 2026-11-30 · C2 Send 先抽资产/余额/Gas 纯函数，签名广播暂留旧层
+
+- 背景：`080-send` 1106 行，最容易出错的是“这个资产算不算原生、余额该读哪个字段、Gas 预留多少”；这些是纯计算，不依赖 DOM。
+
+- 决定：新增 `src/domain/send/send-asset.mjs`；旧 `080-send` 的 `isNativeSendAsset / sendDec / getWalletNativeBalanceForToken / isSendMaxSweepActive / resolveEffectiveSendGasPlan` 改为调用 Domain，签名/广播仍在 `082-send-execute`。
+
+- 后果：`080-send` 1106 → 1068 行；新增 5 个真实行为测试。WNEAR 规则明确为：符号 `WNEAR` 读 `nearNep141Balances['wrap.near']`，符号 `NEAR` + wrap.near 仍读原生余额（修复旧源码测试只查字符串、不查行为的盲区）；`test/25` 的对应源码断言删除，由 `test/unit/send-asset.spec.mjs` 接管。
+
+
+
+## 2026-11-30 · C3 Swap 先抽价格影响，阈值/无效输入可单测
+
+- 背景：价格影响是 Swap 最容易被“报价缺失/负值”搞错的地方，且逻辑完全纯；报价/路由/执行仍依赖大量 RPC 与状态，暂不搬。
+
+- 决定：新增 `src/domain/swap/price-impact.mjs`（5% high、15% critical、无效输入 none、负影响夹到 0）；旧 `100-swap-state` 只调用 Domain。
+
+- 后果：`100-swap-state` 减少 6 行；新增 3 个真实行为测试；报价/路由/执行留在旧层，后续切片继续拆。
+
+
+
+## 2026-11-30 · C4 Earn 先抽池筛选/分类/APY，链上余额查询留在旧层
+
+- 背景：Earn 的筛选、分类、锁仓费率、APY 文案是纯展示逻辑；`getEarnPoolAvailableBalance` 依赖链适配器/合约，暂不搬。
+
+- 决定：新增 `src/domain/earn/pools.mjs`；旧 `169-earn-helpers` 只调用 Domain，`getPoolCategoryMeta/formatLockTierLabel/formatPoolApyText` 的 i18n 函数由旧层注入。
+
+- 后果：`169-earn-helpers` 减少 35 行；新增 5 个真实行为测试；Perps/Limit/DApp/WC 仍留在旧层。
+
+
+
+## 2026-11-30 · C4 Perps 先抽周期/格式化/TP-SL 估算，交易与行情留在旧层
+
+- 背景：周期清洗、价格/USD 格式化、TP-SL 盈亏估算是纯函数，且最容易被非法输入搞崩；下单/保证金/行情依赖 Hyperliquid 与状态，暂不搬。
+
+- 决定：新增 `src/domain/perps/format.mjs`；旧 `160-perps-core` 只调用 Domain，默认周期常量仍保留在旧层用于兼容。
+
+- 后果：`160-perps-core` 减少 25 行；新增 4 个真实行为测试；交易/下单/行情仍在旧层。
+
+
+
+## 2026-11-30 · C4 Limit 先抽价格方向/显示价，DCL 与下单留在旧层
+
+- 背景：限价单“卖稳定币自动反转报价方向”和显示价格式化是纯函数；DCL point 换算与 Near 下单依赖链适配器/池信息，暂不搬。
+
+- 决定：新增 `src/domain/limit/price.mjs`；旧 `150-limit-orders-core` 注入 `priceInverted` 与 `isStablecoinSymbol`。
+
+- 后果：`150-limit-orders-core` 减少 2 行；新增 4 个真实行为测试；DCL/Near 下单仍在旧层。
+
+
+
+## 2026-11-30 · ChainAdapter v0 只暴露 sendTransfer，先让 C2 消费者定义接口
+
+- 背景：按 strangler 规则，不能先造完整 `buildTx/sign/broadcast` 适配器再找消费者；C2 Send 的 `dispatchOnChainSend` 是第一个真实消费者。
+
+- 决定：`src/chains/base/chain-adapter.mjs` 只定义 `chain + sendTransfer`；`src/chains/legacy/contracts-adapter.mjs` 把 `NearCAContracts` 的 `signAndSendNearTransfer / executeNearNep141Transfer / executeSolana* / executeEvmTransfer / executePearlTransfer / executeBitcoinTransfer` 包成 5 个适配器；`src/domain/send/dispatch.mjs` 按资产链选适配器。Domain→Chains 是允许方向，UI 不直接 import Chains。
+
+- 后果：`082-send-execute` 的链分支从 49 行降到 17 行；新增 5 个真实行为测试；接口仍窄，等签名/广播原生实现落地再扩展，避免凭空设计。
+
+
+
+## 2026-11-30 · 金额/Gas 抵扣计划进 Domain，Send/Swap/Limit/Perps 共用一份
+
+- 背景：`formatMaxDecimalString`、`computeExactMaxSpendable`、`resolveNativeFeeDeductPlan` 原本只在 `101-swap-catalog` 定义，却被 Send/Swap/Limit/Perps 通过共享 IIFE 作用域调用；这是“看起来共用一个函数，实际没有模块边界”。
+
+- 决定：搬到 `src/domain/amounts/fee-plan.mjs`，contracts 与余额查询由调用方注入；旧分片只保留薄 delegate，`getContracts()` / `getWalletChainNativeBalance` 在旧层注入。
+
+- 后果：`101-swap-catalog` 减少 152 行，旧分片总量降到 50,002 行；新增 6 个真实行为测试；所有 gas precision 旧测试仍 275/275 绿。
+
+
+
+## 2026-11-30 · C4 Earn 可用余额也进 Domain，合约查询由调用方注入
+
+- 背景：`getEarnPoolAvailableBalance` 的 Burrow/Aave 原生+包装、Token Stake、Native Stake 分支是纯选择逻辑，只是偶尔调用 `contracts.resolveWalletPoolTokenBalance`；留在旧分片会被其他分片继续耦合。
+
+- 决定：新增 `src/domain/earn/available.mjs`，contracts 由旧层注入；旧 `169-earn-helpers` 只保留 delegate。
+
+- 后果：`169-earn-helpers` 再减少 21 行，旧分片总量 49,981；新增 4 个真实行为测试；Earn Max 旧测试仍绿。
+
+
+
+## 2026-11-30 · Framework 跨 bundle 的稳定接口必须进入模块 namespace export
+
+- 背景：`window.NearCAFramework` 最终是 Vite IIFE 的 namespace（`var NearCAFramework = ...`）覆盖了入口里手写的 `window.NearCAFramework = NearCAFramework`；只挂在 `NearCAFramework` 对象上的 `splitWalletState` 在旧分片里读不到（`.default.splitWalletState` 才有）。
+
+- 决定：旧分片要用的 domain 纯函数必须同时加入 `src/app/main.jsx` 的 `export { ... }` 列表，使其出现在 IIFE namespace 上；不依赖 `.default`，也不在旧分片里 import。
+
+- 后果：E2E 19 已验证 `window.NearCAFramework.splitWalletState` 可用；以后新增跨 bundle 接口先检查 namespace 形状。
+
+
+
+## 2026-11-30 · Vault 解锁后在 store 内缓存 session key，避免每次写入重复生物识别
+
+- 背景：`vaultStore.write()` 原先每次都 `cipher.getKey()`；NativeVault 的 `getKey()` 会触发一次生物识别，导致每次保存钱包都弹窗。
+
+- 决定：`unlock()`/`initialize()` 成功后把 key 缓存在 store 的 `sessionKey`；`write()` 优先复用，`lock()`/`destroy()` 清空。原生 cipher 的 session 只活到锁定。
+
+- 后果：解锁一次后保存不再重复弹窗；锁定后第一次写入仍会重新认证（符合预期）。
+
+
+
+## 2026-11-30 · 新用户 onboarding 直接建 vault（不再先写明文）
+
+- 背景：A4 只覆盖“启动时把旧明文迁移进 vault”；新装设备上 `ensureWalletVaultAsync` 没有旧明文就直接返回，创建/导入钱包后 `saveWallets()` 仍写 `near_ca_wallets_v1` 明文，助记词落盘。
+
+- 决定：`vault-runtime.initializeFromState(state)` 以当前内存状态为源（不读旧明文），`splitWalletState` 拆完加密 secret、只写 public，再用 `vault-store.verifyRoundTrip()` 真解密一回校验，最后删旧明文 key；`030-onboarding` 在创建/导入后、`saveWallets()` 前 `await ensureWalletVaultAsync(st)`；`240-lifecycle.ensureWalletVaultAsync` 增加“无旧明文 + 已有钱包 → initializeFromState”分支。
+
+- 取舍：verify 用 store 的 `sessionKey` 直接 `cipher.decrypt`，不调 `cipher.getKey()`，所以 native 上不会为了校验再弹一次生物识别；已初始化但锁定时 `initializeFromState` 抛 `VAULT_LOCKED`，宁可失败也不静默丢 secret。浏览器无插件仍然明文（降级路径，不假装加密）。
+
+- 后果：`src/parts` 净减 1 行（49,971）；新增 8 个 Vitest 行为测试 + E2E 20（onboarding → reload → public-only → 解锁合并），E2E 20 已做“移除 hook 必红”的变异验证；`npm run check` 全绿（Vitest 159、旧测试 276）。
+
+
+
+## 2026-11-30 · C3 Swap 执行计划进 Domain，状态/合约/i18n 由旧层注入
+
+- 背景：`getTargetChainGasReserveInfo`、`computeNetSwapOutput`、`validateSwapNearGasRequirement`、`resolveEffectiveSwapGasPlan`、`getSwapOrderStatusLabel`、`hasPendingSwapFollowUp` 是纯决策逻辑（阈值、预留模式、报价阶段、状态词条），但分散在 `100-swap-state` / `101-swap-catalog` / `130-swap-orders` 三个分片里，且被 quote/execute/lifecycle 多处通过共享 IIFE 作用域调用。
+
+- 决定：新增 `src/domain/swap/execution.mjs`；`getState().swap` 缓存、`contracts.DEFAULT_GAS_BUFFERS`、`intents.fromBaseUnits`、NEAR Gas 计划解析、`t()` 文案全部由旧层通过 deps 注入，Domain 不 import UI/Chains/Infra，也不保存 i18n 文案。
+
+- 桥接：旧分片优先读 `window.NearCAFramework`（浏览器 bundle 的 namespace export，必须同时加入 `main.jsx` 的 `export { ... }` 列表），缺失时退回 `safeRequire('./domain/swap/execution.mjs')`——因为旧测试会把 `globalThis.NearCAFramework` 临时替换成只含 mount 函数的桩，不能让这类测试因桥接缺失而崩。
+
+- 测试口径：`130-swap-orders` 里“读源码找 `order.followUpXxx`”的断言（`10-phase2`、`11-ux-audit`、`25-wave1`）改为断言 `hasPendingSwapFollowUp` 的真实行为；行为覆盖同时写进 `test/unit/swap-execution.spec.mjs`，并用变异测试确认 4 处改动都会让测试变红。
+
+- 后果：`100-swap-state` 661→563 行、`101-swap-catalog` 673→624 行、`130-swap-orders` 519→496 行；旧分片总量 49,802 行；Vitest 110→180、旧测试 275/275 全绿；`execution.mjs` 306 行（软目标 300、硬上限 600 以内）；遗留债务：`resolveSwapNearGasRequirementPlan` / `buildSwapLiveGasCacheKey` 仍留在旧层，以函数注入形式被 Domain 使用，等 NEAR Hub Gas 估算切到 Chains 时再搬。
+
+
+
+## 2026-11-30 · C2-EVM-02 EVM 转账 build/sign/broadcast 进 Chains，旧层只留校验与回退
+
+- 背景：`070-evm.part.js` 的 `executeEvmTransfer` 把余额校验、金额换算、EIP-1559 字段、签名（本地私钥 / NEAR MPC）、广播与回执混在一个函数里；但 `sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 还被 Swap、Staking、WalletConnect、DApp 复用，不能随转账一起搬。
+
+- 决定：新增 `src/chains/evm/transfer.mjs`——`buildEvmTxRequest`（EIP-1559 / legacy 字段纯函数）、`resolveEvmGasLimit`（估算 ×buffer、调用方下限、链兜底）、`encodeErc20TransferData`、`createLocalEvmSigner` / `createMpcEvmSigner`（对未签名哈希取签名并复原地址校验）、`waitForEvmReceipt`、`sendEvmTransfer`；依赖全部注入（ethers / runWithProvider / getReceipt / 签名器），不 import UI/Domain/旧全局。新增 `src/domain/send/evm-transfer.mjs` 选择签名方式（本地私钥 12% gas buffer、MPC 12.5%，保持旧数值），并把 MPC 返回的 `big_r/s/recovery_id` 归一化。`executeEvmTransfer` 只保留余额校验与最小单位换算，委托 `NearCAFramework.executeEvmTransferOnChain`；桥接缺失时显式走旧路径。
+
+- 后果：`070-evm` 905 → 889 行；新增 25 个 Vitest（字段形状、真实 ethers 签名已知答案、广播失败、回执 revert/超时、MPC 复原校验、适配器派发）与 3 个真实 JSON-RPC mock 接线测试（桥接被调用、显式回退、revert 冒泡）+ E2E 20（真实 bundle namespace 形状）；Swap/Staking/WC/DApp 仍走旧 `sendEvm*SignedTransaction`，等各自切片迁移。
+
+- 已知取舍：本地私钥路径发送地址以私钥派生地址为准（旧行为），忽略钱包记录里的 `mpcEvmAddress`；MPC 路径对签名复原地址的校验比旧代码更严（旧代码 `tx.from` 为空时放行，现在直接拒绝）。
+
+- 顺带修复：`sendNearNativeTransfer`（C2-NEAR-01 新增）只挂在 `NearCAFramework` 对象上、没进 `src/app/main.jsx` 的 `export {}` 名单，导致真实 bundle 的 IIFE namespace 上取不到；本次与 `executeEvmTransferOnChain` 一起补齐，并由 E2E 20 断言运行时形状。
+
+
+
+
+
+## 2026-11-30 · C2-EVM-FIX-01 补齐 MPC 签名接线（REVIEW-02 P1 回归修复）
+
+- 背景：C2-EVM-02 把签名搬进 Domain 后，`070-evm` 的 `chainsBridge` 只注入了 ethers / RPC / 回执依赖，漏了 `requestMpcSignature`；Domain 在 `wallet.evmPrivateKey` 为空时要求该回调，否则抛 `EVM_SIGNER_REQUIRED`，MPC 钱包（无本地私钥）转账实际被阻断。
+
+- 决定：桥接内补 `requestMpcSignature: (req) => api.requestNearMpcChainSignature(req)`，与旧 `sendEvmMpcSignedTransaction` 的调用参数（wallet / payloadHash32Bytes / path='ethereum-1' / domainId=0）保持一致；不改旧签名函数，Swap/Staking/WC/DApp 路径不受影响。
+
+- 后果：`070-evm` 889 → 891 行（仍低于基线 905）。新增 1 个真实 MPC 接线测试：钱包无 `evmPrivateKey`、有 `mpcEvmAddress` + NEAR 凭据，用真实 ethers 私钥对 unsignedHash 签名并还原成 `big_r/s/recovery_id` 形状，断言 requestNearMpcChainSignature 被调用一次、广播原始交易 `from === mpcEvmAddress`、`txHash === keccak256(raw)`、签名摘要 === `unsignedHash`、MPC gas buffer 81,250；删除桥接该行时测试即失败（已做变异验证）。
+
+
+
+## 2026-11-30 · C2-BTC-PRL-01 Pearl/Bitcoin 转账进 Chains，UTXO 规划与字节编码抽成共享模块
+
+- 背景：`050-pearl` / `060-bitcoin` 各自手写 VarInt/U32/U64 编码、地址脚本、Schnorr 签名循环、选币与手续费震荡收敛、广播；两份实现高度重复，且一旦改手续费策略就得同时改两个分片。旧测试直接调用 `buildSignedPearlTaprootTx` / `buildSignedBitcoinTaprootTx` / `pearlOutputScriptPubKey`，不能直接删名。
+
+- 决定：新增 `src/chains/utxo/{bytes,fee-plan}.mjs`（字节编码 + UTXO 选币/费率收敛纯函数，PRL 与 BTC 共用），`src/chains/{pearl,bitcoin}/transfer.mjs`（脚本构建、BIP-340 签名、本地验签、广播、可选轮询核验），`src/domain/send/{pearl,bitcoin}-transfer.mjs`（取 UTXO/费率 → 规划 → 构建 → 广播 → 核验；crypto/HTTP/广播全部注入）。旧分片保留同名函数作为薄 delegate；`NearCAFramework` 暴露 Domain 用例与纯函数，桥接缺失时抛“转账模块不可用”而不是在旧分片重建交易。
+
+- 后果：`050-pearl` 407→208 行、`060-bitcoin` 479→342 行，旧分片总量 50,292→49,452；Domain/Chains 依赖方向不变（Domain → Chains，Chains 不依赖旧全局）。新增 29 个 Vitest（真实 BIP-340 签名与 sighash 验证、输出/找零/手续费守恒、546 粉尘边界、广播失败、费率缺失、广播体解析、适配器 parity）与 3 个真实接线 `node --test`（真实签名 + 广播原始交易解析 + 桥接缺失显式报错）；变异验证：伪造 `sig64`、写死 `hasChange` 都会让测试变红。
+
+- 已知取舍：核验（轮询 `/api/v2/tx/{hash}`）默认关闭（`verifyTimeoutMs=0`），保持旧层“广播成功即返回”的交互时延；需要时可显式开启。BTC 广播仍走旧分片的主备节点轮换（`btcBroadcastRawTx`），因为节点冷却状态属于 Infra 迁移范围，本切片只注入传输函数。
+
+## 2026-11-30 · C2-SOL-01 Solana 原生/SPL 转账 build/sign/broadcast 进 Chains
+
+- 背景：`040-solana.part.js` 的 `executeSolanaNativeTransfer` / `executeSolanaSplTransfer` 把指令构建、消息编译、ATA 派生、签名（本地 seed / NEAR MPC）、广播确认混在一起，且 Swap / Perps 有 3 处直接调用这两个函数，不能直接删。
+
+- 决定：新增 `src/chains/solana/transfer.mjs`——base58 / compact-u16 / u32-u64 编解码、`buildSystemTransferInstruction`、`buildSplTransferCheckedInstruction`、`buildCreateAssociatedTokenAccountIdempotentInstruction`、`compileSolanaMessage`（账户顺序/去重/header 与旧实现一致）、`deriveAssociatedTokenAddress`（含 Ed25519 非曲线点检查）、本地 seed 与 NEAR MPC 签名器、`sendSolanaTransaction`（blockhash → 编译 → 签名 → sendTransaction → getSignatureStatuses 轮询）。新增 `src/domain/send/solana-transfer.mjs`：`toBaseUnits`、mint 精度 / Token Program 解析、SPL ATA 租金与 SOL 手续费前置校验、签名方式选择，以及 `createSolanaTransferHandlers({contracts})` 过渡接线。
+
+- 接线：`040-solana` 两个函数改为薄 delegate，注入 `callSolanaRpc` / `getCryptoEngine()` / `api.requestNearMpcChainSignature` / `validateSufficientChainBalance` / `resolveWalletChainBalance`；`contracts-adapter.mjs` 的 sol 分支优先调用 Domain 处理器（`dispatchSendOnChain` 注入），`contracts.callSolanaRpc` 缺失时显式回退旧 `executeSolana*`（有专门测试，不静默吞掉）。`src/app/main.jsx` 的 `export { ... }` 名单同时加入两个 Domain 函数，让它们出现在真实 bundle 的 IIFE namespace（E2E 22 断言形状与 guard）。
+
+- 取舍：余额 / Gas 校验仍由旧层注入的 `validateSufficientChainBalance` / `resolveWalletChainBalance` 执行（先校验再发请求的既有红线不变），Domain 不 import UI/State；SPL 租金/手续费不足的错误改为英文 + 稳定 code，其余余额不足文案仍由旧层双语抛出。本地私钥路径不额外校验 seed 派生地址与 `solAddress` 一致（保持旧行为，避免历史钱包迁移被新校验阻断），记为后续决策债。
+
+- 后果：`040-solana` 1,184 → 1,025 行；legacy 86 分片 / 49,630 行（基线 50,292）；新增 26 个 Vitest（指令/消息形状、真实 Ed25519 签名可被公钥独立验证、广播失败冒泡、status.err 与确认超时、SPL 精度 6/9、ATA 主网已知答案、MPC 签名与非法签名拒绝、适配器派发与回退）+ 4 个真实 JSON-RPC mock 接线测试 + E2E 22；3 组变异（opcode 12→11、SOL 精度 9→8、移除 dispatch 接线）均使测试变红。
+
+
+
+## 2026-11-30 · C2-SOL-FIX-01 Solana 错误映射与确认超时文案（REVIEW-03）
+
+- 背景：C2-SOL-01 的两个旧层 delegate 直接透传 Domain 的英文错误，`toUserFriendlyError` 的 `/timeout|timed out|failed to fetch/` 启发式把“已广播但未确认”改写成“网络不稳定，请重试”并丢失 txHash，会诱导用户重复转账。
+
+- 决定：`040-solana` 新增 `mapSolanaChainsError(err)`，按 code 映射为 `t(zh, en)` 双语（Gas/ATA 租金带所需与可用 SOL），并把 `code` / `txHash` / `requiredSol` / `availableSol` 挂回新 Error；两个 delegate 的 rejection 统一穿过该映射。`020-utils-crypto.toUserFriendlyError` 在网络启发式之前增加 `SOLANA_CONFIRM_TIMEOUT` / `SOLANA_TX_FAILED` / `SOLANA_GAS_INSUFFICIENT` 的 code 显式分支，文案不含 ASCII timeout/timed out/failed to fetch。
+
+- 基线：legacy freeze 是逐文件冻结，`020-utils-crypto` 因此 +24 行。本次用 `node scripts/check-legacy-freeze.js --update-baseline` 重新锚定基线（显式命令 + 本段理由）：020 725 → 749，但同次迁移里 `040-solana` 由 1184（基线上限）实际降到 1095，全仓 legacy 总行数 50,292 → 49,723（-569），整体仍只减不增。
+
+- 后果：新增 2 个真实行为测试（Domain 以 SOLANA_CONFIRM_TIMEOUT 带 txHash reject → delegate 映射后 zh 含“区块浏览器”+txHash、en 含 tx、均不再落到“网络连接超时”；真实 Domain 的 SPL 手续费不足 → zh 含“余额不足以支付交易费”与所需/可用数字且零网络请求）；删除 delegate 的 catch 或删除 020 的 timeout 分支，测试均变红（已做变异验证）。
+
+
+
+## 2026-11-30 · B1B5-GUARDS-01 src/parts 纳入依赖边界 + 文件体积门禁
+
+- 背景：`check:deps` 只扫 `src` 且 `options.exclude` 把 `src/parts` 整个排除，legacy 区既不参与“新层不得回引旧分片”的检查，也没人挡 `src/parts` 反向依赖 UI；同时缺少单文件体积上限，`src/app` 已出现 665 / 604 行的单体视图。
+
+- 决定：`src/parts` 从 exclude 移除（保留 6+2 个 build 拼接产物的 exclude），新增 depcruise 规则 `new-layers-no-legacy-parts`（`^src/(app|domain|chains|infra)/` → `^src/parts/`）与 `parts-inward-only`（`^src/parts/` → `^src/(app|[^/]+\.js)`，即只许向内引用 chains/domain/infra，不许回引 UI 与 src 根目录旧模块）。`check:deps` 改为 `scripts/check-dep-boundary.js`：跑 depcruise JSON、按 `file:line -> target` 对齐 `docs/dep-boundary-legacy-baseline.json`，新违规直接失败，**基线失效条目也失败**（强制剪枝），且脚本不提供 `--update-baseline`，放宽只能人工改 JSON 走审查。新增 `scripts/check-file-size.js`（`check:file-size` 进 `npm run check`）：新分层源码硬 600 行/超 300 行警告，`src/parts` 单分片硬 60KB，生成产物排除；存量超 600 行的 2 个文件（`ToolsAndChainSheets.jsx` 665、`PerpsView.jsx` 604）按当时行数冻结在 `docs/file-size-baseline.json`，只能变小，降到 600 行内必须删条目。
+
+- 后果：账本 module 数 92 → 184（parts 参与巡航），依赖违规仍为 0，基线 0 条；文件体积门禁 15 条 warning（300–600 行的存量债务）、0 error。变异验证：`src/app/main.jsx` 顶部加 `import './../parts/chain-contracts/020-utils-crypto.part.js';` → `check:deps` 报 `[new-layers-no-legacy-parts] src/app/main.jsx:1 -> src/parts/chain-contracts/020-utils-crypto.part.js` 退出 1；`src/domain/swap/execution.mjs` 撑到 700 行 → `check-file-size` 报 “700 lines exceeds the 600-line hard limit” 退出 1。两者验证后均已还原（`git status` 无残留）。
+
+- 取舍：depcruise 18 的 JSON 违规条目不携带行号，脚本按 import 说明符在 source 中回查行号（找不到时记 `?`）；`parts-inward-only` 目前对 `src/parts → src/parts` 不设限（分片之间靠全局而非 import），后续若要拆跨分片依赖再加规则。
+
+
+
+## 2026-11-30 · B1B5-GUARDS-01 复审收紧：审批集合锁进代码 + parts 按目标目录约束
+
+- 背景：首轮实现的“基线只减不增”只校验“违规已有对应 key + 失效条目报错”，因此往空 JSON 基线里加一条新违规边就会被当成豁免，等于门禁可被改 JSON 绕过；同样地，任何新建超 600 行文件只要追加到 `file-size-baseline.json` 就会进入 grandfather 分支；`parts-inward-only` 只匹配 `^src/(app|[^/]+\.js)`，`src` 根目录的 `.mjs/.jsx/.cjs` 反向目标逃逸。
+
+- 决定：审批集合从 JSON 移到脚本常量并锁死——`scripts/check-dep-boundary.js` 的 `APPROVED_LEGACY_EDGES`（当前空集）与 `APPROVED_PARTS_UNRESOLVED`（仅两条拼接产物引用）；`scripts/check-file-size.js` 的 `APPROVED_GRANDFATHERED`（仅 `ToolsAndChainSheets.jsx` ≤665、`PerpsView.jsx` ≤604）。JSON 基线降级为可读记录，必须是常量的子集：新增路径/新增边/提高行数/缺 line/非正整数 line/规则不符/重复条目一律失败，文件降到硬上限内仍留条目也失败（强制剪枝）。`.dependency-cruiser.cjs` 的 `parts-inward-only` 改为 `to: { path: '^src/', pathNot: ['^src/(chains|domain|infra)/', <build 拼接产物确切路径>] }`，未登记的 `src/parts` 不可解析相对引用由 `collectPartsUnresolved` 额外拦截。
+
+- 后果：`check:deps` 184 modules / 0 条豁免边 / 2 条已登记拼接产物引用；`check-file-size` 15 条 warning / 0 error；新增 `test/unit/guard-baselines.spec.mjs` 18 个纯函数行为测试（含“空审批集合拒绝任何条目”“新文件写进基线被拒”“抬高/缩小档位”）。变异验证（均已还原）：违规 import 写进 JSON 基线 → `is NOT in the approved legacy edge set` 退出 1；缺 line / line=0 → `line must be a positive integer` 退出 1；700 行新文件写进体积基线 → `NOT an approved grandfathered file` 退出 1；`PerpsView` 条目抬到 666 → 退出 1、文件涨到 605 → 退出 1、删除条目但文件仍超限 → `baseline entry is missing` 退出 1；`src/parts` 反引 `../_tmp-guard-probe.mjs` → `[parts-inward-only]` 退出 1，改引 `../chains/base/chain-adapter.mjs` → 退出 0，未登记 `require('./not-built-yet.js')` → `[parts-unresolved]` 退出 1。
+
+- 取舍：`src/parts` 的 2 条历史拼接产物引用（`./chain-contracts.js`、`./crypto-engine.js`）因分片单独巡航不可解析，登记在常量里而不是 JSON 基线；它们同样只减不增（消失即报“stale approved unresolved reference”）。
+
+
+
+## 2026-11-30 · B1B5-GUARDS-01 复审收紧 2：TS 源码纳入体积门禁 + parts 本地目标全约束
+
+- 背景：`LAYER_SOURCE_RE` 只匹配 `.js/.jsx/.mjs/.cjs`，新分层里新增的 `.ts/.tsx`（`docs/ARCHITECTURE.md` 明确新代码逐步用 TypeScript）完全不参与 600 行硬上限；`parts-inward-only` 限定 `to.path: '^src/'`，`src/parts/foo.part.js` 引用 `../../server.js` 这类解析到 `src/` 之外的本地目标不匹配规则，等于绕过“只允许向内依赖 chains/domain/infra”。
+
+- 决定：`LAYER_SOURCE_RE` 扩到 `.js/.jsx/.mjs/.cjs/.ts/.tsx/.mts/.cts`，扫描逻辑抽成 `scanLayers()` / `scanParts()`（`rootDir` 可指向临时目录），用真实临时文件做行为测试；`parts-inward-only` 改为只看解析到本地文件的依赖（`dependencyTypes: ['local']`），只放行 `src/chains|domain|infra` 与显式 build 拼接产物，仓库根/其他目录的本地目标一律拦截；bare npm / Node core / 不可解析相对引用不在该规则内（后者由 `collectPartsUnresolved` 锁死在两条已登记引用）。
+
+- 后果：`check:deps` 184 modules / 0 违规；`check-file-size` 15 warning / 0 error；guard 测试 22 个（新增 4 个真实文件行为测试：`.ts/.tsx` 超限失败、300 行以上只警告、60KB 分片失败）。变异验证（均已还原，退出码实测）：`src/domain/_tmp-huge.ts` 700 行 → `700 lines exceeds the 600-line hard limit` 退出 1；`src/app/_tmp-huge.tsx` 700 行 → 退出 1；`src/domain/swap/execution.mjs` 撑到 700 行 → 退出 1（还原后 307 行退出 0）；`src/parts/_tmp-probe.part.js` 引 `../../server.js` → `[parts-inward-only] ... -> server.js` 退出 1，同一探针引 `preact` / `path` / `../chains/base/chain-adapter.mjs` → 退出 0。
+
+- 取舍：用 `dependencyTypes: ['local']` 而不是 `pathNot` 白名单区分“本地源码 vs 外部包”——npm 包（node_modules 是 junction 时解析到仓库外）依赖类型是 `npm`/`npm-dev`，Node 核心模块是 `core`，都不会命中该规则；被 `options.exclude` 排除的 build 拼接产物不会出现在依赖图里，等价于放行。
+
+## 2026-11-30 · B4-SECRET-SCAN-01 运行时 secret 深扫（Domain 纯判断 + 旧读取路径清空）
+
+- 背景：`splitWalletState` 的深扫只认键名，挡不住“藏在字符串里的 secret”（二次 `JSON.stringify` 的缓存/日志字段、贴了前缀的 `0x` 私钥）；而浏览器 legacy 读取路径（`020-i18n-render.loadWallets`）此前也没有任何 secret 检查，命中后只会原样把字符串送进 `NearCAState`。
+
+- 决定：新增 `src/domain/wallet/secret-scan.mjs`（纯函数）：`findSecretLeaks` 深扫对象/数组，键名先归一化（去 `_`/`-` 后小写）再匹配 `mnemonic / privateKey / secretKey / seed / seedHex / seedPhrase / privateKeyHex / secret`，同时扫字符串值里的 12/24 词助记词、`0x`+64 hex，并递归解析字符串里的 JSON；**只返回路径**（如 `wallets[0].backupMeta`），绝不返回值内容。`scrubSecretLeaks` 按路径把命中的字符串叶子清空（返回新对象）。`splitWalletState` 在键名深扫之后追加值扫描，命中抛 `WalletRecordError('WALLET_PUBLIC_SECRET_LEAK')`（message 只含路径）。`020-i18n-render.loadWallets` 对旧状态用 `keys:false` 扫值（旧明文 state 的 `mnemonic` 等是设计内字段，不能当泄漏），命中后清空泄漏字符串、把路径写入 `state.walletSecretLeaks`、`console.error` 只打印路径；public 读取的 catch 不再静默，改为打印错误 code。
+
+- 兼容：`keys:false` 只忽略“真实对象上的 secret 键”，序列化字符串内部出现的 secret 键仍然算泄漏（字符串本身不该承载 secret），因此二次 stringify 不会被放过。
+
+- 基线：为守住 legacy freeze，删掉 `loadWallets` 里永远不可达的二次 legacy 回退（`primaryRaw === null && !migratedFromLegacy` 时 `legacyRaw` 必为空），`020-i18n-render` 1047 → 1044 行，全仓 legacy 49,387 → 49,385。
+
+- 后果：新增 17 个 Vitest（嵌套/数组/变体键名、JSON.stringify 残留、明文助记词、`0x` 私钥、环引用、干净 state、路径不含值、splitWalletState 拦截、scrub）；真实产物探针（build 后的 `src/state.js` + 真实 Domain 函数）验证旧状态命中→清空+记录、public 状态命中→拒绝装配；变异验证：键名只留 `mnemonic` 时 3 个测试变红，去掉 `splitWalletState` 的值扫描时拦截测试变红。`npm run check` 全绿（Vitest 285、旧测试 292）。
+
+- 已知取舍：整串恰好 12 个全小写 3–8 字母单词的普通文案会被当成助记词（宁可误报不漏报，已在测试里钉住）；浏览器无 vault 的明文降级模式本身仍在磁盘保留 mnemonic/私钥（与 A4b 的“明确降级”一致），本卡只保证它们不被当作普通字段透传到 state/UI 之外的字符串里。
+
+
+
+## 2026-11-30 · B4-SECRET-SCAN-01 复审修复（legacy 读取 fail-closed + public 变体键归入 secret）
+
+- 复审独立复现：`loadWallets` 用 `findSecretLeaks(parsed, { keys:false })` 刻意跳过字段型秘密，旧明文 `mnemonic`/`evmPrivateKey` 仍经 `normalizeWalletRecord` 装配进 `NearCAState`；`splitWalletState` 的字段拆分仍是大小写敏感匹配，`EVM_PRIVATE_KEY` / `snake_case` 变体留在 public，补扫又跑 `{ keys:false }` 不拦。
+
+- 决定：`isSecretField` 改为“登记表精确匹配 + secret-scan 键名归一化匹配”（`EVM_PRIVATE_KEY` / `sol_private_key` / `near-private-seed-hex` 均归 secret）；`assertNoSecretFieldsDeep` 带完整路径；`splitWalletState` 的 public 补扫改为完整 `findSecretLeaks(publicState)`（键名+值）fail-closed；新增 Domain 纯判断 `assertNoSecretFieldLeaks`（只报字段型秘密，抛带 `code`+`leakPaths` 的错误，不带值）；`020-i18n-render.loadWallets` 对旧明文先做该检查，命中直接抛 `WALLET_LEGACY_SECRETS_BLOCKED`，不装配、不改写/删除旧明文（留给 vault 迁移重试）；`initState` 捕获后写入 `state.walletLoadError`（code+路径）并 `console.error`，`240-lifecycle.bootstrapApp` 用 `t(zh,en)` toast 明确告知；normalize 后统一 `splitWalletRecord` 剔除空 secret 键，`NearCAState` 只留 public 字段。
+
+- 取舍：旧明文里只有字符串值残留 secret（如 `backupMeta` 里的二次 stringify）仍按原设计清空后继续装配；字段型秘密无法在同步读取里安全转交 vault，因此走显式失败（web vault / 启动迁移正常时不会进入该路径）。这段 fail-closed 接线必须留在旧读取层，故显式重锚 legacy 冻结基线：`020-i18n-render` 1047→1063、`240-lifecycle` 1034→1037、全仓 49,387→49,406（`node scripts/check-legacy-freeze.js --update-baseline`）。
+
+- 后果：新增 `test/unit/legacy-wallet-load.spec.mjs`（真实生成 `src/state.js`：字段型秘密拒绝且 state/持久化无 secret、旧明文保留、干净记录正常迁移、字符串残留清空、public 变体键不进 state）+ split 变体与 `assertNoSecretFieldLeaks` 断言；旧 `test/01` 迁移测试改为覆盖“含秘密→拒绝 / public-only→迁移”两条真实路径。变异验证：键名只留 `mnemonic` → 7 红；`isSecretField` 退回大小写敏感 → 3 红；删掉 loadWallets 的 fail-closed 接线 → legacy 2 红 + 旧 node 测试 1 红（均已还原）。`npm run check` 全绿（Vitest 31 文件 / 295、旧 `node --test` 293、依赖 0 违规）。
+
+
+
+## 2026-11-30 · B4-SECRET-SCAN-01 二次复审修复（扫描预算 fail-closed + 缺失桥接 fail-closed）
+
+- 复审独立复现：(a) `findSecretLeaks` 在 JSON 字符串 >20,000、深度 >10、节点 >5,000 时直接停止/跳过且不报告，返回空数组，真实 `loadWallets()` 因而把预算之后的 `privateKey`/助记词装进 `NearCAState`；(b) 删除 `NearCAFramework` 桥接后 `loadWallets` 跳过断言与 secret 剥离，原始 `normalizeWalletRecord` 结果仍进 state（`error:null`）。
+
+- 决定：`findSecretLeaks` 预算改为显式 fail-closed——默认 `maxDepth 64` / `maxNodes 200,000` / `maxStringLength 1,000,000`（可用 opts 收紧），任何一项耗尽抛 `SecretLeakError('WALLET_SECRET_SCAN_INCOMPLETE')`，错误只带 code/原因/路径，绝不带值；`assertNoSecretFieldLeaks` 同样继承该行为。`020-i18n-render.loadWallets` 新增 `requireWalletSecretGuard(fw)`：`assertNoSecretFieldLeaks` / `findSecretLeaks` / `scrubSecretLeaks` / `splitWalletRecord` 任一缺失即抛 `WALLET_SECRET_SCAN_UNAVAILABLE`（不装配、不改写旧明文）；vault public 读取在 `splitWalletState` 不可用时也不再回退原始 JSON；`240-lifecycle` 对两个新 code 用 `t(zh,en)` toast 告知；`saveWallets` 在 vault 模式下遇到 `WALLET_PUBLIC_SECRET_LEAK` / `WALLET_SECRET_SCAN*` 时不再回退明文 legacy key（fail-closed，避免超预算 state 把 secret 写盘）。
+
+- 取舍：预算上限按“真实 state 远小于、异常构造不放过”设，超限即拒绝加载而不是继续半扫；旧明文里只有字符串值残留时仍在清空后继续装配（字段型秘密阻塞）。
+
+- 基线：这段接线必须留在旧读取层，再次显式重锚 legacy 冻结基线：`020-i18n-render` 1063→1090、`240-lifecycle` 1037→1043、全仓 49,406→49,439（`node scripts/check-legacy-freeze.js --update-baseline`）。
+
+- 后果：`test/unit/secret-scan.spec.mjs` 新增 5 个预算行为测试（深度/节点/字符串长度耗尽抛 INCOMPLETE、默认预算完整扫描 >10 层 / >5,000 节点 / >20,000 字符串三类 payload、错误不含值）；`test/unit/legacy-wallet-load.spec.mjs` 新增 6 个真实 `src/state.js` 测试（80 层嵌套 → INCOMPLETE 且 state 为空、6,000 节点后 privateKey → BLOCKED 且只暴露路径、2 万+ JSON 字符串 → 清空后装配、无桥接 → UNAVAILABLE、initState 记录稳定 code、vault 模式拆分失败不回退明文存储）。变异验证：键名只留 `mnemonic` → 11 红；预算 fail-closed 改回静默返回 → 5 红（含真实 loadWallets 深扫）；删掉 `requireWalletSecretGuard` → 无桥接 2 红（均已还原）。真实产物探针（build 后 `src/state.js`）：深层/6,000 节点/无桥接三例 `walletCount=0`、`stateContainsSecret=false`；2 万+ 字符串用例 `scannerPaths=1`、state 无 secret。
+
+
+
+## 2026-11-30 · B4-SECRET-SCAN-01 三轮复审修复（保存路径 / 内存残留 / JSON 标量 fail-closed）
+
+- 复审独立复现：(a) vault 模式下删除 `NearCAFramework` 后 `saveWallets()` 仍跳过拆分、把含 mnemonic 的 `near_ca_wallets_v1` 明文写盘并返回 `true`；(b) 内存预置含 mnemonic 的 wallet 后再以字段型秘密的 legacy storage 调 `initState()`，返回 `WALLET_LEGACY_SECRETS_BLOCKED` 但旧内存 wallet 仍留在 `NearCAState`；(c) `findSecretLeaks` 对 `JSON.stringify(mnemonic)`（带引号的字符串标量）与 `JSON.stringify(JSON.stringify({...}))`（双重编码）返回空数组，legacy state 把它们当干净值放行。
+
+- 决定：`tryParseJsonText` 接受 `"` 开头的 JSON 字符串标量（解析结果非空且不同于原文才继续递归，避免自循环），`#json` 多层链在归并时一并收敛到外层路径；`saveWallets` 在 vault 模式下先 `requireWalletSecretGuard(fw)`，guard 不可用直接 `return false`，拆分/序列化任何异常也不再有明文回退（旧行为会把 secret 写进 legacy key）；`loadWallets` 读取前复位 `state.wallets` / `state.walletSecrets`，`initState` 的 catch 再清空 `wallets` / `walletSecrets` / `activeWalletId`，拒绝/不完整/不可用路径都不保留旧 secret。均不新增依赖、不改 vault 加密与 native 路径、不加新文案（沿用既有 `WALLET_SECRET_SCAN_*` toast）。
+
+- 取舍：`saveWallets` 在 vault 模式下不再“vault 故障时回退明文保底”，故障时宁可本次不落盘（public 列表由 vault 存储与下次保存恢复），以杜绝明文 secret 落盘；读取失败时清空内存 wallet 也意味着 UI 立即变为无钱包状态，由既有 `walletLoadError` toast 告知。
+
+- 基线：这段 fail-closed 接线仍必须留在旧读写层，显式重锚 legacy 冻结基线：`020-i18n-render` 1090→1100、全仓 49,439→49,449（`node scripts/check-legacy-freeze.js --update-baseline`）。
+
+- 后果：`test/unit/secret-scan.spec.mjs` 新增 5 个 JSON 标量/多编码测试（单层标量、双重对象、双重标量、编码链超预算 INCOMPLETE、普通引号字符串不误报）；`test/unit/legacy-wallet-load.spec.mjs` 新增 5 个真实 `src/state.js` 测试（无桥接 saveWallets 不写盘、不完整 bridge 同样拒绝、预置污染 state 后 initState 清空、UNAVAILABLE 路径清空、直接 loadWallets 抛错先复位、JSON 标量与双重编码清空后装配）。变异验证：键名只留 `mnemonic` → 7 红；禁用 JSON 标量解析 → 6 红；`saveWallets` 还原旧的明文回退 → 3 红；删掉复位/清空 → 3 红（均已还原）。`npm run build` / `npm run check` 全绿。
+
+
+
+## 2026-11-30 · B4-SECRET-SCAN-01 四轮复审修复（前缀/大小写助记词 + vault runtime fail-closed + 缓存版本）
+
+- 复审独立复现：(a) `findSecretLeaks({note:'Recovery phrase: <12 词>'})` 与大小写变体返回 `[]`，`JSON.stringify` 包裹的前缀文本同样漏过，legacy load 会把 `note` 原样留在 state；(b) `vaultInitialized === true` 但 `state.vault === null` 时 `saveWallets()` 落在明文分支写 `near_ca_wallets_v1` 并返回 `true`；(c) 缓存版本未按 AGENTS §5 递增；(d) `REFACTOR_PLAN.md` 进度行仍写 49,439。
+
+- 决定：`isMnemonicText` 不再要求“整串恰好 12/24 词且全小写”，改为按 `[^A-Za-z]+` 切分统计连续 3–8 字母单词，连续 12 个即命中（24 词自然覆盖）；数字/标点/引号/下划线断开序列，避免把长标识符当单词。`saveWallets` 改为 `if (state.vaultInitialized)` 进入 vault 分支，`state.vault` 缺失时打印稳定 tag 并 `return false`，不写 public/legacy/明文任何键；`test/09`、`test/10` 的缓存版本下限断言由 `v6.NN` 改为跨主版本比较（语义仍是 `>= v6.27/6.28/6.29/6.37`），缓存版本 `6.99 → 7.00` 同步 6 处。
+
+- 取舍：助记词识别比旧实现更宽，连续 12 个 3–8 字母单词的英文长句仍可能被判为助记词（宁可误报不漏报，已用三段普通文案钉住不误报）；vault 已初始化但 runtime 不可用时 saveWallets 本次不落盘，由调用方 toast/A4b 迁移路径恢复。
+
+- 基线：这段 fail-closed 接线必须留在旧保存层，显式重锚 legacy 冻结基线：`020-i18n-render` 1100→1106、全仓 49,449→49,455（`node scripts/check-legacy-freeze.js --update-baseline`）。
+
+- 后果：`test/unit/secret-scan.spec.mjs` 新增 4 个测试（前缀助记词、全大写/混合大小写、JSON.stringify 包裹前缀、普通长句不误报）；`test/unit/legacy-wallet-load.spec.mjs` 新增 3 个真实 `src/state.js` 测试（前缀 note 清空后装配、大写 + JSON 包裹双字段清空、`vaultInitialized=true`/`vault=null` 时 saveWallets 返回 false 且零明文键）。变异验证：还原整串/小写匹配 → 5 红；还原 `state.vaultInitialized && state.vault` → 1 红（均已还原）。`npm run build` / `npm run check` 全绿（Vitest 31 文件 / 325、旧 `node --test` 293、依赖 0 违规、freeze 86/49,455 = baseline）。
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 通用 EVM 合约调用走 Chains + Domain，旧实现降级为显式兜底
+
+- 背景：`sendEvmSignedTransaction` / `sendEvmMpcSignedTransaction` 被 Swap、Staking、WalletConnect、DApp、Earn 共用，内含 approve 顺序、gas 覆盖、MPC 签名与回执确认；C2-EVM-02 只迁了原生/ERC-20 转账，这些路径仍直连旧实现。
+
+- 决定：新增 `src/chains/evm/call.mjs`（任意 calldata、approve 计划含 USDT 归零、批量步骤、回执 revert/超时复用 `transfer.mjs`）；新增 `src/domain/send/evm-signer.mjs`（签名方式选择：`mode=auto/local/mpc`）与 `src/domain/send/evm-call.mjs`（approve → 复核 allowance → 主调用、失败 stage、批量步骤、`mapEvmSendError` 文案映射，`t` 由旧层注入）；`070-evm` 的两个旧函数变薄 delegate（保留原名与 `{ txHash, explorerUrl, receipt }`），`071/110/135/230` 统一调用 `sendEvmContractCall`，批量步骤整批交给 `executeEvmStepsOnChain`。
+
+- 旧路径：迁移前的两套实现逐行搬入 `src/chains/legacy/evm-send.mjs`（依赖全注入），仅当 `executeEvmContractCallOnChain` 缺失时调用并 `console.warn` 留痕；桥接存在但业务失败时直接抛错，绝不回退（避免重复广播）。
+
+- 取舍：WalletConnect 保持既有实际语义（旧 `sendEvmSignedTransaction` 从未导出，实际一直走 MPC），用 `mode='mpc'` 显式固定；approve gas 沿用旧 buffer（本地 1.0、MPC 1.25），主调用 1.2/1.25；带 `approvalToken` 的主调用不套用调用方 gasPrice/gasLimit（旧行为）。
+
+- 后果：`070-evm` 892→717、`071-evm-transfers` 580→537、`110-staking-execute` 526→524、`135-near-storage-misc` 997→993、`230-walletconnect` 796→795、`140-exports` 124→124；legacy 总行 49,387→49,162。新增 12 个 Vitest + 6 个真实 JSON-RPC mock 接线测试（含 MPC 注入、批处理、桥接缺失回退留痕）+ E2E 21 形状/守卫断言；变异验证：反转 approve 顺序、把 MPC 分支写死为本地私钥，测试均变红。
+
+
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：跨链 batch 按步绑定链、EVM 私钥留在 Chains
+
+- 背景：Artifact 审查发现三处缺陷：① `executeEvmStepsOnChain` 允许每个 step 用 `chainId` 改写链，但旧层只按初始 `chainKey` 注入一次 `runWithProvider`/`getReceipt`，跨链 batch 的后续步骤可能在错误网络上广播；② `src/domain/send/evm-signer.mjs` 在 Domain 直接读 `wallet.evmPrivateKey`，并把原始 wallet（含 EVM 私钥）传进 MPC 回调；③ REFACTOR_PLAN/ARCHITECTURE 仍把本卡列为未完成。
+
+- 决定：① Domain 新增注入式 `createChainDeps(resolvedStep)`，Chains `sendEvmCallSteps` 每步优先使用 step 自带的 `runWithProvider`/`getReceipt`；缺工厂且存在跨链步骤时显式抛 `EVM_CROSS_CHAIN_BATCH_UNSUPPORTED`（宁可拒绝也不在错误链发送）。② 签名器解析整体移入 `src/chains/evm/signer.mjs`：私钥只在 Chains 内读取，MPC 请求只含 `{ payloadHash32Bytes, path, domainId }`，钱包由旧层注入点 `(req) => api.requestNearMpcChainSignature({ ...req, wallet })` 绑定，Domain 不再接触私钥或原始 wallet 进回调。
+
+- 取舍：MPC 回调保持“旧层绑定钱包”的形式，而不是把 NEAR 字段白名单化下传——旧层 `requestNearMpcChainSignature` 依赖 `ensureWalletSigningKeysAsync` 的助记词自愈（缺 near 私钥的历史缓存钱包），裁剪 wallet 会触发 Pearl/BTC 重复派生并有回归风险；安全边界改为“Domain/Chains 不传钱包、私钥只在 Chains 签名流程内”，测试断言回调参数不含 wallet 与私钥。本地私钥路径用 `JSON.stringify(result)` 断言结果不带私钥。
+
+- 后果：`070-evm` 717→721 行（+4 注释与工厂注入），`src/domain/send/evm-signer.mjs` 删除（等价实现迁到 Chains），legacy 总行 49,166（基线 49,387）；新增 2 个 Vitest（跨链 batch 分别发往正确链 RPC、缺工厂显式拒绝）+ 1 个真实 JSON-RPC 跨链接线测试 + MPC 回调边界断言（Vitest + test/34）；变异验证：注释掉按链 deps、给 MPC 请求加回 `wallet` 均使测试变红。
+
+
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：签名能力在 Chains 边界解析为 opaque capability
+
+- 背景：上一轮把私钥读取移进 `src/chains/evm/signer.mjs`，但旧层仍把完整 `wallet`（含 `evmPrivateKey`）作为 Domain 用例入参传入，Domain 再转交给 Chains 解析；`executeEvmTransferOnChain` 同样接收 wallet。Domain-visible args 仍持有私钥对象，不满足“私钥只出现在 Chains 签名流程内”。
+
+- 决定：`src/chains/evm/signer.mjs` 导出 `createEvmSignerCapability({ wallet, ethers, requestMpcSignature, mode, mpcPath })`，在 Chains 边界一次性解析签名方式，返回 `{ mode, signer, fromAddress, bufferBps }`；`signer` 只暴露 `address` 与 `signTransaction(txRequest)`，私钥被闭包在 Chains 内部。旧层（`070-evm` 的 `sendEvmContractCall` / `sendEvmStepsOnChains` / `executeEvmTransfer` 桥接）先调用该工厂，再把 `signer/fromAddress/mode/bufferBps` 交给 Domain；Domain 的 `executeEvmContractCallOnChain` / `executeEvmStepsOnChain` / `executeEvmTransferOnChain` 不再接受 `wallet`、`requestMpcSignature`、`mpcPath`，缺能力时显式抛 `EVM_SIGNER_REQUIRED`。MPC 钱包绑定继续留在旧层回调闭包（090 的助记词自愈语义不变）。
+
+- 后果：Domain 入参/返回值/错误上下文都不含 wallet 或私钥，`NearCAFramework` 新增 `createEvmSignerCapability`（E2E 21 断言之）。测试新增：capability 形状与无密钥断言、Domain 缺能力拒绝、真实接线断言 Domain 入参无 `wallet`/`evmPrivateKey`/`requestMpcSignature`/`mpcPath` 且本地私钥值不出现在可见参数（Vitest + test/32 + test/34）；变异（把 wallet 塞回 Domain 入参）会使接线测试变红。
+
+
+
+
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：未知 step chainId fail closed，禁止回退初始链 RPC
+
+- 背景：第 3 轮 Contract 审查指出，注入 `resolveChain` 后若某步显式 `chainId` 解析为 null，Domain 仍保留初始 `chainKey` 并把未识别的 `chainId` 原样塞进交易，随后 `createChainDeps` 用初始链 RPC 成功广播（可能发到错误网络）；同时 `test/27` 仍以 `readFileSync + includes` 源码字符串冒充授权复核的行为验证。
+
+- 决定：`executeEvmStepsOnChain` 在任何 RPC/广播前完成链解析校验——显式 `chainId` 无法解析到同一 id 的已知链即抛稳定错误码 `EVM_UNSUPPORTED_CHAIN`（携带 `stepIndex`/`chainId`），存在跨链步骤却缺少 `resolveChain` 时同样拒绝；链解析校验单点放在 Domain（`070` 不新增守卫，保持分片行数不增）。只有“显式 chainId 等于初始链”或未注入解析器的单链批量保持原有语义（不改变既有调用方）。错误文案由 `mapEvmSendError` 补中英双语。
+
+- 后果：新增 Vitest（resolver 返回 null → `EVM_UNSUPPORTED_CHAIN`、零广播、`createChainDeps` 未被调用；显式同链 chainId 仍正常发送）+ 真实 JSON-RPC 接线测试（`executeEvmRawSteps` 第二步 chainId 424242 → 拒绝且零 `eth_sendRawTransaction`）；变异（禁用校验）使两处测试同时变红。删除 `test/27` 的源码 `includes` 断言，其行为已由 Vitest `EVM_APPROVAL_NOT_EFFECTIVE` 真实调用测试覆盖（变异关闭 allowance 复核 → 该测试变红）。全部 `src/parts` 分片行数与本轮起点一致（`070` 748 等），legacy 49,194（基线 49,387）。
+
+
+
+## 2026-11-30 · C2-EVM-ADAPTER-01 复审修正：Domain 经注入的 ChainAdapter 端口发送 EVM
+
+
+
+- 背景：第 4 轮 Contract 审查指出 `src/domain/send/evm-call.mjs` 直接 import/调用 `src/chains/evm/{call,transfer,signer}.mjs` 的 `sendEvmCalldata`、`sendEvmCallSteps`、allowance/approve 计划与 buffer 常量。虽然 `AGENTS.md` 与 `ARCHITECTURE.md` 的依赖方向允许 Domain→Chains，但层间契约要求 Domain 只通过 ChainAdapter 接口调用链；直接绑定具体 Chains 实现会让替换适配器仍要改 Domain，也不符合本卡“依赖全部注入”。
+
+- 决定：新增 Chains 层 `src/chains/evm/adapter.mjs` 的 `createEvmCallAdapter({ ethers, capability, chainKey, chainId, explorerBase, runWithProvider, getReceipt, ... })`，把真实发送（任意 calldata/原生与 ERC-20 转账/批量步骤）、allowance 查询、approve 计划、地址与原生代币判断、gas buffer 收敛为一组端口方法。旧层（`070-evm`）在 Chains 边界先 `createEvmSignerCapability` 再创建适配器，Domain 用例只接收 `{ adapter, ...业务参数 }`：`sendCall/sendSteps/sendTransfer/needsApproval/readAllowance/planApproval/validateAddress/isNativeToken/encodeTransferData`。`src/domain/send/evm-call.mjs` / `evm-transfer.mjs` 不再 import `src/chains`；缺适配器抛 `EVM_SIGNER_REQUIRED`，端口不完整抛 `EVM_ADAPTER_INVALID`（均双语文案）。UI 组合根的转发出口 `src/domain/send/index.mjs` 继续 re-export Chains 工厂（仅装配，不含编排逻辑）。
+
+- 取舍：没有把 `(chainId) => chainConfig` 的链注册表塞进适配器，也没有让适配器持有 wallet；批量步骤的链解析与 per-chain RPC 工厂仍由旧层注入（`resolveChain` / `createChainDeps`），因为那属于“本次调用的路由上下文”，不是链实现本身。适配器对象被 `Object.freeze`，不暴露 `ethers` / `signer` / `wallet`，`JSON.stringify(adapter)` 不含私钥。
+
+- 后果：`src/parts/chain-contracts/070-evm.part.js` 748 行（与上一提交同）、其余分片不变；legacy 49,194（基线 49,387）。新增/改写行为测试：stub adapter（无 ethers/RPC）完成 approve→主调用编排、适配器形状无密钥、真实 ethers+mock RPC 的 local/MPC/批量/跨链/fail-closed 全部走注入适配器，`test/32`+`test/34` 真实接线断言 Domain 入参只有 adapter（无 wallet/evmPrivateKey/ethers/signer），E2E 21 断言适配器工厂与守卫。`.dependency-cruiser.cjs` 新增 `domain-evm-use-cases-no-concrete-chains`：`npm run check:deps` 会静态阻止这两个 Domain 文件再次 import `src/chains`。变异：把 approve 步骤顺序反转、把 MPC 分支写死本地，测试均变红。
+
+
+
+## 2026-11-30 · C4-EARN-LIMIT-EXEC-01：Earn 质押 / DCL 交换真实执行进 Domain，旧分片只留薄 delegate
+
+
+
+- 背景：`110-staking-execute` 的 NEAR 质押（原生 deposit_and_stake、token ft_transfer_call、Burrow wNEAR wrap→supply、LockConvert Oneshot）与 `130-near-ref-dcl-swap` 的 Ref/DCL 交换（行情补全、wNEAR wrap 预置、失败回滚、收益解包）都把业务规则（前置校验、步骤顺序、消息编码）写死在旧分片里，无法单测也无法复用。
+
+- 决定：把“校验 + 步骤计划 + 顺序执行”搬进 Domain，链动作仍由旧层在边界提供的**端口**完成（`nearCall` 闭包持有 wallet/私钥并签名广播，Domain 入参/返回值不含私钥）。`src/domain/earn/execute.mjs`、`src/domain/limit/execute.mjs` 不 import `src/chains`、不碰 UI/State；缺端口抛稳定 code（`EARN_PORTS_REQUIRED` / `LIMIT_PORTS_REQUIRED` / `*_ROUTE_UNAVAILABLE` / `*_NO_TX_HASH`），链上调用返回空 txHash 一律判失败，绝不假成功。
+
+- 取舍一（过渡桥接）：旧分片是拼接出来的经典脚本，无法 `import` ESM；唯一官方出口 `src/app/main.jsx` 的 `NearCAFramework` 名单本卡**禁止触碰**（避免与其他并行卡冲突）。因此本卡用独立命名空间：Domain 出口（`src/domain/{earn,limit}/index.mjs`）调用 `publishExecutionBridge()` 把执行用例发布到 `globalThis.NearCAExecution.{earn,limit}`，旧分片薄 delegate 读取该命名空间；`framework-ui.js` 一加载即发布（已用真实构建产物验证），Node 旧单测没有该桥接时**显式回退旧实现并 console.warn**，绝不静默。待 main.jsx 卡把 `executeEarnStake` / `executeNearDclSwap` / `executeNearRefSwap` 正式登记进 `NearCAFramework` 后，删除 `src/domain/bridge/legacy-bridge.mjs` 与两个出口里的 publish，把 delegate 改为读 framework。
+
+- 取舍二（范围）：`110` 只把 **NEAR 池**接到 Domain；Solana Jupiter DAO / LST 交换与 EVM（Kyber/ERC-4626/Aave/Lido）分支仍走旧实现（`console.warn` 标注“Domain 仅覆盖 NEAR”），因为它们的指令/calldata 构建属于 Chains 层，需另开卡迁移。赎回/解质押的真实入口在 `135-near-storage-misc`（本卡禁止触碰），故 `src/domain/earn/redeem.mjs` 先落地**纯计划 + 前置校验**（validator unstake_all/withdraw_all 冷却期门禁、ERC-4626/Aave/Burrow 赎回、LST 退出），并由真实行为测试钉住，接线留待 135 卡。
+
+- 取舍三（旧实现去重不重复实现）：`110` 保留逐行旧实现作为兜底，但把 4 处相同结果对象收敛为 `stakeExecutionResult()`、把 `ensureNearStorageIfExplicitlyNull` 提到分片作用域（Domain 端口与旧实现共用同一实现）；`130` 的 Ref/DCL 两个入口原本各自复制“余额校验 → 签名 → wrap 快照 → 预置 → 发送 → 回滚 → 解包”（约 60 行 ×2），抽成 `legacyRunNearSwapMailbox` 等 5 个小函数，行为不变。分片行数：`110` 523→520、`130` 317→317，均不增。
+
+- 基线：legacy 86 分片 / **49,259** 行（冻结基线 49,455 不变，只减不增）；新增 `test/unit/{earn-execute,limit-execute,earn-limit-wiring}.spec.mjs` 共 51 个真实行为测试（Vitest 36 文件 / 421）；旧 `node --test` 301 全绿。
+
+- 变异验证（均已还原）：① 禁用 `assertNativeGas` 前置校验 → earn 4 红；② `computeDclRawPoint` 去掉 sell-Y 方向反转 → limit 2 红（方向 + 双档）；③ `isDuplicateDclCancel` 恒返回 true → 幂等 1 红；④ `110` delegate 绕过 Domain 桥接 → 接线测试 1 红。
+
+- 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡**未执行**——`sw.js`、`000-core`、`230-walletconnect`（ui-controller）与 `src/app/main.jsx` 等文件在本卡禁止触碰清单内，强行改会与并行卡冲突；合并时由主分支统一递增一次。
+
+## 2026-11-30 · C5-TOOLS-01 NEAR 存储押金扫描/回收纯逻辑进 Domain
+
+
+
+- 背景：`135-near-storage-misc` 的 `scanNearReclaimableStorageAsync` 把候选集合并、代币元数据解析、空账本判定、排序与汇总、回收前置校验全部内联，无法单测；金额/押金口径只能靠旧 Node 测试间接覆盖。
+
+- 决定：新增 `src/domain/tools/near-storage.mjs`（`formatBaseUnits`、候选构建、元数据解析、单账户分类、汇总排序、Gas 规则、合约归一化、扫描/回收编排、错误码 `NEAR_STORAGE_*` 与 `describeNearStorageError`）与 `src/domain/tools/near-storage-contracts.mjs`（默认合约与已知 symbol/decimals 表，纯数据）。链上读写、Registry 查询、余额与签名字段全部由旧层注入；Domain 不接触钱包、私钥、`window`/`globalThis`。旧分片只保留 `fetchFastNearAccountFt`/`viewNearContractCall`/`NearCATokens`/`api.signAndSendNearFunctionCall` 的注入与 `t()` 文案。
+
+- 旧层桥接：`getNearStorageTools()` 先取 `NearCAFramework.nearStorageTools`（浏览器组合根的唯一注入点），Node 旧测试/脚本再用 `__dirname` 定位生成物同级的 `src/domain/tools/near-storage.mjs`；两者都拿不到时抛 `NEAR_TOOLS_BRIDGE_UNAVAILABLE` 并映射为中英双语「工具模块暂不可用」（fail-closed，不回退旧实现、不伪造数据）。本卡未改 `src/app/main.jsx`（并行卡保留文件），浏览器侧需要该文件补一行 import + `nearStorageTools` 键才能启用（Node 路径已全绿）。
+
+- 后果：`135-near-storage-misc` 992→927 行；legacy 总行 49,455→49,197；新增 26 个 Vitest（押金边界 1 yocto / 1.25e21、类别与排序、回收 Gas 0.002/0.0005×N、`storage_unregister` 载荷、错误码映射）。旧特征测试 `test/05` 的存储扫描/回收断言现在实际走新 Domain 路径（变异：`depositYocto` 改 `'0'` 使其变红）。
+
+## 2026-11-30 · C3-SWAP-EXEC Swap 执行切片的纯逻辑进 Domain，旧分片只留薄 delegate + 显式回退
+
+
+
+- 背景：`110-swap-quote` / `120-swap-execute-core` / `121-swap-execute-prl` / `122-swap-execute-relay` 共 3,195 行，把报价校验、路由比较、阶段金额增量、Gas 预留判定与失败订单载荷都写在同一个 `executeActiveSwap` 里；同一段“前后余额差 → 可跨链金额”逻辑重复 7 次，失败订单载荷重复 6 次，任何一处边界改动都要改多份。
+
+- 决定：新增 Domain 模块（全部纯函数、依赖注入、不 import UI/Chains/Infra）：`quote-select.mjs`（金额/币对校验、缓存键、请求快照与过期、路由徽标/复合路由文案）、`quote-view.mjs`（净值/汇率/USD/服务费展示数值，复用 `execution.mjs` 的 `computeNetSwapOutput`）、`preflight.mjs`（余额校验计划、主链 Gas 预留、Base 中继 Gas、风险二次确认边界、风险文案）、`stage-amount.mjs`（BigInt 阶段增量、SOL 可跨链 lamports、扣预留、Arc 18/6 位换算）、`route-plan.mjs`（路由分类、同链执行分支、第三方收款拦截、收款/退款地址、实时 Gas 预取计划）、`recovery.mjs`（终态判定、新单阻断、`followUp*` 载荷、失败订单基底）、`origin-deposit.mjs`（源链转出路径判定 + 稳定错误码）。旧分片改成薄 delegate：`getSwapPlanDomain()` 优先取 `NearCAFramework`（调度方在 `src/app/main.jsx` 统一接线），Node 下 `safeRequire` 真实模块；符号缺失时显式走旧表达式/旧对象并 `console.warn` 一次（`warnSwapDomainFallback`），绝不静默。
+
+- 取舍：真实签名/发送没有搬进 Domain——源链转出仍调用 `contracts.*`（其内部已是 `src/chains/{near,evm,solana,pearl,bitcoin}/transfer.mjs`），EVM DEX 仍走 `sendEvmContractCall` → `createEvmCallAdapter` 端口；Domain 只产出“计划与金额”，因此签名私钥不出现在 Domain 入参/返回值。单次使用的分支（如 Arc→Base 的多段编排、1Click 跨链主流程）暂留旧层，避免为迁而迁。
+
+- 后果：`110` 618→597、`120` 1110→1069、`121` 600→546、`122` 867→855，四个分片合计 3195→3067（-128 行），legacy 总行 49,455→49,134；新增 63 个 Vitest 真实行为测试（报价选择/缓存边界、路由比较、阶段金额已知答案、Gas 预留与滑点边界、失败恢复载荷、真实私钥 + mock RPC 的 EVM swap 端到端）与 1 个 Node 接线测试（Domain 优先调用 + 缺失时回退留痕）；3 组变异（阶段零增量放行、滑点阈值 300→250、净值不扣 Gas 预留）分别使 1/1/2 个测试变红。
+
+
+
+## 2026-12-01 · C2-SOL-02 / 3a-INFRA-RPC / C4-EARN-METRICS-01：Solana 适配、节点池与质押指标下沉，旧分片只留薄 delegate
+
+
+
+- 背景：`040-solana`（1,095 行）里 RPC 调用、base58/compact-u16 编解码、Ed25519 曲线数学、PDA 派生、代币账户整形、租金回收分类与指令、质押指令、外部交易签名位解析全部内联；`030-rpc-balances` 又自己实现了一套 Solana 持仓字节解析；`100-staking-metrics` 的 APY/年化/奖励率公式散落在 20 多处；`020-utils-crypto` 与 `chains/solana/transfer.mjs`、`chains/utxo/bytes.mjs` 三处各有一份字节工具。任何一处修正（例如 escrow 偏移、冷却规则）都要改多份。
+
+- 决定一（Chains）：Solana 的链特有规则写进适配器，而不是继续留在旧分片——`chains/solana/rpc.mjs` 负责「哪些方法允许延迟对冲」「本地代理优先」「哪些 JSON-RPC 响应是确定性失败（模拟失败/blockhash 过期/余额不足/参数错误 → 不冷却节点、立即抛）」「哪些是节点抖动（限流/超时/不可用 → 冷却换节点）」；`accounts.mjs` 只做纯整形与指令构建（金额格式化由调用方注入）；`sign-raw.mjs` 用注入的签名能力填签名位；`pda.mjs` 是与 ATA 派生共用的唯一 PDA 实现。`transfer.mjs` 的重复工具全部删除并 re-export `utils/bytes.mjs`（其 concatBytes/u32/u64/hex 又直接复用 `utxo/bytes.mjs`，不写第二份实现）。
+
+- 决定二（Infra）：节点池逻辑只有一套——`createRpcPool` 继续负责冷却/顺序/对冲，新增 `createJsonRpcCaller` 把「构造 JSON-RPC 请求体 + 选节点 + 传输层冷却判定 + 链侧失败分类」收敛为一个 executor；`shouldCooldownHttpError` 明确「无 status（网络）/AbortError/401/403/408/410/429/5xx 冷却，其余 4xx 只换节点不冷却」，避免参数错误熔断健康节点。Solana 适配器只提供 classify，不复制节点池。
+
+- 决定三（Domain）：APY/年化/奖励率/锁仓档位/DeFiLlama 兜底选择进 `domain/earn/metrics.mjs`，全部返回 `null` 表示缺值（UI 显示 `--`），绝不回填默认 APY。旧的 `((rps * 31536000) / locked) * 100`、`value * 100`、日度序列 `* 100`、`1e26` 锁仓换算、`/10^12/1e6` 两级精度换算都换成同一组函数。
+
+- 决定四（过渡桥接与缺失行为）：旧分片是拼接出来的经典脚本，不能 import ESM；`src/app/main.jsx` 与 `sw.js` 在本卡禁止触碰清单内，所以继续用 `globalThis.NearCAExecution` 过渡命名空间（在 `domain/bridge/legacy-bridge.mjs` 发布 `bytes` / `solana` / `earnMetrics`，随 `framework-ui.js` 加载生效），Node 旧测试用 `safeRequire` 直接加载真实模块。桥接缺失时：`040` 一次性 `console.warn` 后抛 `SOLANA_CHAINS_UNAVAILABLE`（fail-closed，绝不返回假余额/假签名），`030` 的 Solana 持仓返回空数组，`100` 的 APY 保持 `null`。这里刻意不保留第二份旧实现作兜底：「回退」等于再写一遍链上逻辑，正是本卡要消除的重复。
+
+- 后果：`020` 749→638、`030` 615→579、`040` 1095→828、`100` 911→871，legacy 总量 49,066→48,613（-453 行，只减不增）；新增 117 个 Vitest + 4 个真实接线 `node --test`；5 组变异（Solana 失败分类恒 retryable、传输层恒冷却、escrow 偏移 105→104、年化漏乘 100、旧层绕过 Chains 解析）分别 3/2/1/1/1 红并已还原。`npm run build` / `npm run check` 全绿（Vitest 48 文件 627 例、旧 `node --test` 307 例）。
+
+- 迁移期风险：`src/chains/solana/{rpc,accounts}` 与 `src/chains/utils/bytes.mjs` 会被打进 `framework-ui.js`（经 Domain 出口的过渡发布），体积略有增加（构建总产物 +约 5KB 未压缩）；删除 `src/parts` 后应把 `legacy-bridge.mjs` 的 publish 一并删除，改由 `main.jsx` 的 `NearCAFramework` 直接登记。
+
+
+
+## 2026-12-01 · C2-SEND-FORM 发送页表单/余额/Gas/执行编排的纯逻辑进 Domain
+
+
+
+- 背景：`080-send`（1068 行）把金额解析、逐链地址策略、余额与 Gas 预留判定、签名前实时 Gas 校准（约 120 行）、最大可花金额、执行守卫、跨链报价参数与失败文案全部内联在 DOM 事件里；`081` 的确认弹窗/回执与 `082` 的 1Click 资产解析、报价缓存同样无法单测，任何阈值调整只能靠旧 Node 测试与浏览器 E2E 间接验证。
+
+- 决定：新增 `src/domain/send/{input,preflight,gas-reconcile,execute,route,cross-quote,preview,receipt}.mjs`，规则与判定进 Domain，能力（crypto 的 `detectAddressNetwork`/`validateChainAddress`、`estimateLiveNativeGasAsync`、`fromBaseUnits`、链名、金额格式化、i18n `t`）全部由旧层注入；返回值只给稳定 `code` + 参数，文案仍在 UI 生成。私钥、wallet、`window`/`localStorage` 不进 Domain。
+
+- 取舍一（顺序红线）：前置校验分三步且严格本地：收款地址 → 金额精度 → 余额/Gas（原生币 `amount + gasBuffer ≤ balance`、ERC20 需主链 Gas 预留、Solana 剩余 SOL 免租 0.000891），全部通过后才进入幂等守卫与报价/签名。这样“余额不足”必然发生在任何 `fetch`/签名之前——`send-execute-wiring.spec.mjs` 直接加载真实 `src/ui-controller.js` 断言零 fetch、零签名、零报价。
+
+- 取舍二（过渡桥接）：沿用 Earn/Limit 的做法，`src/domain/send/index.mjs` 用 `publishExecutionBridge('send', …)` 发布到 `globalThis.NearCAExecution.send`，旧分片优先读桥接、Node 单测 `safeRequire('./domain/send/*.mjs')`，都缺失时显式回退旧表达式并 `console.warn` 一次（`requireSendDomain`），绝不静默；本卡未改 `src/app/main.jsx`。
+
+- 取舍三（签名方式选择只做能力位）：`selectSendSigningMode({ hasLocalKey, hasMpcSigner })` 只接收布尔能力位，绝不下探钱包字段；真实 EVM/NEAR/Solana 签名器仍由 `src/chains/*` 在边界解析（C2-EVM-02 / C2-NEAR-01 / C2-SOL-01）。
+
+- 后果：`080` 1068→1054、`081` 93→90、`082` 219→191（合计 -45），legacy 49,066→49,021（冻结基线 49,066 只减不增）；新增 4 个 Vitest（60 个用例）+ 1 个真实产物接线测试（3 个用例）；`npm run check` 全绿（Vitest 46/570、旧 `node --test` 303、E2E 24）。5 组变异均还原：余额判定失效 2 红、Gas 微调阈值收紧 1 红 + 旧 `test/30` 1 红、重复窗口 8s→0 1 红、精度校验失效 2 红、实时余额固定 18 位（NEAR 24 位被放大 1e6，本卡真实踩过）4 红 + 旧 `test/30` 1 红。
+
+- 已知缺陷修复：分片传给 Domain 的 1Click 解析端口曾误写成 `resolveOneClickId`（实际函数名 `resolve1ClickId`），在浏览器触发 `ReferenceError` 并让 E2E 12 报“页面异常”；已改为显式 `resolveOneClickId: resolve1ClickId`。
+
+- 仍留旧层：DOM/事件/动画、K 线、发送成功后的活动记录与余额刷新、`applyOptimisticChainSpend`、真实签名广播（Chains）、`getSendSourceEntriesForWallet` 的资产分组（依赖 token-registry 展示名）。
+
+
+
+
+
+## 2026-12-01 · C3-WALLET-SESSION 钱包会话/生命周期判定进 Domain，旧分片改薄 delegate 且缺桥一律 fail-closed
+
+
+
+- 背景：`020-i18n-render`（1105 行）把「哪些字段落盘、vault 锁定时能否写 secret、加载失败怎么分类、渲染前如何把记录投影成 public」全写在 `saveWallets`/`loadWallets`/`initState` 里；`240-lifecycle`（1042 行）把「能否在前台恢复做网络同步、订单是否还要轮询、Service Worker 要不要立刻重载、启动时是否解封 secret 并上锁、vault 该迁移还是初始化」散落在 `handleForegroundResume`/`bootstrapApp`/`ensureWalletVaultAsync` 的事件代码里。这些判定只能靠浏览器 E2E 或旧 Node 测试间接验证，且 vault 分支里任何一处写错就是 fail-open（明文落盘 / 锁屏外解封 secret）。
+
+- 决定一（Domain 只放判定）：新增 `src/domain/wallet/session.mjs` 与 `src/domain/wallet/lifecycle.mjs`，全部纯函数 + 依赖注入（`splitWalletRecord`/`normalizeWalletRecord`/`normalizeRecord`、infra、宿主 state 由旧层传入），不 import UI/State/具体链、不碰 DOM/i18n/私钥；返回值只给稳定 `code`/`reason`，文案仍在 UI 层用 `t(zh,en)` 生成。`bootstrapWalletVault` 是唯一的"编排"函数，它接收注入的 infra 适配器，因此 Domain 仍不依赖 Infra 模块。
+
+- 决定二（fail-closed 优先于"保留旧实现兜底"）：桥接缺失时**不回退宽松旧实现**，而是拒绝写盘（vault 模式返回 false、零明文键）、拒绝装配（抛 `WALLET_SESSION_DOMAIN_UNAVAILABLE` / `WALLET_LOAD_PLAN_INVALID`）、不恢复不轮询、不立刻重载，并 `console.warn` 留痕一次。理由：这些旧分支在 vault 场景本身就是 fail-open（例如 vault runtime 缺失时仍写 legacy 明文），把它保留成 fallback 等于把红线写回代码里。唯一保留的旧路径是"vault 未初始化"的浏览器明文模式（既有产品取舍，SECURITY_BASELINE §3），且它与安全判定无关。
+
+- 决定三（vault 已初始化不得重跑初始化）：启动时 `ensureWalletVaultAsync` 在 `initState()` 之前执行，此刻内存 `wallets` 还是空的。若把"有钱包才初始化"当成前置条件，重载后会被判成"无事可做"而漏掉 `vaultInitialized=true`（本卡真实踩到，E2E 19/20 直接红）。因此拆成 `decideVaultBootstrap`（是否允许建 vault）与 `decideVaultInitialization`（已初始化 → 什么都不做；否则先迁移旧明文，再按内存钱包初始化）。
+
+- 决定四（钱包切换清理清单）：`planWalletSwitchCleanup` 只给"切换了、要清哪些瞬时上下文、是否阻塞恢复/要求重新验证"的判定；vault 未解锁时 `blockResume=true`，旧层据此不做任何网络工作，避免拿上一个钱包的 secret 继续跑。
+
+- 后果：`020` 1105→1084、`240` 1042→1033，legacy 48,433→48,403（冻结基线同步重锚到 48,403，只减不增）；新增 4 个 Vitest 文件 66 个真实行为测试 + 2 个真实接线测试（加载真实 `src/state.js` / `src/ui-controller.js`，注入 spy 断言判定来自 Domain、`blockResume` 生效、缺桥时零写入且零 DOM 工作）；`npm run check` 全绿（Vitest 61 文件 / 800 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均已还原：vault 缺失不拒绝 2 红、拆分能力缺失放行 1 红、锁定不阻断恢复 1 红、已初始化仍重跑初始化 2 红、旧分片忽略 `blockResume` 1 红。
+
+- 仍留旧层：DOM/渲染/事件/i18n 词典、`renderAll` 的分片渲染分派、`flushPendingWcDeepLink` 的配对流程、余额与行情刷新编排、真实签名与 vault 加密（Chains/Infra）；`ensureWalletVaultAsync`/`bootstrapApp` 仍是 240 的入口，只是把判定交给 Domain。
+
+- 缓存版本：AGENTS §5 要求的 6 处 `?v=` 递增本卡未执行——`sw.js`、`src/parts/index-html/*`、`src/app/main.jsx`、`000-core`、`230-walletconnect` 都在本卡禁止触碰清单内，改会与并行卡冲突；合并时由主分支统一递增一次。
+
+- 剩余风险：`020` 的"缺桥 → 旧明文模式仍可写"这条路径解析度较低（只在 vault 未初始化的浏览器里生效）；`planWalletSwitchCleanup` 的清理清单目前只驱动"清 WC 深链 + 暂停 perp 实时流"，其余条目（订单轮询、DApp 会话）仍由各业务分片自行停机，待后续卡收敛。
+
+## 2026-12-01 · C4-EARN-LIMIT-UI：Earn 页与限价单页的纯逻辑再下沉一层（筛选/APY 口径/金额分区/列表与下单判定）
+
+
+
+- 背景：`170-earn`（956 行）、`150-limit-orders-core`（768 行）、`151-limit-orders-ui`（944 行）仍把「冷启动快照合并、Max 可花上限、仓位金额分区、锁仓提示判定」「下单可用性（113 行）、有效期归一、价格偏移、精确买入量」「订单状态文案、进度、分组排序、撤单/领取可用性」写在 DOM 事件里，阈值或口径调整只能靠旧 Node 测试与 E2E 间接验证。
+
+- 决定一（Domain 只收纯函数，返回 code 不返回文案）：`domain/earn/pools.mjs` 增 `mergeStakingPoolSnapshot / resolvePoolUnitRate / resolvePoolApyPercent / resolveLockTierPercent / buildStakingPoolSnapshot / resolveEarnPoolMinStake / computeEarnOutputAmount / getEarnPoolLockupKind`，`domain/earn/available.mjs` 增 `partitionStakingPositionAmounts` 与 `resolveEarnMaxSpend`；`domain/limit/{price,eligibility,amounts}.mjs` 分别承载展示口径、下单可用性、BigInt 金额换算。文案仍由分片用 `t()` 生成，Domain 一律不碰 i18n、DOM、钱包与私钥。
+
+- 决定二（缺失数据一律 `--`，不回退默认值）：APY 只接受有限的非负数，`typeof apy === 'string'` / `undefined` / 负数 → `null`；锁仓档位比率缺失 → `--`（旧实现会渲染 `NaN%~NaN%`）；兑换率 `0` 视为缺值（旧实现显示 `1 X = 0.0000 Y`）；Max 一键填数在可用余额缺失时 `ok:false` 且不写输入框。真实 0% 仍显示 `0.00%`，不与缺值混淆。
+
+- 决定三（过渡桥接不变）：`domain/earn/index.mjs` 增 `publishExecutionBridge('earnUi', …)`，`domain/limit/index.mjs` 增 `'limitUi'`（沿用已有 legacy-bridge，未改该共用文件）；`price.mjs` 再 `export * from './eligibility.mjs' | './amounts.mjs'`，让只挂 `price.mjs` 的旧 Node 测试（`test/helpers.js` 的 `Object.assign`）与浏览器拿到同一份实现，不写第二套。旧分片探测顺序：`NearCAExecution.*Ui` → `NearCAFramework` → `safeRequire` → 一次性 `console.warn` 后显式兜底（金额类宁缺勿造，`el` 为空时直接返回）。
+
+- 后果：`170` 956→952、`150` 768→746、`151` 944→912（合计 -58，只减不增），legacy 48,433→48,375；新增 3 个 Vitest 文件 41 例（Domain 已知答案 35 例 + 真实产物接线 6 例），`npm run check` 全绿（Vitest 60 文件 775 例、旧 `node --test` 311 例）。3 组变异均还原：排序分组反转 3 红（含真实产物接线）、APY 缺失回退 0% 1 红、撤单可用性放开历史页 2 红。`test/11` 的 `includes("typeof wnearEntry === 'object'")`、`includes('computeExactBuyRaw')` 两处源码字符串断言换成真实行为断言（BigInt 精确买入量已知答案；wNEAR 解包由 `test/07` 自动封装断言覆盖）。
+
+- 仍留旧层：Earn 持仓列表的分片特有组装（chain 常量表、图标/徽标 HTML）、限价单 DCL tick 吸附与授权轮询、`LimitOrdersPanel.jsx` 内一份重复的状态文案/进度（属 UI 层，待该面板切到 Domain 同函数）、以及缓存版本号 6 处（`sw.js` / `index-html` / `AppShellViews.jsx` / `000-core` / `230-walletconnect`）按本卡文件范围留给集成提交。
+
+
+
+## 2026-12-01 · C2-EVM-03 EVM 查询/回执/gas/参数归一进 Chains，旧分片只留注入与 i18n
+
+
+
+- 背景：`070-evm`（748 行）与 `071-evm-transfers`（536 行）里还留着整条 EVM 读路径与确认链：JSON-RPC 发包与节点选择（`callEvmRpc`）、Multicall3 编解码、余额三级降级、回执轮询与 revert、provider 故障转移、EIP-712 本地/MPC 签名、Arc USDC 精度换算。这些实现与 `src/chains/evm/transfer.mjs` 已经存在的能力（EIP-1559 字段、gas 缓冲、回执轮询）重复且互不知情：例如同一份「revert 不换节点」判定在两处各写一遍，`isEvmReceiptSuccess` 更是 `transfer.mjs` 与 070 各一份。
+
+- 决定一（Chains 只吃注入，不持全局）：新模块只接收 `pool`（infra 的 `createRpcPool`）、`send`（旧层的 `fetchJsonWithTimeout`）、`toUnits`（Domain 的 `baseUnitsToNumber`）、`getReceipt`/`sleep`/`now`。Chains 不 import UI/Domain/旧全局，节点池与冷却表由旧层传入，保证同一进程内所有 EVM 请求共享同一张冷却表（不新建第二套池）。
+
+- 决定二（确定性错误不冷却、不换节点，且不抛给调用方）：`callEvmJsonRpc` 对 `-32000/-32602/3` 与 revert/insufficient/already known 等返回 `success(null)`——既不冷却当前节点、也不试下一个节点，读路径直接降级为 null（UI `--`）；只有传输层错误（超时/CORS/5xx/401/403/408/410/429）才 `retry(90s)` 换节点。测试用两个 mock 节点断言「revert 只打第一个节点、两个节点都没冷却」，网络错误则断言「第一个节点被冷却、实际请求落到第二个节点」。
+
+- 决定三（旧分片桥接沿用既有 publish 模式，不碰共用桥文件）：浏览器侧由 `src/domain/send/index.mjs` 用 `publishExecutionBridge('evm', …)` 发布 `globalThis.NearCAExecution.evm`（与 `domain/wallet/index.mjs` 发布 `nearKeys` 完全同构；`legacy-bridge.mjs` 与 `src/app/main.jsx` 未改动），Node 旧测试/构建走 `safeRequire('./chains/evm/index.mjs')`；两者都缺时一次性 `console.warn` 并让读路径返回 null。副作用：`framework-ui.js` 体积增加（这些实现现在进主包 `framework-ui.js`，构建输出 512.45 kB / gzip 144.82 kB），换掉 286 行重复实现。
+
+- 决定四（i18n 只留旧层）：Chains 只抛稳定 code（`EVM_TX_REVERTED`/`EVM_RECEIPT_TIMEOUT`/`EVM_TX_HASH_MISSING`/`EVM_SIGNER_MISMATCH`/`EVM_INSUFFICIENT_FUNDS_FOR_GAS`/`EVM_CHAINS_UNAVAILABLE`）+ `txHash` + 解码后的 revert 原因，`mapEvmReceiptError`/`mapEvmTypedDataError` 在 070 里映射成原中英文案（保持既有提示文本不变）。
+
+- 后果：`070-evm` 748→488、`071-evm-transfers` 536→510（-286 行），新增 `src/chains/evm/{chain-config,rpc,multicall,balances,receipt,provider,gas,typed-data,arc-usdc,index}.mjs`（单文件 16–276 行）；legacy 冻结基线 48,249→47,963（86 分片）；`src/chains/evm/call.mjs` 仅新增 `flattenEvmCallSteps` 导出（未改既有签名），`src/domain/send/index.mjs` 仅新增 1 行 publish + 1 行 import。新增 4 个 Vitest 文件 50 例；`npm run check` 全绿（Vitest 71 文件 943 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均已还原：确定性错误改判 retry（2 红）、revert 解码忽略 offset（3 红）、预检漏算 value（1 红）、Multicall3 allowFailure 位写反（1 红）、MPC 不翻转 yParity（1 红）。
+
+- 仍留旧层：`EVM_CHAINS` 配置数据（000-config，属数据不属逻辑）、`getEvmRpcPool` 池实例缓存（020，未在文件范围）、`071` 的聚合器报价与路由构建（Kyber/ParaSwap/LI.FI/OpenOcean 的 URL 与 routeData 解析，属集成/Domain 方向）、`createEvmSignerCapability`/`createEvmSendAdapter` 的组装（依赖注入边界）、`src/chains/legacy/evm-send.mjs` 兜底（待删）。
+
+- 剩余风险：①`balances.mjs` 三级降级的 `allCooling()` 由旧层注入，若某条链的池被全冷却，读路径返回 null 而不是重试到底；②`decodeEvmAbiString` 对非标准 symbol（bytes32 带非 UTF-8 字节）返回空串而非抛错；③MPC EIP-712 只校验复原地址、不校验 digest 与请求一致性（MPC 端点责任）；④缓存版本 6 处 `?v=`（`sw.js`、`index-html` 两处、`AppShellViews.jsx`、`000-core`、`230-walletconnect`）在本卡禁止触碰清单内，合并时由主分支统一递增。
+
+## 2026-12-01 · C3-SWAP-EXEC-02 Swap 多段执行序列/中止点/订单状态与轮询停止判定进 Domain
+
+
+
+- 背景：`120/121/122`（合计 2,470 行）里，多段路由的「哪几段、什么顺序、哪一步失败就停」完全由 if-chain 与 `smartStep`/`arcStep` 自增决定；`advanceStep` 对同一段重复标记是幂等的，失败后是否继续只靠控制流「碰巧」不执行；15 处 `startOrderStatusPolling()` 无条件轮询，终态订单靠 `130` 内部的旧判定兜底；订单载荷对象在 8 处重复手写。
+
+- 决定一（Domain 收阶段计划与执行日志）：`exec-sequence.mjs` 的 `planSwapExecSequence` 是阶段划分/顺序的唯一来源（智能路由固定 `origin_dex→bridge_in→near_swap→bridge_out→dest_dex`），未知阶段/顺序错乱在**任何网络请求之前**抛 `SWAP_STAGE_UNSUPPORTED`/`SWAP_STAGE_OUT_OF_ORDER`；`createSwapExecJournal` 拒绝已完成段重放、跳段、失败后继续（`SWAP_STAGE_REPLAY`/`SWAP_STAGE_OUT_OF_ORDER`/`SWAP_STAGE_BLOCKED_AFTER_ABORT`）。旧分片只把 `mark()` 接到 stepper 上，catch 里 `fail()` 记录中止点。
+
+- 决定二（金额守恒在 Domain）：`planStageSweep` 把阶段实际增量截断到预期，并强制 `发送 + 留存 = 预期`；`reconcileStageConservation` 对「发送+费>预期」判 `SWAP_AMOUNT_OVERSPEND`、负数/不可解析判 `SWAP_AMOUNT_INVALID`，杜绝把同一笔增量当成新余额再发一次。`stageDeltaOf` 只保留薄 delegate。
+
+- 决定三（订单状态机与轮询停止）：`exec-order.mjs` 把 `PENDING_DEPOSIT/PENDING_ARC_BRIDGE/PENDING_BASE_BRIDGE/PROCESSING/SUCCESS/COMPLETED/FAILED/REFUNDED` 归类成 pending/sending/done/failed/refund，合法推进表 + 非法推进抛 `SWAP_ORDER_ILLEGAL_TRANSITION`；`decideSwapOrderPolling` 在终态且无待执行后续、无充值地址、或 `followUpFailed` 时停止自动轮询（失败后续交给用户手动续跑）。旧分片的 15 个轮询点改为先问 Domain，缺桥时保留「有充值地址才轮询」的保守回退。
+
+- 决定四（桥接用 NearCAExecution，不用 NearCAFramework）：实测发现 `src/app/main.jsx` 的 `...swapPlanDomain` 在打包产物里没有把 Domain 导出挂到 `window.NearCAFramework`（`buildSwapQuoteView` 等均为 undefined，浏览器一直走旧回退）。`main.jsx` 在本卡禁止触碰清单内，因此新增 `src/domain/swap/exec-bridge.mjs` 用既有的 `publishExecutionBridge('swapExec', …)` 发布到 `globalThis.NearCAExecution.swapExec`，旧分片优先读它；`index.mjs` 只新增 `import './exec-bridge.mjs'` 触发发布，不改任何已有导出。
+
+- 后果：`120` 1069→1064、`121` 546→511、`122` 855→832（-63，只减不增），legacy 86 分片 48,249→48,186；新增 3 个 Vitest 文件 25 例 + E2E 24（真实 bundle 验证桥接与行为）；4 组变异（调换段序 5 红、去掉重放保护 2 红、放宽终态 5 红、去掉金额上限 1 红）均还原。`npm run build` / `npm run check` 全绿。
+
+- 仍留旧层：DOM/stepper/toast/i18n、同一链 NEAR/Solana/EVM 的 DEX 调用、各路由的真实链上调用与 `broadcastOriginDepositTx` 的 contracts 端口、`130/131` 的轮询/续跑（本卡未改其分片，状态机已就绪）。
+
+- 剩余风险：`advanceStep` 索引与 `flowPlan.steps` 步数在个别路由可能不一致（旧 stepper 允许重复标记同一段），Domain 日志用 `minStages: 3` 兜住索引，`commitSmartHubBridgeOrder` 重复标记时跳过 done；真实链上多段路由仍需真机小额冒烟验证。
+
+## 2026-12-01 · C3-INTENTS-PRICES-ONECLICK-RELAY：价格进 Infra、1Click 进 Infra、中继决策进 Domain
+
+
+
+- 背景：`020-prices`（872 行）把 1Click/Defuse 目录、DexScreener、Prlscan、Hyperliquid、Ref、CoinGecko、Jupiter xStock、KyberSwap、Li.Fi 十个行情源的抓取、冷却、软上限与价格回退链全写在一个函数里；`040-oneclick`（718 行）把报价参数归一、dry/real 差异、NEAR 收款兼容重试、错误分类与 10s 缓存写在 DOM 相邻的位置；`080-cross-chain-relay`（899 行）把中继阶段、候选比较、NEP-413 发布/冷却回落、订单状态与充值凭证提交混在路由函数里。这三片都只能靠旧 Node 测试 + 浏览器 E2E 间接验证，任何阈值（TTL、0.3% 容忍、冷却时长）调整都没有可复现的单测。
+
+- 决定一（价格是外部数据源编排 → Infra）：`src/infra/prices.mjs` 只做编排与缓存，`prices-catalog.mjs` 只做解析/索引/图标/价格回退链，`prices-arc.mjs` 只做 Arc 的 KyberSwap 路由兜底。三者都不内置任何默认价格：`parsePrlscanPrice`/`parseHyperliquidMidPrice`/`hydrateRegistryPrices` 在缺值或非正数时返回 `null`，管线末端显式 `token.price === undefined → null`，测试用 `toBeNull()` + `not.toBe(0)` 钉死「缺失不是 0」。缓存与冷却都带 `fetchRef`（`globalThis.fetch` 身份），避免浏览器热更新或测试替换 fetch 后命中上一轮的假缓存——这是本卡真实踩到的回归（旧 PRL 用例靠它区分两段 mock）。
+
+- 决定二（1Click 是 HTTP 客户端 → Infra，重试与错误分类同源）：`oneclick.mjs` 的 `postJson` 重试判定直接调用 `classifyQuoteError(...).retryable`，而不是另写一份 `status === 429 || >= 500`；端点冷却复用 `rpc-pool.mjs` 的 `RETRYABLE_HTTP_STATUSES`/`shouldCooldownHttpError`，全仓仍然只有一套「哪些 HTTP 状态算可恢复」。错误一律带稳定 `code`（`ONECLICK_AMOUNT_TOO_LOW` 等），中文文案由 `040` 用 `t()` 生成，Infra 不做国际化。
+
+- 决定三（中继决策 → Domain，签名与广播留在外层端口）：`domain/swap/relay.mjs` 只收纯判定（阶段、候选、对账、状态机、超时、恢复、去重、轮询），`intent-publish.mjs` 只收 NEP-413 消息/签名归一与发布编排；签名器、Solver Relay HTTP、链上 `execute_intents` 全部由 `080` 以 `ports` 注入，Domain 内没有 `fetch`、没有钱包、没有私钥。`publishIntentWithFallback` 明确「无回落就抛错、403 就更新 10 分钟冷却」，不允许把失败包装成成功。
+
+- 决定四（拒绝 0 额度候选）：旧比较逻辑用 `BigInt(quote.amountOut)`，对 `'0'`/空串也会得到一个候选并可能被返回。新 `selectRelayQuote` 只承认 `^\d+$` 且 `> 0n` 的 `amountOut`，全无正数候选时返回 `quote: null`（旧层据此返回「暂无跨链报价」），避免 UI 显示 0 成交。
+
+- 决定五（缺桥行为分片分级，不伪造）：`020` 缺 Infra → `null`（UI `--`）；`040` 缺 Infra → `{ok:false, errorCode:'ONECLICK_*'}`；`080` 报价缺 Domain → 回落旧的直连报价路径（仍是真实网络请求），发布缺 Domain → 走旧的最小发布逻辑且失败如实抛出。三者都只 `console.warn` 一次。
+
+- 后果：`020` 872→64、`040` 718→595、`080` 899→842，legacy 48,249→47,261（冻结基线只减不增）；新增 3 个 Vitest 文件 104 例 + 真实 `src/near-intents.js` 接线断言；`npm run check` 全绿（Vitest 70 文件 / 997 例、旧 `node --test` 311 例含 E2E 1–23）。5 组变异均还原：TTL 90s→180s 2 红、429 分类改 REJECTED 2 红（分类与重试同源后连重试用例一起红）、状态机放行 PENDING→CONFIRMED 1 红、阶段容忍 0.3%→20% 2 红、去重恒放行 2 红。
+
+- 仍留旧层：`080` 的 `quoteCrossChainWithDexRelayLegacy`（跨链组合路由决策树，约 558 行）与 `070-smart-hub`/`045-nearcom-confidential` 的报价拼装；`020` 的 `_livePricesCache`/`_livePricesInFlight`/`_ftIconBgStarted` 三个旧变量已无写入方（在 010 分片内，本卡文件范围外），删除随 010 切片处理；缓存版本 6 处未递增（文件均在禁止触碰清单内）。
+
+- 剩余风险：`020` 的行情源 URL 与超时仍是硬编码（未来若要做用户可配置的行情源，需要先抽成配置）；`080` 报价侧对 Smart Hub 仍保留 2s 软上限，超时后按 legacy 结果返回，若上游长期变慢会持续偏向 legacy（有 `console` 无告警，属既有行为）。
+
+
+
+## 2026-12-01 · C4-EARN-REDEEM-01：135 赎回/退出/持仓整形进 Domain
+
+
+
+- 背景：`135-near-storage-misc` 的存储扫描已迁走，剩下 8 个赎回/退出函数仍把「选哪条退出路径、最小输出、冷却/到期判定、数量换算」与 RPC、calldata、签名广播混在一起，共 927 行。
+
+- 决定一（纯决策进 Domain，calldata/指令留 Chains 端口）：`redeem.mjs` 收 `planAaveWithdraw`/`planBurrowWithdraw`/`planErc4626Redeem`/`assertEarnEvmGas`，`exit.mjs` 收 NEAR LST 动作表、`planLiquidStakeExit` 三链路径、`planJupiterDaoExit` 冷却状态机、Rhea 领取判定，`positions.mjs` 收 EVM 持仓阈值/状态/文案整形。Domain 只抛稳定 `EARN_*` code，用户可见中英文案与 `toFixed` 位数仍由旧层 `localizeEarnError` 决定。
+
+- 决定二（先本地校验再发网络请求）：Aave/ERC-4626 的链原生 Gas 下限、Burrow 0.05 NEAR、LST/Rhea 0.03 NEAR、验证人 0.02 NEAR 全部在计划阶段判定；Burrow 非 max 提取仅当 Gas 足够才读 `get_asset`，避免「余额不足仍打 RPC」。
+
+- 决定三（验证人提取不做假就绪）：`planValidatorWithdraw` 只有在调用方提供 `canWithdraw`/`unstakedNear` 时才强制冷却门；旧层拿不到冷却数据时只做 Gas 校验并发出 `withdraw_all`，由合约自身拒绝——不伪造「已就绪」，也不新增一次 RPC 读取改变交互。
+
+- 决定四（sUSDe 三态判定唯一来源）：`mode=unstake` 未到期 → `EARN_COOLDOWN_ACTIVE`（附 `remainHours`）；到期 → `unstake`；有份额未冷却 → `cooldownShares`；否则 `redeem`/`EARN_NO_REDEEMABLE_SHARES`。旧层只按 `op` 编码对应 calldata。
+
+- 决定五（桥接用 NearCAExecution 而非 main.jsx）：`src/domain/earn/index.mjs` 用既有 `publishExecutionBridge` 发布 `earnRedeem`/`earnExit`/`earnPositions`；旧分片三级解析（`NearCAExecution` → `safeRequire('./domain/earn/*.mjs')` → 一次性 `console.warn` + 显式失败）。`main.jsx` 与 `legacy-bridge.mjs` 未改。
+
+- 决定六（测试）：`test/28` 的「135 源码含 `startMs + lockDays`」是源码字符串断言，改为直接调用 `resolveRheaClaimableIds` 验证 3 尺度时间戳与 lockDays 到期；不降低覆盖（同时新增独立 Vitest 断言）。
+
+- 后果：`135` 927→796 行，legacy 46,912→46,781；新增 `earn-{redeem,exit,positions}.spec.mjs` 39 例；3 组变异（退出路径、最小输出、冷却步骤）全红并还原；`npm run build` 通过、`npm run check` 全绿（Vitest 80 文件 1111 例、`node --test` 312 例）。
+
+- 仍留旧层：`findStakingPool` 池表、`DEFAULT_GAS_BUFFERS`、`ethReadCall`/`callEvmRpc`/Multicall3 编解码、NEAR view/sign、Solana PDA 与指令字节、ethers ABI 编码、i18n 与 toast。
+
+- 剩余风险：验证人 `withdraw_all` 仍无冷却期读取（沿用旧行为）；`planNearLstAction` 在无有效报价时保留 `min_expected_near: '1'` 的旧兜底（等于不设最小输出保护），需产品确认是否改为拒绝；JUP escrow 账户布局偏移（105/121/161）仍硬编码在旧层解码处。
+
+## 2026-12-01 · C3-WALLET-STORAGE/BOOT-PLAN：020 持久化进 Infra、240 启动编排进 Domain
+
+
+
+- 背景：`020-i18n-render` 里钱包/联系人/自选/行情缓存/质押指标/在途订单的读写、TTL、形状校验、旧键迁移与 JSON 解析混在一起；`240-lifecycle` 的 `bootstrapApp` 把 vault→initState→事件→渲染→解锁→联网→注册 SW 的顺序写成一串 if。两者都只能靠旧 Node 测试与 E2E 间接验证。
+
+- 决定一（Infra 认字节，不认业务）：`src/infra/storage/{keys,local-store,wallet-store,caches,swap-orders}.mjs` 只做键常量、句柄、JSON 容错、载荷拆分与 TTL/形状校验；「能不能写、写哪个模式、投影是否安全」仍由 Domain（`session.mjs`）判定。secret 只在 `writeVaultWalletSplit` 的入参里透传给调用方注入的写入函数，Infra 不做模块级暂存、不进返回值。
+
+- 决定二（沿用旧 `safeStorage*`）：`020` 把 `000-store` 的 `safeStorageGet/Set/Remove` 包成 `{get,set,remove}` 句柄传给 Infra，而不是在 Infra 里直连 `localStorage`——否则会丢掉 `STORAGE_TOPIC_MAP` 的主题广播与配额回收（删行情/质押缓存后重试写入）。这层间接是必需的：Infra 直连 `localStorage` 会丢主题广播与配额回收。
+
+- 决定三（启动计划是纯函数）：`boot-plan.mjs` 的 `BOOT_STEPS`/`nextBootAction` 只回答「下一步是谁、要不要中止」，DOM/网络/timer 仍由 `240` 的 `BOOT_ACTIONS` 执行；`planBootFlags` 内部复用 `lifecycle.decideBootSecretAccess`/`shouldPollSwapOrder`，避免第二套 secret/锁判定。非法进度返回 `INVALID_STATE` 且不给步骤（fail-closed）。
+
+- 决定四（resume 的闸门仍走 lifecycle）：`test/unit/wallet-lifecycle-wiring.spec.mjs` 用 spy 钉死「前台恢复必须先问 `decideForegroundResume`/`planWalletSwitchCleanup`/`shouldPollSwapOrder`」。因此 `planResumeWork` 只决定「哪些动作、什么顺序」，闸门调用留在旧分片按原样调用 Domain，不在 boot-plan 里重复判定（否则接线测试变红，也等于把两套闸门并列）。
+
+- 决定五（缺桥降级）：`020` 缺 Infra 时钱包读返回空快照（fail-closed）、几个简单写盘退化为 `safeStorageSet + JSON.stringify`（只在没有 `src/infra.js` 的拼装宿主上生效，例如只拼三个 state 分片的 vm 沙箱，那里没有 `require` 也没有 `NearCAInfra`）；`240` 缺 `nextBootAction` 时不启动（console.warn 一次），不再保留本地兜底顺序——`index.html` 的 `framework-ui.js` 必然先于 `DOMContentLoaded` 发布桥接，缺桥等同于应用已经坏了。
+
+- 后果：`020` 1084→897、`240` 1033→1026，legacy 46,912→46,718（冻结基线只减不增）；新增 115 个真实行为用例（含真实 `src/state.js` 的明文写盘/旧键迁移接线）；`npm run build` + `npm run check` 全绿（Vitest 81 文件 / 1187 例、旧 `node --test` 312 例含 E2E 1–24）。4 组变异（键名、TTL、`clear_lock` 互斥、迁移标记）分别 2/2/1/1 红。
+
+- 剩余风险：`planBootFlags` 在渲染后一次性计算，`engage_lock`/`clear_lock` 的互斥仍依赖 Domain 的判定顺序（测试已表驱动覆盖）；在途订单/行情缓存的写入仍经旧 `safeStorage*`，配额回收行为与旧版一致但未被单测直接覆盖（E2E 覆盖了 vault 迁移与冷启动 SWR）；`240` 只减 7 行，后续若要显著瘦身需把 `renderAll`/委托事件 switch 一起改造成数据驱动（属独立卡，涉及 DOM 风险）。
+
+## 2026-12-01 · 永续自选（Watchlist）以 Preact 为渲染单源，旧分片只委托
+
+
+
+- 背景：永续总览列表行本身已在 Preact（`PerpOverviewPanel`），但星标状态、`⭐ 自选 (n)` 数量与自选持久化仍由旧分片 160/162 各自维护（`rows[].isFav` 下发 + `document` 直改 DOM），点星依赖整页 `renderPerpView` 才刷新；自选读写逻辑在 `160-perps-core` 内还有一份私有实现。
+
+- 决定：自选的**存储协议**进 Domain（`src/domain/perps/favorites.mjs`，storage 端口注入、键沿用 `near_ca_perp_favorites_v1`、损坏/非数组回落默认自选），**前端单源**为 `src/app/store/usePerpFavorites.js`（localStorage 注入 + 变更广播 + `usePerpFavorites()`），列表星标由 Preact 按该状态渲染（自选计数 `⭐ 自选 (n)` 暂由旧分片 textContent 兜底写入，值与单源一致，待 162 解冻后改声明式）；`160` 的三个自选函数改为薄 delegate（浏览器走单源，无框架环境才用等价旧读写），不再存在第二份自选状态。为遵守 `check:ui-globals`（UI 不新增 NearCA* 全局引用），不再把列表镜像回 `state.perp.favoriteCoins` —— 该字段历史上只写不读，没有消费者。
+
+- 后果：星标与计数点一下即刷新（不再等整页重绘），自选只有一处真值；`160` 行数持平（377），legacy 总量 46,912 不变（冻结门禁只减不增）。新增 8 个 Vitest 真实行为测试 + E2E 25（真实浏览器断言 class/数量/列头文案/筛选/搜索/自选/进详情/无重复列表 DOM）。踩到并记录：`main.jsx` 内的 `window.NearCAFramework =` 会被 bundle 顶层 `var NearCAFramework = (function(){…})()` 覆盖成命名导出集合，新能力必须写成命名导出才能在浏览器取到。
+
+- 仍留旧层（越界未改）：`162-perps-orderbook` 的分类 pill / 排序指示仍用 `querySelectorAll` 直改 DOM（现在与新渲染值一致，属幂等兜底），`163-perps-trade` 的市场弹窗保留 `.perp-mkt-row` innerHTML 兜底分支；两张卡解冻后应一并删除。
+
+
+
+
+
+## 2026-12-01 · P0-CRYPTO-01：crypto-engine 五片并入四层（Infra 唯一实现 + Chains MPC 适配器）
+
+
+
+- 背景：`src/parts/crypto-engine/` 5 片 2,340 行零依赖密码学（哈希/BIP-39/BIP-32/secp256k1/Ed25519/SLIP-0010/MPC 派生/NEP-413）一直是全局 `NearCACrypto`，17 处旧分片在读；新层（`chains/solana/transfer.mjs`、`domain/send/solana-transfer.mjs`）也还在兜底读全局。密码学是推理与测试密度最高的一块，必须落到有边界、有公开向量测试的层。
+
+- 决定一（纯密码学进 Infra，不设第五层）：`src/infra/crypto/{env,bytes,hash,bip39,encoding,math,secp256k1,bip32,ed25519,near-mpc,derive,nep413,index}.mjs`。全部实现从旧分片逐字搬入，只补 ESM 的 import/export；`src/infra/crypto/index.mjs` 用**显式对象字面量**冻结旧表面（60 键，顺序即历史顺序），`NearCAInfra.crypto` 就是它。这样「API 表面等价」是可断言事实（`test/unit/crypto-vectors.spec.mjs` 逐键对比），而不是口头承诺。
+
+- 决定二（MPC 派生内核在 Infra、链语义在 Chains）：任务书原计划把 MPC 派生整体放 `src/chains/near/mpc.mjs`，但三条硬约束互相冲突——(a) `infra-no-upper-layers` 禁止 Infra import Chains；(b) 浏览器只加载 `src/infra.js`（第 3 行）再加载 `src/crypto-engine.js`（第 4 行），Chains 没有独立浏览器产物，`legacy state/balance` 分片在首屏就要用 MPC 地址；(c) 要求 `NearCAInfra.crypto` 键集合与旧全局完全一致。因此把**纯密钥材料计算**（对账户 ID+路径做 sha3-256 tweak、曲线点加法、地址编码，无 RPC、无链状态、无私钥）放 `src/infra/crypto/near-mpc.mjs`，把**链语义**（mainnet/testnet 枚举、`v1.signer` 合约名、domain_id 含义、NEAR 账户 ID 合法性、地址聚合视图、`NearMpcError`）放 `src/chains/near/mpc.mjs`，后者调用前者同一份公式，不写第二套。`domain/send/solana-transfer.mjs` 的 MPC 签名路径与 domain_id 也改为从 Chains 取常量（消除两处硬编码）。
+
+- 决定三（旧分片降为 40 行 shim，文件名不许新起）：`src/parts/crypto-engine/` 只留 `000-core-hash-bip39.part.js`（39 行正文），内容是 `globalThis.NearCACrypto = NearCAInfra.crypto` + `module.exports` + `__clearPbkdf2Cache`，并用变量化 `require('./infra.js')` 让 Node 单测直接 `require('src/crypto-engine.js')` 也能自举。文件名沿用历史分片名：`scripts/check-legacy-freeze.js` 禁止新增 `.part.js` 名字（新名会被判 `new legacy fragment` 直接失败），这一点在文件头注释里写明。
+
+- 决定四（新层不读全局，Domain 不 import Infra）：`chains/solana/transfer.mjs` 的 `createLocalSolanaSigner` 默认引擎取 `src/infra/crypto`（Chains→Infra 合法），注入优先；`domain/send/solana-transfer.mjs` 删除 `host.NearCACrypto` 兜底（`domain-no-ui-or-infra` 禁止 Domain import Infra，所以只保留注入，未注入时由 Chains 侧默认 Infra）。全仓 `grep -rn NearCACrypto src/{chains,domain,infra,app}` 只剩 1 条错误文案 + 3 条注释。
+
+- 决定五（等价性用对拍而不是「看着一样」）：从 git HEAD 抽出旧 5 片拼成一份实现，与新实现跑 573 项随机/边界对拍（4 种哈希 × 12 种长度、HMAC、PBKDF2、Base58/Bech32/Base64、BIP-39、BIP-32/Ed25519/Schnorr、NEP-413 全字段、MPC 三账户 × 多路径 × mainnet/testnet/includeLegacy/hashAlg、Borsh、键集合与 typeof），0 差异。这一步同时暴露了「旧实现 250 词兜底只在词库文件找不到时生效」这类细节，避免误判。
+
+- 决定六（构建目标 es2019 → es2020）：`scripts/build-infra.js` 原先 target `es2019`，Infra 一旦包含 BigInt 代码，esbuild 会对每处 BigInt 字面量刷 warning。BigInt 本就是运行环境硬要求（旧 crypto-engine 同款），改 `es2020` 只消除告警，不改产物语义。
+
+- 后果：legacy 45,719→43,414 行（82 分片，冻结基线重锚）；`src/infra.js` 137KB→224KB（并入全部密码学），`src/crypto-engine.js` 87KB→1.8KB；`src/framework-ui.js` 591KB→636KB（gzip 169→183KB），因为 `chains/solana/transfer.mjs` 现在 import Infra——`sync-assets` 报告的 24 个资源压缩后总量 1109KB→1108KB，总传输量基本持平。`npm run build` + `npm run check` 全绿（Vitest 92 文件 / 1349 例，`node --test` 318 例含 E2E 1–30）；3 组变异（keccak 轮常量、Solana 派生路径 502、BASE58 字符表换序）分别 10/1/5 例变红并全部还原。
+
+- 剩余风险：① 密码学错误文案仍读 `globalThis.state.currentLang`（`src/infra/crypto/i18n.mjs`，为保持旧文案逐字不变而保留），应在删除 `src/parts` 时改为调用方注入 `translate(zh,en)`；② `src/chains/utils/bytes.mjs` 里仍有一份独立的 base58/sha256（020 分片的 Chains 桥），与 Infra 重复，属于另一张卡的去重范围，本卡未动以免改变 020 的编码行为；③ `framework-ui.js` 因 Domain→Chains→Infra 的合法依赖再次包含密码学代码（gzip +14KB），彻底消除需要等单次 Vite 构建（阶段 4）把 `src/infra.js` 也并进同一个 bundle；④ Node 下 Infra 走原生 `crypto`（快），浏览器走纯 JS/WebCrypto，两条路径本次都用公开向量覆盖，但纯 JS 路径只在测试进程里验证过，没有浏览器 profiling 数据。
+
+
+
+## 2026-12-01 · SA-TOKENREG-01：token-registry 六片并入 Infra（唯一数据表 + 引用转发 shim）
+
+
+
+- 背景：`src/parts/token-registry/` 6 片 2,211 行把「代币静态表 + 图标映射 + 链元信息 + DEX 索引 + 渲染 helper」混在一个 IIFE 里，任何新增链/币都要改旧分片，且 Node 测试只能 require 拼接产物。数据必须只有一份，否则后续价格回填（原地改价）会出现两份真值。
+
+- 决定一（数据与纯函数进 Infra，按 600 行门禁切分）：`token-icon-map`（内联 SVG/PNG + 多 CDN 映射）、`token-icon-local-map`（assets/icons 打包映射）、`token-icon-utils`（转义/URL 消毒/圆形兜底图标/动态图标 localStorage/perp 符号归一）、`token-chains`（别名 + `CHAIN_META` + 角标 SVG）、`token-icons`（珍珠 SVG、兜底 SVG、`resolveTokenIcon` 回退顺序、`renderTokenIconWithBadge`）、`token-catalog-core`（核心表）、`token-catalog-dex`（DEX 表）、`token-catalog-index`（索引 + 价格回填 + 访问器）。旧的 `token-catalog.mjs`（NEAR NEP-141/1Click）保持不动并与之共存——它是另一张表，不是重复实现。
+
+- 决定二（模块图必须是 DAG）：链元信息里的 `logoUrl` 需要 `makeLocalIcon`，而图标解析需要 `getChainMeta`。为断环，把「原语」（makeLocalIcon / makeChainBadgeSvg / escapeHtml / LOCAL_ICON_SPECS）放 `token-icon-utils`，`token-chains` 单向依赖它，`token-icons` 再依赖两者；绝不把 `getChainMeta` 塞进 utils 或让 chains 反向 import icons。副作用：`resolveTokenIcon` 的链条变成 icon-map/local-map → icon-utils → token-chains → token-icons，任意入口单独 import 都不会踩 TDZ。
+
+- 决定三（旧层只做 getter 转发，不做第二份）：shim 用 `Object.defineProperty` 为 18 个键生成 getter，读时返回 `NearCAInfra` 的同名导出——数组/对象是**同一个引用**，所以 `setLiveDefuseTokens` 原地回填价格对旧消费者立即可见；不做深拷贝，也不缓存快照。shim 加载时校验每个键存在，缺失直接抛错（对齐 crypto shim 的 fail-closed），避免半残注册表继续跑。
+
+- 决定四（等价性靠旧实现对拍，不靠「看起来一样」）：从 git HEAD 抽出旧 6 片拼成一份实现，与新实现并排调用：8 张表 JSON 逐字节比较、208 组图标用例 × 43 个链别名、价格回填、动态图标登记、索引查找，全部 0 差异。有一个坑被这套对拍抓到：珍珠 SVG 的模板字符串缩进本身是输出内容的一部分，机械 dedent 会改变渲染结果，必须按原文保留缩进。
+
+- 决定五（文件名沿用历史分片名）：`check-legacy-freeze.js` 禁止新增 `.part.js` 文件名，因此 shim 复用 `000-core-icon-data.part.js`（内容与旧名无关，文件头写明）。同理不能把 shim 换目录。
+
+- 后果：token-registry 目录 2,211→65 行，legacy 总量 40,587（冻结基线 42,739，只减不增）；`src/token-registry.js` 由 100KB+ 降到 2.5KB，`src/infra.js` 承接全部图标/表格数据（`data:` 内联图标与 base64 图片仍随首屏下载，体积基本持平）。新增 `test/unit/token-catalog.spec.mjs` 20 例已知答案；`npm run build` + `npm run check` 全绿（Vitest 100 文件 1547 例、`node --test` 322 例含 E2E 1–33）。3 组变异（JUP 精度 6→9、打包图标与 CDN 映射顺序对调、arbitrum 别名指向 eth）各 1 红并还原。
+
+- 剩余风险：① 旧分片仍通过 `globalThis.NearCATokens` 读注册表（17 处），本卡不迁移消费者，目录要真正删除需先迁移这些调用点与两个 `src/app` 组件；② `src/app/components/{TokenIconBadge,SwapHistoryPanel}.jsx` 直接读全局，属 UI 读全局的历史欠账（`check:ui-globals` 已锁死不许新增）；③ 6 处 `?v=` 缓存版本未在本地递增（相关文件在本卡禁改清单内），集成提交时必须一起递增，否则手机会继续命中旧 `token-registry.js`；④ 图标的 `eip55ChecksumAddress` 仍从 `globalThis.NearCACrypto` 取（Node/ESM 直调时为原始小写地址），与旧行为一致，但依赖全局，后续应由调用方注入。
+
+
+
+## 2026-12-01 · EVM 链配置/ERC-20 ABI 的唯一实现位置
+
+
+
+- **链配置是数据，不是逻辑**：`EVM_CHAINS`（chainId/RPC/浏览器/聚合器 slug/gas 预留）只在 `src/chains/evm/registry.mjs` 保存一份；旧分片（经典脚本、先于 `framework-ui.js` 执行）用**只读 lazy 代理**在每次访问时读注册表，而不是复制字面量或提前快照。
+
+- **注册表不可用即失败**：代理读到 `undefined`，调用方按「不支持的 EVM 链」显式报错；绝不回退到内置表或默认链参数（红线条：不伪造链/余额）。
+
+- **ERC-20 ABI 编码不依赖 ethers**：`erc20.mjs` 手写 32 字节字（transfer `0xa9059cbb` / approve `0x095ea7b3`），测试与 ethers `Interface` 逐字节对照；`transfer.mjs`/`call.mjs` 只 re-export，避免出现第三份编码（`src/chains/legacy/evm-send.mjs` 属白名单外的历史实现，待其分片删除时一并收敛）。
+
+- **十进制↔最小单位只有一套**：`src/domain/amounts/base-units.mjs`（`normalizeDecimalInput`/`toBaseUnits`/`fromBaseUnits`），`decimalToBaseUnits` 是其保留 `null` 契约的旧接口包装；旧分片 `020` 只做 delegate。`gas-plan.baseUnitsToNumber` 与 `base-units.baseUnitsToNumber` 语义不同（精确/null vs 展示/0），因此 `domain/amounts/index.mjs` 不整体 `export *` base-units，只显式导出换算入口。
+
+- **单飞/冷却判定不在旧层重写**：报价去重与 TTL 缓存用 Infra `createSingleFlight`（旧层只保留「成功报价才缓存」），节点冷却判定用 Infra `shouldCooldownHttpError`。
+
+## 2026-12-01 · C4-EARN-METRICS-02 / C5-TOOLS-02：五片下沉（指标编排 / 池表 / NEAR swap 资金准备 / DCL 去重）
+
+
+
+- 背景：`100-staking-metrics`（787 行）把 39 个上游读取、DeFiLlama 竞速/快照、16 类池的字段整形、早渲染回调与 localStorage 持久化塞在一个函数里；`010-staking-pools-data`（484 行）是纯数据却长期占着旧分片；`130-near-ref-dcl-swap` 在 Domain 执行用例落地后仍留着两份逐段重复的 legacy 执行器（桥接缺失才走）；`135-near-storage-misc` 的 code→中文文案 switch 与验证人 unstake/withdraw 两份近似函数属于可去重的胶水；`120-near-ref-dex` 的 wNEAR 充值 + NEP-141 押金准备是链特有的注入式 I/O。
+
+- 决定一（指标按「口径 / 编排 / 整形」三分，且模块图必须是 DAG）：`metrics.mjs` 原本既是唯一实现又是出口。若把编排也塞回同文件，`metrics-pools*` 需要 helper 就必然反向 import 形成循环（`no-circular` 是 error 级门禁）。因此把原 292 行逐字下移为 `metrics-core.mjs`（纯口径 + 纯调度），`metrics-pools.mjs` 只依赖 core/format 并负责 39 个任务的编排，`metrics-pools-near.mjs`/`metrics-pools-evm.mjs` 各自 import core/format 做池整形；`metrics.mjs` 退化为 13 行 barrel。旧分片与 `NearCAExecution.earnMetrics` 的 import 面完全不变（测试逐项断言 `formatCompactNumber`/`runTasksWithLimit`/`boundedApy` 仍是同一引用）。
+
+- 决定二（Domain 只编排、端口全注入）：39 个读取统一走 `ports.{fetchJson,viewCall,ethCall,solanaCall,fromBaseUnits,readJupiterLockerLocked,resolveNearPriceUsd}`，Domain 里没有 `fetch`、没有 localStorage、没有 `globalThis`；`100` 只剩「桥接解析 + 快照持久化 + 300s 结果缓存与单飞 + 端口注入」156 行。任务名表 `STAKING_METRIC_TASK_NAMES` 与任务数组一一对应，`shapeResults` 在数量不符时抛错（字段错位比缺值更危险）。
+
+- 决定三（数据进 Infra，旧分片只留同引用 shim）：池表/图标进 `src/infra/staking-pools.mjs`，`010` 用变量化 `require('./infra.js')` 自举并只取 `STAKING_POOLS`（与 `NearCAInfra` **同一数组引用**，`Object.assign` 回填对 030/169/170 立即可见）；`findStakingPool` 的别名规则（`near/metapool/stNEAR → metapool_stnear` 等 10 条 + `legacyIds`）一并进 Infra，旧层 1 行 delegate。Node 下 ESM 源与 esbuild 打包产物是两个模块实例，测试分别断言「旧分片 === 打包产物」与「ESM 源数据逐项相等」，避免把实例差异误判成数据漂移。
+
+- 决定四（重复实现删掉而不是留着兜底）：`130` 的 legacy 执行器与 `domain/limit/execute.mjs` 是同一套逻辑的两份拷贝（正是 DEVELOPMENT_GUIDE §2.4 第 5 步要清理的对象），删掉后缺少桥接时走 `safeRequire` 同一模块，两者都没有才抛 `LIMIT_EXECUTION_DOMAIN_UNAVAILABLE`。为了避免「删旧实现顺手丢掉用户可见校验」，钱包空值守卫、`兑换数量必须大于 0` / `NEAR 兑换未返回交易哈希` 的本地化仍留在薄 delegate，且解析结果**不缓存**（桥接可能晚于首个调用发布，旧测试也会动态替换 `globalThis.NearCAExecution`；缓存曾导致测试串味）。
+
+- 决定五（错误文案与存储押金换算的主题归属）：`135` 的 code→文案 switch 与 `near-storage.mjs` 的 `describeNearStorageError` 属同一类「Domain 给稳定 code、调用方注入 `t`」约定，故迁到 `src/domain/earn/errors.mjs` 的 `describeEarnError(err, t, ctx)`（未知 code 返回 null，桥接缺失时旧层保留原错误，绝不吞错）。存储押金只补「字节 × 1e19 yocto」这条协议口径与批量 key 计划，`bytesPerKey` 必须由调用方实测给出——本模块**不猜** near-sdk 的存储布局（猜测会把押金算错成真实资金损失）。
+
+- 后果：五片 2,658→1,273 行（`100` 787→156、`010` 484→20、`130` 317→112、`135` 792→728、`120` 278→257），legacy 39,825→38,441（冻结基线只减不增）；新增 5 个 Vitest 文件 42 例（已知答案：验证人净值 6.5%、`1e12 yocto/s × 31,536,000 / 3.1536e22 × 100 = 0.1%`、`1.045` 两段精度汇率、100 key × 64 B = 6.4e22 yocto、wNEAR 缺口 1500-500=1000）；`test/11` 与 `test/unit/earn-limit-wiring` 的源码/回退断言改成真实行为断言。`npm run build` + `npm run check` 全绿（Vitest 114 文件 1,703 例、`node --test` 327 例含 E2E、依赖边界 315 模块 0 违规）。7 组变异均还原（奖励率权重、存储单价、wNEAR 缺口、池别名、kHYPE 汇率折算、130 回退、LST 错误文案）。
+
+- 剩余风险：① `100` 的 llama 快照仍由旧层写 `localStorage`（Infra 已有键常量，迁移会改 E2E 冷启动首屏时序，另开卡）；② `135` 的赎回/退出仍含 EVM calldata 与 Solana 指令拼装，属 `src/chains/evm|solana` 范围（本卡白名单外）；③ `120` 的 DCL 报价仍先查 `NearCAIntents` 再落 Chains，收敛需先迁 `near-intents` 包；④ 6 处缓存版本 `?v=` 未在本卡递增（相关文件在禁改清单），集成提交必须一起升版，否则手机会继续命中旧 `chain-contracts.js`。
+
+
+
+## 2026-12-01 · C3-WALLET-BALANCES-01：040 余额聚合进 Domain、扇出进 Infra
+
+
+
+- 背景：`ui-controller/040-balance-sync` 把「14 条链的抓取编排 + EVM 查询列去重 + 结果整形 + 写回钱包 + 价格索引」混在一起，其中 EVM/SPL 的写回逻辑各写了两遍（渐进渲染一次、Promise.all 结束后再一次），失败链靠 `.catch(() => null)` 静默吞错，整轮 14 个 RPC 无并发上限。
+
+- 决定一（聚合纯函数进 Domain，不碰钱包状态以外的世界）：`src/domain/wallet/balances.mjs` 承载查询列生成（`buildEvmChainTokenQueries` / `buildSolanaSplMints`）、目标计划（`planChainSyncTargets`）、结果整形（`normalizeChainFetchResult`）、写回（`applyChainBalanceResults`，`setErc20` / `reconcileChainBalance` 由旧层注入）与价格索引（`buildPriceIndexMap` / `resolveSymbolPrice`）。**失败链的契约固定为 `{ status:'failed', isLive:false, native:null, tokens:[] }`**，写回端只接受 `isLive === true`，因此「失败写 0」在类型/断言层面就无法表达；真实 0 与失败 null 严格区分。
+
+- 决定二（扇出只编排网络，不猜业务）：`src/infra/balance-fanout.mjs` 的 `createBalanceFanout` 直接复用 `rpc-pool` 的 `mapWithConcurrency`（并发上限 4，结果按输入序）与 `createSingleFlight`（同 key 在途去重；`ttlMs` 默认 0，**不缓存余额**，余额必须每次真实读链）。`settleFetch` 把 reject 变成 `{ ok:false, error }`，超时用 `timeoutValue: { ok:false, error: { code:'TIMEOUT' } }` 参与同一套失败分类，旧分片不再写 `.catch(() => null)`。
+
+- 决定三（写回只发生一次，且保持渐进渲染）：旧实现把每条链的结果写两遍（各自 `.then` + 汇总后），本次把写回搬进 worker：每条链一 settled 就整形、写回、`scheduleProgressiveWalletRender()`，汇总阶段只做落盘/`renderAll`/状态汇总。首屏渐进渲染时序、DOM 结构、class 与文案全部不变；地址中途重新派生（.near 发现 / 助记词自愈）仍按旧规则丢弃旧地址结果，且该门槛只作用于 `chain === 'near'` 的目标（旧实现也只 gate near）。
+
+- 决定四（缺桥显式化）：Domain 聚合缺桥抛 `BALANCE_AGGREGATE_UNAVAILABLE`（不复制第二份聚合逻辑）；价格读取降级为 `null`（UI `--`）；Infra 缺桥回退到旧的无上限 `Promise.all` 并 `console.warn` 一次，回退路径在代码里可读、可审查。
+
+- 后果：`040` 855→793 行（基线口径），legacy 38,175→38,113（冻结基线重锚）。新增 34 例真实行为测试，其中 3 例加载真实 `src/ui-controller.js`（15 个目标、每链一次抓取、失败链 `arb` 保持 `null` 且不进总额）。5 组变异全部还原：去重移除 2 红、失败链写 0 5 红、NEP-141 进汇总 1 红、并发上限移除 2 红、跳过乐观扣款对账 1 红。
+
+- 剩余风险：① 并发上限 4 是新增行为（旧实现 14 条全并发），弱网下首屏总耗时可能略增，需要真机 profiling 再定 4/6；② `EXTRA_EVM_VAULT_TOKENS`（stETH/rETH/aToken 等 8 个地址）从分片搬进 Domain 常量，后续应收敛到 Chains 的代币注册表；③ 价格索引仍由旧层做「引用比较」失效判定，`getSymbolPrice` 在缺桥时静默返回 `null`（有一次性 warn），彻底移除需等 `src/app` 接管取数；④ 6 处 `?v=` 缓存版本未在本卡递增（`sw.js`/index-html/`AppShellViews.jsx`/`000-core`/`230-walletconnect` 在禁改清单内）。
+
+## 2026-12-01 · UI-TOKEN-DETAIL-01：代币详情弹窗由 Preact 独占，旧分片只推视图模型
+
+
+
+- 背景：`060/061-token-detail` 里同一个详情页的渲染散在 12 个固定 id 上（图标/标题/链胶囊/余额/USD/地址行/分块明细/赚币卡/最近交易/价格栏），一半走 `fw.mount*`（Preact），一半走 `textContent`/`innerHTML`，每种都带一份「框架缺失时自建 HTML」的兜底；Node 单测只能靠 innerHTML 字符串断言，看不出像素与写入者。
+
+- 决定一（唯一写入者，外壳不改）：`#sheet-token-detail` 的静态外壳在 `src/app/sheets/CoreSheets.jsx`（本卡白名单外），因此不新增 `PanelSlot`，而是由 `src/app/components/TokenDetailPanel.jsx` 的 `applyTokenDetailSheet(vm)` 统一落笔：叶子文本用 Preact `render`（`SheetLabel` 订阅 `useLang`），列表复用既有 `TokenDetailIconPanel`/`TokenDetailChainsPanel`/`TokenDetailEarnPanel`，两个已注册 PanelSlot 用 `setPanelProps` 推 props，卡片显隐只 toggle 既有 `hidden` class。旧分片的 `innerHTML` 与 `textContent` 直写全部删除，缺桥时故意留空态（丢一帧好过双渲染）。
+
+- 决定二（桥的形态和 `NearStoragePanel` 一致）：`main.jsx` 在白名单外，无法新增 `mountTokenDetailSheet`，且 bundle 顶层 IIFE 会把 `window.NearCAFramework` 覆盖成命名导出集合。因此面板模块加载时把入口挂到独立全局键 `globalThis.__NEARCA_TOKEN_DETAIL_SHEET__`，`TokenDetailPanels.jsx` 只加一行 `export {…} from './TokenDetailPanel.jsx'` 保证它进入模块图。
+
+- 决定三（数据在旧层、像素在 UI）：`buildTokenDetailViewModel()` 只做「取钱包 → 聚合组 → 格式化」（余额 `formatBal`、USD `formatUsd`、价格 `formatTokenPrice`、链胶囊 `formatBal(…,4)`、池匹配与 `getPoolCategoryMeta/formatPoolApyText`），面板不重算任何数值、不 import chains/infra；`全部网络`、`实时参考价` 这类静态文案由面板用 `t(zh,en)` 给出，切语言不再依赖整页重绘。
+
+- 决定四（测试跟着契约走，不放宽断言）：Node 单测无 DOM/Preact，`03/05/07/13/21` 原先的 innerHTML/textContent 断言改为「视图模型契约」——截获推到桥里的 vm，断言余额/USD/价格文案、链胶囊顺序、分块条目、历史 items 与 `resolveTxDisplayParts` 输出，并额外断言旧节点 `innerHTML === ''`（证明旧层不再写 DOM）。像素与写入者交给新增 E2E 93（真实 Chrome 375×812，零 innerHTML 写入 + 行宽/字号基线 + 语言跟随 + 重复推 props 不长第二份 DOM）。
+
+- 后果：`061` 821→729、`060` 555→509（合计 -138，legacy 冻结只减不增），`renderTokenDetailSheet` 267→176 行；新增 E2E 93。3 组变异（旧层回写 innerHTML / 链胶囊写死中文 / 余额写死 0）均变红并还原。
+
+- 剩余风险：① `sheet-tx-history` 与 `sheet-tx-detail` 的 legacy innerHTML 兜底未动（另一张卡）；② `_lastTokenDetailMergedItems` 仍由旧层维护（`240-lifecycle` 的 tx 详情回退要用）；③ 缓存版本 `?v=` 未在本地递增（`sw.js`/`index-html`/`AppShellViews.jsx` 在禁改清单，需发布卡统一升版）。
+
+## 2026-12-01 · C3-SWAP-STATE-01：swap 状态/目录/报价进 Domain，并用 NearCAExecution.swap 发布
+
+
+
+- 背景：`100-swap-state`/`101-swap-catalog`/`110-swap-quote` 三片 1,784 行里混着目录去重、翻币对/重置、余额与 Gas 前置校验、报价防抖/过期/路由选择；同时有一个隐蔽的浏览器陷阱：`window.NearCAFramework` 只带 `src/app/main.jsx` 显式暴露的**裁剪版** named export（`getTargetChainGasReserveInfo` 等旧集合），新 Domain 符号不在里面，直接依赖会在真实页面 `TypeError`，而 Node 单测因 `safeRequire` 可用完全发现不了。
+
+- 决定一（纯逻辑进 Domain，DOM/缓存留旧层）：目录与链兼容、表单补丁（含「翻币对必须清金额/旧报价/Max 标记」）、按钮状态机、NEAR Gas 计划、价差闸门、报价编排决策都成纯函数；合约校验、余额读取、i18n、格式化、计时器与 DOM 写入仍由旧分片注入。`evaluateSwapButtonState` 保留原有分支顺序（执行中→源链→空金额→余额/Gas→报价中→报价错误→价差），只把外部能力换成 deps。
+
+- 决定二（浏览器同步桥接必须独立于 framework 全局）：新增 `src/domain/swap/swap-bridge.mjs`，用既有 `publishExecutionBridge('swap', …)` 把同一份函数引用挂到 `globalThis.NearCAExecution.swap`；旧分片解析顺序 = `NearCAExecution.swap` → 完整 `NearCAFramework` → `safeRequire`（Node 测试）→ 空对象（调用处显式失败）。这不是第二份实现，桥接测试逐项断言引用相等。
+
+- 决定三（阈值与文案只有一套）：价格影响 5%/15% 与横幅文案、`余额不足 (当前可用: …)`、NEAR Gas 0.02/0.03/0.005 与 MPC 叠加 0.01 全部收敛到 Domain 常量/函数，旧层不再复制字符串或数字。
+
+- 后果：三片 1,784→1,480 行（-304），legacy 冻结只减不增；新增 6 个 Vitest 文件 71 例（切币清金额、余额不足文案、4%/5%/15%/22% 价差、NEAR Gas 已知答案、Arc 取整、桥接符号齐全），5 组变异全部变红并还原；`npm run build` + `npm run check` 全绿（Vitest 1,867 例、`node --test` 327 例）。
+
+- 剩余风险：① `140-token-picker` 的换币选择（`selectSwapToken`）不在本卡白名单，仍由旧层 `resetFormFields` 清金额；换币选择的状态补丁尚未下沉（Domain 目前只覆盖翻币对/金额/重置），需在 140 迁移时统一收敛。② `110` 的 `buildSwapQuoteView`/路由徽标仍走 `getSwapPlanDomain()`（framework 优先、缺失时旧表达式兜底 + `console.warn`），因为 `test/35` 明确要求该回退留痕；浏览器里 framework 无此符号时继续走兜底。③ 6 处 `?v=` 缓存版本未在本卡递增（相关文件在禁改清单内），集成提交时必须一起升版。
+
+
+
+## 2026-12-01 · UI-WALLET-PAGES-01：首页/资产列表/换币/收款四页搬进 Preact，换币双清收敛到 Domain
+
+
+
+- 背景：`050-token-list`(520)、`140-token-picker`(438)、`070-home`(60)、`090-receive`(190) 四片共 1,208 行里，聚合/排序/搜索一半在旧层、一半已经在 `fw.mount*` 里预演，每处还留一份「框架缺失时自建 HTML」的兜底（13 处 innerHTML/textContent 直写）；上一张 swap 卡在 DECISIONS 里明确留下「`140` 的 `selectSwapToken` 仍由旧层 `resetFormFields` 清金额，补丁未下沉」的尾巴。
+
+- 决定一（业务进 Domain，注入不 import）：`src/domain/wallet/token-list-tables.mjs`（核心符号/主链映射/NEP-141 定义/LST 元数据/0.05 阈值）是静态表唯一数据源，`token-list-groups.mjs` 只做「符号 → 多链条目」聚合，`token-list.mjs` 只做可见性/排序/小额拆分/组合总 USD；`token-picker.mjs` 承载查询归一、字段匹配（swap 侧含 networkName、limit 侧不含）、源链过滤、链胶囊顺序与临时补位、自选、余额优先排序与 80 行截断、Solana 联想去重。价格、目录、ERC-20 余额、`t`、格式化全部由旧层注入 —— Domain 不 import UI/State/Chains/Infra，也绝不产出默认价或 0 余额（未知一律 `null` → UI `--`）。
+
+- 决定二（换币双清的唯一实现）：`planSwapTokenSelect`（`domain/swap/form-state.mjs`）返回 `{nextFromAssetId,nextToAssetId,amountCleared,domIds,patch}`：切源币必清金额+旧报价+Max 快照；切目标币非翻转只清收款地址与旧报价；选中项等于对侧时自动翻转。`planLimitTokenSelect`（`domain/limit/token-select.mjs`）统一限价侧的合约对回退与「金额/目标价/池/授权/链可用性/错误」清单。旧层只做 `Object.assign(st.swap, patch)` + 既有 `resetFormFields(domIds, target, defaults)` 清 DOM，业务判定一律回 Domain —— 这就是上一卡标注的尾巴。
+
+- 决定三（写入者唯一，外壳不改）：`#home-unified-asset-list`、`#token-picker-list`、`#receive-network-pills`、`#receive-addr-value` 都是 `AppShellViews.jsx`/`CoreSheets.jsx` 里已注册的 PanelSlot，沿用 `mountAssetList`/`mountTokenPicker`/`mountTokenPickerPills` 与 `setPanelProps` 推 props；`TokenListPanel.jsx`（原 `AssetListPanel` 实现迁入，原文件变 re-export 壳）与 `SendReceivePanels.jsx` 的 `applyReceiveSheet` 是各自区域的唯一写入者。Hero 的五个固定节点（`#hero-near-id`/`#hero-total-usd`/`#btn-hero-register-near`/`#header-wc-dot`/`#hub-wc-count-badge`）与 `#receive-addr-label` 在禁改外壳里，只能由 `HomePanel.jsx`/`applyReceiveSheet` 以 textContent/Preact 文本落笔（与 `NearKeysPanel` 同一约定）；`#header-account-label` 与 `NEAR CA` 徽标本来就由 `AppHeader` 按 state 渲染，旧层这两处直写直接删除，避免两棵树抢同一节点。
+
+- 决定四（桥的形态与失败姿态）：`main.jsx` 在白名单外，无法新增 `mountHomePanel`/`mountReceivePanel`，因此两个面板模块加载时把入口挂到独立全局键（`__NEARCA_HOME_PANEL__` / `__NEARCA_RECEIVE_PANEL__`），由已经在模块图里的 `AssetListPanel.jsx`（re-export）与 `SendReceivePanels.jsx`（main.jsx 直接 import）保证被执行。缺桥时只告警一次并保持 `--` 空态，绝不回退 innerHTML 双渲染；Domain 缺桥抛 `TOKEN_LIST_DOMAIN_UNAVAILABLE`/`TOKEN_PICKER_DOMAIN_UNAVAILABLE`。
+
+- 决定五（测试跟着契约走）：Node 单测没有 DOM/Preact，`01/02/03/09/10/18` 原先对四页的 innerHTML/textContent 断言改为「视图模型契约」（并且新增「旧层 innerHTML 仍为 ''」的反向断言）；真实 DOM/像素/写入者交给 E2E 94（真实 Chrome 375×812 + innerHTML setter 计数）。新增 4 个 Vitest 文件 37 例，其中 `wallet-pages-wiring.spec.mjs` 加载真实 `src/ui-controller.js`，用计数包装的 Domain 桥证明四个分片真的在调 Domain，并断言全程 innerHTML 0 次。
+
+- 后果：四片 1,208→690 行（`050` 520→141、`070` 60→55、`090` 190→164、`140` 438→330），legacy 37,671→37,154（冻结基线重锚）；`npm run build` + `npm run check` 全绿（Vitest 137 文件 1,938 例、`node --test` 329 例）。5 组变异（050 回写 innerHTML、切源币不清金额、Hero 无条件覆盖、换币行忽略链筛选、小额阈值 0.05→0.5）全部变红并还原。
+
+- 剩余风险：① `050` 保留 `DEFAULT_VISIBLE_SYMBOLS`/`PRIMARY_CHAIN_BY_DEFAULT_SYMBOL` 两个只读引用，因为 `060-token-detail`/`080-send`（禁改）直接引用它们；值优先取 Domain 桥，缺桥退回同值字面量。② Hero 与 `#receive-addr-label` 在 `AppShellViews.jsx`/`CoreSheets.jsx` 内部，落笔方式是 textContent 而非 vdom diff（外壳改成 PanelSlot 后应一并迁走）。③ 二维码仍是 `000-core` 的 `renderQrInto` 共享画布（`130` 同源，含 `qrcode.min.js` 懒加载），面板只注入绘制能力。④ 4 处 `?v=` 缓存版本未在本卡递增（`sw.js`/index-html 在禁改清单），发布卡统一升版。
+
+## 2026-12-01 · 工具类四片（190-mining / 200-solana-rent / 220-contacts / 169-earn-helpers）下沉：挖矿/租金/联系人/质押前置进 Domain/Chains
+
+
+
+- 背景：`190-mining`/`200-solana-rent`/`220-contacts`/`169-earn-helpers` 共 900 行里，KPI 文案、阈值行三元表达式、打款记录 map、销毁清单 `reduce`、WSOL 常量、质押最低量与原生 Gas 两支判断、APY/锁定期/手续费文案都写在分片里，同一口径在不同函数中各写一遍（如 `totalSol` 在 200 的两处各 reduce 一次）。
+
+- 决定一（展示整形进 Domain，文案仍靠注入的 `t`）：`domain/tools/mining.mjs` 的 `buildMiningTelemetryView` 一次产出 KPI 文案/阈值行/份额计数/打款记录，`domain/tools/solana-rent.mjs` 的 `buildRentReclaimView` 一次产出鉴权提示、预览弹窗 `detailRows` 与销毁二次确认文案。分片只按 id 写节点、只调 `openTxPreviewModalAsync`。缺值一律 `--`/`null`，`amount === 0` 与「没有金额」严格区分。
+
+- 决定二（链语义留在 Chains）：`chains/solana/rent.mjs` 增 `selectReclaimAccounts`/`defaultRentSelection`（空账户/粉尘计数、选中集合、可回收 SOL、WSOL 以外的销毁清单）。分片里本地的 `WSOL_MINT` 字面量与两处 `reduce(rentSol)` 删除，复用 `SOLANA_WSOL_MINT`（`transfer.mjs` 唯一实现）。
+
+- 决定三（联系人地址校验：Domain 定规则、Infra 供原语）：`domain/contacts/address.mjs` 负责 EIP-55（混合大小写必须命中校验和）与 Solana（base58 解码必须 32 字节）判定，`keccak256`/`base58Decode` 由调用方注入；BTC/TRON/PRL/NEAR/QTC 的编码校验仍由 crypto 引擎以 `fallbackValidate` 端口注入——不把编码层搬进 Domain（会与 `domain/contacts` 既有的「不依赖 Chains/Infra」约定冲突）。缺原语时显式失败（`CONTACT_EVM_CHECKSUM_UNAVAILABLE`/`CONTACT_SOL_DECODER_UNAVAILABLE`），绝不放行。
+
+- 决定四（质押前置与预览只有一套）：`assertStakePreconditions`（最低质押量 + wrap-supply 原生缺口 + 链级 Gas buffer）落在 `domain/earn/execute.mjs`，错误码文案落 `errors.mjs`；`buildStakePreviewView` 落 `domain/earn/pools.mjs`。169 的 6 个 `fw.*` 直读包装改为复用 170 已声明的 `earnUiFn`（同一解析链：`NearCAExecution.earnUi` → `NearCAFramework` → `safeRequire`），不再各写一份 `window.NearCAFramework` 探测。
+
+- 后果：四片 900→829 行（`190` 236→232、`200` 244→235、`220` 121→118、`169` 299→244），legacy 37,671→37,600。新增 4 个 Vitest 文件 45 例真调用断言（EIP-55 官方向量、Solana 31/32 字节反例、租金选中/销毁已知答案、挖矿时间戳 1795184040、质押 8+0.12 缺口）。5 组变异全部变红并还原。`npm run check` 全绿。
+
+- 剩余风险：① `220-contacts` 只减 3 行——地址校验的真实实现搬到 Domain 后需要一层「Domain + crypto 原语」适配器，行数被抵掉，后续随 Preact `ContactsPanel` 接管校验可整段删除；② 挖矿的 RPC 抓取仍在 `mining-pro.js`（白名单外，属 Chains/Infra 范围的下一张卡）；③ `npm run check` 里 `test/93` 的 USD 断言存在**既有**竞态（后台刷新用空响应覆盖行情），本卡在空闲机器上全绿、基线 HEAD `f6b2b62` 在同样负载下也能复现 327/1，非本卡引入，需另开卡把该断言改为等待终态。
+
 ## 2026-12-01 · 产品处于开发阶段：不为存量用户/旧会话做兼容
 
 - 用户明确：**当前仍是开发阶段，不需要考虑老用户**。
@@ -1622,3 +2097,9 @@
 - **决定三（保留旧缺陷以维持行为零变化）**：`extractKryptexDataFromHtml` 只接受以 `[[` 开头的 Nuxt 载荷，而该形状解析后是数组的数组、循环必然跳过 → 永远返回 null。修复会改变线上 SSR 兜底数据，超出本卡“行为零变化”边界，按原样迁移并用测试钉死 null；另修复了旧 `_assembleNetworkAndPoolTelemetry` 的 `rpcGatewayUrl: baseUrl` 作用域越界（导致网络遥测永远 reject），由新编排层显式传入 baseUrl 并有断言。
 - **决定四（收藏存储用动态探测句柄）**：ESM 组合根是单例，`createLocalStore()` 在模块求值时就固定 adapter；新增 `infra/storage.createDynamicLocalStore()` 每次读写重新探测 `localStorage`，与旧经典脚本 `typeof localStorage !== 'undefined'` 的逐调用语义一致，避免测试/宿主晚注入 storage 时永久降级内存。
 - **后果**：`src/mining-pro.js` 删除，`boot-surface.mjs` 只剩 3 个经典脚本；旧实现与新版 14 组场景对拍 0 差异（网络遥测因旧缺陷除外）；新增 60 个 Vitest + E2E 7b；`npm run check` 四门禁全绿。缓存版本号与发布 `?v=` 递增仍留给集成提交统一处理。
+## 2026-12-02 · 经典脚本 ESM 化：删除 `src/limit-orders.js`（1,518 行）
+
+- **决定一（按链拆 Chains，纯逻辑留在 Domain，Chains 不 import Domain）**：`dclv2.ref-labs.near` 的池表/存储押金/LimitOrderWithSwap 构造与广播进 `src/chains/near/limit-orders.mjs`；Jupiter Trigger 的 createOrder/cancelOrder/签名状态轮询进 `src/chains/solana/limit-orders.mjs`；CoW EIP-712 与 api.cow.fi 进 `src/chains/evm/limit-orders.mjs`。依赖规则要求 chains 不能 import domain，因此 DCL 点价数学与错误文案都通过组合根注入（`math = domain/limit/dcl.mjs`、`errors = domain/limit/errors.mjs`），单一实现不复制。
+- **决定二（错误映射下沉 Domain，文案逐字不变）**：新增 `src/domain/limit/errors.mjs`：`LIMIT_ERROR_CATALOG` 保存全部 code → [zh, en]，`formatLimitError` 做 `{name}` 占位替换，`createLimitError` 返回带稳定 `code` 的 Error；数值 `toFixed` 仍在链层完成后再传入，保证旧界面文案与测试正则一字不差。
+- **决定三（旧全局出口保留、不再有经典脚本）**：`src/app/legacy/surface/limit-orders-globals.mjs` 组装三链 API 并发布 `NearCALimitOrders` / `NearCA.limitOrders`；`boot-surface.mjs` 只 import 组合根并把同一对象补进 `__NEARCA_NODE_SURFACE__.limitOrders`（Node 单测读 bundle，不再 require 已删除文件）。全局名一律用拼接 key，避免 UI 耦合基线新增计数。
+- **后果**：`src/limit-orders.js` 删除（−1,518 行），新增 5 个文件全部 ≤600 行；`test/28` 的 CoW x402 源码 grep 改为真实行为断言，`test/helpers.js` 与 6 个 unit spec 改读 bundle 的 `limitOrders`；新增 `test/unit/limit-chain-adapters.spec.mjs` 16 例已知答案。`npm run build` + `npm run check` 全绿（vitest 3,254 例、`node --test` 356 例含 E2E）。
