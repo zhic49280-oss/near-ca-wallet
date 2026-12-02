@@ -1,15 +1,11 @@
-// legacy surface module: earn
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// UI 层 · Earn / Liquid Staking 旧出口装配（原 src/app/legacy/surface/earn.mjs）。
+// 唯一实现：src/app/store/earn.mjs（EARN_API）+ src/domain/earn/*。
+// 跨表面依赖（导航/鉴权/兑换流程/钱包视图）不静态 import 其它 legacy surface（会与 surface→store 形成环，
+// no-circular 门禁直接红），改为组合根 legacy/ui-surface.mjs 调用 bindEarnWiringPorts 注入。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, safeRequire, setHtmlIfChanged, shortenAddr, showToast, t } from '../../store/legacy-core.mjs';
-import { openSheet } from './navigation.mjs';
-import { verifySecurityAuthAsync } from './security.mjs';
-import { closeTxFlowModal, createTxStepperController, getTxFlowChainName, openTxPreviewModalAsync } from './swap.mjs';
-import { formatPoolTvlDisplay, getPoolIconUrl, recordWalletActivity, refreshAllBalancesAsync, renderTokenDetailSheet } from './wallet.mjs';
-import * as earnDomain from '../../../domain/earn/index.mjs';
-import { EARN_API } from '../../store/earn.mjs';
+import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, safeRequire, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
+import * as earnDomain from '../../domain/earn/index.mjs';
+import { EARN_API } from './earn.mjs';
 import {
   getEarnPoolAvailableBalance as domainGetEarnPoolAvailableBalance,
   getFilteredStakingPools as domainGetFilteredStakingPools,
@@ -18,8 +14,15 @@ import {
   formatLockTierLabel as domainFormatLockTierLabel,
   formatPoolApyText as domainFormatPoolApyText,
   formatPoolStakersText as domainFormatPoolStakersText
-} from '../../../domain/earn/ui-helpers.mjs';
+} from '../../domain/earn/ui-helpers.mjs';
 const root = globalThis;
+
+  const __earnPorts = {
+    openSheet: null, verifySecurityAuthAsync: null, closeTxFlowModal: null, createTxStepperController: null,
+    getTxFlowChainName: null, openTxPreviewModalAsync: null, formatPoolTvlDisplay: null, getPoolIconUrl: null,
+    recordWalletActivity: null, refreshAllBalancesAsync: null, renderTokenDetailSheet: null
+  };
+  export function bindEarnWiringPorts(ports = {}) { Object.assign(__earnPorts, ports); }
 
   // ==================== Earn / Liquid Staking Helpers（ESM 直连） ====================
   // 唯一实现：src/domain/earn/{ui-helpers,pools,available}.mjs（不再经 globalThis.NearCA* 桥 / safeRequire）。
@@ -59,12 +62,12 @@ const root = globalThis;
     __earnApi = api;
     api.bindEarnHost({
       $, getState, getContracts, getTokens, t, escapeHtml, shortenAddr, formatBal, isValidHttpsUrl, earnUiFn, safeRequire,
-      getPoolIconUrl, formatPoolTvlDisplay, formatPoolApyText, formatPoolStakersText, formatLockTierLabel, setHtmlIfChanged,
-      openSheet, showToast, refreshAllBalancesAsync, recordWalletActivity, ensureEthersLoaded, getTxFlowChainName,
-      verifySecurityAuthAsync, renderTokenDetailSheet, renderPoolsList: renderEarnPoolsList,
-      openTxPreviewModalAsync: (typeof openTxPreviewModalAsync === 'function' ? openTxPreviewModalAsync : null),
-      closeTxFlowModal: (typeof closeTxFlowModal === 'function' ? closeTxFlowModal : null),
-      createTxStepperController: (typeof createTxStepperController === 'function' ? createTxStepperController : null)
+      getPoolIconUrl: __earnPorts.getPoolIconUrl, formatPoolTvlDisplay: __earnPorts.formatPoolTvlDisplay, formatPoolApyText, formatPoolStakersText, formatLockTierLabel, setHtmlIfChanged,
+      openSheet: __earnPorts.openSheet, showToast, refreshAllBalancesAsync: __earnPorts.refreshAllBalancesAsync, recordWalletActivity: __earnPorts.recordWalletActivity, ensureEthersLoaded, getTxFlowChainName: __earnPorts.getTxFlowChainName,
+      verifySecurityAuthAsync: __earnPorts.verifySecurityAuthAsync, renderTokenDetailSheet: __earnPorts.renderTokenDetailSheet, renderPoolsList: renderEarnPoolsList,
+      openTxPreviewModalAsync: (typeof __earnPorts.openTxPreviewModalAsync === 'function' ? __earnPorts.openTxPreviewModalAsync : null),
+      closeTxFlowModal: (typeof __earnPorts.closeTxFlowModal === 'function' ? __earnPorts.closeTxFlowModal : null),
+      createTxStepperController: (typeof __earnPorts.createTxStepperController === 'function' ? __earnPorts.createTxStepperController : null)
     });
     return api;
   }

@@ -5,8 +5,8 @@
 import { shared } from '../../store/legacy-shared-state.mjs';
 import { $, getInfra, getState, renderConfirmDialogSheet, showToast, t } from '../../store/legacy-core.mjs';
 import { renderDAppApproveSheet, renderDAppCatalog } from './dapp.mjs';
-import { renderEarnView } from './earn.mjs';
-import { renderContactsList, renderHubView, renderMiningNetworkBar, renderMiningPoolSelector, renderMiningTelemetry, renderMiningWatchlist, renderNearAccountSummary, renderNearStorageList, renderSolRentList } from './hub.mjs';
+import { renderEarnView } from '../../store/earn-wiring.mjs';
+import { renderContactsList, renderHubView, renderMiningNetworkBar, renderMiningPoolSelector, renderMiningTelemetry, renderMiningWatchlist, renderNearAccountSummary, renderNearStorageList, renderSolRentList } from '../../store/hub-wiring.mjs';
 import { refreshLimitOrdersAsync, renderLimitOrderView } from './limit.mjs';
 import { renderOnboardingVisibility, renderWalletSwitcherList, setBackupRevealState } from './onboarding.mjs';
 import { loadPerpIntervalPrefs, pausePerpRealtime, refreshPerpDataAsync, refreshPerpOrderbookAndCandlesAsync, renderPerpFundingSheet, renderPerpMarketsSheet, renderPerpView, resumePerpOneClickDepositPolling, startPerpLiveFeed } from './perps.mjs';

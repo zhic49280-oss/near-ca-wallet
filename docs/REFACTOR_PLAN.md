@@ -132,6 +132,13 @@
   - `surface/state.mjs` → `src/app/store/state-surface.mjs`（存储键/读写/状态核心桥原样搬运），`test/unit/surface-source.mjs` 增加 state→新路径映射，vm 测试断言未改。
   - 保留：`contracts`（`legacy-shells.spec` 结构红线钉住路径 + 107 键冻结快照）、`security`（11 个 surface 消费，且与 lifecycle/perps 存在循环；depcruise `no-circular` 仅豁免 `legacy/surface/**`）、`ui-surface`/`boot-surface`（总入口，其余 surface 未拆完；`boot-surface` 被 `legacy-small-shards-esm.spec` 直接 import）。
   - 验收：`npm run build`；`npx vitest run` 257 文件 / 3,459 例；`npm test` 357 例（含浏览器 E2E）；`check:deps`/`check:legacy`/`check:ui-globals`/`check:file-size` 全绿。
+- **L3-E5 · Hub / Earn / 合约三 surface 拆除（2026-12-02，`hermes-subagent/subagent-sa-0-3c05341b`）**：surface 18 文件 / 3,299 行 → 15 文件（`hub` 438、`earn` 101、`contracts` 148 全删）：
+  - `surface/hub.mjs` → `src/app/store/hub-wiring.mjs`：near-keys / 挖矿 / Sol 租金 / NEAR 存储 / 联系人装配原样搬运；跨表面依赖（导航、安全、发送、兑换、钱包、生命周期、`chains/near/storage`）改为 `bindHubWiringPorts` 端口，由 `legacy/ui-surface.mjs` 组合根一次性注入，避免 `store ↔ legacy/surface` 双向引用的 `no-circular` 红。
+  - `surface/earn.mjs` → `src/app/store/earn-wiring.mjs`：`EARN_API` 宿主注入与 `renderEarnPoolsList` 兜底模板原样保留，导航/鉴权/兑换/钱包端口同样由组合根注入。
+  - `surface/contracts.mjs` → `src/chains/shared/contracts-surface.mjs`：UI 层（含 `src/app`）按 `ui-no-chains-or-infra` 禁止 import Chains，故 107 键宿主注入与 `NearCAContracts` 发布留在 Chains 层；唯一实现仍 `src/chains/shared/contracts.mjs`，导出的 107 键集合/顺序/typeof 与冻结快照逐字一致。
+  - `lifecycle/navigation/wallet/ui-surface` 改指新落点；删除三条 `import './surface/{hub,earn,contracts}.mjs'`；`docs/ui-globals-baseline.json` 移入 3/17 引用并删掉 contracts 5（当前 11 文件 57 处）。
+  - 测试：`legacy-shells` 的 contracts 结构红线改指新路径；`16/21/25` 源码扫描改指 `store/hub-wiring.mjs`；`legacy-small-shards-esm` 新增「三个 surface 文件必须不存在」；Vitest 260 文件 / 3,490 例、`npm test` 357 例（含浏览器 E2E）。
+  - 风险：① hub/earn 端口在 `ui-surface` 求值时绑定，若有模块在求值期就调用这些入口会拿到 null（现有调用全在渲染/动作期）；② `contracts-surface` 仍在 Chains 层发布旧全局，随旧全局删除一并消失。
 - **L3-C4 · 余额同步/合约表/NEAR 密钥/Earn 四模块下沉（2026-12-02，`hermes-subagent/subagent-sa-3-c6748026`）**：legacy 模块 21→17（−1,328 行），四个宿主注入薄桥按职责落位，全部改静态 import 并删除 globalThis 桥：
   - `legacy/modules/balance-sync.mjs`(365) → `src/app/store/balance-sync.mjs`（DOM/Toast/PTR/视图回调，静态 import `domain/wallet/{balance-sync,balance-sync-flow,balances}`；扇出实例由 surface 注入 `infra/balance-fanout`）；价格/图标/TVL 展示包装合并进 `domain/wallet/balance-sync-flow.mjs#createBalanceSyncPriceFacade`（缓存随 liveTokens 换新失效、缺价 `null`）。
   - `legacy/modules/chain-contracts.mjs`(274) → `src/chains/shared/contracts.mjs`（纯搬运，宿主仍由 `surface/contracts.mjs` 注入；Chains 不依赖 UI/Domain）。

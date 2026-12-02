@@ -1,19 +1,27 @@
-// legacy surface module: hub
-// 迁移自 src/parts（F4 终局：旧分片拼接 -> ESM）。分片原本共享同一个 IIFE 作用域，这里用显式 import/export
-// 维持同一份作用域语义（函数声明会被提升，跨模块调用环安全）；跨模块可变状态集中在 ./shared-state.mjs。
+// UI 层 · Hub 旧出口装配（原 src/app/legacy/surface/hub.mjs）：
+// .near 域 / 联系人 / 生物识别卡 / 挖矿 Pro / Solana 租金回收 / NEAR 存储回收。
+// 唯一实现：src/app/store/near-keys.mjs、src/domain/{tools,contacts}、src/chains/{near/storage,solana/rent}。
+// 跨表面依赖（导航/安全/发送/兑换/钱包视图/生命周期）不静态 import 其它 legacy surface——那会与
+// surface→store 形成双向环（no-circular 门禁变红）；改由组合根 legacy/ui-surface.mjs 调 bindHubWiringPorts 注入。
 
-import { shared } from '../../store/legacy-shared-state.mjs';
-import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from '../../store/legacy-core.mjs';
-import { renderAll } from './lifecycle.mjs';
-import { closeAllSheets, openSheet } from './navigation.mjs';
-import { openBackupKeysSheet } from './onboarding.mjs';
-import { _cachedBioProfile, detectDeviceBiometricProfileAsync, getNativeSecurityPlugin, requestBiometricAuth, verifySecurityAuthAsync } from './security.mjs';
-import { EVM_CHAIN_KEYS, handleSendRecipientInput } from './send.mjs';
-import { closeTxFlowModal, createTxStepperController, doesSwapRouteRequireSelfRecipient, getSwapTokenCatalog, openTxPreviewModalAsync, resolveSwapToken, resolveWalletEvmAddress } from './swap.mjs';
-import { getSymbolPrice, refreshAllBalancesAsync, renderCompactTxPreviewHtml, requireBalanceSyncDomain } from './wallet.mjs';
-import { createNearStorageReclaimController } from '../../../chains/near/storage.mjs';
-import { NEAR_KEYS_API } from '../../store/near-keys.mjs';
+import { shared } from './legacy-shared-state.mjs';
+import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, safeRequire, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
+import { NEAR_KEYS_API } from './near-keys.mjs';
 const root = globalThis;
+
+  const __hubPorts = {
+    openSheet: null, closeAllSheets: null, renderAll: null, openBackupKeysSheet: null,
+    detectDeviceBiometricProfileAsync: null, getNativeSecurityPlugin: null, requestBiometricAuth: null,
+    verifySecurityAuthAsync: null, getCachedBioProfile: null,
+    getEvmChainKeys: () => [], handleSendRecipientInput: null,
+    closeTxFlowModal: null, createTxStepperController: null, doesSwapRouteRequireSelfRecipient: null,
+    getSwapTokenCatalog: null, openTxPreviewModalAsync: null, resolveSwapToken: null, resolveWalletEvmAddress: null,
+    getSymbolPrice: null, refreshAllBalancesAsync: null, renderCompactTxPreviewHtml: null, requireBalanceSyncDomain: null,
+    createNearStorageReclaimController: null
+  };
+  export function bindHubWiringPorts(ports = {}) { Object.assign(__hubPorts, ports); }
+  const pOpenSheet = (id) => __hubPorts.openSheet(id);
+  const pCloseAllSheets = () => __hubPorts.closeAllSheets();
 
   // ==================== Hub: .near Domain, Contacts, WC & NEAR Access Keys（薄桥） ====================
   // 唯一实现：src/app/store/near-keys.mjs（本片静态 import 并注入宿主端口，不再经 globalThis 桥）。
@@ -46,12 +54,12 @@ const root = globalThis;
     if (!api) throw new Error('[near-keys] module unavailable (src/app/store/near-keys.mjs)');
     if (!__nearKeysHost) {
       __nearKeysHost = {
-        getCrypto, getState, getContracts, getIntents, $, t, showToast, openSheet, escapeHtml, shortenAddr, formatBal,
-        renderAll, refreshAllBalancesAsync, renderHubView, resolveWalletEvmAddress, requireBalanceSyncDomain, safeRequire,
-        showConfirmDialogAsync, verifySecurityAuthAsync, toUserFriendlyError,
-        detectDeviceBiometricProfileAsync, requestBiometricAuth, getNativeSecurityPlugin,
-        getCachedBioProfile: () => (typeof _cachedBioProfile !== 'undefined' ? _cachedBioProfile : null),
-        openBackupKeysSheet: typeof openBackupKeysSheet === 'function' ? openBackupKeysSheet : null,
+        getCrypto, getState, getContracts, getIntents, $, t, showToast, openSheet: pOpenSheet, escapeHtml, shortenAddr, formatBal,
+        renderAll: __hubPorts.renderAll, refreshAllBalancesAsync: __hubPorts.refreshAllBalancesAsync, renderHubView, resolveWalletEvmAddress: __hubPorts.resolveWalletEvmAddress, requireBalanceSyncDomain: __hubPorts.requireBalanceSyncDomain, safeRequire,
+        showConfirmDialogAsync, verifySecurityAuthAsync: __hubPorts.verifySecurityAuthAsync, toUserFriendlyError,
+        detectDeviceBiometricProfileAsync: __hubPorts.detectDeviceBiometricProfileAsync, requestBiometricAuth: __hubPorts.requestBiometricAuth, getNativeSecurityPlugin: __hubPorts.getNativeSecurityPlugin,
+        getCachedBioProfile: () => (typeof __hubPorts.getCachedBioProfile === 'function' ? __hubPorts.getCachedBioProfile() : null),
+        openBackupKeysSheet: typeof __hubPorts.openBackupKeysSheet === 'function' ? __hubPorts.openBackupKeysSheet : null,
         getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null,
         ...__nearKeysSecretPorts
       };
@@ -108,7 +116,7 @@ const root = globalThis;
       formatBal,
       toUserFriendlyError,
       isStaticWeb: () => Boolean(typeof window !== 'undefined' && window.location && !/^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '') && !window.Capacitor?.Plugins?.CapacitorHttp),
-      openSheet: (id) => openSheet(id),
+      openSheet: (id) => pOpenSheet(id),
       readAddressInput: () => $('mining-address-input')?.value || '',
       writeAddressInput: (v) => { const inp = $('mining-address-input'); if (inp) inp.value = v; },
       setQueryBusy: (busy, label, triggerTarget) => {
@@ -178,7 +186,7 @@ const root = globalThis;
     if (!payoutsMounted) {
       payoutsEl.innerHTML = shared.lastMiningNormalizedPayouts.length === 0
         ? `<div class="text-muted" style="font-size:11.5px;text-align:center;padding:8px;">${view.isOnChainMode ? t('暂无链上转入记录', 'No incoming transfers') : t('暂无打款记录', 'No payout history')}</div>`
-        : renderCompactTxPreviewHtml(shared.lastMiningNormalizedPayouts, 'mining', 'PRL');
+        : __hubPorts.renderCompactTxPreviewHtml(shared.lastMiningNormalizedPayouts, 'mining', 'PRL');
     }
   }
 
@@ -216,9 +224,9 @@ const root = globalThis;
       formatBal,
       shortenAddr,
       toUserFriendlyError,
-      getSwapTokenCatalog,
-      getSymbolPrice,
-      openSheet: (id) => openSheet(id),
+      getSwapTokenCatalog: __hubPorts.getSwapTokenCatalog,
+      getSymbolPrice: __hubPorts.getSymbolPrice,
+      openSheet: (id) => pOpenSheet(id),
       renderPanel: (props) => {
         const listEl = $('sol-rent-list');
         const fw = solRentFw();
@@ -251,12 +259,12 @@ const root = globalThis;
         if (label !== null && label !== undefined) btn.textContent = label;
         else if (opts.restorePrevIfMatches && btn.textContent === opts.restorePrevIfMatches) btn.textContent = _solRentExecPrev;
       },
-      openTxPreview: (cfg) => (typeof openTxPreviewModalAsync === 'function' ? openTxPreviewModalAsync(cfg) : true),
+      openTxPreview: (cfg) => (typeof __hubPorts.openTxPreviewModalAsync === 'function' ? __hubPorts.openTxPreviewModalAsync(cfg) : true),
       showConfirm: (msg, opts) => showConfirmDialogAsync(msg, opts),
-      verifySecurityAuth: (w, promptText) => verifySecurityAuthAsync(w, promptText),
-      closeTxFlow: () => { if (typeof closeTxFlowModal === 'function') closeTxFlowModal(); },
-      createTxStepper: (title, steps) => (typeof createTxStepperController === 'function' ? createTxStepperController(title, steps) : null),
-      refreshBalances: (fg) => refreshAllBalancesAsync(fg),
+      verifySecurityAuth: (w, promptText) => __hubPorts.verifySecurityAuthAsync(w, promptText),
+      closeTxFlow: () => { if (typeof __hubPorts.closeTxFlowModal === 'function') __hubPorts.closeTxFlowModal(); },
+      createTxStepper: (title, steps) => (typeof __hubPorts.createTxStepperController === 'function' ? __hubPorts.createTxStepperController(title, steps) : null),
+      refreshBalances: (fg) => __hubPorts.refreshAllBalancesAsync(fg),
       showToast
     });
     return _solRentCtrl;
@@ -276,9 +284,9 @@ const root = globalThis;
   let __nearStorageApi = null;
   function __nearStorage() {
     if (__nearStorageApi) return __nearStorageApi;
-    __nearStorageApi = createNearStorageReclaimController({
-      $, getState, getContracts, t, showToast, toUserFriendlyError, shortenAddr, openSheet, formatBal,
-      refreshAllBalancesAsync, openTxPreviewModalAsync, verifySecurityAuthAsync, closeTxFlowModal, createTxStepperController,
+    __nearStorageApi = __hubPorts.createNearStorageReclaimController({
+      $, getState, getContracts, t, showToast, toUserFriendlyError, shortenAddr, openSheet: pOpenSheet, formatBal,
+      refreshAllBalancesAsync: __hubPorts.refreshAllBalancesAsync, openTxPreviewModalAsync: __hubPorts.openTxPreviewModalAsync, verifySecurityAuthAsync: __hubPorts.verifySecurityAuthAsync, closeTxFlowModal: __hubPorts.closeTxFlowModal, createTxStepperController: __hubPorts.createTxStepperController,
       pushPanel: pushNearStoragePanelProps
     });
     return __nearStorageApi;
@@ -338,21 +346,21 @@ const root = globalThis;
   function openContactsSheet() {
     shared.contactsPickerTarget = null;
     renderContactsList();
-    openSheet('sheet-contacts');
+    pOpenSheet('sheet-contacts');
   }
   function openContactsPicker(target) {
     if (target === 'swap') {
       const st = getState();
-      const ft = resolveSwapToken(st.swap.fromAssetId, 0);
-      const tt = resolveSwapToken(st.swap.toAssetId, 1);
-      if (doesSwapRouteRequireSelfRecipient(ft, tt, st.swap.quoteData || null)) {
+      const ft = __hubPorts.resolveSwapToken(st.swap.fromAssetId, 0);
+      const tt = __hubPorts.resolveSwapToken(st.swap.toAssetId, 1);
+      if (__hubPorts.doesSwapRouteRequireSelfRecipient(ft, tt, st.swap.quoteData || null)) {
         showToast(t('当前路由仅支持当前钱包自收', 'Self-recipient required for this route'));
         return;
       }
     }
     shared.contactsPickerTarget = target;
     renderContactsList();
-    openSheet('sheet-contacts');
+    pOpenSheet('sheet-contacts');
   }
   function renderContactsList() {
     const st = getState();
@@ -409,29 +417,30 @@ const root = globalThis;
         contactsSheet.classList.remove('open');
         contactsSheet.setAttribute('aria-hidden', 'true');
       }
-      openSheet('sheet-send');
+      pOpenSheet('sheet-send');
       if ($('send-recipient-input')) $('send-recipient-input').value = address;
-      handleSendRecipientInput();
+      __hubPorts.handleSendRecipientInput();
     } else if (target === 'swap') {
       const fw = (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework);
       const addrNet = checkContactAddress(address).network;
-      const ft = resolveSwapToken(st.swap.fromAssetId, 0);
-      const tt = resolveSwapToken(st.swap.toAssetId, 1);
+      const ft = __hubPorts.resolveSwapToken(st.swap.fromAssetId, 0);
+      const tt = __hubPorts.resolveSwapToken(st.swap.toAssetId, 1);
       const destBc = String(tt?.blockchain || '').toLowerCase();
-      const isCompatible = fw ? fw.isContactCompatibleWithNetwork(addrNet, destBc, EVM_CHAIN_KEYS)
-        : (addrNet === destBc || (addrNet === 'evm' && EVM_CHAIN_KEYS.includes(destBc)));
+      const evmChainKeys = __hubPorts.getEvmChainKeys();
+      const isCompatible = fw ? fw.isContactCompatibleWithNetwork(addrNet, destBc, evmChainKeys)
+        : (addrNet === destBc || (addrNet === 'evm' && evmChainKeys.includes(destBc)));
       if (!isCompatible) {
         showToast(t(`该联系人地址不属于目标网络 (${destBc.toUpperCase()})`, `Contact address does not match destination network (${destBc.toUpperCase()})`));
         return;
       }
       shared.contactsPickerTarget = null;
-      closeAllSheets();
-      if (!doesSwapRouteRequireSelfRecipient(ft, tt, st.swap.quoteData || null)) {
+      pCloseAllSheets();
+      if (!__hubPorts.doesSwapRouteRequireSelfRecipient(ft, tt, st.swap.quoteData || null)) {
         st.swap.recipientAddress = address;
         if ($('swap-recipient-input')) $('swap-recipient-input').value = address;
       }
     } else {
-      closeAllSheets();
+      pCloseAllSheets();
     }
   }
 
