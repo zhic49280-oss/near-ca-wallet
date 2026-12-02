@@ -1,12 +1,14 @@
 // 导航/面板状态机真实行为测试：
 // 1) 直接调用 src/domain/ui/navigation.mjs 的纯函数（known-answer）；
-// 2) 加载真实拼接产物 src/ui-controller.js（先 build），把 Domain 模块以 spy 形式注入
-//    NearCAExecution.uiNav，断言旧分片确实执行 Domain 计划而不是另一套逻辑。
+// 2) 通过端口注入装配 src/app/store/navigation.mjs，把 Domain 模块以 spy 形式注入
+//    getExecution().uiNav，断言 UI 导航宿主确实执行 Domain 计划而不是另一套逻辑。
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'node:module';
 import * as nav from '../../src/domain/ui/navigation.mjs';
+import * as navStore from '../../src/app/store/navigation.mjs';
+import * as stateCore from '../../src/app/store/state-core.mjs';
+import { resetFormFields } from '../../src/app/store/dom.mjs';
+import { NearCAUI } from '../../src/app/composition/nearca-ui.mjs';
 
-const require = createRequire(import.meta.url);
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
 describe('Domain · planNavTransition', () => {
@@ -149,16 +151,16 @@ describe('Domain · 关闭面板双清清单', () => {
   });
 });
 
-describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
+describe('接线 · store/navigation 执行 Domain 计划', () => {
   let domMap;
   let navCalls;
   let restoreEnv = null;
-  let ui;
   let state;
   let navButtons;
   let sheets;
   let scrolled;
   let viewOf;
+  let spiedUiNav;
 
   function makeElement(id) {
     const el = {
@@ -190,6 +192,45 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
       }
     };
     return el;
+  }
+
+  function makeTestState() {
+    const st = {
+      wallets: [],
+      activeWalletId: null,
+      activeTab: 'wallet',
+      expandedSymbol: null,
+      lang: 'zh',
+      currentLang: 'zh',
+      swap: { panelMode: 'market', quoteData: null, amountIn: '', recipientAddress: '', activeOrder: null },
+      limit: { amountIn: '', targetRate: '', errorMsg: '', pickerSide: null },
+      staking: { amountIn: '' },
+      perp: { marketSearch: '', fundingQuoting: false, inspectedCandleIdx: null },
+      send: { recipient: '', amount: '', detectedNetwork: null, quote: null },
+      mining: { minerAddress: '' },
+      wc: { pendingProposal: null, pendingRequest: null },
+      txModal: { currentItem: null },
+      getActiveWallet() { return this.wallets.find((w) => w.id === this.activeWalletId) || null; },
+      setLanguage(l) { this.lang = l; this.currentLang = l; }
+    };
+    return st;
+  }
+
+  function bindNav() {
+    navStore.bindNavigationHost({
+      $: (id) => domMap.get(id) || null,
+      getState: () => state,
+      showToast: () => {},
+      renderAll: () => {},
+      resetFormFields,
+      getFramework: () => ({ clearPanelProps() {} }),
+      getExecution: () => ({ uiNav: spiedUiNav }),
+      clearContactsPickerTarget() {},
+      resetBackupState() {},
+      clearCrossQuoteTimer() {},
+      isLangRenderBound: () => false,
+      setSheetScrollPositions() {}
+    });
   }
 
   beforeAll(() => {
@@ -236,41 +277,32 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
     globalThis.scrollTo = (x, y) => { scrolled = [x, y]; };
     globalThis.fetch = async () => { throw new Error('network blocked in test'); };
 
-    state = require('../../src/app-bundle.js').state;
-    require('../../src/app-bundle.js').crypto;
-    require('../../src/app-bundle.js').tokens;
-    require('../../src/app-bundle.js').intents;
-    require('../../src/app-bundle.js').contracts;
-
     navCalls = [];
     const spy = (name) => (...args) => { navCalls.push(name); return nav[name](...args); };
-    globalThis.NearCAExecution = {
-      uiNav: {
-        planNavTransition: spy('planNavTransition'),
-        recordNavVisit: spy('recordNavVisit'),
-        planBackStack: spy('planBackStack'),
-        planSheetScrollLock: spy('planSheetScrollLock'),
-        planSheetScrollRestore: spy('planSheetScrollRestore'),
-        clampSheetScrollTop: spy('clampSheetScrollTop'),
-        pickSheetScrollTop: spy('pickSheetScrollTop'),
-        resolveSheetStateClear: spy('resolveSheetStateClear'),
-        resolveSheetResetFields: spy('resolveSheetResetFields'),
-        planSheetDragStep: spy('planSheetDragStep'),
-        resolveSheetDismissThreshold: spy('resolveSheetDismissThreshold'),
-        shouldDismissSheet: spy('shouldDismissSheet')
-      }
+    spiedUiNav = {
+      planNavTransition: spy('planNavTransition'),
+      recordNavVisit: spy('recordNavVisit'),
+      planBackStack: spy('planBackStack'),
+      planSheetScrollLock: spy('planSheetScrollLock'),
+      planSheetScrollRestore: spy('planSheetScrollRestore'),
+      clampSheetScrollTop: spy('clampSheetScrollTop'),
+      pickSheetScrollTop: spy('pickSheetScrollTop'),
+      resolveSheetStateClear: spy('resolveSheetStateClear'),
+      resolveSheetResetFields: spy('resolveSheetResetFields'),
+      planSheetDragStep: spy('planSheetDragStep'),
+      resolveSheetDismissThreshold: spy('resolveSheetDismissThreshold'),
+      shouldDismissSheet: spy('shouldDismissSheet')
     };
 
-    ui = require('../../src/app-bundle.js').ui;
-    state.initState();
-    state.lang = 'zh';
+    state = makeTestState();
+    bindNav();
     restoreEnv = () => {
+      navStore.resetNavigationState();
+      navStore.bindNavigationHost(null);
       delete globalThis.document;
       delete globalThis.window;
-      delete globalThis.NearCAExecution;
       delete globalThis.scrollTo;
       delete globalThis.fetch;
-      delete globalThis.goBackTab;
     };
   });
 
@@ -280,33 +312,29 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
     navCalls.length = 0;
     scrolled = null;
     globalThis.scrollY = 0;
-    // 旧分片内部持有返回栈/滚动位置等模块级状态：每个用例重新加载拼接产物，保证隔离。
-    delete require.cache[require.resolve('../../src/app-bundle.js')];
-    // 重新求值产物会重新创建 NearCAState，必须同步更新本测试持有的引用。
-    state = require('../../src/app-bundle.js').state;
-    ui = require('../../src/app-bundle.js').ui;
-    state.initState();
-    state.lang = 'zh';
+    navStore.resetNavigationState();
+    state = makeTestState();
+    bindNav();
     for (const view of nav.NAV_TABS) viewOf[view].classList.add('hidden');
     for (const btn of navButtons) btn.classList.remove('active');
     for (const s of sheets.values()) s.classList.remove('open');
     globalThis.document.body.classList.remove('sheet-scroll-locked');
     globalThis.document.documentElement.classList.remove('sheet-scroll-locked');
-    const wallet = state.normalizeWalletRecord({ id: 'w_nav_spec', mnemonic: MNEMONIC, nearNamedAccount: 'nav.near' });
+    const wallet = stateCore.normalizeWalletRecord({ id: 'w_nav_spec', mnemonic: MNEMONIC, nearNamedAccount: 'nav.near' });
     state.wallets = [wallet];
     state.activeWalletId = wallet.id;
     state.activeTab = 'wallet';
   });
 
   it('switchTab 走 Domain 计划：面板显隐 + nav 高亮 + Earn 映射 wallet', () => {
-    ui.switchTab('swap');
+    navStore.switchTab('swap');
     expect(navCalls).toContain('planNavTransition');
     expect(state.activeTab).toBe('swap');
     expect(viewOf.swap.classList.contains('hidden')).toBe(false);
     expect(viewOf.wallet.classList.contains('hidden')).toBe(true);
     expect(navButtons.find((b) => b.dataset['data-tab'] === 'swap').classList.contains('active')).toBe(true);
 
-    ui.switchTab('earn');
+    navStore.switchTab('earn');
     expect(state.activeTab).toBe('earn');
     expect(viewOf.earn.classList.contains('hidden')).toBe(false);
     expect(navButtons.find((b) => b.dataset['data-tab'] === 'wallet').classList.contains('active')).toBe(true);
@@ -314,7 +342,7 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
   });
 
   it('非法 Tab 被拒绝：回退 wallet，且不产生新的可见面板', () => {
-    ui.switchTab('definitely-not-a-tab');
+    navStore.switchTab('definitely-not-a-tab');
     expect(navCalls).toContain('planNavTransition');
     expect(state.activeTab).toBe('wallet');
     expect(viewOf.wallet.classList.contains('hidden')).toBe(false);
@@ -322,31 +350,31 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
   });
 
   it('返回栈：wallet→swap→perp 退两次回到 wallet，第三次无目标', () => {
-    ui.switchTab('wallet');
-    ui.switchTab('swap');
-    ui.switchTab('perp');
+    navStore.switchTab('wallet');
+    navStore.switchTab('swap');
+    navStore.switchTab('perp');
     expect(state.activeTab).toBe('perp');
 
-    expect(ui.goBackTab).toBeUndefined();
-    expect(globalThis.goBackTab()).toBe(true);
+    expect(NearCAUI.goBackTab).toBeUndefined();
+    expect(navStore.goBackTab()).toBe(true);
     expect(navCalls).toContain('planBackStack');
     expect(state.activeTab).toBe('swap');
 
-    expect(globalThis.goBackTab()).toBe(true);
+    expect(navStore.goBackTab()).toBe(true);
     expect(state.activeTab).toBe('wallet');
 
-    expect(globalThis.goBackTab()).toBe(false);
+    expect(navStore.goBackTab()).toBe(false);
     expect(state.activeTab).toBe('wallet');
   });
 
   it('打开面板锁定 420px 滚动，关闭后恢复并解锁', () => {
     globalThis.scrollY = 420;
-    ui.openSheet('sheet-token-detail');
+    navStore.openSheet('sheet-token-detail');
     expect(navCalls).toContain('planSheetScrollRestore');
     expect(navCalls).toContain('planSheetScrollLock');
     expect(globalThis.document.body.classList.contains('sheet-scroll-locked')).toBe(true);
 
-    ui.closeAllSheets();
+    navStore.closeAllSheets();
     expect(navCalls).toContain('resolveSheetStateClear');
     expect(navCalls).toContain('resolveSheetResetFields');
     expect(scrolled).toEqual([0, 420]);
@@ -361,7 +389,7 @@ describe('接线 · 旧分片 020-navigation 执行 Domain 计划', () => {
     sheets.set('sheet-gesture', sheet);
     domMap.set('sheet-gesture', sheet);
 
-    ui.openSheet('sheet-gesture');
+    navStore.openSheet('sheet-gesture');
     const touch = (x, y) => [{ clientX: x, clientY: y }];
     const move = (x, y) => ({ touches: touch(x, y), cancelable: true, preventDefault() {} });
 

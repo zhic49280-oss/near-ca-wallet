@@ -80,7 +80,7 @@ describe('Domain · onboarding-flow 编排与安全红线', () => {
     expect(rec.btcAddress).toBe('bc1q_a');
   });
 
-  it('创建钱包：助记词严格通过注入端口生成与派生，不进入 Domain/NearCAState，且先 ensureVault 后 saveWallets', async () => {
+  it('创建钱包：助记词严格通过注入端口生成与派生，不进入 Domain/钱包 State，且先 ensureVault 后 saveWallets', async () => {
     const st = createMockWalletState([]);
     const events = [];
     let pendingClosure = '';
@@ -113,7 +113,7 @@ describe('Domain · onboarding-flow 编排与安全红线', () => {
 
     expect(ctrl.openCreateFlow()).toBe(true);
     expect(ctrl.getFlowState()).toEqual({ step: 'create', isAddingAdditionalWallet: false });
-    // 红线：Domain 状态与 NearCAState 不得存原始助记词
+    // 红线：Domain 状态与钱包 State 不得存原始助记词
     expect(st.pendingMnemonic).toBe('');
     expect(JSON.stringify(ctrl.getFlowState())).not.toContain('abandon');
     expect(findSecretLeaks(ctrl.getFlowState())).toEqual([]);

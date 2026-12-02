@@ -1,28 +1,30 @@
 // i18n 词典迁移（src/parts/state/010-i18n-dict.part.js → src/app/i18n/dict.mjs）的真实行为测试。
 //
-// 关键点：旧分片不再内置任何词条，只通过 globalThis.NearCAI18n（由 app bundle 发布）惰性读取，
-// 因此「迁移没有改文案」必须由外部基准（迁移前逐字快照）来证明，而不是自己和自己比。
+// 关键点：直接通过 ESM 导入校验词典唯一来源（dict.mjs）与 state-surface.mjs 读到的同一份词典，
+// 并由外部基准（迁移前逐字快照）证明迁移没有改文案。
 import { describe, it, expect } from 'vitest';
-import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
-import { readSurfaceSource } from './surface-source.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
   I18N_DICT,
   I18N_PAIRS,
   I18N_BRIDGE,
-  I18N_BRIDGE_KEY,
   t,
   setI18nLang,
   getI18nLang,
   normalizeI18nLang,
   createTranslator
 } from '../../src/app/i18n/dict.mjs';
+import {
+  resolveI18nDict,
+  lookupI18nText,
+  planI18nWrite
+} from '../../src/app/i18n/apply.mjs';
+import '../../src/app/store/state-core.mjs';
+import { state as esmState } from '../../src/app/store/state-surface.mjs';
 
-const require = createRequire(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BASELINE = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'test/fixtures/i18n-dict-baseline.json'), 'utf8'));
 
@@ -56,12 +58,12 @@ describe('i18n 词典与迁移前逐字快照的奇偶校验', () => {
     }
   });
 
-  it('词典是冻结的单例（旧分片拿到的是同一份，不会出现第二份可写副本）', () => {
+  it('词典是冻结的单例（state 与 ESM 拿到的是同一份，不会出现第二份可写副本）', () => {
     expect(Object.isFrozen(I18N_DICT)).toBe(true);
     expect(Object.isFrozen(I18N_DICT.zh)).toBe(true);
     expect(Object.isFrozen(I18N_DICT.en)).toBe(true);
     expect(I18N_BRIDGE.dict).toBe(I18N_DICT);
-    expect(I18N_BRIDGE_KEY).toBe('NearCAI18n');
+    expect(typeof I18N_BRIDGE.t).toBe('function');
   });
 });
 
@@ -106,95 +108,60 @@ describe('t(zh, en) 语言选择与占位符', () => {
   });
 });
 
-describe('旧分片（真实 src/state.js）通过桥读到同一份词典', () => {
-  const st = require('../../src/app-bundle.js').state;
-
-  it('NearCAState.i18nDict 的 key 集合与新 ESM 双向完全相等', () => {
-    expect(sortedKeys(st.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
-    expect(sortedKeys(st.i18nDict.en)).toEqual(sortedKeys(I18N_DICT.en));
-    expect(Object.keys(st.i18nDict.zh)).toHaveLength(BASELINE.keys);
+describe('state-surface ESM 读到同一份词典', () => {
+  it('state.i18nDict 的 key 集合与新 ESM 双向完全相等', () => {
+    expect(sortedKeys(esmState.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
+    expect(sortedKeys(esmState.i18nDict.en)).toEqual(sortedKeys(I18N_DICT.en));
+    expect(Object.keys(esmState.i18nDict.zh)).toHaveLength(BASELINE.keys);
   });
 
-  it('逐条文案与 ESM（以及迁移前快照）逐字相等，且是宿主桥的同一个对象引用', () => {
-    // 浏览器里 state 与 dict.mjs 是同一实例；Node 双实例下分别断言「state 读的是宿主桥同一对象」
-    // 与「文案与 ESM 逐字相等」，不放松任何文案断言。
-    expect(st.i18nDict.zh).toBe(globalThis[I18N_BRIDGE_KEY].dict.zh);
-    expect(st.i18nDict.en).toBe(globalThis[I18N_BRIDGE_KEY].dict.en);
-    expect(sortedKeys(st.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
-    expect(JSON.stringify(st.i18nDict.zh)).toBe(JSON.stringify(I18N_DICT.zh));
-    expect(JSON.stringify(st.i18nDict.en)).toBe(JSON.stringify(I18N_DICT.en));
+  it('逐条文案与 ESM（以及迁移前快照）逐字相等，且是同一对象引用', () => {
+    expect(esmState.i18nDict.zh).toBe(I18N_DICT.zh);
+    expect(esmState.i18nDict.en).toBe(I18N_DICT.en);
+    expect(sortedKeys(esmState.i18nDict.zh)).toEqual(sortedKeys(I18N_DICT.zh));
+    expect(JSON.stringify(esmState.i18nDict.zh)).toBe(JSON.stringify(I18N_DICT.zh));
+    expect(JSON.stringify(esmState.i18nDict.en)).toBe(JSON.stringify(I18N_DICT.en));
     for (const key of Object.keys(BASELINE.zh)) {
-      expect(st.i18nDict.zh[key]).toBe(BASELINE.zh[key]);
-      expect(st.i18nDict.en[key]).toBe(BASELINE.en[key]);
+      expect(esmState.i18nDict.zh[key]).toBe(BASELINE.zh[key]);
+      expect(esmState.i18nDict.en[key]).toBe(BASELINE.en[key]);
     }
   });
 
-  it('切换语言后旧分片的读取路径（i18nDict[lang][key]）与 t() 同步生效', () => {
-    st.setLanguage('en');
-    expect(st.lang).toBe('en');
-    expect(st.currentLang).toBe('en');
-    expect(st.i18nDict[st.lang]['nav.wallet']).toBe('Assets');
-    expect(st.t('资产', 'Assets')).toBe('Assets');
+  it('切换语言后 state 的读取路径（i18nDict[lang][key]）与 t() 同步生效', () => {
+    esmState.setLanguage('en');
+    expect(esmState.lang).toBe('en');
+    expect(esmState.currentLang).toBe('en');
+    expect(esmState.i18nDict[esmState.lang]['nav.wallet']).toBe('Assets');
+    expect(esmState.t('资产', 'Assets')).toBe('Assets');
 
-    st.setLanguage('zh');
-    expect(st.lang).toBe('zh');
-    expect(st.i18nDict[st.lang]['nav.wallet']).toBe('资产');
-    expect(st.t('资产', 'Assets')).toBe('资产');
+    esmState.setLanguage('zh');
+    expect(esmState.lang).toBe('zh');
+    expect(esmState.i18nDict[esmState.lang]['nav.wallet']).toBe('资产');
+    expect(esmState.t('资产', 'Assets')).toBe('资产');
   });
 
-  it('宿主全局桥与旧分片读到的是同一份（浏览器路径的形状）', () => {
-    // 形状断言（键 + 类型）不依赖实例身份；Node 下产物与 vitest import 是两份 ESM 实例。
-    expect(typeof globalThis[I18N_BRIDGE_KEY].t).toBe('function');
-    expect(Object.keys(globalThis[I18N_BRIDGE_KEY].dict)).toEqual(Object.keys(I18N_BRIDGE.dict));
-    expect(globalThis[I18N_BRIDGE_KEY].dict.zh).toBe(st.i18nDict.zh);
+  it('ESM 桥对象与 state 读到的是同一份冻结词典', () => {
+    expect(typeof I18N_BRIDGE.t).toBe('function');
+    expect(Object.keys(I18N_BRIDGE.dict)).toEqual(['zh', 'en']);
+    expect(I18N_BRIDGE.dict.zh).toBe(esmState.i18nDict.zh);
+    expect(I18N_BRIDGE.dict.en).toBe(esmState.i18nDict.en);
   });
 });
 
-describe('缺桥时 fail-closed（不内置词典、不静默返回中文）', () => {
-  function loadPartsInSandbox(extraSandbox) {
-    // F4：state 三片已并入 src/app/legacy/surface/state.mjs，去掉生成的 import/export 后逐字执行。
-    const combined = readSurfaceSource('state');
-    const store = new Map();
-    const sandbox = {
-      console,
-      setTimeout,
-      clearTimeout,
-      localStorage: {
-        getItem: (k) => (store.has(k) ? store.get(k) : null),
-        setItem: (k, v) => store.set(k, String(v)),
-        removeItem: (k) => store.delete(k)
-      },
-      ...extraSandbox
-    };
-    sandbox.globalThis = sandbox;
-    sandbox.window = sandbox;
-    vm.runInNewContext(combined, sandbox);
-    return sandbox;
-  }
-
-  it('没有 NearCAI18n 也没有 require 时，读取词典抛可读错误', () => {
-    const sandbox = loadPartsInSandbox({});
-    expect(sandbox.NearCAState).toBeTruthy();
-    expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/NearCAI18n bridge unavailable/);
-    // 错误必须指路到唯一来源，而不是悄悄返回中文
-    expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/src\/app\/i18n\/dict\.mjs/);
-    // applyLanguage 已委托 app/i18n/apply（唯一实现）：无 DOM 时只切语言与广播，不读词典、
-    // 也不伪造任何中文兜底文案；词典读取本身仍 fail-closed（上面两条断言）。
-    expect(() => sandbox.NearCAState.applyLanguage('en')).not.toThrow();
-    expect(() => sandbox.NearCAState.i18nDict.zh).toThrowError(/NearCAI18n bridge unavailable/);
-  });
-
-  it('宿主桥存在但形状不完整（缺 t 或缺 dict）同样拒绝装配', () => {
-    for (const broken of [{}, { dict: {} }, { t: () => '' }, { dict: {}, t: 'x' }]) {
-      const sandbox = loadPartsInSandbox({ NearCAI18n: broken });
-      expect(() => sandbox.NearCAState.i18nDict.en).toThrowError(/NearCAI18n bridge unavailable/);
-    }
-  });
-
-  it('注入完整桥后旧分片立刻可用（惰性解析，不缓存失败）', () => {
-    const sandbox = loadPartsInSandbox({ NearCAI18n: I18N_BRIDGE });
-    expect(sandbox.NearCAState.i18nDict.zh).toBe(I18N_DICT.zh);
-    expect(sandbox.NearCAState.i18nDict.en['nav.wallet']).toBe('Assets');
+describe('缺词条时 fail-closed（不静默返回错误语言）', () => {
+  it('字典缺失或 key 不存在时返回空/null，不回退到中文文案', () => {
+    expect(resolveI18nDict(null, 'en')).toEqual({});
+    expect(lookupI18nText(I18N_DICT.en, 'nonexistent.key')).toBeNull();
+    expect(planI18nWrite({
+      node: {},
+      key: 'nonexistent.key',
+      kind: 'text',
+      target: 'textContent',
+      current: '原文',
+      dynamic: false,
+      hasChildElements: false,
+      htmlOptIn: false
+    }, I18N_DICT.en)).toEqual({ write: false, reason: 'missing-key' });
   });
 });
 

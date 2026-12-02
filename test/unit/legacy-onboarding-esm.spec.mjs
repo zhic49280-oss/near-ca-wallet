@@ -1,6 +1,6 @@
 // 真实行为测试：onboarding → src/app/store/onboarding.mjs（工厂 + 真实 Domain）。
 // 直接调用真实模块 + 真实 Domain（src/domain/wallet/{onboarding,onboarding-flow}.mjs），断言：
-// 1) 引导可见性/创建流程走 Domain 计划；2) 原始助记词只在模块闭包，绝不进 NearCAState；
+// 1) 引导可见性/创建流程走 Domain 计划；2) 原始助记词只在模块闭包，绝不进钱包 State；
 // 3) 备份面板（reveal 前后复制权限）与钱包列表挂载真实接线；4) 未注入宿主时 fail-closed，Domain 静态可用。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
@@ -228,7 +228,7 @@ describe('onboarding ESM · 引导可见性走真实 Domain 计划', () => {
   });
 });
 
-describe('onboarding ESM · 创建钱包：助记词只在模块闭包（绝不进 NearCAState）', () => {
+describe('onboarding ESM · 创建钱包：助记词只在模块闭包（绝不进钱包 State）', () => {
   it('openCreateWalletFlow 生成 12 词并渲染种子网格，State 中不出现助记词', () => {
     expect(openCreateWalletFlow()).toBe(true);
 
@@ -236,7 +236,7 @@ describe('onboarding ESM · 创建钱包：助记词只在模块闭包（绝不�
     expect(env.dom.get('btn-confirm-create-wallet').disabled).toBe(false);
     expect(env.dom.get('onboard-create-panel').classList.contains('hidden')).toBe(false);
     expect(env.dom.get('onboard-create-hint').textContent).toContain('12 个单词');
-    // 红线：NearCAState 只允许空串占位，任何字段都不能出现助记词。
+    // 红线：钱包 State 只允许空串占位，任何字段都不能出现助记词。
     expect(env.state.pendingMnemonic).toBe('');
     expect(JSON.stringify(env.state)).not.toContain('abandon');
   });
