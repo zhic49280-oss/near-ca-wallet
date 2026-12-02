@@ -1,4 +1,2 @@
-  // 薄壳（C-SHELL 收口）：Smart Hub 路由；唯一实现见 src/domain/swap/intents-smarthub-host.mjs。
-  const _smarthubHost = () => intentsHosts().smarthub;
-  const quoteSmartHubRoute = (...args) => _smarthubHost().quoteSmartHubRoute(...args);
-  const quoteCrossChainWithDexRelay = (...args) => _smarthubHost().quoteCrossChainWithDexRelay(...args);
+  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  const quoteSmartHubRoute = (...a) => __intentsCore().quoteSmartHubRoute(...a); const quoteCrossChainWithDexRelay = (...a) => __intentsCore().quoteCrossChainWithDexRelay(...a);

@@ -1,5 +1,3 @@
-  // 薄壳（C-SHELL 收口）：跨链中继；唯一实现见 src/domain/swap/intents-relay-host.mjs。
-  const _relayHost = () => intentsHosts().relay;
-  const signAndPublishNep413Intent = (...args) => _relayHost().signAndPublishNep413Intent(...args);
-  const fetchSwapOrderStatus = (...args) => _relayHost().fetchSwapOrderStatus(...args);
-  const submitExternalDepositTxHash = (...args) => _relayHost().submitExternalDepositTxHash(...args);
+  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  const signAndPublishNep413Intent = (...a) => __intentsCore().signAndPublishNep413Intent(...a); const fetchSwapOrderStatus = (...a) => __intentsCore().fetchSwapOrderStatus(...a);
+  const submitExternalDepositTxHash = (...a) => __intentsCore().submitExternalDepositTxHash(...a);

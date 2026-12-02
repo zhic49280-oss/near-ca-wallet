@@ -3,6 +3,11 @@
 // 让模块进入 framework-ui.js 的模块图（旧分片是经典脚本，浏览器里拿不到 ESM，只能走全局桥）。
 //
 // 加新模块时：新建 modules/<name>.mjs（模块求值即发布桥），在此 import 一行，删掉对应 .part.js。
+//
+// 顺序说明：chain-contracts 的 Ref/DCL 常量以 near-intents 的导出为首选来源（迁移前 120 分片读
+// near-intents 的全局出口），所以先求值 near-intents，保证 chain-contracts 求值时该出口已就位。
+import './modules/near-intents.mjs';
+import './modules/chain-contracts.mjs';
 import './modules/earn-helpers.mjs';
 
 export {};

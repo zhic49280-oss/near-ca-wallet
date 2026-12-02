@@ -1,8 +1,4 @@
-  // 薄壳（C-SHELL 收口）：RPC/余额/记账转发；实现见 src/chains/shared/contracts-runtime.mjs。
-  const _rtRpcHost = () => contractsHosts().rt;
-  const discoverNearAccountsByPublicKeyAsync = (...args) => _rtRpcHost().discoverNearAccountsByPublicKeyAsync(...args);
-  const fetchNearAccountStakingPositionsAsync = (...args) => _rtRpcHost().fetchNearAccountStakingPositionsAsync(...args);
-  const fetchSolanaAccountStakingPositionsAsync = (...args) => _rtRpcHost().fetchSolanaAccountStakingPositionsAsync(...args);
-  const ensureWalletSigningKeysAsync = (...args) => _rtRpcHost().ensureWalletSigningKeysAsync(...args);
-  const resolveWalletChainBalance = (...args) => _rtRpcHost().resolveWalletChainBalance(...args);
-  const validateSufficientChainBalance = (...args) => _rtRpcHost().validateSufficientChainBalance(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  const discoverNearAccountsByPublicKeyAsync = (...a) => __contractsCore().discoverNearAccountsByPublicKeyAsync(...a); const fetchNearAccountStakingPositionsAsync = (...a) => __contractsCore().fetchNearAccountStakingPositionsAsync(...a);
+  const fetchSolanaAccountStakingPositionsAsync = (...a) => __contractsCore().fetchSolanaAccountStakingPositionsAsync(...a); const ensureWalletSigningKeysAsync = (...a) => __contractsCore().ensureWalletSigningKeysAsync(...a);
+  const resolveWalletChainBalance = (...a) => __contractsCore().resolveWalletChainBalance(...a); const validateSufficientChainBalance = (...a) => __contractsCore().validateSufficientChainBalance(...a);

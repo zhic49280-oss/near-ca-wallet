@@ -1,15 +1,8 @@
-  // 薄壳（C-SHELL 收口）：NEAR 存储回收与 Earn 退出；唯一实现见 src/chains/near/storage-contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _storageHost = () => contractsHosts().storage;
-  const scanNearReclaimableStorageAsync = (...args) => _storageHost().scanNearReclaimableStorageAsync(...args);
-  const executeNearStorageReclaim = (...args) => _storageHost().executeNearStorageReclaim(...args);
-  const unstakeFromNearValidator = (...args) => _storageHost().unstakeFromNearValidator(...args);
-  const withdrawFromNearValidator = (...args) => _storageHost().withdrawFromNearValidator(...args);
-  const withdrawFromBurrow = (...args) => _storageHost().withdrawFromBurrow(...args);
-  const unstakeFromNearLst = (...args) => _storageHost().unstakeFromNearLst(...args);
-  const claimRheaOrheaConversion = (...args) => _storageHost().claimRheaOrheaConversion(...args);
-  const withdrawFromAaveV3 = (...args) => _storageHost().withdrawFromAaveV3(...args);
-  const fetchEvmAccountStakingPositionsAsync = (...args) => _storageHost().fetchEvmAccountStakingPositionsAsync(...args);
-  const redeemErc4626Vault = (...args) => _storageHost().redeemErc4626Vault(...args);
-  const unstakeJupiterDao = (...args) => _storageHost().unstakeJupiterDao(...args);
-  const exitLiquidStakingToken = (...args) => _storageHost().exitLiquidStakingToken(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  // NEAR 存储回收与 Earn 退出唯一实现见 src/chains/near/storage-contracts-host.mjs。
+  const scanNearReclaimableStorageAsync = (...a) => __contractsCore().scanNearReclaimableStorageAsync(...a); const executeNearStorageReclaim = (...a) => __contractsCore().executeNearStorageReclaim(...a);
+  const unstakeFromNearValidator = (...a) => __contractsCore().unstakeFromNearValidator(...a); const withdrawFromNearValidator = (...a) => __contractsCore().withdrawFromNearValidator(...a);
+  const withdrawFromBurrow = (...a) => __contractsCore().withdrawFromBurrow(...a); const unstakeFromNearLst = (...a) => __contractsCore().unstakeFromNearLst(...a);
+  const claimRheaOrheaConversion = (...a) => __contractsCore().claimRheaOrheaConversion(...a); const withdrawFromAaveV3 = (...a) => __contractsCore().withdrawFromAaveV3(...a);
+  const fetchEvmAccountStakingPositionsAsync = (...a) => __contractsCore().fetchEvmAccountStakingPositionsAsync(...a); const redeemErc4626Vault = (...a) => __contractsCore().redeemErc4626Vault(...a);
+  const unstakeJupiterDao = (...a) => __contractsCore().unstakeJupiterDao(...a); const exitLiquidStakingToken = (...a) => __contractsCore().exitLiquidStakingToken(...a);

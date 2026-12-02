@@ -1,11 +1,4 @@
-  // 薄壳（C-SHELL 收口）：代币目录常量与转发；实现见 src/domain/swap/intents-tokens-host.mjs。
-  const _tokenCatalogAtLoad = getInfra() || {};
-  const DEFAULT_NEAR_NEP141_CONTRACTS = _tokenCatalogAtLoad.DEFAULT_NEAR_NEP141_CONTRACTS || Object.freeze({});
-  const SOL_DEXSCREENER_MINTS = _tokenCatalogAtLoad.SOL_DEXSCREENER_MINTS || Object.freeze([]);
-  const EVM_NATIVE_SENTINEL_LOWER = _tokenCatalogAtLoad.EVM_NATIVE_SENTINEL_LOWER || '';
-  const DEAD_ONECLICK_SYMBOL_REGEX = _tokenCatalogAtLoad.DEAD_ONECLICK_SYMBOL_REGEX || /(?!)/;
-  Object.assign(_intentsConsts, { DEFAULT_NEAR_NEP141_CONTRACTS, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX });
-  const _tokensHost = () => intentsHosts().tokens;
-  const fetchNearNep141Balances = (...args) => _tokensHost().fetchNearNep141Balances(...args);
-  const fetchIntentsUnifiedBalances = (...args) => _tokensHost().fetchIntentsUnifiedBalances(...args);
-  const searchJupiterTokensV2 = (...args) => _tokensHost().searchJupiterTokensV2(...args);
+  // 薄桥：转发 src/app/legacy/modules/near-intents.mjs（取桥与宿主注入见 000-core-utils）。
+  // 代币目录常量（DEFAULT_NEAR_NEP141_CONTRACTS 等）随模块迁移，由 090 出口惰性转发。
+  const fetchNearNep141Balances = (...a) => __intentsCore().fetchNearNep141Balances(...a); const fetchIntentsUnifiedBalances = (...a) => __intentsCore().fetchIntentsUnifiedBalances(...a);
+  const searchJupiterTokensV2 = (...a) => __intentsCore().searchJupiterTokensV2(...a);

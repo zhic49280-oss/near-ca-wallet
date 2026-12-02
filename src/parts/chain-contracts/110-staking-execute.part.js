@@ -1,7 +1,4 @@
-  // 薄壳（C-SHELL 收口）：多链质押执行；唯一实现见 src/chains/near/staking-contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _stakingExecHost = () => contractsHosts().staking;
-  const resolveWalletPoolTokenBalance = (...args) => _stakingExecHost().resolveWalletPoolTokenBalance(...args);
-  const executeOnChainStaking = (...args) => _stakingExecHost().executeOnChainStaking(...args);
-  const fetchAllStakingRates = fetchLiveStakingMetrics;
-  const executePoolStake = executeOnChainStaking;
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  const resolveWalletPoolTokenBalance = (...a) => __contractsCore().resolveWalletPoolTokenBalance(...a); const executeOnChainStaking = (...a) => __contractsCore().executeOnChainStaking(...a);
+  // 历史别名：与迁移前一样指向同一函数对象。
+  const fetchAllStakingRates = fetchLiveStakingMetrics; const executePoolStake = executeOnChainStaking;

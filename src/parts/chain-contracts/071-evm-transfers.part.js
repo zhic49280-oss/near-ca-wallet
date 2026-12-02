@@ -1,7 +1,4 @@
-  // 薄壳（C-SHELL 收口）：EVM DEX 报价与执行；唯一实现见 src/chains/evm/contracts-host.mjs。
-  // 本片只保留全局出口转发（NearCAContracts 形状不变），可整片删除。
-  const _evmDexHost = () => contractsHosts().evm;
-  const quoteArcNetworkDexSwap = (...args) => _evmDexHost().quoteArcNetworkDexSwap(...args);
-  const quoteEvmDexSwap = (...args) => _evmDexHost().quoteEvmDexSwap(...args);
-  const executeEvmDexSwap = (...args) => _evmDexHost().executeEvmDexSwap(...args);
-  const executeEvmRawSteps = (...args) => _evmDexHost().executeEvmRawSteps(...args);
+  // 薄桥：转发 src/app/legacy/modules/chain-contracts.mjs（取桥与宿主注入见 000-config-evm-chains）。
+  // EVM DEX 报价与执行唯一实现见 src/chains/evm/contracts-host.mjs。
+  const quoteArcNetworkDexSwap = (...a) => __contractsCore().quoteArcNetworkDexSwap(...a); const quoteEvmDexSwap = (...a) => __contractsCore().quoteEvmDexSwap(...a);
+  const executeEvmDexSwap = (...a) => __contractsCore().executeEvmDexSwap(...a); const executeEvmRawSteps = (...a) => __contractsCore().executeEvmRawSteps(...a);
