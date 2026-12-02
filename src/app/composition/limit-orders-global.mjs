@@ -8,7 +8,7 @@ import { createLimitError, formatLimitError } from '../../domain/limit/errors.mj
 import { createNearLimitOrders } from '../../chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../chains/evm/limit-orders.mjs';
-import { loadEthersUmd } from '../../infra/src-loader.mjs';
+import { legacyHostPort } from '../store/host-ports.mjs';
 
 const root = typeof globalThis !== 'undefined' ? globalThis : null;
 
@@ -46,7 +46,11 @@ function requestJson(url, options = {}, timeoutMs = 10_000) {
 function getEthers() {
   const g = root && root.ethers;
   const w = typeof window !== 'undefined' && window.ethers;
-  return g || w || loadEthersUmd() || null;
+  const port = legacyHostPort('platform.ethers');
+  const resolved = typeof port === 'function' ? port() : port;
+  const lib = g || w || resolved || null;
+  if (!lib) throw new Error('ETHERS_PORT_REQUIRED');
+  return lib;
 }
 
 function getCryptoEngine() {

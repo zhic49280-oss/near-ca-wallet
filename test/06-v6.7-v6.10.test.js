@@ -150,6 +150,9 @@ test('v6.7 Stage A: Zero-flash App Lock, 1-minute auto-lock, Native Privacy Blur
 
 test('v6.8 Stage B: Multi-Chain Limit Orders (NEAR DCL ticks/split/claim/cancel, Solana Jupiter Trigger, EVM CoW EIP-712 & UI)', async () => {
   const ethers = require('../ethers.umd.min.js');
+  const prevEthers = globalThis.ethers;
+  if (!globalThis.ethers) globalThis.ethers = ethers;
+  try {
   const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
 
   // 1. NEAR DCL Exact Tick Math for oRHEA/RHEA (pointDelta = 200)
@@ -576,6 +579,10 @@ test('v6.8 Stage B: Multi-Chain Limit Orders (NEAR DCL ticks/split/claim/cancel,
     assert.equal(swapDom.get('swap-limit-panel').classList.contains('hidden'), true);
   } finally {
     globalThis.document = prevDoc;
+  }
+  } finally {
+    if (prevEthers === undefined) delete globalThis.ethers;
+    else globalThis.ethers = prevEthers;
   }
 });
 

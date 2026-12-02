@@ -19,7 +19,7 @@ import {
   getInfra, getIntents, getLazyScriptEngine, getLimitOrders, getMining, getState, loadScriptOnce, t,
   toUserFriendlyError, getTokens
 } from './core-host.mjs';
-import { loadEthersUmd } from './src-module-loader.mjs';
+import { legacyHostPort } from './host-ports.mjs';
 const root = globalThis;
 
   // ==================== core helpers（薄桥） ====================
@@ -31,11 +31,14 @@ const root = globalThis;
   async function ensureEthersLoaded() {
     const existing = (typeof window !== 'undefined' && window.ethers) || (typeof globalThis !== 'undefined' && globalThis.ethers);
     if (existing) return existing;
+    const port = legacyHostPort('platform.ethers');
+    const resolved = typeof port === 'function' ? await port() : port;
+    if (resolved) return resolved;
     if (typeof document !== 'undefined') {
       await loadScriptOnce('ethers.umd.min.js?v=7.29');
       return (typeof window !== 'undefined' && window.ethers) || (typeof globalThis !== 'undefined' && globalThis.ethers) || null;
     }
-    return loadEthersUmd();
+    throw new Error('ETHERS_PORT_REQUIRED');
   }
 
   const _stForErr = getState();

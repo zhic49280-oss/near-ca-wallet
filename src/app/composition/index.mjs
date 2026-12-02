@@ -71,6 +71,7 @@ registerLegacyHostPorts({
   'platform.createQrHardware': createQrHardware,
   'platform.createBalanceFanout': createBalanceFanout,
   'platform.settleFetch': settleFetch,
+  'platform.ethers': () => (typeof window !== 'undefined' && window.ethers) || (typeof globalThis !== 'undefined' && globalThis.ethers) || null,
   'platform.deviceAuth': {
     resolveNativeSecurityPlugin, resolveNavigator, resolvePublicKeyCredentialCtor,
     hasWebAuthnCredentials, isFileProtocol, resolveRpId, hasCryptoRandomValues
