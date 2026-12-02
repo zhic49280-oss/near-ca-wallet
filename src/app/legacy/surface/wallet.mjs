@@ -12,6 +12,7 @@ import { isAppLocked } from './security.mjs';
 import { openSendSheet } from './send.mjs';
 import { getSwapTokenAvailableBalance, getSwapTokenCatalog, getWalletDefaultRecipientForChain, isSwapTokenNative, renderSwapGasReserveRow, renderSwapView, resolveSwapToken, updateSwapPrimaryButtonState, updateSwapUsdEstimates } from './swap.mjs';
 import { getActiveWalletWcSessions } from './wc.mjs';
+import { createHomeShell } from '../../store/home-shell.mjs';
 const root = globalThis;
 
   // ==================== Multi-Chain Balance & Price Sync（薄桥） ====================
@@ -286,18 +287,14 @@ const root = globalThis;
   function copyTokenDetailAddress() { return __tokenDetail().copyTokenDetailAddress(); }
   function fetchTokenDetailHistoryAsync() { return __tokenDetail().fetchTokenDetailHistoryAsync(); }
   function runAutoPriceAndBalanceSyncTick() { return __tokenDetail().runAutoPriceAndBalanceSyncTick(); }
-  // ==================== Header & Home Wallet Rendering（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/home-shell.mjs（模块求值发布全局桥，由 src/app/legacy/index.mjs 引入 bundle）。
-  // Hero 固定节点唯一写入者仍是 src/app/components/HomePanel.jsx（__NEARCA_HOME_PANEL__）；缺桥保持 `--`，绝不写假地址/假总额。
-  let __homeShellBound = false;
+  // ==================== Header & Home Wallet Rendering（ESM 直连） ====================
+  // 唯一实现 src/app/store/home-shell.mjs（直接 import，不再经宿主全局桥 / safeRequire）。
+  // Hero 固定节点唯一写入者仍是 src/app/components/HomePanel.jsx；缺 DOM 保持 `--`，绝不写假地址/假总额。
+  let __homeShellApi = null;
   function __homeShell() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const api = (g && g['Near' + 'CAHomeShell']) || (safeRequire('./app/legacy/modules/home-shell.mjs') || {}).HOME_SHELL_API;
-    if (!api) throw new Error('[home] shell module unavailable (src/app/legacy/modules/home-shell.mjs)');
-    if (!__homeShellBound) {
-      __homeShellBound = true;
+    if (!__homeShellApi) {
       const fn = (f) => (typeof f === 'function' ? f : null);
-      api.bindHomeShellHost({
+      __homeShellApi = createHomeShell({
         getState, t, shortenAddr,
         getActiveWalletWcSessions: fn(typeof getActiveWalletWcSessions === 'function' ? getActiveWalletWcSessions : null),
         renderUnifiedAssetList: fn(typeof renderUnifiedAssetList === 'function' ? renderUnifiedAssetList : null),
@@ -306,7 +303,7 @@ const root = globalThis;
         switchTab: fn(typeof switchTab === 'function' ? switchTab : null)
       });
     }
-    return api;
+    return __homeShellApi;
   }
 
   function renderHomePortfolioUsd(text) { return __homeShell().renderHomePortfolioUsd(text); }
@@ -346,4 +343,4 @@ const root = globalThis;
   function selectReceiveNetwork(key) { return __receive().selectReceiveNetwork(key); }
   function copyReceiveAddress() { return __receive().copyReceiveAddress(); }
 
-export { _isRefreshing, __balanceBound, __balanceApi, __balance, requireBalanceSyncDomain, getSymbolPrice, getTokenUnitPrice, getPoolIconUrl, formatPoolTvlDisplay, ensureStakingMetricsFresh, refreshAllBalancesAsync, applyOptimisticChainSpend, reconcileFetchedChainBalance, computePtrPullDistance, initHomePullToRefresh, _tokenListDomain, _tokenListDomainMissing, _tokenListWarned, requireTokenListDomain, _tokenListTablesAtLoad, DEFAULT_VISIBLE_SYMBOLS, PRIMARY_CHAIN_BY_DEFAULT_SYMBOL, HOME_DUST_USD_THRESHOLD, tokenListDomainDeps, buildAllOnChainAssetGroups, buildAggregatedAssetGroups, partitionDustAssetGroups, buildAssetListViewModel, renderUnifiedAssetList, toggleHomeDustAssets, quickActionSwapFromEntry, quickActionSendFromEntry, _tokenDetailState, _lastTokenDetailMergedItems, __tokenDetailApi, __tokenDetail, recordWalletActivity, getExplorerAddressUrl, getExplorerTxUrl, openTokenDetailSheet, setTokenDetailChain, openTokenDetailPool, getMergedTokenHistoryItems, openAllTokenHistorySheet, openAllMiningPayoutHistorySheet, navigateBackFromTxHistory, navigateBackFromTxDetail, openTxDetailSheet, renderCompactTxPreviewHtml, renderTxHistorySheet, renderTxDetailSheet, startAutoPriceAndBalanceSync, stopAutoPriceAndBalanceSync, resumeAutoPriceAndBalanceSyncOnActive, buildTokenDetailHistoryProps, buildTokenDetailViewModel, renderTokenDetailSheet, tokenDetailAction, copyTokenDetailAddress, fetchTokenDetailHistoryAsync, runAutoPriceAndBalanceSyncTick, __homeShellBound, __homeShell, renderHomePortfolioUsd, renderHeaderAndHero, renderWalletView, copyActiveNearId, jumpToNearDomainManager, focusMpcInspector, __receiveApi, __receive, normalizeReceiveNetworkKey, isQtcDepositExpired, activeReceiveOption, openReceiveSheet, resolveReceiveNetworkOptions, ensureQtcReceiveDepositAddressAsync, receivePanelBridge, renderReceiveSheet, selectReceiveNetwork, copyReceiveAddress };
+export { _isRefreshing, __balanceBound, __balanceApi, __balance, requireBalanceSyncDomain, getSymbolPrice, getTokenUnitPrice, getPoolIconUrl, formatPoolTvlDisplay, ensureStakingMetricsFresh, refreshAllBalancesAsync, applyOptimisticChainSpend, reconcileFetchedChainBalance, computePtrPullDistance, initHomePullToRefresh, _tokenListDomain, _tokenListDomainMissing, _tokenListWarned, requireTokenListDomain, _tokenListTablesAtLoad, DEFAULT_VISIBLE_SYMBOLS, PRIMARY_CHAIN_BY_DEFAULT_SYMBOL, HOME_DUST_USD_THRESHOLD, tokenListDomainDeps, buildAllOnChainAssetGroups, buildAggregatedAssetGroups, partitionDustAssetGroups, buildAssetListViewModel, renderUnifiedAssetList, toggleHomeDustAssets, quickActionSwapFromEntry, quickActionSendFromEntry, _tokenDetailState, _lastTokenDetailMergedItems, __tokenDetailApi, __tokenDetail, recordWalletActivity, getExplorerAddressUrl, getExplorerTxUrl, openTokenDetailSheet, setTokenDetailChain, openTokenDetailPool, getMergedTokenHistoryItems, openAllTokenHistorySheet, openAllMiningPayoutHistorySheet, navigateBackFromTxHistory, navigateBackFromTxDetail, openTxDetailSheet, renderCompactTxPreviewHtml, renderTxHistorySheet, renderTxDetailSheet, startAutoPriceAndBalanceSync, stopAutoPriceAndBalanceSync, resumeAutoPriceAndBalanceSyncOnActive, buildTokenDetailHistoryProps, buildTokenDetailViewModel, renderTokenDetailSheet, tokenDetailAction, copyTokenDetailAddress, fetchTokenDetailHistoryAsync, runAutoPriceAndBalanceSyncTick, __homeShellApi, __homeShell, renderHomePortfolioUsd, renderHeaderAndHero, renderWalletView, copyActiveNearId, jumpToNearDomainManager, focusMpcInspector, __receiveApi, __receive, normalizeReceiveNetworkKey, isQtcDepositExpired, activeReceiveOption, openReceiveSheet, resolveReceiveNetworkOptions, ensureQtcReceiveDepositAddressAsync, receivePanelBridge, renderReceiveSheet, selectReceiveNetwork, copyReceiveAddress };

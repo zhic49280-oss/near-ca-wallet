@@ -8,44 +8,42 @@ import { openSheet } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { closeTxFlowModal, createTxStepperController, getTxFlowChainName, openTxPreviewModalAsync } from './swap.mjs';
 import { formatPoolTvlDisplay, getPoolIconUrl, recordWalletActivity, refreshAllBalancesAsync, renderTokenDetailSheet } from './wallet.mjs';
+import * as earnDomain from '../../../domain/earn/index.mjs';
+import {
+  getEarnPoolAvailableBalance as domainGetEarnPoolAvailableBalance,
+  getFilteredStakingPools as domainGetFilteredStakingPools,
+  getPoolCategoryMeta as domainGetPoolCategoryMeta,
+  getEffectivePoolRate as domainGetEffectivePoolRate,
+  formatLockTierLabel as domainFormatLockTierLabel,
+  formatPoolApyText as domainFormatPoolApyText,
+  formatPoolStakersText as domainFormatPoolStakersText
+} from '../../../domain/earn/ui-helpers.mjs';
 const root = globalThis;
 
-  // ==================== Earn / Liquid Staking Helpers（薄桥） ====================
-  // 唯一实现在 src/app/legacy/modules/earn-helpers.mjs（模块求值发布 globalThis.NearCAEarnHelpers，
-  // 由 src/app/legacy/index.mjs 引入 bundle）。本分片只做宿主注入与同名转发，保留原 IIFE 内的绑定形状。
+  // ==================== Earn / Liquid Staking Helpers（ESM 直连） ====================
+  // 唯一实现：src/domain/earn/{ui-helpers,pools,available}.mjs（不再经 globalThis.NearCA* 桥 / safeRequire）。
+  // 本分片只做依赖注入（t / contracts / staking.lockDays）与同名转发，保留原 IIFE 内的绑定形状。
+  // earnUiFn 仍供 legacy/modules/earn.mjs 按名字取 Domain 纯函数，缺名字时只告警一次并返回 null。
 
-  let __earnHelpersBound = false;
-  function __earnHelpersApi() {
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const key = 'Near' + 'CAEarnHelpers';
-    const bridged = host ? host[key] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/earn-helpers.mjs';
-    const mod = safeRequire(rel);
-    return mod && (mod.EARN_HELPERS_API || mod) || null;
-  }
-  function __earnHelpers() {
-    const api = __earnHelpersApi();
-    if (!api) throw new Error('[earn] helpers module unavailable (src/app/legacy/modules/earn-helpers.mjs)');
-    if (!__earnHelpersBound) {
-      __earnHelpersBound = true;
-      api.bindEarnHelpersHost({ getContracts, getState, t, safeRequire, getEarnCtrl });
+  const _earnUiWarned = new Set();
+  const earnUiFn = (name) => {
+    if (typeof earnDomain[name] === 'function') return earnDomain[name];
+    if (!_earnUiWarned.has(name)) {
+      _earnUiWarned.add(name);
+      console.warn(`[earn] Domain ${name} unavailable`);
     }
-    return api;
-  }
-
-  const earnUiFn = (name) => __earnHelpers().earnUiFn(name);
-  const getEarnPoolAvailableBalance = (wallet, pool) => __earnHelpers().getEarnPoolAvailableBalance(wallet, pool);
-  const getFilteredStakingPools = (pools, filterKey, searchQuery) => __earnHelpers().getFilteredStakingPools(pools, filterKey, searchQuery);
-  const getPoolCategoryMeta = (pool) => __earnHelpers().getPoolCategoryMeta(pool);
-  const getEffectivePoolRate = (pool) => __earnHelpers().getEffectivePoolRate(pool);
-  const formatLockTierLabel = (tier) => __earnHelpers().formatLockTierLabel(tier);
-  const formatPoolApyText = (p) => __earnHelpers().formatPoolApyText(p);
-  const formatPoolStakersText = (p) => __earnHelpers().formatPoolStakersText(p);
-  const refreshStakingMetrics = (showFeedback = false) => __earnHelpers().refreshStakingMetrics(showFeedback);
+    return null;
+  };
+  const getEarnPoolAvailableBalance = (wallet, pool) => domainGetEarnPoolAvailableBalance(wallet, pool, getContracts());
+  const getFilteredStakingPools = (pools, filterKey, searchQuery) => domainGetFilteredStakingPools(pools, filterKey, searchQuery);
+  const getPoolCategoryMeta = (pool) => domainGetPoolCategoryMeta(pool, t);
+  const getEffectivePoolRate = (pool) => domainGetEffectivePoolRate(pool, getState().staking.lockDays || 181);
+  const formatLockTierLabel = (tier) => domainFormatLockTierLabel(tier, t);
+  const formatPoolApyText = (p) => domainFormatPoolApyText(p, t);
+  const formatPoolStakersText = (p) => domainFormatPoolStakersText(p);
+  const refreshStakingMetrics = (showFeedback = false) => getEarnCtrl().refreshMetrics(showFeedback);
   const refreshEarnMetricsAsync = refreshStakingMetrics;
-  const executeSelectedStakeInner = () => __earnHelpers().executeSelectedStakeInner();
+  const executeSelectedStakeInner = () => getEarnCtrl().executeStakeInner();
   // ==================== Earn / Liquid Staking（薄桥） ====================
   // 唯一实现 src/app/legacy/modules/earn.mjs（模块求值发布 globalThis['Near'+'CAEarn']）。
   // 本分片只留旧层专属的两件事：质押池列表的 Preact 挂载 + 无框架 innerHTML 兜底、UI 入口同名转发。
@@ -105,4 +103,4 @@ const root = globalThis;
     return __earn().executeEarnPositionAction(actionType, actionTarget, customAmount, triggerEl);
   }
 
-export { __earnHelpersBound, __earnHelpersApi, __earnHelpers, earnUiFn, getEarnPoolAvailableBalance, getFilteredStakingPools, getPoolCategoryMeta, getEffectivePoolRate, formatLockTierLabel, formatPoolApyText, formatPoolStakersText, refreshStakingMetrics, refreshEarnMetricsAsync, executeSelectedStakeInner, getEarnFw, __earnApi, __earn, renderEarnPoolsList, getEarnCtrl, renderEarnView, syncEarnPoolsSwr, setEarnPoolFilter, handleEarnPoolSearch, selectEarnLockTier, renderEarnLockupNotice, selectStakingPool, setEarnMaxAmount, updateEarnEstimatedOut, executeSelectedStake, executeEarnPositionAction };
+export { earnUiFn, getEarnPoolAvailableBalance, getFilteredStakingPools, getPoolCategoryMeta, getEffectivePoolRate, formatLockTierLabel, formatPoolApyText, formatPoolStakersText, refreshStakingMetrics, refreshEarnMetricsAsync, executeSelectedStakeInner, getEarnFw, __earnApi, __earn, renderEarnPoolsList, getEarnCtrl, renderEarnView, syncEarnPoolsSwr, setEarnPoolFilter, handleEarnPoolSearch, selectEarnLockTier, renderEarnLockupNotice, selectStakingPool, setEarnMaxAmount, updateEarnEstimatedOut, executeSelectedStake, executeEarnPositionAction };
