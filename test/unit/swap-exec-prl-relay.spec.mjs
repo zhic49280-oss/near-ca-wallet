@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import * as swapIndex from '../../src/domain/swap/index.mjs';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
 import {
   SWAP_EXEC_CODES,
   requireSwapTxHash,
@@ -442,19 +444,18 @@ describe('中继多段执行：第 2 段失败后第 3 段被阻断', () => {
   });
 });
 
-describe('应用内 Domain 桥发布（浏览器入口）', () => {
-  it('NearCAExecution.swap / swapExec 暴露 121/122 依赖的同一份实现', async () => {
-    await import('../../src/domain/swap/index.mjs');
-    const bridge = globalThis.NearCAExecution || {};
-    expect(typeof bridge.swap.planNep141DepositAmount).toBe('function');
-    expect(typeof bridge.swap.resolveRelayRecipient).toBe('function');
-    expect(typeof bridge.swap.planArcDestSwap).toBe('function');
-    expect(typeof bridge.swap.describeStageUnconfirmedError).toBe('function');
-    expect(typeof bridge.swap.buildSwapOrder).toBe('function');
-    expect(typeof bridge.swap.buildPearlCrossChainFollowUp).toBe('function');
-    expect(typeof bridge.swapExec.classifyPearlOriginFollowUp).toBe('function');
-    expect(bridge.swap.planNep141DepositAmount).toBe(planNep141DepositAmount);
-    expect(bridge.swapExec.classifyPearlOriginFollowUp).toBe(classifyPearlOriginFollowUp);
+describe('Domain 出口引用一致性（ESM 模块表面）', () => {
+  it('domain/swap/index.mjs 与 SWAP_EXEC_DOMAIN 暴露同一份实现', () => {
+    expect(typeof swapIndex.planNep141DepositAmount).toBe('function');
+    expect(typeof swapIndex.resolveRelayRecipient).toBe('function');
+    expect(typeof swapIndex.planArcDestSwap).toBe('function');
+    expect(typeof swapIndex.describeStageUnconfirmedError).toBe('function');
+    expect(typeof swapIndex.buildSwapOrder).toBe('function');
+    expect(typeof swapIndex.buildPearlCrossChainFollowUp).toBe('function');
+    expect(typeof SWAP_EXEC_DOMAIN.classifyPearlOriginFollowUp).toBe('function');
+    expect(swapIndex.planNep141DepositAmount).toBe(planNep141DepositAmount);
+    expect(SWAP_EXEC_DOMAIN.classifyPearlOriginFollowUp).toBe(classifyPearlOriginFollowUp);
+    expect(swapIndex.classifyPearlOriginFollowUp).toBe(classifyPearlOriginFollowUp);
   });
 });
 

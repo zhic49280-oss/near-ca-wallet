@@ -1,7 +1,7 @@
 // 真实行为测试：src/infra/prices.mjs（缓存/TTL/来源冷却/软上限/回退链）与接线。
 // 红线断言：任何缺失价格必须是 null（UI 显示 --），绝不能是 0 或默认价。
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 import {
   createPriceService,
   isPriceCacheFresh,
@@ -27,7 +27,6 @@ import {
   CANONICAL_PRICE_SYMBOLS
 } from '../../src/infra/prices-catalog.mjs';
 
-const require = createRequire(import.meta.url);
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 
 function baseConstants(overrides = {}) {
@@ -364,15 +363,12 @@ describe('createPriceService：真实编排行为', () => {
   });
 });
 
-describe('旧分片接线：020-prices 必须调用 Infra 价格服务', () => {
+describe('Intents 价格接线：必须调用注入的 Infra 价格服务', () => {
   function loadIntents(infra) {
-    const intentsPath = require.resolve('../../src/app-bundle.js');
-    delete require.cache[intentsPath];
-    const surface = require(intentsPath);
-    // 产物求值会发布真实 NearCAInfra；注入的桩必须在 require 之后安装（模块按调用期解析）。
-    if (infra === undefined) delete globalThis.NearCAInfra;
-    else globalThis.NearCAInfra = infra;
-    return surface;
+    return createIntentsApi({
+      root: {},
+      getInfra: () => infra
+    });
   }
 
   it('注入的 Infra 服务被调用，缺失价格原样透传 null', async () => {
@@ -387,7 +383,6 @@ describe('旧分片接线：020-prices 必须调用 Infra 价格服务', () => {
     expect(createPriceService).toHaveBeenCalledTimes(1);
     expect(fetchLiveTokenPrices).toHaveBeenCalledWith({ useCache: true });
     expect(list[0].price).toBeNull();
-    delete globalThis.NearCAInfra;
   });
 
   it('Infra 缺 createPriceService 时告警并返回 null（不返回 0/假价）', async () => {
@@ -396,6 +391,5 @@ describe('旧分片接线：020-prices 必须调用 Infra 价格服务', () => {
     expect(await intents.fetchLiveDefuseTokenPrices()).toBeNull();
     expect(warn.mock.calls.some((c) => String(c[0]).includes('[prices]'))).toBe(true);
     warn.mockRestore();
-    delete globalThis.NearCAInfra;
   });
 });

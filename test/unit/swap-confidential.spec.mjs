@@ -1,7 +1,10 @@
 // 真实行为测试：near.com 机密兑换（1CS）下沉后的 Domain/Chains 唯一实现 +
-// 045 旧分片薄 delegate 的端到端接线（已知答案金额，禁止源码字符串断言）。
+// 端到端接线（已知答案金额，禁止源码字符串断言）。
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.mjs';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
+import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
+import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 import {
   CONFIDENTIAL_SWAP_COMPOSITE,
   CONFIDENTIAL_SWAP_PENDING,
@@ -40,7 +43,6 @@ import {
   ConfidentialIntentError
 } from '../../src/chains/near/confidential.mjs';
 
-const require = createRequire(import.meta.url);
 const NOW = 1_700_000_000_000;
 
 describe('机密报价金额与费用（已知答案）', () => {
@@ -448,25 +450,29 @@ describe('Chains：NEP-413 机密意图校验与签名', () => {
   });
 });
 
-// ---- 045 旧分片薄 delegate 的端到端接线（真实调用 Domain/Chains + 注入的 infra/crypto 端口） ----
+// ---- 机密意图客户端端到端接线（真实调用 Domain/Chains + 注入的 HTTP/Crypto 端口） ----
 async function loadNearIntentsWithStubs({ quoteResponses }) {
-  const intentsPath = require.resolve('../../src/app-bundle.js');
-  delete require.cache[intentsPath];
-  // 先求值产物（会发布真实 NearCAInfra/NearCACrypto），再装端口桩，避免被重新发布覆盖。
-  const surface = require('../../src/app-bundle.js');
-  const realInfra = surface.infra;
   const calls = [];
-  globalThis.NearCAInfra = Object.assign({}, realInfra, {
-    requestJson: vi.fn(async (url, options) => {
-      calls.push({ url, options });
-      const match = quoteResponses.find((r) => url.includes(r.match));
-      if (match) return match.response;
-      return { ok: false, status: 404, data: {} };
-    })
+  const fetchJson = vi.fn(async (url, options) => {
+    calls.push({ url, options });
+    const match = quoteResponses.find((r) => url.includes(r.match));
+    if (match) return match.response;
+    return { ok: false, status: 404, data: {} };
   });
-  const cryptoEngine = surface.crypto;
-  cryptoEngine.signNep413IntentMessageAsync = vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }));
-  const nearIntents = surface.intents;
+  const cryptoEngine = {
+    signNep413IntentMessageAsync: vi.fn(async () => ({ nonceBase64: 'bn', signature: 'sig', publicKey: 'ed25519:pk' }))
+  };
+  const client = createNearcomConfidentialClient({
+    getChains: () => nearConfidentialChains,
+    getCryptoEngine: () => cryptoEngine,
+    fetchJson,
+    resolveOneClickAssetId,
+    resolveTokenDecimals: () => 6,
+    fromBaseUnits
+  });
+  const nearIntents = {
+    quoteNearcomConfidentialSwap: (params) => client.quoteSwap(params)
+  };
   return { nearIntents, calls, cryptoEngine };
 }
 

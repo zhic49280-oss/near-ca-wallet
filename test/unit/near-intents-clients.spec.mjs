@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
+import { describe, expect, it, vi } from 'vitest';
+import * as realInfra from '../../src/infra/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.mjs';
 import {
   EVM_NATIVE_1CLICK_MAP,
   INTENTS_EVM_NATIVE_SENTINEL,
@@ -58,7 +59,6 @@ import * as relayExecDomain from '../../src/domain/swap/relay-exec.mjs';
 import * as confidentialDomain from '../../src/domain/swap/confidential.mjs';
 import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 
-const require = createRequire(import.meta.url);
 const jsonBytes = (val) => Array.from(new TextEncoder().encode(JSON.stringify(val)));
 const fromBaseUnits = (raw, dec = 0) => {
   const s = String(raw || '0');
@@ -69,12 +69,6 @@ const fromBaseUnits = (raw, dec = 0) => {
   const frac = p.slice(i).replace(/0+$/, '');
   return frac ? `${p.slice(0, i)}.${frac}` : p.slice(0, i);
 };
-
-afterEach(() => {
-  delete globalThis.NearCAExecution;
-  delete globalThis.NearCAInfra;
-  delete globalThis.NearCAFramework;
-});
 
 describe('intents-constants: 资产与合约纯解析', () => {
   it('PRL 识别、NEAR 合约提取与 1Click 资产映射', () => {
@@ -180,7 +174,6 @@ describe('intents-tokens-utils & meta: NEAR RPC 余额与 Jupiter 搜索', () =>
   });
 
   it('createNearRpcClient 按池顺序调用并在未知账户时直接返回', async () => {
-    const realInfra = require('../../src/app-bundle.js').infra;
     const fetchJson = vi.fn(async () => ({ ok: true, data: { result: { amount: '100' } } }));
     const client = createNearRpcClient({
       endpoints: ['https://rpc.test'],
@@ -352,7 +345,6 @@ describe('intents-near-pair & intents-smarthub: 多池与跨链缓存编排', ()
 
 describe('intents-bridge & intents-relay: Arc 双桥比价、中继冷却与去重', () => {
   it('compareEvmBridgesClient / quoteRelayToArcClient / quoteRelayFromArcClient 已知答案换算', async () => {
-    const realInfra = require('../../src/app-bundle.js').infra;
     const EVM_USER = '0x1111111111111111111111111111111111111111';
     const fetchJson = vi.fn(async (url) => {
       if (String(url).includes('api.relay.link/quote')) {
@@ -570,18 +562,16 @@ describe('intents-confidential: 1CS 报价、入金与 3-Step 续跑执行', () 
   });
 });
 
-describe('near-intents-bridge: 桥接发布与旧分片同一引用', () => {
-  it('near-intents-bridge 把所有客户端函数发布到 NearCAExecution.nearIntents', async () => {
-    await import('../../src/domain/swap/near-intents-bridge.mjs');
-    const bridge = globalThis.NearCAExecution.nearIntents;
-    expect(bridge.quoteRawOneClickClient).toBe(quoteRawOneClickClient);
-    expect(bridge.quoteCompositePrlSwapClient).toBe(quoteCompositePrlSwapClient);
-    expect(bridge.quoteBestNearPairSwapClient).toBe(quoteBestNearPairSwapClient);
-    expect(bridge.quoteSmartHubRouteClient).toBe(quoteSmartHubRouteClient);
-    expect(bridge.quoteRelayToArcClient).toBe(quoteRelayToArcClient);
-    expect(bridge.execQuoteCrossChainWithDexRelayClient).toBe(execQuoteCrossChainWithDexRelayClient);
-    expect(bridge.signAndPublishNep413IntentClient).toBe(signAndPublishNep413IntentClient);
-    expect(bridge.createNearcomConfidentialClient).toBe(createNearcomConfidentialClient);
-    expect(bridge.fetchNearNativeBalanceClient).toBe(fetchNearNativeBalanceClient);
+describe('domain/swap/index.mjs: 客户端函数与源模块同一引用', () => {
+  it('domain/swap/index.mjs 导出全部客户端函数同一引用', () => {
+    expect(swapIndex.quoteRawOneClickClient).toBe(quoteRawOneClickClient);
+    expect(swapIndex.quoteCompositePrlSwapClient).toBe(quoteCompositePrlSwapClient);
+    expect(swapIndex.quoteBestNearPairSwapClient).toBe(quoteBestNearPairSwapClient);
+    expect(swapIndex.quoteSmartHubRouteClient).toBe(quoteSmartHubRouteClient);
+    expect(swapIndex.quoteRelayToArcClient).toBe(quoteRelayToArcClient);
+    expect(swapIndex.execQuoteCrossChainWithDexRelayClient).toBe(execQuoteCrossChainWithDexRelayClient);
+    expect(swapIndex.signAndPublishNep413IntentClient).toBe(signAndPublishNep413IntentClient);
+    expect(swapIndex.createNearcomConfidentialClient).toBe(createNearcomConfidentialClient);
+    expect(swapIndex.fetchNearNativeBalanceClient).toBe(fetchNearNativeBalanceClient);
   });
 });

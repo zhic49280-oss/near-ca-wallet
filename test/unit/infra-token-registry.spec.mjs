@@ -1,7 +1,7 @@
 // 真实行为测试：代币注册表出口下沉到 Infra 层（src/infra/tokens/index.mjs）后的契约。
 //
 // 覆盖：
-// 1) 键集合与顺序 = 迁移前 Object.keys(NearCATokens)（18 键，逐字同序）；
+// 1) 键集合与顺序 = 迁移前旧代币表（18 键，逐字同序）；
 // 2) 属性是活绑定 getter：与 infra 同名导出是同一引用，不是快照副本；
 // 3) setLiveDefuseTokens 原地回填价格：经注册表读到的对象立即带新价，旧引用（迁移前的消费者）同步可见；
 // 4) 已知答案：USDC/NEAR 的精度与链元信息、perps 符号归一。
