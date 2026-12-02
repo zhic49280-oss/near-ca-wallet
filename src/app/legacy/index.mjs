@@ -15,6 +15,8 @@ import './modules/near-intents.mjs';
 import './modules/chain-contracts.mjs';
 import './modules/earn-helpers.mjs';
 import './modules/send-sheet.mjs';
+import './modules/limit-orders-core.mjs';
+import './modules/limit-orders-ui.mjs';
 import './modules/perps-chart.mjs';
 import './modules/perps-chart-canvas.mjs';
 import './modules/perps-orderbook.mjs';
