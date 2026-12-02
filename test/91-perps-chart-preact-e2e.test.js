@@ -351,7 +351,7 @@ test.describe('E2E 28 · Preact 独占 K 线容器与十字线信息栏', { skip
       try { server.close(); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
   });
 

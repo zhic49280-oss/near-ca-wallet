@@ -370,7 +370,7 @@ test.describe('E2E 32 · 限价挂单列表与表单读面 Preact 独占', { ski
       try { server.close(); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
   });
 

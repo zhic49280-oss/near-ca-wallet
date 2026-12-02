@@ -115,6 +115,24 @@ function main() {
     }
   }
 
+  // E2E 会为每次 Chrome 启动建一个 user-data-dir（nexus-e2e*），Windows 上进程未退干净时删不掉，
+  // 长跑会堆到几个 GB。这里兜底清扫超过 10 分钟的残留。
+  const tmp = process.env.TEMP || process.env.TMP || '';
+  if (tmp && fs.existsSync(tmp)) {
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    let swept = 0;
+    for (const name of fs.readdirSync(tmp)) {
+      if (!name.startsWith('nexus-e2e')) continue;
+      const full = path.join(tmp, name);
+      try {
+        if (fs.statSync(full).mtimeMs > cutoff) continue;
+      } catch { continue; }
+      if (dryRun) { swept += 1; continue; }
+      try { fs.rmSync(full, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 }); swept += 1; } catch {}
+    }
+    console.log(`E2E 临时 profile：清理 ${swept} 个（${dryRun ? 'dry-run' : '已删除'}）`);
+  }
+
   if (!dryRun) {
     spawnSync('git', ['worktree', 'prune'], { cwd: ROOT, stdio: 'ignore' });
   }

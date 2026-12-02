@@ -303,7 +303,7 @@ test.describe('E2E 93 · 代币详情弹窗 Preact 独占渲染', { skip: !brows
       try { server.close(); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
   });
 

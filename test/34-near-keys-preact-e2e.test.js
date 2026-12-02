@@ -325,7 +325,7 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
       try { server.close(); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
   });
 

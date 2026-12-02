@@ -88,3 +88,6 @@
 - **不要无意义重复跑全量 `npm run check`**：一次约 90–120s 且会起多个 Chrome；改一个模块先跑对应的 `npx vitest run test/unit/<x>.spec.mjs`，收尾（合入前）必须跑一次全量。
 - **worktree 内不要 `npm ci`**：一律建 `node_modules` junction 指向主仓；`check:deps` 需要的 `dependency-cruiser` 也只在主仓装。
 - 每批结束顺手删掉 `dist/` 副本与 `$TMPDIR` 下自建的变异备份目录。
+- **E2E 的 Chrome profile 是最大磁盘占用源**：每个 E2E 测试文件每次运行都会在 `%TEMP%` 建 `nexus-e2e*` 用户数据目录（单次约 10–15 MB，长跑累积可达数 GB）。测试 `after` 钩子里的删除在 Windows 上常因 Chrome 未完全退出而失败（文件被锁），因此：
+  - 测试侧 `fs.rmSync(..., { maxRetries: 8, retryDelay: 150 })`（已全量加上）；
+  - 兜底靠 `npm run clean:dev` 清扫 10 分钟前的残留（已内置）。

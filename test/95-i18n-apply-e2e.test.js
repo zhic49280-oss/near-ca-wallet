@@ -268,7 +268,7 @@ test.describe('E2E 95 · i18n 渲染分发（UI 层唯一实现）', { skip: !br
       try { server.close(); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
   });
 

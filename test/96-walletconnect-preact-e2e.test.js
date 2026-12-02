@@ -282,7 +282,7 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
       try { browser.proc.kill('SIGKILL'); } catch (_) {}
     }
     if (browser && browser.userDataDir) {
-      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {}
+      try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {}
     }
     if (server) {
       try { server.close(); } catch (_) {}

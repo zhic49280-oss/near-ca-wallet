@@ -355,7 +355,7 @@ test.describe('E2E · Preact 独占永续交易面板', { skip: !browserBin || !
     if (cdp) cdp.close();
     if (browser && browser.proc) { try { browser.proc.kill('SIGKILL'); } catch (_) {} }
     if (server) { try { server.close(); } catch (_) {} }
-    if (browser && browser.userDataDir) { try { fs.rmSync(browser.userDataDir, { recursive: true, force: true }); } catch (_) {} }
+    if (browser && browser.userDataDir) { try { fs.rmSync(browser.userDataDir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }); } catch (_) {} }
   });
 
   test('面板由 Preact 独占：innerHTML 零写入、关键节点唯一、尺寸不变', async () => {
