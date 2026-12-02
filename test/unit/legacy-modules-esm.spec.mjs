@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import * as tokenDetail from '../../src/app/legacy/modules/token-detail.mjs';
 import * as receive from '../../src/app/legacy/modules/receive.mjs';
-import * as nearStorage from '../../src/app/legacy/modules/near-storage.mjs';
+import { createNearStorageReclaimController } from '../../src/chains/near/storage.mjs';
 import * as earn from '../../src/app/legacy/modules/earn.mjs';
 
-const BRIDGE_KEYS = ['Near' + 'CATokenDetail', 'Near' + 'CAReceive', 'Near' + 'CANearStorage', 'Near' + 'CAEarn'];
+const BRIDGE_KEYS = ['Near' + 'CATokenDetail', 'Near' + 'CAReceive', 'Near' + 'CAEarn'];
 const saved = {};
 
 beforeEach(() => {
@@ -52,24 +52,22 @@ const t = (zh, en) => (en === undefined ? zh : en);
 const formatBal = (v, d) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '--' : `${Number(v).toFixed(d || 2)}`);
 
 describe('ESM 桥：模块求值即发布计算属性桥，未绑宿主 fail-closed', () => {
-  it('四个模块各自发布 globalThis[计算键] 且导出同一份 API 对象', () => {
+  it('三个模块各自发布 globalThis[计算键] 且导出同一份 API 对象', () => {
     expect(globalThis[BRIDGE_KEYS[0]]).toBe(tokenDetail.TOKEN_DETAIL_API);
     expect(globalThis[BRIDGE_KEYS[1]]).toBe(receive.RECEIVE_API);
-    expect(globalThis[BRIDGE_KEYS[2]]).toBe(nearStorage.NEAR_STORAGE_API);
-    expect(globalThis[BRIDGE_KEYS[3]]).toBe(earn.EARN_API);
+    expect(globalThis[BRIDGE_KEYS[2]]).toBe(earn.EARN_API);
     expect(typeof globalThis[BRIDGE_KEYS[0]].openTokenDetailSheet).toBe('function');
     expect(typeof globalThis[BRIDGE_KEYS[1]].renderReceiveSheet).toBe('function');
-    expect(typeof globalThis[BRIDGE_KEYS[2]].executeNearStorageReclaimUI).toBe('function');
-    expect(typeof globalThis[BRIDGE_KEYS[3]].getEarnCtrl).toBe('function');
+    expect(typeof globalThis[BRIDGE_KEYS[2]].getEarnCtrl).toBe('function');
+    // near-storage 已迁入 Chains（createNearStorageReclaimController），不再发布旧全局桥。
+    expect(globalThis['Near' + 'CANearStorage']).toBeUndefined();
   });
 
   it('未绑宿主时抛 HOST_MISSING，不静默跑空', () => {
     receive.bindReceiveHost(null);
-    nearStorage.bindNearStorageHost(null);
     earn.bindEarnHost(null);
     tokenDetail.bindTokenDetailHost(null);
     expect(() => receive.renderReceiveSheet()).toThrow(/RECEIVE_HOST_MISSING/);
-    expect(() => nearStorage.renderNearStorageList()).toThrow(/NEAR_STORAGE_HOST_MISSING/);
     expect(() => earn.renderEarnView()).toThrow(/EARN_HOST_MISSING/);
     expect(() => tokenDetail.openTokenDetailSheet('PRL')).toThrow(/TOKEN_DETAIL_HOST_MISSING/);
   });
@@ -157,9 +155,9 @@ describe('090 receive · 收款视图模型与 QTC 编排', () => {
   });
 });
 
-describe('210 near-storage · 扫描/选择/回收编排', () => {
-  function setup({ accounts = [], scanImpl } = {}) {
-    const state = { lang: 'en', getActiveWallet: () => ({ id: 'w1', nearNamedAccount: 'bob.near' }) };
+describe('NEAR 存储押金 · 扫描/选择/回收编排（Chains createNearStorageReclaimController）', () => {
+  function setup({ accounts = [], scanImpl, wallet = { id: 'w1', nearNamedAccount: 'bob.near' } } = {}) {
+    const state = { lang: 'en', getActiveWallet: () => wallet };
     const pushes = [];
     const opened = [];
     const toasts = [];
@@ -173,7 +171,7 @@ describe('210 near-storage · 扫描/选择/回收编排', () => {
       setStep: (i, st, extra) => steps.push([i, st, extra || null]),
       finish: (ok, msg) => steps.push(['finish', ok, msg])
     };
-    nearStorage.bindNearStorageHost({
+    const ctrl = createNearStorageReclaimController({
       $: () => null,
       getState: () => state,
       getContracts: () => contracts,
@@ -189,7 +187,7 @@ describe('210 near-storage · 扫描/选择/回收编排', () => {
       closeTxFlowModal: vi.fn(),
       createTxStepperController: () => stepper
     });
-    return { state, pushes, opened, toasts, executed, steps, contracts };
+    return { state, pushes, opened, toasts, executed, steps, contracts, ctrl };
   }
 
   const ACCOUNTS = [
@@ -200,11 +198,11 @@ describe('210 near-storage · 扫描/选择/回收编排', () => {
 
   it('打开即扫描：结果推面板，只有空合约默认勾选', async () => {
     const ctx = setup({ accounts: ACCOUNTS });
-    nearStorage.openNearStorageReclaimSheet();
+    ctx.ctrl.openNearStorageReclaimSheet();
     expect(ctx.opened).toEqual(['sheet-near-storage']);
     expect(ctx.pushes[0]).toMatchObject({ accounts: [], loading: true });
     await new Promise((r) => setTimeout(r, 0));
-    const snap = nearStorage.getNearStoragePanelState();
+    const snap = ctx.ctrl.getNearStoragePanelState();
     expect(snap.accounts).toHaveLength(3);
     expect(snap.selectedContracts.sort()).toEqual(['a.near', 'c.near']);
     expect(snap.errorMsg).toBe('');
@@ -212,19 +210,19 @@ describe('210 near-storage · 扫描/选择/回收编排', () => {
 
   it('勾选/取消只改选择态并重推视图模型', async () => {
     const ctx = setup({ accounts: ACCOUNTS });
-    nearStorage.openNearStorageReclaimSheet();
+    ctx.ctrl.openNearStorageReclaimSheet();
     await new Promise((r) => setTimeout(r, 0));
-    nearStorage.toggleNearStorageItem('b.near', true);
-    nearStorage.toggleNearStorageItem('a.near', false);
-    expect(nearStorage.getNearStoragePanelState().selectedContracts.sort()).toEqual(['b.near', 'c.near']);
+    ctx.ctrl.toggleNearStorageItem('b.near', true);
+    ctx.ctrl.toggleNearStorageItem('a.near', false);
+    expect(ctx.ctrl.getNearStoragePanelState().selectedContracts.sort()).toEqual(['b.near', 'c.near']);
     expect(ctx.pushes.length).toBe(4);
   });
 
   it('回收只提交「空 + 已勾选」的合约，成功后 toast 带哈希与新扫描', async () => {
     const ctx = setup({ accounts: ACCOUNTS });
-    nearStorage.openNearStorageReclaimSheet();
+    ctx.ctrl.openNearStorageReclaimSheet();
     await new Promise((r) => setTimeout(r, 0));
-    await nearStorage.executeNearStorageReclaimUI();
+    await ctx.ctrl.executeNearStorageReclaimUI();
     expect(ctx.executed).toHaveLength(1);
     expect(ctx.executed[0].contracts.map((c) => c.contractId).sort()).toEqual(['a.near', 'c.near']);
     expect(ctx.steps[0]).toEqual([0, 'active', null]);
@@ -235,26 +233,25 @@ describe('210 near-storage · 扫描/选择/回收编排', () => {
 
   it('扫描失败只写错误文案、清空列表，不回填假数据', async () => {
     const ctx = setup({ scanImpl: vi.fn(async () => { throw new Error('timeout'); }) });
-    nearStorage.openNearStorageReclaimSheet();
+    ctx.ctrl.openNearStorageReclaimSheet();
     await new Promise((r) => setTimeout(r, 0));
-    const snap = nearStorage.getNearStoragePanelState();
+    const snap = ctx.ctrl.getNearStoragePanelState();
     expect(snap.errorMsg).toBe('Scan failed');
     expect(snap.accounts).toEqual([]);
     expect(ctx.pushes.at(-1)).toMatchObject({ accounts: [] });
   });
 
   it('无 NEAR 账户时不打开面板，只给提示', () => {
-    const ctx = setup();
-    // 覆盖钱包为空
-    nearStorage.bindNearStorageHost({
-      getState: () => ({ lang: 'en', getActiveWallet: () => null }),
-      getContracts: () => ctx.contracts,
-      t,
-      showToast: (m) => ctx.toasts.push(m)
-    });
-    nearStorage.openNearStorageReclaimSheet();
+    const ctx = setup({ wallet: null });
+    ctx.ctrl.openNearStorageReclaimSheet();
     expect(ctx.opened).toEqual([]);
     expect(ctx.toasts.at(-1)).toContain('not available for this account');
+  });
+
+  it('缺宿主端口时 fail-closed：直接抛 NEAR_STORAGE_HOST_MISSING', () => {
+    const ctrl = createNearStorageReclaimController({ t: (zh) => zh });
+    expect(() => ctrl.getNearStoragePanelState()).not.toThrow();
+    expect(() => ctrl.openNearStorageReclaimSheet()).toThrow('NEAR_STORAGE_HOST_MISSING:getState');
   });
 });
 

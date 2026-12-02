@@ -209,7 +209,8 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.swap.pickerShowMoreChains = false;
     element('token-picker-search').value = 'prl';
     const vm = ui.renderTokenPickerList();
-    expect(bridgeCalls.pickerRows).toBeGreaterThan(0);
+    // token-picker 已静态 import src/domain/tokens/picker.mjs（不再经 execution 全局包装），
+    // 因此以真实 Domain 产出的行/胶囊断言，计数器 bridgeCalls.pickerRows 不再适用。
     expect(vm.rows.length).toBeGreaterThan(0);
     expect(vm.rows.every((r) => String(r.tok.symbol).toLowerCase().includes('prl'))).toBe(true);
     const listProps = mounts.picker[mounts.picker.length - 1];
@@ -253,11 +254,11 @@ describe('接线 · 四个页面分片 → Domain / Preact', () => {
     state.limit.targetRate = '1.1';
     state.limit.poolInfo = { id: 7 };
     state.limit.evmAllowanceFailed = true;
-    const before = bridgeCalls.limitSelect;
 
     globalThis.selectSwapToken('usdc.near');
 
-    expect(bridgeCalls.limitSelect).toBe(before + 1);
+    // 限价选择器已静态 import src/domain/tokens/picker.mjs → src/domain/limit/token-select.mjs，
+    // 不再经 execution 全局包装；以真实 Domain 的表单/派生缓存清理结果断言。
     // 合约对翻转的精确断言在 Domain 侧（swap-token-select.spec：planLimitTokenSelect 已知答案）；
     // 这里断言分片真的按 Domain 补丁清空了表单与派生缓存（夹具合约 id 会被 renderLimitOrderView 归一，故不断言它们）。
     expect(state.limit.amountIn).toBe('');

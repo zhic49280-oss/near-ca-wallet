@@ -11,6 +11,7 @@ import { _cachedBioProfile, detectDeviceBiometricProfileAsync, getNativeSecurity
 import { EVM_CHAIN_KEYS, handleSendRecipientInput } from './send.mjs';
 import { closeTxFlowModal, createTxStepperController, doesSwapRouteRequireSelfRecipient, getSwapTokenCatalog, openTxPreviewModalAsync, resolveSwapToken, resolveWalletEvmAddress } from './swap.mjs';
 import { getSymbolPrice, refreshAllBalancesAsync, renderCompactTxPreviewHtml, requireBalanceSyncDomain } from './wallet.mjs';
+import { createNearStorageReclaimController } from '../../../chains/near/storage.mjs';
 const root = globalThis;
 
   // ==================== Hub: .near Domain, Contacts, WC & NEAR Access Keys（薄桥） ====================
@@ -271,29 +272,21 @@ const root = globalThis;
   const renderSolRentList = () => getSolRentCtrl().renderList();
   const toggleSolRentItem = (ataAddress, isChecked) => getSolRentCtrl().toggleItem(ataAddress, isChecked);
   const executeSolRentReclaimUI = () => getSolRentCtrl().executeReclaim();
-  // ==================== NEAR NEP-145 Storage Deposit Reclaim（薄桥） ====================
-  // 唯一实现 src/app/legacy/modules/near-storage.mjs（模块求值发布 globalThis['Near'+'CANearStorage']）。
-  // 视图 100% 由 Preact NearStoragePanel 独占；本分片只留两件旧层专属的事：面板推送端口、UI 入口重入锁 + 同名转发。
+  // ==================== NEAR NEP-145 Storage Deposit Reclaim（UI 外壳） ====================
+  // 状态机（扫描序号/选择态/回收编排）在 src/chains/near/storage.mjs 的 createNearStorageReclaimController；
+  // 视图 100% 由 Preact NearStoragePanel 独占。本分片只留两件旧层专属的事：面板推送端口、UI 入口重入锁 + 同名转发。
 
   let _nearStorageReclaimInFlight = false;
 
   let __nearStorageApi = null;
   function __nearStorage() {
     if (__nearStorageApi) return __nearStorageApi;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    let api = g ? g['Near' + 'CANearStorage'] : null;
-    if (api && api.NEAR_STORAGE_API) api = api.NEAR_STORAGE_API;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/near-storage.mjs';
-    if (!api && typeof safeRequire === 'function') { const mod = safeRequire(rel); api = (mod && mod.NEAR_STORAGE_API) || mod; }
-    if (!api) throw new Error('[near-storage] module unavailable (src/app/legacy/modules/near-storage.mjs)');
-    __nearStorageApi = api;
-    api.bindNearStorageHost({
-      $, getState, getContracts, t, showToast, toUserFriendlyError, shortenAddr, openSheet, safeRequire, formatBal,
+    __nearStorageApi = createNearStorageReclaimController({
+      $, getState, getContracts, t, showToast, toUserFriendlyError, shortenAddr, openSheet, formatBal,
       refreshAllBalancesAsync, openTxPreviewModalAsync, verifySecurityAuthAsync, closeTxFlowModal, createTxStepperController,
       pushPanel: pushNearStoragePanelProps
     });
-    return api;
+    return __nearStorageApi;
   }
 
   const getNearStorageFw = () => (typeof window !== 'undefined' && window.NearCAFramework) || (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;

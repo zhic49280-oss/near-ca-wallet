@@ -165,3 +165,184 @@ export async function sendStorageUnregister({ signCall, accountId, contractId } 
   }
   return signCall(buildStorageUnregisterCall({ contractId }));
 }
+
+/**
+ * NEAR NEP-145 存储押金「扫描 → 选择 → 回收」编排控制器（原 legacy/modules/near-storage.mjs 的最终落点）。
+ *
+ * 分层归属：
+ * - 链上读写（候选扫描、逐合约 storage_balance_of / storage_unregister）由调用方注入的 `contracts` 端口执行，
+ *   私钥与签名始终留在 Chains/链适配层，本控制器不接触任何密钥；
+ * - 汇总计数与可回收 NEAR 由 Domain tools/near-storage.mjs 计算，经 `pushPanel` 交给 Preact NearStoragePanel；
+ * - 本控制器只做状态机：扫描序号防过期、选择态、8s 超时、预览 → 原生鉴权 → 步进器 → toast + 重扫。
+ *
+ * @param {object} ports getState/getContracts/t/showToast/toUserFriendlyError/shortenAddr/openSheet/
+ *   pushPanel/refreshAllBalancesAsync/openTxPreviewModalAsync/verifySecurityAuthAsync/
+ *   closeTxFlowModal/createTxStepperController
+ */
+export function createNearStorageReclaimController(ports = {}) {
+  const p = ports && typeof ports === 'object' ? ports : {};
+  const host = (name) => (typeof p[name] === 'function' ? p[name] : null);
+  const requirePort = (name) => {
+    const fn = host(name);
+    if (!fn) throw new Error(`NEAR_STORAGE_HOST_MISSING:${name}`);
+    return fn;
+  };
+  const t = (zh, en) => requirePort('t')(zh, en);
+  const getState = () => requirePort('getState')();
+  const getContracts = () => requirePort('getContracts')();
+  const showToast = (msg) => requirePort('showToast')(msg);
+  const toUserFriendlyError = (err, zh, en) => requirePort('toUserFriendlyError')(err, zh, en);
+  const shortenAddr = (value) => requirePort('shortenAddr')(value);
+  const openSheet = (id) => requirePort('openSheet')(id);
+  const pushPanel = (extra) => requirePort('pushPanel')(extra);
+  const refreshAllBalancesAsync = (fg) => { const fn = host('refreshAllBalancesAsync'); if (fn) fn(fg); };
+  const openTxPreviewModalAsync = (cfg) => { const fn = host('openTxPreviewModalAsync'); return fn ? fn(cfg) : true; };
+  const verifySecurityAuthAsync = (wallet, promptText) => requirePort('verifySecurityAuthAsync')(wallet, promptText);
+  const closeTxFlowModal = () => { const fn = host('closeTxFlowModal'); if (fn) fn(); };
+  const createTxStepperController = (title, steps) => { const fn = host('createTxStepperController'); return fn ? fn(title, steps) : null; };
+
+  let scanAccounts = [];
+  let selectedContracts = new Set();
+  let scanSeq = 0;
+  // 扫描失败文案在下次扫描前保持不变（与迁移前一致：错误态不会被执行流程的收尾重绘冲掉）。
+  let errorMsg = '';
+
+  function openNearStorageReclaimSheet() {
+    const st = getState();
+    const wallet = st.getActiveWallet();
+    const nearAcct = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
+    if (!wallet || !nearAcct) {
+      showToast(t('当前账户暂不支持 NEAR 存储押金回收', 'NEAR storage reclaim is not available for this account'));
+      return;
+    }
+    scanAccounts = [];
+    selectedContracts = new Set();
+    errorMsg = '';
+    openSheet('sheet-near-storage');
+    scanNearStorageReclaimUI();
+  }
+
+  async function scanNearStorageReclaimUI() {
+    const st = getState();
+    const wallet = st.getActiveWallet();
+    const contracts = getContracts();
+    const nearAcct = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
+    if (!wallet || !nearAcct || !contracts || typeof contracts.scanNearReclaimableStorageAsync !== 'function') return;
+
+    errorMsg = '';
+    pushPanel({ accounts: [], selectedContracts: [], loading: true });
+
+    const currentSeq = ++scanSeq;
+    const activeWalletId = wallet.id;
+    const isStaleScan = () => {
+      const cur = st.getActiveWallet();
+      const curAcct = cur ? (cur.nearNamedAccount || cur.nearAddress) : '';
+      return currentSeq !== scanSeq || !cur || cur.id !== activeWalletId || curAcct !== nearAcct;
+    };
+
+    try {
+      const scanPromise = contracts.scanNearReclaimableStorageAsync(nearAcct);
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error(t('NEAR 网络响应超时，请点击刷新重试', 'NEAR network timed out, please tap Refresh'))), 8000)
+      );
+      const res = await Promise.race([scanPromise, timeoutPromise]);
+      if (isStaleScan()) return;
+      scanAccounts = Array.isArray(res && res.accounts) ? res.accounts : [];
+      selectedContracts = new Set(
+        scanAccounts
+          .filter((acc) => acc.isEmpty)
+          .map((acc) => acc.contractId)
+      );
+      renderNearStorageList();
+    } catch (err) {
+      if (isStaleScan()) return;
+      // 失败时保留上一次扫描结果（与迁移前一致），但列表只显示错误态；执行按钮文案保持不动。
+      errorMsg = toUserFriendlyError(err, '扫描失败', 'Scan failed');
+      pushPanel({ accounts: [], selectedContracts: [] });
+    }
+  }
+
+  // 视图委托：壳内节点（summary / 刷新 / 执行按钮）由 Preact 面板写入，本函数只重推视图模型。
+  function renderNearStorageList() {
+    pushPanel();
+  }
+
+  function toggleNearStorageItem(contractId, isChecked) {
+    if (isChecked) selectedContracts.add(contractId);
+    else selectedContracts.delete(contractId);
+    renderNearStorageList();
+  }
+
+  async function executeNearStorageReclaimUI() {
+    const st = getState();
+    const wallet = st.getActiveWallet();
+    const contracts = getContracts();
+    const selected = scanAccounts.filter((a) => a.isEmpty && selectedContracts.has(a.contractId));
+    if (!wallet || selected.length === 0 || !contracts || typeof contracts.executeNearStorageReclaim !== 'function') return;
+
+    const totalNear = selected.reduce((s, a) => s + Number(a.depositNear || 0), 0);
+    const promptText = `${t('回收 NEAR 存储押金', 'Reclaim NEAR Storage')} (${selected.length} · +${totalNear.toFixed(5)} NEAR)`;
+    const nearSteps = [{ title: t('退还 NEAR 存储押金', 'Unregister & reclaim NEAR storage'), chain: 'near' }];
+    const nearPreview = {
+      title: t('确认回收 NEAR 存储押金', 'Confirm NEAR Storage Reclaim'),
+      subtitle: `${selected.length} ${t('个合约', 'contracts')} · +${totalNear.toFixed(5)} NEAR`,
+      networkPath: 'NEAR Protocol',
+      detailRows: [
+        { label: t('选中合约数', 'Selected Contracts'), value: String(selected.length), mono: true },
+        { label: t('预计回收', 'Estimated Reclaim'), value: `+${totalNear.toFixed(5)} NEAR`, mono: true, tone: 'emerald' }
+      ],
+      confirmLabel: t('确认回收', 'Reclaim Storage'),
+      steps: nearSteps
+    };
+
+    pushPanel({ busy: true });
+    let stepper = null;
+    try {
+      if (!(await openTxPreviewModalAsync(nearPreview))) return;
+      if (!(await verifySecurityAuthAsync(wallet, promptText))) {
+        closeTxFlowModal();
+        return;
+      }
+      stepper = createTxStepperController(t('正在回收 NEAR 存储押金', 'Reclaiming NEAR Storage'), nearSteps);
+      if (stepper) stepper.setStep(0, 'active');
+      const res = await contracts.executeNearStorageReclaim({ wallet, contracts: selected });
+      const firstHash = res.txHashes && res.txHashes[0] ? res.txHashes[0] : '';
+      const successMsg = `${t('已回收', 'Reclaimed')} +${totalNear.toFixed(5)} NEAR (${res.reclaimedCount} ${t('个合约', 'contracts')})`;
+      if (stepper) {
+        stepper.setStep(0, 'done', { txHash: firstHash, chain: 'near' });
+        stepper.finish(true, successMsg);
+      }
+      showToast(`✅ ${successMsg}${firstHash ? `: ${shortenAddr(firstHash)}` : ''}`);
+      await scanNearStorageReclaimUI();
+      refreshAllBalancesAsync(false);
+    } catch (err) {
+      const failMsg = toUserFriendlyError(err, '存储押金回收失败', 'Storage reclaim failed');
+      if (stepper) {
+        stepper.setStep(0, 'error', { error: failMsg });
+        stepper.finish(false, failMsg);
+      }
+      showToast(failMsg);
+      await scanNearStorageReclaimUI().catch(() => {});
+    } finally {
+      renderNearStorageList();
+    }
+  }
+
+  /** 面板需要的扫描快照（只读）：结果/选择态/错误文案都在控制器侧，由外壳推进 Preact 面板。 */
+  function getNearStoragePanelState() {
+    return {
+      accounts: scanAccounts,
+      selectedContracts: Array.from(selectedContracts),
+      errorMsg
+    };
+  }
+
+  return {
+    openNearStorageReclaimSheet,
+    scanNearStorageReclaimUI,
+    renderNearStorageList,
+    toggleNearStorageItem,
+    executeNearStorageReclaimUI,
+    getNearStoragePanelState
+  };
+}

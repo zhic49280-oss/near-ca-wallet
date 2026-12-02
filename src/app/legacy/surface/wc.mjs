@@ -9,6 +9,8 @@ import { closeAllSheets, openSheet } from './navigation.mjs';
 import { verifySecurityAuthAsync } from './security.mjs';
 import { handleSendRecipientInput } from './send.mjs';
 import { recordWalletActivity, renderHeaderAndHero } from './wallet.mjs';
+import { createQrScannerController } from '../../../domain/wallet/picker-qr-controller.mjs';
+import { createQrHardware } from '../../../infra/qr/scanner.mjs';
 const root = globalThis;
 
   // ==================== WalletConnect v2 Core：Domain/Chains 薄接线 + 会话状态（薄桥） ====================
@@ -148,37 +150,61 @@ const root = globalThis;
   function rejectWcRequest() { return __wcFlow().rejectWcRequest(); }
   function disconnectWcSession(topic) { return __wcFlow().disconnectWcSession(topic); }
   function ensureJsQrLoaded() { return __wcFlow().ensureJsQrLoaded(); }
-  // ==================== QR Code Camera & Image Scanner（薄桥） ====================
-  // 唯一实现：src/app/legacy/modules/qr-scanner.mjs（模块求值发布 globalThis.NearCAQrScanner，
-  // 由 src/app/legacy/index.mjs 引入 bundle）。本分片只做宿主注入与同名转发；
-  // 扫码状态流转、载荷路由与防重入在 src/domain/wallet/picker-qr-controller.mjs。
+  // ==================== QR Code Camera & Image Scanner（UI 外壳） ====================
+  // 硬件端口（摄像头流 / Canvas / BarcodeDetector / jsQR 动态加载）在 src/infra/qr/scanner.mjs；
+  // 状态流转、载荷路由与防重入在 src/domain/wallet/picker-qr-controller.mjs。
+  // 本分片只提供 DOM 节点定位、状态文案与旧同名转发（列表/弹窗由 Preact 外壳渲染）。
 
-  let __qrScannerHost = null;
-  function __qrScannerApi() {
-    const host = typeof globalThis !== 'undefined' ? globalThis : null;
-    const key = 'Near' + 'CAQrScanner';
-    const bridged = host ? host[key] : null;
-    if (bridged) return bridged;
-    // Node 单测：没有全局桥，直接取同一份 ESM（变量参数避免 depcruise 把相对引用判为违规）。
-    const rel = './app/legacy/modules/qr-scanner.mjs';
-    const mod = safeRequire(rel);
-    return mod && (mod.QR_SCANNER_API || mod) || null;
-  }
-  function __qr() {
-    const api = __qrScannerApi();
-    if (!api) throw new Error('[qr] scanner module unavailable (src/app/legacy/modules/qr-scanner.mjs)');
-    if (!__qrScannerHost) {
-      __qrScannerHost = {
-        $, t, showToast, openSheet, safeRequire,
-        ensureJsQrLoaded: (url) => ensureJsQrLoaded(url),
-        pairWalletConnectUri: (uri) => pairWalletConnectUri(uri),
-        handleSendRecipientInput: typeof handleSendRecipientInput === 'function' ? handleSendRecipientInput : null,
-        parseScannedPayload: (raw) => parseScannedAddressPayload(raw),
-        getExecution: () => (typeof globalThis !== 'undefined' && globalThis.NearCAExecution) || null
-      };
+  let __qrHardware = null;
+  let __qrApi = null;
+
+  function __qrHardwarePorts() {
+    if (!__qrHardware) {
+      __qrHardware = createQrHardware({
+        getVideoEl: () => $('qr-scanner-video'),
+        ensureJsQrLoaded: (url) => ensureJsQrLoaded(url)
+      });
     }
-    api.bindQrScannerHost(__qrScannerHost);
-    return api;
+    return __qrHardware;
+  }
+
+  function __qr() {
+    if (__qrApi) return __qrApi;
+    const hardware = __qrHardwarePorts();
+    const ctrl = createQrScannerController({
+      t,
+      parsePayload: (raw) => parseScannedAddressPayload(raw),
+      openSheet: (id) => openSheet(id),
+      setStatusText: (msg, isDynamic) => {
+        const el = $('qr-scanner-status');
+        if (!el) return;
+        if (isDynamic) el.setAttribute('data-i18n-dynamic', '1');
+        el.textContent = msg;
+      },
+      hasCameraSupport: hardware.hasCameraSupport,
+      isScannerOpen: () => Boolean($('sheet-qr-scanner')?.classList?.contains('open')),
+      requestCameraStream: hardware.requestCameraStream,
+      attachStreamAndPlay: hardware.attachStreamAndPlay,
+      stopStreamResources: hardware.stopStreamResources,
+      bindVisibilityHandler: hardware.bindVisibilityHandler,
+      startCameraLoop: hardware.startCameraLoop,
+      decodeImageFile: hardware.decodeImageFile,
+      fillWcUriAndPair: async (uri) => { if ($('wc-uri-input')) $('wc-uri-input').value = uri; await pairWalletConnectUri(); },
+      fillSendRecipient: (val) => { if ($('send-recipient-input')) $('send-recipient-input').value = val; if (typeof handleSendRecipientInput === 'function') handleSendRecipientInput(); },
+      triggerFileInput: () => { const inp = $('qr-scanner-file-input'); if (inp) { inp.value = ''; inp.click(); } },
+      showToast
+    });
+    __qrApi = {
+      getHardware: () => hardware,
+      getQrScannerCtrl: () => ctrl,
+      stopQrScannerStream: () => hardware.stopStreamResources(),
+      handleQrScanResultAsync: (rawText) => ctrl.handleScanResult(rawText),
+      openQrScannerSheet: (target = 'wc') => ctrl.openScanner(target),
+      closeQrScannerSheet: () => ctrl.closeScanner(),
+      triggerQrScannerFileInput: () => ctrl.triggerFileInput(),
+      handleQrScannerFileSelect: (event) => ctrl.handleFileSelect(event?.target?.files?.[0] || null)
+    };
+    return __qrApi;
   }
 
   function parseScannedAddressPayload(rawText) {
@@ -192,4 +218,4 @@ const root = globalThis;
   function triggerQrScannerFileInput() { return __qr().triggerQrScannerFileInput(); }
   function handleQrScannerFileSelect(event) { return __qr().handleQrScannerFileSelect(event); }
 
-export { DEFAULT_WC_PROJECT_ID, WC_TIMEOUT_MS, WC_SESSION_WALLETS_STORAGE_KEY, WC_HOST, WC_UI_TEXT, __wcCoreHost, __wcCore, getWcInfra, withWcTimeout, requireWcDomain, requireWcChains, wcLang, wcErrorText, wcCodeErrorText, setWcPairHint, setWcPairHintError, updateWcStatusPill, wcLifecycle, resolveWcMetadata, reconnectWcRelayerIfNeeded, extractWcPairingUri, isLegacyWcV1Uri, wcSessionStore, buildWcRequestVm, renderWcCards, renderWcSessions, getWcWalletRef, getActiveWalletWcSessions, wcSessionOps, cleanupWalletConnectForDeletedWalletAsync, __wcFlowHost, __wcFlow, ensureWcReady, toggleWcAdvancedSettings, openWalletConnectSheet, saveWalletConnectProjectId, pasteToWcUri, pairWalletConnectUri, handleIncomingWcDeepLink, returnToDAppOverlayIfPending, approveWcProposal, rejectWcProposal, buildWcPorts, wcRequestFlow, setWcRequestBusy, approveWcRequest, rejectWcRequest, disconnectWcSession, ensureJsQrLoaded, __qrScannerHost, __qrScannerApi, __qr, parseScannedAddressPayload, getQrScannerCtrl, stopQrScannerStream, handleQrScanResultAsync, openQrScannerSheet, closeQrScannerSheet, triggerQrScannerFileInput, handleQrScannerFileSelect };
+export { DEFAULT_WC_PROJECT_ID, WC_TIMEOUT_MS, WC_SESSION_WALLETS_STORAGE_KEY, WC_HOST, WC_UI_TEXT, __wcCoreHost, __wcCore, getWcInfra, withWcTimeout, requireWcDomain, requireWcChains, wcLang, wcErrorText, wcCodeErrorText, setWcPairHint, setWcPairHintError, updateWcStatusPill, wcLifecycle, resolveWcMetadata, reconnectWcRelayerIfNeeded, extractWcPairingUri, isLegacyWcV1Uri, wcSessionStore, buildWcRequestVm, renderWcCards, renderWcSessions, getWcWalletRef, getActiveWalletWcSessions, wcSessionOps, cleanupWalletConnectForDeletedWalletAsync, __wcFlowHost, __wcFlow, ensureWcReady, toggleWcAdvancedSettings, openWalletConnectSheet, saveWalletConnectProjectId, pasteToWcUri, pairWalletConnectUri, handleIncomingWcDeepLink, returnToDAppOverlayIfPending, approveWcProposal, rejectWcProposal, buildWcPorts, wcRequestFlow, setWcRequestBusy, approveWcRequest, rejectWcRequest, disconnectWcSession, ensureJsQrLoaded, __qr, parseScannedAddressPayload, getQrScannerCtrl, stopQrScannerStream, handleQrScanResultAsync, openQrScannerSheet, closeQrScannerSheet, triggerQrScannerFileInput, handleQrScannerFileSelect };

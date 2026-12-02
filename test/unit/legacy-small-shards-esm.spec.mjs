@@ -15,7 +15,8 @@ import * as swapCatalog from '../../src/app/legacy/modules/swap-catalog.mjs';
 import * as swapQuote from '../../src/app/legacy/modules/swap-quote.mjs';
 import * as swapOrders from '../../src/app/legacy/modules/swap-orders.mjs';
 import * as swapExec from '../../src/app/legacy/modules/swap-exec-adapters.mjs';
-import * as tokenPicker from '../../src/app/legacy/modules/token-picker.mjs';
+import { createTokenPickerFeature, resolvePickerQrModule } from '../../src/domain/tokens/picker.mjs';
+import * as swapFormState from '../../src/domain/swap/form-state.mjs';
 import * as perpsCore from '../../src/app/legacy/modules/perps-core.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -145,17 +146,6 @@ beforeEach(() => {
     t: (zh) => zh, getSwapExecDomain: () => env.execDomain || null,
     describeStage2PrlBridgeFailure: (err) => `zh-stage2:${err && err.message}`
   });
-  tokenPicker.bindTokenPickerHost({
-    $: env.el, getState: () => ({ tokenPicker: {}, swap: {} }), getTokens: () => env.tokens, getIntents: () => env.intents,
-    t: env.tZh, safeRequire: legacyRequire, formatBal: (v) => String(v), formatTokenPrice: (v) => String(v), getSymbolPrice: () => 0,
-    openSheet: (id) => { env.openedSheet = id; }, closeAllSheets: () => {}, resetFormFields: () => {},
-    getLimitPickerCatalog: () => [], getLimitTokenBalance: () => null,
-    getSwapTokenCatalog: () => [{ assetId: 'near', symbol: 'NEAR', blockchain: 'near' }],
-    isSwapOriginSupported: () => true, getSwapTokenAvailableBalance: () => 1,
-    refreshLimitMarketContextAsync: async () => {}, cancelPendingSwapQuote: () => {},
-    resetSwapQuoteDisplay: () => {}, setSwapError: () => {}, renderSwapView: () => {},
-    scheduleSwapQuote: () => {}, renderLimitOrderView: () => {}
-  });
   perpsCore.bindPerpsCoreHost({
     $: env.el, getState: () => ({ perp: {} }), getHyperliquid: () => ({}), t: env.tZh,
     showToast: (m) => env.toasts.push(String(m)), safeRequire: legacyRequire, escapeHtml: (s) => String(s || ''),
@@ -173,7 +163,6 @@ afterEach(() => {
   swapQuote.bindSwapQuoteHost(null);
   swapOrders.bindSwapOrdersHost(null);
   swapExec.bindSwapExecAdaptersHost(null);
-  tokenPicker.bindTokenPickerHost(null);
   perpsCore.bindPerpsCoreHost(null);
   delete globalThis['Near' + 'CAExecution'];
   delete globalThis['Near' + 'CAFramework'];
@@ -184,7 +173,7 @@ afterEach(() => {
 });
 
 describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性写入）', () => {
-  it('10 个新模块的桥与导出 API 是同一引用', () => {
+  it('9 个新模块的桥与导出 API 是同一引用', () => {
     expect(globalThis['Near' + 'CAHomeShell']).toBe(homeShell.HOME_SHELL_API);
     expect(globalThis['Near' + 'CASendReceipt']).toBe(sendReceipt.SEND_RECEIPT_API);
     expect(globalThis['Near' + 'CATxFlowUi']).toBe(txFlowUi.TX_FLOW_UI_API);
@@ -193,8 +182,9 @@ describe('ESM 化契约 · 模块求值即发布宿主全局桥（计算属性�
     expect(globalThis['Near' + 'CASwapQuote']).toBe(swapQuote.SWAP_QUOTE_API);
     expect(globalThis['Near' + 'CASwapOrders']).toBe(swapOrders.SWAP_ORDERS_API);
     expect(globalThis['Near' + 'CASwapExecAdapters']).toBe(swapExec.SWAP_EXEC_ADAPTERS_API);
-    expect(globalThis['Near' + 'CATokenPicker']).toBe(tokenPicker.TOKEN_PICKER_API);
     expect(globalThis['Near' + 'CAPerpsCore']).toBe(perpsCore.PERPS_CORE_API);
+    // token-picker 已迁入 Domain（src/domain/tokens/picker.mjs），不再发布旧全局桥。
+    expect(globalThis['Near' + 'CATokenPicker']).toBeUndefined();
   });
 
   it('未注入宿主时 DOM/状态类入口显式报错，不静默返回假值', () => {
@@ -454,20 +444,100 @@ describe('130/131 swap-orders · 订单视图与后续交付', () => {
   });
 });
 
-describe('140 token-picker · 控制器装配（fail-closed）', () => {
-  it('Domain 与安全 require 都缺失时抛 TOKEN_PICKER_DOMAIN_UNAVAILABLE（中文文案）', () => {
-    tokenPicker.bindTokenPickerHost(null);
-    const err = (() => { try { tokenPicker.resolvePickerQrMod(); } catch (e) { return e; } return null; })();
-    expect(err && err.code).toBe('TOKEN_PICKER_DOMAIN_UNAVAILABLE');
-    expect(err.message).toBe('代币选择器模块不可用，请更新应用后重试');
+describe('140 token-picker · Domain 装配与切币/预览行为', () => {
+  function setup() {
+    const storage = new Map();
+    const opened = [];
+    const mounts = [];
+    const closed = [];
+    const state = {
+      lang: 'zh',
+      favoriteTokenIds: [],
+      limit: { pickerSide: null, chain: 'near' },
+      swap: { pickerSide: 'from', pickerChainFilter: 'all', pickerShowMoreChains: false, pickerSearch: '', fromAssetId: 'near', toAssetId: 'sol', amountIn: '', quoteData: null },
+      getActiveWallet: () => ({ id: 'w1' })
+    };
+    const feature = createTokenPickerFeature({
+      getState: () => state,
+      getTokens: () => ({ getChainMeta: (c) => ({ shortName: String(c || '').toUpperCase() }) }),
+      getIntents: () => null,
+      getSwapDomain: () => swapFormState,
+      getSwapTokenCatalog: () => [],
+      isSwapOriginSupported: () => true,
+      getSwapTokenAvailableBalance: () => null,
+      getLimitPickerCatalog: () => [],
+      getLimitTokenBalance: () => null,
+      t: (zh, en) => en || zh,
+      readStorage: (k) => storage.get(k) ?? null,
+      writeStorage: (k, v) => storage.set(k, v),
+      readSearchInput: () => ' usdc ',
+      clearSearchInput: () => { state.searchCleared = true; },
+      openPickerSheet: () => opened.push('sheet-token-picker'),
+      closeSheets: () => closed.push('close'),
+      resetFormFields: () => {},
+      resetSwapQuoteDisplay: () => {},
+      setSwapError: () => {},
+      renderSwapView: () => {},
+      scheduleSwapQuote: () => {},
+      cancelPendingSwapQuote: () => {},
+      hidePickerContainer: () => {},
+      mountPickerPills: (kind, props) => { mounts.push([kind, props]); return true; },
+      mountPickerList: (props) => { mounts.push(['list', props]); return true; }
+    });
+    return { feature, state, storage, opened, mounts, closed };
+  }
+
+  it('resolvePickerQrModule 返回真实 Domain 控制器与纯函数模块', () => {
+    const mod = resolvePickerQrModule();
+    expect(typeof mod.createTokenPickerController).toBe('function');
+    expect(typeof mod.tokenPicker.buildPickerRows).toBe('function');
+    expect(typeof mod.limitTokenSelect.planLimitTokenSelect).toBe('function');
   });
 
-  it('注入真实 Domain 后装配出可用的选择器控制器', () => {
-    expect(typeof tokenPicker.resolvePickerQrMod().createTokenPickerController).toBe('function');
-    const ctrl = tokenPicker.getTokenPickerCtrl();
-    for (const name of ['openSwapPicker', 'openLimitPicker', 'setChain', 'toggleMoreChains', 'toggleFavorite', 'renderList', 'selectToken']) {
-      expect(typeof ctrl[name]).toBe('function');
-    }
+  it('openTokenPicker 切源币侧：复位选择态、清空搜索、打开弹窗并挂载 Preact 列表', () => {
+    const ctx = setup();
+    ctx.feature.openTokenPicker('to');
+    expect(ctx.state.swap.pickerSide).toBe('to');
+    expect(ctx.state.limit.pickerSide).toBe(null);
+    expect(ctx.state.searchCleared).toBe(true);
+    expect(ctx.opened).toEqual(['sheet-token-picker']);
+    const list = ctx.mounts.find(([kind]) => kind === 'list');
+    expect(list).toBeTruthy();
+    expect(list[1].emptyText).toBe('No matching tokens found');
+    expect(Array.isArray(list[1].rows)).toBe(true);
+  });
+
+  it('setTokenPickerChain 写入选择记忆并重推列表（空目录回落 all）', () => {
+    const ctx = setup();
+    ctx.feature.setTokenPickerChain('eth');
+    expect(ctx.storage.get('near_ca_swap_picker_chain')).toBe('eth');
+    // 目录里没有 eth 时视图状态按 resolvePickerChainFilter 回落 all，不伪造可用链。
+    expect(ctx.state.swap.pickerChainFilter).toBe('all');
+    expect(ctx.mounts.some(([kind]) => kind === 'list')).toBe(true);
+  });
+
+  it('openLimitTokenPicker 走限价单链胶囊（不渲染自选/更多链）', () => {
+    const ctx = setup();
+    ctx.state.limit.pickerSide = 'from';
+    ctx.state.limit.chain = 'near';
+    ctx.feature.openLimitTokenPicker('to');
+    expect(ctx.state.limit.pickerSide).toBe('to');
+    const pills = ctx.mounts.find(([kind]) => kind === 'chains');
+    expect(pills[1]).toMatchObject({ kind: 'single', items: [{ chain: 'near', label: 'NEAR' }] });
+  });
+
+  it('selectSwapToken 选中后关闭弹窗并清空金额/旧报价（真实 planSwapTokenSelect）', () => {
+    const ctx = setup();
+    ctx.state.swap.pickerSide = 'from';
+    ctx.state.swap.amountIn = '5';
+    ctx.state.swap.quoteData = { amountOut: '1.2' };
+    ctx.state.swap.amountOut = '1.2';
+    ctx.feature.selectSwapToken('usdc');
+    expect(ctx.closed).toEqual(['close']);
+    expect(ctx.state.swap.fromAssetId).toBe('usdc');
+    expect(ctx.state.swap.amountIn).toBe('');
+    expect(ctx.state.swap.quoteData).toBeNull();
+    expect(ctx.state.swap.amountOut).toBe('');
   });
 });
 
