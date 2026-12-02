@@ -98,6 +98,6 @@ test('P3.3: Unqueried WETH/DAI/WBTC stay null (--) & SW/WC boot hardening in pla
     wcTextSrc.includes('function bigFromHex('),
     'WalletConnect must keep "0x"-safe big-int parsing on the UI text module'
   );
-  const lifeSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
-  assert.ok(lifeSrc.includes("postMessage({ type: 'SKIP_WAITING' })"), 'Frontend SW registration must send SKIP_WAITING');
+  const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/lifecycle/service-worker.mjs'), 'utf8');
+  assert.ok(swSrc.includes("postMessage({ type: 'SKIP_WAITING' })"), 'Frontend SW registration must send SKIP_WAITING');
 });
