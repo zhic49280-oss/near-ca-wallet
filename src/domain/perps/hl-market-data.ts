@@ -3,7 +3,7 @@
 //
 // 类型口径：Hl* 原始响应形状按 Hyperliquid Info 接口的真实字段声明（字段名与响应一致，一个不改）；
 // 数值一律保留 Number(...) 既有换算，类型只做编译期收窄。
-import { PINNED_COINS } from '../../chains/hyperliquid/index.mjs';
+import { PINNED_COINS } from '../../chains/hyperliquid/index.ts';
 
 /** 中英双语翻译端口（缺省时原样返回中文）。 */
 export type HlTranslate = (zh: string, en: string) => string;

@@ -3,7 +3,7 @@
 // EIP-712 action hash 定值（由迁移前实现冻结）、14 个 K 线周期毫秒值。
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { createHyperliquidChainAdapter } from '../../src/chains/hyperliquid/index.mjs';
+import { createHyperliquidChainAdapter } from '../../src/chains/hyperliquid/index.ts';
 import {
   attachTpslOrdersToPositions,
   parseHlClearinghouseState
