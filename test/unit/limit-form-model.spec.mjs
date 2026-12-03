@@ -22,7 +22,7 @@ import {
   canFlipLimitTokens,
   resolveLimitOrderLimits,
   decideLimitOrderActionById
-} from '../../src/domain/limit/form-model.mjs';
+} from '../../src/domain/limit/form-model.ts';
 
 // 与 DCL 相同的单调点价：point = round(100·ln(rate))，rate = e^(point/100)。
 const TICK_PORTS = {

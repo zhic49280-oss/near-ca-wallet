@@ -2,7 +2,7 @@
 // 红线（AGENTS §4）：切币必须清空金额与旧报价，禁止跨币种残留。
 import { describe, it, expect } from 'vitest';
 import { planSwapTokenSelect, buildSwapQuoteClearedPatch } from '../../src/domain/swap/form-state.mjs';
-import { planLimitTokenSelect, buildLimitTokenSelectClearedPatch } from '../../src/domain/limit/token-select.mjs';
+import { planLimitTokenSelect, buildLimitTokenSelectClearedPatch } from '../../src/domain/limit/token-select.ts';
 
 const NEAR_ID = 'nep141:wrap.near';
 const SOL_ID = 'nep141:sol.omft.near';

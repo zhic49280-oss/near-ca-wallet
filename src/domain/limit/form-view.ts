@@ -1,13 +1,40 @@
 // Domain 层 · 限价单提交按钮文案与表单视图模型构建。
-import { toLimitDisplayPrice } from './price.mjs';
+import { toLimitDisplayPrice } from './price.ts';
+import type { LimitTranslate } from './price.ts';
 import {
   evaluateLimitPriceNotice,
   resolveLimitMarketRate,
   resolveLimitEffectiveRate
-} from './form-notices.mjs';
+} from './form-notices.ts';
+import type { LimitPriceNotice } from './form-notices.ts';
+import type { LimitTick } from './dcl-tuning.ts';
+import type { LimitTokenLike } from './selection.ts';
+import type { LimitTickPreview } from './form-model.ts';
 
-function submitText(disabled, action, zh, en) {
+/** 中英成对文案。 */
+export interface SubmitTextPair {
+  zh: string;
+  en: string;
+}
+
+/** 下单按钮读面：disabled / action / 成对文案。 */
+export interface LimitSubmitView {
+  disabled: boolean;
+  action: string;
+  text: SubmitTextPair;
+}
+
+function submitText(disabled: unknown, action: string, zh: string, en: string): LimitSubmitView {
   return { disabled: Boolean(disabled), action: action || 'submit', text: { zh, en } };
+}
+
+/** describeLimitSubmitCode 的入参。 */
+export interface DescribeLimitSubmitCodeParams {
+  code?: string;
+  params?: Record<string, unknown> | null;
+  symbol?: string;
+  chain?: string;
+  formatBal?: (value: unknown, maxDecimals?: number) => string;
 }
 
 /** 下单按钮的 code→文案映射。 */
@@ -17,9 +44,9 @@ export function describeLimitSubmitCode({
   symbol = '',
   chain = 'near',
   formatBal = (value) => String(value)
-} = {}) {
+}: DescribeLimitSubmitCodeParams = {}): LimitSubmitView {
   const p = params || {};
-  const sym = p.symbol || symbol || '';
+  const sym = (p.symbol as string) || symbol || '';
   const chainLabel = String(chain || '').toUpperCase();
   switch (code) {
     case 'submitting': return submitText(true, 'submit', '提交中...', 'Submitting...');
@@ -48,6 +75,18 @@ export function describeLimitSubmitCode({
   }
 }
 
+/** describeLimitWorsePrompt 的入参。 */
+export interface DescribeLimitWorsePromptParams {
+  chain?: string;
+  rate?: unknown;
+  snappedPoint?: unknown;
+  inverted?: boolean;
+  tick?: LimitTick | null;
+  poolInfo?: { currentPoint?: unknown; [field: string]: unknown } | null;
+  liveMarketRate?: unknown;
+  warnPct?: unknown;
+}
+
 /** 「劣于市价」提示后缀（方向感知）。 */
 export function describeLimitWorsePrompt({
   chain = 'near',
@@ -58,13 +97,13 @@ export function describeLimitWorsePrompt({
   poolInfo = null,
   liveMarketRate = null,
   warnPct = 5
-} = {}) {
+}: DescribeLimitWorsePromptParams = {}): SubmitTextPair | null {
   const pointToRate = chain === 'near' && tick ? tick.pointToPrice : null;
   const effectiveRate = chain === 'near'
     ? resolveLimitEffectiveRate({ rate, snappedPoint, pointToRate })
     : Number(rate);
   const marketRate = resolveLimitMarketRate({ poolInfo, liveMarketRate, pointToRate });
-  const notice = evaluateLimitPriceNotice({ rate: effectiveRate, marketRate, inverted, warnPct });
+  const notice: LimitPriceNotice = evaluateLimitPriceNotice({ rate: effectiveRate, marketRate, inverted, warnPct });
   if (notice.level === 'none') return null;
   return notice.side === 'buy'
     ? {
@@ -77,10 +116,66 @@ export function describeLimitWorsePrompt({
     };
 }
 
-function tokenMetaOf(token, chain) {
+/** 表单里代币元信息（缺失币为 null）。 */
+export interface LimitTokenMetaView {
+  symbol: string | undefined;
+  blockchain: unknown;
+  logoURI: unknown;
+  contractAddress: string;
+}
+
+function tokenMetaOf(token: LimitTokenLike | null, chain: string): LimitTokenMetaView | null {
   return token
     ? { symbol: token.symbol, blockchain: token.blockchain || chain, logoURI: token.logoURI || '', contractAddress: token.contractAddress || '' }
     : null;
+}
+
+/** 表单视图端口（格式化与语言选择由 UI 注入）。 */
+export interface LimitFormViewPorts {
+  t?: LimitTranslate;
+  formatBal?: (value: unknown, maxDecimals?: number) => string;
+  formatTokenPrice?: (value: unknown) => string;
+  formatUsd?: (value: unknown) => string;
+  unitPriceOf?: (token: unknown) => unknown;
+  [field: string]: unknown;
+}
+
+/** buildLimitFormView 的入参。 */
+export interface BuildLimitFormViewParams {
+  chain?: string;
+  lang?: string;
+  amountIn?: unknown;
+  targetRate?: unknown;
+  snappedPoint?: unknown;
+  splitTwoTicks?: unknown;
+  expiryDays?: number;
+  ordersTab?: string;
+  liveMarketRate?: unknown;
+  poolInfo?: { currentPoint?: unknown; fee?: unknown; [field: string]: unknown } | null;
+  dclStorageRegistered?: boolean | null;
+  errorMsg?: string;
+  sellToken?: LimitTokenLike | null;
+  buyToken?: LimitTokenLike | null;
+  inverted?: boolean;
+  baseSymbol?: string;
+  quoteSymbol?: string;
+  preview?: LimitTickPreview | null;
+  tick?: LimitTick | null;
+  sellBalance?: number | null;
+  buyBalance?: number | null;
+  sellPrice?: number | null;
+  buyPrice?: number | null;
+  submitState?: { disabled?: boolean; text?: SubmitTextPair | string } | null;
+  showWrapBtn?: boolean;
+  evmConfig?: { minUsd?: unknown; [field: string]: unknown } | null;
+  solMinUsd?: unknown;
+  ports?: LimitFormViewPorts | null;
+}
+
+/** 限价表单视图模型（DOM 无关）。 */
+export interface LimitFormView {
+  form: Record<string, unknown>;
+  snappedPoint: number | null;
 }
 
 /** 限价表单视图模型（DOM 无关）。 */
@@ -113,16 +208,17 @@ export function buildLimitFormView({
   evmConfig = null,
   solMinUsd = 5,
   ports = {}
-} = {}) {
-  const t = typeof ports.t === 'function' ? ports.t : (zh) => zh;
-  const fmtBal = typeof ports.formatBal === 'function' ? ports.formatBal : (value) => String(value);
-  const fmtPrice = typeof ports.formatTokenPrice === 'function' ? ports.formatTokenPrice : () => '--';
-  const fmtUsd = typeof ports.formatUsd === 'function' ? ports.formatUsd : () => '--';
-  const unitPriceOf = typeof ports.unitPriceOf === 'function' ? ports.unitPriceOf : () => null;
+}: BuildLimitFormViewParams = {}): LimitFormView {
+  const p = ports || {};
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
+  const fmtBal = typeof p.formatBal === 'function' ? p.formatBal : (value: unknown) => String(value);
+  const fmtPrice = typeof p.formatTokenPrice === 'function' ? p.formatTokenPrice : () => '--';
+  const fmtUsd = typeof p.formatUsd === 'function' ? p.formatUsd : () => '--';
+  const unitPriceOf = typeof p.unitPriceOf === 'function' ? p.unitPriceOf : () => null;
 
   const amt = Number(amountIn);
   const rate = preview ? preview.appliedRate : Number(targetRate);
-  const asDisplay = (value) => (inverted && value > 0 ? 1 / value : value);
+  const asDisplay = (value: number): number => (inverted && value > 0 ? 1 / value : value);
 
   let snappedTick = '--';
   let splitPreview = '';
@@ -153,14 +249,14 @@ export function buildLimitFormView({
   const quoteUnitUsd = inverted ? sellPrice : buyPrice;
   const equivUsd = (sellToken && buyToken && Number.isFinite(dispRate) && dispRate > 0 && quoteUnitUsd && quoteUnitUsd > 0)
     ? fmtPrice(dispRate * quoteUnitUsd) : '--';
-  const netLabelOf = (token) => {
+  const netLabelOf = (token: LimitTokenLike | null): string => {
     if (!token) return '--';
     const net = token.networkName || String(chain).toUpperCase();
     const pxStr = fmtPrice(unitPriceOf(token));
     return pxStr !== '--' ? `${net} · ${pxStr}` : net;
   };
 
-  const form = {
+  const form: Record<string, unknown> = {
     chain,
     isEn: lang === 'en',
     sellTokenMeta: tokenMetaOf(sellToken, chain),

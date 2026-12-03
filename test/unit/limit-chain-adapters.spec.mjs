@@ -3,8 +3,8 @@
 // CoW EIP-712 常量与跨链最低挂单额必须有已知答案对照（不是读源码文本）。
 import { describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import * as dclMath from '../../src/domain/limit/dcl.mjs';
-import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
+import * as dclMath from '../../src/domain/limit/dcl.ts';
+import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.ts';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';

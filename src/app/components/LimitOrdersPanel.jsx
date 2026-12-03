@@ -7,7 +7,7 @@ import {
   canCancelLimitOrder,
   canClaimLimitOrder,
   formatLimitOrderStatusLabel
-} from '../../domain/limit/price.mjs';
+} from '../../domain/limit/price.ts';
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);

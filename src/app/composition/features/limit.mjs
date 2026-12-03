@@ -3,7 +3,7 @@ import { LimitTabPanel } from '../../views/LimitTabPanel.jsx';
 import { LimitOrdersPanel } from '../../components/LimitOrdersPanel.jsx';
 import { LIMIT_ORDERS_API } from '../limit-orders-global.mjs';
 import * as limit from '../../store/limit-ui.mjs';
-import * as limitExecute from '../../../domain/limit/execute.mjs';
+import * as limitExecute from '../../../domain/limit/execute.ts';
 import { createNearRefDexContractsHost } from '../../../chains/near/refdex-contracts-host.mjs';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';
 import { patchLifecyclePorts } from '../../store/lifecycle.mjs';

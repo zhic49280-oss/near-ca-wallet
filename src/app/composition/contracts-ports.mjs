@@ -9,7 +9,7 @@ import * as amountsBalanceGuard from '../../domain/amounts/balance-guard.ts';
 import * as amountsBaseUnits from '../../domain/amounts/base-units.ts';
 import * as amountsGasPlan from '../../domain/amounts/gas-plan.ts';
 import * as amountsGasService from '../../domain/amounts/gas-estimate-service.ts';
-import * as limitExecute from '../../domain/limit/execute.mjs';
+import * as limitExecute from '../../domain/limit/execute.ts';
 import * as earnExecute from '../../domain/earn/index.ts';
 import * as earnMetrics from '../../domain/earn/metrics.ts';
 import * as earnRedeem from '../../domain/earn/redeem.ts';

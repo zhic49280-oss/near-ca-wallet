@@ -8,7 +8,7 @@ import {
   planNearDclSwap,
   refActionsFromRoute,
   resolveNearSwapGasBuffer
-} from '../../src/domain/limit/execute.mjs';
+} from '../../src/domain/limit/execute.ts';
 import {
   DCL_CONTRACT_ID,
   REF_FINANCE_CONTRACT,
@@ -21,7 +21,7 @@ import {
   planDclCancel,
   planLimitOrderLegs,
   splitTwoTickPoints
-} from '../../src/domain/limit/dcl.mjs';
+} from '../../src/domain/limit/dcl.ts';
 
 function makeHarness({ overrides = {}, funding = { wrappedShortfallYocto: '0' } } = {}) {
   const calls = [];

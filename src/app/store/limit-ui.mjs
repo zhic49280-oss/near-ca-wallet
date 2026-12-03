@@ -3,7 +3,7 @@
 // 按名取用（send 仍静态 import 本簇，保持单向），swap 簇改静态 import；本簇对外提供选币/视图刷新端口。
 // 跨模块可变状态集中在 ./legacy-shared-state.mjs。
 //
-// 限价簇唯一实现已下沉：核心编排 src/domain/limit/core.mjs，UI 编排 src/app/store/limit-orders.mjs。
+// 限价簇唯一实现已下沉：核心编排 src/domain/limit/core.ts，UI 编排 src/app/store/limit-orders.mjs。
 // 本模块只做宿主注入、链适配器端口表、UI 边界重入锁与挂单列表刷新并发状态机；挂单列表/表单的 DOM
 // 落笔仍由 Preact（LimitOrder*.jsx）独占。
 
@@ -13,7 +13,7 @@ import { setPanelProps } from './useWalletStore.js';
 import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { legacyPeerFn, registerLegacyPeers } from './legacy-peers.mjs';
 import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap-ui.mjs';
-import { createLimitCore } from '../../domain/limit/core.mjs';
+import { createLimitCore } from '../../domain/limit/core.ts';
 import { createLimitOrdersUi } from './limit-orders.mjs';
 const root = globalThis;
 

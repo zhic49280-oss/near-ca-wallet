@@ -11,18 +11,89 @@
 // - supportsEvm / ensureEthers / evmOwner / checkAllowance / approveEvm
 // - resolvePoolId / priceToPoint / placeNear / placeSol / placeEvm / toBaseUnits
 // - setError / setAllowance / clearDraft / renderCalcs / refreshBalances / refreshMarket / refreshOrders / sleep
-import { isLimitAllowanceConfirmed } from './form-model.mjs';
+import { isLimitAllowanceConfirmed } from './form-model.ts';
+import type { LimitTranslate } from './price.ts';
+import type { LimitTokenLike } from './selection.ts';
 
 /** 授权后确认额度的轮询节奏（ms）：与旧层逐值一致，避免确认过快/过慢。 */
 export const LIMIT_ALLOWANCE_POLL_DELAYS = Object.freeze([250, 350, 1000, 1500, 2000, 2000, 2000, 2000]);
 
-function noop() {}
+/** 步骤条端口（UI 注入；finish 后不再 setStep）。 */
+export interface LimitActionStepper {
+  setStep: (index: number, state: string, extra?: Record<string, unknown>) => void;
+  finish: (ok: boolean, message?: string) => void;
+}
+
+/** 弹窗预览配置（字段随动作类型不同，steps 恒为数组）。 */
+export interface LimitPreviewConfig {
+  steps: unknown[];
+  [field: string]: unknown;
+}
+
+/** 下单/撤单/领取的注入端口。 */
+export interface LimitActionPorts {
+  t?: LimitTranslate;
+  formatNum?: (value: unknown, decimals?: number) => string;
+  formatUsd?: (value: unknown) => string;
+  chainName?: (chain: string) => string;
+  expiry?: (days: number) => { days?: unknown; expiresAt?: unknown };
+  exactBuyRaw?: (args: { amount: unknown; rate: unknown; outDecimals: unknown }) => { ok?: unknown; raw?: unknown } | null;
+  worsePromptSuffix?: (rate: number) => string | null;
+  openPreview?: (config: LimitPreviewConfig) => unknown;
+  verifyAuth?: (wallet: unknown, title: string) => unknown;
+  closePreview?: () => void;
+  createStepper?: (title: string, steps: unknown[]) => LimitActionStepper | null;
+  showToast?: (message: unknown) => void;
+  userFriendlyError?: (err: unknown, zh: string, en: string) => string;
+  supportsEvm?: boolean;
+  ensureEthers?: () => unknown;
+  evmOwner?: (wallet: unknown) => string | null;
+  checkAllowance?: (args: { chainKey: string; owner: string; tokenAddress: unknown }) => unknown;
+  checkEvmAllowance?: (args: { chainKey: string; owner: string; tokenAddress: unknown }) => unknown;
+  approveEvm?: (args: { wallet: unknown; chainKey: string; tokenAddress: unknown }) => unknown;
+  resolvePoolId?: (sellContract: unknown, buyContract: unknown) => unknown;
+  priceToPoint?: (args: Record<string, unknown>) => unknown;
+  placeNear?: (args: Record<string, unknown>) => unknown;
+  placeSol?: (args: Record<string, unknown>) => unknown;
+  placeEvm?: (args: Record<string, unknown>) => unknown;
+  toBaseUnits?: (amount: string, decimals: unknown) => string;
+  setError?: (message: string) => void;
+  setAllowance?: (raw: string) => void;
+  clearDraft?: () => void;
+  renderCalcs?: () => void;
+  refreshBalances?: () => unknown;
+  refreshMarket?: () => unknown;
+  refreshOrders?: () => unknown;
+  sleep?: (ms: number) => unknown;
+  wrapNear?: (args: { wallet: unknown; amountRaw: string | null }) => unknown;
+  wrapEvm?: (args: { wallet: unknown; chainKey: string; amountRaw: string | null }) => unknown;
+  claimNear?: (args: { wallet: unknown; orderId: string; buyToken: string }) => unknown;
+  cancelNear?: (args: { wallet: unknown; orderId: string; remainAmount: unknown; sellToken: unknown; buyToken: unknown }) => unknown;
+  cancelSolana?: (args: { wallet: unknown; orderPubkey: string }) => unknown;
+  cancelEvm?: (args: { wallet: unknown; chainKey: string; orderUid: string }) => unknown;
+  renderView?: () => void;
+  shortenAddr?: (address: string, head?: number, tail?: number) => string;
+  steps?: unknown[];
+  tokenPrice?: (token: LimitTokenLike) => number | null | undefined;
+  [field: string]: unknown;
+}
+
+/** 一次限价动作的结果（blocked/cancelled/approved 互斥语义与旧层一致）。 */
+export interface LimitActionResult {
+  ok: boolean;
+  blocked?: boolean;
+  cancelled?: boolean;
+  approved?: boolean;
+  error?: string;
+}
+
+function noop(): void {}
 
 /** 收尾刷新失败不得改写主流程结果（旧层 `.catch(() => {})` 的等价语义）。 */
-async function safeCall(fn) {
+async function safeCall(fn: unknown): Promise<void> {
   if (typeof fn !== 'function') return;
   try {
-    await fn();
+    await (fn as () => unknown)();
   } catch (_) { /* 刷新失败静默，主流程结果保持 */ }
 }
 
@@ -37,9 +108,15 @@ export async function runLimitWrapAction({
   sellToken = null,
   amount = 0,
   ports = {}
-} = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
+}: {
+  chain?: string;
+  wallet?: unknown;
+  sellToken?: LimitTokenLike | null;
+  amount?: unknown;
+  ports?: LimitActionPorts | null;
+} = {}): Promise<LimitActionResult> {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
   if (!wallet || !sellToken) return { ok: false };
   const chainKey = String(chain || 'near');
   const authed = typeof p.verifyAuth === 'function'
@@ -48,8 +125,8 @@ export async function runLimitWrapAction({
   if (!authed) return { ok: false, cancelled: true };
   if (chainKey !== 'near' && chainKey !== 'sol' && typeof p.ensureEthers === 'function') await p.ensureEthers();
   const amountRaw = typeof p.toBaseUnits === 'function' ? p.toBaseUnits(String(amount), sellToken.decimals) : null;
-  if (chainKey === 'near') await p.wrapNear({ wallet, amountRaw });
-  else await p.wrapEvm({ wallet, chainKey, amountRaw });
+  if (chainKey === 'near') await (p.wrapNear as (args: { wallet: unknown; amountRaw: string | null }) => unknown)({ wallet, amountRaw });
+  else await (p.wrapEvm as (args: { wallet: unknown; chainKey: string; amountRaw: string | null }) => unknown)({ wallet, chainKey, amountRaw });
   if (typeof p.showToast === 'function') p.showToast(t('封装成功，正在同步余额', 'Wrapped successfully'));
   if (typeof p.refreshBalances === 'function') await p.refreshBalances();
   if (typeof p.refreshMarket === 'function') await p.refreshMarket();
@@ -68,7 +145,17 @@ function buildOrderActionPreview({
   feeText = '',
   confirmLabel = '',
   steps = []
-} = {}) {
+}: {
+  t?: LimitTranslate;
+  shortenAddr?: (value: string, head?: number, tail?: number) => string;
+  orderId?: string;
+  title?: string;
+  subtitle?: string;
+  networkPath?: string;
+  feeText?: string;
+  confirmLabel?: string;
+  steps?: unknown[];
+} = {}): LimitPreviewConfig {
   return {
     title,
     subtitle,
@@ -81,16 +168,20 @@ function buildOrderActionPreview({
 }
 
 /** 领取已成交限价单的确认弹窗（NEAR 专用，Gas 文案固定）。 */
-export function buildLimitClaimPreview({ orderId = '', buyToken = '', ports = {} } = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
+export function buildLimitClaimPreview({
+  orderId = '',
+  buyToken = '',
+  ports = {}
+}: { orderId?: string; buyToken?: unknown; ports?: LimitActionPorts | null } = {}): LimitPreviewConfig {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
   const steps = p.steps || [{ title: t('链上领取已成交资产', 'Claim filled order on NEAR'), chain: 'near' }];
   return buildOrderActionPreview({
     t,
     shortenAddr: p.shortenAddr,
     orderId,
     title: t('确认领取资产', 'Confirm Claim'),
-    subtitle: buyToken || '',
+    subtitle: buyToken ? String(buyToken) : '',
     networkPath: 'NEAR',
     feeText: '< 0.01 NEAR',
     confirmLabel: t('确认领取', 'Claim'),
@@ -99,9 +190,15 @@ export function buildLimitClaimPreview({ orderId = '', buyToken = '', ports = {}
 }
 
 /** 撤销限价单的确认弹窗（按链给网络与 Gas 文案）。 */
-export function buildLimitCancelPreview({ chain = 'near', orderId = '', sellToken = '', buyToken = '', ports = {} } = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
+export function buildLimitCancelPreview({
+  chain = 'near',
+  orderId = '',
+  sellToken = '',
+  buyToken = '',
+  ports = {}
+}: { chain?: string; orderId?: string; sellToken?: unknown; buyToken?: unknown; ports?: LimitActionPorts | null } = {}): LimitPreviewConfig {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
   const chainKey = String(chain || 'near');
   const chainName = typeof p.chainName === 'function' ? p.chainName(chainKey) : chainKey.toUpperCase();
   const steps = p.steps || [{ title: t('提交撤单请求', 'Submit order cancellation'), chain: chainKey }];
@@ -122,12 +219,17 @@ export function buildLimitCancelPreview({ chain = 'near', orderId = '', sellToke
  * 领取已成交限价单（NEAR DCL）：预览 → 生物识别 → 步骤条 → 链上领取 → 刷新。
  * 终态闸门（已结束/无可领取）由 `decideLimitOrderAction` 在旧层先判定，未通过时本函数不会被调用。
  */
-export async function runLimitClaimAction({ wallet = null, orderId = '', buyToken = '', ports = {} } = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
-  const showToast = typeof p.showToast === 'function' ? p.showToast : noop;
+export async function runLimitClaimAction({
+  wallet = null,
+  orderId = '',
+  buyToken = '',
+  ports = {}
+}: { wallet?: unknown; orderId?: string; buyToken?: string; ports?: LimitActionPorts | null } = {}): Promise<LimitActionResult> {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
+  const showToast: (message: unknown) => void = typeof p.showToast === 'function' ? p.showToast : noop;
   if (!wallet || !orderId) return { ok: false };
-  let stepper = null;
+  let stepper: LimitActionStepper | null = null;
   try {
     const previewConfig = buildLimitClaimPreview({ orderId, buyToken, ports: { t, shortenAddr: p.shortenAddr } });
     if (typeof p.openPreview === 'function' && !(await p.openPreview(previewConfig))) return { ok: false, cancelled: true };
@@ -138,9 +240,9 @@ export async function runLimitClaimAction({ wallet = null, orderId = '', buyToke
     }
     stepper = typeof p.createStepper === 'function' ? p.createStepper(t('正在领取资产', 'Claiming Order'), previewConfig.steps) : null;
     if (stepper) stepper.setStep(0, 'active');
-    const res = await p.claimNear({ wallet, orderId, buyToken });
+    const res = await (p.claimNear as (args: { wallet: unknown; orderId: string; buyToken: string }) => unknown)({ wallet, orderId, buyToken });
     if (stepper) {
-      stepper.setStep(0, 'done', { txHash: (res && res.txHash) || '', chain: 'near' });
+      stepper.setStep(0, 'done', { txHash: (res as { txHash?: unknown } | null)?.txHash || '', chain: 'near' });
       stepper.finish(true, t('已领取至钱包', 'Claimed to wallet'));
     }
     showToast(t('已领取至钱包', 'Claimed to wallet'));
@@ -150,7 +252,7 @@ export async function runLimitClaimAction({ wallet = null, orderId = '', buyToke
   } catch (err) {
     const msg = typeof p.userFriendlyError === 'function'
       ? p.userFriendlyError(err, '领取失败，请稍后重试', 'Claim failed. Please try again.')
-      : String((err && err.message) || err);
+      : String((err as { message?: unknown })?.message || err);
     if (stepper) {
       stepper.setStep(0, 'error', { error: msg });
       stepper.finish(false, msg);
@@ -169,14 +271,22 @@ export async function runLimitCancelAction({
   sellToken = '',
   buyToken = '',
   ports = {}
-} = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
-  const showToast = typeof p.showToast === 'function' ? p.showToast : noop;
+}: {
+  chain?: string;
+  wallet?: unknown;
+  orderId?: string;
+  remainAmount?: unknown;
+  sellToken?: unknown;
+  buyToken?: unknown;
+  ports?: LimitActionPorts | null;
+} = {}): Promise<LimitActionResult> {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
+  const showToast: (message: unknown) => void = typeof p.showToast === 'function' ? p.showToast : noop;
   if (!wallet || !orderId) return { ok: false };
   const chainKey = String(chain || 'near');
   const chainName = typeof p.chainName === 'function' ? p.chainName(chainKey) : chainKey.toUpperCase();
-  let stepper = null;
+  let stepper: LimitActionStepper | null = null;
   try {
     const previewConfig = buildLimitCancelPreview({
       chain: chainKey,
@@ -193,17 +303,17 @@ export async function runLimitCancelAction({
     }
     stepper = typeof p.createStepper === 'function' ? p.createStepper(t('正在撤销限价单', 'Cancelling Limit Order'), previewConfig.steps) : null;
     if (stepper) stepper.setStep(0, 'active');
-    let res = null;
+    let res: unknown = null;
     if (chainKey === 'near') {
-      res = await p.cancelNear({ wallet, orderId, remainAmount, sellToken, buyToken });
+      res = await (p.cancelNear as (args: { wallet: unknown; orderId: string; remainAmount: unknown; sellToken: unknown; buyToken: unknown }) => unknown)({ wallet, orderId, remainAmount, sellToken, buyToken });
     } else if (chainKey === 'sol') {
-      res = await p.cancelSolana({ wallet, orderPubkey: orderId });
+      res = await (p.cancelSolana as (args: { wallet: unknown; orderPubkey: string }) => unknown)({ wallet, orderPubkey: orderId });
     } else {
       if (typeof p.ensureEthers === 'function') await p.ensureEthers();
-      res = await p.cancelEvm({ wallet, chainKey, orderUid: orderId });
+      res = await (p.cancelEvm as (args: { wallet: unknown; chainKey: string; orderUid: string }) => unknown)({ wallet, chainKey, orderUid: orderId });
     }
     if (stepper) {
-      stepper.setStep(0, 'done', { txHash: (res && res.txHash) || '', chain: chainKey });
+      stepper.setStep(0, 'done', { txHash: (res as { txHash?: unknown } | null)?.txHash || '', chain: chainKey });
       stepper.finish(true, t('限价单已撤销', 'Order cancelled'));
     }
     showToast(t('已撤单', 'Order cancelled'));
@@ -213,7 +323,7 @@ export async function runLimitCancelAction({
   } catch (err) {
     const msg = typeof p.userFriendlyError === 'function'
       ? p.userFriendlyError(err, '撤单失败，请稍后重试', 'Cancel failed. Please try again.')
-      : String((err && err.message) || err);
+      : String((err as { message?: unknown })?.message || err);
     if (stepper) {
       stepper.setStep(0, 'error', { error: msg });
       stepper.finish(false, msg);
@@ -228,8 +338,6 @@ export async function runLimitCancelAction({
  * 执行一次限价单动作（授权或下单）。
  * 前置校验（余额/授权/Gas/最低额）已在 `evaluateLimitSubmitState` 完成；本函数只处理
  * `submitState.disabled === true` 的兜底（直接提示，不发任何请求）。
- *
- * @returns {Promise<{ ok:boolean, blocked?:boolean, cancelled?:boolean, approved?:boolean, error?:string }>}
  */
 export async function runLimitOrderAction({
   chain = 'near',
@@ -245,14 +353,28 @@ export async function runLimitOrderAction({
   sellBalance = null,
   submitState = null,
   ports = {}
-} = {}) {
-  const p = ports || {};
-  const t = typeof p.t === 'function' ? p.t : (zh) => zh;
-  const fmtNum = typeof p.formatNum === 'function' ? p.formatNum : (value) => value;
+}: {
+  chain?: string;
+  wallet?: unknown;
+  sellToken?: LimitTokenLike | null;
+  buyToken?: LimitTokenLike | null;
+  amountIn?: unknown;
+  targetRate?: unknown;
+  snappedPoint?: unknown;
+  splitTwoTicks?: unknown;
+  expiryDays?: number;
+  poolInfo?: Record<string, unknown> | null;
+  sellBalance?: unknown;
+  submitState?: { disabled?: unknown; action?: unknown; text?: string } | null;
+  ports?: LimitActionPorts | null;
+} = {}): Promise<LimitActionResult> {
+  const p = (ports || {}) as LimitActionPorts;
+  const t: LimitTranslate = typeof p.t === 'function' ? p.t : (zh) => zh;
+  const fmtNum = typeof p.formatNum === 'function' ? p.formatNum : (value: unknown) => String(value);
   const fmtUsd = typeof p.formatUsd === 'function' ? p.formatUsd : () => '';
-  const showToast = typeof p.showToast === 'function' ? p.showToast : noop;
-  const renderCalcs = typeof p.renderCalcs === 'function' ? p.renderCalcs : noop;
-  const sleep = typeof p.sleep === 'function' ? p.sleep : ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const showToast: (message: unknown) => void = typeof p.showToast === 'function' ? p.showToast : noop;
+  const renderCalcs: () => void = typeof p.renderCalcs === 'function' ? p.renderCalcs : noop;
+  const sleep: (ms: number) => unknown = typeof p.sleep === 'function' ? p.sleep : ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
   if (!wallet || !sellToken || !buyToken || !submitState) return { ok: false };
   if (submitState.disabled) {
@@ -293,7 +415,7 @@ export async function runLimitOrderAction({
     : [
       { title: t(`提交 ${sellToken.symbol} → ${buyToken.symbol} 限价单`, `Submit ${sellToken.symbol} → ${buyToken.symbol} limit order`), chain: chainKey }
     ];
-  const previewConfig = isApprove
+  const previewConfig: LimitPreviewConfig = isApprove
     ? {
       title: t('确认授权代币', 'Confirm Token Approval'),
       subtitle: `${sellToken.symbol} · ${chainName}`,
@@ -329,7 +451,7 @@ export async function runLimitOrderAction({
 
   if (typeof p.setError === 'function') p.setError('');
   renderCalcs();
-  let stepper = null;
+  let stepper: LimitActionStepper | null = null;
   let activeStepIdx = 0;
   try {
     if (typeof p.openPreview === 'function' && !(await p.openPreview(previewConfig))) {
@@ -349,9 +471,9 @@ export async function runLimitOrderAction({
     if (p.supportsEvm && typeof p.ensureEthers === 'function') await p.ensureEthers();
 
     if (isApprove) {
-      const appRes = await p.approveEvm({ wallet, chainKey, tokenAddress: sellToken.contractAddress });
+      const appRes = await (p.approveEvm as (args: { wallet: unknown; chainKey: string; tokenAddress: unknown }) => unknown)({ wallet, chainKey, tokenAddress: sellToken.contractAddress });
       if (stepper) {
-        stepper.setStep(0, 'done', { txHash: (appRes && appRes.txHash) || '', chain: chainKey });
+        stepper.setStep(0, 'done', { txHash: (appRes as { txHash?: unknown } | null)?.txHash || '', chain: chainKey });
         activeStepIdx = 1;
         stepper.setStep(1, 'active');
       }
@@ -359,7 +481,7 @@ export async function runLimitOrderAction({
       const owner = typeof p.evmOwner === 'function' ? p.evmOwner(wallet) : null;
       let sellBaseNeeded = 1n;
       try {
-        sellBaseNeeded = BigInt(p.toBaseUnits(String(amountIn || '0'), sellToken.decimals));
+        sellBaseNeeded = BigInt((p.toBaseUnits as (amount: string, decimals: unknown) => string)(String(amountIn || '0'), sellToken.decimals));
       } catch (_) { sellBaseNeeded = 1n; }
       let allowanceConfirmed = false;
       const checkAllowance = typeof p.checkAllowance === 'function' ? p.checkAllowance : p.checkEvmAllowance;
@@ -372,7 +494,7 @@ export async function runLimitOrderAction({
             tokenAddress: sellToken.contractAddress
           })).catch(() => null);
           if (nextAllow === null || nextAllow === undefined) continue;
-          if (typeof p.setAllowance === 'function') p.setAllowance(nextAllow.toString());
+          if (typeof p.setAllowance === 'function') p.setAllowance(String(nextAllow));
           renderCalcs();
           // 额度是否已覆盖本次卖出量由 Domain 判定（BigInt 比较，0 需要量按 1 wei 兜底）。
           if (isLimitAllowanceConfirmed({ allowanceRaw: nextAllow, neededRaw: sellBaseNeeded })) {
@@ -398,17 +520,17 @@ export async function runLimitOrderAction({
       return { ok: true, approved: allowanceConfirmed };
     }
 
-    const sellRaw = p.toBaseUnits(String(amountIn), sellToken.decimals);
-    const buyRawRes = p.exactBuyRaw({ amount: amountIn, rate: targetRate, outDecimals: buyToken.decimals });
+    const sellRaw = (p.toBaseUnits as (amount: string, decimals: unknown) => string)(String(amountIn), sellToken.decimals);
+    const buyRawRes = (p.exactBuyRaw as (args: { amount: unknown; rate: unknown; outDecimals: unknown }) => { ok?: unknown; raw?: unknown } | null)({ amount: amountIn, rate: targetRate, outDecimals: buyToken.decimals });
     if (!buyRawRes || !buyRawRes.ok) throw new Error(t('请输入有效的数量和目标价格', 'Enter a valid amount and target price'));
     const buyRaw = buyRawRes.raw;
 
-    let orderRes = null;
+    let orderRes: unknown = null;
     if (chainKey === 'near') {
-      const poolId = (poolInfo && poolInfo.poolId) || p.resolvePoolId(sellToken.contractAddress, buyToken.contractAddress);
+      const poolId = (poolInfo && poolInfo.poolId) || (p.resolvePoolId as (sellContract: unknown, buyContract: unknown) => unknown)(sellToken.contractAddress, buyToken.contractAddress);
       const point = (snappedPoint !== null && snappedPoint !== undefined)
         ? snappedPoint
-        : p.priceToPoint({
+        : (p.priceToPoint as (args: Record<string, unknown>) => unknown)({
           rateOutPerIn: rateNum,
           sellToken: sellToken.contractAddress,
           buyToken: buyToken.contractAddress,
@@ -417,7 +539,7 @@ export async function runLimitOrderAction({
           sellDecimals: sellToken.decimals,
           buyDecimals: buyToken.decimals
         });
-      orderRes = await p.placeNear({
+      orderRes = await (p.placeNear as (args: Record<string, unknown>) => unknown)({
         wallet,
         poolId,
         sellToken: sellToken.contractAddress,
@@ -433,7 +555,7 @@ export async function runLimitOrderAction({
         tokenBalance: sellBalance
       });
     } else if (chainKey === 'sol') {
-      orderRes = await p.placeSol({
+      orderRes = await (p.placeSol as (args: Record<string, unknown>) => unknown)({
         wallet,
         inputMint: sellToken.contractAddress,
         outputMint: buyToken.contractAddress,
@@ -446,7 +568,7 @@ export async function runLimitOrderAction({
         sellSymbol: sellToken.symbol
       });
     } else {
-      orderRes = await p.placeEvm({
+      orderRes = await (p.placeEvm as (args: Record<string, unknown>) => unknown)({
         wallet,
         chainKey,
         sellToken: sellToken.contractAddress,
@@ -462,7 +584,7 @@ export async function runLimitOrderAction({
     }
 
     if (stepper) {
-      stepper.setStep(0, 'done', { txHash: (orderRes && orderRes.txHash) || '', chain: chainKey });
+      stepper.setStep(0, 'done', { txHash: (orderRes as { txHash?: unknown } | null)?.txHash || '', chain: chainKey });
       stepper.finish(true, t('限价单已提交', 'Limit order placed'));
     }
 
@@ -476,14 +598,15 @@ export async function runLimitOrderAction({
   } catch (err) {
     const msg = typeof p.userFriendlyError === 'function'
       ? p.userFriendlyError(err, '限价单提交失败，请稍后重试', 'Limit order failed. Please try again.')
-      : String((err && err.message) || err);
+      : String((err as { message?: unknown })?.message || err);
     if (typeof p.setError === 'function') p.setError(msg);
     if (stepper) {
       stepper.setStep(activeStepIdx, 'error', { error: msg });
       stepper.finish(false, msg);
     }
     showToast(msg);
-    if (err && Array.isArray(err.partialTxHashes) && err.partialTxHashes.length > 0) {
+    const partialTxHashes = (err as { partialTxHashes?: unknown })?.partialTxHashes;
+    if (Array.isArray(partialTxHashes) && partialTxHashes.length > 0) {
       if (typeof p.clearDraft === 'function') p.clearDraft();
       await safeCall(p.refreshBalances);
       await safeCall(p.refreshOrders);
