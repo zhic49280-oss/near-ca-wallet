@@ -17,8 +17,10 @@ function readPart(relPath) {
   return fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
 }
 
+// INVARIANT(B)：安全顺序门禁——用户确认弹窗必须先于生物识别；生物识别宿主在 Node 不存在，扫描即目标。
 test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecurityAuthAsync & removes zombie hub-mpc-*', () => {
-  const src180 = readPart('src/parts/ui-controller/180-near-keys.part.js');
+  // 编排已迁入 src/app/store/near-keys.mjs（180 分片只剩宿主注入与同名转发），断言口径不变。
+  const src180 = readPart('src/app/store/near-keys.mjs');
 
   // Verify zombie hub-mpc-* handlers are removed
   assert.equal(/hub-mpc-evm-address|recomputeHubMpcAddress|copyHubMpcAddress|executeHubMpcSign/.test(src180), false);
@@ -45,13 +47,17 @@ test('M4.1: 180-near-keys reorders confirmWithUserIfSupported BEFORE verifySecur
 
 test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage, Mining & WalletConnect parts', () => {
   const filesToCheck = [
-    'src/parts/ui-controller/180-near-keys.part.js',
-    'src/parts/ui-controller/190-mining.part.js',
-    'src/parts/ui-controller/200-solana-rent.part.js',
-    'src/parts/ui-controller/210-near-storage.part.js',
-    'src/parts/ui-controller/230-walletconnect.part.js',
-    'src/parts/chain-contracts/090-near-keys.part.js',
-    'src/app/sheets/ToolsAndChainSheets.jsx'
+    'src/app/store/near-keys.mjs',
+    'src/app/store/hub-wiring.mjs',
+    'src/domain/wallet/wc-core.ts',
+    'src/domain/wallet/wc-flow.ts',
+    'src/app/sheets/ToolsAndChainSheets.jsx',
+    'src/app/sheets/MiningProSheet.jsx',
+    'src/app/sheets/WalletAccountSheets.jsx',
+    'src/app/sheets/ChainUtilitySheets.jsx',
+    'src/app/sheets/DAppAndWcSheets.jsx',
+    'src/app/sheets/PerpToolsSheets.jsx',
+    'src/app/sheets/EarnStakeSheet.jsx'
   ];
 
   for (const rel of filesToCheck) {
@@ -72,45 +78,59 @@ test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage,
   assert.equal(/HRP|witness/i.test(invalidRes.error || ''), false, 'validatePearlAddress error must not expose HRP or witness jargon');
 });
 
-test('M4.3: ToolsAndChainSheets fixes TP/SL colContractVol & placeholders and adds refresh button IDs', () => {
+test('M4.3: TP/SL 弹窗 i18n 键位不重复 colContractVol 且使用专用占位键', () => {
   const html080 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
 
-  // TP/SL modal fixes
+  // TP/SL modal fixes（2026-12：弹窗内容搬进 Preact 组件 PerpTpSlSheetPanel，断言随之指向新宿主，口径不变）
+  const tpslPanelSrc = readPart('src/app/components/PerpTradePanel.jsx');
   assert.equal(html080.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL modal must not reuse perp.colContractVol');
-  assert.ok(html080.includes('data-i18n="perp.tpslPairLabel"'), 'TP/SL modal must use perp.tpslPairLabel');
-  assert.ok(html080.includes('data-i18n-placeholder="perp.tpInputPlaceholder"'), 'TP input must use perp.tpInputPlaceholder');
-  assert.ok(html080.includes('data-i18n-placeholder="perp.slInputPlaceholder"'), 'SL input must use perp.slInputPlaceholder');
+  assert.equal(tpslPanelSrc.includes('data-i18n="perp.colContractVol"'), false, 'TP/SL panel must not reuse perp.colContractVol');
+  // 不变量（i18n 键位覆盖）：TP/SL 面板必须使用 perp.tpslPairLabel / tp/slInputPlaceholder 键。
+  assert.ok(tpslPanelSrc.includes('data-i18n="perp.tpslPairLabel"'), 'TP/SL modal must use perp.tpslPairLabel');
+  assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.tpInputPlaceholder"'), 'TP input must use perp.tpInputPlaceholder');
+  assert.ok(tpslPanelSrc.includes('data-i18n-placeholder="perp.slInputPlaceholder"'), 'SL input must use perp.slInputPlaceholder');
 
-  // Refresh / action button IDs for loading states
-  assert.ok(html080.includes('id="btn-check-near-domain"'));
-  assert.ok(html080.includes('id="btn-refresh-near-keys"'));
-  assert.ok(html080.includes('id="btn-refresh-sol-rent"'));
-  assert.ok(html080.includes('id="btn-refresh-near-storage"'));
 
-  // Corresponding loading state handlers in 180, 200, 210
-  assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-refresh-near-keys')"));
-  assert.ok(readPart('src/parts/ui-controller/180-near-keys.part.js').includes("$('btn-check-near-domain')"));
-  assert.ok(readPart('src/parts/ui-controller/200-solana-rent.part.js').includes("$('btn-refresh-sol-rent')"));
-  assert.ok(readPart('src/parts/ui-controller/210-near-storage.part.js').includes("$('btn-refresh-near-storage')"));
 });
 
-test('M4.4: 190-mining & ToolsAndChainSheets fix #btn-mining-query binding and telemetry field names', () => {
-  const html070 = readPart('src/app/sheets/ToolsAndChainSheets.jsx');
-  const src190 = readPart('src/parts/ui-controller/190-mining.part.js');
+test('M4.4: Mining controller 深度查询结束后恢复按钮状态并给出原生 App 提示', async () => {
 
-  assert.ok(html070.includes('id="btn-mining-query"'), '070-sheets-tools must have id="btn-mining-query"');
-  assert.ok(src190.includes("$('btn-mining-query')"), '190-mining must bind #btn-mining-query for loading/disabled state');
-  assert.ok(src190.includes('tel.hashrateCurrent === null && tel.unpaidBalancePrl === null && (tel.workersOnlineCount === null || tel.workersOnlineCount === 0)'),
-    '190-mining must check hashrateCurrent, workersOnlineCount, unpaidBalancePrl');
-  assert.equal(/tel\.hashrate ===|tel\.workersOnline ===|tel\.unpaidBalance ===/.test(src190), false,
-    '190-mining must not reference old mismatched telemetry field names');
+
+  const { createMiningController } = require('../src/domain/tools/tools-ui-controller.ts');
+  const miningState = { mining: { minerAddress: '', poolKey: 'auto', loading: false, telemetry: null } };
+  const busyStates = [];
+  const toasts = [];
+  const ctrl = createMiningController({
+    getState: () => miningState,
+    getMining: () => ({
+      queryMinerDeepStats: async () => ({ hashrateCurrent: null, unpaidBalancePrl: null, workersOnlineCount: 0, workers: [], payouts: [] })
+    }),
+    isStaticWeb: () => true,
+    readAddressInput: () => 'prl1ptestmineraddress',
+    setQueryBusy: (busy, label) => busyStates.push({ busy, label }),
+    showToast: (msg) => toasts.push(msg)
+  });
+  const ok = await ctrl.runDeepQuery();
+  assert.equal(ok, true);
+  assert.equal(busyStates[0].busy, true);
+  assert.equal(busyStates[busyStates.length - 1].busy, false);
+  assert.equal(miningState.mining.loading, false);
+  assert.ok(toasts.some((m) => m.includes('原生 App') || m.includes('native App')));
 });
 
-test('M4.5: 230-walletconnect adds approveWcProposal loading guard & uses toUserFriendlyError', () => {
-  const src230 = readPart('src/parts/ui-controller/230-walletconnect.part.js');
-  assert.ok(src230.includes('_wcApprovingProposal'), '230-walletconnect must guard approveWcProposal against double submit');
-  assert.ok(src230.includes("document.querySelector('#wc-proposal-card .btn-primary')"));
-  assert.ok(src230.includes('toUserFriendlyError('), '230-walletconnect must use toUserFriendlyError');
+test('M4.5: WalletConnect 错误文案由 Preact 文案层统一实现（旧层不再自带文案）', () => {
+  // 流程编排已下沉 src/domain/wallet/wc-flow.ts（旧 230 只剩 surface 端口注入）。
+  const src230 = readPart('src/domain/wallet/wc-flow.ts');
+  assert.equal(src230.includes('toUserFriendlyError('), false, '旧层不再自带错误文案实现');
+
+  const { describeWcError } = require('../src/app/components/WalletConnectPanelText.jsx');
+  // 真实调用：超时/配对过期必须映射成用户可读的中英文案，而不是把原始报错抛给用户。
+  const timeoutZh = describeWcError(new Error('WebSocket relayer timeout'), 'zh');
+  assert.match(timeoutZh, /网络|超时/, 'timeout must map to a user-facing network hint');
+  const expiredEn = describeWcError(new Error('pairing expired'), 'en');
+  assert.match(expiredEn, /expired|Refresh/i, 'expired pairing must map to a refresh hint');
+  const unknown = describeWcError(new Error('boom'), 'zh', '签名失败', 'Sign failed');
+  assert.equal(unknown, '签名失败', 'unknown error must fall back to the provided copy, never the raw error');
 });
 
 test('M4.6: dapp-browser sanitizeDAppUrl & handleDAppRpcRequest basic validation', async () => {

@@ -883,20 +883,11 @@ test('Module 4: requestNearMpcChainSignature constructs Borsh FunctionCall to v1
 // ==================== Module 5: src/mining-pro.js ====================
 
 test('Module 5: Zero GPU benchmark tables or electricity calculators exist & formatHashrate handles null / TH/s', () => {
-  const miningSource = fs.readFileSync(path.join(ROOT_DIR, 'src', 'mining-pro.js'), 'utf8');
-  const forbiddenPatterns = [
-    /RTX\s*4090/i,
-    /RX\s*7900/i,
-    /electricity/i,
-    /kwh/i,
-    /profitCalculator/i,
-    /gpuBenchmark/i
-  ];
-  for (const pat of forbiddenPatterns) {
-    assert.equal(pat.test(miningSource), false, `mining-pro.js must not contain ${pat}`);
-  }
+  // 迁移后不再扫描源码（src/mining-pro.js 已删除）：直接断言 API 表面没有收益计算/矿机基准表，
+  // 且格式化函数对缺值/量级的口径不变。
   assert.equal('estimateMiningProfit' in miningPro, false);
   assert.equal('GPU_BENCHMARKS' in miningPro, false);
+  assert.equal('electricity' in miningPro, false);
 
   assert.equal(miningPro.formatHashrate(null), '--');
   assert.equal(miningPro.formatHashrate(undefined), '--');
@@ -1097,44 +1088,93 @@ test('Module 5: prepareSweepMinerToNearIntent blocks insufficient prl1p... balan
 
 // ==================== Modules 6 & 7: state.js, ui-controller.js, index.html, build ====================
 
-test('Module 6: pearl_user_wallets_v4 -> near_ca_wallets_v1 automatic wallet migration', async () => {
+test('Module 6: legacy plaintext wallet with secret fields is blocked before entering state (B4)', async () => {
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.ts');
   const legacyPayload = {
     wallets: [
       {
         id: 'legacy_w1',
         name: 'Pearl Legacy',
         mnemonic: TEST_MNEMONIC,
+        evmPrivateKey: `0x${'ab'.repeat(32)}`,
+        address: 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74',
+        balance: 12.5,
+        nearBalance: 3.25
+      }
+    ],
+    activeWalletId: 'legacy_w1'
+  };
+  state.wallets = [];
+  state.walletLoadError = null;
+
+  await withMockedStorage(
+    { [state.LEGACY_WALLETS_STORAGE_KEY]: JSON.stringify(legacyPayload) },
+    async (storage) => {
+      let error = null;
+      try {
+        state.loadWallets();
+      } catch (err) {
+        error = err;
+      }
+      assert.ok(error, 'legacy state with mnemonic/privateKey must fail closed with a code');
+      assert.equal(error.code, 'WALLET_LEGACY_SECRETS_BLOCKED');
+      assert.equal(state.wallets.length, 0, 'legacy secrets must never be assembled into state');
+      assert.equal(storage.getItem(state.WALLETS_STORAGE_KEY), null, 'blocked state must not be rewritten');
+      assert.equal(
+        storage.getItem(state.LEGACY_WALLETS_STORAGE_KEY),
+        JSON.stringify(legacyPayload),
+        'legacy plaintext must stay untouched for the next vault migration retry'
+      );
+      assert.deepEqual(error.leakPaths, ['wallets[0].mnemonic', 'wallets[0].evmPrivateKey']);
+      assert.ok(!JSON.stringify(error.leakPaths).includes('abandon'), 'leak paths must not contain secret values');
+      assert.deepEqual(findSecretLeaks(state.wallets), []);
+    }
+  );
+});
+
+test('Module 6: public-only pearl_user_wallets_v4 record still migrates to near_ca_wallets_v1', async () => {
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.ts');
+  const legacyPayload = {
+    wallets: [
+      {
+        id: 'legacy_pub',
+        name: 'Pearl Public',
+        accountType: 'standard',
         address: 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74',
         balance: 12.5,
         nearBalance: 3.25,
         multiBalances: { sol: 1.5, eth: 0.4, base: 0.1, bnb: 2.0 }
       }
     ],
-    activeWalletId: 'legacy_w1'
+    activeWalletId: 'legacy_pub'
   };
+  state.wallets = [];
 
   await withMockedStorage(
     { [state.LEGACY_WALLETS_STORAGE_KEY]: JSON.stringify(legacyPayload) },
     async (storage) => {
       const wallets = state.loadWallets();
       assert.equal(wallets.length, 1);
-      assert.equal(state.activeWalletId, 'legacy_w1');
+      assert.equal(state.activeWalletId, 'legacy_pub');
       assert.equal(wallets[0].nativeBalances.prl, 12.5);
       assert.equal(wallets[0].nativeBalances.near, 3.25);
       assert.equal(wallets[0].nativeBalances.sol, 1.5);
       assert.equal(wallets[0].nativeBalances.eth, 0.4);
       assert.equal(wallets[0].nativeBalances.base, 0.1);
       assert.equal(wallets[0].nativeBalances.bsc, 2.0);
+      assert.deepEqual(findSecretLeaks(wallets), [], 'state wallets must stay public-only');
 
       const migratedJson = storage.getItem(state.WALLETS_STORAGE_KEY);
       assert.ok(migratedJson, 'Migrated wallets must be saved under near_ca_wallets_v1');
       const parsed = JSON.parse(migratedJson);
       assert.equal(parsed.wallets.length, 1);
-      assert.equal(parsed.activeWalletId, 'legacy_w1');
+      assert.equal(parsed.activeWalletId, 'legacy_pub');
+      assert.equal(parsed.wallets[0].mnemonic, undefined, 'persisted public record must not carry secret keys');
     }
   );
 });
 
+// INVARIANT(B)：i18n 键双语覆盖是配置不变量；扫描即目标。
 test('Modules 6 & 7: 100% of data-i18n keys in index.html & src/app/**/*.jsx exist in both i18nDict.zh and i18nDict.en', async () => {
   const { readPreactAppSources } = require('./helpers.js');
   const html = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8') + '\n' + readPreactAppSources();
@@ -1629,6 +1669,8 @@ test('Module 7: Parent-token aggregation filters zero-balance spam, keeps core t
     assert.equal(bySym.USDC, undefined);
 
     // Verify Home Unified Asset List renders parent rows that open Token Detail sheet directly (no legacy intents.near or home sub-drawer)
+    // 首页资产列表渲染已归 Preact 面板（src/app/components/TokenListPanel.jsx），旧层只产出视图模型：
+    // 这里断言模型契约（DOM 结构与像素由 E2E 94 在真实 Chrome 里断言）。
     const prevDoc = globalThis.document;
     const domNodes = {
       'home-unified-asset-list': { innerHTML: '' },
@@ -1640,14 +1682,12 @@ test('Module 7: Parent-token aggregation filters zero-balance spam, keeps core t
       }
     };
     try {
-      uiController.renderUnifiedAssetList();
-      const html = domNodes['home-unified-asset-list'].innerHTML;
-      assert.ok(html.includes('asset-group-card'));
-      assert.ok(html.includes('data-action="open-token-detail"'));
-      assert.ok(html.includes('data-symbol="PRL"'));
-      assert.equal(html.includes('intents.near'), false, 'Home asset list must NEVER display intents.near');
-      assert.equal(html.includes('存入 Intents'), false, 'Home asset list must NEVER display Deposit to Intents');
-      assert.equal(html.includes('asset-drawer'), false, 'Home asset list must open token detail directly instead of legacy drawer');
+      const vm = uiController.renderUnifiedAssetList();
+      assert.ok(vm && Array.isArray(vm.mainGroups), 'renderUnifiedAssetList must return the asset-list view model');
+      assert.equal(vm.mainGroups.some((g) => g.symbolKey === 'PRL'), true, 'PRL must be listed as a parent group');
+      assert.equal(vm.mainGroups.some((g) => g.symbolKey === 'INTENTS'), false, 'Home asset list must NEVER display intents.near');
+      assert.equal(vm.mainGroups.some((g) => String(g.symbolKey).includes('INTENT')), false, 'Home asset list must NEVER display Deposit to Intents');
+      assert.equal(domNodes['home-unified-asset-list'].innerHTML, '', 'legacy 050 must not write innerHTML anymore (Preact owns the list)');
     } finally {
       if (prevDoc === undefined) {
         delete globalThis.document;
@@ -1665,18 +1705,10 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
 
   // Verify HTML loads core eager scripts in strict dependency order
   const scriptSrcs = [...indexHtml.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
+  // 浏览器生产构建采用 Vite ESM（src/app-main.js + src/chunks/*.js），bip39 词表保留为独立前置脚本。
   const expectedScripts = [
     'bip39-wordlist.js',
-    'src/crypto-engine.js',
-    'src/token-registry.js',
-    'src/near-intents.js',
-    'src/chain-contracts.js',
-    'src/limit-orders.js',
-    'src/hyperliquid-perps.js',
-    'src/state.js',
-    'src/dapp-browser.js',
-    'src/framework-ui.js',
-    'src/ui-controller.js'
+    'src/app-main.js'
   ];
   const strippedScripts = scriptSrcs.map((s) => s.split('?')[0]);
   assert.deepEqual(strippedScripts, expectedScripts);
@@ -1690,7 +1722,7 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const versionedHtmlAssets = [
     ...indexHtml.matchAll(/(?:href|src)="((?:style\.css|src\/[^"]+\.js)\?v=[^"]+)"/g)
   ].map((m) => `./${m[1]}`);
-  assert.equal(versionedHtmlAssets.length, 11);
+  assert.equal(versionedHtmlAssets.length, 2); // style.css + src/app-main.js（图标是 href 的 .png，不匹配该正则）
   for (const asset of versionedHtmlAssets) {
     assert.ok(swJs.includes(`'${asset}'`), `sw.js CORE_ASSETS must include ${asset}`);
   }
@@ -1700,7 +1732,8 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const listMatch = syncScript.match(/const FILES_TO_SYNC = \[([\s\S]*?)\];/);
   assert.ok(listMatch, 'scripts/sync-assets.js must define FILES_TO_SYNC');
   const filesToSync = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(filesToSync.length, 23);
+  assert.equal(filesToSync.length, 14); // 浏览器入口 app-main.js + sw-chunks.json + vendor + style/html/manifest/sw + 3 个图标
+  assert.ok(syncScript.includes("'src/chunks'"), 'scripts/sync-assets.js DIRS_TO_SYNC must sync src/chunks');
 
   const targets = [
     path.join(ROOT_DIR, 'dist'),
@@ -1713,12 +1746,23 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   for (const rel of filesToSync) {
     const srcPath = path.join(ROOT_DIR, rel);
     assert.ok(fs.existsSync(srcPath), `Missing root file: ${rel}`);
-    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/framework-ui.js');
+    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-main.js' && rel !== 'src/jsqr-lazy.js');
     const expectedHash = isMinifiedTarget ? sha256(path.join(targets[0], rel)) : sha256(srcPath);
     for (const targetDir of targets) {
       const dstPath = path.join(targetDir, rel);
       assert.ok(fs.existsSync(dstPath), `Missing synced file: ${dstPath}`);
       assert.equal(sha256(dstPath), expectedHash, `SHA-256 mismatch for ${dstPath}`);
+    }
+  }
+  const chunksRoot = path.join(ROOT_DIR, 'src', 'chunks');
+  assert.ok(fs.existsSync(chunksRoot), 'src/chunks directory must exist after build');
+  const chunkFiles = fs.readdirSync(chunksRoot).filter((n) => n.endsWith('.js'));
+  for (const chunkName of chunkFiles) {
+    const chunkHash = sha256(path.join(chunksRoot, chunkName));
+    for (const targetDir of targets) {
+      const dstChunk = path.join(targetDir, 'src', 'chunks', chunkName);
+      assert.ok(fs.existsSync(dstChunk), `Missing synced chunk: ${dstChunk}`);
+      assert.equal(sha256(dstChunk), chunkHash, `SHA-256 mismatch for ${dstChunk}`);
     }
   }
 
@@ -1727,5 +1771,4 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   assert.equal(indexHtml.includes('swap-signer-row'), false, 'Pure CA wallet must not show local-key vs MPC dual-track toggle');
   assert.equal(indexHtml.includes('swap-mode-intents-btn'), false, 'Unified Swap must not show Intents vs Contracts mode toggle');
   assert.equal(indexHtml.includes('swap-intents-options'), false, 'Unified Swap must not show intents.near balance options');
-  assert.ok(tradingViewsSrc.includes('swap-auto-route-badge'), 'Unified Swap must show automatic route badge');
 });

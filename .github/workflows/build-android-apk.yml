@@ -33,15 +33,16 @@ jobs:
       - name: Build assets and run tests
         run: |
           npm run build
-          npm test
+          npm run check
 
-      - name: Generate Capacitor Android project with custom NativeSecurityPlugin
+      - name: Generate Capacitor Android project with custom native plugins
         run: |
           mkdir -p /tmp/android-custom
           cp android/app/src/main/AndroidManifest.xml /tmp/android-custom/AndroidManifest.xml
           cp android/app/src/main/java/io/nexus/wallet/MainActivity.java /tmp/android-custom/MainActivity.java
           cp android/app/src/main/java/io/nexus/wallet/NativeSecurityPlugin.java /tmp/android-custom/NativeSecurityPlugin.java
           cp android/app/src/main/java/io/nexus/wallet/NativeDAppBrowserPlugin.java /tmp/android-custom/NativeDAppBrowserPlugin.java
+          cp android/app/src/main/java/io/nexus/wallet/NativeVaultPlugin.java /tmp/android-custom/NativeVaultPlugin.java
 
           rm -rf android
           npm install --no-save @capacitor/core@^6.1.0 @capacitor/cli@^6.1.0 @capacitor/android@^6.1.0
@@ -52,6 +53,7 @@ jobs:
           cp /tmp/android-custom/MainActivity.java android/app/src/main/java/io/nexus/wallet/MainActivity.java
           cp /tmp/android-custom/NativeSecurityPlugin.java android/app/src/main/java/io/nexus/wallet/NativeSecurityPlugin.java
           cp /tmp/android-custom/NativeDAppBrowserPlugin.java android/app/src/main/java/io/nexus/wallet/NativeDAppBrowserPlugin.java
+          cp /tmp/android-custom/NativeVaultPlugin.java android/app/src/main/java/io/nexus/wallet/NativeVaultPlugin.java
           for f in android/app/src/main/res/mipmap-*/ic_launcher*.png; do
             if [ -f "$f" ]; then cp assets/nexus-logo-512.png "$f"; fi
           done

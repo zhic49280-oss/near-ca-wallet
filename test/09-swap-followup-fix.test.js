@@ -187,11 +187,9 @@ test('P1-1 followUpArcDexSwap uses only deltaWei bounded by expectedWei and maxS
 test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM and clears pollTimedOut on refresh', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
-    const w = state.normalizeWalletRecord({
-      id: 'w_poll_vdom',
-      mnemonic: TEST_MNEMONIC,
-      nearNamedAccount: 'alice.near'
-    });
+    // 本测试只关心轮询：落盘 public-only 记录即可（vault 关闭时旧读取路径对字段型秘密 fail-closed，
+    // 且不允许用预置的内存 wallet 兜底）。
+    const w = { id: 'w_poll_vdom', nearNamedAccount: 'alice.near' };
     state.wallets = [w];
     state.activeWalletId = w.id;
     state.saveWallets();
@@ -213,7 +211,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
       ['swap-order-status', statusEl]
     ]);
 
-    const prevFw = globalThis.NearCAFramework;
     const prevSetInterval = globalThis.setInterval;
     const prevClearInterval = globalThis.clearInterval;
     const prevFetchStatus = nearIntents.fetchSwapOrderStatus;
@@ -240,13 +237,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
     chainContracts.fetchSolanaBalance = async () => null;
     chainContracts.fetchBitcoinBalance = async () => null;
     chainContracts.fetchPearlBalance = async () => null;
-
-    const mountedPropsHistory = [];
-    globalThis.NearCAFramework = {
-      mountSwapActiveOrderPanel: (_el, props) => {
-        mountedPropsHistory.push(props);
-      }
-    };
 
     let capturedIntervalCb = null;
     let clearedCount = 0;
@@ -278,10 +268,15 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
         assert.equal(
           statusEl.textContent,
           'PREACT_VDOM_SENTINEL',
-          'Must NOT overwrite #swap-order-status textContent when Preact SwapActiveOrderPanel is mounted'
+          'Legacy must NOT write #swap-order-status textContent (SwapOrdersPanel owns the card DOM)'
         );
-        const lastMountProps = mountedPropsHistory[mountedPropsHistory.length - 1];
-        assert.equal(lastMountProps.pollTimedOut, true, 'mountSwapActiveOrderPanel must receive pollTimedOut: true');
+        // 超时文案由 Domain 视图模型给出、Preact 面板渲染：断言 Domain 输出与订单状态一致。
+        const timedOutView = require('../src/domain/swap/order-view.ts').buildSwapActiveOrderView({
+          order: state.swap.activeOrder,
+          t: (zh, en) => en || zh
+        });
+        assert.equal(timedOutView.pollTimedOut, true, 'Domain view must report the polling timeout');
+        assert.equal(timedOutView.statusText, 'Still confirming · Tap Refresh', 'timeout copy must come from Domain');
 
         // Refreshing and getting a new status must clear pollTimedOut
         await new Promise((r) => setTimeout(r, 10));
@@ -304,7 +299,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
       chainContracts.fetchSolanaBalance = prevFetchSol;
       chainContracts.fetchBitcoinBalance = prevFetchBtc;
       chainContracts.fetchPearlBalance = prevFetchPrl;
-      globalThis.NearCAFramework = prevFw;
       globalThis.setInterval = prevSetInterval;
       globalThis.clearInterval = prevClearInterval;
       nearIntents.fetchSwapOrderStatus = prevFetchStatus;
@@ -312,24 +306,27 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
   });
 });
 
-test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) and SwapQuoteStatusPanel supports pollTimedOut', () => {
-  const stakingSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/parts/chain-contracts/110-staking-execute.part.js'),
-    'utf8'
-  );
-  assert.ok(
-    stakingSrc.includes("pool.id === 'rhea_xrhea'") &&
-    stakingSrc.includes("'1250000000000000000000'"),
-    'rhea_xrhea must use 1250000000000000000000 (0.00125 NEAR) storage deposit'
-  );
-
-  const panelSrc = fs.readFileSync(
-    path.join(ROOT_DIR, 'src/app/components/SwapQuoteStatusPanel.jsx'),
-    'utf8'
-  );
-  assert.ok(panelSrc.includes('pollTimedOut'), 'SwapActiveOrderPanel must accept pollTimedOut');
-  assert.ok(panelSrc.includes('Still confirming · Tap Refresh'));
-  assert.ok(panelSrc.includes('仍在确认中 · 点击刷新'));
+test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) and SwapQuoteStatusPanel supports pollTimedOut', async () => {
+  // 存储押金口径的唯一实现在 Chains（near/staking.ts#executeNearStakeSession）：直接调用真函数，
+  // 断言 rhea_xrhea 走 0.00125 NEAR 的 NEP-141 账户押金，而不是在旧分片里找字符串。
+  const { executeNearStakeSession } = require(path.join(ROOT_DIR, 'src/chains/near/staking.ts'));
+  const pool = chainContracts.STAKING_POOLS.find((p) => p.id === 'rhea_xrhea');
+  assert.ok(pool && pool.isTokenStake && pool.tokenContract, 'rhea_xrhea pool config must be token-stake');
+  const storageSteps = [];
+  const sent = [];
+  await executeNearStakeSession({
+    pool,
+    amount: 10,
+    ports: {
+      readChainBalance: () => 5,
+      ensureStorage: (step) => storageSteps.push(step),
+      nearCall: async (call) => { sent.push(call); return 'tx_rhea_xrhea'; }
+    }
+  });
+  assert.deepEqual(storageSteps, [{ tokenContract: pool.contract, depositYocto: '1250000000000000000000' }]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].methodName, 'ft_transfer_call');
+  assert.equal(JSON.parse(sent[0].argsJson).receiver_id, pool.contract);
 });
 
 test('P1-1 followUpArcRelay throws before Relay broadcast when needsArcSwap=true and Arc balance is null', async () => {

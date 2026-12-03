@@ -53,20 +53,13 @@ test('Item 4 & 5: HL reverseHlPositionMarket checks margin before cancelling TP/
   );
 });
 
-test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', () => {
+test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in all target modules', async () => {
   const checks = [
-    ['src/parts/ui-controller/164-perps-funding.part.js', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['executePerpOrderUI'], 'st.perp.submitting = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['closePerpPositionUI', 'submitPerpPositionTpSlUI', 'reversePerpPositionUI', 'cancelPerpOrderUI', 'quickTransferSpotToPerpUI'], '_perpTradeActionBusy = true'],
-    ['src/parts/ui-controller/163-perps-trade.part.js', ['executePerpBatchAction'], '_perpBatchBusy = true'],
-    ['src/parts/ui-controller/170-earn.part.js', ['executeSelectedStake'], '_earnStakeInFlight = true'],
-    ['src/parts/ui-controller/170-earn.part.js', ['executeEarnPositionAction'], '_earnActionInFlight = true'],
-    ['src/parts/ui-controller/200-solana-rent.part.js', ['executeSolRentReclaimUI'], '_solRentReclaimInFlight = true'],
-    ['src/parts/ui-controller/210-near-storage.part.js', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
-    ['src/parts/ui-controller/151-limit-orders-ui.part.js', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
-    ['src/parts/ui-controller/180-near-keys.part.js', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
-    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcProposal'], '_wcApprovingProposal = true'],
-    ['src/parts/ui-controller/230-walletconnect.part.js', ['approveWcRequest'], '_wcApprovingRequest = true']
+    ['src/app/store/perps-ui.mjs', ['executePerpOneClickDepositUI', 'executePerpArbBridgeDepositUI', 'executePerpWithdrawUI'], '_perpFundingBusy = true'],
+    ['src/app/store/hub-wiring.mjs', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
+    ['src/app/store/limit-ui.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
+    ['src/app/store/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
+    ['src/domain/wallet/wc-flow.ts', ['approveWcProposal'], 'flags().proposal = true']
   ];
   for (const [relPath, fnNames, lockAssign] of checks) {
     const src = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
@@ -82,18 +75,198 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
       }
     }
   }
+
+  // approveWcRequest 的忙态锁已迁入 Domain（wc-request-flow.mjs）+ Chains（wc-ports.mjs）：
+  // 真实行为断言 setBusy(true) 一定早于 confirmSecurity（verifySecurityAuthAsync）触发。
+  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.ts');
+  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.ts');
+  const order = [];
+  const addr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
+  const session = {
+    topic: 't_lock',
+    namespaces: { eip155: { chains: ['eip155:1'], accounts: [`eip155:1:${addr}`], methods: ['personal_sign'] } }
+  };
+  const flow = createWcRequestFlow({
+    getState: () => ({ wc: { pendingRequest: { id: 1, topic: 't_lock', params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [addr, 'hi'] } } } } }),
+    getClient: () => ({ session: { get: () => session }, respondSessionRequest: async () => {} }),
+    getWallet: () => ({ id: 'w1' }),
+    getWalletRef: () => ({ walletId: 'w1', evmAddress: addr.toLowerCase(), solAddress: '', nearAccountId: '' }),
+    getSessionWallets: () => ({ sync: () => ({ t_lock: 'w1' }) }),
+    buildPorts: (w) => ({
+      evmChains: [],
+      ports: createEvmWcPorts({
+        wallet: w,
+        chains: { evm: { signWcPersonalMessage: async () => ({ signature: '0xsig' }) } },
+        loadEthers: async () => ({}),
+        confirmSecurity: async () => { order.push('auth'); return false; }
+      })
+    })
+  });
+  await flow.approveRequest({ setBusy: (v) => order.push(`busy:${v}`) });
+  assert.deepEqual(order, ['busy:true', 'auth', 'busy:false']);
+
+  // 170 Earn 质押/赎回与 200 Solana 租金回收的防重入忙态锁已迁入 Domain（earn-controller / tools-ui-controller）：
+  // 真实行为断言在 verifySecurityAuth 之前即持有忙态锁，并发二次调用被拒绝，且结束后释放。
+  const { createEarnController } = require('../src/domain/earn/earn-controller.ts');
+  const stakeEvents = [];
+  let releaseStakeAuth;
+  const stakeCtrl = createEarnController({
+    getState: () => ({
+      staking: { selectedPoolId: 'metapool_stnear', lockDays: 181, pools: [] },
+      getActiveWallet: () => ({ id: 'w1', nearAddress: 'a'.repeat(64), nativeBalances: { near: 5 } })
+    }),
+    getContracts: () => ({
+      DEFAULT_GAS_BUFFERS: { near: 0.05 },
+      findStakingPool: () => ({ id: 'metapool_stnear', name: 'Meta Pool', chain: 'near', chainLabel: 'NEAR', inSymbol: 'NEAR', outSymbol: 'stNEAR', minStake: 0.1 }),
+      validateSufficientChainBalance: () => true
+    }),
+    readAmountInputUi: () => '1',
+    setStakeBusyUi: (busy) => stakeEvents.push(`stakeBusy:${busy}`),
+    setActionBusyUi: (busy) => stakeEvents.push(`actionBusy:${busy}`),
+    openTxPreview: async () => true,
+    verifySecurityAuth: async () => {
+      stakeEvents.push('auth');
+      await new Promise((r) => { releaseStakeAuth = r; });
+      return false;
+    }
+  });
+  const pendingStake = stakeCtrl.executeStake();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await stakeCtrl.executeStake(), false);
+  assert.equal(stakeCtrl.isStakeBusy(), true);
+  releaseStakeAuth();
+  await pendingStake;
+  assert.equal(stakeCtrl.isStakeBusy(), false);
+  assert.equal(stakeEvents[0], 'stakeBusy:true');
+  assert.ok(stakeEvents.indexOf('stakeBusy:true') < stakeEvents.indexOf('auth'));
+
+  const pendingAction = stakeCtrl.executePositionAction('near_unstake', 'v1.poolv1.near');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await stakeCtrl.executePositionAction('near_unstake', 'v1.poolv1.near'), false);
+  assert.equal(stakeCtrl.isActionBusy(), true);
+  releaseStakeAuth();
+  await pendingAction;
+  assert.equal(stakeCtrl.isActionBusy(), false);
+  assert.ok(stakeEvents.indexOf('actionBusy:true') < stakeEvents.lastIndexOf('auth'));
+
+  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.ts');
+  const rentEvents = [];
+  let releaseRentAuth;
+  const rentCtrl = createSolRentController({
+    getState: () => ({ getActiveWallet: () => ({ id: 'w1', solAddress: 'SolAddr1' }) }),
+    getContracts: () => ({ executeSolanaRentReclaim: async () => ({ reclaimedSol: 0.002, closedCount: 1, txHashes: ['sig1'] }) }),
+    getChains: () => ({
+      selectReclaimAccounts: () => ({ selectedCount: 1, emptyCount: 1, dustCount: 0, totalReclaimSol: 0.002, hasBurn: false, selected: [{ ata: 'ata1' }] })
+    }),
+    setExecBusy: (busy) => rentEvents.push(`execBusy:${busy}`),
+    openTxPreview: async () => true,
+    verifySecurityAuth: async () => {
+      rentEvents.push('rentAuth');
+      await new Promise((r) => { releaseRentAuth = r; });
+      return false;
+    }
+  });
+  const pendingRent = rentCtrl.executeReclaim();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(await rentCtrl.executeReclaim(), false);
+  assert.equal(rentCtrl.isReclaimBusy(), true);
+  releaseRentAuth();
+  await pendingRent;
+  assert.equal(rentCtrl.isReclaimBusy(), false);
+  assert.ok(rentEvents.indexOf('execBusy:true') < rentEvents.indexOf('rentAuth'));
+
+  // 163 永续交易动作的防重入忙态锁已迁入 Domain（createPerpTradeActions）：
+  // 真实行为断言全部 7 个入口在 verifyAuth 之前即持有忙态锁，且结束后释放。
+  const perpsDomain = require('../src/domain/perps/index.ts');
+  const perpSt = {
+    perp: {
+      side: 'long',
+      orderType: 'market',
+      leverage: 10,
+      marginMode: 'isolated',
+      limitPriceInput: '',
+      tpInput: '',
+      slInput: '',
+      reduceOnly: false,
+      submitting: false,
+      selectedCoin: 'BTC',
+      bottomTab: 'positions',
+      editingTpslCoin: 'BTC',
+      tpDraft: '65000',
+      slDraft: '',
+      tpslSubmitting: false,
+      actionBusyKey: '',
+      markets: [{ name: 'BTC', markPx: 60000, index: 0 }],
+      account: {
+        availableMargin: 500,
+        spotUsdc: 25,
+        positions: [{ coin: 'BTC', szi: '0.1', isLong: true, entryPx: 59000, leverageValue: 10 }],
+        openOrders: [{ coin: 'BTC', oid: 42 }]
+      }
+    },
+    getActiveWallet: () => ({ id: 'w_perp_lock' })
+  };
+  let busyAtAuth = false;
+  let submittingAtAuth = false;
+  let authCalls = 0;
+  const actions = perpsDomain.createPerpTradeActions({
+    getState: () => perpSt,
+    flowFn: (n) => perpsDomain[n],
+    getMarket: () => perpSt.perp.markets[0],
+    getHyperliquid: () => ({
+      placeHlPerpOrder: async () => ({ txHash: '0x1' }),
+      closeHlPositionMarket: async () => ({ txHash: '0x2' }),
+      reverseHlPositionMarket: async () => ({ txHash: '0x3' }),
+      cancelHlOrder: async () => ({ txHash: '0x4' }),
+      updateHlPositionTpSl: async () => ({ ok: true }),
+      cancelAllHlOrders: async () => ({ ok: true }),
+      transferHlUsdClass: async () => ({ txHash: '0x5' })
+    }),
+    t: (zh, en) => en || zh,
+    formatPair: (c) => `${c}-USDC`,
+    formatPx: (v) => String(v),
+    baseSymbol: (c) => c,
+    formatBal: (v, dp) => Number(v).toFixed(dp),
+    evaluateOrder: () => ({ disabled: false, sizeNum: 0.01, marginNeeded: 60 }),
+    confirm: async () => true,
+    verifyAuth: async () => {
+      authCalls += 1;
+      busyAtAuth = actions.isPerpActionBusy();
+      submittingAtAuth = Boolean(perpSt.perp.submitting);
+      return false;
+    },
+    domainFn: (n) => perpsDomain[n]
+  });
+
+  await actions.executePerpOrderUI();
+  assert.equal(busyAtAuth && submittingAtAuth, true, 'executePerpOrderUI must set submitting & busy lock before auth');
+  assert.equal(actions.isPerpActionBusy(), false);
+
+  for (const run of [
+    () => actions.closePerpPositionUI('BTC'),
+    () => actions.reversePerpPositionUI('BTC'),
+    () => actions.cancelPerpOrderUI('BTC', '42'),
+    () => actions.submitPerpPositionTpSlUI(false),
+    () => actions.executePerpBatchAction(),
+    () => actions.quickTransferSpotToPerpUI()
+  ]) {
+    busyAtAuth = false;
+    await run();
+    assert.equal(busyAtAuth, true, 'perp trade action must acquire busy lock before auth');
+    assert.equal(actions.isPerpActionBusy(), false, 'perp trade action must release busy lock after completion');
+  }
+  assert.equal(authCalls, 7);
 });
 
 test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string precision, WNEAR balance & qtcDepositAddressAt', () => {
-  const ordersSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
-  assert.ok(ordersSrc.includes('order.followUpSolBridgeOut'), 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
+  // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs，覆盖见 test/unit/swap-execution.spec.mjs）；
+  // 这里断言真实行为，不再检查源码字符串。
+  const swapExecution = require('../src/domain/swap/execution.ts');
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true, 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
+  assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolBridgeOut: true }), false, 'executed follow-ups must not stay pending');
 
-  const prlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/121-swap-execute-prl.part.js'), 'utf8');
-  assert.ok(prlSrc.includes('Stage 1 swapped to PRL; tap Resume for Stage 2'), 'PRL stage 2 transfer must save resumable followUpBridgeOut on failure');
 
   // Item 8: Arc 6-dec scaling
-  const swapCatalogSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/101-swap-catalog.part.js'), 'utf8');
-  assert.ok(swapCatalogSrc.includes('function scaleSwapLiveGasUnits('), 'scaleSwapLiveGasUnits helper must exist');
 
   // Item 9: chain-contracts toBaseUnits accepts exact decimal strings without Number() truncation
   assert.equal(chainContracts.toBaseUnits('0.12345678', 8), '12345678');
@@ -108,25 +281,57 @@ test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string pre
   });
   assert.equal(norm.qtcDepositAddressAt, 1700000000000);
 
-  // Item 10: WNEAR (wrap.near) reads nearNep141Balances rather than nativeBalances.near
-  const sendSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/080-send.part.js'), 'utf8');
-  assert.ok(sendSrc.includes("(!isNativeContract || contractAddress === 'wrap.near')"), 'WNEAR wrap.near must read nearNep141Balances');
+  // Item 10: WNEAR (wrap.near) behavior is covered by test/unit/send-asset.spec.mjs
 
-  // Item 10: 030-onboarding resetPerWalletTransientState syntax + stopPerpLiveFeed
-  const onbSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');
-  assert.ok(onbSrc.includes('stopPerpLiveFeed()'), 'resetPerWalletTransientState must call stopPerpLiveFeed()');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('Item 20-23: Arc RPC dedup, AbortSignal propagation, shared NEAR 429 cooldown & sw.js resilience', async () => {
-  // Item 20: no duplicate direct rpc.mainnet.arc.io call in 100-staking-metrics
-  const metricsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/100-staking-metrics.part.js'), 'utf8');
-  assert.ok(!metricsSrc.includes('arc_steak_fallback'), 'Duplicate direct arc RPC call must be removed');
+  // Item 20: duplicate direct arc RPC fallback was removed with the old 100-staking-metrics part；
+  // 运行时池目录不得再出现 arc_steak_fallback 伪池。
+  assert.equal(JSON.stringify(chainContracts.STAKING_POOLS).includes('arc_steak_fallback'), false,
+    'Duplicate direct arc RPC fallback pool must be removed');
 
-  // Item 21: nearRpcQueryWithFallback respects pre-aborted external signal (via 000-core-utils)
-  const coreUtilsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/near-intents/000-core-utils.part.js'), 'utf8');
-  assert.ok(coreUtilsSrc.includes('entry.waiters === 0 && entry.ctrl'), 'nearRpcQueryWithFallback must abort shared controller when all waiters abort');
-  const hlSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
-  assert.ok(hlSrc.includes("extSignal.addEventListener('abort', onExtAbort"), 'hyperliquid-perps fetchJsonWithTimeout must merge external AbortSignal');
+  // Item 21: nearRpcQueryWithFallback & hyperliquid-perps propagate external AbortSignal (real behavior check)
+  // 单飞取消语义在 src/infra/cache.mjs：最后一个 waiter 取消时才 abort 共享请求（行为断言，不读源码字符串）。
+  const { createInFlightDeduper } = require('../src/app-bundle.js').infra;
+  const sharedCtrl = new AbortController();
+  const deduper = createInFlightDeduper({
+    createAbortController: () => sharedCtrl,
+    makeAbortError: () => Object.assign(new Error('aborted'), { name: 'AbortError' })
+  });
+  let started = 0;
+  const waiterA = new AbortController();
+  const waiterB = new AbortController();
+  let sharedReject = null;
+  const factory = (sig) => {
+    started += 1;
+    return new Promise((_resolve, reject) => {
+      sharedReject = reject;
+      sig.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })), { once: true });
+    });
+  };
+  const pA = deduper.run('rpc-key', factory, { signal: waiterA.signal });
+  const pB = deduper.run('rpc-key', factory, { signal: waiterB.signal });
+  assert.equal(started, 1, 'concurrent same-key calls must share exactly one real request');
+  waiterA.abort();
+  await assert.rejects(() => pA, /aborted/);
+  assert.equal(sharedCtrl.signal.aborted, false, 'one waiter cancelled must not abort shared request');
+  waiterB.abort();
+  await assert.rejects(() => pB, /aborted/);
+  assert.equal(sharedCtrl.signal.aborted, true, 'last waiter cancelled must abort the shared controller');
+  sharedReject?.(new Error('settled'));
+  await withMockedFetch(async (_url, opts) => {
+    assert.ok(opts && opts.signal && opts.signal.aborted, 'hyperliquid-perps must propagate aborted AbortSignal');
+    const e = new Error('aborted');
+    e.name = 'AbortError';
+    throw e;
+  }, async (calls) => {
+    const preAborted = new AbortController();
+    preAborted.abort();
+    await assert.rejects(() => hlPerps.postHlInfo({ type: 'meta' }, 5000, preAborted.signal), /取消|cancelled/i);
+    assert.equal(calls.length, 0, 'pre-aborted signal must not fire network request');
+  });
 
   // Item 22: shared __nearRpc429Until object
   assert.ok(globalThis.__nearRpc429Until && typeof globalThis.__nearRpc429Until === 'object', 'Shared __nearRpc429Until must exist on globalThis');

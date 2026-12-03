@@ -50,11 +50,24 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
     this.detail = init.detail;
   };
 
-  const fakeGlobal = { NearCAState: stateObj || null };
+  const fakeGlobal = { state: stateObj || null };
   fn(
     mod.exports,
     (id) => {
       if (id === 'preact/hooks') return mockPreactHooks;
+      // useWalletStore 引入 i18n 词典，这里返回同一 ESM 命名空间。
+      if (id === '../i18n/dict.mjs') return require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
+      // useWalletStore 引入状态核心，这里返回同一 ESM 命名空间。
+      if (id === './state-core.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
+      // 钱包/缓存持久化装配的唯一实现：返回同一 ESM 命名空间。
+      if (id === './state-publish.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
+      if (id === './host-ports.mjs') return require(path.join(ROOT_DIR, 'src/app/store/host-ports.mjs'));
+      // 框架桥：活跃状态对象的唯一读取入口。
+      if (id === './core-host.mjs') {
+        return {
+          getState: () => (windowObj && windowObj.state) || fakeGlobal.state || null
+        };
+      }
       throw new Error(`Unexpected require: ${id}`);
     },
     mod,
@@ -75,7 +88,7 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
   const listeners = new Map();
   const dispatched = [];
   const windowObj = {
-    NearCAState: {
+    state: {
       lang: 'en',
       t: (zh, en) => en,
       getActiveWallet: () => ({ id: 'w1', name: 'Main' }),
@@ -97,7 +110,7 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
     }
   };
 
-  const store = loadStoreModuleWithMockPreact({ windowObj, stateObj: windowObj.NearCAState });
+  const store = loadStoreModuleWithMockPreact({ windowObj, stateObj: windowObj.state });
   store.exports.useWalletState(['balances']);
 
   // Burst of 3 notifications in the same tick -> should coalesce into 1 CustomEvent
@@ -131,54 +144,34 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
   store.cleanupEffects();
 });
 
-test('000-store.part.js emits framework state topics on storage & balance mutations without throwing when absent', () => {
-  const partsDir = path.join(ROOT_DIR, 'src/parts/state');
-  const combined = ['000-store.part.js', '010-i18n-dict.part.js', '020-i18n-render.part.js']
-    .map((f) => fs.readFileSync(path.join(partsDir, f), 'utf8'))
-    .join('\n');
-
-  const storageMap = new Map();
+test('state-core emits framework state topics on storage & balance mutations without throwing when absent', () => {
+  const core = require('../src/app/store/state-core.mjs');
   const emittedTopics = [];
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    localStorage: {
-      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-      setItem: (k, v) => storageMap.set(k, String(v)),
-      removeItem: (k) => storageMap.delete(k)
-    },
-    NearCAFramework: {
-      notifyFrameworkState: (topic) => emittedTopics.push(topic)
-    }
-  };
-  sandbox.globalThis = sandbox;
-  sandbox.window = sandbox;
+  const prevTopicsBridge = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+  core.registerTopicNotifier((topic) => emittedTopics.push(topic));
+  try {
+    core.emitStateTopic('wallet');
+    const w = { erc20Balances: {} };
+    core.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
+    assert.equal(core.getWalletErc20Balance(w, 'eth', '0xabc'), 12.5);
+    assert.ok(emittedTopics.includes('wallet'));
+    assert.ok(emittedTopics.includes('balances'));
+    assert.equal(core.STORAGE_TOPIC_MAP.near_ca_wallets_v1, 'wallet');
+    assert.equal(core.STORAGE_TOPIC_MAP.near_ca_contacts_v1, 'contacts');
 
-  vm.runInNewContext(combined, sandbox);
-  const st = sandbox.NearCAState;
-  assert.ok(st, 'NearCAState should initialize in sandbox');
-
-  st.saveWallets();
-  st.saveContacts();
-  st.setLanguage('en');
-  st.saveActiveSwapOrder({ depositAddress: '0x123' });
-  st.clearSavedSwapOrder();
-  const w = { erc20Balances: {} };
-  st.setWalletErc20Balance(w, 'eth', '0xabc', 12.5);
-
-  assert.ok(emittedTopics.includes('wallet'));
-  assert.ok(emittedTopics.includes('contacts'));
-  assert.ok(emittedTopics.includes('lang'));
-  assert.ok(emittedTopics.includes('swap'));
-  assert.ok(emittedTopics.includes('balances'));
-
-  // Must not throw when NearCAFramework is absent
-  delete sandbox.NearCAFramework;
-  assert.doesNotThrow(() => {
-    st.saveWallets();
-    st.setWalletErc20Balance(w, 'base', '0xdef', 1);
-  });
+    // Must not throw when every bridge is absent
+    core.registerTopicNotifier(null);
+    core.registerDefaultTopicNotifier(null);
+    delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+    assert.doesNotThrow(() => {
+      core.emitStateTopic('wallet');
+      core.setWalletErc20Balance(w, 'base', '0xdef', 1);
+    });
+  } finally {
+    core.registerTopicNotifier(null);
+    if (prevTopicsBridge === undefined) delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+    else globalThis.__NEARCA_FRAMEWORK_TOPICS__ = prevTopicsBridge;
+  }
 });
 
 test('Shared UI primitives (ActionButton, EmptyState, StatusBadge) compile and render expected props', () => {
@@ -230,6 +223,7 @@ test('Shared UI primitives (ActionButton, EmptyState, StatusBadge) compile and r
   }
 });
 
+// INVARIANT(B)：构建/同步管线配置不变量；扫描即目标。
 test('Lazy jsQR build script, sync config, gitignore, and scanner loader are wired', () => {
   const buildScriptPath = path.join(ROOT_DIR, 'scripts/build-jsqr.js');
   assert.ok(fs.existsSync(buildScriptPath), 'scripts/build-jsqr.js should exist');
@@ -246,7 +240,4 @@ test('Lazy jsQR build script, sync config, gitignore, and scanner loader are wir
   const gitignoreSrc = fs.readFileSync(path.join(ROOT_DIR, '.gitignore'), 'utf8');
   assert.ok(gitignoreSrc.includes('/src/jsqr-lazy.js'));
 
-  const wcPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js'), 'utf8');
-  assert.ok(wcPartSrc.includes('ensureJsQrLoaded'));
-  assert.ok(wcPartSrc.includes('src/jsqr-lazy.js'));
 });

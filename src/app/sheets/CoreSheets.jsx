@@ -2,6 +2,8 @@ import { h, Fragment } from 'preact';
 import { PanelSlot } from '../components/PanelSlot.jsx';
 import { useI18n } from '../store/useWalletStore.js';
 import { SendFeeSummaryPanel, ReceiveAddressListPanel } from '../components/SendReceivePanels.jsx';
+import { SendReceiptPanel } from '../components/SendSheetPanel.jsx';
+import { SendFormPanel, SendConfirmButton } from '../components/SendFormPanel.jsx';
 import { TokenBreakdownPanel } from '../components/TokenDetailPanels.jsx';
 import { TokenHistoryPanel } from '../components/TokenHistoryPanel.jsx';
 import { TokenPickerPanel } from '../components/TokenPickerPanel.jsx';
@@ -28,68 +30,12 @@ export function CoreSheets() {
           <button type="button" class="btn-ghost-sm" onClick={() => callWin('closeAllSheets')} data-i18n="common.close">{tr('common.close', '关闭')}</button>
         </div>
         <div class="sheet-body">
-          <div class="flex flex-col gap-1">
-            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }} data-i18n="sheet.sendAssetLabel">{tr('sheet.sendAssetLabel', '选择资产')}</span>
-            <select id="send-asset-select" class="input-field" onChange={() => callWin('handleSendAssetChange')} />
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }} data-i18n="sheet.sendSourceLabel">{tr('sheet.sendSourceLabel', '扣除来源')}</span>
-            <select id="send-source-select" class="input-field" onChange={() => callWin('updateSendAvailabilityUI')} />
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between">
-              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }} data-i18n="sheet.sendToLabel">{tr('sheet.sendToLabel', '收款地址（自动识别链类型）')}</span>
-              <div class="flex gap-1">
-                <button type="button" class="btn-ghost-sm" onClick={() => callWin('openQrScannerSheet', 'send')} data-i18n="common.scan">{tr('common.scan', '扫码')}</button>
-                <button type="button" class="btn-ghost-sm" onClick={() => callWin('pasteToSendAddress')} data-i18n="common.paste">{tr('common.paste', '粘贴')}</button>
-                <button type="button" class="btn-ghost-sm" onClick={() => callWin('openContactsPicker', 'send')} data-i18n="common.contacts">{tr('common.contacts', '地址簿')}</button>
-              </div>
-            </div>
-            <input
-              id="send-recipient-input"
-              type="text"
-              class="input-field mono"
-              data-i18n-placeholder="sheet.sendToPlaceholder"
-              placeholder={tr('sheet.sendToPlaceholder', '输入 .near / 0x / Solana / prl1p / bc1 地址')}
-              onInput={() => callWin('handleSendRecipientInput')}
-            />
-            <div id="send-detected-net" style={{ fontSize: '11px', color: 'var(--cyan-glow)' }} />
-            <div id="send-evm-chain-row" class="flex flex-col gap-1 hidden" style={{ marginTop: '4px' }}>
-              <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }} data-i18n="sheet.sendEvmChainLabel">{tr('sheet.sendEvmChainLabel', '目标 EVM 网络')}</span>
-              <div id="send-evm-chain-pills" class="pill-scroll" />
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between">
-              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }} data-i18n="sheet.sendAmountLabel">{tr('sheet.sendAmountLabel', '转账数量')}</span>
-              <div class="flex items-center gap-2">
-                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                  <span data-i18n="swap.balanceLabel">{tr('swap.balanceLabel', '可用')}</span>: <span id="send-available-bal" class="mono">--</span>
-                </span>
-                <button type="button" id="btn-send-max" class="mini-action-btn primary" onClick={() => callWin('setSendMaxAmount')} data-i18n="swap.maxBtn">{tr('swap.maxBtn', '全部')}</button>
-              </div>
-            </div>
-            <input
-              id="send-amount-input"
-              type="number"
-              step="any"
-              min="0"
-              class="input-field mono"
-              placeholder="0.00"
-              onInput={() => callWin('handleSendAmountInput')}
-            />
-            <div id="send-gas-fix-banner" class="gas-fix-banner hidden">
-              <span id="send-gas-fix-text" class="gas-fix-text" />
-              <button type="button" id="btn-send-gas-fix" class="mini-action-btn primary" onClick={() => callWin('applySendMaxSpendableFix')} data-i18n="swap.useMaxBtn">{tr('swap.useMaxBtn', '设为最大可用')}</button>
-            </div>
-          </div>
+          {/* 字段区由 SendFormPanel 独占（币种/来源/收款人/数量/可用余额/Gas 提示条） */}
+          <SendFormPanel />
 
           <div id="send-route-preview" class="meta-list hidden"><PanelSlot slotId="send-route-preview" component={SendFeeSummaryPanel} /></div>
-          <div id="send-tx-receipt" class="meta-list hidden" />
-          <button type="button" id="btn-confirm-send" class="btn-primary" onClick={() => callWin('executeUnifiedSend')} data-i18n="sheet.sendConfirmBtn">{tr('sheet.sendConfirmBtn', '确认发送')}</button>
+          <div id="send-tx-receipt" class="meta-list hidden"><PanelSlot slotId="send-tx-receipt" component={SendReceiptPanel} /></div>
+          <SendConfirmButton />
         </div>
       </div>
 

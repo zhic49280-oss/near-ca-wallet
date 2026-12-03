@@ -27,18 +27,19 @@
   6. `mountPerpBottomList` (`#perp-bottom-list`)：渲染永续合约底部 6 宫格持仓、当前委托（含止盈止损触发单）与历史成交（含方向、盈亏与手续费）；
   7. `mountLimitOrdersPanel` (`#limit-orders-list`)：响应式订阅 `['limit', 'lang']`，渲染限价单活跃挂单与历史记录；
   8. `mountEarnPoolsPanel` (`#staking-pools-list`)：响应式订阅 `['earn', 'lang']`，渲染质押池卡片与实时 APY（未返回时显示 `--`）；
-  9. `mountTokenHistoryPanel` (`#token-detail-history-list`)：渲染代币详情交易历史记录；
+  9. `TokenDetailPanel`（`applyTokenDetailSheet`，`#sheet-token-detail` 全动态区域）：代币详情弹窗的图标/标题/链胶囊/余额/USD/收款地址行/分链明细/赚币卡/最近交易/价格栏唯一实现；`mountTokenHistoryPanel` (`#token-detail-history-list`) 与 `mountTokenBreakdownPanel` 作为该弹窗的两个 PanelSlot 分支承载交易历史与分链明细；
   10. `mountContactsPanel` (`#contacts-list`)：渲染地址簿联系人列表；
   11. `mountNearKeysPanel` / `mountSolRentPanel` / `mountNearStoragePanel`：渲染 NEAR 密钥管理、Solana 租金回收与 NEAR 存储退押金面板；
   12. `mountWalletListPanel` / `mountBackupSecretsPanel` / `mountWalletAddressesPanel`：渲染多钱包切换列表、助记词/私钥安全备份与全链地址列表；
   13. `mountSendFeeSummaryPanel` / `mountReceiveAddressListPanel`：渲染跨链发送路由费用预览与收款网络/QTC 充值地址状态；
   14. `mountTokenBreakdownPanel` / `mountTxDetailPanel` / `mountTxHistorySheetPanel`：渲染代币多链分布、交易详情弹窗与完整交易记录列表；
-  15. `mountSwapActiveOrderPanel` / `mountSwapRouteInfoPanel`：渲染闪兑进行中订单状态与路由/报价提示；
+  15. `SwapOrdersPanel`（`#swap-order-card`，`SwapLimitView` 直接渲染）是闪兑进行中订单卡的唯一写入者：整卡（状态/阶段进度/交易哈希/手动充值盒/二维码容器/继续按钮/刷新按钮/关闭二次确认提示）按 State → Domain `buildSwapActiveOrderView` 渲染，无订单时不渲染；`mountSwapRouteInfoPanel` 仍渲染路由/报价提示；`mountSwapActiveOrderPanel` 为历史兼容导出（视图已不使用）；
   16. `mountPerpMarketsSheetPanel` (`#perp-market-list`) / `mountPerpFundingInfoPanel` / `mountPerpChartHudPanel`：渲染永续选币弹窗、资金费率说明与 K 线交互 HUD；
   17. `mountEarnStakeSheetPanel` / `mountEarnValidatorsPanel`：渲染质押锁仓档位/回执与验证节点列表；
   18. `mountMiningTelemetryPanel` / `mountMiningWorkersPanel` / `mountWcSessionsPanel` / `mountWcProposalPanel` / `mountDAppBookmarksPanel` / `mountDAppApprovePanel`：渲染 Pearl 矿机遥测与矿工、WalletConnect 会话与审批、DApp 浏览器书签与签名审批；
   19. `TokenIconBadge` 与 `components/ui/`（`ActionButton`、`EmptyState`、`StatusBadge`、`ToastBanner`）：共享 UI 原语与图标徽章（覆盖全部视图与弹窗；`showToast` 通过 `mountToastBanner` 挂载至 `#toast-host` 并渲染 `#toast`）；
-  20. `useWalletStore.js`：微任务合并通知（`notifyFrameworkState`）与按 topic 订阅（`wallet`, `nav`, `contacts`, `balances`, `earn`, `perp`, `swap`, `limit`, `receive`, `lang`，语言切换仅通过 `lang` topic 触发单次重绘），以及 `useLang` / `useActiveWallet` hooks；`jsQR` 通过 `src/jsqr-lazy.js` 按需懒加载。
+  20. `PerpTpSlSheetPanel`（`src/app/components/PerpTradePanel.jsx`，`#sheet-perp-tpsl` 弹窗体）：持仓卡片止盈止损弹窗的合约/强平价行、TP/SL 草稿输入与「清除/确认提交」按钮的唯一渲染实现；草稿单向写 `state.perp.tpDraft|slDraft`，提交由旧层从 state 读取（不再反读 DOM），打开时按仓位真实触发价重置、成功提交后清空草稿。
+  21. `useWalletStore.js`：微任务合并通知（`notifyFrameworkState`）与按 topic 订阅（`wallet`, `nav`, `contacts`, `balances`, `earn`, `perp`, `swap`, `limit`, `receive`, `lang`，语言切换仅通过 `lang` topic 触发单次重绘），以及 `useLang` / `useActiveWallet` hooks；`jsQR` 通过 `src/jsqr-lazy.js` 按需懒加载。
 
 ---
 
@@ -56,6 +57,7 @@
    - 默认核心币种 (`NEAR`, `PRL`, `QTC`, `SOL`, `ETH`, `BNB`, `BTC`) 常驻展示，其余非核心代币在余额 `> 0` 时自动展示；
    - 非核心且总价值 `< $0.05` 的有余额代币自动归入底部【小额资产】折叠抽屉；
    - **交互规范（已废弃首页内联展开子链抽屉）**：点击任意资产行，**直接打开 OKX 风格代币详情弹窗 (`openTokenDetailSheet(symbolKey)`)**。
+   - **实现归属（2026-12-01）**：聚合/可见性/排序/小额拆分在 `src/domain/wallet/token-list.mjs`（静态表在 `token-list-tables.mjs`），列表渲染唯一实现是 `src/app/components/TokenListPanel.jsx`（`#home-unified-asset-list` 为 PanelSlot），Hero（账户短地址/总资产 USD/注册入口/WC 角标）唯一写入者是 `src/app/components/HomePanel.jsx`；旧分片 `050/070` 只推视图模型，不再直写 DOM。
 
 ### 2.2 代币详情弹窗 (`sheet-token-detail`) 与 OKX Web3 风格交易记录
 1. **多链网络筛选胶囊 (`#token-detail-chains`)**：
@@ -82,6 +84,7 @@
    - 输入或扫码粘贴收款地址后，自动识别目标网络（`NEAR` / `Solana` / `EVM 10 链选择胶囊` / `Pearl` / `Bitcoin`）并校验 Checksum；
    - **同链转账**：直接构建对应链原生或代币转账交易签名广播；
    - **跨链直转（源链 != 目标链）**：输入地址与金额后，**350ms 防抖自动在后台发起 `dry: true` 1Click 跨链预询价**，在路由预览栏实时显示精确预估到账金额；点击【确认发送】时复用预询价结果立即调起生物识别/PIN，验证通过后请求正式充值地址并签名广播。
+3. **本地前置校验与多收款人保护**：收款地址 → 金额精度 → 余额/Gas 预留 → 跨链能力全部在本地完成，任一步失败都不会发起 RPC/聚合器请求；余额不足提示统一为 `XXX 余额不足 (当前可用: ...)`。一次粘贴多个收款人时先去重，去重后仍多于一个则明确拒绝；切换币种/来源链无条件清空金额与 Max/旧报价，避免跨币种残留。
 
 ### 2.4 闪兑 (`view-swap` - Market Mode)
 1. **超级聚合询价 (`fetchLiveSwapQuoteAsync`)**：
@@ -91,10 +94,18 @@
      - 源链 Gas 采用 15s TTL 实时预估 (`estimateLiveNativeGasAsync`)，与 Max 计算及执行前校验完全同源：NEAR 按路由查询 `view_account(storage_usage)` 与合约 `storage_balance_of`（未注册才计入 `storage_balance_bounds.min`），Solana 结合 `getRecentPrioritizationFees` 实时优先费及新 SPL ATA 租金 (`0.00203928 SOL`)；
      - 跨链二段 `DEST_DEX` 支持 **Auto（实时动态扣留，实现近零残留）** 与 **Extra（额外预留）** 两档模式 (`estimateDestDexGasAsync`)；
      - 执行预览与生物识别前后 (`reconcileSwapLiveGasBeforeSignAsync`) 若 15s Gas 缓存过期会自动复核，Max 模式下小幅涨价自动微调金额并刷新报价，暴涨则中断提示。
-2. **多阶段跨链订单追踪与续签 (`renderSwapOrderCard`)**：
-   - 订单卡片实时轮询状态；
+2. **多阶段跨链订单追踪与续签 (`SwapOrdersPanel` + 旧层 `renderSwapOrderCard`)**：
+   - 卡片内容全部由 Preact 面板按 State 渲染（旧层只推 State，零 `innerHTML`/`textContent`/`classList`）；刷新按钮 loading、提交凭证 loading 与关闭二次确认提示都是 `st.swap` 上的瞬时 UI 状态，由面板渲染，不落盘；
+   - 「完成」关闭订单时，若仍有未完成的后续步骤，第一次点击只在卡片内给出提示（`该订单仍有后续步骤未完成，再次点击“完成”将放弃自动跟进`），6 秒内再次点击才真正关闭；第二阶段正在执行时一律拦截；
+   - 订单卡片实时轮询状态；订单进入终态（成功/失败/已退款）或没有充值地址时自动停止轮询，后续交付失败则停止自动轮询、交给用户手动续跑；
+   - 多段路由的阶段划分固定（源链出金 → 跨链入金 → NEAR 兑换 → 跨链出金 → 目标链 DEX，或 Arc 的 源链出金 → Base 中继 → Arc 兑换），已完成的阶段不会重放，任一阶段失败后不再继续后续阶段；
    - 对包含第二/第三阶段自动跟单 (`hasPendingSwapFollowUp`) 的跨链订单，醒目提示当前所处阶段（如 `阶段 1/2：跨链桥接中，到账后自动执行阶段 2 兑换`）；
    - 若因切后台/锁屏或网络抖动导致后续阶段未自动完成，高亮展示 **【继续完成第二阶段兑换】** 按钮与提示说明。
+3. **多段执行的前置准入（无假执行）**：
+   - 任何"已广播"判定只认真实 `txHash`：源链转出、SOL/Arc 第一段、Arc 中继、PRL 桥出各段缺 `txHash` 一律按失败中止，不再把空结果当成功推进下一段；失败段之后的所有阶段永久阻断；
+   - 桥订单（1Click/Relay）必须同时满足"有充值地址 + 上游未判失败"，否则在发源链交易前停下；
+   - PRL / NEAR USDC 转入充值地址前先本地核对转出金额与已知余额（余额未知时交给链层校验），余额不足直接提示"余额不足 (当前可用: …)"，不打到 RPC；
+   - 中继/桥收款地址：需要在本链继续做 DEX 后续段时必须收进本人地址，只有一步直达才允许第三方地址。
 
 ### 2.5 限价单 (`view-swap` - Limit Mode)
 1. **多链限价协议**：
@@ -108,11 +119,13 @@
    - 展示账户总权益、可用保证金、未实现盈亏及入金/划转按钮（支持一键跨链闪兑入金、Arbitrum USDC 桥接、Spot<->Perp 互转及提现）；
    - 支持 **⭐ 自选 / 加密合约 / 美股与商品 (`xyz:` 等 HIP-3 市场) / 全部** 分类筛选、搜索及按成交量/最新价/24h涨跌幅排序；
    - 点击任意合约星标 `★` 实时收藏/取消收藏（精确匹配含大小写前缀的 `m.name` 如 `xyz:CRCL`），点击行进入合约交易页。
+   - **自选与筛选的渲染归属（Preact 单源）**：列表行、星标状态、`⭐ 自选 (n)` 数量均由 Preact（`PerpOverviewPanel` + `PerpsView`）按状态渲染，自选读写协议在 Domain（`src/domain/perps/favorites.mjs`，持久化键 `near_ca_perp_favorites_v1`），前端单源为 `src/app/store/usePerpFavorites.js`；旧分片 `160-perps-core` 只保留无框架环境（Node 单测/降级）的等价读写并委托到该单源，不再各自维护一份自选状态，也不会重复插入列表 DOM。
 2. **OKX 风格专业交易页 (`#perp-trade-panel`，3 卡片极简布局)**：
    - **卡片 1：头部行情条 + 常驻 Canvas/SVG K 线图 (`161-perps-chart.part.js` + `161b-perps-chart-canvas.part.js`)**：头部支持长合约名省略号截断与 375px 窄屏零溢出（保留返回、币对、24h 涨跌与自选星标）；周期栏支持 5 个常用快捷周期 + `更多 ▾` 按钮（`#sheet-perp-intervals` 弹窗覆盖 Hyperliquid 全部 14 个真实周期 `1m/3m/5m/15m/30m/1h/2h/4h/8h/12h/1d/3d/1w/1M`，支持编辑固定 1~5 个常用周期与 `localStorage` 持久化偏好，选中非快捷周期时按钮高亮展示当前周期）；浏览器端采用常驻 `<canvas class="perp-chart-canvas">` 与离屏 `baseCanvas` 底图缓存实现 60fps 平滑单指平移（`6px` 死区）及双指缩放（`touch-action: pan-y` 保障页面纵向滑动），Node 单测与无 Canvas 环境自动降级为 SVG (`renderPerpCandleSvg`)；采用 L1 内存 LRU 与 L2 独立持久化键 (`near_ca_perp_candles_v1`) 增量拉取历史 K 线并结合 WS `candle` 实时更新尾柱；移除遮挡最新 K 线的右侧绿框价格/倒计时胶囊（仅保留 `#00ec97` 轻量水平虚线），点按/长按 K 线时自动避让当前柱体左右停靠带 4 位年份的 **10 项浮窗 HUD**（日内 `YYYY/MM/DD HH:mm`、日线及以上 `YYYY/MM/DD`，X 轴在日线及以上或跨年/历史窗口自动补齐年份，Zero CLS），点击 K 线图之外任意区域立刻关闭详情并清除十字线；Arbitrum 充值页保持极简（移除常态 ETH 行与底部黄色提示框，仅在本地校验 ETH 手续费不足时拦截提示，精确 `estimateGas * 1.2` 与 `maxPriorityFeePerGas === 0n` 兼容，未同步 USDC 余额显示 `--`，无 `Gas` 技术术语）；
    - **卡片 2：左 57% 下单区 + 右 43% 实时盘口 (`PerpOrderbookSidePanel`)**：
      - 盘口顶部展示 1h 资金费率与结算倒计时，WebSocket `l2Book`（含 3s 无推送自动 HTTP 回退兜底）实时驱动买卖 8 档深度（左价格 / 右数量）与底部 `B xx% / S xx%` 买卖力量比例条，点击档位价格自动填入限价框；
      - 下单面板支持逐仓/全仓切换、内联杠杆滑块 (`#perp-leverage-slider`，`1x ~ Max`)、市价/限价/只做Maker (Post-Only)、0%/25%/50%/75%/100% 保证金快捷圆点、只减仓 (`Reduce-Only`)、附带止盈/止损 (`TP/SL`) 及垂直堆叠双色操作按钮（`买入(做多)` / `卖出(做空)`）；
+     - **下单前置校验顺序（全本地，任何交易所请求之前）**：TP/SL 触发价的语法/范围/方向错误（非数字、`<= 0`、多空方向错）只依赖用户输入与参考价，**先于**「缺少限价价格 / 可用保证金不足 / 最小名义不足」等账户或参数依赖类阻断原因上报（`162` 计算并与 `163` 的提交校验共用同一参考价口径）；保证金校验本身不被弱化，TP/SL 合法时余额不足仍在本地拦截且零请求；
    - **底部仓位与委托管理 (`PerpBottomListPanel`)**：
      - **当前持仓**：完整 6 宫格展示持仓数量、保证金、预估强平价、开仓均价、实时标记价、收益率 ROE% 与已设止盈止损价，支持【反手】、【止盈/止损设置弹窗】（完整中英双语标签与留空清除提示）、【市价平仓】及【一键全平】；
      - **当前委托**：区分普通限价单与条件止盈止损单（显示触发价 `Trigger` 并支持点击【修改】），支持单笔撤单与【全部撤单】；

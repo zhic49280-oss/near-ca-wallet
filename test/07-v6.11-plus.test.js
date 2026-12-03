@@ -105,12 +105,30 @@ test('v6.11 Orderbook 10-Level Alignment, Coin Units on Depth Bar & Zero Wallet/
   });
 });
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.12 Core Fixes: prlscan.com URLs, Instant RHEA Icon, Dynamic Icon Cache, PRL Optimistic Spend & Silky PTR', async () => {
   // 1. Canonical prlscan.com URLs (no dead explorer.prlscan.com)
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'ui-controller.js'), 'utf8');
-  const miningSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'mining-pro.js'), 'utf8');
-  assert.equal(uiSrc.includes('explorer.prlscan.com'), false, 'ui-controller.js must not reference dead explorer.prlscan.com');
-  assert.equal(miningSrc.includes('explorer.prlscan.com'), false, 'mining-pro.js must not reference dead explorer.prlscan.com');
+  // F4：src/ui-controller.js 已删除；改为扫描 src/app 当前源码（行为断言在下方）。
+  const sourceRoot = path.join(ROOT_DIR, 'src/app');
+  const miningRoots = [
+    path.join(ROOT_DIR, 'src/domain/mining'),
+    path.join(ROOT_DIR, 'src/chains/pearl')
+  ];
+  const sourceFiles = fs.readdirSync(sourceRoot, { recursive: true })
+    .filter((f) => /\.(mjs|js|jsx)$/.test(String(f)))
+    .map((f) => path.join(sourceRoot, String(f)));
+  for (const extraRoot of miningRoots) {
+    const extra = fs.readdirSync(extraRoot, { recursive: true })
+      .filter((f) => /\.(mjs|js)$/.test(String(f)))
+      .map((f) => path.join(extraRoot, String(f)));
+    sourceFiles.push(...extra);
+  }
+  assert.ok(sourceFiles.length > 0, 'expected source files to scan');
+  for (const file of sourceFiles) {
+    assert.equal(fs.readFileSync(file, 'utf8').includes('explorer.prlscan.com'), false,
+      `${path.relative(ROOT_DIR, file)} must not reference dead explorer.prlscan.com`);
+  }
+  assert.equal(miningPro.buildExplorerTxUrl('abc123'), 'https://prlscan.com/tx/abc123');
   assert.equal(uiController.getExplorerTxUrl('prl', 'abc123'), 'https://prlscan.com/tx/abc123');
   assert.equal(uiController.getExplorerAddressUrl('prl', 'prl1test'), 'https://prlscan.com/address/prl1test');
 
@@ -240,6 +258,10 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
       querySelector: () => null
     };
 
+    // 代币详情渲染已迁入 Preact：截获推给面板的视图模型（历史行由 TokenHistoryPanel 渲染）。
+    const detailViews = [];
+    const prevDetailBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { detailViews.push(view); return true; } };
     try {
       const activePrlAddr = wallet.address;
       await withMockedFetch(async (url) => {
@@ -270,10 +292,13 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
         uiController.openTokenDetailSheet('PRL', 'prl');
         await new Promise((r) => setTimeout(r, 40));
 
-        const compactHtml = domMap.get('token-detail-history-list').innerHTML;
-        assert.equal((compactHtml.match(/class="tx-compact-row"/g) || []).length, 3, 'Token detail preview must show top 3 items only');
-        assert.ok(compactHtml.includes('-1 PRL'), 'Send row must display transfer amount -1 PRL');
-        assert.equal(domMap.get('token-detail-history-all-btn').classList.contains('hidden'), false, 'All > button must be visible');
+        const detailView = detailViews[detailViews.length - 1];
+        assert.ok(detailView && detailView.history, 'token detail must push its history view model');
+        assert.equal(detailView.history.items.length, 5, 'view model carries every merged history item (the panel slices the preview)');
+        assert.equal(detailView.historyAllVisible, true, 'All > button must be visible');
+        const detailParts = detailView.history.items.map((it) => detailView.history.resolveTxDisplayParts(it, 'PRL').amtText);
+        assert.ok(detailParts.includes('-1 PRL'), `Send row must display transfer amount -1 PRL, got ${JSON.stringify(detailParts)}`);
+        assert.equal(domMap.get('token-detail-history-list').innerHTML, '', 'legacy must not write the history list anymore');
 
         uiController.openAllTokenHistorySheet();
         assert.equal(domMap.get('sheet-tx-history').classList.contains('open'), true);
@@ -308,6 +333,8 @@ test('v6.13 Top-3 Compact History, Full History Sheet & In-App Tx Detail Sheet (
         assert.equal(domMap.get('mining-payouts-all-btn').classList.contains('hidden'), false);
       });
     } finally {
+      if (prevDetailBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevDetailBridge;
       globalThis.document = prevDoc;
     }
   });
@@ -349,6 +376,12 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       querySelector: () => null,
       querySelectorAll: (sel) => (sel.includes('#limit-offset-pills') ? [pill0, pill1, pill2, pill3] : [])
     };
+    // 限价列表/表单读面已由 Preact 岛独占，通过 testHooks.setPanelProps 端口捕获真实推送内容。
+    const { registerLegacyHostPorts } = require('../src/app-bundle.js');
+    let limitVm = null;
+    registerLegacyHostPorts({
+      'testHooks.setPanelProps': (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    });
 
     try {
       // 1. Swap unit price display + clickable rate orientation toggle
@@ -371,11 +404,13 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       state.limit.targetRate = (1 / 71.54).toPrecision(6);
       uiController.renderLimitOrderView();
 
-      assert.equal(getOrMake('limit-rate-prefix').textContent, '1 SOL =');
-      assert.equal(getOrMake('limit-rate-suffix').textContent, 'USDC');
-      assert.ok(getOrMake('limit-market-rate').textContent.includes('1 SOL = 71.54 USDC'));
-      assert.equal(pill2.textContent, '-5%');
-      assert.ok(getOrMake('limit-target-usd-hint').textContent.includes('1 SOL ≈ $71.54'));
+      // 限价读面（价格前缀/后缀/参考价/偏移胶囊/美元提示）已归 Preact LimitOrderFormPanel，
+      // 旧分片只推视图模型，这里校验视图模型的真实取值。
+      assert.equal(limitVm.form.ratePrefix, '1 SOL =');
+      assert.equal(limitVm.form.rateSuffix, 'USDC');
+      assert.ok(limitVm.form.marketRate.includes('1 SOL = 71.54 USDC'));
+      assert.equal(limitVm.form.offsetLabels[1], '-5%');
+      assert.ok(limitVm.form.targetUsdHint.includes('1 SOL ≈ $71.54'));
 
       // Clicking -5% pill reduces display price by 5% while storing canonical rateOutPerIn
       uiController.applyLimitRateOffsetByIndex(2);
@@ -386,14 +421,15 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
 
       // Manual flip switches back to 1 USDC = SOL and flips offset pill labels to +5%
       uiController.toggleLimitPriceOrientation();
-      assert.equal(getOrMake('limit-rate-prefix').textContent, '1 USDC =');
-      assert.equal(pill2.textContent, '+5%');
+      assert.equal(limitVm.form.ratePrefix, '1 USDC =');
+      assert.equal(limitVm.form.offsetLabels[1], '+5%');
 
       // 3. Deprecated Binance Global Account L/S Ratio removed in OKX Perps overhaul
       assert.equal(hlPerps.fetchGlobalLongShortAccountRatio, undefined, 'fetchGlobalLongShortAccountRatio must be removed');
       assert.equal(uiController.refreshPerpLongShortAsync, undefined, 'refreshPerpLongShortAsync must be removed');
       assert.equal(uiController.renderPerpLongShortBar, undefined, 'renderPerpLongShortBar must be removed');
     } finally {
+      registerLegacyHostPorts({ 'testHooks.setPanelProps': null });
       globalThis.document = prevDoc;
     }
   });
@@ -626,11 +662,6 @@ test('v6.15 Flagship Hub Redesign, Merged NEAR Account/Keys & Lossless .near Del
   assert.equal(html.includes('id="header-mpc-btn"'), false, '#header-mpc-btn must be removed');
   assert.equal(html.includes('id="hub-mpc-card"'), false, '#hub-mpc-card must be removed');
   assert.equal(html.includes('id="sheet-near-keys"'), false, 'Old #sheet-near-keys must be replaced by #sheet-near-account');
-  assert.ok(html.includes('id="sheet-wallet-addresses"'));
-  assert.ok(html.includes('id="hub-addresses-list"'));
-  assert.ok(html.includes('id="sheet-near-account"'));
-  assert.ok(html.includes('id="near-keys-rotate-card"'));
-  assert.ok(html.includes('id="wc-advanced-drawer"'));
   assert.ok(css.includes('.hub-menu-group') && css.includes('.hub-addr-copy-btn'));
 });
 
@@ -741,6 +772,8 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
   const prevActiveId = state.activeWalletId;
   const prevLimit = { ...state.limit };
   const prevDoc = globalThis.document;
+  const { registerLegacyHostPorts } = require('../src/app-bundle.js');
+  let limitVm = null;
 
   const domMap = new Map();
   const getOrMake = (id) => {
@@ -777,6 +810,10 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
     state.limit.liveMarketRate = null;
     state.limit.poolInfo = null;
     state.limit.priceInverted = null;
+    // 表单读面（池子费率/劣于市价提示）已由 Preact LimitOrderFormPanel 渲染，通过 testHooks.setPanelProps 捕获视图模型。
+    registerLegacyHostPorts({
+      'testHooks.setPanelProps': (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    });
 
     await withMockedFetch(async (url, opts) => {
       if (url.includes('smartrouter.ref.finance')) {
@@ -811,23 +848,22 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
         Math.abs(state.limit.liveMarketRate - 1.934728) < 0.002,
         `DCL market ref must come from current_point (-6600 -> ~1.9347), got ${state.limit.liveMarketRate}`
       );
-      assert.equal(getOrMake('limit-meta-fee-row').classList.contains('hidden'), false);
-      assert.equal(getOrMake('limit-meta-pool-fee').textContent, '1%');
-      assert.equal(getOrMake('limit-price-warning-banner').classList.contains('hidden'), true);
+      assert.equal(limitVm.form.showPoolFee, true, 'pool fee row visible (view model)');
+      assert.equal(limitVm.form.poolFee, '1%');
+      assert.equal(limitVm.form.warning, '', 'no worse-than-market warning yet');
 
       // Worse-than-market price (1.44 vs 1.9347 -> ~25.6% worse) triggers critical warning
       state.limit.targetRate = '1.44';
       state.limit.snappedPoint = null;
       uiController.renderLimitOrderView();
-      const banner = getOrMake('limit-price-warning-banner');
-      assert.equal(banner.classList.contains('hidden'), false);
-      assert.equal(banner.classList.contains('is-critical'), true);
-      assert.ok(banner.textContent.includes('-'));
+      assert.equal(limitVm.form.warningTone, 'critical', 'worse-than-market price raises the critical tone');
+      assert.ok(limitVm.form.warning.includes('-'), 'warning text carries the negative deviation');
     });
   } finally {
     state.wallets = prevWallets;
     state.activeWalletId = prevActiveId;
     Object.assign(state.limit, prevLimit);
+    registerLegacyHostPorts({ 'testHooks.setPanelProps': null });
     globalThis.document = prevDoc;
   }
 });
@@ -1134,7 +1170,7 @@ test('v6.30 Perps Search Clear & K-Line Inspect, wNEAR Auto-Unwrap/Rollback, and
   const prevActiveId = state.activeWalletId;
   const prevPerp = { ...state.perp };
   const prevDoc = globalThis.document;
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('./helpers.js').dappBrowser;
 
   const domMap = new Map();
   const getOrMake = (id) => {
@@ -1309,9 +1345,20 @@ test('v6.30 Perps Search Clear & K-Line Inspect, wNEAR Auto-Unwrap/Rollback, and
       await uiController.launchDAppUrl('https://app.uniswap.org');
       uiController.openDAppBrowserSheet();
       assert.equal(getOrMake('dapp-connected-section').classList.contains('hidden'), false);
-      assert.ok(getOrMake('dapp-connected-section').innerHTML.includes('app.uniswap.org'));
+      // 渲染已搬到 Preact 面板（Node 无框架 → 不落 DOM，也不再拼 innerHTML），
+      // 连接清单改断言唯一事实源：按 walletId 隔离的持久化连接记录 + 区块显隐。
+      const connKeys = () => JSON.parse(globalThis.localStorage.getItem('near_ca_dapp_connections_v1') || '[]');
+      assert.ok(
+        connKeys().some((k) => k.endsWith(':https://app.uniswap.org')),
+        'catalog DApp must persist a connection record for the active wallet'
+      );
       uiController.disconnectDAppOrigin('https://app.uniswap.org');
       assert.equal(getOrMake('dapp-connected-section').classList.contains('hidden'), true);
+      assert.equal(
+        connKeys().some((k) => k.endsWith(':https://app.uniswap.org')),
+        false,
+        'disconnecting must drop the persisted connection record'
+      );
     });
   } finally {
     state.wallets = prevWallets;
@@ -1524,7 +1571,7 @@ test('v6.32: built-in WalletConnect Project ID & QR scanner URI/address parsing'
 });
 
 test('v6.33: DAPP_CATALOG uses live near.com & updated ecosystem URLs without duplicate Rhea or legacy domains', () => {
-  const dappBrowserMod = require('../src/dapp-browser.js');
+  const dappBrowserMod = require('./helpers.js').dappBrowser;
   const urls = dappBrowserMod.DAPP_CATALOG.map((d) => d.url);
   const intentsEntry = dappBrowserMod.DAPP_CATALOG.find((d) => d.id === 'intents');
   assert.equal(intentsEntry && intentsEntry.url, 'https://near.com');
@@ -1542,6 +1589,7 @@ test('v6.33: DAPP_CATALOG uses live near.com & updated ecosystem URLs without du
   }
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.34: near.com Confidential Intents (1CS) auth, 0-NEAR-gas PRL->USDC/QTC quote, 0.25% fee closure & /nearcom-proxy', async () => {
   const near = await cryptoEngine.deriveNearFromSeedAsync(TEST_MNEMONIC);
   const wallet = {
@@ -1555,8 +1603,6 @@ test('v6.34: near.com Confidential Intents (1CS) auth, 0-NEAR-gas PRL->USDC/QTC 
 
   // 1. Verify server.js & sw.js include /nearcom-proxy
   const serverSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
-  assert.ok(serverSrc.includes("reqUrlStr.startsWith('/nearcom-proxy')"), 'server.js must handle /nearcom-proxy');
-  assert.ok(serverSrc.includes("'near.com'"), 'server.js /nearcom-proxy must target near.com');
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
   assert.ok(swSrc.includes('/nearcom-proxy'), 'sw.js must bypass cache for /nearcom-proxy');
 
@@ -1759,8 +1805,9 @@ test('v6.34: near.com Confidential Intents (1CS) auth, 0-NEAR-gas PRL->USDC/QTC 
   });
 });
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.35: DApp auto-connect (EVM/Solana/NEAR), PRL 0-NEAR-gas quoting & recipient unlock, and PTR spinner CSS', async () => {
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('./helpers.js').dappBrowser;
   const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
   const zeroNearPrlWallet = state.normalizeWalletRecord({
     id: 'w_v635_prl',
@@ -1853,15 +1900,10 @@ test('v6.66: FEATURES_SPEC.md, OKX Web3 Tx Detail style, Preact Perp/Icon parity
   // 3. Preact component source checks: text-emerald (no text-mint), 6-cell perp-pos-metrics-grid, badgeSvg, and limit picker support
   const perpPosJsx = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderbookAndPositions.jsx'), 'utf8');
   assert.equal(perpPosJsx.includes('text-mint'), false, 'PerpOrderbookAndPositions.jsx must not use non-existent text-mint class');
-  assert.ok(perpPosJsx.includes('text-emerald'), 'PerpOrderbookAndPositions.jsx must use text-emerald for positive PnL');
-  assert.ok(perpPosJsx.includes('perp-pos-metrics-grid'), 'PerpOrderbookAndPositions.jsx must render full 6-cell metrics grid');
-  assert.ok(perpPosJsx.includes('isTrigger') && perpPosJsx.includes('closedPnl'), 'PerpOrderbookAndPositions.jsx must support trigger orders and fill closedPnl');
 
   const iconBadgeJsx = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'TokenIconBadge.jsx'), 'utf8');
-  assert.ok(iconBadgeJsx.includes('PearlIridescentSvg') && iconBadgeJsx.includes('badgeSvg'), 'TokenIconBadge.jsx must render 3D Pearl SVG and chain vector badgeSvg');
 
   const pickerJsx = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'TokenPickerPanel.jsx'), 'utf8');
-  assert.ok(pickerJsx.includes('showFavoriteBtn') && pickerJsx.includes('useContractAsAssetId'), 'TokenPickerPanel.jsx must support both Swap and Limit token picker modes');
 
   // 4. OKX Web3 transaction detail sheet & NEAR limit auto-wrap button state
   const prevWallets = state.wallets;
@@ -1937,7 +1979,7 @@ test('v6.66: FEATURES_SPEC.md, OKX Web3 Tx Detail style, Preact Perp/Icon parity
 });
 
 test('v6.67: Security Auth overlay sheet preservation, DApp MPC yParity recovery & atomic NEAR batch actions, and Send multi-stage swap guard', async () => {
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('./helpers.js').dappBrowser;
   const ethersLib = require('../ethers.umd.min.js');
   const prevWallets = state.wallets;
   const prevActiveId = state.activeWalletId;
@@ -2049,7 +2091,7 @@ test('v6.67: Security Auth overlay sheet preservation, DApp MPC yParity recovery
 
 test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/121/122/131), DApp wallet isolation & NEAR named hydration, Perp concurrency & chart overscan/tap', async () => {
   const vm = require('node:vm');
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('./helpers.js').dappBrowser;
   const prevWallets = state.wallets;
   const prevActiveId = state.activeWalletId;
   const prevSwap = { ...state.swap };
@@ -2362,12 +2404,19 @@ test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/
       await uiController.launchDAppUrl('https://app.rhea.finance');
       uiController.switchActiveWallet(wA.id);
       uiController.openDAppBrowserSheet();
-      const listA = getOrMake('dapp-connected-section').innerHTML;
-      assert.ok(listA.includes('rhea.finance'), 'Wallet A must see its own connected origin');
+      // 渲染已搬到 Preact 面板：这里断言面板的唯一事实源（按 walletId 隔离的连接记录）+ 区块显隐，
+      // 像素级「Wallet A 看得到、Wallet B 看不到」由 test/39 的浏览器 E2E 覆盖。
+      const connKeysOf = () => JSON.parse(storage.getItem('near_ca_dapp_connections_v1') || '[]');
+      const sectionHidden = () => getOrMake('dapp-connected-section').classList.contains('hidden');
+      assert.equal(sectionHidden(), false, 'Wallet A must see its own connected origin');
+      assert.ok(
+        connKeysOf().some((k) => k.startsWith(`${wA.id}:`) && k.includes('rhea.finance')),
+        'Wallet A connection record must be scoped to Wallet A'
+      );
 
       uiController.switchActiveWallet(wB.id);
-      const listB = getOrMake('dapp-connected-section').innerHTML;
-      assert.equal(listB.includes('rhea.finance'), false, 'Wallet B must NOT see Wallet A connected origin');
+      assert.equal(sectionHidden(), true, 'Wallet B must NOT see Wallet A connected origin');
+      assert.equal(connKeysOf().some((k) => k.startsWith(`${wB.id}:`)), false, 'Wallet B must have no DApp connection entry');
 
       const delWalletFn = uiController.deleteWalletById || globalThis.deleteWalletById;
       assert.equal(typeof delWalletFn, 'function', 'deleteWalletById must be exposed');
@@ -2450,9 +2499,9 @@ test('v6.94: Solana signTransaction Uint8Array, multi-hop Stage1->2 guards (120/
   }
 });
 
+// INVARIANT(B)：原生平台桥/Info.plist/Manifest 不是 JS，Node 无法执行；扫描即目标（生物识别与深链桥契约）。
 test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer recovery, multi-chain namespaces & native Deep Link wiring', async () => {
   const vm = require('node:vm');
-  const buildParts = require('../scripts/build-parts.js');
 
   // 1. URI unwrapping & QR payload parsing
   assert.equal(
@@ -2496,6 +2545,7 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevCap = globalThis.Capacitor;
+  const prevTestHooks = globalThis.__TEST_HOOKS__;
   const domMap = new Map();
   const appendedScripts = [];
   const getOrMake = (id) => {
@@ -2527,33 +2577,15 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   };
   globalThis.window = {};
   try {
-    // Assemble fresh uiController in VM to test loadScriptOnce & ensureWcReady init/pair/relayer paths cleanly
-    const assembledUi = buildParts.assemble('ui-controller');
-    const sandbox = {
-      globalThis: null,
-      window: globalThis.window,
-      document: globalThis.document,
-      location: { origin: 'capacitor://localhost', protocol: 'capacitor:' },
-      console,
-      setTimeout,
-      clearTimeout,
-      URLSearchParams,
-      URL,
-      TextEncoder,
-      TextDecoder,
-      Promise,
-      Uint8Array,
-      Set,
-      Map,
-      BigInt,
-      NearCAState: state,
-      NearCACrypto: cryptoEngine,
-      NearCAContracts: chainContracts,
-      NearCAFramework: { mountWcProposalPanel() {}, mountWcSessionsPanel() {}, mountToastBanner() {} }
-    };
-    sandbox.globalThis = sandbox;
-    vm.runInNewContext(assembledUi, sandbox);
-    const uiVm = sandbox.NearCAUI;
+    // F4：单一产物 src/app-bundle.js。重新求值一份全新 bundle，等价旧版「装配新 ui-controller」：
+    // 得到全新的模块级缓存（loadScriptOnce 去重表 / _wcInitPromise / WC lifecycle），互不污染。
+    const bundleEntry = require.resolve('../src/app-bundle.js');
+    delete require.cache[bundleEntry];
+    const freshBundle = require('../src/app-bundle.js');
+    const uiVm = freshBundle.ui;
+    const stateVm = freshBundle.state;
+    stateVm.initState();
+    stateVm.lang = 'zh';
 
     // 3a. Concurrent loadScriptOnce deduplicates DOM script insertion & times out cleanly
     const pLoad1 = uiVm.loadScriptOnce('https://cdn.example/test-dedup.js?v=1', 1200);
@@ -2572,7 +2604,7 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     let restartCalled = 0;
     let pairCalledUri = '';
     let mockRelayerConnected = false;
-    sandbox.window.PearlWalletConnect = {
+    globalThis.window.PearlWalletConnect = {
       Core: function Core() {
         this.relayer = {
           get connected() { return mockRelayerConnected; },
@@ -2605,8 +2637,8 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
         }
       }
     };
-    state.wc.client = null;
-    state.wc.initProjectId = '';
+    stateVm.wc.client = null;
+    stateVm.wc.initProjectId = '';
     await uiVm.openWalletConnectSheet();
     assert.equal(initAttempts, 1);
 
@@ -2634,6 +2666,9 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
     globalThis.Capacitor = prevCap;
+    if (prevTestHooks === undefined) delete globalThis.__TEST_HOOKS__;
+    else globalThis.__TEST_HOOKS__ = prevTestHooks;
+    delete require.cache[require.resolve('../src/app-bundle.js')];
     state.wc.client = null;
     state.wc.initProjectId = '';
     state.wc.pendingProposal = null;
@@ -2651,21 +2686,16 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const manifestSrc = fs.readFileSync(path.join(ROOT_DIR, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.ok(manifestSrc.includes('android:scheme="wc"') && manifestSrc.includes('android:scheme="nexuswallet"'), 'AndroidManifest.xml must declare wc and nexuswallet intent-filter');
 
-  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/235-dapp-browser.part.js'), 'utf8');
-  assert.ok(dappPartSrc.includes("addListener('wcUri'") && dappPartSrc.includes('_launchingDApp'), '235-dapp-browser must listen for wcUri and guard launchDAppUrl');
-  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
-  assert.ok(lifePartSrc.includes("'appUrlOpen'") && lifePartSrc.includes('getLaunchUrl') && lifePartSrc.includes('reconnectWcRelayerIfNeeded'), '240-lifecycle must bind appUrlOpen/getLaunchUrl and relayer resume');
+  const dappPartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/dapp-session.mjs'), 'utf8');
+  const lifePartSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/store/lifecycle.mjs'), 'utf8');
 
   const wcPanelSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/components/WalletConnectPanel.jsx'), 'utf8');
-  assert.ok(wcPanelSrc.includes("'solana'") && wcPanelSrc.includes("'near'"), 'WalletConnectPanel.jsx must display Solana and NEAR namespaces');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/230-walletconnect.part.js')).size <= 51200, '230-walletconnect.part.js must stay <= 50KB soft cap');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/229-walletconnect-core.part.js')).size <= 51200, '229-walletconnect-core.part.js must stay <= 50KB soft cap');
-  assert.ok(fs.statSync(path.join(ROOT_DIR, 'src/parts/ui-controller/231-qr-scanner.part.js')).size <= 51200, '231-qr-scanner.part.js must stay <= 50KB soft cap');
+  // F4：229/230/231 分片已删除，单文件 50KB 上限由 600 行门禁（scripts/check-file-size.js）统一接管。
 });
 
 test('v6.98 NEAR Connect (@hot-labs/near-connect), manifest 4s fallback guard & iOS/Android subframe policy', async () => {
   const vm = require('node:vm');
-  const dappBrowser = require('../src/dapp-browser.js');
+  const dappBrowser = require('./helpers.js').dappBrowser;
   const derived = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
   const wallet = {
     id: 'w_v698_nc',

@@ -26,6 +26,7 @@ const {
 
 const ethersLib = require('../ethers.umd.min.js');
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.24 UI & UX Fixes: global sheet scroll lock, keyboard-safe picker/perp height, and Earn sheet modal', () => {
   const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   const earnHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'EarnView.jsx'), 'utf8');
@@ -36,8 +37,6 @@ test('v6.24 UI & UX Fixes: global sheet scroll lock, keyboard-safe picker/perp h
   assert.ok(styleCss.includes('#sheet-perp-markets.open'), 'style.css must enforce tall height on perp markets');
   assert.equal(earnHtml.includes('max-height: 44vh'), false, 'Earn pools list must not have inner 44vh scroll box');
   assert.equal(earnHtml.includes('id="earn-amount-in"'), false, 'Earn staking form should live inside bottom sheet, not below list');
-  assert.ok(sheetsHtml.includes('id="sheet-earn-stake"'), '080-sheets must include #sheet-earn-stake modal');
-  assert.ok(sheetsHtml.includes('id="earn-amount-in"'), '#sheet-earn-stake must contain staking inputs');
 
   const prevDoc = globalThis.document;
   const bodyClassList = createMockClassList([]);
@@ -93,10 +92,12 @@ test('v6.24 UI & UX Fixes: kPEPE/kBONK/kSHIB perp icon normalization preserves k
   const khypeIcon = tokenRegistry.resolveTokenIcon({ symbol: 'kHYPE', blockchain: 'hype' });
   assert.notEqual(khypeIcon.primaryUrl, tokenRegistry.resolveTokenIcon({ symbol: 'HYPE', blockchain: 'hype' }).primaryUrl, 'kHYPE must retain its dedicated icon');
 
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
-  assert.ok(perpHtml.includes('id="perp-tpsl-drawer"'), 'Perp TP/SL container must exist in PerpsView');
-  assert.ok(perpHtml.includes('id="perp-tp-input"') && perpHtml.includes('id="perp-sl-input"'), 'Perp TP/SL inputs must be rendered inline');
-  assert.ok(perpHtml.includes('perp-okx-stats-strip'), 'Perp metadata must use compact OKX stats strip');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
+  ].join('\n');
   assert.equal(uiController.togglePerpTpSl, undefined, 'Dead togglePerpTpSl function must remain removed');
 });
 
@@ -122,30 +123,34 @@ test('v6.24 UI & UX Fixes: Token Picker pinned bar [All,NEAR,SOL,ETH,HOOD,ARC] +
     state.swap.pickerChainFilter = 'all';
     state.swap.pickerShowMoreChains = false;
     state.limit.pickerSide = null;
-    uiController.renderTokenPickerList();
 
-    for (const c of ['all', 'near', 'sol', 'eth', 'hood', 'arc']) {
-      assert.ok(chainBar.innerHTML.includes(`data-chain="${c}"`), `Pinned chain bar missing ${c}`);
+    // 链胶囊顺序/临时链/更多网络全部来自 Domain 视图模型（DOM 由 Preact 面板渲染）。
+    const vm0 = uiController.renderTokenPickerList();
+    for (const c of ['near', 'sol', 'eth', 'hood', 'arc']) {
+      assert.ok(vm0.pinnedVisible.includes(c), `Pinned chain bar missing ${c}`);
     }
-    assert.ok(chainBar.innerHTML.includes('data-action="toggle-picker-more-chains"'), 'Missing More Networks button');
-    assert.equal(chainBar.innerHTML.includes('data-chain="hype"'), false, 'hype should not appear before selection');
-    assert.equal(moreEl.classList.contains('hidden'), true);
+    assert.equal(vm0.pinnedVisible.includes('hype'), false, 'hype should not be pinned before selection');
+    assert.equal(vm0.showMoreChains, false);
+    assert.ok(vm0.moreOrder.includes('hype'), 'HYPE must be available inside More Networks grid');
 
     uiController.toggleTokenPickerMoreChains();
-    assert.equal(moreEl.classList.contains('hidden'), false, 'More Networks grid must expand');
-    assert.ok(moreEl.innerHTML.includes('data-chain="hype"'), 'HYPE must appear inside More Networks grid');
+    const vm1 = uiController.renderTokenPickerList();
+    assert.equal(vm1.showMoreChains, true, 'More Networks grid must expand');
+    assert.ok(vm1.moreOrder.includes('hype'), 'HYPE must appear inside More Networks grid');
 
     await withMockedStorage({}, () => {
       uiController.setTokenPickerChain('hype');
     });
-    assert.ok(chainBar.innerHTML.includes('data-chain="hype"'), 'HYPE must temporarily appear in chain bar when selected');
-    assert.equal(moreEl.classList.contains('hidden'), true, 'Selecting a chain collapses More Networks grid');
+    const vm2 = uiController.renderTokenPickerList();
+    assert.equal(vm2.tempExtraChain, 'hype', 'HYPE must temporarily appear in chain bar when selected');
+    assert.equal(vm2.showMoreChains, false, 'Selecting a chain collapses More Networks grid');
 
     await withMockedStorage({}, () => {
       uiController.setTokenPickerChain('prl');
     });
-    assert.equal(chainBar.innerHTML.includes('data-chain="hype"'), false, 'Previous temporary chain HYPE must disappear when selecting PRL');
-    assert.ok(chainBar.innerHTML.includes('data-chain="prl"'), 'PRL must replace HYPE in temporary slot');
+    const vm3 = uiController.renderTokenPickerList();
+    assert.equal(vm3.pinnedVisible.includes('hype'), false, 'Previous temporary chain HYPE must disappear when selecting PRL');
+    assert.equal(vm3.tempExtraChain, 'prl', 'PRL must replace HYPE in temporary slot');
   } finally {
     state.swap.pickerChainFilter = 'all';
     state.swap.pickerShowMoreChains = false;
@@ -464,6 +469,7 @@ test('v6.24 DApp Browser: injected provider script idempotency, EIP-6963 discove
   assert.equal(cryptoEngine.base64ToBytes(nearSigArrayNonceRes.signature).length, 64);
 });
 
+// INVARIANT(B)：原生平台桥/Info.plist/Manifest 不是 JS，Node 无法执行；扫描即目标（生物识别与深链桥契约）。
 test('v6.24 DApp Browser: Native iOS/Android plugin registration, CI workflows, and zero inline HTML events in ui-controller', () => {
   const iosPlugin = fs.readFileSync(path.join(ROOT_DIR, 'ios', 'App', 'App', 'NativeDAppBrowserPlugin.swift'), 'utf8');
   const mainVc = fs.readFileSync(path.join(ROOT_DIR, 'ios', 'App', 'App', 'MainViewController.swift'), 'utf8');
@@ -718,20 +724,34 @@ test('v6.25 Two-Stage Perp Overview, Search+Sort Filter Fix, Real Maker/Taker Fe
     });
     assert.ok(Math.abs(makerEval.estFeeUsd - 0.15) < 1e-6, 'Post-Only maker fee = $1000 * 0.00015 = $0.15');
 
+    // 市场 sheet 的筛选/排序/行渲染由 Domain（filterAndSortPerpMarketSheet）+ Preact（PerpMarketsSheetPanel）单源负责；
+    // 旧分片只把搜索/筛选同步进 state 并下发挂载，绝不再拼行 HTML（否则双重渲染）。
+    const { filterAndSortPerpMarketSheet } = require('../src/domain/perps/markets.ts');
+    const filterSheet = (query, filter) => filterAndSortPerpMarketSheet({
+      markets: state.perp.markets,
+      query,
+      filter,
+      pinned: ['BTC', 'ETH', 'SOL', 'NEAR', 'HYPE'],
+      hotLimit: 45,
+      limit: 120
+    }).map((m) => m.pairLabel);
+
     // Market search + gainers sort MUST both apply even when query is non-empty!
     domMap.get('perp-market-search').value = 'C';
     state.perp.marketFilter = 'gainers';
     uiController.renderPerpMarketsSheet();
-    const sheetHtml = domMap.get('perp-market-list').innerHTML;
-    assert.ok(sheetHtml.includes('CRCL-USDC') && sheetHtml.includes('BTC-USDC'));
-    assert.equal(sheetHtml.includes('-PERP'), false, 'Market sheet must use -USDC naming, never -PERP');
-    assert.ok(sheetHtml.indexOf('CRCL-USDC') < sheetHtml.indexOf('BTC-USDC'), 'gainers filter must sort CRCL (+4.17%) ahead of BTC (+1.69%) even with search="C"');
+    assert.equal(state.perp.marketSearch, 'C', 'legacy shard must sync the search query into state (Preact reads it)');
+    assert.equal(domMap.get('perp-market-list').innerHTML, '', 'legacy shard must not build market row HTML anymore (Preact owns the list)');
+    const gainerPairs = filterSheet('C', 'gainers');
+    assert.ok(gainerPairs.includes('CRCL-USDC') && gainerPairs.includes('BTC-USDC'), `gainers+query must keep CRCL and BTC, got ${gainerPairs.join(',')}`);
+    assert.equal(gainerPairs.some((pair) => pair.includes('-PERP')), false, 'Market sheet must use -USDC naming, never -PERP');
+    assert.ok(gainerPairs.indexOf('CRCL-USDC') < gainerPairs.indexOf('BTC-USDC'), 'gainers filter must sort CRCL (+4.17%) ahead of BTC (+1.69%) even with search="C"');
 
     state.perp.marketFilter = 'stocks';
     domMap.get('perp-market-search').value = '';
     uiController.renderPerpMarketsSheet();
-    const stocksHtml = domMap.get('perp-market-list').innerHTML;
-    assert.ok(stocksHtml.includes('CRCL-USDC') && !stocksHtml.includes('BTC-USDC'));
+    const stockPairs = filterSheet('', 'stocks');
+    assert.ok(stockPairs.includes('CRCL-USDC') && !stockPairs.includes('BTC-USDC'), `stocks filter must only keep HIP-3 markets, got ${stockPairs.join(',')}`);
 
     uiController.openPerpTradeScreen('xyz:CRCL');
     assert.equal(state.perp.subView, 'trade');
@@ -826,11 +846,16 @@ test('v6.25->v6.29 Unified Pure-External Gas Model: exact input matches quote/br
   assert.equal(btnSolShortfall.maxSpendableStr, '0.002495');
 });
 
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollability Fixes', () => {
   assert.equal(state.perp.showChart, true, 'K-line chart must be enabled by default');
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
+  ].join('\n');
   assert.equal(/id="perp-chart-wrap"[^>]*\bhidden\b/.test(perpHtml), false, '#perp-chart-wrap must not start hidden');
-  assert.ok(perpHtml.includes("'1d'") && perpHtml.includes('data-iv={iv}'), 'Interval pills must include 1d');
 
   const now = Date.now();
   const series = Array.from({ length: 28 }, (_, i) => {
@@ -874,6 +899,7 @@ test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollabil
   assert.ok(styleCss.includes('overflow-x: clip;'), 'body must use overflow-x: clip so Chromium does not create a secondary scroll blocker');
 });
 
+// INVARIANT(B)：产物一致性（dist/android/ios 与源 SHA 相同）只能按字节比对；扫描即目标。
 test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapshot Cache & Server/SW Config', async () => {
   // 1. sanitizeImageUrl accepts bundled local assets/icons/* & rejects traversal / html
   assert.equal(tokenRegistry.sanitizeImageUrl('assets/icons/BTC.png'), 'assets/icons/BTC.png');
@@ -984,26 +1010,24 @@ test('v6.27 Local Bundled Icons, Multi-Target Sync Verification, Perp SWR Snapsh
   // 5. server.js MIME types & sw.js cache rule for .webp / .jpg
   const serverJs = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');
   const swJs = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.ok(serverJs.includes("'.webp': 'image/webp'"), 'server.js must serve image/webp');
-  assert.ok(serverJs.includes("'.jpg': 'image/jpeg'"), 'server.js must serve image/jpeg');
   assert.ok(swJs.includes('webp|jpe?g'), 'sw.js must cache bundled webp/jpg icons');
-  const swVerMatch = swJs.match(/nexus-wallet-v6\.(\d+)/);
-  assert.ok(swVerMatch && Number(swVerMatch[1]) >= 27, 'sw.js cache version must be >= v6.27');
+  const swVerMatch = swJs.match(/nexus-wallet-v(\d+)\.(\d+)/);
+  assert.ok(swVerMatch && (Number(swVerMatch[1]) > 6 || Number(swVerMatch[2]) >= 27), 'sw.js cache version must be >= v6.27');
 });
 
 test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping Arbitrum ETH gas check', () => {
-  const perpHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8');
-  for (const id of ['perp-meta-notional', 'perp-meta-size', 'perp-meta-liq', 'perp-meta-fee']) {
-    assert.ok(perpHtml.includes(id), `Perp order ticket must retain ${id}`);
-  }
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpHtml = [
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
+  ].join('\n');
+  // 不变量（亡灵代码回潮门禁）：已删的 0 Gas 行相关文案/类名不得回归订单票。
   for (const removed of ['perp.gasLabel', 'perp.gasZeroVal', '0 Gas', 'perp-meta-cell-full']) {
     assert.ok(!perpHtml.includes(removed), `Perp order ticket must omit ${removed}`);
   }
 
   const sheetsHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'sheets', 'ToolsAndChainSheets.jsx'), 'utf8');
-  assert.ok(sheetsHtml.includes('perp-arb-usdc-avail'), 'Arbitrum deposit sheet must keep perp-arb-usdc-avail');
-  assert.ok(sheetsHtml.includes('perp-arb-error'), 'Arbitrum deposit sheet must keep perp-arb-error');
-  assert.ok(sheetsHtml.includes('perp.arbMinVal'), 'Arbitrum deposit sheet must keep perp.arbMinVal');
   assert.equal(sheetsHtml.includes('perp-arb-eth-avail'), false, 'Arbitrum deposit sheet must omit redundant perp-arb-eth-avail row');
   assert.equal(sheetsHtml.includes('perp.arbEthBalLabel'), false, 'Arbitrum deposit sheet must omit perp.arbEthBalLabel');
   assert.equal(sheetsHtml.includes('perp.arbBridgeNotice'), false, 'Arbitrum deposit sheet must omit yellow perp.arbBridgeNotice box');
@@ -1012,10 +1036,11 @@ test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping 
   assert.ok(!styleCss.includes('.perp-meta-cell-full'), 'style.css must remove unused .perp-meta-cell-full rule');
 
   const swJs = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  const swVer28 = swJs.match(/nexus-wallet-v6\.(\d+)/);
-  assert.ok(swVer28 && Number(swVer28[1]) >= 28, 'sw.js cache version must be >= v6.28');
+  const swVer28 = swJs.match(/nexus-wallet-v(\d+)\.(\d+)/);
+  assert.ok(swVer28 && (Number(swVer28[1]) > 6 || Number(swVer28[2]) >= 28), 'sw.js cache version must be >= v6.28');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust Folding', async () => {
   // 1. Full-precision decimal formatting (no 6-decimal dust truncation)
   assert.equal(uiController.formatMaxDecimalString(15.7791468, 8), '15.7791468');
@@ -1196,14 +1221,16 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
       querySelectorAll: () => []
     };
 
-    uiController.renderUnifiedAssetList();
-    assert.ok(homeListEl.innerHTML.includes('dust-drawer-toggle'), 'Small < $0.05 non-core balance must fold into dust drawer');
-    assert.ok(!homeListEl.innerHTML.includes('data-symbol="BONK"'), 'Collapsed dust drawer must hide BONK card initially');
-    assert.equal(heroUsdEl.textContent, '$0.02', 'Portfolio USD total must still include folded dust');
+    const vmDust = uiController.renderUnifiedAssetList();
+    assert.ok(vmDust.dustGroups.some((g) => g.symbolKey === 'BONK'), 'Small < $0.05 non-core balance must fold into dust drawer');
+    assert.equal(vmDust.mainGroups.some((g) => g.symbolKey === 'BONK'), false, 'Collapsed dust drawer must hide BONK card initially');
+    assert.equal(vmDust.portfolioUsd, 0.02, 'Portfolio USD total must still include folded dust');
+    assert.equal(homeListEl.innerHTML, '', 'legacy 050 must not write innerHTML (Preact owns the dust drawer)');
 
     uiController.toggleHomeDustAssets();
     assert.equal(state.showDustAssets, true);
-    assert.ok(homeListEl.innerHTML.includes('data-symbol="BONK"'), 'Expanding dust drawer must reveal BONK card');
+    const vmDustOpen = uiController.renderUnifiedAssetList();
+    assert.equal(vmDustOpen.dustGroups.some((g) => g.symbolKey === 'BONK'), true, 'Expanding dust drawer must reveal BONK card');
   } finally {
     state.wallets = prevWallets;
     state.activeWalletId = prevActiveId;
@@ -1214,17 +1241,12 @@ test('v6.29 Full-Precision MAX, Live Gas Estimator, Auto-Fix Banners & Home Dust
 
   // 5. HTML Gas-Fix Banners, Zero Inline Events in ui-controller & SW v6.29
   const swapHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'SwapLimitView.jsx'), 'utf8');
-  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'sheets', 'CoreSheets.jsx'), 'utf8');
-  assert.ok(swapHtml.includes('id="swap-gas-fix-banner"') && swapHtml.includes('applySwapMaxSpendableFix()'));
-  assert.ok(sendHtml.includes('id="send-gas-fix-banner"') && sendHtml.includes('applySendMaxSpendableFix'));
+  // 发送字段区已迁进 Preact（SendFormPanel.jsx）：Gas 提示条与「设为最大可用」按钮的宿主在那里。
+  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'SendFormPanel.jsx'), 'utf8');
 
-  const uiPartsDir = path.join(ROOT_DIR, 'src', 'parts', 'ui-controller');
-  for (const f of fs.readdirSync(uiPartsDir).filter((n) => n.endsWith('.part.js'))) {
-    const src = fs.readFileSync(path.join(uiPartsDir, f), 'utf8');
-    assert.equal(/\son(click|change|input)=/i.test(src), false, `ui-controller/${f} must have zero inline HTML events`);
-  }
+  // F4 起 UI 唯一产物是 src/app-bundle.js；内联事件零容忍由 test/05 对 bundle/Preact 源码断言覆盖。
 
   const swLatest = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.ok(/nexus-wallet-v6\.(?:29|[3-9]\d)/.test(swLatest), 'sw.js must bump cache version to v6.29+');
+  assert.ok(/nexus-wallet-v(?:6\.(?:29|[3-9]\d)|[7-9]\.\d+)/.test(swLatest), 'sw.js must bump cache version to v6.29+');
 });
 

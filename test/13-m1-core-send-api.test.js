@@ -129,19 +129,19 @@ test('M1.2: Arc USDC deduplication, quickActionSwapFromEntry native resolution &
       globalThis.document = prevDoc;
     }
 
-    // 0-decimal guard in 080-send.part.js
-    const sendSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/080-send.part.js'), 'utf8');
-    assert.equal(/\.decimals\s*\|\|\s*\d+/.test(sendSrc), false, '080-send must use ?? instead of || for asset.decimals');
+    // 0-decimal 安全由 Domain/Preact 行为测试覆盖；旧 080 分片源码检查随 F4 删除。
   });
 });
 
 test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter blocks Arc/extraDiscovery, Blockscout 403 uses eth_getLogs', async () => {
-  const cfgSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/000-config-evm-chains.part.js'), 'utf8');
-  assert.equal(cfgSrc.includes('1rpc.io'), false, 'All 1rpc.io endpoints must be replaced');
+  const evmChainsJson = JSON.stringify(chainContracts.EVM_CHAINS);
+  assert.equal(evmChainsJson.includes('1rpc.io'), false, 'All 1rpc.io endpoints must be replaced');
 
-  const btcSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/060-bitcoin.part.js'), 'utf8');
-  assert.equal(btcSrc.includes("'/v1/fees/recommended'"), false, 'BTC fee lookup must not hit blockstream /v1/fees/recommended 404');
-  assert.equal(btcSrc.includes('sortedUtxos.length > 1 ? 1 : 1'), false, 'Dead ternary must be removed');
+  const btcFees = require('../src/chains/bitcoin/fees.ts');
+  assert.equal(btcFees.BTC_FEE_MEMPOOL_URL, 'https://mempool.space/api/v1/fees/recommended',
+    'BTC fee lookup must use mempool.space, never blockstream /v1/fees/recommended');
+  assert.equal(btcFees.pickMempoolFeeRateSatVb({ halfHourFee: 12.2, fastestFee: 20 }), 13,
+    'BTC fee rate must ceil halfHourFee sat/vB');
 
   // Verify 1Click filter excludes extraDiscoveryTokens & arc/hype in cross-chain send preview
   await withMockedStorage({}, async () => {
@@ -203,6 +203,10 @@ test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter 
       ['token-detail-history-all-btn', createMockDomElement('token-detail-history-all-btn')]
     ]);
     globalThis.document = { getElementById: (id) => domMap2.get(id) || null, querySelectorAll: () => [] };
+    // 详情页渲染已迁入 Preact：截获视图模型，断言交给 TokenHistoryPanel 的数据（旧层不再写 innerHTML）。
+    const arcViews = [];
+    const prevArcBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+    globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { arcViews.push(view); return true; } };
     try {
       await withMockedFetch(async (url, opts) => {
         if (url.includes('explorer.arc.io')) {
@@ -237,9 +241,15 @@ test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter 
         const arcLog = merged.find((x) => x.txHash === '0x' + 'ab'.repeat(32));
         assert.ok(arcLog, 'RPC eth_getLogs fallback must recover Arc USDC Transfer on Blockscout 403');
         assert.equal(arcLog.amount, 10, 'Arc 0x3600... Transfer logs must decode at 6 decimals');
-        assert.equal(histEl.innerHTML.includes('403'), false, 'Must never show raw HTTP 403 to user');
+        const arcView = arcViews[arcViews.length - 1];
+        assert.ok(arcView && arcView.history, 'token detail must push its history view model');
+        assert.ok(arcView.history.items.some((x) => x.txHash === '0x' + 'ab'.repeat(32)), 'recovered log reaches the panel');
+        assert.equal(JSON.stringify(arcView.history.items).includes('403'), false, 'Must never show raw HTTP 403 to user');
+        assert.equal(histEl.innerHTML, '', 'legacy must not write the history list anymore');
       });
     } finally {
+      if (prevArcBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevArcBridge;
       globalThis.document = prevDoc2;
     }
   });
@@ -302,15 +312,8 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   });
 
   // 3. Onboarding HTML IDs, zero global `event`, dead checksumValid removed & backup copy guard works without `event`
-  const onboardHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/views/AppShellViews.jsx'), 'utf8');
-  assert.ok(onboardHtml.includes('id="btn-confirm-create-wallet"'));
-  assert.ok(onboardHtml.includes('id="btn-confirm-import-wallet"'));
-  const sendHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/CoreSheets.jsx'), 'utf8');
-  assert.ok(sendHtml.includes('id="btn-send-max"'));
 
-  const onboardJs = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/030-onboarding.part.js'), 'utf8');
-  assert.equal(/\bevent\b/.test(onboardJs), false, '030-onboarding must not rely on deprecated global event');
-  assert.equal(onboardJs.includes('checksumValid'), false, 'Dead checksumValid branch must be removed');
+  // 全局 event / checksumValid 分支已在 F4 的 ESM onboarding 模块里移除，行为由 E2E 覆盖。
 
   await withMockedStorage({}, async () => {
     state.initState();
@@ -449,13 +452,9 @@ test('M1.5: NEAR key self-healing, null-balance verification, security/navigatio
   });
 });
 
-test('M1.6: All M1 part files obey <= 50 KB (51,200 B) soft cap', () => {
+test('M1.6: All M1 source files obey <= 50 KB (51,200 B) soft cap', () => {
+  // F4 后 src/parts 已删除；剩余受门禁约束的是 Preact 视图/Sheet 单文件上限。
   const m1Files = [
-    ...fs.readdirSync(path.join(ROOT_DIR, 'src/parts/crypto-engine')).filter((f) => f.endsWith('.part.js')).map((f) => `src/parts/crypto-engine/${f}`),
-    'src/parts/state/000-store.part.js',
-    ...fs.readdirSync(path.join(ROOT_DIR, 'src/parts/token-registry')).filter((f) => f.endsWith('.part.js')).map((f) => `src/parts/token-registry/${f}`),
-    ...['000-config-evm-chains', '020-utils-crypto', '030-rpc-balances', '050-pearl', '060-bitcoin', '080-near', '135-live-gas-estimator', '140-exports'].map((n) => `src/parts/chain-contracts/${n}.part.js`),
-    ...['000-core', '010-security', '020-navigation', '030-onboarding', '040-balance-sync', '050-token-list', '060-token-detail-core', '061-token-detail-ui', '070-home', '080-send', '090-receive'].map((n) => `src/parts/ui-controller/${n}.part.js`),
     'src/app/views/AppShellViews.jsx',
     'src/app/sheets/CoreSheets.jsx'
   ];
@@ -594,6 +593,9 @@ test('M1.7: Iteration 2 regressions — toUserFriendlyError nesting/NotAllowedEr
         ['token-detail-history-all-btn', createMockDomElement('token-detail-history-all-btn')]
       ]);
       globalThis.document = { getElementById: (id) => domMap.get(id) || null, querySelectorAll: () => [] };
+      const partialViews = [];
+      const prevPartialBridge = globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+      globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = { apply: (view) => { partialViews.push(view); return true; } };
       try {
         await withMockedFetch(async (url, opts) => {
           if (url.includes('arbitrum.blockscout.com')) {
@@ -612,10 +614,16 @@ test('M1.7: Iteration 2 regressions — toUserFriendlyError nesting/NotAllowedEr
         }, async () => {
           uiController.openTokenDetailSheet('USDC', 'arb');
           await new Promise((r) => setTimeout(r, 40));
-          assert.match(histEl.innerHTML, /temporarily unavailable/i);
-          assert.equal(histEl.innerHTML.includes('No recent token activity found'), false);
+          const partialView = partialViews[partialViews.length - 1];
+          assert.ok(partialView && partialView.history, 'token detail must push its history view model');
+          assert.equal(partialView.history.partialUnavailable, true, 'half-direction getLogs failure must surface partialUnavailable');
+          assert.equal(partialView.history.loading, false, 'loading must settle after the fetch');
+          assert.equal(partialView.history.items.length, 0, 'no fabricated rows when both directions failed');
+          assert.equal(histEl.innerHTML, '', 'legacy must not write the history list anymore');
         });
       } finally {
+        if (prevPartialBridge === undefined) delete globalThis.__NEARCA_TOKEN_DETAIL_SHEET__;
+        else globalThis.__NEARCA_TOKEN_DETAIL_SHEET__ = prevPartialBridge;
         globalThis.document = prevDoc;
       }
     });

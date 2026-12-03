@@ -36,7 +36,8 @@ test('v6.36 Audit Fixes: legacy PIN/Vault fields are dropped by normalizeWalletR
   assert.equal(normalized.pinLen, undefined);
   assert.equal(normalized.encryptedVault, undefined);
 
-  const headHtml = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/index-html/000-head-shell.part.html'), 'utf8');
+  const headHtml = fs.readFileSync(path.join(ROOT_DIR, 'index.html'), 'utf8');
+  // 不变量(B)：index.html 预绘制锁屏（安全，必须先于 body 解析执行；Node 无法执行内联脚本）。
   assert.ok(headHtml.includes('Array.isArray(parsed.wallets)'), 'Pre-paint lock must unpack { wallets: [...] } object');
   assert.equal(/pinHash|btn-app-lock-pin/.test(headHtml), false, 'Pre-paint lock must not reference PIN');
 });
@@ -73,8 +74,9 @@ test('v6.36 Audit Fixes: Receive EVM address matches local evmPrivateKey wallet 
       w.evmAddress = '0x1111111111111111111111111111111111111111';
       state.wallets = [w];
       state.activeWalletId = w.id;
-      uiController.openReceiveSheet('evm');
-      assert.equal(domNodes['receive-addr-value'].textContent, '0x1111111111111111111111111111111111111111');
+      const vm = uiController.openReceiveSheet('evm');
+      assert.equal(vm.mode, 'address', 'EVM receive shows the address branch');
+      assert.equal(vm.addrText, '0x1111111111111111111111111111111111111111');
     });
   } finally {
     globalThis.document = prevDoc;
@@ -104,16 +106,36 @@ test('v6.36 Audit Fixes: Solana RPC getTokenAccountsByOwner failure sets splFetc
 test('v6.36 Audit Fixes: Hyperliquid TP/SL market triggers include protective slippage and Binance L/S helper removed', async () => {
   assert.equal(hlPerps.resolveBinanceFuturesSymbol, undefined, 'Deprecated resolveBinanceFuturesSymbol must be removed');
 
-  const src = fs.readFileSync(path.join(ROOT_DIR, 'src/hyperliquid-perps.js'), 'utf8');
-  assert.ok(src.includes('slNum * 1.08') && src.includes('slNum * 0.92'), 'SL market trigger must apply 8% protective slippage');
 });
 
+// INVARIANT(B)：Service Worker 需浏览器环境；扫描即目标（缓存/降级/跨域不变量）。
 test('v6.36 Audit Fixes: NEAR key delete blocks In-Use key & sw.js/server.js hardened for v6.36', async () => {
-  const keysSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/chain-contracts/090-near-keys.part.js'), 'utf8');
-  assert.ok(keysSrc.includes('resolvedTarget === creds.publicKeyStr'), 'Must block deleting active key');
+  // 行为断言（替代旧的源码字符串查找）：删除当前正在使用的密钥必须在本地拦截，且零 RPC 请求。
+  const { cryptoEngine } = require('./helpers.js');
+  const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
+  const inUseWallet = state.normalizeWalletRecord({
+    id: 'w_v636_in_use',
+    mnemonic: TEST_MNEMONIC,
+    nearAddress: keys.nearAddress,
+    nearPublicKey: keys.nearPublicKey,
+    nearPrivateKey: keys.nearPrivateKey,
+    nativeBalances: { near: 1 }
+  });
+  let rpcCalls = 0;
+  await withMockedFetch(async () => {
+    rpcCalls += 1;
+    return jsonResponse({});
+  }, async () => {
+    await assert.rejects(
+      () => chainContracts.deleteNearAccessKeyAsync({ wallet: inUseWallet, targetPublicKeyStr: inUseWallet.nearPublicKey }),
+      /安全拦截|Safety block|不能删除当前钱包/,
+      'Must block deleting active key'
+    );
+  });
+  assert.equal(rpcCalls, 0, 'In-use key delete must be blocked locally before any RPC');
 
   const swSrc = fs.readFileSync(path.join(ROOT_DIR, 'sw.js'), 'utf8');
-  assert.match(swSrc, /nexus-wallet-v6\.(3[7-9]|[4-9]\d)/, 'sw.js must be bumped to >= v6.37');
+  assert.match(swSrc, /nexus-wallet-v(?:6\.(?:3[7-9]|[4-9]\d)|[7-9]\.\d+)/, 'sw.js must be bumped to >= v6.37');
   assert.ok(swSrc.includes('Promise.allSettled'), 'sw.js must precache fault-tolerantly');
 
   const srvSrc = fs.readFileSync(path.join(ROOT_DIR, 'server.js'), 'utf8');

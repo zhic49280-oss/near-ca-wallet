@@ -1,0 +1,28 @@
+// Infra 层 · 首屏最小出口（仅导出启动/首页/发送/余额/价格/安全/存储所需模块；
+// 质押池 / WalletConnect / DApp / Bridges 由各自功能包按需合入）。
+//
+// 例外：hyperliquid/perp-refresh.mjs 必须留在首屏 —— 合约页每次刷新都从 platform.infra 取
+// createPerpRefreshRunner，完整 infra 是由 hub-tools 功能包在 boot 后异步注册的，
+// 若这里不导出，冷启动直接切到合约页会拿不到 runner 而永久停在「正在加载」。
+export * from './http.ts';
+export * from './rpc-pool.ts';
+export * from './balance-fanout.ts';
+export * from './prices.ts';
+export * from './prices-catalog.ts';
+export * from './prices-arc.ts';
+export * from './oneclick.ts';
+export * from './token-catalog.ts';
+export * from './token-icon-map.ts';
+export * from './token-icon-local-map.ts';
+export * from './token-icon-utils.ts';
+export * from './token-chains.ts';
+export * from './token-icons.ts';
+export * from './token-catalog-core.ts';
+export * from './token-catalog-dex.ts';
+export * from './token-catalog-index.ts';
+export * from './storage/index.ts';
+export * from './vault/index.ts';
+export { crypto, clearPbkdf2Cache } from './crypto/index.ts';
+export * from './lazy-script-loader.ts';
+export * from './sheet-registry.ts';
+export * from './hyperliquid/perp-refresh.ts';

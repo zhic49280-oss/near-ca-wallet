@@ -1,5 +1,5 @@
 import { h } from 'preact';
-import { useLang } from '../store/useWalletStore.js';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
 
 function defaultShortenAddr(addr, head = 10, tail = 8) {
   const s = String(addr || '');
@@ -14,7 +14,7 @@ export function ContactsPanel({
   shortenAddr
 }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
   if (!contacts || contacts.length === 0) {

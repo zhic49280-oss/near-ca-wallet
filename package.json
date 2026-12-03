@@ -4,20 +4,33 @@
   "description": "NEAR Account-Centric Chain Abstraction Self-Custody Wallet (NEAR Intents NEP-413 + MPC v1.signer + Multi-Chain Smart Contracts)",
   "main": "server.js",
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
     "test:e2e": "node --test test/90-browser-e2e.test.js",
+    "inventory": "node scripts/legacy-inventory.js",
     "probe:mainnet": "node scripts/probe-mainnet.mjs",
     "start": "node server.js",
-    "build": "node scripts/build-parts.js && node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js",
-    "sync": "npm run build"
+    "build": "node scripts/build-jsqr.js && npx vite build && npx vite build --config vite.node.config.mjs && node scripts/sync-assets.js",
+    "sync": "npm run build",
+    "test:unit": "vitest run",
+    "check:deps": "node scripts/check-dep-boundary.js",
+    "check:file-size": "node scripts/check-file-size.js",
+    "check:legacy": "node scripts/check-legacy-freeze.js",
+    "check:ui-globals": "node scripts/check-ui-globals.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run typecheck && npm run test:unit && npm test",
+    "clean:dev": "node scripts/dev-cleanup.mjs",
+    "clean:dev:dry": "node scripts/dev-cleanup.mjs --dry-run"
   },
   "type": "commonjs",
   "license": "ISC",
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",
+    "dependency-cruiser": "^18.9.0",
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",
     "preact": "^11.2.0",
-    "vite": "^8.3.8"
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2"
   }
 }

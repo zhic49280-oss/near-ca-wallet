@@ -1,9 +1,13 @@
 import { h } from 'preact';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
 import { useLang } from '../store/useWalletStore.js';
+import { usePerpFavorites } from '../store/usePerpFavorites.js';
 
 export function PerpOverviewPanel({ rows = [], emptyText = '', formatPerpPx, rowAction = 'open-perp-trade', selectedCoin = '' }) {
   useLang();
+  // 自选状态由 Preact 单源（Domain 存储协议 + 本层订阅）渲染，不再依赖旧分片下发的 rows[].isFav：
+  // 点星即在本组件内立即反映，无需等 162 整页重算 props。
+  const { isFavorite } = usePerpFavorites();
   if (!Array.isArray(rows) || rows.length === 0) {
     return (
       <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '14px 0' }}>
@@ -28,6 +32,7 @@ export function PerpOverviewPanel({ rows = [], emptyText = '', formatPerpPx, row
           : '--';
         const pxText = m.markPx && typeof formatPerpPx === 'function' ? `$${formatPerpPx(m.markPx)}` : '--';
         const isSelected = Boolean(selectedCoin && m.name === selectedCoin);
+        const isFav = isFavorite(m.name);
 
         return (
           <div
@@ -55,10 +60,10 @@ export function PerpOverviewPanel({ rows = [], emptyText = '', formatPerpPx, row
                   justifyContent: 'center',
                   padding: 0,
                   fontSize: '13px',
-                  color: m.isFav ? '#fbbf24' : 'var(--text-muted)'
+                  color: isFav ? '#fbbf24' : 'var(--text-muted)'
                 }}
               >
-                {m.isFav ? '★' : '☆'}
+                {isFav ? '★' : '☆'}
               </button>
               <TokenIconBadge symbol={m.name} blockchain="hype" size={26} showChainBadge={false} />
               <div className="flex flex-col min-w-0" style={{ gap: '1px' }}>

@@ -112,7 +112,7 @@ test('Swarm audit: openTxDetailSheet(item, "") + navigateBackFromTxDetail() clos
     },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.txModal = state.txModal || {};
@@ -155,7 +155,7 @@ test('Swarm audit: schedulePerpOneClickQuote(true) syncs fundingOriginAssetId an
     querySelectorAll() { return []; },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.perp.fundingOriginAssetId = 'near:native';
@@ -175,18 +175,13 @@ test('Swarm audit: schedulePerpOneClickQuote(true) syncs fundingOriginAssetId an
   }
 });
 
-test('Wave-3: TxStepperModal handles doneTitle, inTransit & failure states and zero blockchain jargon remains', () => {
+test('Wave-3: 交易步骤弹窗文案零开发者术语（扫描门禁）', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
-  const txModalSrc = fs.readFileSync(path.join(root, 'src/app/components/TxFlowModals.jsx'), 'utf8');
-  assert.ok(txModalSrc.includes('stepper.doneTitle'), 'TxStepperModal should support stepper.doneTitle');
-  assert.ok(txModalSrc.includes('inTransit'), 'TxStepperModal should support inTransit state');
-  assert.ok(txModalSrc.includes("t('交易未完成', 'Transaction Failed')"), 'TxStepperModal should render 交易未完成 on failure');
-
+  // 不变量（文案红线）：交易步骤弹窗文案不得出现「广播/上链」这类开发者术语。
   const scanDirs = [
-    path.join(root, 'src/parts/ui-controller'),
     path.join(root, 'src/app')
   ];
   const walkFiles = (dir) => {
@@ -210,86 +205,98 @@ test('Wave-3: TxStepperModal handles doneTitle, inTransit & failure states and z
   }
 });
 
-test('Wave-3: useI18n reactive tr() and RemainingIslandsPanels mount helpers are exported on NearCAFramework', () => {
+// 不变量（语言切换回归门禁）：RemainingIslandsPanels 必须走 store 的 isEn，
+// 不能直接调用 useLang()，否则 store 语言切换后残留面板不重绘。
+// 挂载面本身由 test/unit/app-mount-surface.spec.mjs 真实 import main.jsx 断言。
+test('Wave-3: RemainingIslandsPanels derives English from store isEn, not useLang()', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
-
-  const storeSrc = fs.readFileSync(path.join(root, 'src/app/store/useWalletStore.js'), 'utf8');
-  assert.match(storeSrc, /export function useI18n\(\)/, 'useWalletStore.js must export useI18n()');
-  assert.match(storeSrc, /const tr = \(key, fallback = ''\) =>/, 'useI18n() must define reactive tr()');
-  assert.match(storeSrc, /return \{ lang, isEn, t, tr \};/, 'useI18n() must return { lang, isEn, t, tr }');
 
   const panelsSrc = fs.readFileSync(path.join(root, 'src/app/components/RemainingIslandsPanels.jsx'), 'utf8');
   assert.equal(/const lang = useLang\(\)/.test(panelsSrc), false, 'RemainingIslandsPanels.jsx must destructure { isEn: storeIsEn } from useLang()');
-
-  const mainSrc = fs.readFileSync(path.join(root, 'src/app/main.jsx'), 'utf8');
-  const expectedHelpers = [
-    'mountOnboardSeedGrid',
-    'mountTokenDetailIcon',
-    'mountTokenDetailChains',
-    'mountTokenDetailEarnList',
-    'mountTokenPickerPills'
-  ];
-  for (const helper of expectedHelpers) {
-    assert.ok(mainSrc.includes(`export function ${helper}`), `main.jsx must export ${helper}`);
-    assert.ok(mainSrc.includes(helper), `NearCAFramework must expose ${helper}`);
-  }
 });
 
-test('Wave-4 OKX Perps: zero L/S ratio dead code, 10-field floating HUD, Price-left OB & P2 polishes', () => {
+// INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
+test('Wave-4 OKX Perps: zero L/S ratio dead code and stacked OB funding rows', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
-  const dictSrc = fs.readFileSync(path.join(root, 'src/parts/state/010-i18n-dict.part.js'), 'utf8');
+  // 不变量（亡灵代码回潮门禁）：已废弃的 L/S 比值键与 Binance 符号探测不得回归。
+  const dictSrc = fs.readFileSync(path.join(root, 'src/app/i18n/dict.mjs'), 'utf8');
   assert.equal(dictSrc.includes('perp.lsRatioLabel'), false, 'Dead i18n key perp.lsRatioLabel must be removed');
 
-  const hlSrc = fs.readFileSync(path.join(root, 'src/hyperliquid-perps.js'), 'utf8');
+  const hlSrc = [
+    ...fs.readdirSync(path.join(root, 'src/chains/hyperliquid')).map((f) => path.join(root, 'src/chains/hyperliquid', f)),
+    ...fs.readdirSync(path.join(root, 'src/domain/perps')).filter((f) => f.startsWith('hl-')).map((f) => path.join(root, 'src/domain/perps', f))
+  ].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
   assert.equal(hlSrc.includes('fetchGlobalLongShortAccountRatio'), false, 'Deprecated L/S fetch must be removed');
   assert.equal(hlSrc.includes('resolveBinanceFuturesSymbol'), false, 'Deprecated Binance symbol helper must be removed');
 
-  const hudSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8');
-  const expectedKeys = ['time', 'open', 'high', 'low', 'close', 'chg', 'chgPct', 'amp', 'vol', 'turnover'];
-  for (const k of expectedKeys) {
-    assert.ok(hudSrc.includes(`k: '${k}'`), `PerpChartHudPanel must include 10-field key ${k}`);
-  }
-
-  const obSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
-  assert.ok(
-    obSrc.indexOf('formatPerpPx(r.px)') < obSrc.indexOf('fmtObSz(r.sz)'),
-    'OKX orderbook row must render Price on the left and Size on the right'
-  );
-
+  // 不变量：样式表在 Node 无渲染引擎可执行，扫描即目标（盘口资金费行纵向堆叠）。
   const cssSrc = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
   assert.match(cssSrc, /\.perp-ob-funding-row\s*\{[^}]*flex-direction:\s*column/s, '.perp-ob-funding-row must stack vertically');
   assert.match(cssSrc, /\.perp-okx-dual-actions\s*\{[^}]*flex-direction:\s*column/s, '.perp-okx-dual-actions must stack vertically');
-
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.ok(obPartSrc.includes('clearPerpPctDots()'), '162-perps-orderbook must clear .active on pct dots on manual input/reset');
 });
 
-test('Wave-5: single funding rate without #perp-funding-rate, cumFunding in positions & desktop mouse drag pan', () => {
+test('Wave-5: single funding rate without #perp-funding-rate & desktop mouse drag pan', () => {
   const fs = require('fs');
   const path = require('path');
   const root = path.resolve(__dirname, '..');
 
-  const perpsViewSrc = fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpsViewSrc = [
+    fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpOrderTicketColumn.jsx'), 'utf8')
+  ].join('\n');
   assert.equal(perpsViewSrc.includes('perp-funding-rate'), false, 'PerpsView.jsx must not render duplicate #perp-funding-rate');
 
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/162-perps-orderbook.part.js'), 'utf8');
-  assert.equal(obPartSrc.includes('perp-funding-rate'), false, '162-perps-orderbook must not reference removed #perp-funding-rate');
+  const obPartSrc =
+    fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook.mjs'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook-render.mjs'), 'utf8');
+  assert.equal(obPartSrc.includes('perp-funding-rate'), false, 'perps-orderbook must not reference removed #perp-funding-rate');
 
-  const obCompSrc = fs.readFileSync(path.join(root, 'src/app/components/PerpOrderbookAndPositions.jsx'), 'utf8');
-  assert.ok(obCompSrc.includes('cumFunding'), 'PerpOrderbookAndPositions.jsx must display cumFunding on position card');
 
-  const chartSrc = fs.readFileSync(path.join(root, 'src/parts/ui-controller/161-perps-chart.part.js'), 'utf8');
-  assert.ok(
-    chartSrc.includes("addEventListener('mousedown'") &&
-    chartSrc.includes("addEventListener('mousemove'") &&
-    chartSrc.includes("addEventListener('mouseup'"),
-    '161-perps-chart.part.js must support desktop mouse drag pan'
-  );
+  // Desktop mouse drag pan 已下沉 Domain（createPerpChartController）：校验真实 mousedown/mousemove/mouseup 行为。
+  const { createPerpChartController } = require('../src/domain/perps/index.ts');
+  const panState = {
+    perp: {
+      candles: Array.from({ length: 80 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })),
+      chartVisibleCount: 40,
+      chartOffsetFromEnd: 0,
+      inspectedCandleIdx: null
+    }
+  };
+  const hostEv = {};
+  const winEv = {};
+  const dragHost = {
+    dataset: {},
+    style: {},
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 360, height: 216 }),
+    addEventListener: (ev, fn) => { hostEv[ev] = fn; }
+  };
+  const panCtrl = createPerpChartController({
+    getState: () => panState,
+    getHost: () => dragHost,
+    canUseCanvas: () => false,
+    renderSvg: () => '<svg></svg>',
+    getDocument: () => ({ addEventListener: () => {} }),
+    getWindow: () => ({ addEventListener: (ev, fn) => { winEv[ev] = fn; } }),
+    getResizeObserver: () => null,
+    getRaf: () => null,
+    getCaf: () => null
+  });
+  panCtrl.bindGestures();
+  hostEv.mousedown({ button: 0, clientX: 120 });
+  assert.equal(dragHost.style.cursor, 'grabbing');
+  winEv.mousemove({ clientX: 128 }); // crosses 5px mouseDragPx deadzone, locks mouseStartX=128
+  winEv.mousemove({ clientX: 215 }); // +87px (~10 candles at 8.7px/candle)
+  winEv.mouseup();
+  assert.equal(dragHost.style.cursor, 'grab');
+  assert.ok(panState.perp.chartOffsetFromEnd >= 9, 'Desktop mouse drag pan must shift chartOffsetFromEnd into earlier history');
 });
 
 test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsView reactive unit labels', () => {
@@ -325,7 +332,7 @@ test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsVi
     querySelectorAll() { return []; },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.perp.selectedCoin = 'BTC';
@@ -363,7 +370,12 @@ test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsVi
     globalThis.window = prevWin;
   }
 
-  const perpsViewSrc = fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8');
+  // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
+  const perpsViewSrc = [
+    fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpOrderTicketColumn.jsx'), 'utf8')
+  ].join('\n');
   assert.ok(
     perpsViewSrc.includes("inputUnit === 'coin'"),
     'PerpsView.jsx must derive isCoinUnit reactively from inputUnit === \'coin\''

@@ -16,8 +16,8 @@ const {
   jsonResponse
 } = require('./helpers.js');
 
-test('Integrity 1: Every data-action in Preact JSX components is handled in 240-lifecycle.part.js', () => {
-  const lifecycleSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/240-lifecycle.part.js'), 'utf8');
+test('Integrity 1: Every data-action in Preact JSX components has a lifecycle route', () => {
+  const { CLICK_ROUTE_BY_ACTION, CHANGE_ROUTE_BY_ACTION } = require('../src/app/lifecycle/route-table.mjs');
   const compDir = path.join(ROOT_DIR, 'src/app/components');
   const files = fs.readdirSync(compDir).filter((f) => f.endsWith('.jsx'));
   for (const f of files) {
@@ -26,29 +26,31 @@ test('Integrity 1: Every data-action in Preact JSX components is handled in 240-
     for (const m of matches) {
       const action = m[1];
       assert.ok(
-        lifecycleSrc.includes(`'${action}'`) || lifecycleSrc.includes(`"${action}"`),
-        `data-action="${action}" in ${f} must be handled in 240-lifecycle.part.js`
+        CLICK_ROUTE_BY_ACTION.has(action) || CHANGE_ROUTE_BY_ACTION.has(action),
+        `data-action="${action}" in ${f} must be handled by the lifecycle route table`
       );
     }
   }
 });
 
 test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
-  const partsDir = path.join(ROOT_DIR, 'src/parts');
+  const roots = [
+    path.join(ROOT_DIR, 'src/app/store'),
+    path.join(ROOT_DIR, 'src/chains/hyperliquid'),
+    path.join(ROOT_DIR, 'src/domain/perps')
+  ];
   const walk = (dir) => {
     const out = [];
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, ent.name);
       if (ent.isDirectory()) out.push(...walk(full));
-      else if (ent.name.endsWith('.js') || ent.name.endsWith('.html')) out.push(full);
+      else if (ent.name.endsWith('.js') || ent.name.endsWith('.mjs')) out.push(full);
     }
     return out;
   };
+  // 这三个经典脚本已迁入四层并删除，其旧路径不再参与扫描；对应新目录已在 roots 内。
   const allFiles = [
-    ...walk(partsDir),
-    path.join(ROOT_DIR, 'src/hyperliquid-perps.js'),
-    path.join(ROOT_DIR, 'src/limit-orders.js'),
-    path.join(ROOT_DIR, 'src/mining-pro.js')
+    ...roots.flatMap(walk)
   ];
   const forbidden = [
     /\b_followUpRunning\b/,
@@ -61,8 +63,7 @@ test('Integrity 2: Zero undefined/broken symbol references across src/', () => {
       assert.equal(re.test(content), false, `Forbidden undefined symbol ${re} found in ${path.relative(ROOT_DIR, file)}`);
     }
   }
-  const secSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/010-security.part.js'), 'utf8');
-  assert.equal(/\bopenSetWalletPinPrompt\b/.test(secSrc), false, '010-security.part.js must not reference removed PIN prompts');
+  assert.equal(uiController.openSetWalletPinPrompt, undefined, 'PIN prompts must be removed from the UI surface');
 });
 
 test('P0 Behavioral: Perps parseHlClearinghouseState, fetchHlOpenOrders, isAppLocked, clearActiveSwapOrder, wNEAR & WC 0-ETH', async () => {

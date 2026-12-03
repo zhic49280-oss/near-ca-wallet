@@ -1,0 +1,20 @@
+{
+  "generatedAt": "2026-11-30T12:55:00.000Z",
+  "rule": "src/{app,domain,chains,infra} 源码硬上限 600 行（目标 300 行警告）；src/parts 单分片硬上限 60KB。存量超限文件只能变小，降到上限内必须删除条目（只减不增）。",
+  "checkedBy": "scripts/check-file-size.js",
+  "layerHardLimitLines": 600,
+  "layerWarnLines": 300,
+  "partsHardLimitBytes": 61440,
+  "lock": "entries 只能来自 scripts/check-file-size.js 中 APPROVED_GRANDFATHERED（门禁落地时的两个存量文件）。禁止新增豁免路径、禁止提高行数上限；条目行数只能持平或变小，文件降到 600 行内必须删除条目。",
+  "approvedGrandfathered": [
+    {
+      "file": "src/app/sheets/ToolsAndChainSheets.jsx",
+      "maxLines": 665
+    },
+    {
+      "file": "src/app/views/PerpsView.jsx",
+      "maxLines": 604
+    }
+  ],
+  "entries": []
+}

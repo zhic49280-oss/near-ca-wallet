@@ -148,15 +148,27 @@ test('v6.38-v6.40 UX Audit Fixes: Swap flip & origin change clear swap-amount-in
     assert.equal(state.swap.amountIn, '', 'Changing swap from token must clear amountIn');
     assert.equal(getOrMake('swap-amount-in').value, '', 'Changing swap from token must clear DOM input');
 
-    // Verify multi-stage guard delegates to hasPendingSwapFollowUp (which checks followUpSolDexSwap, followUpEvmDexSwap, followUpSolBridgeOut, etc.)
-    const coreSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/120-swap-execute-core.part.js'), 'utf8');
-    const ordersSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/ui-controller/130-swap-orders.part.js'), 'utf8');
-    assert.ok(coreSrc.includes('hasPendingSwapFollowUp(existingOrder)'));
-    assert.ok(ordersSrc.includes('order.followUpSolDexSwap'));
-    assert.ok(ordersSrc.includes('order.followUpEvmDexSwap'));
-    assert.ok(ordersSrc.includes('order.followUpSolBridgeOut'));
-    assert.ok(coreSrc.includes('!existingOrder.followUpExecuted'));
-    assert.ok(coreSrc.includes("'COMPLETED'"));
+    // 多段路由守卫的字段口径由 Domain 唯一实现（shouldBlockNewSwap → hasPendingSwapFollowUp）；
+    // 这里断言真实判定结果，而不是读 120 分片源码文本。
+    const swapExecution = require('../src/domain/swap/execution.ts');
+    const swapRecovery = require('../src/domain/swap/recovery.ts');
+    assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolDexSwap: {} }), true);
+    assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpEvmDexSwap: {} }), true);
+    assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: {} }), true);
+    assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolDexSwap: {} }), false);
+    // 在途多段订单 → 阻断；终态（COMPLETED）或已执行后续段 → 放行。
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'PENDING_DEPOSIT', followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), true);
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'COMPLETED', followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), false);
+    assert.equal(swapRecovery.shouldBlockNewSwap({
+      activeOrder: { walletId: 'w1', status: 'PENDING_DEPOSIT', followUpExecuted: true, followUpBridgeOut: {} },
+      walletId: 'w1'
+    }), false);
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
@@ -225,7 +237,15 @@ test('v6.39 UX Audit Fixes: Confidential Intents refresh does not fall through t
     };
 
     uiController.renderSwapOrderCard();
-    assert.ok(getOrMake('swap-history-list').innerHTML.includes('USDC ➔ PRL'), 'Swap history card must render swap entries');
+    // 闪兑历史与订单卡都由 Preact 面板独占渲染（SwapHistoryPanel / SwapOrdersPanel）：
+    // 旧层不再写 innerHTML，这里断言 Domain 行模型给出同样的内容。
+    const historyRow = require('../src/domain/swap/order-view.ts').buildSwapHistoryRow(
+      { item: state.getActiveWallet().activityHistory[0], activeOrder: state.swap.activeOrder, t: (zh) => zh },
+      { shortNameOf: (bc) => String(bc).toUpperCase(), formatAmount: (n) => String(n), shorten: (h) => String(h), relTime: '刚刚' }
+    );
+    assert.equal(historyRow.pairLabel, 'USDC ➔ PRL', 'Swap history row must keep the pair label');
+    assert.equal(historyRow.amountText, '10 USDC');
+    assert.equal(getOrMake('swap-history-list').innerHTML, '', 'legacy must not write swap history innerHTML');
 
     await withMockedFetch(async (url) => {
       calledUrls.push(String(url));
@@ -253,9 +273,5 @@ test('v6.40 UX Audit Fixes: Always-on K-line bar, full-width chart without right
   assert.equal(state.i18nDict?.zh?.['perp.obBidPx'], undefined, 'Dead unused key perp.obBidPx must remain removed');
   assert.equal(state.i18nDict?.zh?.['perp.obPriceShort'], '价格 (USDC)', 'Orderbook header must use unified Price label in zh');
   assert.equal(state.i18nDict?.en?.['perp.obPriceShort'], 'Price (USDC)', 'Orderbook header must use unified Price label in en');
-
-  const dictSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/parts/state/010-i18n-dict.part.js'), 'utf8');
-  assert.ok(dictSrc.includes("'perp.obPriceShort': '价格 (USDC)'"));
-  assert.ok(dictSrc.includes("'perp.obPriceShort': 'Price (USDC)'"));
-  assert.equal(dictSrc.includes('perp.obBidPx'), false, 'Dead key perp.obBidPx must not exist in i18n dictionary source');
+  assert.equal(Object.prototype.hasOwnProperty.call(state.i18nDict.zh, 'perp.obBidPx'), false, 'Dead key perp.obBidPx must not exist in i18n dictionary');
 });

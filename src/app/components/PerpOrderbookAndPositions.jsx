@@ -1,38 +1,159 @@
-import { h } from 'preact';
-import { useLang } from '../store/useWalletStore.js';
+import { h, Fragment } from 'preact';
+import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
+import { buildOrderbookView, formatOrderbookSize, orderbookDepthPercent } from '../../domain/perps/orderbook.ts';
 
-export function PerpOrderbookSidePanel({ rows = [], side = 'bid', maxSz = 0, fmtObSz, formatPerpPx }) {
+/**
+ * 盘口每侧固定槽位：沿用旧 8 槽 DOM 池的常驻高度（空档渲染为 display:none 占位），
+ * 保证档位数量变化时容器高度不跳动（Zero CLS）。
+ */
+const PERP_OB_ROW_SLOTS = 8;
+
+/** 旧分片空态文案（Preact 侧成为唯一渲染方后由组件自己取词，不再由 162 下发）。 */
+const PERP_BOTTOM_EMPTY_TEXT = {
+  positions: ['暂无持仓', 'No open positions'],
+  orders: ['暂无委托', 'No open orders'],
+  fills: ['暂无成交记录', 'No recent fills']
+};
+
+/** coin → 显示币对；调用方（旧分片）可注入 formatPerpDisplayPair，缺省时用等价规则。 */
+function resolvePerpPair(coin, formatPair) {
+  if (typeof formatPair === 'function') return formatPair(coin);
+  const s = String(coin || '').trim();
+  const base = s.includes(':') ? s.split(':').slice(1).join(':') : s;
+  return base ? `${base}-USDC` : '--';
+}
+
+/** 基础币种符号（用于持仓数量后缀），与旧 getPerpBaseCoinSymbol 同源。 */
+function resolvePerpBaseSymbol(coin, formatPair) {
+  const pair = resolvePerpPair(coin, formatPair);
+  const base = pair === '--' ? '' : String(pair).split('-')[0];
+  return base || '--';
+}
+
+/**
+ * 盘口一侧的视图（档位/最大档量/数量格式化）。
+ * 分组、累计量、买卖占比全部来自 Domain `orderbook.mjs`，组件只做排版，不重算聚合。
+ */
+export function resolvePerpOrderbookSide({ orderbook, side = 'bid', rows = PERP_OB_ROW_SLOTS, szDecimals = null }) {
+  const ob = orderbook && typeof orderbook === 'object' ? orderbook : null;
+  const bids = ob && Array.isArray(ob.bids) ? ob.bids : [];
+  const asks = ob && Array.isArray(ob.asks) ? ob.asks : [];
+  const fmtObSz = (v) => formatOrderbookSize(v, szDecimals);
+  if (bids.length === 0 && asks.length === 0) {
+    return { rows: [], maxSz: 0, fmtObSz: () => '--' };
+  }
+  const view = buildOrderbookView({
+    bids,
+    asks,
+    rows,
+    bidRatioPct: Number.isFinite(Number(ob.bidRatioPct)) ? Number(ob.bidRatioPct) : 50
+  });
+  const isAsk = side === 'ask';
+  return {
+    rows: isAsk ? view.askRows : view.bidRows,
+    maxSz: isAsk ? view.maxAskSz : view.maxBidSz,
+    fmtObSz
+  };
+}
+
+/**
+ * 盘口一侧（买/卖）档位渲染。
+ * 结构与旧分片 8 槽 DOM 池逐项对应：容器（#perp-ob-bids / #perp-ob-asks）的直接子节点
+ * 就是 8 个 `button.perp-ob-row.<side>[data-action=fill-perp-ob-px][data-px]`，
+ * 内部依次为 `div.perp-ob-row-depth[style transform]` + `span.perp-ob-px` + `span.perp-ob-sz`。
+ * 不额外包 wrapper：`.perp-ob-col` 的 `gap: 2px` 只作用于直接子节点，多一层会改变 2px 间距。
+ */
+export function PerpOrderbookSidePanel({
+  side = 'bid',
+  orderbook = null,
+  szDecimals = null,
+  formatPerpPx,
+  slotCount = PERP_OB_ROW_SLOTS
+}) {
+  const { rows, maxSz, fmtObSz } = resolvePerpOrderbookSide({ orderbook, side, rows: slotCount, szDecimals });
+  const fmtPx = (v) => (typeof formatPerpPx === 'function' ? formatPerpPx(v) : String(v));
+  const slots = [];
+  for (let i = 0; i < slotCount; i += 1) slots.push(rows[i] || null);
+
   return (
-    <div className="flex flex-col">
-      {rows.map((r, idx) => {
-        const pct = maxSz > 0 ? Math.max(6, (r.sz / maxSz) * 100) : 0;
+    <Fragment>
+      {slots.map((r, idx) => {
+        const pct = r ? orderbookDepthPercent(r.sz, maxSz) : 0;
         return (
           <button
             key={idx}
             type="button"
             className={`perp-ob-row ${side}`}
             data-action="fill-perp-ob-px"
-            data-px={String(r.px)}
+            data-px={r ? String(r.px) : undefined}
+            style={r ? undefined : { display: 'none' }}
           >
-            <div className="perp-ob-row-depth" style={{ transform: `scaleX(${(pct / 100).toFixed(3)})` }} />
-            <span className="perp-ob-px">{typeof formatPerpPx === 'function' ? formatPerpPx(r.px) : String(r.px)}</span>
-            <span className="perp-ob-sz">{typeof fmtObSz === 'function' ? fmtObSz(r.sz) : String(r.sz)}</span>
+            <div
+              className="perp-ob-row-depth"
+              style={r ? { transform: `scaleX(${(pct / 100).toFixed(3)})` } : undefined}
+            />
+            <span className="perp-ob-px">{r ? fmtPx(r.px) : ''}</span>
+            <span className="perp-ob-sz">{r ? fmtObSz(r.sz) : ''}</span>
           </button>
         );
       })}
-    </div>
+    </Fragment>
   );
 }
 
-export function PerpBottomListPanel({ items = [], tab = 'positions', emptyText = '', isEn: isEnProp, formatPerpPx, busyKey = '' }) {
+/**
+ * 持仓/委托/成交列表的视图模型（旧 162 里 `renderPerpBottomList` 的 props 映射）。
+ * 只做字段整形（pair 名称、用实时 markPx 覆盖快照价），不做任何业务计算。
+ */
+export function buildPerpBottomItems({ account = null, markets = null, tab = 'positions', formatPair } = {}) {
+  const acct = account && typeof account === 'object' ? account : null;
+  if (!acct) return [];
+  if (tab === 'positions') {
+    const mktByName = new Map((Array.isArray(markets) ? markets : []).map((m) => [m.name, m]));
+    return (acct.positions || []).map((p) => {
+      const mkt = mktByName.get(p.coin);
+      return {
+        ...p,
+        pair: resolvePerpPair(p.coin || '', formatPair),
+        markPx: (mkt && mkt.markPx) ? mkt.markPx : p.markPx
+      };
+    });
+  }
+  if (tab === 'orders') {
+    return (acct.openOrders || []).slice(0, 25).map((o) => ({ ...o, pair: resolvePerpPair(o.coin || '', formatPair) }));
+  }
+  return (acct.fills || []).slice(0, 20).map((f) => ({ ...f, pair: resolvePerpPair(f.coin || '', formatPair) }));
+}
+
+export function PerpBottomListPanel({
+  items,
+  account,
+  markets,
+  tab = 'positions',
+  emptyText = '',
+  isEn: isEnProp,
+  formatPair,
+  formatPerpPx,
+  busyKey = ''
+}) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
-  if (!Array.isArray(items) || items.length === 0) {
+  const list = Array.isArray(items)
+    ? items
+    : buildPerpBottomItems({ account, markets, tab, formatPair });
+  if (!Array.isArray(list) || list.length === 0) {
+    // 与旧分片口径一致：完全没有账户快照时显示 '--'；有账户但列表为空才显示「暂无持仓/委托/成交」。
+    const hasRawAccount = account !== undefined && account !== null;
+    const fallbackText = (!Array.isArray(items) && !hasRawAccount)
+      ? '--'
+      : (PERP_BOTTOM_EMPTY_TEXT[tab]
+        ? (isEn ? PERP_BOTTOM_EMPTY_TEXT[tab][1] : PERP_BOTTOM_EMPTY_TEXT[tab][0])
+        : '--');
     return (
       <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '14px 0' }}>
-        {emptyText || '--'}
+        {emptyText || fallbackText}
       </div>
     );
   }
@@ -40,7 +161,7 @@ export function PerpBottomListPanel({ items = [], tab = 'positions', emptyText =
 
   return (
     <div className="flex flex-col gap-2">
-      {items.map((item, idx) => {
+      {list.map((item, idx) => {
         if (tab === 'positions') {
           const pnl = Number(item.unrealizedPnl || 0);
           const pnlCls = pnl >= 0 ? 'text-emerald' : 'text-rose';
@@ -210,12 +331,37 @@ export function PerpBottomListPanel({ items = [], tab = 'positions', emptyText =
   );
 }
 
-export function PerpOverviewPositionsPanel({ positions = [], onSelectCoin, isEn: isEnProp }) {
+/**
+ * 首页持仓卡片视图模型（旧 162 renderPerpOverviewPanel 里的 positions.map）。
+ * 原始持仓字段 → 展示串；调用方可注入 formatPair / formatPerpPx 保持与旧实现同源。
+ */
+export function normalizePerpOverviewPositions(positions, { formatPair, formatPerpPx } = {}) {
+  const list = Array.isArray(positions) ? positions : [];
+  const fmtPx = (v) => (typeof formatPerpPx === 'function' ? formatPerpPx(v) : String(v));
+  return list.map((p) => {
+    const upnl = Number(p.unrealizedPnl || 0);
+    const szi = Math.abs(Number(p.szi || 0));
+    const entryPx = Number(p.entryPx || 0);
+    const liqPx = Number(p.liquidationPx || 0);
+    return {
+      coin: p.coin,
+      isLong: Boolean(p.isLong),
+      leverage: p.leverage !== undefined ? p.leverage : String(p.leverageValue || '--'),
+      sizeDisplay: p.sizeDisplay || `${szi} ${resolvePerpBaseSymbol(p.coin, formatPair)}`,
+      pnlDisplay: p.pnlDisplay || `${upnl >= 0 ? '+' : ''}$${upnl.toFixed(2)}`,
+      pnlColor: p.pnlColor || (upnl >= 0 ? '#34d399' : '#fb7185'),
+      entryDisplay: p.entryDisplay || (entryPx > 0 ? `$${fmtPx(entryPx)}` : '--'),
+      liqDisplay: p.liqDisplay || (liqPx > 0 ? `$${fmtPx(liqPx)}` : '--')
+    };
+  });
+}
+
+export function PerpOverviewPositionsPanel({ positions = [], formatPair, formatPerpPx, onSelectCoin, isEn: isEnProp }) {
   const { isEn: ctxIsEn } = useLang();
-  const isEn = (typeof window !== 'undefined' && window.NearCAState)
+  const isEn = isBrowserStateActive()
     ? ctxIsEn
     : (typeof isEnProp === 'boolean' ? isEnProp : ctxIsEn);
-  const list = Array.isArray(positions) ? positions : [];
+  const list = normalizePerpOverviewPositions(positions, { formatPair, formatPerpPx });
   if (list.length === 0) return null;
 
   return (

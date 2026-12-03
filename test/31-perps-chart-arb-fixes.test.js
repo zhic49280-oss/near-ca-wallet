@@ -475,7 +475,9 @@ test('Arbitrum ERC-20 gasLimit no longer inflated to 600k, zero priority fee pre
       assert.equal(parsedTx.maxPriorityFeePerGas, 0n, 'Arbitrum 0n maxPriorityFeePerGas must not be replaced by maxFee/4');
 
       // Simplified Arbitrum deposit sheet: no ETH balance row / yellow notice; null USDC shows '--', and ETH pre-check remains active
+      // 渲染已搬 Preact（src/app/components/PerpFundingPanel.jsx）：旧层只推视图模型，这里用 stub 桥截获断言。
       const prevDoc = globalThis.document;
+      const prevPanelBridge = globalThis.__NEARCA_PERP_FUNDING_PANEL__;
       const usdcAvail = createMockDomElement('perp-arb-usdc-avail');
       const errEl = createMockDomElement('perp-arb-error');
       const btn = createMockDomElement('btn-perp-arb-deposit');
@@ -484,23 +486,32 @@ test('Arbitrum ERC-20 gasLimit no longer inflated to 600k, zero priority fee pre
         ['perp-arb-error', errEl],
         ['btn-perp-arb-deposit', btn]
       ]);
+      const pushes = [];
+      globalThis.__NEARCA_PERP_FUNDING_PANEL__ = { apply: (view) => pushes.push(view) };
       globalThis.document = {
         getElementById: (id) => domMap.get(id) || null,
         querySelectorAll: () => []
       };
+      const latest = () => pushes.filter((v) => v && v.arbUsdcText !== undefined).pop();
       try {
         w.nativeBalances.arb = null;
         uiController.setPerpFundingTab('arbitrum');
-        assert.equal(usdcAvail.textContent, '--');
+        assert.equal(latest().arbUsdcText, '--');
 
         state.setWalletErc20Balance(w, 'arb', hlPerps.HL_ARB_USDC_ADDRESS, 25.5);
         uiController.setPerpFundingTab('arbitrum');
-        assert.equal(usdcAvail.textContent, '25.50 USDC');
+        assert.equal(latest().arbUsdcText, '25.50 USDC');
+        assert.equal(usdcAvail.textContent, '', '旧层不得再直写面板节点（渲染由 Preact 面板独占）');
       } finally {
         globalThis.document = prevDoc;
+        globalThis.__NEARCA_PERP_FUNDING_PANEL__ = prevPanelBridge;
       }
 
-      const sheetsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/ToolsAndChainSheets.jsx'), 'utf8');
+      const sheetsSrc =
+        fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/ToolsAndChainSheets.jsx'), 'utf8') +
+        '\n' +
+        fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/PerpToolsSheets.jsx'), 'utf8');
+// INVARIANT(B)：亡灵代码回潮门禁——已删的冗余 ETH 行/桥接提示不得回归。
       assert.equal(sheetsSrc.includes('perp-arb-eth-avail'), false);
       assert.equal(sheetsSrc.includes('perp.arbBridgeNotice'), false);
       assert.equal(state.i18nDict.zh['perp.arbEthBalLabel'], undefined);
@@ -511,9 +522,10 @@ test('Arbitrum ERC-20 gasLimit no longer inflated to 600k, zero priority fee pre
       // Copy clarity: mentions ETH not ARB when fee is actually insufficient, zero Gas jargon
       const lowFeeState = uiController.evaluatePerpArbDepositState({ amount: 10, arbUsdc: 20, arbEth: 0.00005 });
       assert.equal(lowFeeState.disabled, true);
-      assert.match(lowFeeState.error, /ETH/);
-      assert.equal(/\bgas\b/i.test(lowFeeState.error), false);
-      assert.equal(/\bgas\b/i.test(lowFeeState.text), false);
+      assert.match(lowFeeState.error.zh, /ETH/);
+      assert.match(lowFeeState.error.en, /ETH/);
+      assert.equal(/\bgas\b/i.test(lowFeeState.error.zh), false);
+      assert.equal(/\bgas\b/i.test(lowFeeState.text.zh), false);
     });
   } finally {
     if (prevEthers === undefined) delete globalThis.ethers;

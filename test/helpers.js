@@ -9,17 +9,25 @@ const nodeCrypto = require('node:crypto');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-// Load all 7 core modules in browser script order (each attaches cleanly to globalThis.NearCA* & module.exports)
-const cryptoEngine = require('../src/crypto-engine.js');
-const tokenRegistry = require('../src/token-registry.js');
-const nearIntents = require('../src/near-intents.js');
-const chainContracts = require('../src/chain-contracts.js');
-const limitOrders = require('../src/limit-orders.js');
-const hlPerps = require('../src/hyperliquid-perps.js');
-const miningPro = require('../src/mining-pro.js');
-const state = require('../src/state.js');
-const dappBrowser = require('../src/dapp-browser.js');
-const uiController = require('../src/ui-controller.js');
+// Load core surfaces from the built app bundle (each surface attaches cleanly to module.exports)
+const cryptoEngine = require('../src/app-bundle.js').crypto;
+const tokenRegistry = require('../src/app-bundle.js').tokens;
+const nearIntents = require('../src/app-bundle.js').intents;
+const chainContracts = require('../src/app-bundle.js').contracts;
+const limitOrders = require('../src/app-bundle.js').limitOrders;
+const miningPro = require('../src/domain/mining/index.ts').createMiningProApi();
+const hlPerps = require('../src/app-bundle.js').hyperliquid;
+const state = require('../src/app-bundle.js').state;
+// 旧 DAPP_COMPAT_API（9 键）已删除：测试侧直接静态引用真实模块组装同一形状，
+// 生产调用方改由 src/domain/dapp/ + src/infra/dapp/injected-provider.ts 静态 import。
+const dappProtocol = require('../src/domain/dapp/protocol.ts').DAPP_PROTOCOL;
+const dappInjectedProvider = require('../src/infra/dapp/injected-provider.ts');
+const dappBrowser = {
+  ...dappProtocol,
+  DEFAULT_WALLET_ICON: dappInjectedProvider.DEFAULT_WALLET_ICON,
+  buildInjectedProviderScript: dappInjectedProvider.buildInjectedProviderScript
+};
+const uiController = require('../src/app-bundle.js').ui;
 
 const TEST_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

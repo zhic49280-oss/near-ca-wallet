@@ -1,6 +1,13 @@
 import { h } from 'preact';
 import { useWalletState } from '../store/useWalletStore.js';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
+import { LimitOrderFormPanel } from './LimitOrderFormPanel.jsx';
+import {
+  computeLimitOrderProgress,
+  canCancelLimitOrder,
+  canClaimLimitOrder,
+  formatLimitOrderStatusLabel
+} from '../../domain/limit/price.ts';
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);
@@ -29,15 +36,15 @@ function findTokenMeta(tokenList, addr) {
   };
 }
 
-function formatStatusLabel(status, isHistory, isEn) {
-  const raw = String(status || '').trim();
-  const low = raw.toLowerCase();
-  if (!raw) return isHistory ? (isEn ? 'Done' : '已结束') : (isEn ? 'Open' : '挂单中');
-  if (low === 'open' || low === 'presignaturepending') return isEn ? 'Open' : '挂单中';
-  if (low === 'fulfilled') return isEn ? 'Filled' : '已成交';
-  if (low === 'cancelled' || low === 'canceled') return isEn ? 'Cancelled' : '已撤单';
-  if (low === 'expired') return isEn ? 'Expired' : '已过期';
-  return raw;
+/** 剩余量 > 0：上游可能给十进制字符串，绝不因 BigInt 抛错打断整列表渲染。 */
+function hasRemainingRaw(raw) {
+  const s = String(raw === null || raw === undefined ? '' : raw).trim();
+  if (!s) return false;
+  if (/^\d+$/.test(s)) {
+    try { return BigInt(s) > 0n; } catch (_) { return false; }
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0;
 }
 
 export function LimitOrdersPanel({
@@ -52,16 +59,20 @@ export function LimitOrdersPanel({
   isEn: isEnProp,
   formatBal = defaultFormatBal,
   fromBaseUnits = defaultFromBaseUnits,
-  dclPointToPrice
+  dclPointToPrice,
+  form = null
 }) {
   const st = useWalletState(['limit', 'lang']);
   const isEn = typeof isEnProp === 'boolean' ? isEnProp : Boolean(st && st.lang === 'en');
   const list = Array.isArray(items) ? items.slice(0, 20) : [];
   const anyActionInFlight = Boolean(claimingOrderId || cancellingOrderId);
+  const statusLabel = (status) => formatLimitOrderStatusLabel(status, { isHistory, t: (zh, en) => (isEn ? en : zh) });
+  const formNode = form ? <LimitOrderFormPanel vm={form} /> : null;
 
   if (ordersLoading && list.length === 0) {
     return (
       <div className="text-center" style={{ padding: '14px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+        {formNode}
         {isEn ? 'Loading limit orders...' : '正在加载限价单...'}
       </div>
     );
@@ -73,6 +84,7 @@ export function LimitOrdersPanel({
       : (isEn ? 'Limit order service rate limited; refresh shortly' : '限价单服务请求频繁，请稍后刷新');
     return (
       <div className="text-center" style={{ padding: '14px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+        {formNode}
         {rateLimitText}
       </div>
     );
@@ -81,6 +93,7 @@ export function LimitOrdersPanel({
   if (list.length === 0) {
     return (
       <div className="text-center" style={{ padding: '14px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+        {formNode}
         {isHistory
           ? (isEn ? 'No order history' : '暂无历史挂单')
           : (isEn ? 'No active limit orders' : '暂无进行中的限价单')}
@@ -89,7 +102,8 @@ export function LimitOrdersPanel({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2" data-limit-orders-view={chain} data-limit-orders-count={list.length}>
+      {formNode}
       {list.map((o, idx) => {
         if (chain === 'near') {
           const sellMeta = findTokenMeta(tokenList, o.sell_token);
@@ -98,7 +112,7 @@ export function LimitOrdersPanel({
           const rem = Number(fromBaseUnits(o.remain_amount || '0', sellMeta.decimals));
           const unclaimed = Number(fromBaseUnits(o.unclaimed_amount || '0', buyMeta.decimals));
           const bought = Number(fromBaseUnits(o.bought_amount || '0', buyMeta.decimals));
-          const pct = orig > 0 ? Math.min(100, Math.max(0, ((orig - rem) / orig) * 100)) : 0;
+          const pct = computeLimitOrderProgress({ total: orig, remaining: rem });
           let priceTxt = '--';
           if (typeof dclPointToPrice === 'function') {
             try {
@@ -114,15 +128,13 @@ export function LimitOrdersPanel({
               }
             } catch (_) {}
           }
-          let hasRemain = false;
-          try {
-            hasRemain = BigInt(String(o.remain_amount || '0')) > 0n;
-          } catch (_) {
-            hasRemain = Number(o.remain_amount || 0) > 0;
-          }
           const orderId = String(o.order_id || '');
           const isClaiming = Boolean(claimingOrderId && claimingOrderId === orderId);
           const isCancelling = Boolean(cancellingOrderId && cancellingOrderId === orderId);
+          // 结构可用性只看数据（挂单页 / 订单号 / 剩余量 / 待领取额），在途请求只影响 disabled，
+          // 按钮常驻避免布局跳动；判定本身仍由 Domain 单源给出。
+          const canClaim = canClaimLimitOrder({ orderId, claimableAmount: unclaimed, isHistory });
+          const canCancel = canCancelLimitOrder({ orderId, isHistory, hasRemaining: hasRemainingRaw(o.remain_amount) });
 
           return (
             <div key={orderId || idx} className="limit-order-card-item">
@@ -143,9 +155,9 @@ export function LimitOrdersPanel({
                 <span>{isEn ? 'Filled' : '进度'}: {pct.toFixed(1)}% ({formatBal(orig - rem, 4)} / {formatBal(orig, 4)})</span>
                 <span>{isEn ? 'Got' : '已得'}: {formatBal(unclaimed > 0 ? unclaimed : bought, 4)} {buyMeta.symbol}</span>
               </div>
-              {!isHistory && (unclaimed > 0 || hasRemain) && (
+              {!isHistory && (canClaim || canCancel) && (
                 <div className="flex gap-2" style={{ marginTop: '2px' }}>
-                  {unclaimed > 0 && (
+                  {canClaim && (
                     <button
                       type="button"
                       className="mini-action-btn primary"
@@ -157,7 +169,7 @@ export function LimitOrdersPanel({
                       {isClaiming ? (isEn ? 'Claiming...' : '领取中...') : `${isEn ? 'Claim' : '领取'} ${formatBal(unclaimed, 4)}`}
                     </button>
                   )}
-                  {hasRemain && (
+                  {canCancel && (
                     <button
                       type="button"
                       className="mini-action-btn"
@@ -184,10 +196,11 @@ export function LimitOrdersPanel({
           const make = Number(fromBaseUnits(o.makingAmount || '0', sellMeta.decimals));
           const rem = Number(fromBaseUnits(o.remainingMakingAmount || '0', sellMeta.decimals));
           const take = Number(fromBaseUnits(o.takingAmount || '0', buyMeta.decimals));
-          const pct = make > 0 ? Math.min(100, Math.max(0, ((make - rem) / make) * 100)) : 0;
+          const pct = computeLimitOrderProgress({ total: make, remaining: rem });
           const rateTxt = make > 0 && take > 0 ? `1 ${sellMeta.symbol} = ${formatBal(take / make, 4)} ${buyMeta.symbol}` : '--';
           const orderKey = String(o.orderKey || o.order || o.publicKey || '');
           const isCancelling = Boolean(cancellingOrderId && cancellingOrderId === orderKey);
+          const canCancel = canCancelLimitOrder({ orderId: orderKey, isHistory });
 
           return (
             <div key={orderKey || idx} className="limit-order-card-item">
@@ -206,9 +219,9 @@ export function LimitOrdersPanel({
               </div>
               <div className="flex items-center justify-between gap-2" style={{ fontSize: '11.5px', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
                 <span>{formatBal(make, 4)} {sellMeta.symbol} ➔ {formatBal(take, 4)} {buyMeta.symbol}</span>
-                <span>{formatStatusLabel(o.status, isHistory, isEn)}</span>
+                <span>{statusLabel(o.status)}</span>
               </div>
-              {!isHistory && orderKey && (
+              {canCancel && (
                 <div className="flex gap-2" style={{ marginTop: '2px' }}>
                   <button
                     type="button"
@@ -231,10 +244,11 @@ export function LimitOrdersPanel({
         const sellAmt = Number(fromBaseUnits(o.sellAmount || '0', sellMeta.decimals));
         const execSell = Number(fromBaseUnits(o.executedSellAmount || '0', sellMeta.decimals));
         const buyAmt = Number(fromBaseUnits(o.buyAmount || '0', buyMeta.decimals));
-        const pct = sellAmt > 0 ? Math.min(100, Math.max(0, (execSell / sellAmt) * 100)) : 0;
+        const pct = computeLimitOrderProgress({ total: sellAmt, executed: execSell });
         const rateTxt = sellAmt > 0 && buyAmt > 0 ? `1 ${sellMeta.symbol} = ${formatBal(buyAmt / sellAmt, 4)} ${buyMeta.symbol}` : '--';
         const orderUid = String(o.uid || '');
         const isCancelling = Boolean(cancellingOrderId && cancellingOrderId === orderUid);
+        const canCancel = canCancelLimitOrder({ orderId: orderUid, isHistory });
 
         return (
           <div key={orderUid || idx} className="limit-order-card-item">
@@ -253,9 +267,9 @@ export function LimitOrdersPanel({
             </div>
             <div className="flex items-center justify-between gap-2" style={{ fontSize: '11.5px', color: 'var(--text-secondary)', flexWrap: 'wrap' }}>
               <span>{formatBal(sellAmt, 4)} {sellMeta.symbol} ➔ {formatBal(buyAmt, 4)} {buyMeta.symbol}</span>
-              <span>{formatStatusLabel(o.status, isHistory, isEn)}</span>
+              <span>{statusLabel(o.status)}</span>
             </div>
-            {!isHistory && orderUid && (
+            {canCancel && (
               <div className="flex gap-2" style={{ marginTop: '2px' }}>
                 <button
                   type="button"

@@ -1,35 +1,36 @@
-const CACHE_NAME = 'nexus-wallet-v6.98';
+const CACHE_NAME = 'nexus-wallet-v7.30';
+const CHUNKS_MANIFEST_URL = './src/sw-chunks.json?v=7.30';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './style.css?v=6.98',
-  './assets/favicon.png?v=6.98',
-  './assets/nexus-logo-192.png?v=6.98',
-  './assets/nexus-logo-512.png?v=6.98',
-  './bip39-wordlist.js?v=6.98',
-  './src/crypto-engine.js?v=6.98',
-  './src/token-registry.js?v=6.98',
-  './src/near-intents.js?v=6.98',
-  './src/chain-contracts.js?v=6.98',
-  './src/limit-orders.js?v=6.98',
-  './src/hyperliquid-perps.js?v=6.98',
-  './src/state.js?v=6.98',
-  './src/dapp-browser.js?v=6.98',
-  './src/framework-ui.js?v=6.98',
-  './src/jsqr-lazy.js?v=6.98',
-  './src/ui-controller.js?v=6.98',
-  './src/mining-pro.js?v=6.98',
-  './ethers.umd.min.js?v=6.98',
-  './qrcode.min.js?v=6.98',
-  './walletconnect.umd.min.js?v=6.98'
+  './style.css?v=7.30',
+  './assets/favicon.png?v=7.30',
+  './assets/nexus-logo-192.png?v=7.30',
+  './assets/nexus-logo-512.png?v=7.30',
+  './bip39-wordlist.js?v=7.30',
+  './src/app-main.js?v=7.30',
+  CHUNKS_MANIFEST_URL,
+  './src/jsqr-lazy.js?v=7.30',
+  './ethers.umd.min.js?v=7.30',
+  './qrcode.min.js?v=7.30',
+  './walletconnect.umd.min.js?v=7.30'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.allSettled(CORE_ASSETS.map((u) => cache.add(u).catch(() => null)))
-    )
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(CORE_ASSETS.map((u) => cache.add(u).catch(() => null)));
+      try {
+        const res = await fetch(CHUNKS_MANIFEST_URL);
+        if (res && res.ok) {
+          const chunkUrls = await res.json();
+          if (Array.isArray(chunkUrls) && chunkUrls.length > 0) {
+            await Promise.allSettled(chunkUrls.map((u) => cache.add(u).catch(() => null)));
+          }
+        }
+      } catch (_) {}
+    })
   );
 });
 
@@ -61,7 +62,7 @@ self.addEventListener('fetch', (event) => {
   if (reqUrl.pathname.startsWith('/pearl-proxy') || reqUrl.pathname.startsWith('/kryptex-proxy') || reqUrl.pathname.startsWith('/nearcom-proxy') || reqUrl.pathname.startsWith('/solana-rpc')) {
     return;
   }
-  const isImmutableStatic = /[?&]v=|\/assets\/icons\/.*\.(?:svg|png|webp|jpe?g|avif)$/i.test(reqUrl.pathname + reqUrl.search);
+  const isImmutableStatic = /[?&]v=|\/assets\/icons\/.*\.(?:svg|png|webp|jpe?g|avif)$|\/src\/chunks\/.*\.js$/i.test(reqUrl.pathname + reqUrl.search);
   if (isImmutableStatic) {
     event.respondWith(
       caches.match(event.request).then((cached) => {
