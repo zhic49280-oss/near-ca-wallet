@@ -29,6 +29,7 @@ import * as send from '../store/send-host.mjs';
 import * as earn from '../store/earn-wiring.mjs';
 import { NearCAUI, globalHandlers } from './nearca-ui.mjs';
 import { registerLegacyHostPorts } from '../store/host-ports.mjs';
+import { setCoreHostPorts } from '../store/core-host.mjs';
 import { registerLegacyPeers } from '../store/legacy-peers.mjs';
 import { buildInjectedProviderScript } from '../../infra/dapp/injected-provider.mjs';
 import { registerTxDetailOpener } from '../store/tx-detail-actions.mjs';
@@ -296,13 +297,16 @@ installContractsDomainPorts({
 });
 
 // 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：在端口全部登记完毕后安装。
-installTestHooks();
+const testHooks = installTestHooks();
 
-// Node 旧单测（node --test / Vitest）直接 require 构建产物：把组合根装配的两个 API 补进同一表面。
+// Node 旧单测（node --test / Vitest）直接 require 构建产物：把组合根装配的 API 与测试端口注册器补进同一表面。
 const nodeSurface = globalThis.__NEARCA_NODE_SURFACE__;
 if (nodeSurface) {
   nodeSurface.limitOrders = LIMIT_ORDERS_API;
   nodeSurface.hyperliquid = hyperliquidApi;
+  nodeSurface.registerLegacyHostPorts = registerLegacyHostPorts;
+  nodeSurface.setCoreHostPorts = setCoreHostPorts;
+  nodeSurface.__TEST_HOOKS__ = testHooks;
 }
 
 // 启动编排：与原 ui-surface 一致，只在真实浏览器事件循环里触发。

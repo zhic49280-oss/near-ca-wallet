@@ -11,6 +11,8 @@ export function createSolanaContractsHost(opts, peers) {
     let _solanaChainsBridge = solanaChainsModule;
     let _solanaChainsWarned = false;
     function getSolanaChains() {
+      const port = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('solanaChains') : null;
+      if (port) return port;
       if (_solanaChainsBridge) return _solanaChainsBridge;
       const mod = solanaChainsModule;
       if (!mod) {
