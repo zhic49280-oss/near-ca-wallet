@@ -5,7 +5,7 @@
 // 这里用 EvmContractsHostRt 精确声明本宿主真正读取的成员，再在入口用 as unknown as 收窄一次；
 // 对外的宿主对象用 EvmContractsHost 描述，未接通的聚合器/发送流程一律以 unknown 返回，
 // 由捕获到具体类型的调用点决定如何消费（不伪造 txHash / 回执）。
-import * as evmChainsModule from './index.mjs';
+import * as evmChainsModule from './index.ts';
 import type { HostNamespace, Translate } from '../shared/contracts.ts';
 import type {
   EvmAggCooldownStore,

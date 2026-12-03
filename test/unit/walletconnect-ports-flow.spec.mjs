@@ -2,7 +2,7 @@
 // 与 Infra（timeout / session-wallets / module-bridge / client-lifecycle）真实行为测试。
 // 核心安全断言：NEAR privateKeyStr 只在 src/chains/near/ 内消费，绝不透传给 rpcPost、contracts 或返回值。
 import { describe, expect, it, vi } from 'vitest';
-import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.mjs';
+import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.ts';
 import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.mjs';
 import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';

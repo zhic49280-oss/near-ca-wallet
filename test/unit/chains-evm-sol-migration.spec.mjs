@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 
-import * as chainsShared from '../../src/chains/shared/index.mjs';
-import * as evmChains from '../../src/chains/evm/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.ts';
+import * as evmChains from '../../src/chains/evm/index.ts';
 import * as solanaChains from '../../src/chains/solana/index.mjs';
 import * as sendDomain from '../../src/domain/send/index.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';

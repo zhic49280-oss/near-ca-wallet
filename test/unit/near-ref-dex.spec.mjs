@@ -2,7 +2,7 @@
 // 全部通过模块导出函数 + 注入的假节点/假 API 完成；成交金额与滑点边界用已知答案对照。
 import { describe, it, expect, vi } from 'vitest';
 import * as refDexMod from '../../src/chains/near/ref-dex.mjs';
-import * as chainsShared from '../../src/chains/shared/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
 import * as infraMod from '../../src/infra/index.mjs';
 

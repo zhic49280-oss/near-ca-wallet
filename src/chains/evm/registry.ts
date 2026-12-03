@@ -2,10 +2,24 @@
 // 依赖规则：不 import UI / Domain / 旧全局，不持有任何交易、签名或 RPC 状态。
 // 旧分片 000-config-evm-chains 的 EVM_CHAINS 字面量已删除，只保留 lazy 代理读取本表（浏览器经
 // globalThis.NearCAExecution.evm、Node 旧测试经 运行期 require 拿到同一份数据），禁止出现第二份链表。
-// Multicall3 地址等合约常量在 ./multicall.mjs，本模块只管「链」这一维。
-import { findEvmChainKeyByChainId as findChainKeyByChainId } from './chain-config.mjs';
+// Multicall3 地址等合约常量在 ./multicall.ts，本模块只管「链」这一维。
+import { findEvmChainKeyByChainId as findChainKeyByChainId } from './chain-config.ts';
 
-function chain(entry) {
+/** 注册表单条链（冻结后的形状）。 */
+export interface EvmChainEntry {
+  chainId: number;
+  name: string;
+  symbol: string;
+  rpc: string;
+  rpcs: readonly string[];
+  supportsMulticall3: boolean;
+  kyber: string;
+  openOcean?: string | null;
+  explorer: string;
+  gasReserve: number;
+}
+
+function chain(entry: EvmChainEntry): EvmChainEntry {
   return Object.freeze({
     ...entry,
     rpcs: Object.freeze([...entry.rpcs]),
@@ -13,7 +27,7 @@ function chain(entry) {
   });
 }
 
-export const EVM_CHAINS = Object.freeze({
+export const EVM_CHAINS: Readonly<Record<string, EvmChainEntry>> = Object.freeze({
   eth: chain({
     chainId: 1,
     name: 'Ethereum',
@@ -140,23 +154,23 @@ export const EVM_CHAINS = Object.freeze({
 });
 
 /** 注册表里的链键（顺序与旧分片一致，UI 依赖该顺序展示）。 */
-export function listEvmChainKeys() {
+export function listEvmChainKeys(): string[] {
   return Object.keys(EVM_CHAINS);
 }
 
 /** 取链配置；未知链返回 null（是否报错由调用方决定，本函数不抛错）。 */
-export function getEvmChainConfig(chainKey) {
+export function getEvmChainConfig(chainKey: unknown): EvmChainEntry | null {
   const key = String(chainKey === undefined || chainKey === null ? '' : chainKey).trim().toLowerCase();
   return key && Object.prototype.hasOwnProperty.call(EVM_CHAINS, key) ? EVM_CHAINS[key] : null;
 }
 
-/** chainId → 链键（复用 chain-config.mjs 的唯一实现，避免再写一份 find 循环）。 */
-export function findEvmChainKeyById(chainId) {
+/** chainId → 链键（复用 chain-config.ts 的唯一实现，避免再写一份 find 循环）。 */
+export function findEvmChainKeyById(chainId: unknown): string | null {
   return findChainKeyByChainId(EVM_CHAINS, chainId);
 }
 
 /** 注册表内该链的 Gas 预留（原生币数量）；未知链返回 null（调用方回落到通用表）。 */
-export function getEvmChainGasReserve(chainKey) {
+export function getEvmChainGasReserve(chainKey: unknown): number | null {
   const cfg = getEvmChainConfig(chainKey);
   return cfg && typeof cfg.gasReserve === 'number' ? cfg.gasReserve : null;
 }

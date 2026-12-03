@@ -2,13 +2,13 @@
 // 依赖规则：不 import UI / Domain / 旧全局；私钥解析（resolveWalletEvmSender）留在 Chains 内。
 
 export const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
-export const DEFAULT_NEAR_RPC_ENDPOINTS = Object.freeze([
+export const DEFAULT_NEAR_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
   'https://free.rpc.fastnear.com',
   'https://near.drpc.org',
   NEAR_RPC_URL
 ]);
 export const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
-export const DEFAULT_SOLANA_RPC_ENDPOINTS = Object.freeze([
+export const DEFAULT_SOLANA_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
   'https://api.mainnet-beta.solana.com',
   'https://solana-rpc.publicnode.com'
 ]);
@@ -29,14 +29,14 @@ export const V1_SIGNER_CONTRACT = 'v1.signer';
 export const V1_SIGNER_ROOT_PK_BASE58 = '3tFRbMqmoa6AAALMrEFAYCEoHcqKxeW38YptwowBVBtXK1vo36HDbUWuR6EZmoK4JcH6HDkNMGGqP1ouV7VZUWya';
 export const DEFAULT_TIMEOUT_MS = 10000;
 
-export const NON_EVM_GAS_BUFFERS = Object.freeze({
+export const NON_EVM_GAS_BUFFERS: Readonly<Record<string, number>> = Object.freeze({
   near: 0.002,
   sol: 0.002,
   btc: 0.00005,
   prl: 0.003
 });
 
-export const GAS_CHAIN_ALIASES = Object.freeze(
+export const GAS_CHAIN_ALIASES: Readonly<Record<string, string>> = Object.freeze(
   Object.assign(Object.create(null), {
     bnb: 'bsc',
     smartchain: 'bsc',
@@ -53,14 +53,14 @@ export const GAS_CHAIN_ALIASES = Object.freeze(
     bitcoin: 'btc',
     pearl: 'prl'
   })
-);
+) as Readonly<Record<string, string>>;
 
 /** 只读 lazy 表：每次访问都取当前值，键枚举/展开/hasOwnProperty 与普通冻结对象一致。 */
-export function createLazyTable(read) {
-  return new Proxy(Object.create(null), {
+export function createLazyTable(read: () => Record<string, unknown> | null): Record<string, unknown> {
+  return new Proxy(Object.create(null) as Record<string, unknown>, {
     get(_target, prop) {
       const table = read();
-      return table ? table[prop] : undefined;
+      return table ? table[prop as string] : undefined;
     },
     has(_target, prop) {
       const table = read();
@@ -73,7 +73,7 @@ export function createLazyTable(read) {
     getOwnPropertyDescriptor(_target, prop) {
       const table = read();
       if (!table || !Object.prototype.hasOwnProperty.call(table, prop)) return undefined;
-      return { value: table[prop], enumerable: true, configurable: true, writable: false };
+      return { value: table[prop as string], enumerable: true, configurable: true, writable: false };
     },
     set() {
       return false;
@@ -84,20 +84,30 @@ export function createLazyTable(read) {
   });
 }
 
+/** EVM 注册表的最小可读面（readMergedGasBuffers 用）。 */
+export interface EvmRegistryLike {
+  EVM_CHAINS?: Record<string, unknown> | null;
+  getEvmChainGasReserve?: (chainKey: string) => unknown;
+}
+
 /** 合并非 EVM 与 EVM 注册表的 Gas 预留表。 */
-export function readMergedGasBuffers(getEvmRegistry) {
+export function readMergedGasBuffers(getEvmRegistry?: (() => EvmRegistryLike | null) | null): Readonly<Record<string, number>> {
   const registry = typeof getEvmRegistry === 'function' ? getEvmRegistry() : null;
   const evm = registry ? registry.EVM_CHAINS : null;
-  const merged = Object.assign({}, NON_EVM_GAS_BUFFERS);
+  const merged: Record<string, number> = Object.assign({}, NON_EVM_GAS_BUFFERS);
   if (!evm) return merged;
   for (const key of Object.keys(evm)) {
-    const reserve = registry.getEvmChainGasReserve(key);
+    const reserve = registry && typeof registry.getEvmChainGasReserve === 'function' ? registry.getEvmChainGasReserve(key) : undefined;
     if (typeof reserve === 'number') merged[key] = reserve;
   }
   return Object.freeze(merged);
 }
 
-export function resolveNativeGasReserve(chainKey, gasBuffers, aliases = GAS_CHAIN_ALIASES) {
+export function resolveNativeGasReserve(
+  chainKey: unknown,
+  gasBuffers: Record<string, unknown> | null | undefined,
+  aliases: Readonly<Record<string, string>> = GAS_CHAIN_ALIASES
+): number {
   const raw = String(chainKey || '').trim().toLowerCase();
   const key = Object.prototype.hasOwnProperty.call(aliases, raw) ? aliases[raw] : raw;
   const value = gasBuffers ? gasBuffers[key] : undefined;
@@ -105,13 +115,17 @@ export function resolveNativeGasReserve(chainKey, gasBuffers, aliases = GAS_CHAI
 }
 
 /** 若运行在本地 http(s) 开发服务器且非原生 Capacitor 容器，前置本地 /solana-rpc 代理。 */
-export function appendLocalSolanaProxyEndpoint(endpoints) {
+export function appendLocalSolanaProxyEndpoint(endpoints: string[]): string[] {
+  // 先探全局存在性，再读 window（Node 单测里没有 window，提前取会 ReferenceError）。
+  const hasBrowserGlobals = typeof window !== 'undefined' && typeof location !== 'undefined';
+  const capacitor = hasBrowserGlobals
+    ? (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
+    : undefined;
   if (
-    typeof window !== 'undefined' &&
-    typeof location !== 'undefined' &&
+    hasBrowserGlobals &&
     /^https?:$/i.test(location.protocol || '') &&
     (location.hostname === '127.0.0.1' || location.hostname === 'localhost') &&
-    !(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform())
+    !(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform())
   ) {
     const proxyUrl = `${location.origin}/solana-rpc`;
     if (!endpoints.includes(proxyUrl)) endpoints.unshift(proxyUrl);
@@ -119,8 +133,24 @@ export function appendLocalSolanaProxyEndpoint(endpoints) {
   return endpoints;
 }
 
+/** 解析发送方 EVM 地址时读取的钱包字段。 */
+export interface EvmSenderWallet {
+  evmPrivateKey?: string | null;
+  evmAddress?: string | null;
+  mpcEvmAddress?: string | null;
+  [field: string]: unknown;
+}
+
+/** 注入的 ethers 表面：只声明 Wallet 构造器（解析地址用）。 */
+export interface EvmSenderEthersLib {
+  Wallet?: new (privateKey: string) => { address: string };
+}
+
 /** 从本地私钥或 MPC 账户解析发送方 EVM 地址；私钥不离开 Chains。 */
-export function resolveWalletEvmSender(wallet, ethersLib = null) {
+export function resolveWalletEvmSender(
+  wallet: EvmSenderWallet | null | undefined,
+  ethersLib: EvmSenderEthersLib | null = null
+): string {
   if (!wallet) return '';
   if (wallet.evmPrivateKey) {
     if (ethersLib && typeof ethersLib.Wallet === 'function') {
@@ -133,18 +163,35 @@ export function resolveWalletEvmSender(wallet, ethersLib = null) {
   return wallet.mpcEvmAddress || wallet.evmAddress || '';
 }
 
-/** 创建「成功报价才缓存 + 单飞去重」运行器。 */
-export function createQuoteCacheAndDedup({ getSingleFlight, getFetchRef, maxEntries = 80 } = {}) {
-  const cacheMap = new Map();
-  let dedup = null;
-  return async function withQuoteCacheAndDedup(cacheKey, ttlMs, fn) {
+/** 单飞去重器（Infra createSingleFlight 的结构子集）。 */
+export interface SingleFlightLike {
+  run<T>(key: string, task: () => Promise<T>, options?: { scope?: unknown }): Promise<T>;
+}
+
+/** 「成功报价才缓存 + 单飞去重」运行器。 */
+export function createQuoteCacheAndDedup({
+  getSingleFlight = null,
+  getFetchRef = null,
+  maxEntries = 80
+}: {
+  getSingleFlight?: ((opts: { ttlMs: number; maxEntries: number }) => SingleFlightLike) | null;
+  getFetchRef?: (() => unknown) | null;
+  maxEntries?: number;
+} = {}) {
+  const cacheMap = new Map<string, { ts: number; fetchRef: unknown; val: { ok?: unknown; outAmount?: unknown } }>();
+  let dedup: SingleFlightLike | null = null;
+  return async function withQuoteCacheAndDedup<T extends { ok?: unknown; outAmount?: unknown }>(
+    cacheKey: unknown,
+    ttlMs: number,
+    fn: () => Promise<T>
+  ): Promise<T> {
     const fetchRef = typeof getFetchRef === 'function'
       ? getFetchRef()
-      : ((typeof globalThis !== 'undefined' && globalThis.fetch) || null);
+      : ((typeof globalThis !== 'undefined' && (globalThis as { fetch?: unknown }).fetch) || null);
     const key = String(cacheKey);
     const hit = cacheMap.get(key);
     if (hit && hit.fetchRef === fetchRef && Date.now() - hit.ts < ttlMs) {
-      return { ...hit.val };
+      return { ...(hit.val as T) };
     }
     if (!dedup && typeof getSingleFlight === 'function') {
       dedup = getSingleFlight({ ttlMs: 0, maxEntries });
@@ -153,7 +200,10 @@ export function createQuoteCacheAndDedup({ getSingleFlight, getFetchRef, maxEntr
     const val = await promise;
     if (val && (val.ok || val.outAmount)) {
       cacheMap.set(key, { ts: Date.now(), fetchRef, val });
-      if (cacheMap.size > maxEntries) cacheMap.delete(cacheMap.keys().next().value);
+      if (cacheMap.size > maxEntries) {
+        const oldest = cacheMap.keys().next().value;
+        if (oldest !== undefined) cacheMap.delete(oldest);
+      }
     }
     return val;
   };

@@ -3,9 +3,9 @@
 //
 // 类型说明：四家聚合器的构建响应各有各的形状，这里按「只声明本模块读取的字段」建接口，
 // 抓取结果在边界收窄（fetchJson 返回 unknown）。兑换结果回传 sendContractCall 的真实返回值。
-import { normalizeArcUsdcParams } from './arc-usdc.mjs';
-import { isNativeEvmToken, planEvmDexApproval } from './erc20.mjs';
-import { flattenEvmCallSteps } from './call.mjs';
+import { normalizeArcUsdcParams } from './arc-usdc.ts';
+import { isNativeEvmToken, planEvmDexApproval } from './erc20.ts';
+import { flattenEvmCallSteps } from './call.ts';
 import { markAggCooldown } from './dex-quote.ts';
 import type {
   ArcUsdcNormalizeInput,

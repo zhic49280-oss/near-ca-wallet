@@ -8,19 +8,19 @@ import {
   decodeMulticall3Aggregate3Result,
   encodeMulticall3Aggregate3,
   sliceUint256Word
-} from '../../src/chains/evm/multicall.mjs';
+} from '../../src/chains/evm/multicall.ts';
 import {
   fetchEvmChainBalancesBatch,
   fetchEvmNativeAndErc20Balance,
   readEvmErc20Allowance,
   readEvmErc20Metadata
-} from '../../src/chains/evm/balances.mjs';
+} from '../../src/chains/evm/balances.ts';
 import {
   assertEvmNativeBalanceCoversFee,
   computeEvmMaxFeeWei,
   normalizeEvmGasOverrides,
   resolveEvmFeeMode
-} from '../../src/chains/evm/gas.mjs';
+} from '../../src/chains/evm/gas.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

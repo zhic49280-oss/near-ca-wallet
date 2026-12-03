@@ -13,14 +13,14 @@ import {
   isNativeEvmToken,
   isValidEvmAddress,
   planEvmDexApproval
-} from '../../src/chains/evm/erc20.mjs';
+} from '../../src/chains/evm/erc20.ts';
 import {
   encodeErc20TransferData
 } from '../../src/chains/evm/transfer.ts';
 import {
   encodeErc20ApproveData,
   planEvmApproval
-} from '../../src/chains/evm/call.mjs';
+} from '../../src/chains/evm/call.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

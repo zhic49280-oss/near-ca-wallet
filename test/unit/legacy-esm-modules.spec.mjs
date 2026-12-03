@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.ts';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
-import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.mjs';
+import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.ts';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
@@ -40,7 +40,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
       requireLegacyModule: () => null,
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com'],
       getInfra: () => infra,
-      getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
+      getChainsShared: () => contractsRequire('./chains/shared/index.ts'),
       consts: { EVM_CHAINS: {}, DEFAULT_GAS_BUFFERS: {}, STAKING_POOLS: [] },
       getApi: () => null
     });
@@ -70,7 +70,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
       requireLegacyModule: () => null,
       solanaRpcEndpoints: ['https://api.mainnet-beta.solana.com', 'https://solana-rpc.publicnode.com'],
       getInfra: () => infra,
-      getChainsShared: () => contractsRequire('./chains/shared/index.mjs'),
+      getChainsShared: () => contractsRequire('./chains/shared/index.ts'),
       ports: { amounts: amountsDomain },
       getApi: () => null
     });

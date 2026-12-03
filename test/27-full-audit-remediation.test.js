@@ -242,7 +242,7 @@ test('D3-01..04: No dead api.kitwallet.app calls and OpenOcean disabled by defau
 
   // 链配置已迁入 Chains 注册表（src/chains/evm/registry.mjs，旧分片只留 lazy 代理）：
   // 直接读真实数据断言 OpenOcean 默认关闭，不再靠读源码文本找 "openOcean: null"。
-  const registry = require('../src/chains/evm/registry.mjs');
+  const registry = require('../src/chains/evm/registry.ts');
   const entries = Object.entries(registry.EVM_CHAINS);
   assert.ok(entries.length > 0, 'EVM chain registry must expose chain configs');
   for (const [key, cfg] of entries) {

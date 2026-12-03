@@ -7,7 +7,7 @@ import {
   createLocalEvmSigner,
   sendEvmTransfer
 } from '../../src/chains/evm/transfer.ts';
-import { normalizeEvmChainId } from '../../src/chains/evm/chain-config.mjs';
+import { normalizeEvmChainId } from '../../src/chains/evm/chain-config.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

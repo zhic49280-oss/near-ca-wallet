@@ -15,7 +15,7 @@ import {
   encodeErc20TransferCalldata,
   isNativeEvmToken,
   isValidEvmAddress
-} from './erc20.mjs';
+} from './erc20.ts';
 
 export {
   ARC_USDC_PRECOMPILE,
@@ -513,7 +513,7 @@ export async function sendEvmTransfer({
     rawSigned = await signer.signTransaction(txRequest);
   } catch (err) {
     if (err && (err as { name?: unknown }).name === 'EvmTransferError') throw err;
-    const wrapped = new EvmTransferError('EVM_SIGN_FAILED', (err && (err as Error).message) || 'EVM transaction signing failed');
+    const wrapped = new EvmTransferError('EVM_SIGN_FAILED', (err ? (err as Error).message : '') || 'EVM transaction signing failed');
     wrapped.cause = err;
     throw wrapped;
   }

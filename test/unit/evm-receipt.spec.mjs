@@ -8,7 +8,7 @@ import {
   extractEvmRevertReason,
   settleEvmTxResponse,
   waitForEvmTxConfirmation
-} from '../../src/chains/evm/receipt.mjs';
+} from '../../src/chains/evm/receipt.ts';
 
 // 已知答案：abi.encodeWithSelector(Error(string), 'Insufficient balance')
 const REVERT_INSUFFICIENT_BALANCE =

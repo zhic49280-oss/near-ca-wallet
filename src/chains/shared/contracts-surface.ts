@@ -4,7 +4,7 @@
 // 唯一实现仍是 src/chains/shared/contracts.ts；本文件只绑定宿主、转发同名函数并发布旧全局。
 
 import { CONTRACTS_BRIDGE } from './contracts.ts';
-import * as chainsSharedModule from './index-boot.mjs';
+import * as chainsSharedModule from './index-boot.ts';
 import * as infraNamespace from '../../infra/boot.mjs';
 import type { ChainsSharedBridge, ContractsBridge, ContractsHostFactory, ContractsPorts, ContractsRoot, InjectedBag, SubHostExtra } from './contracts.ts';
 

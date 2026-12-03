@@ -7,14 +7,14 @@ import {
   EVM_ZERO_RESET_APPROVE_TOKENS,
   encodeErc20ApproveData,
   planEvmApproval
-} from '../../src/chains/evm/call.mjs';
+} from '../../src/chains/evm/call.ts';
 import {
   executeEvmContractCallOnChain,
   executeEvmStepsOnChain,
   mapEvmSendError
 } from '../../src/domain/send/evm-call.ts';
-import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
-import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
+import { createEvmSignerCapability } from '../../src/chains/evm/signer.ts';
+import { createEvmCallAdapter } from '../../src/chains/evm/adapter.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

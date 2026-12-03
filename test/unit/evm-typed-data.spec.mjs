@@ -1,19 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { flattenEvmCallSteps } from '../../src/chains/evm/call.mjs';
+import { flattenEvmCallSteps } from '../../src/chains/evm/call.ts';
 import {
   normalizeEvmTypedDataTypes,
   shapeEvmTypedDataSignature,
   signEvmTypedData,
   signEvmTypedDataLocal,
   signEvmTypedDataWithMpc
-} from '../../src/chains/evm/typed-data.mjs';
+} from '../../src/chains/evm/typed-data.ts';
 import {
   ARC_MAINNET_CHAIN_ID,
   ARC_USDC_DECIMAL_SHIFT,
   isArcUsdcNativeToken,
   normalizeArcUsdcParams
-} from '../../src/chains/evm/arc-usdc.mjs';
+} from '../../src/chains/evm/arc-usdc.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');
