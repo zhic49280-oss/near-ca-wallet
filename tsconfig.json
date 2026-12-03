@@ -1,7 +1,10 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022", "DOM"],
+    "lib": [
+      "ES2022",
+      "DOM"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
@@ -14,5 +17,42 @@
     "resolveJsonModule": true,
     "types": []
   },
-  "include": ["src/chains/shared/contracts.ts", "src/chains/shared/contracts-runtime.ts", "src/chains/shared/contracts-host.ts", "src/chains/shared/contracts-host-boot.ts", "src/chains/shared/contracts-surface.ts", "src/domain/amounts/base-units.ts", "src/domain/amounts/balance-guard.ts", "src/domain/amounts/fee-plan.ts", "src/domain/amounts/gas-plan.ts", "src/domain/amounts/gas-estimate-service.ts", "src/domain/send/preflight.ts", "src/domain/send/availability.ts", "src/domain/send/flow.ts", "src/domain/send/sheet-flow.ts", "src/domain/send/execute.ts", "src/domain/send/submission.ts", "src/domain/send/send-asset.ts", "src/domain/send/gas-reconcile.ts", "src/domain/send/evm-call.ts", "src/domain/send/solana-transfer.ts"]
+  "include": [
+    "src/chains/shared/contracts.ts",
+    "src/chains/shared/contracts-runtime.ts",
+    "src/chains/shared/contracts-host.ts",
+    "src/chains/shared/contracts-host-boot.ts",
+    "src/chains/shared/contracts-surface.ts",
+    "src/domain/amounts/base-units.ts",
+    "src/domain/amounts/balance-guard.ts",
+    "src/domain/amounts/fee-plan.ts",
+    "src/domain/amounts/gas-plan.ts",
+    "src/domain/amounts/gas-estimate-service.ts",
+    "src/domain/send/preflight.ts",
+    "src/domain/send/availability.ts",
+    "src/domain/send/flow.ts",
+    "src/domain/send/sheet-flow.ts",
+    "src/domain/send/execute.ts",
+    "src/domain/send/submission.ts",
+    "src/domain/send/send-asset.ts",
+    "src/domain/send/gas-reconcile.ts",
+    "src/domain/send/evm-call.ts",
+    "src/domain/send/solana-transfer.ts",
+    "src/domain/send/sheet.ts",
+    "src/domain/send/input.ts",
+    "src/domain/send/sheet-flow-exec.ts",
+    "src/domain/send/bitcoin-transfer.ts",
+    "src/domain/send/pearl-transfer.ts",
+    "src/domain/send/activity.ts",
+    "src/domain/send/errors.ts",
+    "src/domain/send/route-preview.ts",
+    "src/domain/send/receipt.ts",
+    "src/domain/send/route.ts",
+    "src/domain/send/cross-quote.ts",
+    "src/domain/send/preview.ts",
+    "src/domain/send/evm-transfer.ts",
+    "src/domain/send/dispatch.ts",
+    "src/domain/send/near-native.ts",
+    "src/domain/send/evm-send-error.ts"
+  ]
 }

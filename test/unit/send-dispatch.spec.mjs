@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 import { assertChainAdapter } from '../../src/chains/base/chain-adapter.mjs';
-import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.mjs';
+import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.ts';
 
 function fakeContracts(calls) {
   const record = (name) => async (args) => {

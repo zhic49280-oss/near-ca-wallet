@@ -12,7 +12,7 @@ import {
   validateSendRecipient,
   classifySendRoute,
   canBroadcastCrossChainOrigin
-} from './input.mjs';
+} from './input.ts';
 import { evaluateSendPreflight } from './preflight.ts';
 import { hasBlockingMultiStageSend } from './execute.ts';
 import type { AmountLike, DecimalsInput } from '../amounts/fee-plan.ts';

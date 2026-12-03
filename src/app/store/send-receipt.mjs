@@ -1,10 +1,10 @@
 // UI 层 · 发送回执面板适配器（迁移自 legacy/modules/send-receipt.mjs）。
 //
-// 视图模型（行/标签/浏览器链接）在 src/domain/send/receipt.mjs（composeSendReceiptViewModel），
-// 确认弹窗步骤摘要复用 src/domain/send/preview.mjs；本模块只负责 DOM 显隐与向 Preact
+// 视图模型（行/标签/浏览器链接）在 src/domain/send/receipt.ts（composeSendReceiptViewModel），
+// 确认弹窗步骤摘要复用 src/domain/send/preview.ts；本模块只负责 DOM 显隐与向 Preact
 // PanelSlot `send-tx-receipt` 推 props，不再经宿主全局桥或 运行期 require 取 Domain。
-import { composeSendReceiptViewModel } from '../../domain/send/receipt.mjs';
-import { buildSendPreviewPlan } from '../../domain/send/preview.mjs';
+import { composeSendReceiptViewModel } from '../../domain/send/receipt.ts';
+import { buildSendPreviewPlan } from '../../domain/send/preview.ts';
 import { setPanelProps } from './useWalletStore.js';
 
 /**
@@ -56,7 +56,7 @@ export function createSendReceipt(deps = {}) {
     h.$('btn-confirm-send')?.classList.add('hidden');
   }
 
-  // 确认弹窗与步骤摘要的组装规则在 Domain（src/domain/send/preview.mjs），这里只注入链名/格式化能力。
+  // 确认弹窗与步骤摘要的组装规则在 Domain（src/domain/send/preview.ts），这里只注入链名/格式化能力。
   function buildSendTxFlowPlan({
     asset, exactAmt, amountNum, recipient, isSameChain, detectedNet, targetEvmChain,
     preDestAsset, preQuotedCross, gasPlan

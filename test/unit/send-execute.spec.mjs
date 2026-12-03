@@ -15,20 +15,20 @@ import {
   resolveOneClickAssetId,
   isOneClickSendAsset,
   resolveDestinationSendAsset
-} from '../../src/domain/send/route.mjs';
+} from '../../src/domain/send/route.ts';
 import {
   SEND_CROSS_QUOTE_TTL_MS,
   buildSendCrossQuoteKey,
   isSendCrossQuoteFresh,
   resolveSendCrossAppFeeBps,
   planSendCrossQuoteRequest
-} from '../../src/domain/send/cross-quote.mjs';
-import { buildSendPreviewPlan } from '../../src/domain/send/preview.mjs';
+} from '../../src/domain/send/cross-quote.ts';
+import { buildSendPreviewPlan } from '../../src/domain/send/preview.ts';
 import {
   resolveSendReceiptExplorerUrl,
   buildSendReceiptModel,
   buildSendFormResetPlan
-} from '../../src/domain/send/receipt.mjs';
+} from '../../src/domain/send/receipt.ts';
 
 const EVM_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 const t = (zh) => zh;

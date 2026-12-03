@@ -1,15 +1,53 @@
 // Domain 层 · Send 失败文案的唯一口径（纯函数；i18n 函数与数字格式化由调用方注入）。
 // 依赖规则：不 import UI / Chains / Infra；这里只把稳定 code + 参数翻译成用户可读文案。
 // 余额不足必须带上「当前可用」，让用户知道差多少；绝不回落到只写“余额不足”。
+//
+// 类型口径：入参是外部注入的失败结果与格式化端口，只声明本函数真正读取的字段；
+// 返回仍是同一段字符串，判定顺序与文案完全不变。
 
 import { resolveSendGasSymbol } from './preflight.ts';
 
-const defaultTranslate = (zh) => zh;
-const defaultFormatBalance = (value) => {
+/** i18n 文案函数（en 可选，缺省时回落中文）。 */
+export type Translate = (zh: string, en?: string) => string;
+
+/** 失败结果里的参数包（各 code 只读取自己的键；其余键原样忽略）。 */
+export interface SendFailureParams {
+  gasSymbol?: string | null;
+  symbol?: string | null;
+  chain?: string | null;
+  detail?: string | null;
+  decimals?: number | string | null;
+  count?: number | string | null;
+  available?: number | string | null;
+  gasReserve?: number | string | null;
+  maxSpendableStr?: string | number | null;
+  nativeBalance?: number | string | null;
+  required?: number | string | null;
+  [field: string]: unknown;
+}
+
+/** 失败结果（Domain 校验结果 / UI 执行守卫结果共用）。 */
+export interface SendFailureResult {
+  code?: string | null;
+  params?: SendFailureParams | null;
+  chain?: string | null;
+  [field: string]: unknown;
+}
+
+/** 文案端口（i18n 与金额/手续费格式化；缺失时用默认实现）。 */
+export interface SendFailurePorts {
+  t?: Translate;
+  formatBalance?: (value: unknown, decimals?: number) => string;
+  formatGas?: (value: unknown, decimals?: number) => string;
+  [field: string]: unknown;
+}
+
+const defaultTranslate: Translate = (zh) => zh;
+const defaultFormatBalance = (value: unknown) => {
   const n = Number(value);
   return Number.isFinite(n) ? n.toFixed(4) : '0.0000';
 };
-const defaultFormatGas = (value) => {
+const defaultFormatGas = (value: unknown) => {
   const n = Number(value);
   return Number.isFinite(n) ? n.toFixed(6) : '0.000000';
 };
@@ -18,8 +56,8 @@ const defaultFormatGas = (value) => {
  * 稳定错误码 → 用户文案。code 集合同时覆盖 Domain 校验结果与 UI 执行守卫结果。
  * ports: { t(zh,en), formatBalance(value,decimals?), formatGas(value,decimals?) }
  */
-export function describeSendFailure(res = {}, ports = {}) {
-  const t = typeof ports.t === 'function' ? ports.t : defaultTranslate;
+export function describeSendFailure(res: SendFailureResult = {}, ports: SendFailurePorts = {}): string {
+  const t: Translate = typeof ports.t === 'function' ? ports.t : defaultTranslate;
   const formatBalance = typeof ports.formatBalance === 'function' ? ports.formatBalance : defaultFormatBalance;
   const formatGas = typeof ports.formatGas === 'function' ? ports.formatGas : defaultFormatGas;
   const p = (res && res.params) || {};
@@ -90,6 +128,17 @@ export function describeSendFailure(res = {}, ports = {}) {
   }
 }
 
+/** Gas 预留提示条的入参（容器显隐仍由旧层负责）。 */
+export interface SendGasFixTextParams {
+  gasReserve?: number | string | null;
+  gasSymbol?: string | null;
+  maxSpendableStr?: string | number | null;
+  symbol?: string | null;
+  t?: Translate;
+  formatBalance?: (value: unknown) => string;
+  [field: string]: unknown;
+}
+
 /** Gas 预留提示条正文（容器显隐仍由旧层负责）。 */
 export function formatSendGasFixText({
   gasReserve = 0,
@@ -98,8 +147,8 @@ export function formatSendGasFixText({
   symbol = '',
   t = defaultTranslate,
   formatBalance = defaultFormatGas
-} = {}) {
-  const tr = typeof t === 'function' ? t : defaultTranslate;
+}: SendGasFixTextParams = {}): string {
+  const tr: Translate = typeof t === 'function' ? t : defaultTranslate;
   const fmt = typeof formatBalance === 'function' ? formatBalance : defaultFormatGas;
   const gasText = fmt(gasReserve);
   const maxText = String(maxSpendableStr || '0');

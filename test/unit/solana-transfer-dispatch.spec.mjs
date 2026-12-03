@@ -3,7 +3,7 @@ import nodeCrypto from 'node:crypto';
 
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 import { base58Encode, deriveAssociatedTokenAddress, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from '../../src/chains/solana/transfer.mjs';
-import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.mjs';
+import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.ts';
 import { createSolanaTransferHandlers } from '../../src/domain/send/solana-transfer.ts';
 
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');

@@ -1,6 +1,6 @@
 // 真实行为测试：发送回执视图模型（Domain）与回执面板适配器（UI）。
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { composeSendReceiptViewModel, buildSendReceiptModel } from '../../src/domain/send/receipt.mjs';
+import { composeSendReceiptViewModel, buildSendReceiptModel } from '../../src/domain/send/receipt.ts';
 import { createSendReceipt } from '../../src/app/store/send-receipt.mjs';
 
 function makeEl(id) {

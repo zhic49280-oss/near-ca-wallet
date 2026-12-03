@@ -11,7 +11,7 @@
 // `src/domain/send/*.ts|mjs` 契约声明，金额形状与判定顺序完全不变。
 
 import { SEND_GAS_RECOMPUTE_REASONS } from './gas-reconcile.ts';
-import { createSendExecutionHandlers } from './sheet-flow-exec.mjs';
+import { createSendExecutionHandlers } from './sheet-flow-exec.ts';
 import type { NativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { SendAssetLike } from './preflight.ts';
 import type {
@@ -21,7 +21,7 @@ import type {
 
 /** 链元数据（tokens.getChainMeta 的展示子集）。 */
 export interface SendChainMeta { name?: string; shortName?: string; }
-/** 发送来源条目（domain/send/sheet.mjs#buildSendSourceEntries 的输出）。 */
+/** 发送来源条目（domain/send/sheet.ts#buildSendSourceEntries 的输出）。 */
 export interface SendSourceEntry { key: string; symbolKey: string; symbol: string; blockchain: string; chainLabel: string; networkName?: string; assetId?: string; contractAddress?: string | null; decimals?: number; kind?: string; balance?: number | null; }
 /** 表单视图模型（host 内存态；Domain 只读字段并推 patch）。 */
 export interface SendFormVm { symbol?: string; sourceKey?: string; symbolOptions?: string[]; amount?: string; recipient?: string; busy?: boolean; available?: number | null; availableEffective?: number | null; availableText?: string; }
@@ -49,11 +49,11 @@ export interface SendSheetContracts { fromBaseUnits?: (raw: string, decimals: nu
 export interface SendSheetCrypto { detectAddressNetwork?: (address: string) => string; validateChainAddress?: (network: string, address: string) => boolean | { valid?: boolean; error?: string }; [field: string]: unknown; }
 /** tokens 端口（链展示名）。 */
 export interface SendSheetTokens { getChainMeta: (chain: string) => SendChainMeta; [field: string]: unknown; }
-/** sheet 初始化计划（domain/send/sheet.mjs#buildSendSheetPlan 的输出）。 */
+/** sheet 初始化计划（domain/send/sheet.ts#buildSendSheetPlan 的输出）。 */
 export interface SendSheetPlan { symbolOptions: string[]; initialSymbol: string; initialChain: string; targetEvmChain: string; chosenKey: string; }
-/** 切币清理计划（domain/send/sheet.mjs#planSendAssetChange 的输出）。 */
+/** 切币清理计划（domain/send/sheet.ts#planSendAssetChange 的输出）。 */
 export interface SendAssetChangePlan { targetEvmChain?: string; clearMaxSweep?: boolean; clearAmount?: boolean; clearReceipt?: boolean; }
-/** 地址识别视图（domain/send/sheet.mjs#resolveSendRecipientUi 的输出）。 */
+/** 地址识别视图（domain/send/sheet.ts#resolveSendRecipientUi 的输出）。 */
 export interface SendRecipientUi { empty?: boolean; network?: string; valid?: boolean; error?: string; showEvmRow?: boolean; text?: string; tone?: string; }
 /** 实时 Gas 重算计划（domain/send/gas-reconcile.ts#planSendGasRecompute 的输出）。 */
 export interface SendGasRecomputePlan { shouldFetch: boolean; reason: string; }

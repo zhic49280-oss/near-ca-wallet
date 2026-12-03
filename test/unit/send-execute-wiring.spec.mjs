@@ -5,7 +5,7 @@ import { createSendSheet } from '../../src/app/store/send-sheet.mjs';
 import { EVM_CHAIN_KEYS } from '../../src/app/store/send-host.mjs';
 import { resetFormFields } from '../../src/app/store/dom.mjs';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
-import * as sendDispatch from '../../src/domain/send/dispatch.mjs';
+import * as sendDispatch from '../../src/domain/send/dispatch.ts';
 import { buildAllOnChainAssetGroups, DEFAULT_VISIBLE_SYMBOLS } from '../../src/domain/wallet/token-list.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 import { formatBal, shortenAddr } from '../../src/domain/shared/format.mjs';

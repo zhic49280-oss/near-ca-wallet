@@ -23,7 +23,7 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   assert.equal(prlCheck.valid, false);
 
   // 080-send 的地址校验委托 Domain checkSendRecipientAddress（与 send-sheet.checkAddressValid 同一实现）。
-  const sendInput = require('../src/domain/send/input.mjs');
+  const sendInput = require('../src/domain/send/input.ts');
   const checkRecipient = (net, addr) => sendInput.checkSendRecipientAddress({
     address: addr,
     detectNetwork: () => net,
