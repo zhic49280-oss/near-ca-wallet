@@ -15,8 +15,8 @@ import {
   buildSendFlowPorts,
   runUnifiedSendFlow
 } from '../../src/domain/send/flow.ts';
-import { checkSendRecipientAddress } from '../../src/domain/send/input.mjs';
-import { resolveSendRecipientUi } from '../../src/domain/send/sheet.mjs';
+import { checkSendRecipientAddress } from '../../src/domain/send/input.ts';
+import { resolveSendRecipientUi } from '../../src/domain/send/sheet.ts';
 import { resolveSendLiveGasForSign } from '../../src/domain/send/gas-reconcile.ts';
 import { getSendExecutionGuard, resetSendExecutionGuard } from '../../src/domain/send/execute.ts';
 

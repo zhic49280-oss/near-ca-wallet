@@ -7,7 +7,7 @@
 
 import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from './preflight.ts';
 import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset } from './send-asset.ts';
-import { isSendCrossQuoteFresh } from './cross-quote.mjs';
+import { isSendCrossQuoteFresh } from './cross-quote.ts';
 import type { AmountLike, NativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { SendAssetLike } from './preflight.ts';
 import type { SendAssetGasEstimate, SendAssetGasPlan, SendAssetLiveGasCache } from './send-asset.ts';

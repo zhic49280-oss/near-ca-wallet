@@ -3,8 +3,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
-import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.mjs';
-import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.mjs';
+import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.ts';
+import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.ts';
 
 const require = createRequire(import.meta.url);
 const engine = require('../../src/app-bundle.js').crypto;

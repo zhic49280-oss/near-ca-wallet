@@ -11,7 +11,7 @@ import {
   planPearlTransferFees,
   waitForPearlTransaction
 } from '../../src/chains/pearl/transfer.mjs';
-import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.mjs';
+import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.ts';
 import { decimalToBaseUnits, baseUnitsToNumber } from '../../src/domain/amounts/base-units.ts';
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';
 

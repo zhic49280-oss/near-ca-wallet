@@ -7,24 +7,24 @@ import {
   planSendSubmission
 } from '../../src/domain/send/submission.ts';
 import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from '../../src/domain/send/preflight.ts';
-import { describeSendFailure, formatSendGasFixText } from '../../src/domain/send/errors.mjs';
+import { describeSendFailure, formatSendGasFixText } from '../../src/domain/send/errors.ts';
 import {
   buildSendSourceEntries,
   buildSendSheetPlan,
   planSendAssetChange,
   buildSendRecipientDetection
-} from '../../src/domain/send/sheet.mjs';
+} from '../../src/domain/send/sheet.ts';
 import {
   planSendRoutePreview,
   buildSendRoutePreviewProps,
   SEND_ROUTE_WARNING
-} from '../../src/domain/send/route-preview.mjs';
+} from '../../src/domain/send/route-preview.ts';
 import {
   buildSendActivityItem,
   buildCrossChainSendActivityItem,
   buildSendAuthReason,
   buildCrossChainSendOrder
-} from '../../src/domain/send/activity.mjs';
+} from '../../src/domain/send/activity.ts';
 
 const EVM_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 const NEAR = { blockchain: 'near', symbol: 'NEAR', assetId: 'near:native', kind: 'native', decimals: 24 };

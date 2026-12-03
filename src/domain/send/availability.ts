@@ -9,7 +9,7 @@
 import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset, resolveSendDecimals, resolveSendGasPlan } from './send-asset.ts';
 import { resolveEffectiveSendBalance } from './gas-reconcile.ts';
 import { evaluateSendAmountHint } from './preflight.ts';
-import { formatSendGasFixText } from './errors.mjs';
+import { formatSendGasFixText } from './errors.ts';
 import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/fee-plan.ts';
 import type { AmountLike, BaseUnitsInput, DecimalsInput, NativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { SendAssetLike } from './preflight.ts';

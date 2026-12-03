@@ -7,7 +7,7 @@ import {
   classifySendRoute,
   canBroadcastCrossChainOrigin,
   countFractionDigits
-} from '../../src/domain/send/input.mjs';
+} from '../../src/domain/send/input.ts';
 import {
   buildSendMaxSweepRecord,
   buildSendSymbolOptions,

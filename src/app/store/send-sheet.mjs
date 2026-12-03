@@ -5,20 +5,20 @@
 // 依赖规则：UI → Domain 直接静态 import；宿主依赖（DOM/State/格式化/回执/框架面板桥）由旧分片薄桥
 // src/app/store/send-host.mjs 以端口注入。模块不再读旧全局桥、不再 运行期 require。
 
-import * as sendInput from '../../domain/send/input.mjs';
+import * as sendInput from '../../domain/send/input.ts';
 import * as sendAsset from '../../domain/send/send-asset.ts';
 import * as sendPreflight from '../../domain/send/preflight.ts';
 import * as sendGasReconcile from '../../domain/send/gas-reconcile.ts';
 import * as sendExecute from '../../domain/send/execute.ts';
-import * as sendPreview from '../../domain/send/preview.mjs';
-import * as sendRoute from '../../domain/send/route.mjs';
-import * as sendCrossQuote from '../../domain/send/cross-quote.mjs';
-import * as sendReceipt from '../../domain/send/receipt.mjs';
+import * as sendPreview from '../../domain/send/preview.ts';
+import * as sendRoute from '../../domain/send/route.ts';
+import * as sendCrossQuote from '../../domain/send/cross-quote.ts';
+import * as sendReceipt from '../../domain/send/receipt.ts';
 import * as sendSubmission from '../../domain/send/submission.ts';
-import * as sendErrors from '../../domain/send/errors.mjs';
-import * as sendActivity from '../../domain/send/activity.mjs';
-import * as sendRoutePreview from '../../domain/send/route-preview.mjs';
-import * as sendSheet from '../../domain/send/sheet.mjs';
+import * as sendErrors from '../../domain/send/errors.ts';
+import * as sendActivity from '../../domain/send/activity.ts';
+import * as sendRoutePreview from '../../domain/send/route-preview.ts';
+import * as sendSheet from '../../domain/send/sheet.ts';
 import * as sendFlowDomain from '../../domain/send/flow.ts';
 import * as sendAvailability from '../../domain/send/availability.ts';
 import * as sendSheetFlow from '../../domain/send/sheet-flow.ts';
@@ -280,7 +280,7 @@ export function createSendSheet(deps = {}) {
     return Boolean(plan && plan({ cached: _sendCachedCrossQuote, key: cacheKey }).reusable);
   }
 
-  // 报价的缓存键/TTL/去抖与请求参数在 Domain（src/domain/send/cross-quote.mjs）；这里只保留定时器、真实请求与预览渲染。
+  // 报价的缓存键/TTL/去抖与请求参数在 Domain（src/domain/send/cross-quote.ts）；这里只保留定时器、真实请求与预览渲染。
   function scheduleSendCrossQuoteAsync({ wallet, asset, destAsset, recipient, rawAmtStr, feeBps, cacheKey = '' }) {
     const h = host();
     const existing = readCrossQuoteTimer();
@@ -399,7 +399,7 @@ export function createSendSheet(deps = {}) {
     if (previewEl) previewEl.textContent = fallbackText || '';
   }
 
-  // 1Click 资产解析在 Domain（src/domain/send/route.mjs）；这里只注入 intents 目录。
+  // 1Click 资产解析在 Domain（src/domain/send/route.ts）；这里只注入 intents 目录。
   function isOneClickAsset(tok, chain) {
     const domain = getSendDomainModule();
     if (!domain || typeof domain.isOneClickSendAsset !== 'function') return false;

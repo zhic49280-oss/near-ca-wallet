@@ -6,7 +6,7 @@
 // 类型口径：适配器是实现方（Chains）注入的端口，这里声明真实调用的成员契约；
 // 其余成员（sendTransfer / validateAddress / isNativeToken / encodeTransferData）只在
 // requireEvmAdapter 里做存在性校验，按 Record 读取，不伪造签名。
-import { createEvmSendError } from './evm-send-error.mjs';
+import { createEvmSendError } from './evm-send-error.ts';
 
 const EVM_ADAPTER_METHODS = [
   'sendCall',

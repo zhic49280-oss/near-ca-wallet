@@ -14,7 +14,7 @@ import { planSendSubmission } from './submission.ts';
 import { resolveSendAvailableBalance } from './availability.ts';
 import { resolveSendLiveGasForSign } from './gas-reconcile.ts';
 import { shouldDeferStaleNativeGasCheck, classifySendFailure } from './execute.ts';
-import { buildSendActivityItem, buildCrossChainSendActivityItem, buildCrossChainSendOrder, buildSendAuthReason } from './activity.mjs';
+import { buildSendActivityItem, buildCrossChainSendActivityItem, buildCrossChainSendOrder, buildSendAuthReason } from './activity.ts';
 import { resolveSendDecimals } from './send-asset.ts';
 import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { NativeFeeDeductPlan } from '../amounts/fee-plan.ts';

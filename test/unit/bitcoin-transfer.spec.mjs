@@ -9,7 +9,7 @@ import {
   buildBitcoinTaprootTx,
   planBitcoinTransferFees
 } from '../../src/chains/bitcoin/transfer.mjs';
-import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.mjs';
+import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.ts';
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';
 
 const require = createRequire(import.meta.url);
