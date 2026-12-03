@@ -111,6 +111,7 @@
   - 关键坑（已实测）：`src/domain/send/package.json`（`{"type":"module"}`）必须存在 —— 根 package.json 是 commonjs，Node 24 直接 `import('./src/domain/send/preflight.ts')` 会按 CJS 解析并报 `SyntaxError: Cannot use import statement outside a module`；加该文件后四个模块均可原生加载（导出键数 8/8/4/1 与迁移前一致）。
   - 行为保持：`flow.ts` 的 `({ gasPlan, gasBuf, ... } = preGas.gas)` 仍解构出 `gasBuf`（reconcile 返回的是 `gasBuffer`，迁移前 `gasBuf` 落 `undefined`），类型上显式允许 `undefined` 以**保留既有行为**，不在本卡顺手修。
   - 验证（worktree 实测）：`npm run typecheck` exit 0；`npm run build` exit 0（客户端 606 模块、`app-bundle.js` 2,710.74 kB、同步 14 assets/21 chunks）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E）。
+  - 主仓复核（合入后实测，非子代理自报）：`tsc` / `npm run build` / `npm run check` 均 exit 0（deps 613 模块 0 违规、vitest 261 文件 3,495 例、node 357 例）；导出名集合与迁移前逐个 md5 一致（flow/sheet-flow/preflight/availability 全 OK）；`send/*.ts` 零 `any` / `@ts-ignore` / `@ts-nocheck`；worktree 合并后已解链接清理。
   - 风险：`flow.ts` 595 行 / `sheet-flow.ts` 585 行距 600 硬上限只剩个位数/15 行余量，下一步加逻辑前应先拆类型；类型检查只覆盖 14 个 `.ts`（`checkJs:false`），`.mjs` 调用方的形状漂移仍靠运行期守卫与 Vitest 兜底。
 
 - **P5 · 修 perps 冷启动永久「正在加载」+ 取数死线（2026-12-03，`13c139d`）**：E2E 偶发超时先按"抖动"处理过一次，这次用运行时 trace 定位到真因并修掉。
