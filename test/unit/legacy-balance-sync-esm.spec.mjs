@@ -17,7 +17,7 @@ const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 import * as balanceSyncDomain from '../../src/domain/wallet/balance-sync.mjs';
 import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.mjs';
-const balanceAggregate = safeRequire('./domain/wallet/balances.mjs');
+const balanceAggregate = safeRequire('./domain/wallet/balances.ts');
 const { syncWalletCompatBalances } = safeRequire('./app/store/state-core.mjs');
 
 

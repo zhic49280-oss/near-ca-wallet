@@ -1,5 +1,5 @@
 // UI 层 · 导航表面宿主装配（原 src/app/legacy/surface/navigation.mjs 的最终落点）。
-// 唯一实现：src/app/store/navigation.mjs（Domain 规则在 domain/wallet/navigation-flow.mjs 与
+// 唯一实现：src/app/store/navigation.mjs（Domain 规则在 domain/wallet/navigation-flow.ts 与
 // domain/ui/navigation.mjs）。本模块只做「宿主端口注入 + 同名转发」；跨 surface 能力由组合根
 // （src/app/composition/nearca-ui.mjs）通过 installNavigationHostPorts 注入，避免 store ↔ surface 成环。
 // shared.contactsPickerTarget / _sheetScrollPositions 留在本模块作用域，供其它 surface 直接读写。

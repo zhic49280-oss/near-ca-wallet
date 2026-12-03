@@ -1,7 +1,7 @@
-// 真实行为测试：balance-sync 价格/图标/TVL 展示外观已合并进 Domain（src/domain/wallet/balance-sync-flow.mjs
+// 真实行为测试：balance-sync 价格/图标/TVL 展示外观已合并进 Domain（src/domain/wallet/balance-sync-flow.ts
 // 的 createBalanceSyncPriceFacade）。断言已知答案、缺价返回 null（绝不写 0）、缓存随 liveTokens 换新失效。
 import { describe, it, expect } from 'vitest';
-import { createBalanceSyncPriceFacade } from '../../src/domain/wallet/balance-sync-flow.mjs';
+import { createBalanceSyncPriceFacade } from '../../src/domain/wallet/balance-sync-flow.ts';
 
 function facade(overrides = {}) {
   const state = { lang: 'zh', liveTokens: [], dynamicSolTokens: [], pricesUpdatedAt: 0, ...overrides.state };

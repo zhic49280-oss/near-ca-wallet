@@ -8,7 +8,7 @@
 // 避免反向依赖 legacy surface 造成环；未传 deps 即抛 ONBOARDING_HOST_MISSING。
 
 import * as onboardingDomain from '../../domain/wallet/onboarding.mjs';
-import { createOnboardingController } from '../../domain/wallet/onboarding-flow.mjs';
+import { createOnboardingController } from '../../domain/wallet/onboarding-flow.ts';
 
 /**
  * 创建引导流程特性。

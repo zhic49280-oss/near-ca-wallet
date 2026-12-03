@@ -3,7 +3,7 @@
 // 并且失败链不写 0（UI 显示 --）、成功链真实落盘、部分失败时给「仍在后台同步」提示。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bindBalanceSyncHost, refreshAllBalancesAsync } from '../../src/app/store/balance-sync.mjs';
-import * as balanceSyncFlow from '../../src/domain/wallet/balance-sync-flow.mjs';
+import * as balanceSyncFlow from '../../src/domain/wallet/balance-sync-flow.ts';
 import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 import { syncWalletCompatBalances, setWalletErc20Balance } from '../../src/app/store/state-core.mjs';
