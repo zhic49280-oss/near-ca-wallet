@@ -272,7 +272,7 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e96 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -301,7 +301,8 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 2. 注入假 WalletConnect 会话 + 打开弹窗 + 监视签名端口
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       window.__wcResponded = [];
       window.__wcSignerCalls = [];
       const w = st.getActiveWallet();
@@ -325,24 +326,28 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
         disconnectSession: async () => {},
         rejectSession: async () => {}
       };
-      // 签名端口监视：包一层真实 NEAR 签名器（模块命名空间只读，整对象替换外壳字段），
+      // 签名端口监视：包一层真实 NEAR 签名器（通过 __TEST_HOOKS__.ports.wcChains 替换），
       // 只记录调用次数与入参，签名仍由真实 src/chains/near/wc-signer.mjs 产出。
-      const nearNs = window.NearCAExecution.wcChains.near;
-      window.NearCAExecution.wcChains.near = {
-        ...nearNs,
-        signWcNearMessage: async (args) => {
-          window.__wcSignerCalls.push({ message: args.message, recipient: args.recipient });
-          return nearNs.signWcNearMessage(args);
+      const origWcChains = hooks.ports.wcChains;
+      const nearNs = origWcChains.near;
+      hooks.ports.wcChains = {
+        ...origWcChains,
+        near: {
+          ...nearNs,
+          signWcNearMessage: async (args) => {
+            window.__wcSignerCalls.push({ message: args.message, recipient: args.recipient });
+            return nearNs.signWcNearMessage(args);
+          }
         }
       };
-      window.openSheet('sheet-walletconnect');
+      hooks.ui.openSheet('sheet-walletconnect');
       st.wc.pendingRequest = {
         id: 77,
         topic: 'topic_wc',
         params: { chainId: 'eip155:1', request: { method: 'personal_sign', params: [w.mpcEvmAddress, ${JSON.stringify(PERSONAL_HEX)}] } }
       };
-      window.NearCAState.applyLanguage('en');
-      window.NearCAUI.renderAll();
+      st.applyLanguage('en');
+      hooks.ui.renderAll();
       return true;
     })()`);
 
@@ -417,13 +422,14 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 5. 高危：eth_sign 盲签 → 红横幅 + is-high-risk + text-rose
     const highRisk = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       st.wc.pendingRequest = {
         id: 78,
         topic: 'topic_wc',
         params: { chainId: 'eip155:1', request: { method: 'eth_sign', params: [st.getActiveWallet().mpcEvmAddress, '0x' + 'ab'.repeat(32)] } }
       };
-      window.NearCAUI.renderAll();
+      hooks.ui.renderAll();
       const card = document.getElementById('wc-request-card');
       return {
         highRisk: card.classList.contains('is-high-risk'),
@@ -444,7 +450,8 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 6. 在途按钮反馈 + 授权路径：点「批准」→ 两按钮立即禁用、主按钮 Signing...，随后真实签名回给 DApp
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       st.wc.pendingRequest = {
         id: 79,
         topic: 'topic_wc',
@@ -453,9 +460,9 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
           request: { method: 'near_signMessage', params: [{ message: 'Sign in to E2E96', recipient: 'e2e96.near' }] }
         }
       };
-      window.NearCAUI.renderAll();
+      hooks.ui.renderAll();
       window.__e2e96ReleaseKeys = null;
-      const cc = window.NearCAContracts;
+      const cc = hooks.ports.contracts;
       // 派生私钥自愈在离线无余额环境会走网络；本卡只测弹窗渲染与授权红线，
       // 这里用「立即返回 wallet」的桩代替自愈（自愈本身有专项测试），签名仍走真实 NEAR 签名器。
       window.__e2e96OrigEnsure = cc.ensureWalletSigningKeysAsync;
@@ -488,12 +495,12 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
     await cdp.evalJs(`(() => { if (window.__e2e96ReleaseKeys) window.__e2e96ReleaseKeys(); return true; })()`);
     await cdp.waitFor(`window.__wcResponded.length === 1`, 10000, 'authorized signature returned to DApp').catch(async (err) => {
       const diag = await cdp.evalJs(`(() => ({
-        pending: Boolean(window.NearCAState.wc.pendingRequest),
+        pending: Boolean(window.__TEST_HOOKS__.state.wc.pendingRequest),
         responded: window.__wcResponded,
         signerCalls: window.__wcSignerCalls,
         toast: document.getElementById('toast') ? document.getElementById('toast').textContent : '',
         approveText: document.getElementById('btn-wc-request-approve').textContent,
-        nearSeed: Boolean(window.NearCAState.getActiveWallet().nearPrivateSeedHex),
+        nearSeed: Boolean(window.__TEST_HOOKS__.state.getActiveWallet().nearPrivateSeedHex),
         nearAccount: window.__wcNearAccount
       }))()`);
       throw new Error(`${err.message} :: ${JSON.stringify(diag)}`);
@@ -517,7 +524,8 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 在途状态不得粘住：下一条请求进来时两个按钮必须恢复可用与原文案
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       st.wc.pendingRequest = {
         id: 79,
         topic: 'topic_wc',
@@ -526,7 +534,7 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
           request: { method: 'near_signMessage', params: [{ message: 'second sign-in', recipient: 'e2e96.near' }] }
         }
       };
-      window.NearCAUI.renderAll();
+      hooks.ui.renderAll();
       return true;
     })()`);
     await cdp.waitFor(`document.getElementById('btn-wc-request-approve')?.disabled === false`, 4000, 'approve button re-enabled for next request');
@@ -541,7 +549,8 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 7. 未授权方法：会话只批准了 near_signMessage，near_signAndSendTransactions → 4100 且签名端口 0 次新增调用
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       st.wc.pendingRequest = {
         id: 80,
         topic: 'topic_wc',
@@ -550,7 +559,7 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
           request: { method: 'near_signAndSendTransactions', params: [{ transactions: [{ receiverId: 'evil.near', actions: [] }] }] }
         }
       };
-      window.NearCAUI.renderAll();
+      hooks.ui.renderAll();
       return true;
     })()`);
     await cdp.waitFor(`document.getElementById('wc-request-method')?.textContent === 'Send NEAR Transactions'`, 4000, 'unauthorized method card rendered');
@@ -566,14 +575,15 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
 
     // 8. 语言切换：中文文案跟随、节点不重复、仍然零 innerHTML 写入
     const zhView = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       st.wc.pendingRequest = {
         id: 81,
         topic: 'topic_wc',
         params: { chainId: 'eip155:1', request: { method: 'eth_sign', params: [st.getActiveWallet().mpcEvmAddress, '0x' + 'cd'.repeat(32)] } }
       };
-      window.NearCAUI.renderAll();
-      window.NearCAState.applyLanguage('zh');
+      hooks.ui.renderAll();
+      st.applyLanguage('zh');
       return true;
     })()`);
     assert.equal(zhView, true);

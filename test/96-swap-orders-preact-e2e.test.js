@@ -9,7 +9,7 @@
  * 2. 阶段进度文案 = Domain `buildSwapActiveOrderView().statusText`（逐字相等），
  *    阶段标记 `data-stage1/data-stage2` 与 Domain 的 isStage1Done/pendingFollow/followUpFailed 一致。
  * 3. 关闭二次确认提示在卡片内由 Preact 渲染（再次点击「完成」才真正关闭）。
- * 4. 未终态订单切回前台会续查（spy 计数 `NearCAIntents.fetchSwapOrderStatus`）。
+ * 4. 未终态订单切回前台会续查（spy 计数 `window.__TEST_HOOKS__.ports.intents.fetchSwapOrderStatus`）。
  * 5. 布局基线不变：卡片占满闪兑面板宽度、状态/交易哈希/充值地址三行保留、375px 无横向溢出。
  */
 
@@ -274,7 +274,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     await cdp.waitFor(`document.readyState === 'complete' && document.title === 'e2e96 blank'`, 8000, 'blank device page');
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
-    await cdp.waitFor(`Boolean(window.NearCAState) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
+    await cdp.waitFor(`Boolean(window.__TEST_HOOKS__?.ready) && Boolean(document.querySelector('#app-root'))`, 12000, 'app boot');
     await cdp.waitFor(`Boolean(document.querySelector('#onboard-choice-panel [data-i18n="onboard.importBtn"]'))`, 12000, 'onboarding ready');
   });
 
@@ -301,7 +301,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
     // 2. 切到闪兑页，开启 innerHTML 写入监控（只监控卡片/历史列表子树；QR 画布属 000-core 共享画布）
-    await cdp.evalJs(`window.switchTab && window.switchTab('swap'); true`);
+    await cdp.evalJs(`window.__TEST_HOOKS__.ui.switchTab('swap'); true`);
     await cdp.waitFor(`!document.getElementById('view-swap')?.classList.contains('hidden')`, 4000, 'swap view visible');
 
     await cdp.evalJs(`(() => {
@@ -325,15 +325,15 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     })()`);
 
     // 3. 注入真实订单 + 一条闪兑历史，再让旧层走唯一入口 renderSwapOrderCard（只推 State）
-    // 旧层唯一渲染入口（NearCAUI 上的全局处理器）：只把「订单已变」推给 Preact，不写 DOM。
+    // 渲染入口：只把「订单已变」推给 Preact，不写 DOM。
     const NOTIFY = `(() => {
-      const fn = (window.NearCAUI && window.NearCAUI.renderSwapOrderCard) || window.renderSwapOrderCard;
+      const fn = window.__TEST_HOOKS__?.ui?.renderSwapOrderCard;
       if (typeof fn !== 'function') throw new Error('renderSwapOrderCard unavailable');
       fn();
       return true;
     })()`;
     const inject = `(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const w = st.getActiveWallet();
       const order = {
         walletId: w.id,
@@ -370,9 +370,10 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     await cdp.waitFor(`(document.getElementById('swap-history-list')?.children.length || 0) === 1`, 5000, 'history list rendered by one Preact subtree');
 
     const readCard = `(() => {
-      const st = window.NearCAState;
+      const hooks = window.__TEST_HOOKS__;
+      const st = hooks.state;
       const t = (zh, en) => (st.lang === 'en' ? en : zh);
-      const vm = window.NearCAExecution.swap.buildSwapActiveOrderView({ order: st.swap.activeOrder, t });
+      const vm = hooks.domain.swap.buildSwapActiveOrderView({ order: st.swap.activeOrder, t });
       const card = document.getElementById('swap-order-card');
       const statusEl = document.getElementById('swap-order-status');
       const detailEl = document.getElementById('swap-order-status-detail');
@@ -425,7 +426,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
 
     // 5. 第一阶段成交：阶段进度切到「阶段 1 已到账 · 正在自动执行阶段 2 兑换...」
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.swap.activeOrder.status = 'SUCCESS';
       st.saveActiveSwapOrder(st.swap.activeOrder);
       return true;
@@ -440,7 +441,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
 
     // 6. 第二阶段失败：继续按钮在外层卡片里出现（仍然只有一棵 Preact 子树）
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const order = st.swap.activeOrder;
       order.followUpFailed = true;
       order.followUpError = 'stage 2 route failed';
@@ -455,7 +456,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
 
     // 7. 关闭二次确认：提示在卡片内由 Preact 渲染，第一次点击不关闭，第二次才关闭
     await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       st.swap.activeOrder.followUpFailed = false;
       st.swap.activeOrder.status = 'PENDING_DEPOSIT';
       return true;
@@ -468,7 +469,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
       const hint = document.getElementById('swap-order-dismiss-hint');
       return {
         hint: (hint && hint.textContent) || '',
-        orderStillActive: Boolean(window.NearCAState.swap.activeOrder && window.NearCAState.swap.activeOrder.depositAddress),
+        orderStillActive: Boolean(window.__TEST_HOOKS__.state.swap.activeOrder && window.__TEST_HOOKS__.state.swap.activeOrder.depositAddress),
         htmlWrites: (window.__e2e96Writes || []).length
       };
     })()`);
@@ -479,7 +480,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     // 8. 未终态订单切回前台续查（真实背景→前台切换，spy 计数 fetchSwapOrderStatus）
     await cdp.evalJs(`(() => {
       window.__e2e96Polls = 0;
-      const intents = window.NearCAIntents;
+      const intents = window.__TEST_HOOKS__.ports.intents;
       intents.fetchSwapOrderStatus = (...args) => {
         window.__e2e96Polls += 1;
         return Promise.resolve({ ok: false, error: 'e2e96 offline' });
@@ -505,7 +506,7 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
     await cdp.clickReal('#swap-order-card .btn-ghost-sm');
     await cdp.waitFor(`!document.getElementById('swap-order-card')`, 5000, 'order card unmounted after confirmed dismiss');
     const afterDismiss = await cdp.evalJs(`(() => ({
-      order: window.NearCAState.swap.activeOrder || null,
+      order: window.__TEST_HOOKS__.state.swap.activeOrder || null,
       historyChildren: document.getElementById('swap-history-list').children.length,
       htmlWrites: (window.__e2e96Writes || []).length
     }))()`);

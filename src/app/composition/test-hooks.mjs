@@ -73,6 +73,9 @@ export function createTestHooks() {
   let _topicsBridge = (typeof globalThis !== 'undefined' && globalThis.__NEARCA_FRAMEWORK_TOPICS__)
     || Object.freeze({ notify: defaultNotifyFrameworkState, getStats: getFrameworkNotifyStats });
   let _fetchSwapOrderStatusOverride = null;
+  let _wcChainsOverride = null;
+  let _wcChainPortsOverride = null;
+  let _wcInfraOverride = null;
 
   const framework = {
     setPanelProps,
@@ -181,7 +184,22 @@ export function createTestHooks() {
     ports: {
       intents: intentsPort,
       get wcChains() {
-        return legacyHostPort('platform.wcChains');
+        return _wcChainsOverride || legacyHostPort('platform.wcChains');
+      },
+      set wcChains(next) {
+        _wcChainsOverride = next && typeof next === 'object' ? next : null;
+      },
+      get wcChainPorts() {
+        return _wcChainPortsOverride || legacyHostPort('platform.wcChainPorts');
+      },
+      set wcChainPorts(next) {
+        _wcChainPortsOverride = next && typeof next === 'object' ? next : null;
+      },
+      get wcInfra() {
+        return _wcInfraOverride || legacyHostPort('platform.wcInfra');
+      },
+      set wcInfra(next) {
+        _wcInfraOverride = next && typeof next === 'object' ? next : null;
       },
       contracts: contractsApi,
       hyperliquid: hyperliquidApi
@@ -194,6 +212,15 @@ export function installTestHooks() {
   const hooks = createTestHooks();
   registerLegacyHostPorts({
     'testHooks.intents': hooks.ports.intents,
+    get 'testHooks.wcChains'() {
+      return hooks.ports.wcChains;
+    },
+    get 'testHooks.wcChainPorts'() {
+      return hooks.ports.wcChainPorts;
+    },
+    get 'testHooks.wcInfra'() {
+      return hooks.ports.wcInfra;
+    },
     get 'testHooks.notifyFrameworkState'() {
       return hooks.framework.notifyFrameworkState;
     },

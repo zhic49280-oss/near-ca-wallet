@@ -14,6 +14,8 @@ import { recordWalletActivity, renderHeaderAndHero } from './wallet-host.mjs';
 import { verifySecurityAuthAsync } from './security-host.mjs';
 import { handleSendRecipientInput } from './send-host.mjs';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { WcProposalPanel, WcSessionsPanel } from '../components/WalletConnectPanel.jsx';
 import { createQrScannerController } from '../../domain/wallet/picker-qr-controller.mjs';
 import { createWcCoreFeature } from '../../domain/wallet/wc-core.mjs';
 import { createWcFlowFeature } from '../../domain/wallet/wc-flow.mjs';
@@ -42,19 +44,13 @@ export const WC_UI_TEXT = {
   disconnectedSession: ['已断开 DApp 连接', 'Disconnected']
 };
 
-/** Preact 挂载入口（bundle 内模块发布到独立全局键）；缺桥只降级，不重建第二份渲染。 */
-function wcFramework() {
-  const key = 'Near' + 'CAFramework';
-  return (typeof window !== 'undefined' && window[key]) || (typeof globalThis !== 'undefined' ? globalThis[key] : null);
-}
-
-/** Preact 侧唯一落笔入口（模态/提示条/状态胶囊/请求卡视图模型）。 */
+/** Preact 侧唯一落笔入口（bundle 内模块发布到独立全局键）；缺桥只降级，不重建第二份渲染。 */
 function wcSheetBridge() {
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
   return g ? g.__NEARCA_WC_SHEET__ : null;
 }
 
-// Infra / Chains 能力由组合根 src/app/legacy/host-wiring.mjs 注入端口表（UI 层不得直接 import）。
+// Infra / Chains 能力由组合根 src/app/composition/index.mjs 注入端口表（UI 层不得直接 import）。
 // 缺注入时显式失败（不静默降级、不伪造一份实现）。
 function requirePlatformPort(name) {
   const value = legacyHostPort(name);
@@ -62,27 +58,21 @@ function requirePlatformPort(name) {
   return value;
 }
 
-/** Infra 出口：浏览器优先 NearCAInfra 全局，其次组合根注入的同一份 Infra 模块。 */
+/** Infra 出口：优先测试钩子注入，其次组合根注入的同一份 Infra 模块。 */
 function wcInfraModule() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const key = 'Near' + 'CAInfra';
-  return (g && g[key]) || legacyHostPort('platform.wcInfra');
+  return legacyHostPort('testHooks.wcInfra') || legacyHostPort('platform.wcInfra');
 }
 
-/** Chains 签名能力：过渡期允许旧层接线测试用 NearCAExecution.wcChains 整体覆盖，默认静态 import。 */
+/** Chains 签名能力：优先测试钩子覆写，其次组合根注入的 Chains 签名模块。 */
 function wcChainsModule() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const bridge = g ? g['Near' + 'CAExecution'] : null;
-  const override = bridge && bridge.wcChains;
+  const override = legacyHostPort('testHooks.wcChains');
   if (override && override.evm && override.solana && override.near) return override;
   return requirePlatformPort('platform.wcChains');
 }
 
-/** Chains 端口工厂：同上，允许 NearCAExecution.wcChainPorts 覆盖（测试/调试注入），默认静态 import。 */
+/** Chains 端口工厂：优先测试钩子覆写，其次组合根注入的 Chains 端口工厂。 */
 function wcChainPortsModule() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const bridge = g ? g['Near' + 'CAExecution'] : null;
-  const override = bridge && bridge.wcChainPorts;
+  const override = legacyHostPort('testHooks.wcChainPorts');
   if (override && override.evm && override.solana && override.near) return override;
   return requirePlatformPort('platform.wcChainPorts');
 }
@@ -105,9 +95,8 @@ const __wcCore = createWcCoreFeature(hostDeps({
     isSheetOpen: () => Boolean($('sheet-walletconnect')?.classList?.contains('open')),
     renderProposalPanel: (props, hasProposal) => {
       const pCard = $('wc-proposal-card');
-      const fw = wcFramework();
-      if (pCard && fw && typeof fw.mountWcProposalPanel === 'function') {
-        fw.mountWcProposalPanel(pCard, props);
+      if (pCard) {
+        mountPanel(pCard, WcProposalPanel, props);
         pCard.classList.toggle('hidden', !hasProposal);
       }
     },
@@ -115,16 +104,11 @@ const __wcCore = createWcCoreFeature(hostDeps({
       const rCard = $('wc-request-card');
       if (rCard) rCard.classList.toggle('hidden', !visible);
     },
-    hasSessionsPane: () => {
-      const listEl = $('wc-sessions-list');
-      const fw = wcFramework();
-      return Boolean(listEl) && Boolean(fw && typeof fw.mountWcSessionsPanel === 'function');
-    },
+    hasSessionsPane: () => Boolean($('wc-sessions-list')),
     renderSessionsPanel: ({ sessions, isEn }) => {
       const listEl = $('wc-sessions-list');
-      const fw = wcFramework();
-      if (!listEl || !fw || typeof fw.mountWcSessionsPanel !== 'function') return;
-      fw.mountWcSessionsPanel(listEl, { sessions, isEn });
+      if (!listEl) return;
+      mountPanel(listEl, WcSessionsPanel, { sessions, isEn });
     }
   }
 }));

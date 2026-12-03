@@ -3,16 +3,16 @@
 /**
  * E2E 97 · 状态主题桥 notifyFrameworkState 真实浏览器验收（375x812，CDP + 真实 dist）。
  *
- * 修复的根因：vite 以 IIFE 打包 framework-ui 时，产物末尾把 `NearCAFramework` 重新赋值为
+ * 修复的根因：vite 以 IIFE 打包 framework-ui 时，产物末尾把框架命名空间重新赋值为
  * 「命名导出集合」，覆盖 main.jsx 手写的命名空间字面量。只要 main.jsx 没有 export 某成员，
- * 浏览器里 `window.NearCAFramework.<成员>` 就恒为 undefined —— 旧层 emitStateTopic 的
+ * 浏览器里框架命名空间上的该成员就恒为 undefined —— 旧层 emitStateTopic 的
  * `typeof` 守卫因此一直是静默 no-op，Preact 订阅者收不到任何状态主题。
  *
- * 本文件断言（全部真实 Chrome + 真实 dist 构建）：
- * 1) `NearCAFramework.notifyFrameworkState` 是函数，且与独立桥 `__NEARCA_FRAMEWORK_TOPICS__.notify` 同源；
+ * 本文件断言（全部真实 Chrome + 真实 dist 构建，通过 `window.__TEST_HOOKS__` 接入）：
+ * 1) `__TEST_HOOKS__.framework.notifyFrameworkState` 是函数，且与独立桥 `__TEST_HOOKS__.framework.topics.notify` 同源；
  * 2) 只发 `lang` 主题（不调 setLanguage / 不调 renderAll）即可让 Preact 托管的节点重绘（MutationObserver spy）；
  * 3) 真实 setLanguage 切换语言时，主题分发计数确实增长（不再静默掉落），Preact 视图跟随；
- * 4) 独立桥被摘掉时回落到命名导出（spy 断言），恢复后重新优先走独立桥。
+ * 4) 独立桥被摘掉时回落到通知器（spy 断言），恢复后重新优先走通知器，通知器缺失时回落到独立桥。
  */
 
 const test = require('node:test');
@@ -226,7 +226,7 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
     await cdp.evalJs(`(() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('near_ca_vault_dev', '1'); return true; })()`);
     await cdp.send('Page.navigate', { url: baseUrl });
     await cdp.waitFor(
-      `Boolean(window.NearCAState) && Boolean(window.__NEARCA_I18N_APPLY__) && Boolean(document.getElementById('app-lock-title'))`,
+      `Boolean(window.__TEST_HOOKS__?.ready) && Boolean(window.__NEARCA_I18N_APPLY__) && Boolean(document.getElementById('app-lock-title'))`,
       15000,
       'app boot (state + i18n apply + preact shell)'
     );
@@ -245,10 +245,10 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
     }
   });
 
-  test('命名导出接线：nearCAFramework.notifyFrameworkState 可用且与独立桥同源', async () => {
+  test('命名导出接线：__TEST_HOOKS__.framework.notifyFrameworkState 可用且与独立桥同源', async () => {
     const info = await cdp.evalJs(`(() => {
-      const fw = window.NearCAFramework;
-      const bridge = window.__NEARCA_FRAMEWORK_TOPICS__;
+      const fw = window.__TEST_HOOKS__.framework;
+      const bridge = fw && fw.topics;
       return {
         fwType: typeof (fw && fw.notifyFrameworkState),
         bridgeType: typeof (bridge && bridge.notify),
@@ -257,15 +257,15 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
       };
     })()`);
     // 修复前这里恒为 'undefined'：IIFE 命名空间被导出集合覆盖，而 main.jsx 没有 export 该函数。
-    assert.equal(info.fwType, 'function', 'window.NearCAFramework.notifyFrameworkState 必须是函数');
-    assert.equal(info.bridgeType, 'function', '独立桥 __NEARCA_FRAMEWORK_TOPICS__.notify 必须存在');
+    assert.equal(info.fwType, 'function', '__TEST_HOOKS__.framework.notifyFrameworkState 必须是函数');
+    assert.equal(info.bridgeType, 'function', '独立桥 __TEST_HOOKS__.framework.topics.notify 必须存在');
     assert.equal(info.sameFunction, true, '命名导出与独立桥必须指向同一个实现');
     assert.deepEqual(info.bridgeKeys, ['getStats', 'notify']);
   });
 
   test('只发 lang 主题（不调 setLanguage / renderAll）：Preact 托管的节点真实重绘', async () => {
     const result = await cdp.evalJs(`(async () => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       st.setLanguage('zh');
       await sleep(120);
@@ -293,7 +293,7 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
       };
       st.lang = 'en';                    // 只改状态，不调 setLanguage（因此 renderAll 不会被触发）
       st.emitStateTopic('lang');         // 只走主题通道
-      const statsDuring = window.__NEARCA_FRAMEWORK_TOPICS__.getStats();
+      const statsDuring = window.__TEST_HOOKS__.framework.topics.getStats();
       await sleep(150);
 
       window.removeEventListener('nexus:state-updated', onTopic);
@@ -326,10 +326,10 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
 
   test('真实 setLanguage：语言主题分发计数增长，Preact 视图跟随', async () => {
     const result = await cdp.evalJs(`(async () => {
-      const st = window.NearCAState;
+      const st = window.__TEST_HOOKS__.state;
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const node = document.getElementById('app-lock-title');
-      const bridge = window.__NEARCA_FRAMEWORK_TOPICS__;
+      const bridge = window.__TEST_HOOKS__.framework.topics;
       st.setLanguage('zh');
       await sleep(120);
       const zhText = node.textContent;
@@ -367,9 +367,9 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
 
   test('命名导出优先、独立桥次之（spy 断言）：任一缺失都能真实分发，且每条主题只分发一次', async () => {
     const result = await cdp.evalJs(`(() => {
-      const st = window.NearCAState;
-      const fw = window.NearCAFramework;
-      const savedBridge = window.__NEARCA_FRAMEWORK_TOPICS__;
+      const st = window.__TEST_HOOKS__.state;
+      const fw = window.__TEST_HOOKS__.framework;
+      const savedBridge = fw.topics;
       const originalNotify = fw.notifyFrameworkState;
       const calls = [];
       const baseline = savedBridge.getStats().dispatched;
@@ -378,11 +378,11 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
         return originalNotify(topic);
       };
       try {
-        delete window.__NEARCA_FRAMEWORK_TOPICS__;
+        fw.topics = undefined;
         st.emitStateTopic('wallet');
         const duringDelete = calls.slice();
         const afterWallet = savedBridge.getStats().dispatched;
-        window.__NEARCA_FRAMEWORK_TOPICS__ = savedBridge;
+        fw.topics = savedBridge;
         st.emitStateTopic('swap');
         const afterSwap = savedBridge.getStats().dispatched;
         const fwAfterRestore = calls.slice();
@@ -398,11 +398,11 @@ test.describe('E2E 97 · 状态主题桥 notifyFrameworkState', { skip: !browser
           topicsOnlyCalls: calls.slice(),
           walletDelta: afterWallet - baseline,
           swapDelta: afterSwap - afterWallet,
-          bridgeWired: window.__NEARCA_FRAMEWORK_TOPICS__ === savedBridge
+          bridgeWired: fw.topics === savedBridge
         };
       } finally {
         fw.notifyFrameworkState = originalNotify;
-        window.__NEARCA_FRAMEWORK_TOPICS__ = savedBridge;
+        fw.topics = savedBridge;
       }
     })()`);
 
