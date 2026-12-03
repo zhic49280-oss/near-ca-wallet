@@ -11,7 +11,7 @@ import { resetFormFields } from '../../src/app/store/dom.mjs';
 import { createOnboardingFeature } from '../../src/app/store/onboarding.mjs';
 import { createTxFlowUi } from '../../src/app/store/tx-flow-ui.mjs';
 import { registerPanelSlot } from '../../src/app/store/useWalletStore.js';
-import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.ts';
 
 const require = createRequire(import.meta.url);
 const calls = { plan: 0, visibility: 0, classify: 0, submitPlan: 0, switchReset: 0, removal: 0, stepState: 0, stepUpdate: 0, mode: 0, view: 0 };

@@ -6,7 +6,7 @@ import { createDappBrowserFlow, createDappBrowserSession } from '../../src/domai
 import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';
 import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.mjs';
 import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.mjs';
-import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.ts';
 
 const CODECS = {
   base64ToBytes: infraCrypto.base64ToBytes,

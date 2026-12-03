@@ -2,7 +2,7 @@
 //
 // 归属：这里放**有链语义**的部分——网络枚举、signer 合约名、domain_id 含义、NEAR 账户 ID 合法性、
 // 以及给上层（Domain/UI）用的地址聚合视图。派生公式本身只有一份，在
-// `src/infra/crypto/near-mpc.mjs`（纯密钥材料，无 RPC）；本模块只做策略与校验，绝不重写公式。
+// `src/infra/crypto/near-mpc.ts`（纯密钥材料，无 RPC）；本模块只做策略与校验，绝不重写公式。
 //
 // 依赖规则：只依赖 Infra（src/infra/crypto/），不依赖 UI / Domain / 旧全局，不触网。
 
@@ -11,7 +11,7 @@ import {
   NEAR_MPC_MAINNET_ROOT_KEY,
   NEAR_MPC_TESTNET_ROOT_KEY,
   NEAR_MPC_MAINNET_ED25519_ROOT_KEY
-} from '../../infra/crypto/index.mjs';
+} from '../../infra/crypto/index.ts';
 
 export { NEAR_MPC_MAINNET_ROOT_KEY, NEAR_MPC_TESTNET_ROOT_KEY, NEAR_MPC_MAINNET_ED25519_ROOT_KEY };
 

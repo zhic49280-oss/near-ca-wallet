@@ -1,22 +1,39 @@
 // Infra 层 · secp256k1 曲线运算 + BIP-340 Schnorr 签名 + BIP-341/86 Taproot 地址。
-// 依赖规则：只依赖 ./math.mjs / ./bytes.mjs / ./hash.mjs / ./encoding.mjs；不触网。
+// 依赖规则：只依赖 ./math.ts / ./bytes.ts / ./hash.ts / ./encoding.ts；不触网。
 // 私钥只作为入参出现，不缓存、不落盘、不返回给上层（密钥保管在 src/infra/vault/）。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 仿射点用 SecpPoint、Jacobian 点用 SecpJacobian；非法点返回 null 的分支原样保留。
+// - 迁移前依赖既有前置条件解引用点坐标的地方仍用非空断言（运行期行为不变：真的为 null 时同样抛 TypeError）。
 
-import { modNormalize, modPow } from './math.mjs';
-import { concatUint8Arrays, bytesToHex, hexToBytes, getRandomBytes } from './bytes.mjs';
+import { modNormalize, modPow } from './math.ts';
+import { concatUint8Arrays, bytesToHex, hexToBytes, getRandomBytes } from './bytes.ts';
 import { taggedHash } from './hash.ts';
 import { encodeBech32m } from './encoding.ts';
+
+/** secp256k1 仿射点。 */
+interface SecpPoint {
+  x: bigint;
+  y: bigint;
+}
+
+/** secp256k1 Jacobian 点（内部运算用）。 */
+interface SecpJacobian {
+  x: bigint;
+  y: bigint;
+  z: bigint;
+}
 
 export const SECP256K1_P = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F');
 export const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');
 const SECP256K1_GX = BigInt('0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798');
 const SECP256K1_GY = BigInt('0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8');
 
-export function secpMod(a, b = SECP256K1_P) {
+export function secpMod(a: bigint, b: bigint = SECP256K1_P): bigint {
   return modNormalize(a, b);
 }
 
-function secpModInverse(a, m = SECP256K1_P) {
+function secpModInverse(a: bigint, m: bigint = SECP256K1_P): bigint {
   const n = secpMod(a, m);
   if (n === 0n) throw new Error('Zero has no modular inverse');
   let [old_r, r] = [n, m];
@@ -29,7 +46,7 @@ function secpModInverse(a, m = SECP256K1_P) {
   return secpMod(old_s, m);
 }
 
-function secpJacDouble(P) {
+function secpJacDouble(P: SecpJacobian | null): SecpJacobian | null {
   if (!P || P.y === 0n || P.z === 0n) return null;
   const X1 = P.x;
   const Y1 = P.y;
@@ -48,7 +65,7 @@ function secpJacDouble(P) {
   return { x: X3, y: Y3, z: Z3 };
 }
 
-function secpJacAdd(P, Q) {
+function secpJacAdd(P: SecpJacobian | null, Q: SecpJacobian | null): SecpJacobian | null {
   if (!P || P.z === 0n) return Q;
   if (!Q || Q.z === 0n) return P;
   const Z1Z1 = secpMod(P.z * P.z);
@@ -74,7 +91,7 @@ function secpJacAdd(P, Q) {
   return { x: X3, y: Y3, z: Z3 };
 }
 
-function secpJacToAffine(P) {
+function secpJacToAffine(P: SecpJacobian | null): SecpPoint | null {
   if (!P || P.z === 0n) return null;
   const zInv = secpModInverse(P.z);
   const zInv2 = secpMod(zInv * zInv);
@@ -85,7 +102,7 @@ function secpJacToAffine(P) {
   };
 }
 
-export function secpPointAdd(p1, p2) {
+export function secpPointAdd(p1: SecpPoint | null, p2: SecpPoint | null): SecpPoint | null {
   if (!p1) return p2;
   if (!p2) return p1;
   if (p1.x === p2.x && secpMod(p1.y + p2.y) === 0n) return null;
@@ -101,12 +118,15 @@ export function secpPointAdd(p1, p2) {
   return { x: x3, y: y3 };
 }
 
-export function secpPointMultiply(k, p = { x: SECP256K1_GX, y: SECP256K1_GY }) {
+export function secpPointMultiply(
+  k: bigint,
+  p: SecpPoint | null = { x: SECP256K1_GX, y: SECP256K1_GY }
+): SecpPoint | null {
   if (!p) return null;
   let scalar = secpMod(k, SECP256K1_N);
   if (scalar === 0n) return null;
-  let curr = { x: p.x, y: p.y, z: 1n };
-  let res = null;
+  let curr: SecpJacobian | null = { x: p.x, y: p.y, z: 1n };
+  let res: SecpJacobian | null = null;
   while (scalar > 0n) {
     if (scalar & 1n) res = secpJacAdd(res, curr);
     scalar >>= 1n;
@@ -117,11 +137,15 @@ export function secpPointMultiply(k, p = { x: SECP256K1_GX, y: SECP256K1_GY }) {
 
 // ======================== BIP-340 Schnorr ========================
 
-export function tapTweakHash(pubKeyXBytes) {
+export function tapTweakHash(pubKeyXBytes: Uint8Array): Uint8Array {
   return taggedHash('TapTweak', pubKeyXBytes);
 }
 
-export function signSchnorrBip340(msg32Bytes, privKeyInput, auxRand32 = null) {
+export function signSchnorrBip340(
+  msg32Bytes: Uint8Array | string,
+  privKeyInput: Uint8Array | string,
+  auxRand32: Uint8Array | null = null
+): Uint8Array {
   const msgBytes = msg32Bytes instanceof Uint8Array ? msg32Bytes : hexToBytes(String(msg32Bytes || ''));
   if (msgBytes.length !== 32) throw new Error('BIP-340 message must be 32 bytes');
   const privHex =
@@ -130,7 +154,7 @@ export function signSchnorrBip340(msg32Bytes, privKeyInput, auxRand32 = null) {
       : bytesToHex(privKeyInput).padStart(64, '0');
   const d0 = BigInt('0x' + privHex);
   if (d0 <= 0n || d0 >= SECP256K1_N) throw new Error('Invalid BIP-340 private key');
-  const P = secpPointMultiply(d0);
+  const P = secpPointMultiply(d0)!;
   const d = P.y % 2n === 0n ? d0 : SECP256K1_N - d0;
   const dBytes = hexToBytes(d.toString(16).padStart(64, '0'));
   const pXBytes = hexToBytes(P.x.toString(16).padStart(64, '0'));
@@ -143,7 +167,7 @@ export function signSchnorrBip340(msg32Bytes, privKeyInput, auxRand32 = null) {
   const rand = taggedHash('BIP0340/nonce', concatUint8Arrays([t, pXBytes, msgBytes]));
   const k0 = BigInt('0x' + bytesToHex(rand)) % SECP256K1_N;
   if (k0 === 0n) throw new Error('BIP-340 nonce generation failed');
-  const R = secpPointMultiply(k0);
+  const R = secpPointMultiply(k0)!;
   const k = R.y % 2n === 0n ? k0 : SECP256K1_N - k0;
   const rXBytes = hexToBytes(R.x.toString(16).padStart(64, '0'));
 
@@ -154,7 +178,7 @@ export function signSchnorrBip340(msg32Bytes, privKeyInput, auxRand32 = null) {
   return concatUint8Arrays([rXBytes, sBytes]);
 }
 
-export function liftXSecp256k1(x) {
+export function liftXSecp256k1(x: bigint): SecpPoint | null {
   if (x < 0n || x >= SECP256K1_P) return null;
   const ySq = secpMod(modPow(x, 3n, SECP256K1_P) + 7n, SECP256K1_P);
   const y = modPow(ySq, (SECP256K1_P + 1n) / 4n, SECP256K1_P);
@@ -162,7 +186,11 @@ export function liftXSecp256k1(x) {
   return { x, y: y % 2n === 0n ? y : SECP256K1_P - y };
 }
 
-export function verifySchnorrBip340(sig64Bytes, msg32Bytes, pubKeyX32Bytes) {
+export function verifySchnorrBip340(
+  sig64Bytes: Uint8Array | string,
+  msg32Bytes: Uint8Array | string,
+  pubKeyX32Bytes: Uint8Array | string
+): boolean {
   const sig = sig64Bytes instanceof Uint8Array ? sig64Bytes : hexToBytes(String(sig64Bytes || ''));
   const msg = msg32Bytes instanceof Uint8Array ? msg32Bytes : hexToBytes(String(msg32Bytes || ''));
   const pkX = pubKeyX32Bytes instanceof Uint8Array ? pubKeyX32Bytes : hexToBytes(String(pubKeyX32Bytes || ''));
@@ -184,7 +212,18 @@ export function verifySchnorrBip340(sig64Bytes, msg32Bytes, pubKeyX32Bytes) {
 
 // ======================== BIP-341 / BIP-86 Taproot 地址 ========================
 
-export function privateKeyToTaprootAddress(privBytes, useTapTweak = true, path = "m/86'/808276'/0'/0/0", hrp = 'prl') {
+export function privateKeyToTaprootAddress(
+  privBytes: Uint8Array,
+  useTapTweak = true,
+  path = "m/86'/808276'/0'/0/0",
+  hrp = 'prl'
+): {
+  address: string;
+  privateKeyHex: string;
+  tweakedPrivateKeyHex?: string;
+  pubkeyHex: string;
+  path: string;
+} {
   const privHex = bytesToHex(privBytes);
   let priv = BigInt('0x' + privHex);
   if (priv <= 0n || priv >= SECP256K1_N) {

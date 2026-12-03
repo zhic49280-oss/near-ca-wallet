@@ -2,7 +2,7 @@
 //
 // 渲染：Preact（PerpOrderTicketColumn / PerpBottomListPanel / PerpTpSlSheetPanel / 票面 meta 面板）。
 // 编排：../../domain/perps/{live-controller,trade-actions,trade-preview,trade-exec,market-data}.mjs；
-// 实时传输：../../infra/hyperliquid/perp-ws-feed.mjs。
+// 实时传输：../../infra/hyperliquid/perp-ws-feed.ts。
 // 本模块只留：state 写入、会话装配、全局入口实现与 Preact 刷新信号。
 
 import * as perpsDomain from '../../domain/perps/index.ts';

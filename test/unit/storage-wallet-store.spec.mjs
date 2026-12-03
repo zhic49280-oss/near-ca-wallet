@@ -1,9 +1,9 @@
 // 真实行为测试：src/infra/storage/wallet-store 的读取来源选择、public/secret 拆分写盘、旧块迁移清理。
 // 所有断言基于已知答案（键名、JSON 形状、分支结果），不做源码字符串匹配。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
+import { STORAGE_KEYS } from '../../src/infra/storage/keys.ts';
 import { createMemoryStore } from '../../src/infra/storage/local-store.ts';
-import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as infraStorage from '../../src/infra/storage/index.ts';
 import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.ts';
 import * as walletSession from '../../src/domain/wallet/session.ts';
@@ -24,7 +24,7 @@ import {
   pruneLegacyContactsBlob,
   readFavoriteTokenIds,
   writeFavoriteTokenIds
-} from '../../src/infra/storage/wallet-store.mjs';
+} from '../../src/infra/storage/wallet-store.ts';
 
 describe('钱包存储快照：来源标志', () => {
   it('空存储 → 四个标志全 false / null', () => {

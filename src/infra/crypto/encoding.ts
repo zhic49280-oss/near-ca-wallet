@@ -7,10 +7,10 @@
 // - 校验结果用判别联合（valid: true | valid: false），调用方仍按 `valid` 分支读取。
 // - witness program 是 convertBits 产出的 5→8 位字数组（number[]），不是 Uint8Array —— 保持原样。
 
-import { toUint8Array, bytesToHex } from './bytes.mjs';
+import { toUint8Array, bytesToHex } from './bytes.ts';
 import { sha256Bytes, keccak256Bytes } from './hash.ts';
 import type { ByteInput } from './hash.ts';
-import { msg } from './i18n.mjs';
+import { msg } from './i18n.ts';
 
 /** 小写 hex 字符串（不带 0x）。 */
 export type HexString = string;

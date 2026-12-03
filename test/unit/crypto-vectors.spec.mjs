@@ -197,7 +197,7 @@ describe('BIP-39 官方向量（助记词 → seed）', () => {
 
 describe('BIP-32 官方测试向量 1（seed 000102…0f）', () => {
   const seed = fromHex('000102030405060708090a0b0c0d0e0f');
-  const bip32 = require('../../src/infra/crypto/bip32.mjs');
+  const bip32 = require('../../src/infra/crypto/bip32.ts');
 
   it('主密钥私钥与链码与官方向量一致', () => {
     const master = bip32.bip32DeriveMasterKey(seed);
@@ -229,7 +229,7 @@ describe('BIP-32 官方测试向量 1（seed 000102…0f）', () => {
 });
 
 describe('SLIP-0010 ed25519 官方向量（seed 000102…0f）', () => {
-  const { slip0010Ed25519DeriveFromSeedBytesSync } = require('../../src/infra/crypto/ed25519.mjs');
+  const { slip0010Ed25519DeriveFromSeedBytesSync } = require('../../src/infra/crypto/ed25519.ts');
   const seed = fromHex('000102030405060708090a0b0c0d0e0f');
 
   it('m：私钥与公钥与官方向量一致', () => {

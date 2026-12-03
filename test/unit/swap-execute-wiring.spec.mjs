@@ -7,7 +7,7 @@ import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
 import { createSwapQuoteFeature } from '../../src/domain/swap/quote.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { normalizeWalletRecord, setCryptoEngineResolver } from '../../src/app/store/state-core.mjs';
-import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.ts';
 import { showToast, resetToastState } from '../../src/app/store/toast.mjs';
 import { formatBal, formatUsd, formatTokenPrice, shortenAddr } from '../../src/domain/shared/format.mjs';
 

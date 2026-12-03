@@ -4,7 +4,7 @@
 // wallet/contracts/crypto 一律由调用方通过 ctx 注入，默认值仅回退到宿主公开全局。
 
 // 依赖规则：不 import UI/Domain，链/加密能力由调用方经 ctx 注入（crypto 默认回退 Infra），浏览器 ethers 走宿主全局或 ctx.ethers。
-import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../infra/crypto/index.ts';
 
 /** 带 code（可选 data）的 JSON-RPC 风格错误。 */
 export interface DappRpcError extends Error {

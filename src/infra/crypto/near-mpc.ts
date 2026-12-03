@@ -2,15 +2,19 @@
 //
 // 归属说明（重要）：这是**纯确定性密钥材料计算**——对 NEAR 账户 ID + 派生路径做 sha3-256 tweak，
 // 再在曲线点上做加法；不发起任何 RPC、不读链上状态、不持私钥，因此落在 Infra（最底层）。
-// 链语义策略（网络枚举、signer 合约、domain_id 语义、账户 ID 合法性）在 `src/chains/near/mpc.mjs`，
+// 链语义策略（网络枚举、signer 合约、domain_id 语义、账户 ID 合法性）在 `src/chains/near/mpc.ts`，
 // 由它复用这里的同一个实现，避免出现第二份派生公式（AGENTS §7）。
 //
-// 依赖规则：只依赖 ./bytes.mjs / ./hash.mjs / ./encoding.mjs / ./secp256k1.mjs / ./ed25519.mjs。
+// 依赖规则：只依赖 ./bytes.ts / ./hash.ts / ./encoding.ts / ./secp256k1.ts / ./ed25519.ts。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 返回结构用 type 别名（不是 interface），以便上层按 Record<string, unknown> 接收时保持既有兼容；
+// - 派生公式、hash 选择、epsilon 取法与缓存键拼装一律不动。
 
-import { bytesToHex, hexToBytes } from './bytes.mjs';
+import { bytesToHex, hexToBytes } from './bytes.ts';
 import { sha256Bytes, sha3_256Bytes, keccak256Bytes } from './hash.ts';
 import { base58Encode, base58Decode, eip55ChecksumAddress, encodeBech32m } from './encoding.ts';
-import { SECP256K1_N, secpPointAdd, secpPointMultiply } from './secp256k1.mjs';
+import { SECP256K1_N, secpPointAdd, secpPointMultiply } from './secp256k1.ts';
 import {
   ED_L,
   ED_BASE_POINT,
@@ -19,7 +23,91 @@ import {
   edEncodePoint,
   edPointScalarMult,
   bytesToLeBigInt
-} from './ed25519.mjs';
+} from './ed25519.ts';
+
+/** MPC 派生选项（链策略由上层注入，Infra 只当数据用）。 */
+interface MpcOptions {
+  network?: string;
+  signerContract?: string;
+  rootPublicKey?: string;
+  hashAlg?: string;
+  evmPath?: string;
+  solPath?: string;
+  includeLegacy?: boolean;
+  pearlPath?: string;
+  btcPath?: string;
+}
+
+/** secp256k1 域（domain_id: 0）派生结果。 */
+type MpcSecpResult = {
+  predecessorId: string;
+  path: string;
+  domainId: number;
+  signerContract: string;
+  xBytes: Uint8Array;
+  derivedXyBytes: Uint8Array;
+  derivedPublicKey: string;
+  epsilonHex: string;
+};
+
+/** EVM 地址派生结果。 */
+type MpcEvmResult = {
+  mpcEvmAddress: string;
+  predecessorId: string;
+  path: string;
+  domainId: number;
+  signerContract: string;
+  derivedPublicKey: string;
+  epsilonHex: string;
+};
+
+/** Solana 地址派生结果。 */
+type MpcSolResult = {
+  mpcSolAddress: string;
+  predecessorId: string;
+  path: string;
+  domainId: number;
+  signerContract: string;
+  derivedPublicKey: string;
+  epsilonHex: string;
+};
+
+/** 历史 Pearl 地址派生结果（仅展示用）。 */
+type MpcPearlResult = {
+  mpcPearlAddress: string;
+  predecessorId: string;
+  path: string;
+  domainId: number;
+  signerContract: string;
+  derivedPublicKey: string;
+  epsilonHex: string;
+};
+
+/** 历史 BTC 地址派生结果（仅展示用）。 */
+type MpcBtcResult = {
+  mpcBtcAddress: string;
+  predecessorId: string;
+  path: string;
+  domainId: number;
+  signerContract: string;
+  derivedPublicKey: string;
+  epsilonHex: string;
+};
+
+/** 一次性派生的外部链地址聚合。 */
+type MpcAllAddresses = {
+  nearAccountId: string;
+  evmAddress: string;
+  solAddress: string;
+  details: {
+    evm: MpcEvmResult;
+    sol: MpcSolResult;
+    pearl?: MpcPearlResult;
+    btc?: MpcBtcResult;
+  };
+  pearlAddress?: string;
+  btcAddress?: string;
+};
 
 // 线上 NEAR 主网 v1.signer.public_key() 根 secp256k1 公钥（domain_id: 0）
 export const NEAR_MPC_MAINNET_ROOT_KEY =
@@ -30,7 +118,7 @@ export const NEAR_MPC_TESTNET_ROOT_KEY =
 // 线上 NEAR 主网 v1.signer 根 Ed25519 公钥（domain_id: 1）
 export const NEAR_MPC_MAINNET_ED25519_ROOT_KEY = 'ed25519:G9hwngxWNKdmqMCmU1Yt6LPhFpayJeKFxyAV1HqMNLtF';
 
-export function parseSecp256k1NearPublicKey(keyStr) {
+export function parseSecp256k1NearPublicKey(keyStr: string): { x: bigint; y: bigint } {
   const clean = String(keyStr || '')
     .trim()
     .replace(/^secp256k1:/, '');
@@ -45,7 +133,11 @@ export function parseSecp256k1NearPublicKey(keyStr) {
   };
 }
 
-export function deriveNearMpcSecp256k1Point(nearAccountId, path = 'ethereum-1', options = {}) {
+export function deriveNearMpcSecp256k1Point(
+  nearAccountId: string,
+  path = 'ethereum-1',
+  options: MpcOptions = {}
+): MpcSecpResult {
   const predecessorId = String(nearAccountId || '')
     .trim()
     .toLowerCase();
@@ -93,7 +185,11 @@ export function deriveNearMpcSecp256k1Point(nearAccountId, path = 'ethereum-1', 
 /**
  * 派生由 NEAR MPC（v1.signer, domain_id: 0）控制的确定性 EVM 地址。
  */
-export function deriveNearMpcEvmAddress(nearAccountId, path = 'ethereum-1', options = {}) {
+export function deriveNearMpcEvmAddress(
+  nearAccountId: string,
+  path = 'ethereum-1',
+  options: MpcOptions = {}
+): MpcEvmResult {
   const pt = deriveNearMpcSecp256k1Point(nearAccountId, path || 'ethereum-1', options);
   const evmHash = keccak256Bytes(pt.derivedXyBytes);
   const mpcEvmAddress = eip55ChecksumAddress(bytesToHex(evmHash.slice(12)));
@@ -113,7 +209,11 @@ export function deriveNearMpcEvmAddress(nearAccountId, path = 'ethereum-1', opti
  * 派生由 NEAR MPC（v1.signer, domain_id: 1）控制的确定性 Solana 地址：
  * Ed25519 加法密钥派生，epsilon 取 sha3_256 的小端字节并模 ED_L。
  */
-export function deriveNearMpcSolanaAddress(nearAccountId, path = 'solana-1', options = {}) {
+export function deriveNearMpcSolanaAddress(
+  nearAccountId: string,
+  path = 'solana-1',
+  options: MpcOptions = {}
+): MpcSolResult {
   const predecessorId = String(nearAccountId || '')
     .trim()
     .toLowerCase();
@@ -160,7 +260,11 @@ export function deriveNearMpcSolanaAddress(nearAccountId, path = 'solana-1', opt
 /**
  * @deprecated 仅用于历史 MPC secp256k1 地址展示，切勿用于 Taproot（BIP-340 Schnorr）自托管钱包。
  */
-export function deriveNearMpcPearlAddress(nearAccountId, path = 'pearl-1', options = {}) {
+export function deriveNearMpcPearlAddress(
+  nearAccountId: string,
+  path = 'pearl-1',
+  options: MpcOptions = {}
+): MpcPearlResult {
   const pt = deriveNearMpcSecp256k1Point(nearAccountId, path || 'pearl-1', options);
   const mpcPearlAddress = encodeBech32m('prl', 1, pt.xBytes);
 
@@ -178,7 +282,11 @@ export function deriveNearMpcPearlAddress(nearAccountId, path = 'pearl-1', optio
 /**
  * @deprecated 仅用于历史 MPC secp256k1 地址展示；钱包使用自托管 BIP-86（deriveBitcoinFromSeed）。
  */
-export function deriveNearMpcBitcoinAddress(nearAccountId, path = 'bitcoin-1', options = {}) {
+export function deriveNearMpcBitcoinAddress(
+  nearAccountId: string,
+  path = 'bitcoin-1',
+  options: MpcOptions = {}
+): MpcBtcResult {
   const pt = deriveNearMpcSecp256k1Point(nearAccountId, path || 'bitcoin-1', options);
   const mpcBtcAddress = encodeBech32m('bc', 1, pt.xBytes);
 
@@ -193,27 +301,29 @@ export function deriveNearMpcBitcoinAddress(nearAccountId, path = 'bitcoin-1', o
   };
 }
 
-const _mpcAllCache = new Map();
+const _mpcAllCache = new Map<string, MpcAllAddresses>();
 
 /**
  * 一次性派生 NEAR 主账户控制的外部链地址（EVM / Solana）。
  * 历史 Pearl/BTC MPC 派生只在 options.includeLegacy === true 时计算（不进热路径）。
  */
-export function deriveNearMpcAllAddresses(nearAccountId, options = {}) {
+export function deriveNearMpcAllAddresses(nearAccountId: string, options: MpcOptions = {}): MpcAllAddresses {
   const normId = String(nearAccountId || '')
     .trim()
     .toLowerCase();
   const cacheKey = `${normId}|${JSON.stringify(options || {})}`;
-  if (_mpcAllCache.has(cacheKey)) {
-    return _mpcAllCache.get(cacheKey);
+  const cached = _mpcAllCache.get(cacheKey);
+  if (cached) {
+    return cached;
   }
   const evm = deriveNearMpcEvmAddress(normId, (options && options.evmPath) || 'ethereum-1', options);
   const sol = deriveNearMpcSolanaAddress(normId, (options && options.solPath) || 'solana-1', options);
-  const out = {
+  const details: MpcAllAddresses['details'] = { evm, sol };
+  const out: MpcAllAddresses = {
     nearAccountId: evm.predecessorId,
     evmAddress: evm.mpcEvmAddress,
     solAddress: sol.mpcSolAddress,
-    details: { evm, sol }
+    details
   };
   if (options && options.includeLegacy === true) {
     const pearl = deriveNearMpcPearlAddress(normId, options.pearlPath || 'pearl-1', options);

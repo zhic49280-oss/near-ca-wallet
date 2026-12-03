@@ -13,7 +13,7 @@ import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
 import * as walletRecord from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScan from '../../src/domain/wallet/secret-scan.ts';
 import * as walletSession from '../../src/domain/wallet/session.ts';
-import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as infraStorage from '../../src/infra/storage/index.ts';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import * as stateShell from '../../src/app/store/state-shell.mjs';
 import * as stateSurface from '../../src/app/store/state-surface.mjs';

@@ -1,6 +1,6 @@
 // 真实行为测试：src/infra/storage/caches 的 TTL / 形状校验 / 去重排序 / 旧键迁移。
 import { describe, expect, it } from 'vitest';
-import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
+import { STORAGE_KEYS } from '../../src/infra/storage/keys.ts';
 import { createMemoryStore } from '../../src/infra/storage/local-store.ts';
 import {
   LIVE_TOKENS_TTL_MS,
@@ -16,14 +16,14 @@ import {
   buildStakingMetricsPayload,
   readSwapPair,
   writeSwapPair,
-} from '../../src/infra/storage/caches.mjs';
+} from '../../src/infra/storage/caches.ts';
 import {
   SWAP_ORDER_TTL_MS,
   isSwapOrderExpired,
   saveActiveSwapOrderRecord,
   loadActiveSwapOrderRecord,
   clearSavedSwapOrderRecord
-} from '../../src/infra/storage/swap-orders.mjs';
+} from '../../src/infra/storage/swap-orders.ts';
 
 const NOW = 1_700_000_000_000;
 const HOUR = 3600_000;

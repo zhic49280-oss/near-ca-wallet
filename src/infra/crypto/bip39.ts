@@ -7,10 +7,10 @@
 // - 校验结果是判别联合：valid:true 才有 words/checksumValid，失败分支按旧结构带 error 与可选字段。
 // - 种子一律 Uint8Array(64)，同步 / 异步两条路径保持原有签名区分。
 
-import { nodeRequire, nodeCrypto as rawNodeCrypto, nodeDirname } from './env.mjs';
+import { nodeRequire, nodeCrypto as rawNodeCrypto, nodeDirname } from './env.ts';
 import { sha256Bytes, cryptoHmacSha512Sync } from './hash.ts';
-import { getRandomBytes } from './bytes.mjs';
-import { msg } from './i18n.mjs';
+import { getRandomBytes } from './bytes.ts';
+import { msg } from './i18n.ts';
 
 /** 助记词输入：字符串（可含分隔符）、词数组，或空值。 */
 export type MnemonicInput = string | readonly string[] | null | undefined;

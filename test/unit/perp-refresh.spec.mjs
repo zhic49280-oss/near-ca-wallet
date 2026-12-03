@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createPerpRefreshRunner, PERP_MARKET_TTL_MS } from '../../src/infra/hyperliquid/perp-refresh.mjs';
+import { createPerpRefreshRunner, PERP_MARKET_TTL_MS } from '../../src/infra/hyperliquid/perp-refresh.ts';
 
 describe('infra/hyperliquid/perp-refresh', () => {
   it('returns no_ports when walletId is missing or neither markets nor account is needed', async () => {

@@ -8,8 +8,8 @@
 // - Node 原生 crypto 是 JS 边界：用最小端口接口 + `as unknown as` 收窄，不写 any。
 // - 同步 / 异步签名保持原样：*Bytes 同步、*BytesAsync 返回 Promise，绝不把同步实现包成异步。
 
-import { nodeCrypto as rawNodeCrypto } from './env.mjs';
-import { toUint8Array } from './bytes.mjs';
+import { nodeCrypto as rawNodeCrypto } from './env.ts';
+import { toUint8Array } from './bytes.ts';
 
 /** 字节输入：与 toUint8Array 运行期可接受的形状一一对应。 */
 export type ByteInput = Uint8Array | ArrayBuffer | ArrayBufferView | number[] | string;

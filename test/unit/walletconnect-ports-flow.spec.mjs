@@ -8,7 +8,7 @@ import { createNearWcPorts } from '../../src/chains/near/wc-ports.ts';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.ts';
 import { createWcSessionOps, normalizeTopicWalletMap, pruneTopicWalletMap } from '../../src/domain/wallet/wc-session.ts';
-import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.ts';
 import {
   wcWithTimeout,
   createWcSessionWalletStore,

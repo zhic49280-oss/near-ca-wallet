@@ -11,7 +11,7 @@ import * as stateCore from '../../src/app/store/state-core.mjs';
 import '../../src/app/store/state-publish.mjs';
 import * as stateSurface from '../../src/app/store/state-surface.mjs';
 import { clearLegacyHostPorts, registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
-import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.ts';
 
 /** 迁移前 src/state.js 的导出键（75 项，逐字冻结；键集合只允许在此同步，不允许悄悄增删）。 */
 const EXPECTED_STATE_EXPORT_KEYS = [

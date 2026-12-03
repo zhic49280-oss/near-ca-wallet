@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.ts';
-import * as infraStorage from '../../src/infra/storage/index.mjs';
+import * as infraStorage from '../../src/infra/storage/index.ts';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
 import { createStatePublish } from '../../src/app/store/state-publish.mjs';
 import { bindStateShellHost, initState, walletSessionFn } from '../../src/app/store/state-shell.mjs';

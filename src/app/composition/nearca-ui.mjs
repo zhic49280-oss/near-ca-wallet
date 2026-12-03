@@ -21,7 +21,7 @@ import {
   lazyFeatureMethod,
   whenFeatureDomCommitted
 } from '../store/feature-loader.mjs';
-import { clearPbkdf2Cache, crypto as cryptoEngine } from '../../infra/crypto/index.mjs';
+import { clearPbkdf2Cache, crypto as cryptoEngine } from '../../infra/crypto/index.ts';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import * as infraNamespace from '../../infra/boot.mjs';
 import { bootstrapApp, handleIncomingAppUrl, isAppInBackground, renderAll } from '../store/lifecycle.mjs';

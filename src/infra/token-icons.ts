@@ -15,7 +15,7 @@ import {
 import { TOKEN_ICON_MAP } from './token-icon-map.ts';
 import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.ts';
 import { getChainMeta, TRUSTWALLET_CHAIN_SLUGS } from './token-chains.ts';
-import { eip55ChecksumAddress } from './crypto/index.mjs';
+import { eip55ChecksumAddress } from './crypto/index.ts';
 
 /** 图标解析入参（都允许缺省：调用方常只拿得到符号或只有合约）。 */
 export interface TokenIconResolveInput {

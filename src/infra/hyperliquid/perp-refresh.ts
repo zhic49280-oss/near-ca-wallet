@@ -11,39 +11,88 @@
  * - resolveAddress?(): Promise<string | null>（可选异步解析发送地址，确保同帧调用也能立即命中去重）
  * 返回：{ status, markets, account, address, fetched, fetchedMarkets }；status ∈
  *   'no_ports'（无端口/地址缺失，未发请求）| 'stale'（序号过期，结果丢弃）| 'ok'
+ *
+ * 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+ * - 端口返回值按 unknown 透传（Infra 不解析业务字段），时序、去重与过期判定分支一字未改；
+ * - 定时器句柄用最小端口声明（Node 下 unref 探测保持原样）。
  */
 
 export const PERP_MARKET_TTL_MS = 30_000;
 /** 单次取数上限：请求挂住时必须让在途去重解锁，否则面板会永久停在「正在加载」。 */
 export const PERP_REQUEST_TIMEOUT_MS = 12_000;
 
+/** Node 定时器句柄（浏览器里没有 unref，探测保持原样）。 */
+type TimerHandle = ReturnType<typeof setTimeout> & { unref?: () => void };
+
+/** 一次刷新的编排上下文（全部由调用方注入）。 */
+export interface PerpRefreshContext {
+  walletId?: string | null;
+  address?: string | null;
+  resolveAddress?: (() => Promise<string | null | undefined>) | null;
+  force?: boolean;
+  hasMarkets?: boolean;
+  lastMarketSyncTs?: number;
+  fetchMarkets?: (() => Promise<unknown>) | null;
+  fetchAccount?: ((address: string) => Promise<unknown>) | null;
+}
+
+/** 一次刷新的编排结果。 */
+export interface PerpRefreshResult {
+  status: 'no_ports' | 'stale' | 'ok';
+  markets: unknown[] | null;
+  account: unknown;
+  address: string | null;
+  fetched: boolean;
+  fetchedMarkets?: boolean;
+}
+
+/** 执行器选项。 */
+export interface PerpRefreshRunnerOptions {
+  now?: () => number;
+  marketTtlMs?: number;
+  requestTimeoutMs?: number;
+}
+
+/** 执行器表面。 */
+export interface PerpRefreshRunner {
+  run(ctx?: PerpRefreshContext): Promise<PerpRefreshResult>;
+  reset(): void;
+  isStale(token: { seq: number } | null | undefined): boolean;
+  readonly inFlight: Promise<PerpRefreshResult> | null;
+  readonly seq: number;
+}
+
 /** 给取数 Promise 加硬上限：超时或拒绝一律退化为 null，保证 job 一定 settle。 */
-function withDeadline(promise, ms, fallback = null) {
+function withDeadline<T>(promise: Promise<T> | null | undefined, ms: number, fallback: T | null = null): Promise<T | null> {
   if (!promise || typeof promise.then !== 'function') return Promise.resolve(fallback);
   if (!(ms > 0)) return promise.catch(() => fallback);
   return new Promise((resolve) => {
     let settled = false;
-    const finish = (value) => {
+    const finish = (value: T | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => finish(fallback), ms);
+    const timer = setTimeout(() => finish(fallback), ms) as TimerHandle;
     if (timer && typeof timer.unref === 'function') timer.unref();
     promise.then((value) => finish(value), () => finish(fallback));
   });
 }
 
-export function createPerpRefreshRunner({ now = () => Date.now(), marketTtlMs = PERP_MARKET_TTL_MS, requestTimeoutMs = PERP_REQUEST_TIMEOUT_MS } = {}) {
+export function createPerpRefreshRunner({
+  now = () => Date.now(),
+  marketTtlMs = PERP_MARKET_TTL_MS,
+  requestTimeoutMs = PERP_REQUEST_TIMEOUT_MS
+}: PerpRefreshRunnerOptions = {}): PerpRefreshRunner {
   const clock = typeof now === 'function' ? now : () => Date.now();
   const ttl = Number(marketTtlMs) > 0 ? Number(marketTtlMs) : PERP_MARKET_TTL_MS;
   const deadline = Number(requestTimeoutMs) > 0 ? Number(requestTimeoutMs) : PERP_REQUEST_TIMEOUT_MS;
-  let inFlight = null;
-  let inFlightWalletId = null;
+  let inFlight: Promise<PerpRefreshResult> | null = null;
+  let inFlightWalletId: string | null = null;
   let seq = 0;
 
-  function isStale(token) {
+  function isStale(token: { seq: number } | null | undefined): boolean {
     return !token || token.seq !== seq;
   }
 
@@ -51,7 +100,7 @@ export function createPerpRefreshRunner({ now = () => Date.now(), marketTtlMs = 
    * 执行一次刷新。force=true 重新取行情并跳过在途去重（用户点刷新必须真的打网络）。
    * ctx: { walletId, address, resolveAddress, force, hasMarkets, lastMarketSyncTs, fetchMarkets, fetchAccount }
    */
-  function run(ctx = {}) {
+  function run(ctx: PerpRefreshContext = {}): Promise<PerpRefreshResult> {
     const walletId = ctx.walletId || null;
     const address = ctx.address || null;
     const hasResolver = typeof ctx.resolveAddress === 'function';
@@ -71,12 +120,12 @@ export function createPerpRefreshRunner({ now = () => Date.now(), marketTtlMs = 
       return Promise.resolve({ status: 'no_ports', markets: null, account: null, address: null, fetched: false });
     }
 
-    const job = (async () => {
+    const job = (async (): Promise<PerpRefreshResult> => {
       const marketsPromise = needMarkets && typeof ctx.fetchMarkets === 'function'
         ? withDeadline(ctx.fetchMarkets(), deadline)
         : Promise.resolve(null);
-      let resolvedAddr = address;
-      if (hasResolver) {
+      let resolvedAddr: string | null | undefined = address;
+      if (hasResolver && typeof ctx.resolveAddress === 'function') {
         resolvedAddr = await withDeadline(ctx.resolveAddress(), deadline, address);
       }
       const accountPromise = resolvedAddr && typeof ctx.fetchAccount === 'function'
@@ -96,7 +145,7 @@ export function createPerpRefreshRunner({ now = () => Date.now(), marketTtlMs = 
 
     if (!force) {
       inFlightWalletId = walletId;
-      let wrapped = null;
+      let wrapped: Promise<PerpRefreshResult> | null = null;
       wrapped = job.finally(() => {
         if (inFlight === wrapped) {
           inFlight = null;
@@ -110,7 +159,7 @@ export function createPerpRefreshRunner({ now = () => Date.now(), marketTtlMs = 
   }
 
   /** 钱包切换 / 登出时丢弃在途结果：旧请求晚到不会写回新钱包。 */
-  function reset() {
+  function reset(): void {
     seq += 1;
     inFlight = null;
     inFlightWalletId = null;

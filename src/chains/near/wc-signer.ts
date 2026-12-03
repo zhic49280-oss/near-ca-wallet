@@ -3,7 +3,7 @@
 // { signature, publicKey, accountId, nonceBase64 }，绝不回传 seed / 私钥。
 // 交易类 NEAR 请求（near_signAndSendTransaction*）由旧分片转交 NEAR Chains 的
 // signAndBroadcastNearActions（action 编码 + 签名 + 广播同属链层），不在本文件重复。
-import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../infra/crypto/index.ts';
 
 /** 带稳定 `code` 的错误（WC 请求失败时 DApp 侧按 code 分支）。 */
 interface NearWcError extends Error {
