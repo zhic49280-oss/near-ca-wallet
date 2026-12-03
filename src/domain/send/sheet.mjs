@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；链展示名、地址缩略由调用方注入。
 // 目的：把「资产分组 → 可发送条目 → 币种下拉/默认来源链」的唯一规则从 DOM 事件里搬出来。
 
-import { buildSendSymbolOptions, selectSendSourceEntry } from './send-asset.mjs';
+import { buildSendSymbolOptions, selectSendSourceEntry } from './send-asset.ts';
 import { checkSendRecipientAddress } from './input.mjs';
 
 /**

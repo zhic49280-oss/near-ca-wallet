@@ -23,7 +23,7 @@ import {
   executeSolanaNativeTransferOnChain,
   executeSolanaSplTransferOnChain,
   toBaseUnits
-} from '../../src/domain/send/solana-transfer.mjs';
+} from '../../src/domain/send/solana-transfer.ts';
 
 const BLOCKHASH = base58Encode(new Uint8Array(32).fill(9));
 const TX_SIG = `5${'j'.repeat(87)}`;

@@ -6,7 +6,7 @@ import {
   resolveWalletNativeBalanceForToken,
   isSendMaxSweepActive,
   resolveSendGasPlan
-} from '../../src/domain/send/send-asset.mjs';
+} from '../../src/domain/send/send-asset.ts';
 
 describe('send-asset', () => {
   it('detects native assets and wrapped/native placeholders', () => {

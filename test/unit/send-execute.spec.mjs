@@ -10,7 +10,7 @@ import {
   buildSendExecutionPlan,
   classifySendFailure,
   shouldDeferStaleNativeGasCheck
-} from '../../src/domain/send/execute.mjs';
+} from '../../src/domain/send/execute.ts';
 import {
   resolveOneClickAssetId,
   isOneClickSendAsset,

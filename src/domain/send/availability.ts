@@ -6,8 +6,8 @@
 // 类型口径：金额沿用迁移前的形状（人类可读单位为 number / 十进制字符串，
 // 最小单位为整数字符串），只做编译期收窄，不改换算逻辑与返回值键顺序。
 
-import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset, resolveSendDecimals, resolveSendGasPlan } from './send-asset.mjs';
-import { resolveEffectiveSendBalance } from './gas-reconcile.mjs';
+import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset, resolveSendDecimals, resolveSendGasPlan } from './send-asset.ts';
+import { resolveEffectiveSendBalance } from './gas-reconcile.ts';
 import { evaluateSendAmountHint } from './preflight.ts';
 import { formatSendGasFixText } from './errors.mjs';
 import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/fee-plan.ts';

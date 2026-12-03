@@ -6,15 +6,15 @@
 // src/app/store/send-host.mjs 以端口注入。模块不再读旧全局桥、不再 运行期 require。
 
 import * as sendInput from '../../domain/send/input.mjs';
-import * as sendAsset from '../../domain/send/send-asset.mjs';
+import * as sendAsset from '../../domain/send/send-asset.ts';
 import * as sendPreflight from '../../domain/send/preflight.ts';
-import * as sendGasReconcile from '../../domain/send/gas-reconcile.mjs';
-import * as sendExecute from '../../domain/send/execute.mjs';
+import * as sendGasReconcile from '../../domain/send/gas-reconcile.ts';
+import * as sendExecute from '../../domain/send/execute.ts';
 import * as sendPreview from '../../domain/send/preview.mjs';
 import * as sendRoute from '../../domain/send/route.mjs';
 import * as sendCrossQuote from '../../domain/send/cross-quote.mjs';
 import * as sendReceipt from '../../domain/send/receipt.mjs';
-import * as sendSubmission from '../../domain/send/submission.mjs';
+import * as sendSubmission from '../../domain/send/submission.ts';
 import * as sendErrors from '../../domain/send/errors.mjs';
 import * as sendActivity from '../../domain/send/activity.mjs';
 import * as sendRoutePreview from '../../domain/send/route-preview.mjs';

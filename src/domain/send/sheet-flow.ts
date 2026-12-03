@@ -10,7 +10,7 @@
 // 类型口径：状态与 host 是外部注入边界（`st()` 处一次性收窄）；Domain 侧接口按真实
 // `src/domain/send/*.ts|mjs` 契约声明，金额形状与判定顺序完全不变。
 
-import { SEND_GAS_RECOMPUTE_REASONS } from './gas-reconcile.mjs';
+import { SEND_GAS_RECOMPUTE_REASONS } from './gas-reconcile.ts';
 import { createSendExecutionHandlers } from './sheet-flow-exec.mjs';
 import type { NativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { SendAssetLike } from './preflight.ts';
@@ -55,9 +55,9 @@ export interface SendSheetPlan { symbolOptions: string[]; initialSymbol: string;
 export interface SendAssetChangePlan { targetEvmChain?: string; clearMaxSweep?: boolean; clearAmount?: boolean; clearReceipt?: boolean; }
 /** 地址识别视图（domain/send/sheet.mjs#resolveSendRecipientUi 的输出）。 */
 export interface SendRecipientUi { empty?: boolean; network?: string; valid?: boolean; error?: string; showEvmRow?: boolean; text?: string; tone?: string; }
-/** 实时 Gas 重算计划（domain/send/gas-reconcile.mjs#planSendGasRecompute 的输出）。 */
+/** 实时 Gas 重算计划（domain/send/gas-reconcile.ts#planSendGasRecompute 的输出）。 */
 export interface SendGasRecomputePlan { shouldFetch: boolean; reason: string; }
-/** 「设为最大可花」落值计划（domain/send/gas-reconcile.mjs#planSendMaxFixAmount 的输出）。 */
+/** 「设为最大可花」落值计划（domain/send/gas-reconcile.ts#planSendMaxFixAmount 的输出）。 */
 export interface SendMaxFixPlan { apply: boolean; amountStr: string; }
 
 /** Domain 面（getDomain() 返回；缺失成员即降级，与迁移前一致）。 */

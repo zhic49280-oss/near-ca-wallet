@@ -12,7 +12,7 @@ import {
   executeEvmContractCallOnChain,
   executeEvmStepsOnChain,
   mapEvmSendError
-} from '../../src/domain/send/evm-call.mjs';
+} from '../../src/domain/send/evm-call.ts';
 import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
 import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
 
