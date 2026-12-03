@@ -7,7 +7,7 @@
 
 import * as sendInput from '../../domain/send/input.mjs';
 import * as sendAsset from '../../domain/send/send-asset.mjs';
-import * as sendPreflight from '../../domain/send/preflight.mjs';
+import * as sendPreflight from '../../domain/send/preflight.ts';
 import * as sendGasReconcile from '../../domain/send/gas-reconcile.mjs';
 import * as sendExecute from '../../domain/send/execute.mjs';
 import * as sendPreview from '../../domain/send/preview.mjs';
@@ -19,9 +19,9 @@ import * as sendErrors from '../../domain/send/errors.mjs';
 import * as sendActivity from '../../domain/send/activity.mjs';
 import * as sendRoutePreview from '../../domain/send/route-preview.mjs';
 import * as sendSheet from '../../domain/send/sheet.mjs';
-import * as sendFlowDomain from '../../domain/send/flow.mjs';
-import * as sendAvailability from '../../domain/send/availability.mjs';
-import * as sendSheetFlow from '../../domain/send/sheet-flow.mjs';
+import * as sendFlowDomain from '../../domain/send/flow.ts';
+import * as sendAvailability from '../../domain/send/availability.ts';
+import * as sendSheetFlow from '../../domain/send/sheet-flow.ts';
 import { buildSwapTokenCatalog } from '../../domain/swap/catalog.mjs';
 
 // 与 src/domain/send/index.mjs 发布到 NearCAExecution.send 的顺序一致（后加载同名键覆盖前者）。

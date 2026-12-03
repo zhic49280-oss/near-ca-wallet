@@ -2280,3 +2280,15 @@
   4. **不新增测试、不改断言**：等价性用一次性对拍脚本验证（HEAD 的 5 个 `.mjs` 与迁移后 `.ts` 同载，447 组入参比对序列化结果含键顺序、错误对象 6 个字段，0 差异），脚本不进仓库；既有 vitest 3,490 例与 node 357 例作为回归网。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK、vitest 260 文件 3,490 例、node 357 例）；行数 91/191/294/554/542，均在 600 行硬上限内（`gas-plan.ts`、`gas-estimate-service.ts` 超 300 行告警，接近硬上限，后续新增逻辑应先拆分）。
 - **风险**：① 类型检查只覆盖 13 个 `.ts`（`checkJs:false`），`.mjs` 调用方传入的非法形状不会被 tsc 发现，仍需「先校验余额再发请求」的既有运行期守卫兜底；② `gas-plan.ts` 554 行 / `gas-estimate-service.ts` 542 行距 600 硬上限只剩 50 行余量；③ 既有 E2E 时序抖动（`test/91` E2E 28 全量串跑偶发 8 s 等行超时）与本次改动无关，单跑与重跑全量均绿。
+
+## 2026-12-03：Domain 层 send 四模块迁移 TypeScript（`src/domain/send/`）
+
+- **背景**：金额面 `.ts` 化之后，Domain 层最大的未收口区域是发送核心链路 —— 执行编排（`flow`）、sheet 表单流程（`sheet-flow`）、前置校验（`preflight`）、可用性/最大可花/实时 Gas（`availability`）。这四块决定「钱转不转、转多少、扣多少 Gas」，却全是弱类型 + 端口注入，参数形状靠约定。
+- **决定**：
+  1. **只迁 4 个模块，其余保持 `.mjs`**：`flow` / `sheet-flow` / `preflight` / `availability` 改 `.ts`；`index.mjs` 仍是聚合出口 + `publishExecutionBridge` 过渡桥，只改 specifier；同目录其他 23 个模块本次不动（迁移按「一次一层、一个需求」推进）。
+  2. **类型从真实边界长出来**：结果型返回值用判别联合（`SendPreflightResult` / `SendSubmissionPlan`），状态型返回值用 interface（`SendGasPlan` / `SendAvailabilityView` / `SendMaxAmountPlan` 等）；`SendSheetHost` / `SendSheetDomain` 把 host 与 Domain 的调用契约显式化（全部可选成员，缺失即降级，与迁移前一致）。禁止 `any` / `@ts-ignore` / `@ts-nocheck`。
+  3. **`.mjs` 边界用 `as unknown as` 收窄**：`.mjs` 里的 `param = null` 默认值会让 TS 把入参推成 `null`（传真实对象反而报错），因此在模块顶部一次性声明真实契约再断言，**不在每个调用点撒断言**；同层调用（`.ts`→`.ts`）不加断言。
+  4. **保留 `src/domain/send/package.json`（`{"type":"module"}`）**：与 `src/chains/shared`、`src/domain/amounts` 同因同解。实测证据：加文件前 `node -e "import('./src/domain/send/preflight.ts')"` 报 `SyntaxError: Cannot use import statement outside a module`，加后四个模块均正常加载。
+  5. **不新增测试、不改断言、不顺手修 bug**：既有 49 例 send 相关 Vitest + `test/09` 的 `runUnifiedSendFlow` 行为断言作为回归网。`flow.ts` 里 `gasBuf` 解构自 `gasBuffer` 的既有「落 undefined」行为按原样保留（类型上显式允许 `undefined`），留待独立卡片处理。
+- **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,710.74 kB / 606 模块）。行数 308/419/595/585，均在 600 硬上限内。
+- **风险**：① `flow.ts` 595 行、`sheet-flow.ts` 585 行已逼近 600 硬上限，再往这两个文件加逻辑前应先拆（类型抽到独立 `.ts` 是首选）；② `checkJs:false` 意味着 `.mjs` 调用方与 `.ts` 实现之间没有双向校验，端口形状漂移仍只能靠运行期守卫与测试发现；③ 类型断言集中在 `.mjs` 边界，若 `.mjs` 返回形状变化（如 reconcile 的 `gasBuffer` 改名），tsc 不会报，需要同步改断言。

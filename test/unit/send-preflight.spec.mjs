@@ -7,7 +7,7 @@ import {
   evaluateSendAmountHint,
   buildSendGasFixHint,
   resolveSendGasSymbol
-} from '../../src/domain/send/preflight.mjs';
+} from '../../src/domain/send/preflight.ts';
 import {
   SEND_GAS_SPIKE,
   reconcileSendLiveGasBeforeSign,

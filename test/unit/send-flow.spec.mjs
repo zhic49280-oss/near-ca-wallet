@@ -8,13 +8,13 @@ import {
   planSendLiveGasPrefetch,
   runSendLiveGasPrefetch,
   resolveWalletSendGasPlan
-} from '../../src/domain/send/availability.mjs';
+} from '../../src/domain/send/availability.ts';
 import {
   SEND_FLOW_CODES,
   SEND_CROSS_ORDER_STATUS,
   buildSendFlowPorts,
   runUnifiedSendFlow
-} from '../../src/domain/send/flow.mjs';
+} from '../../src/domain/send/flow.ts';
 import { checkSendRecipientAddress } from '../../src/domain/send/input.mjs';
 import { resolveSendRecipientUi } from '../../src/domain/send/sheet.mjs';
 import { resolveSendLiveGasForSign } from '../../src/domain/send/gas-reconcile.mjs';

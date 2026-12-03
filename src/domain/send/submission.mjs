@@ -10,7 +10,7 @@ import {
   classifySendRoute,
   canBroadcastCrossChainOrigin
 } from './input.mjs';
-import { evaluateSendPreflight } from './preflight.mjs';
+import { evaluateSendPreflight } from './preflight.ts';
 import { hasBlockingMultiStageSend } from './execute.mjs';
 
 export const SEND_SUBMISSION_ERRORS = Object.freeze({

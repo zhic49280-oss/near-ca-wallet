@@ -104,6 +104,15 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P6 · Domain send 四模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-563a30f0`，子代理 worktree 产出）**：Domain 层发送核心链路（执行编排 / sheet 表单流程 / 前置校验 / 可用性计算）迁到 `.ts`，运行期行为零变化，类型检查覆盖面从「金额面」扩到「发送编排面」。
+  - 迁移文件：`preflight.mjs→preflight.ts`（207→308 行）、`availability.mjs→availability.ts`（204→419）、`flow.mjs→flow.ts`（487→595）、`sheet-flow.mjs→sheet-flow.ts`（475→585）；目录内其余 23 个 `.mjs` 不动。
+  - 类型面（真实边界，非 `any` 铺满）：`SendAssetLike` / `SendPreflightResult`（ok/failure 判别联合）/ `SendRentCheckResult` / `SendGasFixHint` / `SendAmountHint` / `SendWalletLike` / `SendGasPlan` / `SendLiveGasEstimate` / `SendLiveGasCacheRecord` / `SendEffectiveBalance` / `SendAvailabilityView` / `SendAmountHintView` / `SendMaxAmountPlan` / `SendLiveGasPrefetchPlan` / `SendContractsPort` / `SendMaxAmountDeps` / `SendLiveGasPrefetchDeps` / `SendFlowInput` / `SendFlowPorts` / `SendGasPorts` / `SendFlowDeps` / `SendSubmissionPlan`（ok/failure 判别联合）/ `SendCrossQuote` / `SendActivityItem` / `SendCrossOrder` / `SendStepper` / `SendIntentGuard` / `SendSheetHost` / `SendSheetDomain` / `SendSheetHostState` / `SendSourceEntry` / `SendSheetPlan` 等；金额形状不变（人性化单位 number/字符串、最小单位整数字符串）。
+  - specifier 改造（9 个文件）：`src/app/store/send-sheet.mjs`、`src/domain/send/{index,errors,gas-reconcile,submission}.mjs`、`test/09-phase1-security-core.test.js` 与 `test/unit/{send-flow,send-preflight,send-sheet-flow,send-submission}.spec.mjs`；全仓 `domain/send/{flow,sheet-flow,preflight,availability}.mjs` 残留 0 处（`src/domain/swap` 的同名 `preflight.mjs` 属于 swap，未动）。
+  - 关键坑（已实测）：`src/domain/send/package.json`（`{"type":"module"}`）必须存在 —— 根 package.json 是 commonjs，Node 24 直接 `import('./src/domain/send/preflight.ts')` 会按 CJS 解析并报 `SyntaxError: Cannot use import statement outside a module`；加该文件后四个模块均可原生加载（导出键数 8/8/4/1 与迁移前一致）。
+  - 行为保持：`flow.ts` 的 `({ gasPlan, gasBuf, ... } = preGas.gas)` 仍解构出 `gasBuf`（reconcile 返回的是 `gasBuffer`，迁移前 `gasBuf` 落 `undefined`），类型上显式允许 `undefined` 以**保留既有行为**，不在本卡顺手修。
+  - 验证（worktree 实测）：`npm run typecheck` exit 0；`npm run build` exit 0（客户端 606 模块、`app-bundle.js` 2,710.74 kB、同步 14 assets/21 chunks）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E）。
+  - 风险：`flow.ts` 595 行 / `sheet-flow.ts` 585 行距 600 硬上限只剩个位数/15 行余量，下一步加逻辑前应先拆类型；类型检查只覆盖 14 个 `.ts`（`checkJs:false`），`.mjs` 调用方的形状漂移仍靠运行期守卫与 Vitest 兜底。
+
 - **P5 · 修 perps 冷启动永久「正在加载」+ 取数死线（2026-12-03，`13c139d`）**：E2E 偶发超时先按"抖动"处理过一次，这次用运行时 trace 定位到真因并修掉。
   - 真因：`platform.infra` 首屏注册的是 `src/infra/boot.mjs`（213 导出），`createPerpRefreshRunner` 只在完整 infra（280 导出）里，完整 infra 由 `features/hub-tools.mjs` 在 boot 后约 250 ms 才异步注册。冷启动或机器忙时先切合约 tab，`refreshPerpDataAsync` 取不到 runner 直接 return，`markets` 永远为 0 且无重试。
   - 修复 1：`src/infra/boot.mjs` 首屏导出 `hyperliquid/perp-refresh.mjs`（约 +4 KB），runner 工厂始终可用。
