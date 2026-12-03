@@ -2,7 +2,7 @@
 // 旧分片（060-bitcoin）手写的 `_btcFeeRateCache` / `_btcFeeRateInFlight` 已删除，复用 Infra 的 createSingleFlight。
 // 不产生假费率：两源都拿不到时返回 0（或上次成功值），由调用方抛 BTC_FEE_RATE_UNAVAILABLE。
 
-import { createSingleFlight } from '../../infra/rpc-pool.mjs';
+import { createSingleFlight } from '../../infra/rpc-pool.ts';
 
 export const BTC_FEE_RATE_TTL_MS = 60_000;
 export const BTC_FEE_MEMPOOL_URL = 'https://mempool.space/api/v1/fees/recommended';

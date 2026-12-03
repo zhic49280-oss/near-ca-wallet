@@ -5,12 +5,12 @@
 // createPerpRefreshRunner，完整 infra 是由 hub-tools 功能包在 boot 后异步注册的，
 // 若这里不导出，冷启动直接切到合约页会拿不到 runner 而永久停在「正在加载」。
 export * from './http.mjs';
-export * from './rpc-pool.mjs';
+export * from './rpc-pool.ts';
 export * from './balance-fanout.mjs';
-export * from './prices.mjs';
-export * from './prices-catalog.mjs';
+export * from './prices.ts';
+export * from './prices-catalog.ts';
 export * from './prices-arc.mjs';
-export * from './oneclick.mjs';
+export * from './oneclick.ts';
 export * from './token-catalog.mjs';
 export * from './token-icon-map.mjs';
 export * from './token-icon-local-map.mjs';

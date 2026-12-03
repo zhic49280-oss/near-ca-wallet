@@ -1,6 +1,6 @@
 // 基础设施层真实行为测试：RPC 节点池与 HTTP 请求。全部调用真实代码，不读源码文本。
 import { describe, it, expect, vi } from 'vitest';
-import { createRpcPool, success, retry, fatal } from '../../src/infra/rpc-pool.mjs';
+import { createRpcPool, success, retry, fatal } from '../../src/infra/rpc-pool.ts';
 import { requestJson, ERR_ABORTED, ERR_TIMEOUT } from '../../src/infra/http.mjs';
 
 const A = 'https://rpc-a.test';

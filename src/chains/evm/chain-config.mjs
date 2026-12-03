@@ -1,7 +1,7 @@
 // Chains 层 · EVM 链配置解析与 RPC 端点选择。
-// 依赖规则：链配置由调用方注入（旧层 EVM_CHAINS），节点池复用 src/infra/rpc-pool.mjs；
+// 依赖规则：链配置由调用方注入（旧层 EVM_CHAINS），节点池复用 src/infra/rpc-pool.ts；
 // 本模块不 import UI / Domain / 旧全局，也不持有任何交易/签名状态。
-import { createRpcPool, shouldCooldownHttpError } from '../../infra/rpc-pool.mjs';
+import { createRpcPool, shouldCooldownHttpError } from '../../infra/rpc-pool.ts';
 import { EvmTransferError } from './transfer.ts';
 
 /** 单链 RPC 列表：优先 rpcs[]，退回单条 rpc；空列表返回 []（调用方须显式失败，不得伪造节点）。 */

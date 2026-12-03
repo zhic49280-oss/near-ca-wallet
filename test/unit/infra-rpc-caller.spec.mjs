@@ -6,7 +6,7 @@ import {
   createRpcPool,
   raceWithGraceWindow,
   shouldCooldownHttpError
-} from '../../src/infra/rpc-pool.mjs';
+} from '../../src/infra/rpc-pool.ts';
 
 const A = 'https://rpc-a.test';
 const B = 'https://rpc-b.test';
