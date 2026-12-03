@@ -11,6 +11,7 @@
 // 5. Preact 面板挂载（不在本层拼 HTML）。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
+import { registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
 import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
 import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.mjs';
 import { toDappWalletView } from '../../src/domain/dapp/view.mjs';
@@ -361,10 +362,12 @@ describe('DApp 授权生命周期与面板编排', () => {
 
   it('renderDAppCatalog 通过 Preact 挂载点渲染（本层不拼 HTML）', async () => {
     const mounts = [];
-    globalThis['Near' + 'CAFramework'] = {
-      mountDAppBookmarksPanel: (el, props) => { mounts.push({ id: el && el.id, props }); return true; },
-      mountDAppApprovePanel: () => true
-    };
+    registerLegacyHostPorts({
+      'testHooks.dappFramework': {
+        mountDAppBookmarksPanel: (el, props) => { mounts.push({ id: el && el.id, props }); return true; },
+        mountDAppApprovePanel: () => true
+      }
+    });
     try {
       const h = createHarness();
       await h.feature.launchDAppUrl('https://app.uniswap.org');
@@ -373,7 +376,7 @@ describe('DApp 授权生命周期与面板编排', () => {
       expect(mounts.some((m) => m.id === 'dapp-connected-section' && m.props.mode === 'connected')).toBe(true);
       expect(mounts.every((m) => m.props.isEn === true)).toBe(true);
     } finally {
-      delete globalThis['Near' + 'CAFramework'];
+      registerLegacyHostPorts({ 'testHooks.dappFramework': null });
     }
   });
 });
