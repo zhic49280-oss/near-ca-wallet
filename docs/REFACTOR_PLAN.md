@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P3 · core contracts 迁移 TypeScript（2026-12-03，`00c850b`，子代理 worktree 产出 + 主仓复核）**：Chains 层唯一对外合约面迁到 `.ts`，运行期行为零变化，类型检查接入门禁。
+  - 迁移文件：`contracts.mjs→contracts.ts`（583 行）、`contracts-runtime.mjs→contracts-runtime.ts`（434）、`contracts-surface.mjs→contracts-surface.ts`（156）、`contracts-host-boot.mjs→contracts-host-boot.ts`（81）、`contracts-host.mjs→contracts-host.ts`（29）；specifier 全量改为 `./xxx.ts`（`src/chains/shared/{index,index-boot}`、`src/app/composition/{contracts-ports,contracts-ports-boot,nearca-ui,platform-ports,test-hooks}`、`src/chains/hyperliquid/signing`、4 个 `test/unit` 文件）。
+  - 类型面：`ContractsHost` / `ContractsPorts` / `ContractsConsts` / `ContractsBridge` / `ContractsHosts` / `ContractsHostOptions` / `LazyTable` / `StakingPool` / `RefDexExports` 等真实接口；`forward()` 改泛型 `<TArgs, TResult>`；Proxy 表用 `ProxyHandler<LazyTable>`；**零 `any`、零 `@ts-nocheck`**，JS 边界统一 `as unknown as` 收窄。
+  - 工程化：新增 devDependency `typescript@^5.9.3`（本轮唯一新增依赖，dev-only）、`tsconfig.json`（strict / noEmit / allowJs / checkJs:false / moduleResolution:bundler / include 仅 5 个 .ts）、`npm run typecheck`，并接入 `npm run check`（check:file-size 之后、test:unit 之前）。
+  - 关键坑（已实测验证）：`src/chains/shared/package.json`（`{"type":"module"}`）**必须保留** —— 仓库根是 commonjs，Node 原生加载 `.ts`（vitest 的 `createRequire` 链路）需要该目录声明 ESM；移走它会让 3 个 unit 文件直接 `SyntaxError: Cannot use import statement outside a module`。
+  - 验证（主仓实测，非子代理自报）：`npm run build` exit 0（app-main.js + 21 chunks；app-bundle.js 2,709.88 kB）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、`tsc -p tsconfig.json` 0 error、vitest 260 文件 3,490 例、node 357 例）。
+
 - **P2 · near-intents 宿主工厂改首帧后动态分包（2026-12-03，`c44ab4e`）**：先测后改 —— 用 esbuild metafile 定量拆解 886 KB 的 `intents` chunk，结论是它并非 intents 专属代码，而是「钱包首屏共享核心」（wallet/chains/crypto/token 目录/icon 表），intents 专属部分只有 59 KB。据此只做能真实减首屏的部分：
   - `store/intents.mjs` 去掉对 `intents-api-boot` / `intents-hosts-boot` 的静态 import，改单飞 `import()`；未预热时同步降级壳：纯换算走 `domain/amounts/base-units.mjs` 唯一实现，`getCachedDefuseTokens()` 返回 `[]` 并触发加载，常量 getter 返回 `undefined`，其余方法返回同一个 Promise。
   - Node 表面同步等价：新增 `composition/node-intents-prime.mjs`（Node 入口链第一个 import）调用 `__primeBootIntents()`；浏览器侧 `startAppBootstrap()` 在首帧渲染后 `ensureBootIntents()` 并行预热，不阻塞首屏。

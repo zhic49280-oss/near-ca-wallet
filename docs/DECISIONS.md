@@ -2241,3 +2241,17 @@
   4. **不为「压首屏」牺牲产品行为**：token-icon-map / token-catalog-dex / i18n 字典属于首帧渲染必需数据，不做异步加载（会产生图标/文案闪烁，违反零 CLS 红线）。
 - **结果**：首屏 1,284.68 KB / gzip 420.26 KB → **1,230.3 KB / gzip 403.3 KB**（vite 产物实测，七块 eager chunk 求和）；产物 chunk 数 17 → 21，`sw-chunks.json` 与 `?v=7.30` 六处版本号一致。
 - **风险**：① 首帧到预热完成之间，`platform.intents` 的同步读取（`getCachedDefuseTokens`）返回空、常量 getter 返回 `undefined`（已由 `contracts.mjs` 的 ref-dex 回退兜底）；② perps 系 E2E 在全量串跑时出现过 1 次 8~12 s 等行超时，单跑与重跑均通过，属既有 E2E 时序抖动。
+
+---
+
+## 2026-12-03：Chains 层 core contracts 迁移 TypeScript（子代理产出，主仓复核）
+
+- **背景**：Antigravity 计划第 5 步「Migrate core contracts to TypeScript」。Chains 层唯一对外合约面是 `src/chains/shared/contracts*.mjs`（合约/常量出口 + 各链宿主装配 + 对外 api 面），一直是弱类型 + 动态 `forward()` 转发，改动风险靠测试兜底。
+- **决定**：
+  1. **只迁合约面，不动业务实现**：`contracts` / `contracts-runtime` / `contracts-surface` / `contracts-host` / `contracts-host-boot` 五个模块改 `.ts`，其余 Chains 模块仍为 `.mjs`（tsconfig 的 `include` 只列这 5 个文件，`allowJs:true` 保证未迁移模块可被类型引用）。
+  2. **类型从真实边界长出来**：宿主是「按名调用」的动态命名空间，因此定义 `ContractsHost` / `ContractsPorts` / `ContractsConsts` / `ContractsBridge` / `ContractsHosts` 等接口；`forward()` 改泛型转发；Proxy 惰性表用 `ProxyHandler<LazyTable>`；**禁止 `any` / `@ts-nocheck`**，JS 互操作边界用 `as unknown as` 显式收窄。
+  3. **新增 `typescript@^5.9.3` 作为唯一 devDependency**（dev-only，不参与运行期产物），加 `tsconfig.json`（strict / noEmit / moduleResolution:bundler / allowImportingTsExtensions），`npm run typecheck` 接入 `check` 链；vite/esbuild 直接吃 `.ts`，构建链不改。
+  4. **保留 `src/chains/shared/package.json`（`{"type":"module"}`）**：仓库根是 commonjs，Node 原生加载 `.ts` 需要该目录声明 ESM。已实测：移走它后 3 个 unit 文件报 `SyntaxError: Cannot use import statement outside a module`。
+  5. **specifier 显式带 `.ts`**：`import './contracts.ts'` 而不是 `./contracts.mjs` —— vite/esbuild/vitest 均能解析，Node 端不会误解析到已删除的 `.mjs`。
+- **结果**：`npm run build` exit 0（app-main.js + 21 chunks，app-bundle.js 2,709.88 kB）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 260 文件 3,490 例、node 357 例含 Chrome E2E）。迁移后行数：contracts.ts 583、contracts-runtime.ts 434、contracts-surface.ts 156、contracts-host-boot.ts 81、contracts-host.ts 29，均在 600 行硬上限内。
+- **风险**：① `contracts.ts` 583 行已接近 600 硬上限，后续新增导出前应先拆分；② 其余 Chains/Domain 模块仍是 JS，类型收益目前集中在合约面，跨层类型收口要按模块逐步推进；③ 类型检查只覆盖 5 个 .ts（`checkJs:false`），不会发现 `.mjs` 侧的签名漂移。
