@@ -20,10 +20,11 @@ import {
   openTxDetailSheet,
   registerTxDetailOpener
 } from '../../src/app/store/tx-detail-actions.mjs';
-import { getTokens } from '../../src/app/store/core-host.mjs';
+import { getTokens, setCoreHostPorts } from '../../src/app/store/core-host.mjs';
+import { clearLegacyHostPorts, registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 
-const GLOBAL_KEYS = ['NearCAState', 'NearCATokens', 'NearCAUI', 'NearCAFramework', 'NearCACrypto', 'state', 'window'];
+const GLOBAL_KEYS = ['state', 'window'];
 
 function snapshotGlobals() {
   const saved = new Map();
@@ -45,11 +46,15 @@ let savedGlobals = null;
 beforeEach(() => {
   savedGlobals = snapshotGlobals();
   for (const key of GLOBAL_KEYS) delete globalThis[key];
+  setCoreHostPorts(null);
+  clearLegacyHostPorts();
   clearTxDetailOpener();
 });
 
 afterEach(() => {
   restoreGlobals(savedGlobals);
+  setCoreHostPorts(null);
+  clearLegacyHostPorts();
   clearTxDetailOpener();
 });
 
@@ -60,7 +65,7 @@ describe('UI 状态读取收口（useWalletStore 经框架桥）', () => {
 
   it('宿主发布的 state 对象按引用取回（不复制、不兜底造对象）', () => {
     const fakeState = { lang: 'en', t: (zh, en) => en, wallets: [] };
-    globalThis.state = fakeState;
+    setCoreHostPorts({ state: fakeState });
     expect(resolveWalletState()).toBe(fakeState);
 
     // 广播/主题以外的写入不能被快照化：改字段后立刻可见
@@ -68,10 +73,15 @@ describe('UI 状态读取收口（useWalletStore 经框架桥）', () => {
     expect(resolveWalletState().lang).toBe('zh');
   });
 
-  it('旧别名 `state` 仍在框架桥的解析顺序里（surface 同时发布两者）', () => {
+  it('旧别名 `state` 与 `platform.state` 端口仍在框架桥的解析顺序里', () => {
     const aliased = { lang: 'zh' };
     globalThis.state = aliased;
     expect(resolveWalletState()).toBe(aliased);
+
+    delete globalThis.state;
+    const ported = { lang: 'en' };
+    registerLegacyHostPorts({ 'platform.state': ported });
+    expect(resolveWalletState()).toBe(ported);
   });
 
   it('useWalletState / useLang / useI18n 仍是同一套导出（组件订阅入口未变）', () => {
@@ -116,8 +126,12 @@ describe('代币注册表：组件改走框架桥，不依赖宿主全局也不�
     expect(TOKEN_REGISTRY.getAllCoreTokens().length).toBeGreaterThan(0);
   });
 
-  it('宿主发布注册表后 getTokens() 返回同一引用（桥不复制）', () => {
-    globalThis.NearCATokens = TOKEN_REGISTRY;
+  it('宿主注入注册表后 getTokens() 返回同一引用（桥不复制）', () => {
+    setCoreHostPorts({ tokens: TOKEN_REGISTRY });
+    expect(getTokens()).toBe(TOKEN_REGISTRY);
+
+    setCoreHostPorts(null);
+    registerLegacyHostPorts({ 'platform.tokens': TOKEN_REGISTRY });
     expect(getTokens()).toBe(TOKEN_REGISTRY);
   });
 });

@@ -5,19 +5,13 @@
 // 2) 钱包整形函数输入/输出与迁移前逐例相等（通过 setCryptoEngineResolver 端口注入引擎，无需全局）；
 // 3) state-surface.mjs 缺核心桥时 fail-closed；
 // 4) emitStateTopic 三路降级与 warn-once；
-// 5) STORAGE_TOPIC_MAP 写键唤醒主题（真实 saveFavoriteTokens 写盘 + __NEARCA_FRAMEWORK_TOPICS__ spy）。
+// 5) STORAGE_TOPIC_MAP 写键唤醒主题（真实 saveFavoriteTokens 写盘 + registerLegacyHostPorts 端口 spy）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import '../../src/app/store/state-publish.mjs';
 import * as stateSurface from '../../src/app/store/state-surface.mjs';
+import { clearLegacyHostPorts, registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
 import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
-
-const require = createRequire(import.meta.url);
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const STATE_PATH = path.resolve(HERE, '../../src/app-bundle.js');
 
 /** 迁移前 src/state.js 的导出键（75 项，逐字冻结；键集合只允许在此同步，不允许悄悄增删）。 */
 const EXPECTED_STATE_EXPORT_KEYS = [
@@ -38,19 +32,21 @@ const EXPECTED_STATE_EXPORT_KEYS = [
 
 const NATIVE_KEYS = ['near', 'sol', 'eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc', 'prl', 'btc'];
 
-function loadFreshState() {
-  const resolved = require.resolve(STATE_PATH);
-  // 重新求值产物会重新发布 NearCAStateCore / NearCACrypto / NearCAFramework：
-  // 用例注入的宿主桩必须在 require 之后装回（state 分片按调用期解析这些全局）。
-  const coreBefore = globalThis.NearCAStateCore;
-  const cryptoBefore = globalThis.NearCACrypto;
-  const frameworkBefore = globalThis.NearCAFramework;
-  delete require.cache[resolved];
-  const st = require(STATE_PATH).state;
-  if (coreBefore) globalThis.NearCAStateCore = coreBefore;
-  if (cryptoBefore) globalThis.NearCACrypto = cryptoBefore;
-  if (frameworkBefore) globalThis.NearCAFramework = frameworkBefore; else delete globalThis.NearCAFramework;
-  return st;
+async function loadBrokenStateSurface() {
+  vi.resetModules();
+  vi.doMock('../../src/app/store/state-core.mjs', () => ({
+    STORAGE_TOPIC_MAP: {},
+    setCryptoEngineResolver: () => {},
+    createEmptyNativeBalances: null,
+    normalizeWalletRecord: null,
+    syncWalletCompatBalances: null,
+    emitStateTopic: null
+  }));
+  try {
+    return await import('../../src/app/store/state-surface.mjs');
+  } finally {
+    vi.doUnmock('../../src/app/store/state-core.mjs');
+  }
 }
 
 function fakeEngine() {
@@ -96,11 +92,10 @@ const withIdMasked = (record) => Object.assign({}, record, { id: record.id.repla
 
 afterEach(() => {
   stateCore.setCryptoEngineResolver(null);
-  globalThis.NearCAStateCore = stateCore.STATE_CORE_BRIDGE;
-  delete globalThis.NearCACrypto;
-  delete globalThis.NearCAFramework;
-  delete globalThis.NearCAStateTopics;
-  delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+  stateCore.registerTopicNotifier(null);
+  stateCore.registerDefaultTopicNotifier(null);
+  clearLegacyHostPorts();
+  vi.doUnmock('../../src/app/store/state-core.mjs');
   delete globalThis.localStorage;
 });
 
@@ -120,24 +115,22 @@ describe('state/000-store 下沉 · 导出面与单一实现', () => {
       .toEqual(stateCore.syncWalletCompatBalances({ nativeBalances: { near: 1, prl: 2, bsc: 3 } }));
   });
 
-  it('宿主桥缺成员时数据函数 fail-closed 抛错，不回退到旧分片内置副本', () => {
-    globalThis.NearCAStateCore = { KEY: 'NearCAStateCore', setCryptoEngineResolver: () => {} };
-    const state = loadFreshState();
-    expect(() => state.createEmptyNativeBalances()).toThrow(TypeError);
-    expect(() => state.normalizeWalletRecord({ name: 'x' })).toThrow(TypeError);
-    expect(() => state.syncWalletCompatBalances({})).toThrow(TypeError);
+  it('核心模块缺成员时数据函数 fail-closed 抛错，不静默兜底', async () => {
+    const surface = await loadBrokenStateSurface();
+    expect(() => surface.state.createEmptyNativeBalances()).toThrow(/state-core unavailable/);
+    expect(() => surface.state.normalizeWalletRecord({ name: 'x' })).toThrow(/state-core unavailable/);
+    expect(() => surface.state.syncWalletCompatBalances({})).toThrow(/state-core unavailable/);
   });
 
-  it('核心缺桥时广播不抛错（绝不打断状态写入），但必须带主题名告警一次', () => {
-    globalThis.NearCAStateCore = { KEY: 'NearCAStateCore', setCryptoEngineResolver: () => {} };
-    const state = loadFreshState();
+  it('核心缺成员时广播不抛错（绝不打断状态写入），但必须带主题名告警一次', async () => {
+    const surface = await loadBrokenStateSurface();
     const warns = [];
     const originalWarn = console.warn;
     console.warn = (...args) => warns.push(args.map(String).join(' '));
     try {
       expect(() => {
-        state.emitStateTopic('lang');
-        state.emitStateTopic('balances');
+        surface.emitStateTopic('lang');
+        surface.emitStateTopic('balances');
       }).not.toThrow();
     } finally {
       console.warn = originalWarn;
@@ -385,40 +378,53 @@ describe('state/000-store 下沉 · emitStateTopic 三路降级（P2）', () => 
   /** 拿一份全新的核心实例：warn-once 标记是模块级状态，必须独立验证（重置模块注册表后重导入）。 */
   async function freshCoreInstance() {
     vi.resetModules();
-    return import('../../src/app/store/state-core.mjs');
+    const [core, hostPorts] = await Promise.all([
+      import('../../src/app/store/state-core.mjs'),
+      import('../../src/app/store/host-ports.mjs')
+    ]);
+    hostPorts.clearLegacyHostPorts();
+    core.registerTopicNotifier(null);
+    core.registerDefaultTopicNotifier(null);
+    return { core, hostPorts };
   }
 
-  it('有 NearCAFramework.notifyFrameworkState 时优先走它（即使主题桥也在）', () => {
+  it('有 registerTopicNotifier 与 testHooks.notifyFrameworkState 时优先走它们（即使 testHooks.topics 也在）', () => {
     const seen = [];
-    globalThis.NearCAFramework = { notifyFrameworkState: (topic) => seen.push(`fw:${topic}`) };
-    globalThis.NearCAStateTopics = { notify: (topic) => seen.push(`topics:${topic}`) };
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(`legacy:${topic}`) };
+    stateCore.registerTopicNotifier((topic) => seen.push(`explicit:${topic}`));
+    registerLegacyHostPorts({
+      'testHooks.notifyFrameworkState': (topic) => seen.push(`fw:${topic}`),
+      'testHooks.topics': { notify: (topic) => seen.push(`topics:${topic}`) }
+    });
     stateCore.emitStateTopic('wallet');
-    expect(seen).toEqual(['fw:wallet']);
+    stateCore.registerTopicNotifier(null);
+    stateCore.emitStateTopic('wallet');
+    expect(seen).toEqual(['explicit:wallet', 'fw:wallet']);
   });
 
-  it('只有 NearCAStateTopics.notify 时走主题桥；旧键 __NEARCA_FRAMEWORK_TOPICS__ 作为别名同样可用', () => {
+  it('只有 testHooks.topics.notify 时走主题桥；registerDefaultTopicNotifier 作为兜底同样可用', () => {
     const seen = [];
-    globalThis.NearCAStateTopics = { notify: (topic) => seen.push(`topics:${topic}`) };
+    registerLegacyHostPorts({ 'testHooks.topics': { notify: (topic) => seen.push(`topics:${topic}`) } });
     stateCore.emitStateTopic('earn');
     expect(seen).toEqual(['topics:earn']);
 
-    delete globalThis.NearCAStateTopics;
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(`legacy:${topic}`) };
+    clearLegacyHostPorts();
+    stateCore.registerDefaultTopicNotifier((topic) => seen.push(`default:${topic}`));
     stateCore.emitStateTopic('swap');
-    expect(seen).toEqual(['topics:earn', 'legacy:swap']);
+    expect(seen).toEqual(['topics:earn', 'default:swap']);
   });
 
-  it('NearCAFramework 存在但缺 notifyFrameworkState 时降到主题桥（不再静默丢弃）', () => {
+  it('testHooks.notifyFrameworkState 非函数时降到 testHooks.topics.notify（不再静默丢弃）', () => {
     const seen = [];
-    globalThis.NearCAFramework = { somethingElse: true };
-    globalThis.NearCAStateTopics = { notify: (topic) => seen.push(topic) };
+    registerLegacyHostPorts({
+      'testHooks.notifyFrameworkState': { somethingElse: true },
+      'testHooks.topics': { notify: (topic) => seen.push(topic) }
+    });
     stateCore.emitStateTopic('perp');
     expect(seen).toEqual(['perp']);
   });
 
   it('两路都缺失：只 warn 一次且带主题名，后续调用静默', async () => {
-    const mod = await freshCoreInstance();
+    const { core: mod } = await freshCoreInstance();
     const warns = [];
     const originalWarn = console.warn;
     console.warn = (...args) => warns.push(args.map(String).join(' '));
@@ -437,16 +443,16 @@ describe('state/000-store 下沉 · emitStateTopic 三路降级（P2）', () => 
   });
 
   it('主题桥抛错时被吞掉，不影响状态写入', async () => {
-    const mod = await freshCoreInstance();
-    globalThis.NearCAStateTopics = { notify: () => { throw new Error('boom'); } };
+    const { core: mod, hostPorts } = await freshCoreInstance();
+    hostPorts.registerLegacyHostPorts({ 'testHooks.topics': { notify: () => { throw new Error('boom'); } } });
     expect(() => mod.emitStateTopic('wallet')).not.toThrow();
-    globalThis.NearCAFramework = { notifyFrameworkState: () => { throw new Error('boom'); } };
+    mod.registerTopicNotifier(() => { throw new Error('boom'); });
     expect(() => mod.emitStateTopic('wallet')).not.toThrow();
   });
 
   it('stateSurface.emitStateTopic 是同一份实现：写入穿透到主题桥', () => {
     const seen = [];
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    registerLegacyHostPorts({ 'testHooks.topics': { notify: (topic) => seen.push(topic) } });
     stateSurface.emitStateTopic('receive');
     stateSurface.emitStateTopic('limit');
     expect(seen).toEqual(['receive', 'limit']);
@@ -454,7 +460,7 @@ describe('state/000-store 下沉 · emitStateTopic 三路降级（P2）', () => 
 
   it('setWalletErc20Balance 写入后广播 balances 主题', () => {
     const seen = [];
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    stateCore.registerTopicNotifier((topic) => seen.push(topic));
     stateSurface.state.setWalletErc20Balance({ erc20Balances: {} }, 'eth', '0xcc', 1);
     expect(seen).toEqual(['balances']);
   });
@@ -489,7 +495,7 @@ describe('state/000-store 下沉 · STORAGE_TOPIC_MAP 写键唤醒主题', () =>
   it('saveFavoriteTokens 真实写盘并广播 balances 主题', () => {
     const store = installLocalStorage();
     const seen = [];
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    registerLegacyHostPorts({ 'testHooks.topics': { notify: (topic) => seen.push(topic) } });
     stateSurface.state.saveFavoriteTokens();
     expect(store.has('near_ca_fav_tokens_v1')).toBe(true);
     expect(seen).toEqual(['balances']);
@@ -498,7 +504,7 @@ describe('state/000-store 下沉 · STORAGE_TOPIC_MAP 写键唤醒主题', () =>
   it('未映射键（K 线缓存）写盘不广播任何主题', () => {
     const store = installLocalStorage();
     const seen = [];
-    globalThis.__NEARCA_FRAMEWORK_TOPICS__ = { notify: (topic) => seen.push(topic) };
+    registerLegacyHostPorts({ 'testHooks.topics': { notify: (topic) => seen.push(topic) } });
     expect(stateSurface.state.putCachedPerpCandles('BTC', '15m', [{ t: 1, o: 2, h: 3, l: 4, c: 5 }])).not.toBeNull();
     expect(store.has('near_ca_perp_candles_v1')).toBe(true);
     expect(seen).toEqual([]);

@@ -7,7 +7,7 @@ import * as nav from '../../src/domain/ui/navigation.mjs';
 import * as navStore from '../../src/app/store/navigation.mjs';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import { resetFormFields } from '../../src/app/store/dom.mjs';
-import { NearCAUI } from '../../src/app/composition/nearca-ui.mjs';
+import { globalHandlers, legacySurface } from '../../src/app/composition/nearca-ui.mjs';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
@@ -355,7 +355,8 @@ describe('接线 · store/navigation 执行 Domain 计划', () => {
     navStore.switchTab('perp');
     expect(state.activeTab).toBe('perp');
 
-    expect(NearCAUI.goBackTab).toBeUndefined();
+    expect(legacySurface.ui.goBackTab).toBeUndefined();
+    expect(globalHandlers.goBackTab).toBeUndefined();
     expect(navStore.goBackTab()).toBe(true);
     expect(navCalls).toContain('planBackStack');
     expect(state.activeTab).toBe('swap');

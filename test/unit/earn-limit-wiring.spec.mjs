@@ -11,19 +11,19 @@ const contracts = bundle.contracts;
 const WALLET_WITHOUT_KEYS = { nearAddress: 'alice.near', nativeBalances: { near: 5 } };
 
 describe('legacy shard delegates · earn', () => {
-  beforeEach(() => { delete globalThis.NearCAExecution; });
-  afterEach(() => { delete globalThis.NearCAExecution; vi.restoreAllMocks(); });
+  beforeEach(() => { bundle.installContractsDomainPorts(); });
+  afterEach(() => { bundle.installContractsDomainPorts(); vi.restoreAllMocks(); });
 
-  it('routes NEAR staking through NearCAExecution.earn with injected ports', async () => {
+  it('routes NEAR staking through contracts domain earn port with injected ports', async () => {
     const captured = [];
-    globalThis.NearCAExecution = {
+    bundle.installContractsDomainPorts({
       earn: {
         executeEarnStake: async ({ request, ports }) => {
           captured.push({ request, ports });
           return { txHash: 'bridge-tx', poolId: request.poolId, amount: Number(request.amount) };
         }
       }
-    };
+    });
     const res = await contracts.executeOnChainStaking({ wallet: WALLET_WITHOUT_KEYS, poolId: 'metapool_stnear', amount: 2 });
     expect(res).toEqual({ txHash: 'bridge-tx', poolId: 'metapool_stnear', amount: 2 });
     expect(captured).toHaveLength(1);
@@ -40,6 +40,7 @@ describe('legacy shard delegates · earn', () => {
   });
 
   it('falls back to the legacy executor with a warning when the bridge is missing', async () => {
+    bundle.installContractsDomainPorts({ earn: null });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await expect(contracts.executeOnChainStaking({ wallet: WALLET_WITHOUT_KEYS, poolId: 'metapool_stnear', amount: 2 }))
       .rejects.toThrowError(/NEAR 私钥不可用|NEAR private key unavailable/);
@@ -124,13 +125,13 @@ describe('legacy shard delegates · limit / DCL', () => {
 describe('legacy shard delegates · real domain execution (stubbed signing boundary)', () => {
   const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
-  beforeEach(() => { delete globalThis.NearCAExecution; });
-  afterEach(() => { delete globalThis.NearCAExecution; vi.restoreAllMocks(); });
+  beforeEach(() => { bundle.installContractsDomainPorts(); });
+  afterEach(() => { bundle.installContractsDomainPorts(); vi.restoreAllMocks(); });
 
   it('drives xRHEA stake through Domain and the real NEAR call boundary', async () => {
     const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
-    globalThis.NearCAExecution = { earn: await import('../../src/domain/earn/index.mjs') };
+    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.mjs') });
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));
     const sent = [];
     const original = contracts.signAndSendNearFunctionCall;
@@ -169,7 +170,7 @@ describe('legacy shard delegates · real domain execution (stubbed signing bound
   it('drives Burrow wNEAR supply through Domain (wrap -> supply order)', async () => {
     const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
-    globalThis.NearCAExecution = { earn: await import('../../src/domain/earn/index.mjs') };
+    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.mjs') });
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));
     const sent = [];
     const original = contracts.signAndSendNearFunctionCall;
