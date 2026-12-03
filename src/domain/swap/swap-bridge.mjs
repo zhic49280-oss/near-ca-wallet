@@ -2,7 +2,7 @@
 // 旧分片（src/parts/ui-controller/100-110）是拼接出来的经典脚本、无法 import ESM，
 // 只能从 globalThis.NearCAExecution.swap 读取同一份 Domain 实现；只发布函数/常量引用。
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
-import * as catalog from './catalog.mjs';
+import * as catalog from './catalog.ts';
 import * as formState from './form-state.mjs';
 import * as buttonState from './button-state.mjs';
 import * as amounts from './amounts.mjs';
@@ -18,9 +18,9 @@ import * as execution from './execution.mjs';
 import * as orderView from './order-view.mjs';
 import * as orderFollowup from './order-followup.mjs';
 import * as followupActions from './followup-actions.mjs';
-import * as catalogController from './catalog-controller.mjs';
-import * as quoteController from './quote-controller.mjs';
-import * as orderController from './order-controller.mjs';
+import * as catalogController from './catalog-controller.ts';
+import * as quoteController from './quote-controller.ts';
+import * as orderController from './order-controller.ts';
 
 const SWAP_DOMAIN_API = Object.assign(
   {},

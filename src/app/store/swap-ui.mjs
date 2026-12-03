@@ -21,7 +21,7 @@ import {
   openTxPreviewModalAsync
 } from './tx-flow-host.mjs';
 import { createSwapState } from './swap-state.mjs';
-import { createSwapCatalogFeature } from '../../domain/swap/catalog.mjs';
+import { createSwapCatalogFeature } from '../../domain/swap/catalog.ts';
 import { createSwapQuoteFeature } from '../../domain/swap/quote.mjs';
 import { legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
@@ -97,7 +97,7 @@ const root = globalThis;
   function computeSwapPriceImpact(usdIn, usdOut) { return __swapState().computeSwapPriceImpact(usdIn, usdOut); }
   function updateSwapUsdEstimates() { return __swapState().updateSwapUsdEstimates(); }
   // 兑换按钮态 / 最大可花 / Gas 预留与实时 Gas 预热 / 汇率展示（薄桥）：
-  // 唯一实现在 src/domain/swap/catalog.mjs#createSwapCatalogFeature（规则全在 src/domain/swap/*）。
+  // 唯一实现在 src/domain/swap/catalog.ts#createSwapCatalogFeature（规则全在 src/domain/swap/*）。
   let __swapCatalogApi = null;
   function __swapCatalog() {
     if (__swapCatalogApi) return __swapCatalogApi;

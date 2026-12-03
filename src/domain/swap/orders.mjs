@@ -3,8 +3,8 @@
 // 职责边界：
 // - 判断「该做什么、金额多少、到账没到账」全部在 followup-*.mjs / order-followup.mjs（纯函数）；
 // - 本模块只按描述符执行「读链 → 调子 → 落盘 → 重启轮询」，链上命名空间、状态写入、面板刷新、
-//   Toast 与定时器一律由调用方端口注入（与 order-controller.mjs 同一约定），因此零 DOM、零全局。
-// - 订单轮询/状态机在 ./order-controller.mjs；视图模型在 ./order-view.mjs。
+//   Toast 与定时器一律由调用方端口注入（与 order-controller.ts 同一约定），因此零 DOM、零全局。
+// - 订单轮询/状态机在 ./order-controller.ts；视图模型在 ./order-view.mjs。
 import * as followupActions from './followup-actions.mjs';
 import * as orderFollowup from './order-followup.mjs';
 

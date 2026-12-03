@@ -2,7 +2,7 @@
 //
 // 分层归属：
 // - 报价选择/比较/滑点/缓存/过期/路由标签等纯规则在 ./quote-select.mjs；
-// - 请求调度、防抖/取消、缓存复用与视图模型在 ./quote-controller.mjs；
+// - 请求调度、防抖/取消、缓存复用与视图模型在 ./quote-controller.ts；
 // - 净值/汇率/服务费展示数值在 ./quote-view.mjs 与 ./execution.mjs。
 // 本模块只把上述实现装成一次报价会话，并把宿主端口（State/Tokens/Contracts/格式化/DOM/兄弟簇访问器）原样转交。
 // 端口全部由调用方注入：Domain 不 import UI/Infra，也不读 globalThis.NearCA*（框架实例经 getFramework 端口取）。

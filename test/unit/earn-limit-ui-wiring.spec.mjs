@@ -15,7 +15,7 @@ import { STAKING_POOLS, findStakingPool } from '../../src/infra/staking-pools.mj
 import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.ts';
 import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';
-import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.mjs';
+import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.ts';
 import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.ts';
 import { escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr } from '../../src/domain/shared/format.mjs';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';

@@ -122,7 +122,7 @@ const root = globalThis;
   function buildSwapRelayPorts(args) { return __swapExecAdapters().buildSwapRelayPorts(args); }
   function runRelaySwapRoutesViaDomain(ctx, ports) { return __swapExecAdapters().runRelaySwapRoutesViaDomain(ctx, ports); }
   // ==================== Swap Orders / History（薄桥，与 131 同簇共享一份解析器） ====================
-  // 唯一实现：src/app/store/swap-orders.mjs（状态机 src/domain/swap/order-controller.mjs、
+  // 唯一实现：src/app/store/swap-orders.mjs（状态机 src/domain/swap/order-controller.ts、
   // 后续交付引擎 src/domain/swap/orders.mjs、视图模型 src/domain/swap/order-view.mjs）。
   // 本片只做宿主端口注入与同名转发；二维码画布仍由 000-core 的 renderQrInto 注入给 Preact 面板。
   if (typeof globalThis !== 'undefined') globalThis.__NEARCA_SWAP_QR__ = (containerId, text, size) => renderQrInto(containerId, text, size);

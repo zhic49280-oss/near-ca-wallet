@@ -8,12 +8,12 @@ import * as swapDomain from '../../domain/swap/index.mjs';
 export const SWAP_LIVE_GAS_TTL_MS = 15_000;
 /** Domain 模块清单（swap-quote 的预览计划按此顺序合并，保持与迁移前一致）。 */
 const SWAP_DOMAIN_MODULES = [
-  './domain/swap/execution.mjs', './domain/swap/catalog.mjs', './domain/swap/form-state.mjs',
+  './domain/swap/execution.mjs', './domain/swap/catalog.ts', './domain/swap/form-state.mjs',
   './domain/swap/button-state.mjs', './domain/swap/price-impact.mjs', './domain/swap/amounts.mjs',
   './domain/swap/quote-select.mjs', './domain/swap/quote-view.mjs', './domain/swap/preflight.mjs',
   './domain/swap/route-plan.mjs', './domain/swap/stage-amount.mjs', './domain/swap/recovery.mjs',
-  './domain/swap/origin-deposit.mjs', './domain/swap/catalog-controller.mjs',
-  './domain/swap/quote-controller.mjs', './domain/swap/order-controller.mjs'
+  './domain/swap/origin-deposit.mjs', './domain/swap/catalog-controller.ts',
+  './domain/swap/quote-controller.ts', './domain/swap/order-controller.ts'
 ];
 
 export function getSwapDomainModules() { return SWAP_DOMAIN_MODULES.slice(); }

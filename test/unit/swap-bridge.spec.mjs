@@ -33,7 +33,7 @@ describe('domain/swap/index.mjs 发布给上层的 Domain 出口', () => {
   });
 
   it('出口指向同一份函数引用（不是第二份实现）', async () => {
-    const catalog = await import('../../src/domain/swap/catalog.mjs');
+    const catalog = await import('../../src/domain/swap/catalog.ts');
     const buttonState = await import('../../src/domain/swap/button-state.mjs');
     expect(swapIndex.buildSwapTokenCatalog).toBe(catalog.buildSwapTokenCatalog);
     expect(swapIndex.evaluateSwapButtonState).toBe(buttonState.evaluateSwapButtonState);

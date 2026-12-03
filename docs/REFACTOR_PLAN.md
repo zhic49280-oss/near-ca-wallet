@@ -104,6 +104,15 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P10 · Domain swap 目录/报价/订单控制器四模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-5bd40fac`，子代理 worktree 产出）**：闪兑链路的「目录 + 按钮态 + 报价调度 + 订单轮询」四个控制器改 `.ts`，运行期行为零变化。
+  - 迁移文件：`catalog.mjs→catalog.ts`（354→804 行）、`catalog-controller.mjs→catalog-controller.ts`（362→641）、`quote-controller.mjs→quote-controller.ts`（431→673）、`order-controller.mjs→order-controller.ts`（406→550）；`src/domain/swap/` 其余 80+ 个 `.mjs` 保持 JS，只改 specifier。
+  - 类型面（真实边界）：`TokenMeta` / `WalletView` / `Nep141BalanceEntry` / `SwapQuoteData`（含 `SwapQuoteStage`）/ `SwapStateView`（补齐 `_liveGas`、`_quoteReqSeq`、`_quoteAbortCtrl`、`activeOrder` 等运行期字段）/ `SwapGasPlan` / `SwapGasReserveInfo` / `SwapNativeFeePlan` / `SwapScaledGasUnits` / `SwapContractsPort` / `SwapFrameworkPort` / `SwapStateApi` / `SwapControllersApi` / `SwapQuoteRequest` / `SwapQuoteCacheEntry` / `SwapQuoteView` / `SwapPlanDomain` / `OrderRecord`（持久化字段全量，未知扩展键透传）/ `SwapOrderControllerDeps` 等；金额仍是「人性化 number + 最小单位字符串」两套口径，未做任何重算或舍入。
+  - 新增 `src/domain/swap/package.json {"type":"module"}`：根 `package.json` 是 commonjs，Node 24 原生加载 `.ts` 需目录级 type:module（`node -e "require('./src/domain/swap/order-controller.ts')"` 与 `import('./src/domain/swap/catalog.ts')` 实测均可加载）。
+  - specifier 同步 20 个文件（`src/app/store/{swap-state,swap-ui,swap-orders,swap-exec-ui,send-sheet}.mjs`、`src/domain/swap/{index,swap-bridge,button-state,quote,orders}.mjs`、`src/domain/wallet/tx-flow-plan.mjs` 与 8 个 test 文件）；全仓 `.mjs` 残留 0（`prices-catalog` / `token-catalog` 因文件名前缀不同未被误改）。
+  - 等价证据：把 `.ts` 用 `tsc` 去类型后与 HEAD 的 `.mjs` 做「去注释 + 去空白」token 级对拍，四模块逐 token 相同（catalog 13,193 / catalog-controller 19,825 / quote-controller 15,937 / order-controller 12,970 tokens），仅 `.mjs→.ts` specifier 与 1:1 的 `as unknown as` 收窄别名块不同；导出名集合与迁移前逐一一致（8 / 18 / 3 / 1）。
+  - 验证（worktree 实测）：`npm run typecheck` exit 0、`npm run build` exit 0（客户端 606 模块、`app-bundle.js` 2,711.56 kB、同步 14 assets/21 chunks/257 icons）、`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E）。
+  - 风险：`catalog.ts` 804 行、`quote-controller.ts` 673、`catalog-controller.ts` 641 已超 600 目标线（未到 1200 硬限），下一批（`exec-*` / `intents-*`）前应把类型抽到独立 `types.ts`；`checkJs:false` 下 `.mjs` 调用方与 `.ts` 实现之间仍无双向校验。
+
 - **P9 · Chains/EVM 四模块 + Infra 底层五模块迁移 TypeScript（2026-12-03，并行两支子代理，主仓复核合并 `84200d6`/`5bd9498`）**：
   - Infra：`crypto/{encoding,hash,bip39,derive}` 与 `storage/local-store` 迁 TS，新增 `src/infra/{crypto,storage}/package.json {"type":"module"}`；行数 encoding 390、hash 374、bip39 343、derive 212、local-store 201。
   - Chains/EVM：`transfer`(360→552)、`dex-quote`(331→619)、`dex-exec`(301→583)、`contracts-host`(288→776) 迁 TS，新增 `src/chains/evm/package.json`；两个文件已过旧 600 行线但在新的 1200 行硬限内。
