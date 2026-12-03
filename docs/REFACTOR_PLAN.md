@@ -112,6 +112,7 @@
   - **真正的门禁红灯 1 处（已修）**：`test/21-framework-detail-hub.test.js` 的 `loadJsxModule` 固定 `loader:'jsx'`，递归加载被改成 `.ts` 的 Domain 模块后 esbuild 报 `Unexpected "interface"`。修法：按扩展名选 loader（`.ts`→`ts`、`.tsx`→`tsx`、其余 `jsx`），**断言与用例未改**（FW-3.3 单跑 5/5 通过）。
   - 等价证据：子代理逐模块做「迁移前后导出名 dump diff（168/168 一致）」+ token/AST 字面量对拍（近/swap 两路另做数字字面量多重集比对，`50_000_000_000_000_000_000_000n`、`1250000000000000000000` 等押金常量零漂移）；主仓另对 11 个聚合出口做「签名前 .mjs vs 现在 .ts」导出键比对：swap 405 / wallet 355 / perps 231 / tools 37 / dapp 61 / near keys 44 / staking 14 / ref-dex 18 / storage 10 / mining 1 / `domain/index.mjs` 1447 —— **全部逐一相同**。
   - 主仓门禁（合并后实测）：`npm run build` exit 0（615 模块、`app-bundle.js` 2,726.9 kB）；`npm run check` exit 0（check:deps 627 模块 0 违规、file-size OK 24 条 >600 目标告警、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例含 Chrome E2E）。
+  - **范围决定（2026-12-03，用户）**：`src/app` 25.0k 行不迁 TypeScript，迁移线只做 infra/chains/domain 三层。
   - 剩余：`src/infra` 56 文件 6,879 行（root 1,874 / crypto 1,213 / dapp 1,048 / vault 1,014 / walletconnect 547 / storage 513 / hyperliquid 449 / qr 163 / security 58）、`src/domain` 12 文件 767 行、`src/chains` 19 文件 1,177 行（其中 11 个是 1–3 行 `export *` 垫片）、`src/app` 25.0k 行未动。
   - 风险：① `checkJs:false`，`.mjs` 调用方（`src/app/**`、`src/infra/**`）与 `.ts` 实现之间仍无双向校验，合并期的类型面漂移只能靠 tsc 撞到 `index` 重导出时才发现；② `intents` 宿主簇的注入面按 `Record<string, HostFn>` 动态键建模，类型收益有限；③ `mining/miner.ts` 647 行、`telemetry.ts` 605 行超 600 目标线（未超 1200 硬限）；④ 本次合并期的 specifier 归一脚本是一次性工具，未入库，后续再迁文件需重跑同类检查。
 

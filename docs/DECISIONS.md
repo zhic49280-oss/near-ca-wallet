@@ -2406,3 +2406,10 @@
 - **决定**：第四波（6 路）之后，再派迁移子代理时**一次最多 2 路并行**（用户明确指示）。已在跑的批次不打断，跑完即按 2 路上限派下一批。
 - **原因**：6 路并行时每路都跑 `tsc + vite build + vitest(261 文件)`，叠加 `typescript-language-server`，单机内存 6–7 GB、磁盘与 E2E Chrome profile 增长过快，且合并期冲突面随路数放大（第四波 50 处 specifier 冲突）。2 路可以把合并冲突与资源占用压到可控范围，代价是波次变长。
 - **附带规则**：切分仍按「一个目录 / 一组目录、3–5k 行」；每路只跑四条轻量门禁，全量 `npm run check` 仍由派单方在合并后跑一次。
+
+## 2026-12-03：TS 迁移范围收敛为「非 UI 三层」，`src/app` 保持 JS
+
+- **决定**：迁移只做 `src/infra` / `src/chains` / `src/domain`；`src/app`（Preact 视图/store，25.0k 行 / 152 文件）**不迁 TypeScript**，继续用 `.mjs/.jsx`。用户明确决定。
+- **原因**：① UI 层是纯视图与状态装配，类型收益最低，而改动频率最高（每批都要跑全量 check + Chrome E2E）；② 金额、签名、交易字节、跨层边界这些「写错就出事」的面都在 Domain/Chains/Infra，已 100% 覆盖到；③ `checkJs:false` 下 `.mjs` 调用方本就不被 tsc 校验，把 UI 迁进来只会付出成本、拿不到双向校验。
+- **口径调整**：完成定义里的「`.mjs` 清零」只适用于 `src/{domain,chains,infra}`；`src/app/**` 与 1–3 行兼容垫片保留。`tsc` 仍会检查 `src/app` 里 `.jsx` 对 `.ts` 的**调用签名**（通过 allowJs + 声明推断有限参与），但这不构成迁移理由。
+- **后续**：`src/{domain,chains,infra}` 收口后，这条迁移线即告完成；再要动 UI 只能是业务需求，不再以「类型迁移」为名做批量改写。
