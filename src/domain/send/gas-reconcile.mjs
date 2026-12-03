@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；实时 Gas 估算、余额换算、Gas 抵扣计划由调用方注入。
 // 返回值只给 code + 参数与建议金额，绝不直接写 DOM 或全局状态。
 
-import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from './preflight.mjs';
+import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from './preflight.ts';
 import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset } from './send-asset.mjs';
 import { isSendCrossQuoteFresh } from './cross-quote.mjs';
 

@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；这里只把稳定 code + 参数翻译成用户可读文案。
 // 余额不足必须带上「当前可用」，让用户知道差多少；绝不回落到只写“余额不足”。
 
-import { resolveSendGasSymbol } from './preflight.mjs';
+import { resolveSendGasSymbol } from './preflight.ts';
 
 const defaultTranslate = (zh) => zh;
 const defaultFormatBalance = (value) => {

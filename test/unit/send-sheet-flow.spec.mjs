@@ -3,15 +3,15 @@
 //    并用 spy 断言真实估算（contracts.estimateLiveNativeGasAsync）的调用次数与 chain 参数；
 // ② 「设为最大可花」的落值不得超过可用余额（最大可花取小）。
 import { describe, expect, it, vi } from 'vitest';
-import { createSendSheetFlow } from '../../src/domain/send/sheet-flow.mjs';
+import { createSendSheetFlow } from '../../src/domain/send/sheet-flow.ts';
 import * as gasReconcile from '../../src/domain/send/gas-reconcile.mjs';
-import * as availability from '../../src/domain/send/availability.mjs';
+import * as availability from '../../src/domain/send/availability.ts';
 import * as sendAsset from '../../src/domain/send/send-asset.mjs';
 import * as sheet from '../../src/domain/send/sheet.mjs';
 import * as input from '../../src/domain/send/input.mjs';
 import * as errors from '../../src/domain/send/errors.mjs';
-import * as flowDomain from '../../src/domain/send/flow.mjs';
-import * as preflight from '../../src/domain/send/preflight.mjs';
+import * as flowDomain from '../../src/domain/send/flow.ts';
+import * as preflight from '../../src/domain/send/preflight.ts';
 import * as route from '../../src/domain/send/route.mjs';
 import * as routePreview from '../../src/domain/send/route-preview.mjs';
 import * as preview from '../../src/domain/send/preview.mjs';

@@ -32,9 +32,9 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
   assert.equal(checkRecipient('evm', badEvm).valid, false, 'send must reject bad EIP-55 checksum');
   assert.equal(checkRecipient('prl', badPearl).valid, false, 'send must reject bad Pearl address checksum');
 
-  // 余额同步中（avail: null）的本地拒绝已迁入 Domain（src/domain/send/flow.mjs）：
+  // 余额同步中（avail: null）的本地拒绝已迁入 Domain（src/domain/send/flow.ts）：
   // 直接调用真实编排函数验证返回 SEND_BALANCE_SYNCING 且零网络/零鉴权。
-  const sendFlow = await import('../src/domain/send/flow.mjs');
+  const sendFlow = await import('../src/domain/send/flow.ts');
   let authCalled = false;
   let dispatchCalled = false;
   const syncRes = await sendFlow.runUnifiedSendFlow({

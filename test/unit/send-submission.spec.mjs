@@ -6,7 +6,7 @@ import {
   normalizeSendRecipientList,
   planSendSubmission
 } from '../../src/domain/send/submission.mjs';
-import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from '../../src/domain/send/preflight.mjs';
+import { SEND_PREFLIGHT_ERRORS, checkSolRentExemption } from '../../src/domain/send/preflight.ts';
 import { describeSendFailure, formatSendGasFixText } from '../../src/domain/send/errors.mjs';
 import {
   buildSendSourceEntries,
