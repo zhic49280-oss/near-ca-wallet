@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
-import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.mjs';
+import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.ts';
 import {
   BACKUP_REVEAL_AUTO_HIDE_MS,
   resolveGeneratedWordList,

@@ -2,7 +2,7 @@
 // 关键红线：助记词 / 私钥不得出现在 Domain 的任何返回值、错误对象或模块级状态里。
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.mjs';
+import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.ts';
 import * as onboarding from '../../src/domain/wallet/onboarding.mjs';
 
 // 用构建后的 infra 包（与浏览器同一份 crypto 引擎 + 完整 BIP-39 词库），

@@ -17,8 +17,8 @@ import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
 import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.ts';
-import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.mjs';
-import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
+import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.ts';
+import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.ts';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
 
 const require = createRequire(import.meta.url);
@@ -196,7 +196,7 @@ describe('QR 扫码硬件端口与控制器降级', () => {
     expect(hardware.hasCameraSupport()).toBe(false);
     const ctrl = createQrScannerController({
       t: (zh, en) => en || zh,
-      parsePayload: (raw) => safeRequire('domain/wallet/wc-pairing.mjs').parseScannedPayload(raw),
+      parsePayload: (raw) => safeRequire('domain/wallet/wc-pairing.ts').parseScannedPayload(raw),
       openSheet: () => {},
       setStatusText: (msg) => { statusEl.textContent = msg; },
       hasCameraSupport: hardware.hasCameraSupport,

@@ -1,6 +1,6 @@
 // Infra 层 · 设备安全能力的「环境探测」端口（原 src/app/legacy/modules/security.mjs 的探测部分）。
 // 只回答「这台设备/这个浏览器有没有原生验证能力、通行密钥 API 是否可用」，不做任何决策、不写 DOM、不产生文案。
-// 判定与状态机在 src/domain/wallet/security.mjs（纯函数）；锁屏 DOM/State/Vault 编排在 src/app/store/security.mjs。
+// 判定与状态机在 src/domain/wallet/security.ts（纯函数）；锁屏 DOM/State/Vault 编排在 src/app/store/security.mjs。
 //
 // 安全红线（AGENTS §9）：这里只探测设备原生生物识别 / 系统锁屏凭据这一条路径；
 // 不存在、也不允许新增任何应用内 PIN / 独立密码探测。

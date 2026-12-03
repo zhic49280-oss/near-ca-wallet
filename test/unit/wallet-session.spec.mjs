@@ -16,7 +16,7 @@ import {
   shouldPersistAfterLoad
 } from '../../src/domain/wallet/session.mjs';
 import { splitWalletRecord } from '../../src/domain/wallet/wallet-record.mjs';
-import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.mjs';
+import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.ts';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 

@@ -7,16 +7,16 @@ import {
   sanitizeDappUrl, resolveTrustedDappOrigin, resolveActiveEvmChain, toEvmChainList,
   resolvePageChangedState, buildInjectedProviderConfig, classifyDappMethod,
   buildDappWcInvocation, dappRpcError, serializeDappError
-} from './dapp-policy.mjs';
+} from './dapp-policy.ts';
 import {
   createDappConnectionState, makeDappConnectionKey, markOriginConnected, markOriginDisconnected,
   disconnectOriginEverywhere, disconnectWalletOrigins, clearWalletConnections,
   isOriginConnected, isOriginDisconnected, connectedNamespacesFor,
   listConnectedOrigins, filterDappCatalog, isCatalogOrigin
-} from './dapp-connections.mjs';
-import { buildAccountsChangedEvents, buildDisconnectEvents, toDappWalletRef, buildApprovalDetails } from './dapp-context.mjs';
-import { adaptDappResult, buildNearFinalExecutionOutcome } from './dapp-results.mjs';
-import { pickCachedNearAccountName, mergeNearAccountLists } from './dapp-accounts.mjs';
+} from './dapp-connections.ts';
+import { buildAccountsChangedEvents, buildDisconnectEvents, toDappWalletRef, buildApprovalDetails } from './dapp-context.ts';
+import { adaptDappResult, buildNearFinalExecutionOutcome } from './dapp-results.ts';
+import { pickCachedNearAccountName, mergeNearAccountLists } from './dapp-accounts.ts';
 import { runWcRequest } from './wc-request.ts';
 import type { EvmChainEntry, WalletRefInput, WcEvent, WcRequestPlan, WcRequestPorts, WcRunResult, WcSessionLike } from './wc-request.ts';
 

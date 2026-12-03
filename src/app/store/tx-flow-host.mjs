@@ -4,7 +4,7 @@ import { $, getContracts, getState, shortenAddr, t, toUserFriendlyError } from '
 import { createTxFlowUi } from './tx-flow-ui.mjs';
 import { resolveDefaultRecipientForChain } from '../../domain/swap/route-plan.ts';
 import { isOneClickBestQuote } from '../../domain/swap/quote-select.ts';
-import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.mjs';
+import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.ts';
 
 export function resolveWalletEvmAddress(wallet) {
   if (!wallet) return '';

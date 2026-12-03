@@ -49,8 +49,8 @@ test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage,
   const filesToCheck = [
     'src/app/store/near-keys.mjs',
     'src/app/store/hub-wiring.mjs',
-    'src/domain/wallet/wc-core.mjs',
-    'src/domain/wallet/wc-flow.mjs',
+    'src/domain/wallet/wc-core.ts',
+    'src/domain/wallet/wc-flow.ts',
     'src/app/sheets/ToolsAndChainSheets.jsx',
     'src/app/sheets/MiningProSheet.jsx',
     'src/app/sheets/WalletAccountSheets.jsx',
@@ -119,8 +119,8 @@ test('M4.4: Mining controller 深度查询结束后恢复按钮状态并给出�
 });
 
 test('M4.5: WalletConnect 错误文案由 Preact 文案层统一实现（旧层不再自带文案）', () => {
-  // 流程编排已下沉 src/domain/wallet/wc-flow.mjs（旧 230 只剩 surface 端口注入）。
-  const src230 = readPart('src/domain/wallet/wc-flow.mjs');
+  // 流程编排已下沉 src/domain/wallet/wc-flow.ts（旧 230 只剩 surface 端口注入）。
+  const src230 = readPart('src/domain/wallet/wc-flow.ts');
   assert.equal(src230.includes('toUserFriendlyError('), false, '旧层不再自带错误文案实现');
 
   const { describeWcError } = require('../src/app/components/WalletConnectPanelText.jsx');

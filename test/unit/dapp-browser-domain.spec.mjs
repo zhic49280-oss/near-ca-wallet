@@ -16,7 +16,7 @@ import {
   dappRpcError,
   DAPP_SIGN_METHODS,
   DAPP_WC_METHODS
-} from '../../src/domain/wallet/dapp-policy.mjs';
+} from '../../src/domain/wallet/dapp-policy.ts';
 import {
   parseDappConnectionKey,
   makeDappConnectionKey,
@@ -31,16 +31,16 @@ import {
   filterDappCatalog,
   isCatalogOrigin,
   connectedNamespacesFor
-} from '../../src/domain/wallet/dapp-connections.mjs';
+} from '../../src/domain/wallet/dapp-connections.ts';
 import {
   toDappWalletView,
   toDappWalletRef,
   buildReadOnlyDappContext,
   buildApprovalDetails,
   buildAccountsChangedEvents
-} from '../../src/domain/wallet/dapp-context.mjs';
-import { adaptDappResult, buildNearFinalExecutionOutcome } from '../../src/domain/wallet/dapp-results.mjs';
-import { mergeNearAccountLists, filterNamedNearAccounts } from '../../src/domain/wallet/dapp-accounts.mjs';
+} from '../../src/domain/wallet/dapp-context.ts';
+import { adaptDappResult, buildNearFinalExecutionOutcome } from '../../src/domain/wallet/dapp-results.ts';
+import { mergeNearAccountLists, filterNamedNearAccounts } from '../../src/domain/wallet/dapp-accounts.ts';
 import { runWcRequest, authorizeRequest } from '../../src/domain/wallet/wc-request.ts';
 import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';

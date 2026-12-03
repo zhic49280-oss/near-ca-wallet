@@ -5,7 +5,7 @@ import {
   scrubSecretLeaks,
   assertNoSecretFieldLeaks,
   SecretLeakError
-} from '../../src/domain/wallet/secret-scan.mjs';
+} from '../../src/domain/wallet/secret-scan.ts';
 import {
   WalletRecordError,
   isSecretField,

@@ -19,7 +19,7 @@ import {
   runUnlockFlow,
   runWebAuthnCeremony,
   shouldEnableAppLock
-} from '../../src/domain/wallet/security.mjs';
+} from '../../src/domain/wallet/security.ts';
 
 const zh = (z) => z;
 const IDLE_STATE = Object.freeze({ locked: false, authenticating: false, backgroundedAt: 0, inBackground: false });

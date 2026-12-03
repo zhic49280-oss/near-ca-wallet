@@ -9,8 +9,8 @@
 // 4. infra/security/device-auth：rpId / file: 协议 / WebAuthn 能力探测的已知答案。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createWcCoreFeature, wcApproval } from '../../src/domain/wallet/wc-core.mjs';
-import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
+import { createWcCoreFeature, wcApproval } from '../../src/domain/wallet/wc-core.ts';
+import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.ts';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as wcEvmPorts from '../../src/chains/evm/wc-ports.ts';

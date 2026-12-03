@@ -1,8 +1,8 @@
 // UI 层 · WalletConnect v2 + 二维码扫描装配（原 src/app/legacy/surface/wc.mjs，装配上提到 store）。
 //
 // 唯一实现（与迁移前一致）：
-// - 会话/配对/元数据/视图模型：src/domain/wallet/wc-core.mjs（createWcCoreFeature）
-// - 请求流程编排：src/domain/wallet/wc-flow.mjs（createWcFlowFeature）
+// - 会话/配对/元数据/视图模型：src/domain/wallet/wc-core.ts（createWcCoreFeature）
+// - 请求流程编排：src/domain/wallet/wc-flow.ts（createWcFlowFeature）
 // - SDK 生命周期/超时/元数据/会话钱包缓存：src/infra/walletconnect/（组合根注入 infra 命名空间）
 // - 链端口工厂与签名器：src/chains/{evm,solana,near}/wc-{ports,signer}.mjs（组合根注入 chains 命名空间）
 // 卡片 UI 由 Preact 渲染；本文件只做输入框/按钮/抽屉的 DOM 读写与 Preact 挂载。
@@ -17,8 +17,8 @@ import { hostDeps, legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { WcProposalPanel, WcSessionsPanel } from '../components/WalletConnectPanel.jsx';
 import { createQrScannerController } from '../../domain/wallet/picker-qr-controller.ts';
-import { createWcCoreFeature } from '../../domain/wallet/wc-core.mjs';
-import { createWcFlowFeature } from '../../domain/wallet/wc-flow.mjs';
+import { createWcCoreFeature } from '../../domain/wallet/wc-core.ts';
+import { createWcFlowFeature } from '../../domain/wallet/wc-flow.ts';
 
 // ==================== WalletConnect v2 Core：Domain/Chains 接线 + 会话状态 ====================
 // 本文件只保留配置常量（SDK 脚本版本 / UI 文案表 / 存储键）、宿主注入与同名转发。
@@ -140,7 +140,7 @@ export function cleanupWalletConnectForDeletedWalletAsync(wallet, deletedActive 
 }
 
 // ==================== WalletConnect v2 Init, Pairing & 请求编排 ====================
-// 唯一实现：src/domain/wallet/wc-flow.mjs（createWcFlowFeature）。
+// 唯一实现：src/domain/wallet/wc-flow.ts（createWcFlowFeature）。
 // 请求处理流程：Domain.authorizeRequest（本地权限裁决，不通过即本地拒绝）→ Domain.planRequest（计划对象）
 //   → Chains wc-ports（真实签名/提交）→ 只把签名 / txHash 回给 DApp。本文件不读私钥。
 const __wcFlow = createWcFlowFeature(hostDeps({

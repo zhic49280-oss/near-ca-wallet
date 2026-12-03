@@ -9,7 +9,7 @@ export {
   findSecretLeaks,
   scrubSecretLeaks,
   assertNoSecretFieldLeaks
-} from '../domain/wallet/secret-scan.mjs';
+} from '../domain/wallet/secret-scan.ts';
 export {
   normalizeReceiveNetwork,
   isQtcDepositExpired,

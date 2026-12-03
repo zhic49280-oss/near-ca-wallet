@@ -4,7 +4,7 @@
 // 行为由旧测试向量钉住：wc:// 包装、metamask app link、URI scheme、ETC 地址 scheme 前缀。
 
 /** 从任意输入（二维码原文 / 深链 / 粘贴文本）里提取 wc: 配对 URI；提取不到返回 ''。 */
-export function extractPairingUri(rawInput) {
+export function extractPairingUri(rawInput: unknown): string {
   let cur = String(rawInput || '').trim();
   if (!cur) return '';
   for (let pass = 0; pass < 3; pass++) {
@@ -47,12 +47,12 @@ export function extractPairingUri(rawInput) {
 }
 
 /** 旧版 WalletConnect v1 配对链接（wc:xxx@1）不被支持。 */
-export function isLegacyPairingUri(uri) {
+export function isLegacyPairingUri(uri: unknown): boolean {
   return /^wc:[^?]+@1(?:\?|$)/i.test(String(uri || '').trim());
 }
 
 /** 扫码原文 → { type: 'empty' | 'wc' | 'address', value }。 */
-export function parseScannedPayload(rawText) {
+export function parseScannedPayload(rawText: unknown): { type: 'empty' | 'wc' | 'address'; value: string } {
   const text = String(rawText || '').trim();
   if (!text) return { type: 'empty', value: '' };
   const wcUri = extractPairingUri(text);

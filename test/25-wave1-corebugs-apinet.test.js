@@ -59,7 +59,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
     ['src/app/store/hub-wiring.mjs', ['executeNearStorageReclaimUI'], '_nearStorageReclaimInFlight = true'],
     ['src/app/store/limit-ui.mjs', ['wrapNativeForLimitUI', 'executeLimitOrderAction', 'claimLimitOrderUI', 'cancelLimitOrderUI'], '_limitOrderActionInFlight = true'],
     ['src/app/store/near-keys.mjs', ['deleteNearAccessKeyFromSheet', 'addNearMnemonicKeyOnlyFromSheet', 'registerNearDomainFromHub', 'bindNearDomainFromHub', 'confirmRotateNearAccountKey'], '_nearKeyActionBusy = true'],
-    ['src/domain/wallet/wc-flow.mjs', ['approveWcProposal'], 'flags().proposal = true']
+    ['src/domain/wallet/wc-flow.ts', ['approveWcProposal'], 'flags().proposal = true']
   ];
   for (const [relPath, fnNames, lockAssign] of checks) {
     const src = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
@@ -78,7 +78,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
 
   // approveWcRequest 的忙态锁已迁入 Domain（wc-request-flow.mjs）+ Chains（wc-ports.mjs）：
   // 真实行为断言 setBusy(true) 一定早于 confirmSecurity（verifySecurityAuthAsync）触发。
-  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
+  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.ts');
   const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.ts');
   const order = [];
   const addr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

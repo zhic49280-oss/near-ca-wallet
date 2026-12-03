@@ -9,9 +9,9 @@
 // 状态归属：详情弹窗 state（`_tokenDetailState`）与最近合并/矿池收益列表仍由 store/wallet-host.mjs 拥有，
 // 通过 `createTokenDetailFeature(deps)` 的端口读写，不持有第二份副本；未传 deps 即抛 TOKEN_DETAIL_HOST_MISSING。
 
-import * as tdHistory from '../../domain/wallet/token-detail-history.mjs';
-import * as tdFlow from '../../domain/wallet/token-detail-flow.mjs';
-import * as tdFormat from '../../domain/wallet/token-detail-format.mjs';
+import * as tdHistory from '../../domain/wallet/token-detail-history.ts';
+import * as tdFlow from '../../domain/wallet/token-detail-flow.ts';
+import * as tdFormat from '../../domain/wallet/token-detail-format.ts';
 import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
 } from '../../domain/shared/format.mjs';

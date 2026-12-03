@@ -2,8 +2,8 @@
 // 安全红线断言：未授权会话、未批准链、未批准方法必须本地拒绝，且签名端口 0 次调用；
 // Domain 层导出与运行时计划对象里不得出现任何私钥/助记词字段（用真实模块对象检查，不读源码文本）。
 import { describe, expect, it, vi } from 'vitest';
-import * as wcPairing from '../../src/domain/wallet/wc-pairing.mjs';
-import * as wcSession from '../../src/domain/wallet/wc-session.mjs';
+import * as wcPairing from '../../src/domain/wallet/wc-pairing.ts';
+import * as wcSession from '../../src/domain/wallet/wc-session.ts';
 import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
 
 const { extractPairingUri, isLegacyPairingUri, parseScannedPayload } = wcPairing;

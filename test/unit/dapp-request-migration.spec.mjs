@@ -4,7 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.ts';
 import { buildInjectedProviderScript, DEFAULT_WALLET_ICON } from '../../src/infra/dapp/injected-provider.mjs';
-import { DAPP_CATALOG } from '../../src/domain/wallet/dapp-catalog.mjs';
+import { DAPP_CATALOG } from '../../src/domain/wallet/dapp-catalog.ts';
 import { decodeEvmApprovalCalldata, pruneEip712Types, resolveEvmChainByIdOrKey } from '../../src/chains/evm/dapp-request.ts';
 
 // 旧 9 键兼容 API 已删除：这里直接引用真实落点（Domain 协议聚合 + Infra 注入脚本），

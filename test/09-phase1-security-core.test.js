@@ -157,7 +157,7 @@ test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey an
 test('Phase 1.5: WalletConnect enforces session wallet match, advances request queue on reject/error, and validates chain switch', async () => {
   // 会话归属、队列推进、4902 链切换校验已迁入 Domain / Chains（真实行为验证，不读旧分片源码）。
   const { authorizeRequest, buildWcRequestVm, createRequestQueue } = require('../src/domain/wallet/wc-request.ts');
-  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
+  const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.ts');
   const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.ts');
 
   const evmAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
