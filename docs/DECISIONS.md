@@ -2255,3 +2255,17 @@
   5. **specifier 显式带 `.ts`**：`import './contracts.ts'` 而不是 `./contracts.mjs` —— vite/esbuild/vitest 均能解析，Node 端不会误解析到已删除的 `.mjs`。
 - **结果**：`npm run build` exit 0（app-main.js + 21 chunks，app-bundle.js 2,709.88 kB）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 260 文件 3,490 例、node 357 例含 Chrome E2E）。迁移后行数：contracts.ts 583、contracts-runtime.ts 434、contracts-surface.ts 156、contracts-host-boot.ts 81、contracts-host.ts 29，均在 600 行硬上限内。
 - **风险**：① `contracts.ts` 583 行已接近 600 硬上限，后续新增导出前应先拆分；② 其余 Chains/Domain 模块仍是 JS，类型收益目前集中在合约面，跨层类型收口要按模块逐步推进；③ 类型检查只覆盖 5 个 .ts（`checkJs:false`），不会发现 `.mjs` 侧的签名漂移。
+
+---
+
+## 2026-12-03：perps 冷启动永久「正在加载」—— 先 trace 再修，不按抖动放过
+
+- **背景**：全量 E2E 里 `test/91` / `test/96-perps-trade` 偶发 `perp overview rows` 8~20 s 超时（约每两次全量出现一次），单跑通过，最初被判为时序抖动。
+- **定位方式**：在 `refreshPerpDataAsync` 与 `registerLegacyHostPorts` 注入运行时 trace，复现时抓到 `{hl:true, contracts:true, wallet:true, runner:false}`，且 `platform.infra` 先后被注册两次（boot 子集 213 导出 → 完整 280 导出）。结论：runner 工厂只在完整 infra 里，完整 infra 由 hub-tools 在 boot 后约 250 ms 异步注册。
+- **决定**：
+  1. **首屏 infra 出口补 runner 工厂**（`src/infra/boot.mjs` 导出 `hyperliquid/perp-refresh.mjs`）：合约页属于五个一级 tab，其数据通路不能依赖另一个功能包的加载时序。
+  2. **取数加死线**（12 s）：`in-flight` 去重的前提是请求一定会 settle；移动网络黑洞、E2E mock 未 fulfill 都会让 `inFlight` 永久占位，后续刷新全被吞。死线到点退化为 null 并解锁。
+  3. **切 tab 必须重渲染**：渲染编排与「是否刚加载」解耦，避免功能页被其它入口预热后切回时停在空壳。
+  4. **不靠调大超时掩盖**：先前的 20 s 等待已回滚，E2E 恢复原有预算；修复后连续 2 次全量 `npm test` 无超时。
+- **验证**：新增 `test/unit/perp-refresh-timeout.spec.mjs`（5 例）；去掉首屏导出→工厂用例红，去掉死线→两个「永挂」用例 20 s 超时，恢复后全绿；`npm run check` 261 文件 / 3,495 例 + node 357 例全绿。
+- **风险**：`src/infra/boot.mjs` 变大 4 KB（首屏仍在 1.23 MB 量级，可接受）；若后续新增「tab 数据通路依赖某功能包注册的端口」，按同一红线先补进 boot 出口。

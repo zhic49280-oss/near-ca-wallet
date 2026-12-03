@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P4 · 修 perps 冷启动永久「正在加载」+ 取数死线（2026-12-03，`13c139d`）**：E2E 偶发超时先按"抖动"处理过一次，这次用运行时 trace 定位到真因并修掉。
+  - 真因：`platform.infra` 首屏注册的是 `src/infra/boot.mjs`（213 导出），`createPerpRefreshRunner` 只在完整 infra（280 导出）里，完整 infra 由 `features/hub-tools.mjs` 在 boot 后约 250 ms 才异步注册。冷启动或机器忙时先切合约 tab，`refreshPerpDataAsync` 取不到 runner 直接 return，`markets` 永远为 0 且无重试。
+  - 修复 1：`src/infra/boot.mjs` 首屏导出 `hyperliquid/perp-refresh.mjs`（约 +4 KB），runner 工厂始终可用。
+  - 修复 2：`createPerpRefreshRunner` 增加 12 s 取数死线（`requestTimeoutMs`），请求挂住时 settle 为 null 并解锁 in-flight 去重，避免一次黑洞请求永久锁死后续刷新。
+  - 修复 3：`switchTab` 把渲染编排与「是否刚加载」解耦；功能页在其它入口加载并提交过后，切回该 tab 仍跑一次渲染。
+  - 验证（红→绿均实测）：去掉首屏 runner 导出 → 新用例失败；去掉死线 → 两个「永挂」用例 20 s 超时；修复后 `npm run check` 全绿（261 文件 / 3,495 例、node 357 例），连续 2 次 `npm test` 无超时。
+
 - **P3 · core contracts 迁移 TypeScript（2026-12-03，`00c850b`，子代理 worktree 产出 + 主仓复核）**：Chains 层唯一对外合约面迁到 `.ts`，运行期行为零变化，类型检查接入门禁。
   - 迁移文件：`contracts.mjs→contracts.ts`（583 行）、`contracts-runtime.mjs→contracts-runtime.ts`（434）、`contracts-surface.mjs→contracts-surface.ts`（156）、`contracts-host-boot.mjs→contracts-host-boot.ts`（81）、`contracts-host.mjs→contracts-host.ts`（29）；specifier 全量改为 `./xxx.ts`（`src/chains/shared/{index,index-boot}`、`src/app/composition/{contracts-ports,contracts-ports-boot,nearca-ui,platform-ports,test-hooks}`、`src/chains/hyperliquid/signing`、4 个 `test/unit` 文件）。
   - 类型面：`ContractsHost` / `ContractsPorts` / `ContractsConsts` / `ContractsBridge` / `ContractsHosts` / `ContractsHostOptions` / `LazyTable` / `StakingPool` / `RefDexExports` 等真实接口；`forward()` 改泛型 `<TArgs, TResult>`；Proxy 表用 `ProxyHandler<LazyTable>`；**零 `any`、零 `@ts-nocheck`**，JS 边界统一 `as unknown as` 收窄。
