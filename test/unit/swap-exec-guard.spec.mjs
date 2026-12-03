@@ -9,7 +9,7 @@ import {
   planSwapExecSequence,
   resolveExecStageKeys,
   createSwapExecJournal
-} from '../../src/domain/swap/exec-sequence.mjs';
+} from '../../src/domain/swap/exec-sequence.ts';
 import {
   planOriginDeposit,
   planOriginDepositDispatch

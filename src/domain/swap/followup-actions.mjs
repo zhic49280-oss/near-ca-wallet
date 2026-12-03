@@ -4,7 +4,7 @@
 // 步骤表按旧层 if-chain 优先级拼接：NEAR 侧 5 步 + 跨链侧 5 步；金额/取额/Gas/文案在 Domain，
 // 读链、签名、广播、落盘与轮询节奏留在旧层。
 import { SWAP_FOLLOWUP_NEAR_STEPS } from './followup-steps-near.mjs';
-import { SWAP_FOLLOWUP_CHAIN_STEPS } from './followup-steps-chain.mjs';
+import { SWAP_FOLLOWUP_CHAIN_STEPS } from './followup-steps-chain.ts';
 
 /** 步骤表：顺序即优先级（与迁移前旧层 if-chain 一致）。 */
 export const SWAP_FOLLOWUP_ACTIONS = [...SWAP_FOLLOWUP_NEAR_STEPS, ...SWAP_FOLLOWUP_CHAIN_STEPS];

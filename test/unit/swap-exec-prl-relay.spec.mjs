@@ -16,7 +16,7 @@ import {
   classifyPearlOriginFollowUp,
   createSwapExecJournal,
   planSwapExecSequence
-} from '../../src/domain/swap/exec-sequence.mjs';
+} from '../../src/domain/swap/exec-sequence.ts';
 import {
   buildSwapOrder,
   buildDestDexFollowUp,

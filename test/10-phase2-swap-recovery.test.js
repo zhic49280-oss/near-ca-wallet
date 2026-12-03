@@ -56,7 +56,7 @@ test('Phase 2.1: Non-native swap button blocks when source-chain native gas is i
 });
 
 test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 parameters are complete', async () => {
-  const { runPrlSwapRoutes } = require('../src/domain/swap/exec-runner-prl.mjs');
+  const { runPrlSwapRoutes } = require('../src/domain/swap/exec-runner-prl.ts');
   const savedOrders = [];
   const makeCtx = (overrides = {}) => ({
     wallet: { id: 'w_p2', solAddress: 'SoL111', evmAddress: '0x1111111111111111111111111111111111111111' },
@@ -180,7 +180,7 @@ test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework ac
   );
 
   const { runSwapExecutionCore } = require('../src/domain/swap/exec-runner-core.mjs');
-  const { runSmartHubSwapRoute } = require('../src/domain/swap/exec-runner-smart.mjs');
+  const { runSmartHubSwapRoute } = require('../src/domain/swap/exec-runner-smart.ts');
   const { runRelaySwapRoutes } = require('../src/domain/swap/exec-runner-relay.mjs');
 
   // 1) 30s quote TTL enforcement in runSwapExecutionCore

@@ -5,7 +5,7 @@ import {
   planStageSweep,
   reconcileStageConservation,
   SWAP_TRANSIT_STAGES
-} from '../../src/domain/swap/exec-sequence.mjs';
+} from '../../src/domain/swap/exec-sequence.ts';
 
 function catchError(fn) {
   try {

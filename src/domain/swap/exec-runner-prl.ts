@@ -1,19 +1,60 @@
 // Domain 层 · Swap PRL 复合路由执行器（Sub-route A / P / B / C）。
-import { buildSwapActivityRecord, planNep141DepositAmount } from './execution.mjs';
-import { isOneClickRoute } from './route-plan.mjs';
-import { buildDestDexFollowUp, buildPearlBridgeFollowUp } from './recovery.mjs';
+//
+// 类型口径：ctx/ports 形状见 ./exec-runner-types.ts；阶段金额经 planStageSweep 守恒核对，
+// 失败一律走 recordSwapStageFailureAndThrow 落 follow-up（可续接），不在这里吞错或补默认金额。
+import { buildSwapActivityRecord as buildSwapActivityRecordRaw, planNep141DepositAmount as planNep141DepositAmountRaw } from './execution.mjs';
+import { isOneClickRoute as isOneClickRouteRaw } from './route-plan.mjs';
+import { buildDestDexFollowUp as buildDestDexFollowUpRaw, buildPearlBridgeFollowUp as buildPearlBridgeFollowUpRaw } from './recovery.mjs';
 import { describeStageBalanceError } from './stage-amount.mjs';
-import { planStageSweep } from './exec-sequence.mjs';
-import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.mjs';
+import { planStageSweep } from './exec-sequence.ts';
+import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.mjs';
 import {
-  commitInTransitSwapOrder,
-  finishSameChainSwapSuccess,
-  recordSwapStageFailureAndThrow
+  commitInTransitSwapOrder as commitInTransitSwapOrderRaw,
+  finishSameChainSwapSuccess as finishSameChainSwapSuccessRaw,
+  recordSwapStageFailureAndThrow as recordSwapStageFailureAndThrowRaw
 } from './exec-runner-shared.mjs';
+import type {
+  SwapDclQuote,
+  SwapEvmBalances,
+  SwapExecConstants,
+  SwapExecContext,
+  SwapExecPorts,
+  SwapIntentQuote,
+  SwapNep141Map,
+  SwapQuote,
+  SwapRouteResult,
+  SwapSolBalances,
+  SwapToken,
+  SwapTxResult
+} from './exec-runner-types.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
+type TrFn = (zh: string, en: string) => string;
 
-function buildPearlFollowUp(constants, toToken, recipient, expectedInRaw, slippageBps) {
+/** NEP-141 存款金额计划（execution.planNep141DepositAmount 的真实字段集）。 */
+interface Nep141DepositPlan {
+  ok: boolean;
+  code?: string | null;
+  amountRaw?: string;
+  amountHuman: string;
+  availableHuman: number | null;
+}
+
+// 同层 .mjs 的 1:1 调用契约：默认值会让 tsc 把参数推成 null 窄类型，这里按真实调用形状重新声明；
+// 运行期仍是同一个函数对象，调用点与迁移前逐字一致。
+const buildSwapActivityRecord = buildSwapActivityRecordRaw as unknown as (args: { fromSymbol?: string; toSymbol?: string; chain?: string; amount?: number | null; txHash?: string; stageLabel?: string }) => unknown;
+const planNep141DepositAmount = planNep141DepositAmountRaw as unknown as (args: { amountRaw: string | null | undefined; decimals: number; availableHuman: number | null }) => Nep141DepositPlan;
+const isOneClickRoute = isOneClickRouteRaw as unknown as (quote: SwapQuote) => boolean;
+const buildDestDexFollowUp = buildDestDexFollowUpRaw as unknown as (args: { chain: string; toToken: SwapToken; expectedInRaw: string; reserve: string; preSolLamports: string | number | null | undefined; preNativeRaw: string | number | null | undefined; slippageBps: number }) => Record<string, unknown>;
+const buildPearlBridgeFollowUp = buildPearlBridgeFollowUpRaw as unknown as (args: { originAsset: string; hubContract: string; destinationAsset: string; recipient: string; expectedInRaw: string | null | undefined; slippageBps: number; toSymbol: string }) => Record<string, unknown>;
+const requireSwapTxHash = requireSwapTxHashRaw as unknown as (result: SwapTxResult | undefined, opts: { t: TrFn; stageKey?: string; operation?: string }) => void;
+const requireBridgeDeposit = requireBridgeDepositRaw as unknown as (result: SwapIntentQuote | undefined, opts: { t: TrFn; stageKey?: string; zhMessage?: string; enMessage?: string }) => void;
+const commitInTransitSwapOrder = commitInTransitSwapOrderRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: Record<string, unknown>) => Promise<unknown>;
+const finishSameChainSwapSuccess = finishSameChainSwapSuccessRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: { txHash: string; chain?: string; stepIdx?: number }) => void;
+const recordSwapStageFailureAndThrow = recordSwapStageFailureAndThrowRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: Record<string, unknown>) => never;
+
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
+
+function buildPearlFollowUp(constants: SwapExecConstants, toToken: SwapToken, recipient: string, expectedInRaw: string | null | undefined, slippageBps: number): Record<string, unknown> {
   return buildPearlBridgeFollowUp({
     originAsset: constants.PRL_NEAR_ASSET_ID,
     hubContract: constants.PRL_NEAR_CONTRACT,
@@ -26,7 +67,7 @@ function buildPearlFollowUp(constants, toToken, recipient, expectedInRaw, slippa
 }
 
 /** PRL 多段路由执行（A: NEAR->PRL(L1), P: PRL->NEAR Ref, B: PRL(NEAR)->外链/DCL, C: 外链->PRL）。 */
-export async function runPrlSwapRoutes(ctx, ports) {
+export async function runPrlSwapRoutes(ctx: SwapExecContext, ports: SwapExecPorts): Promise<SwapRouteResult> {
   const tr = ports.t || DEFAULT_T;
   const {
     wallet, nearId, fromToken, toToken, amt, amtStr, amountRaw, avail,
@@ -62,14 +103,14 @@ export async function runPrlSwapRoutes(ctx, ports) {
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
       dry: false
-    }).catch((err) => ({ ok: false, error: err && err.message ? err.message : 'Bridge quote failed' }));
+    }).catch((err) => ({ ok: false, error: err && err.message ? err.message : 'Bridge quote failed' } as SwapIntentQuote));
     if (!bridgeQuote.ok || !bridgeQuote.depositAddress) {
       const followUp = buildPearlFollowUp(constants, toToken, recipient, prlOutRaw, slippageBps);
-      const routeErr = new Error(ports.toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击订单卡片中的“继续执行下一步”重试', 'Failed to get PRL bridge route; tap Resume in the order card'));
+      const routeErr = new Error(ports.toUserFriendlyError!(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击订单卡片中的“继续执行下一步”重试', 'Failed to get PRL bridge route; tap Resume in the order card'));
       recordSwapStageFailureAndThrow(ctx, ports, {
         originTxHash: refRes.txHash,
         fallbackPrefix: 'near_prl',
-        errorText: ports.toUserFriendlyError(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击继续重试', 'Failed to get PRL bridge route; tap Resume to retry'),
+        errorText: ports.toUserFriendlyError!(bridgeQuote.error, '获取 PRL 跨链桥路由失败，请点击继续重试', 'Failed to get PRL bridge route; tap Resume to retry'),
         followUp,
         cause: routeErr
       });
@@ -81,7 +122,7 @@ export async function runPrlSwapRoutes(ctx, ports) {
         ? tr(`PRL 余额不足 (当前可用: ${prlDeposit.availableHuman}，需要: ${prlDeposit.amountHuman})`, `Insufficient PRL (available: ${prlDeposit.availableHuman}, required: ${prlDeposit.amountHuman})`)
         : tr('兑换后未获得预期 PRL 数量', 'Missing PRL amount after swap'));
     }
-    let sendBridge;
+    let sendBridge!: SwapTxResult;
     try {
       sendBridge = await ports.executeNearNep141Transfer({
         tokenContract: constants.PRL_NEAR_CONTRACT,
@@ -97,7 +138,7 @@ export async function runPrlSwapRoutes(ctx, ports) {
         fallbackPrefix: 'near_prl',
         errorText: ports.describeStage2PrlBridgeFailure
           ? ports.describeStage2PrlBridgeFailure(bridgeErr)
-          : ports.toUserFriendlyError(bridgeErr, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2'),
+          : ports.toUserFriendlyError!(bridgeErr, '第一阶段已换出 PRL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to PRL; tap Resume for Stage 2'),
         followUp: buildPearlFollowUp(constants, toToken, recipient, prlOutRaw, slippageBps),
         cause: bridgeErr
       });
@@ -177,7 +218,8 @@ export async function runPrlSwapRoutes(ctx, ports) {
   // Sub-route B: PRL (NEAR) -> External chain or NEAR DCL (QTC)
   if (originIsPrl && !destIsPrl && fromToken.blockchain === 'near') {
     const preUsdc = await ports.fetchNearNep141Balances(nearId, { usdc: constants.NEAR_USDC_CONTRACT }).catch(() => null);
-    const preUsdcRaw = preUsdc?.usdc?.raw != null ? BigInt(preUsdc.usdc.raw) : null;
+    const preUsdcEntry = preUsdc && preUsdc.usdc;
+    const preUsdcRaw = preUsdcEntry && preUsdcEntry.raw != null ? BigInt(preUsdcEntry.raw) : null;
     const step1Q = (activeQuote && activeQuote.refQuote)
       ? activeQuote.refQuote
       : await ports.quoteNearRefFinanceSwap({
@@ -239,7 +281,7 @@ export async function runPrlSwapRoutes(ctx, ports) {
           recordSwapStageFailureAndThrow(ctx, ports, {
             originTxHash: refPrlRes.txHash,
             fallbackPrefix: 'near_dcl',
-            errorText: ports.toUserFriendlyError(dclErr, '后续兑换暂未完成，请点击继续重试', 'Follow-up swap incomplete; tap Resume to retry'),
+            errorText: ports.toUserFriendlyError!(dclErr, '后续兑换暂未完成，请点击继续重试', 'Follow-up swap incomplete; tap Resume to retry'),
             followUp: {
               followUpDclSwap: {
                 tokenIn: constants.NEAR_USDC_CONTRACT,
@@ -264,8 +306,8 @@ export async function runPrlSwapRoutes(ctx, ports) {
     const preSolSnapshot = isRelaySolDex ? await ports.fetchSolanaBalances(step2Recip, []).catch(() => null) : null;
     const preEvmSnapshot = isRelayEvmDex ? await ports.fetchEvmBalances(toToken.blockchain, step2Recip).catch(() => null) : null;
 
-    let step2Live;
-    let sendTx;
+    let step2Live!: SwapIntentQuote;
+    let sendTx!: SwapTxResult;
     try {
       step2Live = await ports.quoteIntentSwapOrWithdraw({
         originAsset: constants.NEAR_USDC_ASSET_ID,
@@ -308,7 +350,7 @@ export async function runPrlSwapRoutes(ctx, ports) {
       recordSwapStageFailureAndThrow(ctx, ports, {
         originTxHash: refPrlRes.txHash,
         fallbackPrefix: 'near_usdc_bridge',
-        errorText: ports.toUserFriendlyError(s2Err, '第一阶段已换出 NEAR USDC，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to NEAR USDC; tap Resume for Stage 2'),
+        errorText: ports.toUserFriendlyError!(s2Err, '第一阶段已换出 NEAR USDC，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to NEAR USDC; tap Resume for Stage 2'),
         followUp: {
           followUpBridgeOut: {
             originAsset: constants.NEAR_USDC_ASSET_ID,

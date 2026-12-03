@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planSwapExecSequence, createSwapExecJournal, planStageSweep } from '../../src/domain/swap/exec-sequence.mjs';
+import { planSwapExecSequence, createSwapExecJournal, planStageSweep } from '../../src/domain/swap/exec-sequence.ts';
 import { decideSwapOrderPolling } from '../../src/domain/swap/exec-order.mjs';
 
 // 用真实的 plan/journal/sweep/polling 跑一遍多段执行循环，模拟旧分片 advanceStep 的调用顺序。

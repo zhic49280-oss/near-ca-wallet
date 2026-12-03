@@ -2346,3 +2346,16 @@
   6. **自查抓到并修掉一个真实金额语义 bug**：初版 `reconcileWalletChainBalance` 写成 `Number(liveBalance)`，把「抓取失败 null」变成 `0`（UI 会显示 0 而不是 `--`）。`test/unit/legacy-balance-sync-esm.spec.mjs` 的 `reconcileFetchedChainBalance(wallet,'prl',null) === null` 立即转红暴露；改回透传原始值后转绿，对拍补 null/undefined/缺 chainKey 三组边界。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size 4 条 >600 目标告警、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例含 Chrome E2E）。行数 582 / 819 / 668 / 407，均在 1200 硬上限内。
 - **风险**：① `balance-sync-flow.ts` 819 行、`onboarding-flow.ts` 668 行已超 600 目标线，继续加分支前应先把端口类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，端口返回形状漂移 tsc 不会报；③ 新增目录级 `package.json` 后，任何 `require()` 这些 `.ts` 的 CJS 代码都会失败（当前仓库无此调用，`safeRequire('./domain/wallet/*.ts')` 走的是 ESM 解析）。
+
+## 2026-12-03：Domain swap 执行链四模块迁移 TypeScript（`src/domain/swap/`）
+
+- **背景**：闪兑真正的执行链（阶段划分/执行日志 → 同链·机密·SmartHub 执行器 → PRL 复合路由 → Stage2/3 跨链步骤表）此前全是无类型 `.mjs`。这一层同时决定「金额从哪来、步骤能不能跑、失败怎么续接」，字段拼错或把 `null` 当 0 都会直接造成重复发送/金额误差，是最该被类型约束的一段。
+- **决定**：
+  1. **只迁执行链 4 个模块**：`exec-sequence` / `exec-runner-smart` / `exec-runner-prl` / `followup-steps-chain` 改 `.ts`；`exec-runner-core`、`exec-runner-arc`、`exec-runner-relay`、`exec-runner-shared`、`exec-ports` 等仍为 `.mjs`，只同步 specifier（一次一层、一个需求）。
+  2. **共享类型单独成文件**：新增纯类型 `exec-runner-types.ts`（ctx / ports / 报价 / 结果形状），供三个执行器共用，避免同一套 `SwapExecPorts` 复制三份；文件内无运行期代码，`import type` 全量擦除（Node 24 原生加载 `.ts` 实测通过）。
+  3. **金额与状态机零变化**：`planStageSweep` / `reconcileStageConservation` 的 bigint 口径、`SWAP_AMOUNT_*` / `SWAP_STAGE_*` 错误码与文案、`createSwapExecJournal` 的推进/重放/中止判定全部逐字保留；只补类型，不补默认值、不改精度、不改判定顺序。
+  4. **`fail()` 用 `never` 声明收窄控制流**：`followup-steps-chain` 的失败入口在旧层是「抛错即停手」，迁 TS 时声明为 `failStep: (deps, zh, en) => never`（运行期仍是同一个 `fail`），这样 `bridgeArc6`/`preArcRes` 等「失败后不可能继续用」的变量不需要用默认值兜底来糊类型。
+  5. **只做等价取值重构，不做语义重构**：`quoteStages`、`preNative`、`preOutEntry`、`preUsdcEntry` 四处把「同一表达式里重复读取」提取成中间变量，判空条件逐字等价（`x?.a?.raw != null` 与 `entry && entry.raw != null` 同一真值表），目的是让 `BigInt(...)` 入参从 `unknown` 收窄到真实类型。
+  6. **等价性用 token 级对拍 + 真实测试证明**：`transpileModule` 去类型后与 HEAD `.mjs` 比对，四模块差异仅别名块 / specifier / 上述中间变量（3,268→3,271 / 4,140→4,202 / 3,239→3,316 / 4,429→4,448 tokens），导出名集合 9 / 3 / 1 / 1 与迁移前一致；`npx vitest run` 261 文件 3,495 例全绿，`node --test test/10-phase2-swap-recovery.test.js` 3/3 通过（覆盖 PRL 恢复、Stage3 参数、报价 TTL 与并发闸门）。
+- **结果**：`npx tsc -p tsconfig.json` / `npm run build` / `npx vitest run` / `npm run check:deps` 全部 exit 0（tsc 0 error；build 606 模块、`app-bundle.js` 2,712.02 kB；vitest 3,495 例；depcruise 614 模块 0 违规）。`npm run check:file-size` OK（`followup-steps-chain.ts` 642 行进入 600 目标告警）。行数 548 / 446 / 447 / 642 + 类型文件 243。specifier 同步 13 文件 22 处，`.mjs` 残留 0。
+- **风险**：① `followup-steps-chain.ts` 642 行已超 600 目标线（硬限 1200），下批应把 `FollowUp*` 类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，端口注入形状漂移只能靠测试兜底；③ 非空断言（`!`）依赖「`can()` 已探测 / 分支已判空」的不变量，改写分支时必须重新核对。

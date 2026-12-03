@@ -9,12 +9,12 @@ import {
 } from './preflight.mjs';
 import { shouldBlockThirdPartySwap } from './route-plan.mjs';
 import { shouldBlockNewSwap } from './recovery.mjs';
-import { resolveExecStageKeys, createSwapExecJournal } from './exec-sequence.mjs';
+import { resolveExecStageKeys, createSwapExecJournal } from './exec-sequence.ts';
 import {
   runSameChainSwapRoute,
   runConfidentialSwapRoute,
   runSmartHubSwapRoute
-} from './exec-runner-smart.mjs';
+} from './exec-runner-smart.ts';
 
 const DEFAULT_T = (zh, en) => String(zh || en || '');
 const DEFAULT_SHORTEN = (addr) => String(addr || '');
