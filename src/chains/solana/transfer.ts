@@ -12,7 +12,8 @@ import {
   encodeU64LE,
   sha256BytesAsync
 } from '../utils/bytes.mjs';
-import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.mjs';
+import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.ts';
+import type { SolanaSha256 } from './pda.ts';
 import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
 
 export const SOLANA_SYSTEM_PROGRAM_ID = '11111111111111111111111111111111';
@@ -37,10 +38,87 @@ export {
   encodeU32LE,
   encodeU64LE
 } from '../utils/bytes.mjs';
-export { isOnEd25519Curve } from './pda.mjs';
+export { isOnEd25519Curve } from './pda.ts';
+
+/** Solana 指令账户元数据。 */
+export interface SolanaAccountMeta {
+  pubkey: string;
+  isSigner: boolean;
+  isWritable: boolean;
+}
+
+/** Solana 指令（编译前形状）。 */
+export interface SolanaInstruction {
+  programId: string;
+  keys?: SolanaAccountMeta[];
+  data?: Uint8Array | ArrayLike<number>;
+}
+
+/** 合并后的账户条目（带 32 字节 pubkey）。 */
+export interface SolanaAccountEntry {
+  pubkey: string;
+  bytes: Uint8Array;
+  isSigner: boolean;
+  isWritable: boolean;
+}
+
+/** 编译后的 legacy 交易消息。 */
+export interface SolanaCompiledMessage {
+  messageBytes: Uint8Array;
+  unsignedTxBytes: Uint8Array;
+  unsignedBase64: string;
+  numRequiredSignatures: number;
+  header: {
+    numRequiredSignatures: number;
+    numReadonlySigned: number;
+    numReadonlyUnsigned: number;
+  };
+  accountKeys: string[];
+}
+
+/** 注入的 Solana 消息签名器（本地 seed / NEAR MPC）。 */
+export interface SolanaMessageSigner {
+  address?: string;
+  signMessage(messageBytes: Uint8Array): Promise<Uint8Array>;
+}
+
+/** 注入的 crypto 引擎（Ed25519 签名 / 公钥派生）。 */
+export interface SolanaCryptoEngine {
+  ed25519SignAsync?(message: Uint8Array, seedHex: string): Promise<Uint8Array>;
+  ed25519PublicKeyFromSeedAsync?(seedHex: string): Promise<Uint8Array>;
+  [field: string]: unknown;
+}
+
+/** MPC 签名端口（消息字节 + path + domainId → v1.signer 签名，返回体形状由调用方保证）。 */
+export type SolanaMpcSignatureRequest = (request: Record<string, unknown>) => unknown;
+
+/** 注入的 RPC 执行端口。 */
+export type SolanaTransferRunRpc = (method: string, params: unknown[], timeoutMs?: number) => Promise<unknown>;
+
+/** `sendSolanaTransaction` 入参。 */
+export interface SolanaSendTransactionArgs {
+  instructions?: SolanaInstruction[];
+  feePayer?: unknown;
+  signer?: SolanaMessageSigner | null;
+  runRpc?: SolanaTransferRunRpc | null;
+  explorerBase?: string;
+  timeoutMs?: number;
+  pollMs?: number;
+  sendTimeoutMs?: number;
+  sleep?: (ms: number) => Promise<unknown>;
+  now?: () => number;
+}
 
 export class SolanaTransferError extends Error {
-  constructor(code, message, extra = {}) {
+  code: string;
+  txHash?: string;
+  txErr?: unknown;
+  signerAddress?: unknown;
+  feePayer?: unknown;
+  cause?: unknown;
+  [field: string]: unknown;
+
+  constructor(code: string, message: string, extra: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'SolanaTransferError';
     this.code = code;
@@ -48,19 +126,19 @@ export class SolanaTransferError extends Error {
   }
 }
 
-export function isValidSolanaAddress(value) {
+export function isValidSolanaAddress(value: unknown): boolean {
   try {
-    return base58Decode(value).length === 32;
+    return base58Decode(value as string).length === 32;
   } catch (_) {
     return false;
   }
 }
 
-export function isSolanaWrappedSolMint(mint) {
+export function isSolanaWrappedSolMint(mint: unknown): boolean {
   return String(mint || '').trim() === SOLANA_WSOL_MINT;
 }
 
-async function defaultSha256(bytes) {
+async function defaultSha256(bytes: Uint8Array): Promise<Uint8Array> {
   try {
     return await sha256BytesAsync(bytes);
   } catch (_) {
@@ -69,9 +147,9 @@ async function defaultSha256(bytes) {
 }
 
 /** 统一账户元数据（合并重复 pubkey 的 signer/writable 标记）。 */
-function collectAccountMetas(instructions) {
-  const metaMap = new Map();
-  const record = (pubkey, isSigner, isWritable) => {
+function collectAccountMetas(instructions: SolanaInstruction[]): Map<string, SolanaAccountEntry> {
+  const metaMap = new Map<string, SolanaAccountEntry>();
+  const record = (pubkey: unknown, isSigner: unknown, isWritable: unknown): void => {
     const key = String(pubkey || '').trim();
     if (!key) throw new SolanaTransferError('SOLANA_ACCOUNT_KEY_MISSING', 'Solana instruction account key is required');
     if (!isValidSolanaAddress(key)) {
@@ -96,12 +174,20 @@ function collectAccountMetas(instructions) {
  * 编译 legacy 交易消息（纯函数，不触网）。
  * 账户顺序遵循 Solana 规范：fee payer(可写签名) → 其他可写签名 → 只读签名 → 可写非签名 → 只读非签名。
  */
-export function compileSolanaMessage({ feePayer, instructions = [], recentBlockhash } = {}) {
+export function compileSolanaMessage({
+  feePayer,
+  instructions = [],
+  recentBlockhash
+}: {
+  feePayer?: unknown;
+  instructions?: SolanaInstruction[];
+  recentBlockhash?: unknown;
+} = {}): SolanaCompiledMessage {
   const feePayerKey = String(feePayer || '').trim();
   if (!isValidSolanaAddress(feePayerKey)) {
     throw new SolanaTransferError('SOLANA_FEE_PAYER_INVALID', 'Invalid Solana fee payer address');
   }
-  const blockhashBytes = recentBlockhash instanceof Uint8Array ? recentBlockhash : base58Decode(recentBlockhash);
+  const blockhashBytes = recentBlockhash instanceof Uint8Array ? recentBlockhash : base58Decode(recentBlockhash as string);
   if (!blockhashBytes || blockhashBytes.length !== 32) {
     throw new SolanaTransferError('SOLANA_BLOCKHASH_INVALID', 'Solana recent blockhash must be 32 bytes');
   }
@@ -128,8 +214,8 @@ export function compileSolanaMessage({ feePayer, instructions = [], recentBlockh
   const readonlySigners = rest.filter((entry) => entry.isSigner && !entry.isWritable);
   const writableNonSigners = rest.filter((entry) => !entry.isSigner && entry.isWritable);
   const readonlyNonSigners = rest.filter((entry) => !entry.isSigner && !entry.isWritable);
-  const ordered = [metaMap.get(feePayerKey), ...writableSigners, ...readonlySigners, ...writableNonSigners, ...readonlyNonSigners];
-  const indexByKey = new Map(ordered.map((entry, idx) => [entry.pubkey, idx]));
+  const ordered = [metaMap.get(feePayerKey) as SolanaAccountEntry, ...writableSigners, ...readonlySigners, ...writableNonSigners, ...readonlyNonSigners];
+  const indexByKey = new Map<string, number>(ordered.map((entry, idx) => [entry.pubkey, idx] as [string, number]));
 
   const numRequiredSignatures = 1 + writableSigners.length + readonlySigners.length;
   const numReadonlySigned = readonlySigners.length;
@@ -140,7 +226,7 @@ export function compileSolanaMessage({ feePayer, instructions = [], recentBlockh
     if (programIdIndex === undefined) {
       throw new SolanaTransferError('SOLANA_PROGRAM_ID_MISSING', `Solana instruction programId not in account list: ${ix.programId}`);
     }
-    const keyIndices = Uint8Array.from((ix.keys || []).map((key) => indexByKey.get(String(key.pubkey || '').trim())));
+    const keyIndices = Uint8Array.from((ix.keys || []).map((key) => indexByKey.get(String(key.pubkey || '').trim()) as number));
     const data = ix.data instanceof Uint8Array ? ix.data : Uint8Array.from(ix.data || []);
     return concatBytes([
       new Uint8Array([programIdIndex]),
@@ -176,14 +262,18 @@ export function compileSolanaMessage({ feePayer, instructions = [], recentBlockh
 }
 
 /** SystemProgram::Transfer（opcode 2 + u64 lamports）。 */
-export function buildSystemTransferInstruction({ from, to, lamports } = {}) {
+export function buildSystemTransferInstruction({
+  from,
+  to,
+  lamports
+}: { from?: unknown; to?: unknown; lamports?: unknown } = {}): SolanaInstruction {
   const fromKey = String(from || '').trim();
   const toKey = String(to || '').trim();
   if (!isValidSolanaAddress(fromKey)) throw new SolanaTransferError('SOLANA_FROM_INVALID', 'Invalid Solana sender address');
   if (!isValidSolanaAddress(toKey)) throw new SolanaTransferError('SOLANA_TO_INVALID', 'Invalid Solana recipient address');
-  let raw;
+  let raw: bigint;
   try {
-    raw = BigInt(lamports);
+    raw = BigInt(lamports as string | number | bigint);
   } catch (_) {
     throw new SolanaTransferError('SOLANA_AMOUNT_INVALID', 'Invalid Solana lamports amount');
   }
@@ -207,7 +297,15 @@ export function buildSplTransferCheckedInstruction({
   amountRaw,
   decimals,
   tokenProgram = SOLANA_TOKEN_PROGRAM_ID
-} = {}) {
+}: {
+  sourceAta?: unknown;
+  mint?: unknown;
+  destAta?: unknown;
+  owner?: unknown;
+  amountRaw?: unknown;
+  decimals?: unknown;
+  tokenProgram?: string;
+} = {}): SolanaInstruction {
   const source = String(sourceAta || '').trim();
   const mintKey = String(mint || '').trim();
   const dest = String(destAta || '').trim();
@@ -219,9 +317,9 @@ export function buildSplTransferCheckedInstruction({
   if (program !== SOLANA_TOKEN_PROGRAM_ID && program !== SOLANA_TOKEN_2022_PROGRAM_ID) {
     throw new SolanaTransferError('SOLANA_TOKEN_PROGRAM_INVALID', `Unsupported Solana token program: ${program}`);
   }
-  let raw;
+  let raw: bigint;
   try {
-    raw = BigInt(amountRaw);
+    raw = BigInt(amountRaw as string | number | bigint);
   } catch (_) {
     throw new SolanaTransferError('SOLANA_AMOUNT_INVALID', 'Invalid Solana token amount');
   }
@@ -249,7 +347,13 @@ export function buildCreateAssociatedTokenAccountIdempotentInstruction({
   owner,
   mint,
   tokenProgram = SOLANA_TOKEN_PROGRAM_ID
-} = {}) {
+}: {
+  payer?: unknown;
+  ata?: unknown;
+  owner?: unknown;
+  mint?: unknown;
+  tokenProgram?: string;
+} = {}): SolanaInstruction {
   const payerKey = String(payer || '').trim();
   const ataKey = String(ata || '').trim();
   const ownerKey = String(owner || '').trim();
@@ -273,14 +377,19 @@ export function buildCreateAssociatedTokenAccountIdempotentInstruction({
 }
 
 /** ATA 地址派生：[owner, tokenProgram, mint, bump] → PDA(ATA program)。 */
-export async function deriveAssociatedTokenAddress({ owner, mint, tokenProgram = SOLANA_TOKEN_PROGRAM_ID, sha256 } = {}) {
+export async function deriveAssociatedTokenAddress({
+  owner,
+  mint,
+  tokenProgram = SOLANA_TOKEN_PROGRAM_ID,
+  sha256
+}: { owner?: unknown; mint?: unknown; tokenProgram?: string; sha256?: SolanaSha256 } = {}) {
   const ownerKey = String(owner || '').trim();
   const mintKey = String(mint || '').trim();
   const program = String(tokenProgram || SOLANA_TOKEN_PROGRAM_ID).trim();
   if (!isValidSolanaAddress(ownerKey)) throw new SolanaTransferError('SOLANA_OWNER_INVALID', 'Invalid Solana ATA owner address');
   if (!isValidSolanaAddress(mintKey)) throw new SolanaTransferError('SOLANA_MINT_INVALID', 'Invalid Solana mint address');
   if (!isValidSolanaAddress(program)) throw new SolanaTransferError('SOLANA_TOKEN_PROGRAM_INVALID', 'Invalid Solana token program id');
-  const digest = typeof sha256 === 'function' ? sha256 : defaultSha256;
+  const digest: SolanaSha256 = typeof sha256 === 'function' ? sha256 : defaultSha256;
   try {
     return await findProgramDerivedAddress({
       seeds: [base58Decode(ownerKey), base58Decode(program), base58Decode(mintKey)],
@@ -292,9 +401,9 @@ export async function deriveAssociatedTokenAddress({ owner, mint, tokenProgram =
   }
 }
 
-function normalizeSignature(value) {
+function normalizeSignature(value: unknown): Uint8Array | null {
   if (value instanceof Uint8Array) return value;
-  if (Array.isArray(value)) return Uint8Array.from(value, (byte) => Number(byte) & 0xff);
+  if (Array.isArray(value)) return Uint8Array.from(value as number[], (byte) => Number(byte) & 0xff);
   return null;
 }
 
@@ -302,8 +411,12 @@ function normalizeSignature(value) {
  * 本地私钥（seed hex）签名器：Ed25519 引擎默认取 Infra 层唯一实现（`src/infra/crypto`），
  * 调用方仍可注入自定义引擎；两者都不可用时显式抛错，绝不伪造签名。
  */
-export function createLocalSolanaSigner({ cryptoEngine = null, seedHex, address } = {}) {
-  const engine = cryptoEngine || infraCrypto;
+export function createLocalSolanaSigner({
+  cryptoEngine = null,
+  seedHex,
+  address
+}: { cryptoEngine?: SolanaCryptoEngine | null; seedHex?: unknown; address?: unknown } = {}): SolanaMessageSigner {
+  const engine = (cryptoEngine || (infraCrypto as unknown as SolanaCryptoEngine)) as SolanaCryptoEngine;
   if (!engine || typeof engine.ed25519SignAsync !== 'function') {
     throw new SolanaTransferError('SOLANA_CRYPTO_UNAVAILABLE', 'crypto.ed25519SignAsync unavailable');
   }
@@ -312,8 +425,8 @@ export function createLocalSolanaSigner({ cryptoEngine = null, seedHex, address 
   const signerAddress = String(address || '').trim();
   return {
     address: signerAddress,
-    async signMessage(messageBytes) {
-      const sig = normalizeSignature(await engine.ed25519SignAsync(messageBytes, seed));
+    async signMessage(messageBytes: Uint8Array): Promise<Uint8Array> {
+      const sig = normalizeSignature(await (engine.ed25519SignAsync as (m: Uint8Array, s: string) => Promise<Uint8Array>)(messageBytes, seed));
       if (!sig || sig.length !== SOLANA_SIGNATURE_LENGTH) {
         throw new SolanaTransferError('SOLANA_SIGNATURE_INVALID', 'Ed25519 signer returned no valid 64-byte signature');
       }
@@ -323,23 +436,36 @@ export function createLocalSolanaSigner({ cryptoEngine = null, seedHex, address 
 }
 
 /** NEAR MPC 签名器：对消息字节请求 v1.signer Ed25519 签名，绝不伪造签名。 */
-export function createMpcSolanaSigner({ requestMpcSignature, wallet, address, path = 'solana-1', domainId = 1 } = {}) {
+export function createMpcSolanaSigner({
+  requestMpcSignature,
+  wallet,
+  address,
+  path = 'solana-1',
+  domainId = 1
+}: {
+  requestMpcSignature?: SolanaMpcSignatureRequest | null;
+  wallet?: unknown;
+  address?: unknown;
+  path?: string;
+  domainId?: number;
+} = {}): SolanaMessageSigner {
   if (typeof requestMpcSignature !== 'function') {
     throw new SolanaTransferError('SOLANA_MPC_SIGNER_REQUIRED', 'requestMpcSignature is required for MPC signing');
   }
+  const requestMpc: SolanaMpcSignatureRequest = requestMpcSignature;
   const signerAddress = String(address || '').trim();
   if (!isValidSolanaAddress(signerAddress)) {
     throw new SolanaTransferError('SOLANA_SIGNER_ADDRESS_INVALID', 'Invalid Solana MPC signer address');
   }
   return {
     address: signerAddress,
-    async signMessage(messageBytes) {
-      const res = await requestMpcSignature({
+    async signMessage(messageBytes: Uint8Array): Promise<Uint8Array> {
+      const res = (await requestMpc({
         wallet,
         payloadBytes: messageBytes,
         path: path || 'solana-1',
         domainId
-      });
+      })) as { mpcSignature?: { signature?: unknown } | null } | null | undefined;
       const sigObj = res && res.mpcSignature;
       const sig = sigObj ? normalizeSignature(sigObj.signature) : null;
       if (!sig || sig.length !== SOLANA_SIGNATURE_LENGTH) {
@@ -350,7 +476,15 @@ export function createMpcSolanaSigner({ requestMpcSignature, wallet, address, pa
   };
 }
 
-async function signSolanaMessage({ signer, messageBytes, feePayer }) {
+async function signSolanaMessage({
+  signer,
+  messageBytes,
+  feePayer
+}: {
+  signer?: SolanaMessageSigner | null;
+  messageBytes: Uint8Array;
+  feePayer: string;
+}): Promise<Uint8Array> {
   if (!signer || typeof signer.signMessage !== 'function') {
     throw new SolanaTransferError('SOLANA_SIGNER_REQUIRED', 'A real Solana signer is required');
   }
@@ -360,12 +494,12 @@ async function signSolanaMessage({ signer, messageBytes, feePayer }) {
       feePayer
     });
   }
-  let sig;
+  let sig: Uint8Array | null;
   try {
     sig = normalizeSignature(await signer.signMessage(messageBytes));
   } catch (err) {
-    if (err && err.name === 'SolanaTransferError') throw err;
-    const wrapped = new SolanaTransferError('SOLANA_SIGN_FAILED', (err && err.message) || 'Solana transaction signing failed');
+    if (err && (err as { name?: unknown }).name === 'SolanaTransferError') throw err;
+    const wrapped = new SolanaTransferError('SOLANA_SIGN_FAILED', ((err as { message?: string } | null)?.message) || 'Solana transaction signing failed');
     wrapped.cause = err;
     throw wrapped;
   }
@@ -375,13 +509,13 @@ async function signSolanaMessage({ signer, messageBytes, feePayer }) {
   return sig;
 }
 
-function defaultSleep(ms) {
+function defaultSleep(ms: number): Promise<unknown> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
  * 完整转账生命周期：取 blockhash → 编译消息 → 签名 → 广播 → 轮询确认。
- * runRpc(method, params, timeoutMs) 由调用方注入（沿用旧 RPC 池/故障转移）；返回 { txHash, explorerUrl }。
+ * runRpc(method, params, timeoutMs) 由调用方注入（沿用旧 RPC 池/故障转移）；返回 `{ txHash, explorerUrl }`。
  */
 export async function sendSolanaTransaction({
   instructions = [],
@@ -394,17 +528,19 @@ export async function sendSolanaTransaction({
   sendTimeoutMs = 15000,
   sleep = defaultSleep,
   now = Date.now
-} = {}) {
+}: SolanaSendTransactionArgs = {}): Promise<{ txHash: string; explorerUrl: string }> {
   if (typeof runRpc !== 'function') {
     throw new SolanaTransferError('SOLANA_RPC_REQUIRED', 'Solana RPC executor is required');
   }
+  const callRpc: SolanaTransferRunRpc = runRpc;
   const feePayerKey = String(feePayer || signer?.address || '').trim();
   if (!isValidSolanaAddress(feePayerKey)) {
     throw new SolanaTransferError('SOLANA_FEE_PAYER_INVALID', 'Invalid Solana fee payer address');
   }
 
-  const blockhashRes = await runRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
-  const blockhashStr = blockhashRes && blockhashRes.value && blockhashRes.value.blockhash;
+  const blockhashRes = await callRpc('getLatestBlockhash', [{ commitment: 'finalized' }]);
+  const blockhashValue = blockhashRes ? (blockhashRes as { value?: { blockhash?: string } | null }).value : null;
+  const blockhashStr = blockhashValue && blockhashValue.blockhash;
   if (!blockhashStr) {
     throw new SolanaTransferError('SOLANA_BLOCKHASH_UNAVAILABLE', 'Failed to fetch Solana latest blockhash');
   }
@@ -418,15 +554,15 @@ export async function sendSolanaTransaction({
   const signedTxBytes = concatBytes([encodeCompactU16(1), sig, compiled.messageBytes]);
   const signedBase64 = bytesToBase64(signedTxBytes);
 
-  let txHash;
+  let txHash: unknown;
   try {
-    txHash = await runRpc(
+    txHash = await callRpc(
       'sendTransaction',
       [signedBase64, { encoding: 'base64', skipPreflight: false, maxRetries: 3 }],
       sendTimeoutMs
     );
   } catch (err) {
-    if (err && typeof err === 'object') err.solanaStage = 'broadcast';
+    if (err && typeof err === 'object') (err as { solanaStage?: string }).solanaStage = 'broadcast';
     throw err;
   }
   if (!txHash) {
@@ -436,16 +572,19 @@ export async function sendSolanaTransaction({
   const deadline = now() + Number(timeoutMs || 0);
   while (now() < deadline) {
     const statusRes = await Promise.resolve()
-      .then(() => runRpc('getSignatureStatuses', [[txHash], { searchTransactionHistory: true }], 5000))
+      .then(() => callRpc('getSignatureStatuses', [[txHash], { searchTransactionHistory: true }], 5000))
       .catch(() => null);
-    const status = statusRes && Array.isArray(statusRes.value) ? statusRes.value[0] : null;
+    const statusValue = statusRes ? (statusRes as { value?: unknown }).value : null;
+    const status = Array.isArray(statusValue)
+      ? (statusValue[0] as { err?: unknown; confirmationStatus?: unknown; meta?: { err?: unknown } | null } | null)
+      : null;
     if (status) {
       const txErr = status.err ?? (status.meta && status.meta.err) ?? null;
       if (txErr !== null && txErr !== undefined) {
         throw new SolanaTransferError('SOLANA_TX_FAILED', `Solana transaction failed (tx: ${txHash})`, { txHash, txErr });
       }
       if (status.confirmationStatus === 'confirmed' || status.confirmationStatus === 'finalized') {
-        return { txHash, explorerUrl: `${explorerBase || ''}${txHash}` };
+        return { txHash: String(txHash), explorerUrl: `${explorerBase || ''}${txHash}` };
       }
     }
     await sleep(pollMs);

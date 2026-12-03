@@ -1,7 +1,7 @@
 // Domain 层 · Solana 租金回收的确认视图（纯函数，唯一实现）。
 //
 // 归属这里：选中集合 → 确认弹窗/鉴权提示/销毁警告的**文案与结构**。
-// 归属 Chains（src/chains/solana/rent.mjs）：账户分类、批次、可回收 SOL 汇总等链语义。
+// 归属 Chains（src/chains/solana/rent.ts）：账户分类、批次、可回收 SOL 汇总等链语义。
 // 不在这里：RPC、签名广播、DOM 写入。
 // 依赖规则：不得依赖 UI / Chains / Infra；双语文案由调用方注入 t(zh, en)，金额格式化由调用方注入 formatAmount。
 

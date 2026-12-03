@@ -14,10 +14,10 @@ import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as wcEvmPorts from '../../src/chains/evm/wc-ports.mjs';
-import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.mjs';
+import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../src/chains/near/wc-ports.mjs';
 import * as wcEvmSigner from '../../src/chains/evm/wc-signer.mjs';
-import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.mjs';
+import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../src/chains/near/wc-signer.mjs';
 import { hasWebAuthnCredentials, isFileProtocol, resolveRpId } from '../../src/infra/security/device-auth.mjs';
 

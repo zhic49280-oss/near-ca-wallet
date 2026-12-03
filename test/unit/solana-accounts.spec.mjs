@@ -21,8 +21,8 @@ import {
   parseOwnedTokenAccounts,
   parseSolanaTxSignerKeys,
   summarizeReclaimableAccounts
-} from '../../src/chains/solana/accounts.mjs';
-import { compileSolanaMessage, base58Encode, encodeU64LE } from '../../src/chains/solana/transfer.mjs';
+} from '../../src/chains/solana/accounts.ts';
+import { compileSolanaMessage, base58Encode, encodeU64LE } from '../../src/chains/solana/transfer.ts';
 import { decodeCompactU16, decodeU64LE, hexToBytes } from '../../src/chains/utils/bytes.mjs';
 
 const OWNER = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';

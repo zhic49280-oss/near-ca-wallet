@@ -4,7 +4,7 @@ import {
   defaultRentSelection,
   selectReclaimAccounts,
   summarizeReclaimResult
-} from '../../src/chains/solana/rent.mjs';
+} from '../../src/chains/solana/rent.ts';
 import {
   buildBurnSummary,
   buildRentExecuteLabel,

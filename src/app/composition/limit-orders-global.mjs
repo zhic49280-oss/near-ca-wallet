@@ -6,7 +6,7 @@
 import * as dclMath from '../../domain/limit/dcl.mjs';
 import { createLimitError, formatLimitError } from '../../domain/limit/errors.mjs';
 import { createNearLimitOrders } from '../../chains/near/limit-orders.mjs';
-import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../chains/evm/limit-orders.mjs';
 import { legacyHostPort } from '../store/host-ports.mjs';
 

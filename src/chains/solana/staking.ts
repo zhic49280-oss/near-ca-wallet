@@ -1,19 +1,29 @@
 // Chains 层 · Solana 质押：Jupiter DAO 锁仓（escrow/lock）指令编排、原生质押账户撤资数量解析。
 // 归属：Anchor 指令 discriminator、账户顺序、PDA 种子、lamports 读取属链语义。
-// 不负责：预算/余额前置校验、签名广播（transfer.mjs）、双语文案、池子展示字段。
+// 不负责：预算/余额前置校验、签名广播（transfer.ts）、双语文案、池子展示字段。
 // 依赖规则：只依赖 Chains 自身（pda/transfer/accounts/utils），不做任何网络写入。
 
 import { base58Decode, encodeU64LE, sha256BytesAsync } from '../utils/bytes.mjs';
-import { findProgramDerivedAddress } from './pda.mjs';
+import { findProgramDerivedAddress } from './pda.ts';
 import {
   SOLANA_ATA_PROGRAM_ID,
   SOLANA_SYSTEM_PROGRAM_ID,
   SOLANA_TOKEN_PROGRAM_ID
-} from './transfer.mjs';
-import { SOLANA_STAKE_PROGRAM_ID } from './accounts.mjs';
+} from './transfer.ts';
+import { SOLANA_STAKE_PROGRAM_ID } from './accounts.ts';
+import type { SolanaInstruction } from './transfer.ts';
+
+export type { SolanaInstruction };
+
+/** 注入的只读 RPC 端口。 */
+export type SolanaStakeRunRpc = (method: string, params: unknown[], timeoutMs?: number) => Promise<unknown>;
 
 export class SolanaStakeError extends Error {
-  constructor(code, message, details = {}) {
+  code: string;
+  details: Record<string, unknown>;
+  [field: string]: unknown;
+
+  constructor(code: string, message: string, details: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'SolanaStakeError';
     this.code = code;
@@ -36,13 +46,13 @@ export const SOLANA_JUPITER_DAO_DISCRIMINATORS = Object.freeze({
   increaseLockedAmount: '05a87635482ecb92'
 });
 
-function hexToBytes(hex) {
+function hexToBytes(hex: string): Uint8Array {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i += 1) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
 }
 
-function concatBytes(...parts) {
+function concatBytes(...parts: Array<Uint8Array | ArrayLike<number>>): Uint8Array {
   const arrays = parts.map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p)));
   const total = arrays.reduce((n, p) => n + p.length, 0);
   const out = new Uint8Array(total);
@@ -54,13 +64,13 @@ function concatBytes(...parts) {
   return out;
 }
 
-function requireOwner(owner) {
+function requireOwner(owner: unknown): string {
   const value = String(owner || '').trim();
   if (!value) throw new SolanaStakeError('SOLANA_OWNER_REQUIRED', 'Solana owner address is required');
   return value;
 }
 
-function normalizeRawAmount(amountRaw) {
+function normalizeRawAmount(amountRaw: unknown): string {
   const text = String(amountRaw === undefined || amountRaw === null ? '' : amountRaw).trim();
   if (!/^\d+$/.test(text) || BigInt(text) <= 0n) {
     throw new SolanaStakeError('SOLANA_STAKE_AMOUNT_INVALID', 'Stake amount must be a positive integer string');
@@ -68,9 +78,20 @@ function normalizeRawAmount(amountRaw) {
   return text;
 }
 
+/** `buildJupiterDaoLockInstructions` 入参。 */
+export interface SolanaJupiterLockArgs {
+  owner?: unknown;
+  voterProgramId?: string;
+  lockerAddress?: string;
+  jupMint?: string;
+  amountRaw?: unknown;
+  runRpc?: SolanaStakeRunRpc | null;
+  escrowTimeoutMs?: number;
+}
+
 /**
  * Jupiter DAO 锁仓指令（Anchor：new_escrow → toggle_max_lock → ATA CreateIdempotent → increase_locked_amount）。
- * escrow 已存在时跳过前两条（与链上 Anchor 语义一致）；返回的指令对象可直接交给 transfer.mjs 编译发送。
+ * escrow 已存在时跳过前两条（与链上 Anchor 语义一致）；返回的指令对象可直接交给 transfer.ts 编译发送。
  * `runRpc` 只用于 getAccountInfo 判断 escrow 是否存在：读不到按“不存在”处理（Anchor 侧会重建），绝不伪造金额。
  */
 export async function buildJupiterDaoLockInstructions({
@@ -81,7 +102,7 @@ export async function buildJupiterDaoLockInstructions({
   amountRaw,
   runRpc = null,
   escrowTimeoutMs = 5000
-} = {}) {
+}: SolanaJupiterLockArgs = {}) {
   const ownerKey = requireOwner(owner);
   const rawAmount = normalizeRawAmount(amountRaw);
   const voter = String(voterProgramId || '').trim();
@@ -112,7 +133,7 @@ export async function buildJupiterDaoLockInstructions({
 
   const escrowExists = await jupiterDaoEscrowExists({ runRpc, escrowAddress: escrow.address, timeoutMs: escrowTimeoutMs });
 
-  const instructions = [];
+  const instructions: SolanaInstruction[] = [];
   if (!escrowExists) {
     instructions.push({
       programId: voter,
@@ -175,17 +196,31 @@ export async function buildJupiterDaoLockInstructions({
 }
 
 /** escrow 是否已存在：由调用方注入 runRpc，纯读，缺省视为不存在（Anchor 会重建，绝不伪造结果）。 */
-export async function jupiterDaoEscrowExists({ runRpc, escrowAddress, timeoutMs = 5000 } = {}) {
+export async function jupiterDaoEscrowExists({
+  runRpc,
+  escrowAddress,
+  timeoutMs = 5000
+}: { runRpc?: SolanaStakeRunRpc | null; escrowAddress?: unknown; timeoutMs?: number } = {}): Promise<boolean> {
   if (typeof runRpc !== 'function' || !escrowAddress) return false;
   const info = await runRpc('getAccountInfo', [escrowAddress, { encoding: 'base64' }], timeoutMs).catch(() => null);
-  return Boolean(info && info.value);
+  return Boolean(info && (info as { value?: unknown }).value);
 }
 
 /**
  * 原生质押账户可提取 lamports：显式传入优先；否则读账户余额。
  * 读不到或为 0 时抛 `SOLANA_STAKE_EMPTY`（用户可见文案由调用方映射）。
  */
-export async function resolveStakeWithdrawLamports({ runRpc, stakeAccount, lamports = null, timeoutMs = 5000 } = {}) {
+export async function resolveStakeWithdrawLamports({
+  runRpc,
+  stakeAccount,
+  lamports = null,
+  timeoutMs = 5000
+}: {
+  runRpc?: SolanaStakeRunRpc | null;
+  stakeAccount?: unknown;
+  lamports?: string | number | bigint | null;
+  timeoutMs?: number;
+} = {}): Promise<bigint> {
   const account = String(stakeAccount || '').trim();
   if (!account) throw new SolanaStakeError('SOLANA_STAKE_ACCOUNT_REQUIRED', 'Missing Solana stake account address');
   let amount = 0n;
@@ -194,7 +229,8 @@ export async function resolveStakeWithdrawLamports({ runRpc, stakeAccount, lampo
   } else {
     if (typeof runRpc !== 'function') throw new SolanaStakeError('SOLANA_RPC_REQUIRED', 'runRpc is required');
     const info = await runRpc('getAccountInfo', [account, { encoding: 'base64' }], timeoutMs).catch(() => null);
-    amount = BigInt((info && info.value && info.value.lamports) || 0);
+    const value = info ? (info as { value?: { lamports?: string | number } | null }).value : null;
+    amount = BigInt((value && value.lamports) || 0);
   }
   if (amount <= 0n) {
     throw new SolanaStakeError('SOLANA_STAKE_EMPTY', 'Stake account has 0 withdrawable lamports', { stakeAccount: account });
@@ -202,5 +238,5 @@ export async function resolveStakeWithdrawLamports({ runRpc, stakeAccount, lampo
   return amount;
 }
 
-/** 原生质押程序 id（供上层判定 getProgramAccounts 归属，唯一来源在 accounts.mjs）。 */
+/** 原生质押程序 id（供上层判定 getProgramAccounts 归属，唯一来源在 accounts.ts）。 */
 export const SOLANA_STAKE_PROGRAM = SOLANA_STAKE_PROGRAM_ID;

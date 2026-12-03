@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import * as solanaChains from '../../src/chains/solana/index.mjs';
+import * as solanaChains from '../../src/chains/solana/index.ts';
 import * as bitcoinChains from '../../src/chains/bitcoin/index.ts';
 import * as evmRegistry from '../../src/chains/evm/registry.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';

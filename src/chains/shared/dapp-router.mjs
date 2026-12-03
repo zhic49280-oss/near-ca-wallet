@@ -2,7 +2,7 @@
 // 命名空间判定与桥接标记还原在公共运行时；这里只按 namespace 分发到对应链适配器。
 import { getCryptoLib, restoreBridgeMarkers, inferNamespace } from './dapp-request-core.mjs';
 import { handleEvmRequest } from '../evm/dapp-request.mjs';
-import { handleSolanaRequest } from '../solana/dapp-request.mjs';
+import { handleSolanaRequest } from '../solana/dapp-request.ts';
 import { handleNearRequest } from '../near/dapp-request.mjs';
 
 export async function handleDAppRpcRequest(req = {}, ctx = {}) {

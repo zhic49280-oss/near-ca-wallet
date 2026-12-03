@@ -1,12 +1,56 @@
 // Chains 层 · Solana 租金回收（空 ATA 关闭 / 粉尘账户销毁）扫描、分批与汇总。
 // 归属：账户分类、分批大小、回收结果统计属链语义；价格由调用方注入（本层没有价格源）。
-// 不负责：余额前置校验、签名广播（transfer.mjs）、双语文案。
+// 不负责：余额前置校验、签名广播（transfer.ts）、双语文案。
 
-import { SOLANA_TOKEN_2022_PROGRAM_ID, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from './transfer.mjs';
-import { classifyReclaimableAccount, parseOwnedTokenAccounts, summarizeReclaimableAccounts } from './accounts.mjs';
+import { SOLANA_TOKEN_2022_PROGRAM_ID, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from './transfer.ts';
+import { classifyReclaimableAccount, parseOwnedTokenAccounts, summarizeReclaimableAccounts } from './accounts.ts';
+
+/** 可回收代币账户（旧层整形结果，只声明本模块读写的字段）。 */
+export interface SolanaReclaimTarget {
+  ataAddress?: string;
+  mint?: string;
+  isEmpty?: boolean;
+  isDust?: boolean;
+  rentSol?: number;
+  rawAmount?: string | number | bigint | null;
+  [field: string]: unknown;
+}
+
+/** 分类汇总（旧层 summarizeReclaimableAccounts 的形状）。 */
+export interface SolanaReclaimSummary {
+  accounts: SolanaReclaimTarget[];
+  emptyCount: number;
+  dustCount: number;
+  totalReclaimableSol: number;
+  [field: string]: unknown;
+}
+
+/** 注入的 RPC 执行端口（method + params + timeoutMs）。 */
+export type SolanaRentRunRpc = (method: string, params: unknown[], timeoutMs?: number) => Promise<unknown>;
+
+/** `scanReclaimableTokenAccounts` 入参。 */
+export interface SolanaRentScanArgs {
+  runRpc?: SolanaRentRunRpc | null;
+  owner?: unknown;
+  priceResolver?: ((mint: string) => number | null | undefined) | null;
+  toUiAmount?: (raw: string, decimals: number) => number;
+  timeoutMs?: number;
+  parseAccounts?: (result: unknown) => SolanaReclaimTarget[];
+  classifyAccount?: (args: {
+    account: SolanaReclaimTarget;
+    fallbackProgramId: string;
+    priceResolver: ((mint: string) => number | null | undefined) | null;
+    toUiAmount: (raw: string, decimals: number) => number;
+  }) => SolanaReclaimTarget | null;
+  summarizeAccounts?: (accounts: SolanaReclaimTarget[]) => SolanaReclaimSummary;
+}
 
 export class SolanaRentError extends Error {
-  constructor(code, message, details = {}) {
+  code: string;
+  details: Record<string, unknown>;
+  [field: string]: unknown;
+
+  constructor(code: string, message: string, details: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'SolanaRentError';
     this.code = code;
@@ -22,7 +66,7 @@ export const SOLANA_RENT_FEE_PER_BATCH_SOL = 0.00001;
 /** 扫描时两个 token program 的 RPC 超时。 */
 export const SOLANA_RENT_SCAN_TIMEOUT_MS = 6500;
 
-function requireRunRpc(runRpc) {
+function requireRunRpc(runRpc: SolanaRentRunRpc | null | undefined): SolanaRentRunRpc {
   if (typeof runRpc !== 'function') throw new SolanaRentError('SOLANA_RPC_REQUIRED', 'runRpc is required');
   return runRpc;
 }
@@ -37,10 +81,15 @@ export async function scanReclaimableTokenAccounts({
   priceResolver = null,
   toUiAmount = (raw, decimals) => Number(raw) / 10 ** Number(decimals),
   timeoutMs = SOLANA_RENT_SCAN_TIMEOUT_MS,
-  parseAccounts = parseOwnedTokenAccounts,
-  classifyAccount = classifyReclaimableAccount,
-  summarizeAccounts = summarizeReclaimableAccounts
-} = {}) {
+  parseAccounts = parseOwnedTokenAccounts as unknown as (result: unknown) => SolanaReclaimTarget[],
+  classifyAccount = classifyReclaimableAccount as unknown as (args: {
+    account: SolanaReclaimTarget;
+    fallbackProgramId: string;
+    priceResolver: ((mint: string) => number | null | undefined) | null;
+    toUiAmount: (raw: string, decimals: number) => number;
+  }) => SolanaReclaimTarget | null,
+  summarizeAccounts = summarizeReclaimableAccounts as unknown as (accounts: SolanaReclaimTarget[]) => SolanaReclaimSummary
+}: SolanaRentScanArgs = {}) {
   const rpc = requireRunRpc(runRpc);
   const addr = String(owner || '').trim();
   if (!addr) throw new SolanaRentError('SOLANA_OWNER_REQUIRED', 'Solana owner address is required');
@@ -53,10 +102,10 @@ export async function scanReclaimableTokenAccounts({
     throw new SolanaRentError('SOLANA_RENT_SCAN_FAILED', 'Solana rent scan failed for both token programs');
   }
 
-  const classify = (result, fallbackProgramId) =>
+  const classify = (result: unknown, fallbackProgramId: string) =>
     parseAccounts(result)
       .map((account) => classifyAccount({ account, fallbackProgramId, priceResolver, toUiAmount }))
-      .filter(Boolean);
+      .filter((account): account is SolanaReclaimTarget => Boolean(account));
 
   const summary = summarizeAccounts([
     ...classify(splRes, SOLANA_TOKEN_PROGRAM_ID),
@@ -72,8 +121,15 @@ export async function scanReclaimableTokenAccounts({
 }
 
 /** 删除签名与地址无效的条目（不改写金额），保证后续指令构建拿到的都是可用账户。 */
-export function normalizeReclaimTargets(accounts) {
-  return (Array.isArray(accounts) ? accounts : []).filter((a) => a && a.ataAddress && a.mint);
+export function normalizeReclaimTargets(accounts: unknown): SolanaReclaimTarget[] {
+  return (Array.isArray(accounts) ? accounts : []).filter((a: SolanaReclaimTarget) => a && a.ataAddress && a.mint);
+}
+
+/** `selectReclaimAccounts` 入参。 */
+export interface SolanaReclaimSelectArgs {
+  accounts?: unknown;
+  selectedAtas?: unknown;
+  wsolMint?: string;
 }
 
 /**
@@ -81,10 +137,14 @@ export function normalizeReclaimTargets(accounts) {
  * 唯一实现：旧分片 200-solana-rent 曾各自 reduce 一份，口径以这里为准。
  * 需销毁 = 选中且非空且不是 WSOL（WSOL 关账户即解包，不涉及销毁）。
  */
-export function selectReclaimAccounts({ accounts = [], selectedAtas = [], wsolMint = SOLANA_WSOL_MINT } = {}) {
+export function selectReclaimAccounts({
+  accounts = [],
+  selectedAtas = [],
+  wsolMint = SOLANA_WSOL_MINT
+}: SolanaReclaimSelectArgs = {}) {
   const list = normalizeReclaimTargets(accounts);
   const chosen = new Set(
-    (selectedAtas instanceof Set ? Array.from(selectedAtas) : (Array.isArray(selectedAtas) ? selectedAtas : []))
+    (selectedAtas instanceof Set ? Array.from(selectedAtas as Set<unknown>) : (Array.isArray(selectedAtas) ? selectedAtas : []))
       .map((ata) => String(ata || ''))
       .filter(Boolean)
   );
@@ -105,23 +165,29 @@ export function selectReclaimAccounts({ accounts = [], selectedAtas = [], wsolMi
 }
 
 /** 默认勾选集：所有空账户（粉尘默认不勾，避免误销毁有余额代币）。 */
-export function defaultRentSelection(accounts = []) {
+export function defaultRentSelection(accounts: unknown = []): string[] {
   return normalizeReclaimTargets(accounts)
     .filter((account) => account.isEmpty)
     .map((account) => String(account.ataAddress));
 }
 
 /** 按 batchSize 切分；返回的每个 chunk 顺序稳定，便于上层逐批广播。 */
-export function planReclaimBatches(accounts, { batchSize = SOLANA_RENT_BATCH_SIZE } = {}) {
+export function planReclaimBatches(
+  accounts: unknown,
+  { batchSize = SOLANA_RENT_BATCH_SIZE }: { batchSize?: number } = {}
+) {
   const list = normalizeReclaimTargets(accounts);
   const size = Math.max(1, Number(batchSize) || SOLANA_RENT_BATCH_SIZE);
-  const batches = [];
+  const batches: SolanaReclaimTarget[][] = [];
   for (let i = 0; i < list.length; i += size) batches.push(list.slice(i, i + size));
   return { list, size, batchCount: Math.max(1, Math.ceil(list.length / size)), batches };
 }
 
 /** 回收结果汇总：闭合数、销毁数（rawAmount > 0）、回收 SOL 与真实 txHash 列表。 */
-export function summarizeReclaimResult({ accounts = [], txHashes = [] } = {}) {
+export function summarizeReclaimResult({
+  accounts = [],
+  txHashes = []
+}: { accounts?: unknown; txHashes?: unknown } = {}) {
   const list = normalizeReclaimTargets(accounts);
   let burnedCount = 0;
   let reclaimedSol = 0;
@@ -135,6 +201,6 @@ export function summarizeReclaimResult({ accounts = [], txHashes = [] } = {}) {
     closedCount: list.length,
     burnedCount,
     reclaimedSol,
-    txHashes: (Array.isArray(txHashes) ? txHashes : []).filter((hash) => typeof hash === 'string' && hash.length > 0)
+    txHashes: (Array.isArray(txHashes) ? txHashes : []).filter((hash): hash is string => typeof hash === 'string' && hash.length > 0)
   };
 }

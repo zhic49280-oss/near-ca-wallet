@@ -8,7 +8,7 @@ import {
   signWcSolanaTransaction,
   signWcSolanaTransactions,
   sendWcSolanaTransaction
-} from '../../src/chains/solana/wc-signer.mjs';
+} from '../../src/chains/solana/wc-signer.ts';
 import { signWcNearMessage } from '../../src/chains/near/wc-signer.mjs';
 import { decodeBase58 } from '../../src/chains/utils/bytes.mjs';
 

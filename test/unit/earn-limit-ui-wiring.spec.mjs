@@ -7,7 +7,7 @@ import * as limitPriceDomain from '../../src/domain/limit/price.mjs';
 import * as dclMath from '../../src/domain/limit/dcl.mjs';
 import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
-import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
 import { EVM_CHAINS } from '../../src/chains/evm/registry.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';

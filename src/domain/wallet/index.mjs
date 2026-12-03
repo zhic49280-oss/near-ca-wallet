@@ -26,12 +26,12 @@ import * as wcSession from './wc-session.mjs';
 import * as wcRequest from './wc-request.ts';
 import * as wcRequestFlow from './wc-request-flow.mjs';
 import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
-import * as wcSolanaSigner from '../../chains/solana/wc-signer.mjs';
+import * as wcSolanaSigner from '../../chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
 // WalletConnect 端口工厂（Domain↔Chains 组合根的唯一实现）：由本出口转发给旧分片 230，
 // 与 wcChains 同一模式，Domain 用例模块本身不 import src/chains。
 import * as wcEvmPorts from '../../chains/evm/wc-ports.mjs';
-import * as wcSolanaPorts from '../../chains/solana/wc-ports.mjs';
+import * as wcSolanaPorts from '../../chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../chains/near/wc-ports.mjs';
 import * as onboarding from './onboarding.mjs';
 import * as txFlow from './tx-flow.mjs';

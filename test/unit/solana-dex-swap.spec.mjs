@@ -8,19 +8,19 @@ import {
   buildRaydiumSwapTransaction,
   buildJupiterSwapTransaction,
   resolveOwnedTokenAccountAddress
-} from '../../src/chains/solana/jupiter.mjs';
+} from '../../src/chains/solana/jupiter.ts';
 import {
   SolanaRpcTxError,
   awaitSolanaSignatureStatus,
   broadcastAndConfirmSolanaTransaction
-} from '../../src/chains/solana/rpc.mjs';
+} from '../../src/chains/solana/rpc.ts';
 import {
   SolanaRentError,
   scanReclaimableTokenAccounts,
   planReclaimBatches,
   summarizeReclaimResult
-} from '../../src/chains/solana/rent.mjs';
-import { SOLANA_TOKEN_PROGRAM_ID, SOLANA_TOKEN_2022_PROGRAM_ID, base58Encode } from '../../src/chains/solana/transfer.mjs';
+} from '../../src/chains/solana/rent.ts';
+import { SOLANA_TOKEN_PROGRAM_ID, SOLANA_TOKEN_2022_PROGRAM_ID, base58Encode } from '../../src/chains/solana/transfer.ts';
 
 const SOL = 'So11111111111111111111111111111111111111112';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';

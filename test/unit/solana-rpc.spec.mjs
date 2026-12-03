@@ -9,7 +9,7 @@ import {
   isLocalSolanaProxy,
   isSolanaReadOnlyMethod,
   isSolanaDeterministicRpcError
-} from '../../src/chains/solana/rpc.mjs';
+} from '../../src/chains/solana/rpc.ts';
 
 const A = 'https://solana-a.test';
 const B = 'http://127.0.0.1:8899/solana-rpc';

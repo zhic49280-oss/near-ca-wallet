@@ -7,22 +7,36 @@ import {
   SolanaTransferError,
   createLocalSolanaSigner,
   createMpcSolanaSigner
-} from './transfer.mjs';
+} from './transfer.ts';
+import type {
+  SolanaCryptoEngine,
+  SolanaMessageSigner,
+  SolanaMpcSignatureRequest
+} from './transfer.ts';
+
+/** `resolveSolanaSignerCapability` 入参。 */
+export interface SolanaResolveSignerArgs {
+  /** 本地 Ed25519 seed（hex）。 */
+  seedHex?: string | null;
+  /** 已知 Solana 地址（MPC 钱包的 solAddress）。 */
+  mpcAddress?: string;
+  /** MPC 钱包（传给 MPC 签名器用于链签名请求）。 */
+  mpcWallet?: unknown;
+  /** 钱包签名引擎（ed25519PublicKeyFromSeedAsync / ed25519SignAsync）。 */
+  cryptoEngine?: SolanaCryptoEngine | null;
+  /** NEAR MPC 签名端口。 */
+  requestMpcSignature?: SolanaMpcSignatureRequest | null;
+  /** MPC 派生路径。 */
+  path?: string;
+  /** 地址自愈端口（缺字段的历史钱包）。 */
+  resolveAddress?: ((wallet: unknown) => Promise<unknown>) | null;
+}
 
 /**
  * 解析 Solana 签名能力：
  * - 有本地 seed → 本地 Ed25519 签名器（地址优先用调用方已知的 mpcAddress，否则按 seed 推导）；
  * - 无本地 seed 但有 MPC 钱包 → NEAR MPC 签名器（chain signature，路径默认 solana-1）；
  * - 两者都没有 → 抛 `SOLANA_SIGNER_ADDRESS_INVALID` / `SOLANA_SIGNER_REQUIRED`（绝不返回空签名器）。
- *
- * @param {object} args
- * @param {string|null} [args.seedHex] 本地 Ed25519 seed（hex）
- * @param {string} [args.mpcAddress] 已知 Solana 地址（MPC 钱包的 solAddress）
- * @param {object|null} [args.mpcWallet] MPC 钱包（传给 MPC 签名器用于链签名请求）
- * @param {object|null} [args.cryptoEngine] 钱包签名引擎（ed25519PublicKeyFromSeedAsync / ed25519SignAsync）
- * @param {(req:object)=>Promise<any>} [args.requestMpcSignature] NEAR MPC 签名端口
- * @param {string} [args.path] MPC 派生路径
- * @param {(wallet:object)=>Promise<object>} [args.resolveAddress] 地址自愈端口（缺字段的历史钱包）
  */
 export async function resolveSolanaSignerCapability({
   seedHex = null,
@@ -32,16 +46,17 @@ export async function resolveSolanaSignerCapability({
   requestMpcSignature = null,
   path = 'solana-1',
   resolveAddress = null
-} = {}) {
+}: SolanaResolveSignerArgs = {}): Promise<SolanaMessageSigner> {
   let signerAddr = String(mpcAddress || '').trim();
   if (!signerAddr && seedHex && cryptoEngine && typeof cryptoEngine.ed25519PublicKeyFromSeedAsync === 'function') {
     signerAddr = base58Encode(await cryptoEngine.ed25519PublicKeyFromSeedAsync(seedHex));
   }
-  if (!signerAddr && mpcWallet && typeof resolveAddress === 'function') {
+  const resolveFn = resolveAddress;
+  if (!signerAddr && mpcWallet && typeof resolveFn === 'function') {
     const resolved = await Promise.resolve()
-      .then(() => resolveAddress(mpcWallet))
+      .then(() => resolveFn(mpcWallet))
       .catch(() => null);
-    signerAddr = String((resolved && resolved.solAddress) || '').trim();
+    signerAddr = String((resolved && (resolved as { solAddress?: string }).solAddress) || '').trim();
   }
   if (!signerAddr) {
     throw new SolanaTransferError('SOLANA_SIGNER_ADDRESS_INVALID', 'Missing Solana wallet address');

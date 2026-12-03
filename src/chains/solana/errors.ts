@@ -1,9 +1,33 @@
 // Chains 层 · Solana 错误码与双语用户文案映射。
 // 依赖规则：纯函数模块，不 import UI / Domain / 旧全局；语言函数由调用方注入。
 
-export function mapSolanaSignError(err, translate) {
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
-  switch (err && err.code) {
+/** 用户文案注入端口（缺省原样返回中文）。 */
+export type SolanaTranslate = (zh: string, en: string) => string;
+
+/** 旧层抛出的错误（code / txHash / gas 数值都是运行时挂上去的字段）。 */
+export interface SolanaErrorLike {
+  code?: unknown;
+  message?: unknown;
+  txHash?: unknown;
+  requiredSol?: unknown;
+  availableSol?: unknown;
+}
+
+/** 映射后的错误（保留 code / txHash / gas 数值，供上层再判断）。 */
+export interface SolanaMappedError extends Error {
+  code?: unknown;
+  txHash?: unknown;
+  requiredSol?: number;
+  availableSol?: number;
+}
+
+export function mapSolanaSignError(
+  err: unknown,
+  translate?: SolanaTranslate | null
+): Error | unknown {
+  const t: SolanaTranslate = typeof translate === 'function' ? translate : (zh) => zh;
+  const e = err as SolanaErrorLike | null;
+  switch (e && e.code) {
     case 'SOLANA_SIGNER_NOT_IN_TX':
       return new Error(t('钱包地址不在 Solana 交易所需签名列表中', 'Wallet Solana address not found in required signers'));
     case 'SOLANA_TX_FORMAT_INVALID':
@@ -25,17 +49,21 @@ export function mapSolanaSignError(err, translate) {
   }
 }
 
-export function mapSolanaChainsError(err, translate) {
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
-  const code = err && err.code;
-  const rawMsg = err && err.message ? String(err.message) : '';
-  const txHash = err && err.txHash ? String(err.txHash) : '';
+export function mapSolanaChainsError(
+  err: unknown,
+  translate?: SolanaTranslate | null
+): SolanaMappedError {
+  const t: SolanaTranslate = typeof translate === 'function' ? translate : (zh) => zh;
+  const e = err as SolanaErrorLike | null;
+  const code = e && e.code;
+  const rawMsg = e && e.message ? String(e.message) : '';
+  const txHash = e && e.txHash ? String(e.txHash) : '';
   const txTag = txHash ? ` (tx: ${txHash})` : '';
-  let message;
+  let message: string;
   switch (code) {
     case 'SOLANA_GAS_INSUFFICIENT': {
-      const need = Number(err && err.requiredSol);
-      const avail = Number(err && err.availableSol);
+      const need = Number(e && e.requiredSol);
+      const avail = Number(e && e.availableSol);
       const nums = Number.isFinite(need) && Number.isFinite(avail)
         ? t(` (需 ${need.toFixed(5)}, 当前 ${avail.toFixed(5)} SOL)`, ` (Need ${need.toFixed(5)}, Available: ${avail.toFixed(5)} SOL)`)
         : '';
@@ -78,10 +106,10 @@ export function mapSolanaChainsError(err, translate) {
     default:
       message = rawMsg || t('Solana 交易失败', 'Solana transaction failed');
   }
-  const mapped = new Error(message);
-  if (err && err.code) mapped.code = err.code;
-  if (err && err.txHash) mapped.txHash = err.txHash;
-  if (err && Number.isFinite(Number(err.requiredSol))) mapped.requiredSol = Number(err.requiredSol);
-  if (err && Number.isFinite(Number(err.availableSol))) mapped.availableSol = Number(err.availableSol);
+  const mapped = new Error(message) as SolanaMappedError;
+  if (e && e.code) mapped.code = e.code;
+  if (e && e.txHash) mapped.txHash = e.txHash;
+  if (e && Number.isFinite(Number(e.requiredSol))) mapped.requiredSol = Number(e.requiredSol);
+  if (e && Number.isFinite(Number(e.availableSol))) mapped.availableSol = Number(e.availableSol);
   return mapped;
 }

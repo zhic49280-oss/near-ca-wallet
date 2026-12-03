@@ -3,7 +3,7 @@
 // 核心安全断言：NEAR privateKeyStr 只在 src/chains/near/ 内消费，绝不透传给 rpcPost、contracts 或返回值。
 import { describe, expect, it, vi } from 'vitest';
 import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.mjs';
-import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.mjs';
+import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.ts';
 import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.mjs';
@@ -277,7 +277,7 @@ describe('Infra walletconnect 原语（timeout / session-wallets / module-bridge
       host: fakeHost,
       requireModule: (id) => {
         if (id.includes('wc-request-flow')) return { createWcRequestFlow, version: domainTag };
-        if (chainsReady && id.includes('wc-signer.mjs')) return { ready: true };
+        if (chainsReady && id.includes('wc-signer')) return { ready: true };
         return null;
       }
     });

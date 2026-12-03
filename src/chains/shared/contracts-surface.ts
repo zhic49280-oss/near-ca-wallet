@@ -61,7 +61,7 @@ const root = globalThis as unknown as ContractsRoot;
   const fetchSolanaAccountStakingPositionsAsync = (...a: unknown[]) => __contractsCore().fetchSolanaAccountStakingPositionsAsync(...a); const ensureWalletSigningKeysAsync = (...a: unknown[]) => __contractsCore().ensureWalletSigningKeysAsync(...a);
   const resolveWalletChainBalance = (...a: unknown[]) => __contractsCore().resolveWalletChainBalance(...a); const validateSufficientChainBalance = (...a: unknown[]) => __contractsCore().validateSufficientChainBalance(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // Solana RPC / 解码 / 签名 / 交易与租金回收的唯一实现见 src/chains/solana/contracts-host.mjs。
+  // Solana RPC / 解码 / 签名 / 交易与租金回收的唯一实现见 src/chains/solana/contracts-host.ts。
   const callSolanaRpc = (...a: unknown[]) => __contractsCore().callSolanaRpc(...a); const waitForSolanaTxConfirmation = (...a: unknown[]) => __contractsCore().waitForSolanaTxConfirmation(...a);
   const raceWithGraceWindow = (...a: unknown[]) => __contractsCore().raceWithGraceWindow(...a); const fetchSolanaNativeAndSplBalances = (...a: unknown[]) => __contractsCore().fetchSolanaNativeAndSplBalances(...a);
   const quoteSolanaJupiterSwap = (...a: unknown[]) => __contractsCore().quoteSolanaJupiterSwap(...a); const signSolanaBase64Tx = (...a: unknown[]) => __contractsCore().signSolanaBase64Tx(...a);
