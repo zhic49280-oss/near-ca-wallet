@@ -7,7 +7,7 @@ import { createHyperliquidChainAdapter } from '../../src/chains/hyperliquid/inde
 import {
   attachTpslOrdersToPositions,
   parseHlClearinghouseState
-} from '../../src/domain/perps/hl-market-data.mjs';
+} from '../../src/domain/perps/hl-market-data.ts';
 import { createHyperliquidApi } from '../../src/domain/perps/hl-service.mjs';
 
 const require = createRequire(import.meta.url);

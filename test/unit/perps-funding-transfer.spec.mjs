@@ -8,7 +8,7 @@ import {
   buildPerpQuoteResultPatch,
   resolvePerpOneClickQuoteRequest,
   buildPerpOneClickGasCache
-} from '../../src/domain/perps/funding-transfer.mjs';
+} from '../../src/domain/perps/funding-transfer.ts';
 
 const tr = (zh, en) => en || zh;
 

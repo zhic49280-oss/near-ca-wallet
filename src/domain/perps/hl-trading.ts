@@ -1,12 +1,121 @@
 // Domain 层 · Hyperliquid 下单/撤单/止盈止损编排（校验在前，签名与广播走 Chains 适配器）。
 // 依赖规则：只依赖 Chains 适配器接口与注入的合约端口；不读 DOM / State / 全局。
-import { formatHlPrice, formatHlSize } from './hl-format.mjs';
+//
+// 类型口径：下单/撤单 payload 的字段名与 HL exchange 接口一致（a/b/p/s/r/t 一个不改），
+// 价格与数量仍由 formatHlPrice / formatHlSize 产出字符串，精度口径不变。
+import { formatHlPrice as formatHlPriceRaw, formatHlSize as formatHlSizeRaw } from './hl-format.mjs';
 import { HL_MIN_ORDER_USD } from '../../chains/hyperliquid/index.mjs';
+import type { HlOpenOrder, HlPerpMarket, HlPosition, HlTranslate } from './hl-market-data.ts';
 
-export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => null, marketData } = {}) {
-  async function updateHlLeverage({ wallet, assetIndex, leverage, isCross = false }) {
+const formatHlPrice = formatHlPriceRaw as unknown as (px: number, szDecimals?: number, isSpot?: boolean) => string;
+const formatHlSize = formatHlSizeRaw as unknown as (sz: number | string, szDecimals?: number) => string;
+
+/** 钱包引用（Domain 不持有私钥，只透传给 Chains 签名端口）。 */
+export interface HlWalletRef {
+  mpcEvmAddress?: string;
+  evmAddress?: string;
+  [field: string]: unknown;
+}
+
+/** HL L1 action 的线上 JSON（字段由各 action 类型决定）。 */
+export type HlAction = Record<string, unknown>;
+
+/** 单笔委托的线上形状（HL exchange `orders[]`）。 */
+export interface HlOrderWire {
+  a: number;
+  b: boolean;
+  p: string;
+  s: string;
+  r: boolean;
+  t:
+    | { limit: { tif: string } }
+    | { trigger: { isMarket: boolean; triggerPx: string; tpsl: 'tp' | 'sl' } };
+}
+
+/** L1 action 签名结果（nonce 与 signature 原样回传广播端口）。 */
+export interface HlSignedL1Action {
+  nonce: number;
+  signature: unknown;
+}
+
+/** HL exchange 返回的逐单状态。 */
+export interface HlExchangeOrderStatus {
+  error?: string;
+  resting?: { oid?: number | string };
+  filled?: unknown;
+}
+
+/** HL exchange 响应（只声明本模块读取的字段）。 */
+export interface HlExchangeResponse {
+  status?: string;
+  response?: { data?: { statuses?: HlExchangeOrderStatus[] } };
+}
+
+/** 注入的 Chains 签名/广播端口。 */
+export interface HlTradingChainPort {
+  signHlL1Action(args: { wallet: HlWalletRef; action: HlAction }): Promise<HlSignedL1Action>;
+  postHlExchange(
+    payload: { action: HlAction; nonce: number; signature: unknown; throwOnSubOrderError?: boolean },
+    tr?: HlTranslate
+  ): Promise<HlExchangeResponse>;
+}
+
+/** 注入的合约端口（派生私钥自愈 / EVM 发送地址）。 */
+export interface HlContractsPort {
+  ensureWalletSigningKeysAsync?: (wallet: HlWalletRef) => Promise<HlWalletRef>;
+  resolveWalletEvmSender?: (wallet: HlWalletRef) => string | undefined | null;
+}
+
+/** 下单所需的行情端口（由 createHlMarketData 提供）。 */
+export interface HlTradingMarketDataPort {
+  fetchHlOpenOrders(userAddress: unknown, dex?: string): Promise<HlOpenOrder[]>;
+  extractPerpDexTag(coin: unknown): string;
+}
+
+/** 撤单对（a=asset index，o=oid）。 */
+export interface HlCancelRef {
+  a?: number | string;
+  o?: number | string;
+}
+
+/** placeHlPerpOrder 入参。 */
+export interface PlaceHlPerpOrderArgs {
+  wallet: HlWalletRef | null;
+  market: HlPerpMarket | null;
+  isBuy: boolean;
+  size: number | string;
+  orderType?: string;
+  tif?: string | null;
+  limitPrice?: number | string | null;
+  slippageBps?: number;
+  reduceOnly?: boolean;
+  leverage?: number | null;
+  isCross?: boolean;
+  tpPrice?: number | string | null;
+  slPrice?: number | string | null;
+  availableMargin?: number | string | null;
+  currentLeverage?: number | string | null;
+}
+
+/** 带「旧单已撤」标记的错误（调用方据此提示用户重设 TP/SL）。 */
+export type HlWarningError = Error & { oldCancelled?: boolean };
+
+export interface HlTradingDeps {
+  chain: HlTradingChainPort;
+  tr?: HlTranslate;
+  getContracts?: () => HlContractsPort | null;
+  marketData: HlTradingMarketDataPort;
+}
+
+export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => null, marketData }: HlTradingDeps) {
+  async function updateHlLeverage({ wallet, assetIndex, leverage, isCross = false }: {
+    wallet: HlWalletRef;
+    assetIndex: number | string;
+    leverage: number | string;
+    isCross?: boolean;
+  }) {
     const lev = Math.max(1, Math.round(Number(leverage) || 1));
-    const action = {
+    const action: HlAction = {
       type: 'updateLeverage',
       asset: Number(assetIndex),
       isCross: Boolean(isCross),
@@ -32,7 +141,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     slPrice = null,
     availableMargin = null,
     currentLeverage = null
-  }) {
+  }: PlaceHlPerpOrderArgs) {
     if (!wallet) throw new Error(tr('钱包对象不可用', 'Wallet is required'));
     if (!market || market.index === undefined) throw new Error(tr('请选择有效合约市场', 'Select a valid perpetual market'));
 
@@ -106,7 +215,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
       });
     }
 
-    const orders = [
+    const orders: HlOrderWire[] = [
       {
         a: Number(market.index),
         b: Boolean(isBuy),
@@ -147,7 +256,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
       });
     }
 
-    const action = { type: 'order', orders, grouping };
+    const action: HlAction = { type: 'order', orders, grouping };
     const signed = await chain.signHlL1Action({ wallet, action });
     const res = await chain.postHlExchange({ action, nonce: signed.nonce, signature: signed.signature, throwOnSubOrderError: false }, tr);
     const statuses = res?.response?.data?.statuses;
@@ -164,9 +273,13 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     return { ok: true, action, response: res };
   }
 
-  async function cancelHlOrder({ wallet, assetIndex, oid }) {
+  async function cancelHlOrder({ wallet, assetIndex, oid }: {
+    wallet: HlWalletRef | null;
+    assetIndex: number | string;
+    oid: number | string;
+  }) {
     if (!wallet) throw new Error(tr('钱包对象不可用', 'Wallet is required'));
-    const action = {
+    const action: HlAction = {
       type: 'cancel',
       cancels: [{ a: Number(assetIndex), o: Number(oid) }]
     };
@@ -175,11 +288,14 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     return { ok: true, response: res };
   }
 
-  async function cancelHlOrdersBatch({ wallet, cancels = [] }) {
+  async function cancelHlOrdersBatch({ wallet, cancels = [] }: {
+    wallet: HlWalletRef | null;
+    cancels?: HlCancelRef[];
+  }) {
     if (!wallet) throw new Error(tr('钱包对象不可用', 'Wallet is required'));
     const clean = (Array.isArray(cancels) ? cancels : []).filter((c) => c && c.a !== undefined && c.o !== undefined);
     if (clean.length === 0) return { ok: true, cancelled: 0 };
-    const action = {
+    const action: HlAction = {
       type: 'cancel',
       cancels: clean.map((c) => ({ a: Number(c.a), o: Number(c.o) }))
     };
@@ -188,11 +304,15 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     return { ok: true, cancelled: clean.length, response: res };
   }
 
-  async function cancelAllHlOrders({ wallet, openOrders = [], markets = [] }) {
-    const byName = new Map((Array.isArray(markets) ? markets : []).map((m) => [m.name, m]));
-    const cancels = [];
+  async function cancelAllHlOrders({ wallet, openOrders = [], markets = [] }: {
+    wallet: HlWalletRef | null;
+    openOrders?: HlOpenOrder[];
+    markets?: HlPerpMarket[];
+  }) {
+    const byName = new Map<string, HlPerpMarket>((Array.isArray(markets) ? markets : []).map((m) => [m.name, m]));
+    const cancels: HlCancelRef[] = [];
     for (const o of (Array.isArray(openOrders) ? openOrders : [])) {
-      const m = byName.get(o && o.coin);
+      const m = byName.get((o && o.coin) as string);
       if (m && o && o.oid !== undefined) {
         cancels.push({ a: m.index, o: o.oid });
       }
@@ -200,14 +320,21 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     return cancelHlOrdersBatch({ wallet, cancels });
   }
 
-  async function updateHlPositionTpSl({ wallet, market, position, tpPrice = null, slPrice = null, openOrders = [] }) {
+  async function updateHlPositionTpSl({ wallet, market, position, tpPrice = null, slPrice = null, openOrders = [] }: {
+    wallet: HlWalletRef | null;
+    market: HlPerpMarket | null;
+    position: HlPosition | null;
+    tpPrice?: number | string | null;
+    slPrice?: number | string | null;
+    openOrders?: HlOpenOrder[];
+  }) {
     if (!wallet) throw new Error(tr('钱包对象不可用', 'Wallet is required'));
     if (!market || market.index === undefined) throw new Error(tr('请选择有效合约市场', 'Select a valid perpetual market'));
     if (!position || !position.absSize) throw new Error(tr('无效持仓', 'Invalid position'));
 
     const szDec = Number(market.szDecimals) || 0;
     const sizeStr = formatHlSize(position.absSize, szDec);
-    const orders = [];
+    const orders: HlOrderWire[] = [];
     const tpNum = Number(tpPrice);
     const slNum = Number(slPrice);
     const refMark = Number(market.markPx || position.entryPx || 0);
@@ -261,14 +388,14 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
       return { ok: true, cleared: existingTriggers.length };
     }
 
-    const action = { type: 'order', orders, grouping: 'positionTpsl' };
+    const action: HlAction = { type: 'order', orders, grouping: 'positionTpsl' };
     try {
       const signed = await chain.signHlL1Action({ wallet, action });
       const res = await chain.postHlExchange({ action, nonce: signed.nonce, signature: signed.signature }, tr);
       return { ok: true, action, response: res };
     } catch (err) {
       if (cancelledOld) {
-        const warn = new Error(tr(`旧止盈止损已撤销，但新单提交失败，请立即重设！(${err?.message || 'Error'})`, `Old TP/SL cancelled, but new order failed — re-set immediately! (${err?.message || 'Error'})`));
+        const warn = new Error(tr(`旧止盈止损已撤销，但新单提交失败，请立即重设！(${(err as Error)?.message || 'Error'})`, `Old TP/SL cancelled, but new order failed — re-set immediately! (${(err as Error)?.message || 'Error'})`)) as HlWarningError;
         warn.oldCancelled = true;
         throw warn;
       }
@@ -276,7 +403,12 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     }
   }
 
-  async function closeHlPositionMarket({ wallet, market, position, slippageBps = 250 }) {
+  async function closeHlPositionMarket({ wallet, market, position, slippageBps = 250 }: {
+    wallet: HlWalletRef | null;
+    market: HlPerpMarket | null;
+    position: HlPosition | null;
+    slippageBps?: number;
+  }) {
     if (!position || !position.absSize) throw new Error(tr('无效持仓', 'Invalid position'));
     return placeHlPerpOrder({
       wallet,
@@ -289,10 +421,16 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     });
   }
 
-  async function reverseHlPositionMarket({ wallet, market, position, slippageBps = 250, availableMargin = null }) {
+  async function reverseHlPositionMarket({ wallet, market, position, slippageBps = 250, availableMargin = null }: {
+    wallet: HlWalletRef | null;
+    market: HlPerpMarket | null;
+    position: HlPosition | null;
+    slippageBps?: number;
+    availableMargin?: number | string | null;
+  }) {
     if (!position || !position.absSize) throw new Error(tr('无效持仓', 'Invalid position'));
     const curLev = Number(position.leverageValue || 5);
-    const mark = Number(market.markPx) || Number(position.entryPx) || 0;
+    const mark = Number((market as HlPerpMarket).markPx) || Number(position.entryPx) || 0;
     const freedMargin = Number(position.marginUsed) || ((Number(position.absSize) * mark) / Math.max(1, curLev));
     const unrealized = Number(position.unrealizedPnl || 0);
     const lossBuffer = unrealized < 0 ? Math.abs(unrealized) : 0;
@@ -309,33 +447,33 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
 
     // 保证金校验通过后才撤销该币种现有止盈止损，避免校验失败时误撤保护单。
     const contracts = getContracts();
-    let resolvedWallet = wallet;
+    let resolvedWallet: HlWalletRef = wallet as HlWalletRef;
     if (contracts && typeof contracts.ensureWalletSigningKeysAsync === 'function') {
-      resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet).catch(() => wallet);
+      resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet as HlWalletRef).catch(() => wallet as HlWalletRef);
     }
     let cancelledTriggers = 0;
     const addr = contracts && typeof contracts.resolveWalletEvmSender === 'function'
       ? contracts.resolveWalletEvmSender(resolvedWallet)
       : (resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress);
     if (addr) {
-      let orders = [];
+      let orders: HlOpenOrder[] = [];
       try {
-        orders = await marketData.fetchHlOpenOrders(addr, market.dex || marketData.extractPerpDexTag(market.name));
+        orders = await marketData.fetchHlOpenOrders(addr, (market as HlPerpMarket).dex || marketData.extractPerpDexTag((market as HlPerpMarket).name));
       } catch (err) {
         throw new Error(tr(
-          `查询现有止盈止损挂单失败，已中止反手开仓以防重复触发 (${err?.message || 'Network error'})`,
-          `Failed to check existing TP/SL orders; aborted reverse to prevent conflicts (${err?.message || 'Network error'})`
+          `查询现有止盈止损挂单失败，已中止反手开仓以防重复触发 (${(err as Error)?.message || 'Network error'})`,
+          `Failed to check existing TP/SL orders; aborted reverse to prevent conflicts (${(err as Error)?.message || 'Network error'})`
         ));
       }
-      const coinTriggers = (orders || []).filter((o) => o && o.coin === market.name && o.isTrigger);
+      const coinTriggers = (orders || []).filter((o) => o && o.coin === (market as HlPerpMarket).name && o.isTrigger);
       if (coinTriggers.length > 0) {
         try {
-          await cancelHlOrdersBatch({ wallet: resolvedWallet, cancels: coinTriggers.map((o) => ({ a: market.index, o: o.oid })) });
+          await cancelHlOrdersBatch({ wallet: resolvedWallet, cancels: coinTriggers.map((o) => ({ a: (market as HlPerpMarket).index, o: o.oid })) });
           cancelledTriggers = coinTriggers.length;
         } catch (err) {
           throw new Error(tr(
-            `取消现有止盈止损挂单失败，已中止反手开仓 (${err?.message || 'Cancel failed'})`,
-            `Failed to cancel existing TP/SL orders; aborted reverse (${err?.message || 'Cancel failed'})`
+            `取消现有止盈止损挂单失败，已中止反手开仓 (${(err as Error)?.message || 'Cancel failed'})`,
+            `Failed to cancel existing TP/SL orders; aborted reverse (${(err as Error)?.message || 'Cancel failed'})`
           ));
         }
       }
@@ -357,9 +495,9 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     } catch (err) {
       if (cancelledTriggers > 0) {
         const warn = new Error(tr(
-          `原止盈止损已取消，但反手开仓失败，请重新设置止盈止损 (${err?.message || 'Error'})`,
-          `Original TP/SL were cancelled but the reverse order failed — please set TP/SL again (${err?.message || 'Error'})`
-        ));
+          `原止盈止损已取消，但反手开仓失败，请重新设置止盈止损 (${(err as Error)?.message || 'Error'})`,
+          `Original TP/SL were cancelled but the reverse order failed — please set TP/SL again (${(err as Error)?.message || 'Error'})`
+        )) as HlWarningError;
         warn.oldCancelled = true;
         throw warn;
       }

@@ -177,7 +177,7 @@ test('C4-PERPS-163: 平仓预览走 Domain 平仓计划（szi 取绝对值，单
   assert.equal(plan.size, 0.5, 'short szi -0.5 must render as size 0.5');
   assert.equal(plan.direction, 'close_short');
   // 真实平仓编排：对 Domain 注入假链适配器，断言只发一次 reduceOnly 全平单且数量取绝对值。
-  const { createHlTrading } = await import('../src/domain/perps/hl-trading.mjs');
+  const { createHlTrading } = await import('../src/domain/perps/hl-trading.ts');
   const chainCalls = [];
   const fakeChain = {
     async signHlL1Action({ action }) {

@@ -4,8 +4,8 @@ import { createHyperliquidChainAdapter } from '../../chains/hyperliquid/index.mj
 import * as hlConstants from '../../chains/hyperliquid/index.mjs';
 import { estimatePerpLiqPrice } from './positions.mjs';
 import { formatHlPrice, formatHlSize, formatHlUsdcAmount } from './hl-format.mjs';
-import { createHlMarketData } from './hl-market-data.mjs';
-import { createHlTrading } from './hl-trading.mjs';
+import { createHlMarketData } from './hl-market-data.ts';
+import { createHlTrading } from './hl-trading.ts';
 import { createHlFundingApi } from './hl-funding-api.mjs';
 
 export function createHyperliquidApi({

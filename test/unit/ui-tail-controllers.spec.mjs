@@ -111,7 +111,7 @@ describe('Earn controller (src/domain/earn/earn-controller.mjs)', () => {
   });
 });
 
-describe('Perps core controller (src/domain/perps/core-controller.mjs)', () => {
+describe('Perps core controller (src/domain/perps/core-controller.ts)', () => {
   it('manages interval prefs, input unit toggle double-clear, order evaluation, and TP/SL tooltip', () => {
     const storage = new Map();
     const st = {
