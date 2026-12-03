@@ -6,8 +6,8 @@ import {
 } from '../shared/dapp-request-core.mjs';
 
 async function handleSolanaRequest(req, ctx) {
-  const contracts = (ctx && ctx.contracts) || getContractsLib();
-  const crypto = (ctx && ctx.crypto) || getCryptoLib();
+  const contracts = (ctx && ctx.contracts) || getContractsLib(ctx);
+  const crypto = (ctx && ctx.crypto) || getCryptoLib(ctx);
   const wallet = ctx && ctx.wallet;
   if (!wallet || !contracts || !crypto) throw buildRpcError(4900, 'Wallet or crypto unavailable');
   await ensureDAppWalletReadyAsync(wallet, contracts, ctx);

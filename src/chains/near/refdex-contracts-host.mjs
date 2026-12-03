@@ -16,11 +16,11 @@ export function createNearRefDexContractsHost(opts, peers) {
   const raceWithGraceWindow = (...args) => peers.raceWithGraceWindow(...args);
     // ======================== Ref Finance / Rhea DCL 报价与交换参数 ========================
     // 唯一实现：src/chains/near/{ref-dex,swap-funding,ref-dex-exec}.mjs。
-    const _sharedNearIntents = (root && root.NearCAIntents) || null;
+    const getIntentsPort = () => (typeof rt.getDomainPort === 'function' ? rt.getDomainPort('intents') : null);
+    const _sharedNearIntents = getIntentsPort();
     let _nearRefDexWarned = false;
-    function _resolveRefBridge(bridgeKey, mod, warnMsg, errCode, feature) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution[bridgeKey]) || null;
-      const resolved = bridge || mod;
+    function _resolveRefBridge(_bridgeKey, mod, warnMsg, errCode, feature) {
+      const resolved = mod;
       if (resolved) return resolved;
       if (!_nearRefDexWarned) {
         _nearRefDexWarned = true;
@@ -33,17 +33,17 @@ export function createNearRefDexContractsHost(opts, peers) {
     }
 
     function requireNearRefDexChains(feature) {
-      return _resolveRefBridge('nearRefDex', refDexModule, '[legacy] NEAR Ref Dex Chains bridge unavailable; NEAR swap quotes will fail explicitly', 'NEAR_REF_DEX_CHAINS_UNAVAILABLE', feature);
+      return _resolveRefBridge('nearRefDex', refDexModule, '[chains] NEAR Ref Dex Chains module unavailable; NEAR swap quotes will fail explicitly', 'NEAR_REF_DEX_CHAINS_UNAVAILABLE', feature);
     }
     function requireNearRefDexExec(feature) {
-      return _resolveRefBridge('nearRefDexExec', refDexExecModule, '[legacy] NEAR Ref Dex Exec Chains bridge unavailable; NEAR swap ops will fail explicitly', 'NEAR_REF_DEX_EXEC_UNAVAILABLE', feature);
+      return _resolveRefBridge('nearRefDexExec', refDexExecModule, '[chains] NEAR Ref Dex Exec Chains module unavailable; NEAR swap ops will fail explicitly', 'NEAR_REF_DEX_EXEC_UNAVAILABLE', feature);
     }
     function requireNearSwapFunding(feature) {
-      return _resolveRefBridge('nearSwapFunding', swapFundingModule, '[legacy] NEAR swap funding Chains bridge unavailable; funding prep will fail explicitly', 'NEAR_SWAP_FUNDING_UNAVAILABLE', feature);
+      return _resolveRefBridge('nearSwapFunding', swapFundingModule, '[chains] NEAR swap funding Chains module unavailable; funding prep will fail explicitly', 'NEAR_SWAP_FUNDING_UNAVAILABLE', feature);
     }
 
     function nearRefDexDeps() {
-      const intents = (root && root.NearCAIntents) || null;
+      const intents = getIntentsPort();
       return {
         rpcPost: nearRpcPostAsync,
         fetchJson: fetchJsonWithTimeout,
@@ -60,7 +60,7 @@ export function createNearRefDexContractsHost(opts, peers) {
     }
 
     function resolveNearDclPoolIds(inId, outId) {
-      const intents = (root && root.NearCAIntents) || null;
+      const intents = getIntentsPort();
       return requireNearRefDexChains('resolveNearDclPoolIds').resolveNearDclPoolIds(inId, outId, intents && intents.NEAR_DCL_POOLS ? intents.NEAR_DCL_POOLS : undefined);
     }
     function computeSlippageMinAmount(amountOutStr, slippageBps = 100) {
@@ -78,7 +78,7 @@ export function createNearRefDexContractsHost(opts, peers) {
         refDexChains: requireNearRefDexChains('quoteNearDclPoolSwap'),
         dclContractId: DCL_CONTRACT_ID,
         dclPools: NEAR_DCL_POOLS,
-        intentsRef: (root && root.NearCAIntents) || null,
+        intentsRef: getIntentsPort(),
         deps: nearRefDexDeps(),
         translate: t,
         ...params

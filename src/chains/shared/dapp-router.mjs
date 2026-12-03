@@ -6,7 +6,7 @@ import { handleSolanaRequest } from '../solana/dapp-request.mjs';
 import { handleNearRequest } from '../near/dapp-request.mjs';
 
 export async function handleDAppRpcRequest(req = {}, ctx = {}) {
-  const crypto = (ctx && ctx.crypto) || getCryptoLib();
+  const crypto = (ctx && ctx.crypto) || getCryptoLib(ctx);
   const restoredReq = restoreBridgeMarkers(req, crypto);
   const ns = inferNamespace(restoredReq);
   if (ns === 'solana') return handleSolanaRequest(restoredReq, ctx);

@@ -305,7 +305,7 @@ function normalizeSignature(value) {
 export function createLocalSolanaSigner({ cryptoEngine = null, seedHex, address } = {}) {
   const engine = cryptoEngine || infraCrypto;
   if (!engine || typeof engine.ed25519SignAsync !== 'function') {
-    throw new SolanaTransferError('SOLANA_CRYPTO_UNAVAILABLE', 'NearCACrypto.ed25519SignAsync unavailable');
+    throw new SolanaTransferError('SOLANA_CRYPTO_UNAVAILABLE', 'crypto.ed25519SignAsync unavailable');
   }
   const seed = String(seedHex || '').trim();
   if (!seed) throw new SolanaTransferError('SOLANA_SEED_REQUIRED', 'Solana private seed is required');

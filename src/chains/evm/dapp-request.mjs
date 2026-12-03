@@ -160,8 +160,8 @@ function pruneEip712Types(rawTypes, primaryType) {
 }
 
 async function handleEvmRequest(req, ctx) {
-  const contracts = (ctx && ctx.contracts) || getContractsLib();
-  const crypto = (ctx && ctx.crypto) || getCryptoLib();
+  const contracts = (ctx && ctx.contracts) || getContractsLib(ctx);
+  const crypto = (ctx && ctx.crypto) || getCryptoLib(ctx);
   const wallet = ctx && ctx.wallet;
   if (!wallet || !contracts) throw buildRpcError(4900, 'Wallet or contracts unavailable');
 
@@ -442,9 +442,7 @@ async function handleEvmRequest(req, ctx) {
 
     const recordFn = (ctx && typeof ctx.recordActivity === 'function')
       ? ctx.recordActivity
-      : (typeof globalThis !== 'undefined' && globalThis.NearCAUI && typeof globalThis.NearCAUI.recordWalletActivity === 'function'
-        ? globalThis.NearCAUI.recordWalletActivity
-        : null);
+      : (ctx && typeof ctx.recordWalletActivity === 'function' ? ctx.recordWalletActivity : null);
     if (txHash && recordFn) {
       recordFn(wallet, {
         type: 'send',

@@ -35,8 +35,7 @@ export function createNearStakingContractsHost(opts, peers) {
     }
 
     function requireStakingMetricsChains() {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStakingMetrics) || null;
-      const mod = bridge || stakingMetricsModule;
+      const mod = stakingMetricsModule;
       if (mod) return mod;
       const err = new Error(t('质押指标模块不可用，请更新应用后重试', 'Staking metrics module unavailable; please update the app'));
       err.code = 'EARN_METRICS_UNAVAILABLE';
@@ -75,7 +74,7 @@ export function createNearStakingContractsHost(opts, peers) {
           },
           resolveNearPriceUsd: () => chains.resolveNearPriceFromRegistry({
             getTokenRegistry,
-            getGlobalState: () => (typeof globalThis !== 'undefined' && (globalThis.NearCAState || globalThis.state)) || null
+            getGlobalState: () => (typeof rt.getDomainPort === 'function' ? rt.getDomainPort('state') : null) || (typeof globalThis !== 'undefined' && globalThis.state) || null
           }),
           jupiterApiUrl: JUPITER_API_URL,
           wsolMint: WSOL_MINT
@@ -90,8 +89,7 @@ export function createNearStakingContractsHost(opts, peers) {
     // ==================== Multi-Chain Staking Execution ====================
     // 唯一实现：Domain src/domain/earn/execute.mjs + Chains src/chains/near/{staking,staking-exec}.mjs。
     function requireStakingExecChains() {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearStakingExec) || null;
-      const mod = bridge || stakingExecModule;
+      const mod = stakingExecModule;
       if (mod) return mod;
       const err = new Error(t('质押执行模块不可用，请更新应用后重试', 'Staking execution module unavailable; please update the app'));
       err.code = 'EARN_EXEC_CHAINS_UNAVAILABLE';
@@ -103,13 +101,12 @@ export function createNearStakingContractsHost(opts, peers) {
     }
 
     function getEarnExecutionBridge() {
-      const bridge = typeof globalThis !== 'undefined' ? globalThis.NearCAExecution : null;
-      return bridge && bridge.earn && typeof bridge.earn.executeEarnStake === 'function' ? bridge.earn : null;
+      const earnPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('earn') : null;
+      return earnPort && typeof earnPort.executeEarnStake === 'function' ? earnPort : null;
     }
 
     function requireNearStakeChains(feature) {
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearKeys) || null;
-      const mod = bridge || nearKeysModule;
+      const mod = nearKeysModule;
       if (mod && typeof mod.executeNearStakeSession === 'function') return mod;
       const err = new Error(t('NEAR 质押模块不可用，请更新应用后重试', 'NEAR staking module unavailable; please update the app'));
       err.code = 'NEAR_STAKE_CHAINS_UNAVAILABLE';

@@ -8,16 +8,15 @@ export function createSolanaContractsHost(opts, peers) {
   const { rt } = opts || {};
   const { getInfra, getChainsShared, SOLANA_RPC_ENDPOINTS, _solRpcCooldownUntil, withQuoteCacheAndDedup, SOLSCAN_TX, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_TIMEOUT_MS, _solFeeAtaCache, getCryptoEngine, getTokenRegistry, t, toUserFriendlyError, fromBaseUnits, sha256BytesAsync, fetchJsonWithTimeout, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
     // ==================== Solana RPC & Contract Execution（薄 delegate） ====================
-    let _solanaChainsBridge = null;
+    let _solanaChainsBridge = solanaChainsModule;
     let _solanaChainsWarned = false;
     function getSolanaChains() {
       if (_solanaChainsBridge) return _solanaChainsBridge;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.solana) || null;
-      const mod = bridge || solanaChainsModule;
+      const mod = solanaChainsModule;
       if (!mod) {
         if (!_solanaChainsWarned) {
           _solanaChainsWarned = true;
-          console.warn('[legacy] Solana Chains bridge unavailable (NearCAExecution.solana / src/chains/solana/index.mjs); Solana calls will fail explicitly');
+          console.warn('[chains] Solana Chains module unavailable (src/chains/solana/index.mjs); Solana calls will fail explicitly');
         }
         return null;
       }
@@ -241,8 +240,15 @@ export function createSolanaContractsHost(opts, peers) {
       return chains && typeof chains.mapSolanaChainsError === 'function' ? chains.mapSolanaChainsError(err, t) : err;
     }
 
+    function getSolanaSendDomain(methodName) {
+      const sendPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('send') : null;
+      if (sendPort && typeof sendPort[methodName] === 'function') return sendPort;
+      const uiPort = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('ui') : null;
+      return uiPort && typeof uiPort[methodName] === 'function' ? uiPort : null;
+    }
+
     async function executeSolanaNativeTransfer({ wallet, toAddress, amountSol, gasBuffer = null } = {}) {
-      const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+      const framework = getSolanaSendDomain('executeSolanaNativeTransferOnChain');
       if (!framework || typeof framework.executeSolanaNativeTransferOnChain !== 'function') {
         throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
       }
@@ -262,7 +268,7 @@ export function createSolanaContractsHost(opts, peers) {
     }
 
     async function executeSolanaSplTransfer({ wallet, mintAddress, toAddress, amount, decimals = null, programId = null, tokenBalance = null } = {}) {
-      const framework = typeof globalThis !== 'undefined' ? globalThis.NearCAFramework : null;
+      const framework = getSolanaSendDomain('executeSolanaSplTransferOnChain');
       if (!framework || typeof framework.executeSolanaSplTransferOnChain !== 'function') {
         throw new Error(t('Solana 转账执行模块不可用', 'Solana transfer module unavailable'));
       }
