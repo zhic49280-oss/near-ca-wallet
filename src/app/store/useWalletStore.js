@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'preact/hooks';
 // 框架桥：活跃状态对象的唯一读取入口（计算属性读宿主，UI 不再直接摸全局）。
 import { getState } from './core-host.mjs';
+import { legacyHostPort } from './host-ports.mjs';
 
 // i18n 词典的 ESM 唯一副本（src/app/i18n/dict.mjs）在求值时把 { dict, t } 发布到宿主桥，
 // 供拼接后的旧分片 010-i18n-dict 惰性读取。这条 import 是词典进入 framework-ui.js 的唯一入口。
@@ -192,6 +193,8 @@ export function isPanelSlotRegistered(slotId) {
  * Updates props for a specific PanelSlot and synchronously notifies only that slot's subscriber.
  */
 export function setPanelProps(slotId, props) {
+  const hookSet = legacyHostPort('testHooks.setPanelProps');
+  if (typeof hookSet === 'function') hookSet(slotId, props);
   if (!slotId) return;
   const next = props === undefined ? null : props;
   if (next === null) {
