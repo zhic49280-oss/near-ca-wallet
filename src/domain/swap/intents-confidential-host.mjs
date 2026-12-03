@@ -3,7 +3,7 @@
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
 
 import * as confidentialDomainModule from './confidential.ts';
-import * as nearConfidentialChainsModule from '../../chains/near/confidential.mjs';
+import * as nearConfidentialChainsModule from '../../chains/near/confidential.ts';
 
 export function createIntentsConfidentialHost(opts, peers) {
   const { rt } = opts || {};

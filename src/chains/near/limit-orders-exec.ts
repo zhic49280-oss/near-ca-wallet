@@ -6,7 +6,51 @@ import {
   DCL_STORAGE_DEPOSIT_NEAR,
   DCL_STORAGE_DEPOSIT_YOCTO,
   normalizeNearContract
-} from './limit-orders-meta.mjs';
+} from './limit-orders-meta.ts';
+
+/** 钱包记录（只读取 NEAR 签名凭据与余额字段）。 */
+interface NearLimitWallet {
+  nearNamedAccount?: unknown;
+  nearAddress?: unknown;
+  nearPublicKey?: unknown;
+  nearPrivateKey?: unknown;
+  nearNep141Balances?: Record<string, { formatted?: unknown } | undefined> | null;
+  nativeBalances?: Record<string, unknown> | null;
+  [field: string]: unknown;
+}
+
+/** 池描述符（Domain dcl 解析结果）。 */
+interface NearLimitPoolDescriptor {
+  tokenX?: unknown;
+  pointDelta?: unknown;
+  [field: string]: unknown;
+}
+
+/** 限价单失败错误（可挂 partialTxHashes 标记部分成交）。 */
+type NearLimitFailError = Error & { partialTxHashes?: unknown };
+
+/** 注入的 contracts 出口面。 */
+interface NearLimitExecContractsPort {
+  resolveWalletChainBalance: (wallet: unknown, chain: string) => unknown;
+  ensureWalletSigningKeysAsync: (wallet: unknown) => Promise<NearLimitWallet>;
+  ensureNearNep141StorageRegistered: (params: Record<string, unknown>) => Promise<unknown>;
+  signAndSendNearFunctionCall: (params: Record<string, unknown>) => Promise<string>;
+  viewNearContractCall: (contractId: string, methodName: string, args: Record<string, unknown>) => Promise<unknown>;
+  unwrapNearToNativeAsync?: (params: Record<string, unknown>) => Promise<unknown>;
+  [field: string]: unknown;
+}
+
+/** `createNearLimitOrderExecutor` 注入端口（来自 limit-orders.ts 的闭包）。 */
+interface NearLimitExecutorPorts {
+  getContracts: () => NearLimitExecContractsPort | null;
+  fail: (code: string, params?: unknown) => NearLimitFailError;
+  toBaseUnits: (amountInput: unknown, decimals: unknown) => unknown;
+  fromBaseUnits: (baseStr: unknown, decimals: unknown) => unknown;
+  resolveNearLimitPoolId: (tokenA: unknown, tokenB: unknown) => unknown;
+  parsePoolDescriptor: (poolId: unknown, poolInfo?: unknown) => NearLimitPoolDescriptor;
+  resolveSplitTwoTickPoints: (opts: Record<string, unknown>) => unknown[];
+  checkNearDclStorage: (accountId: unknown) => Promise<{ registered?: unknown }>;
+}
 
 export function createNearLimitOrderExecutor({
   getContracts,
@@ -17,8 +61,8 @@ export function createNearLimitOrderExecutor({
   parsePoolDescriptor,
   resolveSplitTwoTickPoints,
   checkNearDclStorage
-}) {
-  async function wrapNearForLimit({ wallet, amountRaw }) {
+}: NearLimitExecutorPorts) {
+  async function wrapNearForLimit({ wallet, amountRaw }: { wallet?: NearLimitWallet | null; amountRaw?: unknown }) {
     const contracts = getContracts();
     if (!contracts) throw new Error('Chain contracts module unavailable');
     if (!wallet) throw fail('WALLET_REQUIRED');
@@ -61,6 +105,20 @@ export function createNearLimitOrderExecutor({
     buyDecimals = 18,
     sellSymbol = 'TOKEN',
     tokenBalance = null
+  }: {
+    wallet?: NearLimitWallet | null;
+    poolId?: unknown;
+    sellToken?: unknown;
+    buyToken?: unknown;
+    amountRaw?: unknown;
+    point?: unknown;
+    splitTwoTicks?: boolean;
+    rateOutPerIn?: unknown;
+    poolInfo?: unknown;
+    sellDecimals?: unknown;
+    buyDecimals?: number;
+    sellSymbol?: string;
+    tokenBalance?: unknown;
   } = {}) {
     const contracts = getContracts();
     if (!contracts) throw new Error('Chain contracts module unavailable');
@@ -104,7 +162,7 @@ export function createNearLimitOrderExecutor({
         : null;
       const liveWrapBig = liveWrapStr && /^\d+$/.test(String(liveWrapStr).trim())
         ? BigInt(String(liveWrapStr).trim())
-        : BigInt(toBaseUnits(String(currentWrapped), 24));
+        : BigInt(toBaseUnits(String(currentWrapped), 24) as string | number | bigint);
       const neededBig = BigInt(amtStr);
       if (liveWrapBig < neededBig) shortfallBig = neededBig - liveWrapBig;
     }
@@ -141,13 +199,13 @@ export function createNearLimitOrderExecutor({
       });
     }
 
-    const legs = [];
+    const legs: Array<{ point: unknown; amount: string }> = [];
     const totalBig = BigInt(amtStr);
     if (splitTwoTicks && totalBig >= 2n) {
       const desc = parsePoolDescriptor(targetPoolId, poolInfo);
       const pts = (rateOutPerIn && Number(rateOutPerIn) > 0)
         ? resolveSplitTwoTickPoints({ rateOutPerIn, sellToken: sellId, buyToken: buyId, poolId: targetPoolId, poolInfo, sellDecimals, buyDecimals })
-        : [Number(point), Number(point) + (sellId === desc.tokenX ? desc.pointDelta : -desc.pointDelta)];
+        : [Number(point), Number(point) + (sellId === desc.tokenX ? desc.pointDelta as number : -(desc.pointDelta as number))];
       const half1 = totalBig / 2n;
       const half2 = totalBig - half1;
       legs.push({ point: pts[0], amount: half1.toString() });
@@ -156,7 +214,7 @@ export function createNearLimitOrderExecutor({
       legs.push({ point: Number(point), amount: amtStr });
     }
 
-    const txHashes = [];
+    const txHashes: string[] = [];
     for (let idx = 0; idx < legs.length; idx++) {
       const leg = legs[idx];
       try {
@@ -188,7 +246,7 @@ export function createNearLimitOrderExecutor({
           const partialErr = fail('PARTIAL_LEG_FAILED', {
             txHash: txHashes[0].slice(0, 8),
             leg: idx + 1,
-            error: legErr?.message || '未知错误'
+            error: (legErr as { message?: unknown })?.message || '未知错误'
           });
           partialErr.partialTxHashes = txHashes;
           throw partialErr;
@@ -208,14 +266,14 @@ export function createNearLimitOrderExecutor({
     };
   }
 
-  async function withdrawNearDclInnerTokens({ resolvedWallet, sender, tokenIds = [] }) {
+  async function withdrawNearDclInnerTokens({ resolvedWallet, sender, tokenIds = [] }: { resolvedWallet: NearLimitWallet; sender: unknown; tokenIds?: unknown[] }) {
     const contracts = getContracts();
     const targetIds = Array.from(new Set(tokenIds.filter(Boolean)));
-    let assets = null;
+    let assets: Record<string, unknown> | null = null;
     for (let attempt = 0; attempt < 3; attempt++) {
-      assets = await contracts.viewNearContractCall(DCL_CONTRACT_ID, 'list_user_assets', { account_id: sender }).catch(() => null);
+      assets = await contracts!.viewNearContractCall(DCL_CONTRACT_ID, 'list_user_assets', { account_id: sender }).catch(() => null) as Record<string, unknown> | null;
       const hasPositive = targetIds.some((tid) => {
-        const b = assets && assets[tid] !== undefined ? String(assets[tid]) : null;
+        const b = assets && assets[tid as string] !== undefined ? String(assets[tid as string]) : null;
         return b && /^\d+$/.test(b) && BigInt(b) > 0n;
       });
       if (hasPositive || attempt === 2) break;
@@ -223,9 +281,9 @@ export function createNearLimitOrderExecutor({
     }
     const withdrawn = [];
     for (const tid of targetIds) {
-      const balStr = assets && assets[tid] !== undefined ? String(assets[tid]) : null;
+      const balStr = assets && assets[tid as string] !== undefined ? String(assets[tid as string]) : null;
       if (balStr && /^\d+$/.test(balStr) && BigInt(balStr) > 0n) {
-        const txHash = await contracts.signAndSendNearFunctionCall({
+        const txHash = await contracts!.signAndSendNearFunctionCall({
           accountId: sender,
           publicKeyStr: resolvedWallet.nearPublicKey,
           privateKeyStr: resolvedWallet.nearPrivateKey,
@@ -236,15 +294,15 @@ export function createNearLimitOrderExecutor({
           depositYocto: '0'
         });
         withdrawn.push({ tokenId: tid, amount: balStr, txHash });
-        if (tid === 'wrap.near' && typeof contracts.unwrapNearToNativeAsync === 'function') {
-          await contracts.unwrapNearToNativeAsync({ resolvedWallet, accountId: sender, amountYocto: balStr }).catch(() => {});
+        if (tid === 'wrap.near' && typeof contracts!.unwrapNearToNativeAsync === 'function') {
+          await contracts!.unwrapNearToNativeAsync({ resolvedWallet, accountId: sender, amountYocto: balStr }).catch(() => {});
         }
       }
     }
     return withdrawn;
   }
 
-  async function claimNearDclOrder({ wallet, orderId, buyToken }) {
+  async function claimNearDclOrder({ wallet, orderId, buyToken }: { wallet?: NearLimitWallet | null; orderId?: unknown; buyToken?: unknown }) {
     const contracts = getContracts();
     if (!contracts || !wallet) throw fail('WALLET_REQUIRED');
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);
@@ -265,7 +323,7 @@ export function createNearLimitOrderExecutor({
     return { ok: true, txHash, withdrawn, explorerUrl: `https://nearblocks.io/txns/${txHash}` };
   }
 
-  async function cancelNearDclOrder({ wallet, orderId, remainAmount, sellToken, buyToken }) {
+  async function cancelNearDclOrder({ wallet, orderId, remainAmount, sellToken, buyToken }: { wallet?: NearLimitWallet | null; orderId?: unknown; remainAmount?: unknown; sellToken?: unknown; buyToken?: unknown }) {
     const contracts = getContracts();
     if (!contracts || !wallet) throw fail('WALLET_REQUIRED');
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);

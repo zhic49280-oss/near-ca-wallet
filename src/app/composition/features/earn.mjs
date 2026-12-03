@@ -17,8 +17,8 @@ import * as txFlow from '../../store/tx-flow-host.mjs';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';
 import { patchLifecyclePorts } from '../../store/lifecycle.mjs';
 import { attachContractsSubHosts, patchContractsDomainPorts } from '../contracts-ports-boot.mjs';
-import { createNearStakingContractsHost } from '../../../chains/near/staking-contracts-host.mjs';
-import { createNearStorageContractsHost } from '../../../chains/near/storage-contracts-host.mjs';
+import { createNearStakingContractsHost } from '../../../chains/near/staking-contracts-host.ts';
+import { createNearStorageContractsHost } from '../../../chains/near/storage-contracts-host.ts';
 import * as stakingPoolsModule from '../../../infra/staking-pools.mjs';
 import {
   registerLazyPanel,

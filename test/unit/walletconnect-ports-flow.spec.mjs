@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.ts';
 import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.ts';
-import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
+import { createNearWcPorts } from '../../src/chains/near/wc-ports.ts';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.mjs';
 import { createWcSessionOps, normalizeTopicWalletMap, pruneTopicWalletMap } from '../../src/domain/wallet/wc-session.mjs';
@@ -20,7 +20,7 @@ const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon a
 const TEST_NEAR_PRIV = 'ed25519:3D4YudUahN1nawWv3q1r3vR5V7h7tC4W6vG5Q8xP9jK2mN4pQ6rS8tU1vW2xY3zA4bC5dE6fG7hJ8kL9mN1pQ2r';
 const TEST_EVM_ADDR = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 
-describe('src/chains/near/wc-ports.mjs（消除 privateKeyStr 透传）', () => {
+describe('src/chains/near/wc-ports.ts（消除 privateKeyStr 透传）', () => {
   it('signNearMessage 只向 signerCredentials 传递 accountId 与 publicKeyStr，绝不含 privateKeyStr', async () => {
     const derived = cryptoEngine.deriveNearFromSeed(TEST_MNEMONIC, 0);
     const spyCalls = [];

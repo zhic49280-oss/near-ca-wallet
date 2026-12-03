@@ -19,7 +19,7 @@ import {
   isValidSolanaAddress,
   sendSolanaTransaction
 } from '../../chains/solana/transfer.ts';
-import { NEAR_MPC_SOLANA_PATH, NEAR_MPC_SOLANA_DOMAIN } from '../../chains/near/mpc.mjs';
+import { NEAR_MPC_SOLANA_PATH, NEAR_MPC_SOLANA_DOMAIN } from '../../chains/near/mpc.ts';
 
 const SOL_DECIMALS = 9;
 const SPL_DEFAULT_DECIMALS = 6;

@@ -6,7 +6,7 @@
 // - `StakingExecutionPorts` 是 Domain 注入的完整能力面（RPC、签名、DEX、EVM 库）；
 // - `StakePlan` 是「原生还是 wrapped 全额」的本地决策结果，不参与链上请求。
 
-import { say } from './errors.mjs';
+import { say } from './errors.ts';
 import type { NearTranslate } from './transfer.ts';
 
 /** NEP-141 余额缓存条目（formatted 为人类可读数量，raw 为最小单位）。 */

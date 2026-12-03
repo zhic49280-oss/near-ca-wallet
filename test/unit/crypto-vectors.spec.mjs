@@ -326,8 +326,8 @@ describe('NEAR v1.signer MPC 地址派生（迁移前后逐字节一致）', () 
   });
 });
 
-describe('Chains 层 NEAR MPC 适配器（src/chains/near/mpc.mjs）', () => {
-  const mpc = require('../../src/chains/near/mpc.mjs');
+describe('Chains 层 NEAR MPC 适配器（src/chains/near/mpc.ts）', () => {
+  const mpc = require('../../src/chains/near/mpc.ts');
 
   it('地址聚合与 Infra 派生结果一致（同一份公式，无第二实现）', () => {
     const viaChains = mpc.deriveNearMpcAddresses('alice.near');

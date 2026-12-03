@@ -4,12 +4,16 @@
 // 边界：不发起任何网络请求、不持私钥；签名能力（signNep413）与文案翻译（translate）全部注入。
 // 私钥只作为参数透传给注入的签名端口，本模块不缓存、不落盘、不记录。
 
+import type { NearTranslate } from './transfer.ts';
+
 /** 机密意图的校验合约（near.com 1CS 侧恒定）。 */
 export const CONFIDENTIAL_VERIFYING_CONTRACT = 'intents.far';
 
 /** 机密意图校验失败（带稳定 code，供调用方本地化与分支处理）。 */
 export class ConfidentialIntentError extends Error {
-  constructor(code, message) {
+  declare code: string;
+
+  constructor(code: string, message?: string) {
     super(message || code);
     this.name = 'ConfidentialIntentError';
     this.code = code;
@@ -39,9 +43,9 @@ export const NEARCOM_CHAIN_NAME_MAP = Object.freeze({
   xrp: 'xrpledger'
 });
 
-export function mapNearcomChainName(blockchain) {
+export function mapNearcomChainName(blockchain: unknown): string {
   const bc = String(blockchain || '').trim().toLowerCase();
-  return NEARCOM_CHAIN_NAME_MAP[bc] || bc;
+  return NEARCOM_CHAIN_NAME_MAP[bc as keyof typeof NEARCOM_CHAIN_NAME_MAP] || bc;
 }
 
 /** 机密资产规范 ID（NEP-141 形式；1cs_v1 前缀在入参侧被剥掉）。 */
@@ -64,11 +68,15 @@ export const CONFIDENTIAL_ASSET_ALIASES = Object.freeze({
  * 把任意代币描述解析成机密路由可用的 NEP-141/NEP-245 资产 ID。
  * `resolveAssetId` 由调用方注入（1Click 资产解析），缺省时退化为原值。
  */
-export function toConfidentialAssetId(tokenOrAssetId, blockchainHint = '', resolveAssetId = null) {
+export function toConfidentialAssetId(
+  tokenOrAssetId: unknown,
+  blockchainHint = '',
+  resolveAssetId: ((tokenOrAssetId: unknown, blockchainHint: string) => unknown) | null = null
+): string {
   const raw = typeof tokenOrAssetId === 'object' && tokenOrAssetId
-    ? String(tokenOrAssetId.assetId || '')
+    ? String((tokenOrAssetId as { assetId?: unknown }).assetId || '')
     : String(tokenOrAssetId || '');
-  const aliased = CONFIDENTIAL_ASSET_ALIASES[raw.trim().toLowerCase()];
+  const aliased = CONFIDENTIAL_ASSET_ALIASES[raw.trim().toLowerCase() as keyof typeof CONFIDENTIAL_ASSET_ALIASES];
   if (aliased) return aliased;
   const resolved = String(
     (typeof resolveAssetId === 'function' ? resolveAssetId(tokenOrAssetId, blockchainHint) : raw) || ''
@@ -80,7 +88,7 @@ export function toConfidentialAssetId(tokenOrAssetId, blockchainHint = '', resol
 }
 
 /** 入金/提现时的路由资产：NEAR 上的 PRL/QTC 走 1cs_v1 包裹形式。 */
-export function toConfidentialRoutingAsset(confidentialAssetId, chainName) {
+export function toConfidentialRoutingAsset(confidentialAssetId: unknown, chainName: unknown): string {
   const asset = String(confidentialAssetId || '').trim();
   const chain = String(chainName || '').trim().toLowerCase();
   if (chain === 'near' && asset === CONFIDENTIAL_ASSET.QTC) return `1cs_v1:near:${CONFIDENTIAL_ASSET.QTC}`;
@@ -89,7 +97,7 @@ export function toConfidentialRoutingAsset(confidentialAssetId, chainName) {
 }
 
 /** 请求幂等键（UUIDv4）。只允许安全 CSPRNG，绝不回退 Math.random。 */
-export function generateConfidentialUuidV4() {
+export function generateConfidentialUuidV4(): string {
   const webCrypto = (typeof globalThis !== 'undefined' && globalThis.crypto) ? globalThis.crypto : null;
   if (webCrypto && typeof webCrypto.randomUUID === 'function') {
     return webCrypto.randomUUID();
@@ -104,9 +112,23 @@ export function generateConfidentialUuidV4() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
-function intentFail(code, zh, en, translate) {
+function intentFail(code: string, zh: string, en: string, translate: NearTranslate | null): never {
   const message = typeof translate === 'function' ? translate(zh, en) : en;
   throw new ConfidentialIntentError(code, message);
+}
+
+/** 机密意图有效载荷（NEP-413 message/nonce/recipient）。 */
+export interface ConfidentialIntentPayload {
+  message: string;
+  nonce: string;
+  recipient: string;
+  [field: string]: unknown;
+}
+
+/** near.com 下发的 NEP-413 意图包装。 */
+export interface ConfidentialGeneratedIntent {
+  standard?: unknown;
+  payload?: ConfidentialIntentPayload | null;
 }
 
 /**
@@ -115,11 +137,23 @@ function intentFail(code, zh, en, translate) {
  * - recipient（校验合约）必须等于期望合约；
  * - expectedRecipient 非空时，意图里第一个 transfer 的 receiver_id 必须一致（防中间人改收款地址）。
  */
+/** `assertConfidentialIntentPayload` 入参。 */
+export interface ConfidentialIntentParams {
+  generatedIntent?: ConfidentialGeneratedIntent | null;
+  expectedRecipient?: string;
+  expectedContract?: string;
+}
+
+/** 文案翻译注入（可选；缺省用英文）。 */
+export interface ConfidentialTranslateOptions {
+  translate?: NearTranslate | null;
+}
+
 export function assertConfidentialIntentPayload({
   generatedIntent = null,
   expectedRecipient = '',
   expectedContract = CONFIDENTIAL_VERIFYING_CONTRACT
-} = {}, { translate = null } = {}) {
+}: ConfidentialIntentParams = {}, { translate = null }: ConfidentialTranslateOptions = {}): ConfidentialIntentPayload {
   if (!generatedIntent || generatedIntent.standard !== 'nep413' || !generatedIntent.payload) {
     intentFail('CONFIDENTIAL_INTENT_INVALID', '无效的 NEP-413 机密意图负载', 'Invalid confidential NEP-413 intent payload', translate);
   }
@@ -136,7 +170,7 @@ export function assertConfidentialIntentPayload({
     );
   }
   if (expectedRecipient) {
-    let parsedMsg = null;
+    let parsedMsg: { intents?: Array<{ intent?: unknown; receiver_id?: unknown }> } | null = null;
     try { parsedMsg = JSON.parse(payload.message); } catch (_) { parsedMsg = null; }
     const transferAct = parsedMsg && Array.isArray(parsedMsg.intents) ? parsedMsg.intents[0] : null;
     if (!transferAct || transferAct.intent !== 'transfer' || transferAct.receiver_id !== expectedRecipient) {
@@ -150,6 +184,33 @@ export function assertConfidentialIntentPayload({
  * 签名 near.com 下发的 NEP-413 机密意图。
  * 私钥只透传给注入的签名端口（`signNep413`），本模块不保存。
  */
+/** 注入的 NEP-413 签名端口（只返回签名与公钥）。 */
+export interface ConfidentialSignerPort {
+  (params: {
+    message: string;
+    recipient: string;
+    nonceBytes: unknown;
+    nearPrivateSeedHex: string;
+    nearPublicKey: string;
+  }): Promise<{ publicKey?: unknown; signature?: unknown }>;
+}
+
+/** `signConfidentialNep413Intent` 入参。 */
+export interface ConfidentialSignIntentParams extends ConfidentialIntentParams {
+  nearPrivateSeedHex?: string;
+  nearPublicKey?: string;
+  signNep413?: ConfidentialSignerPort | null;
+  translate?: NearTranslate | null;
+}
+
+/** 签名后的机密意图（standard + payload + 公钥/签名）。 */
+export interface ConfidentialSignedIntent {
+  standard: 'nep413';
+  payload: { message: string; nonce: string; recipient: string };
+  public_key: unknown;
+  signature: unknown;
+}
+
 export async function signConfidentialNep413Intent({
   generatedIntent = null,
   expectedRecipient = '',
@@ -158,7 +219,7 @@ export async function signConfidentialNep413Intent({
   nearPublicKey = '',
   signNep413 = null,
   translate = null
-} = {}) {
+}: ConfidentialSignIntentParams = {}): Promise<ConfidentialSignedIntent> {
   const payload = assertConfidentialIntentPayload(
     { generatedIntent, expectedRecipient, expectedContract },
     { translate }

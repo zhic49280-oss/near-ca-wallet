@@ -10,7 +10,7 @@ import {
   buildDeleteKeyAction,
   deleteNearAccessKey,
   rotateNearAccessKey
-} from '../../src/chains/near/keys.mjs';
+} from '../../src/chains/near/keys.ts';
 import { base58Encode } from '../../src/chains/near/transfer.ts';
 
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');

@@ -12,8 +12,8 @@ import {
   NEAR_FT_TRANSFER_GAS,
   assertNearFtTransferTargets,
   planNearFtTransferStorage
-} from './ft-transfer.mjs';
-import { say } from './errors.mjs';
+} from './ft-transfer.ts';
+import { say } from './errors.ts';
 import type {
   NearAction,
   NearBatchOutcome,

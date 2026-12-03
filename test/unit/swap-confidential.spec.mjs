@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
 import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
 import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
-import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
+import * as nearConfidentialChains from '../../src/chains/near/confidential.ts';
 import {
   CONFIDENTIAL_SWAP_COMPOSITE,
   CONFIDENTIAL_SWAP_PENDING,
@@ -41,7 +41,7 @@ import {
   assertConfidentialIntentPayload,
   signConfidentialNep413Intent,
   ConfidentialIntentError
-} from '../../src/chains/near/confidential.mjs';
+} from '../../src/chains/near/confidential.ts';
 
 const NOW = 1_700_000_000_000;
 

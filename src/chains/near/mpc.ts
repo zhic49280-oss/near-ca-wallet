@@ -30,7 +30,9 @@ export const NEAR_MPC_SOLANA_DOMAIN = NEAR_MPC_DOMAINS.ed25519;
 export const NEAR_MPC_EVM_PATH = 'ethereum-1';
 
 export class NearMpcError extends Error {
-  constructor(code, message) {
+  declare code: string;
+
+  constructor(code: string, message?: string) {
     super(message || code);
     this.name = 'NearMpcError';
     this.code = code;
@@ -38,14 +40,14 @@ export class NearMpcError extends Error {
 }
 
 /** 网络归一化：只接受 mainnet / testnet，其它值显式报错（不静默回退到主网）。 */
-export function normalizeNearMpcNetwork(network) {
+export function normalizeNearMpcNetwork(network: unknown): string {
   const raw = String(network || 'mainnet').trim().toLowerCase();
   if (raw === 'mainnet' || raw === 'testnet') return raw;
   throw new NearMpcError('NEAR_MPC_NETWORK_INVALID', `Unsupported NEAR network for MPC: ${network}`);
 }
 
 /** NEAR 账户 ID 合法性（命名账户 / 64 位隐式账户），MPC 派生前置校验。 */
-export function normalizeNearMpcAccountId(accountId) {
+export function normalizeNearMpcAccountId(accountId: unknown): string {
   const id = String(accountId || '').trim().toLowerCase();
   if (!id) {
     throw new NearMpcError('NEAR_MPC_ACCOUNT_REQUIRED', 'nearAccountId is required for MPC address derivation');
@@ -59,15 +61,23 @@ export function normalizeNearMpcAccountId(accountId) {
 }
 
 /** 网络 → v1.signer 合约名。 */
-export function resolveNearMpcSignerContract(network = 'mainnet') {
-  return NEAR_MPC_SIGNER_CONTRACTS[normalizeNearMpcNetwork(network)];
+export function resolveNearMpcSignerContract(network: unknown = 'mainnet'): string {
+  return NEAR_MPC_SIGNER_CONTRACTS[normalizeNearMpcNetwork(network) as keyof typeof NEAR_MPC_SIGNER_CONTRACTS];
 }
 
 /**
  * 派生 NEAR 主账户控制的外部链地址（EVM + Solana）。
  * 返回结构与旧 `deriveNearMpcAllAddresses` 完全一致，便于上层平滑替换。
  */
-export function deriveNearMpcAddresses(accountId, { network = 'mainnet', evmPath, solPath, includeLegacy = false } = {}) {
+/** `deriveNearMpcAddresses` 入参（路径可覆盖，网络只允许 mainnet / testnet）。 */
+export interface NearMpcAllAddressOptions {
+  network?: unknown;
+  evmPath?: string;
+  solPath?: string;
+  includeLegacy?: boolean;
+}
+
+export function deriveNearMpcAddresses(accountId: unknown, { network = 'mainnet', evmPath, solPath, includeLegacy = false }: NearMpcAllAddressOptions = {}): Record<string, unknown> {
   const net = normalizeNearMpcNetwork(network);
   const id = normalizeNearMpcAccountId(accountId);
   return crypto.deriveNearMpcAllAddresses(id, {
@@ -80,7 +90,13 @@ export function deriveNearMpcAddresses(accountId, { network = 'mainnet', evmPath
 }
 
 /** 派生单个链的 MPC 地址（EVM / Solana / 历史 Pearl、BTC）。 */
-export function deriveNearMpcChainAddress(chain, accountId, { network = 'mainnet', path } = {}) {
+/** `deriveNearMpcChainAddress` 入参（path 省略时按链取默认路径）。 */
+export interface NearMpcChainAddressOptions {
+  network?: unknown;
+  path?: string;
+}
+
+export function deriveNearMpcChainAddress(chain: unknown, accountId: unknown, { network = 'mainnet', path }: NearMpcChainAddressOptions = {}): Record<string, unknown> {
   const net = normalizeNearMpcNetwork(network);
   const id = normalizeNearMpcAccountId(accountId);
   const options = { network: net, signerContract: resolveNearMpcSignerContract(net) };
@@ -109,7 +125,7 @@ export const NEAR_MPC_ECDSA_DIGEST_BYTES = 32;
 
 const HEX_RE = /^[0-9a-fA-F]*$/;
 
-function hexToByteArray(hex) {
+function hexToByteArray(hex: unknown): number[] | null {
   const clean = String(hex || '');
   if (!HEX_RE.test(clean) || clean.length % 2 !== 0) return null;
   const out = new Array(clean.length / 2);
@@ -117,7 +133,7 @@ function hexToByteArray(hex) {
   return out;
 }
 
-function bytesToHexString(bytes) {
+function bytesToHexString(bytes: number[]): string {
   return bytes.map((b) => Number(b).toString(16).padStart(2, '0')).join('');
 }
 
@@ -125,7 +141,7 @@ function bytesToHexString(bytes) {
  * 归一到 32 字节摘要（hex 字符串 / Uint8Array / number[]）。
  * 长度或格式不对一律抛稳定 code：绝不 padding、绝不截断成“看起来对”的载荷。
  */
-export function normalizeMpcDigest32(payloadHash32Bytes) {
+export function normalizeMpcDigest32(payloadHash32Bytes: unknown): number[] {
   if (typeof payloadHash32Bytes === 'string') {
     const bytes = hexToByteArray(payloadHash32Bytes);
     if (!bytes || bytes.length !== NEAR_MPC_ECDSA_DIGEST_BYTES) {
@@ -143,7 +159,7 @@ export function normalizeMpcDigest32(payloadHash32Bytes) {
 }
 
 /** 归一到 EdDSA 载荷 hex（≤1232 字节）：返回不带 0x 的小写十六进制。 */
-export function normalizeMpcEddsaPayload(payloadInput) {
+export function normalizeMpcEddsaPayload(payloadInput: unknown): string {
   let bytes = null;
   if (typeof payloadInput === 'string') {
     bytes = hexToByteArray(payloadInput);
@@ -171,7 +187,25 @@ export function normalizeMpcEddsaPayload(payloadInput) {
  * - domainId = 0（secp256k1）：payload_v2.Ecdsa（32 字节 hex）
  * - domainId 省略：历史格式 { payload: [..bytes], path, key_version }（主网兼容）
  */
-export function buildMpcSignRequest({ payloadHash32Bytes, payloadBytes = null, path = 'ethereum-1', domainId = null, keyVersion = 0 } = {}) {
+/** `buildMpcSignRequest` 入参（domainId 省略时走历史 payload 格式）。 */
+export interface MpcSignRequestParams {
+  payloadHash32Bytes?: unknown;
+  payloadBytes?: unknown;
+  path?: string;
+  domainId?: number | string | null;
+  keyVersion?: number;
+}
+
+/** v1.signer `sign` 调用参数（`requestBody` 原样序列化进合约调用）。 */
+export interface MpcSignRequest {
+  isEddsa: boolean;
+  domainId: number;
+  path: string;
+  keyVersion: number;
+  requestBody: Record<string, unknown>;
+}
+
+export function buildMpcSignRequest({ payloadHash32Bytes, payloadBytes = null, path = 'ethereum-1', domainId = null, keyVersion = 0 }: MpcSignRequestParams = {}): MpcSignRequest {
   const numericalDomain = domainId === null || domainId === undefined ? null : Number(domainId);
   if (numericalDomain === NEAR_MPC_DOMAINS.ed25519) {
     const raw = payloadBytes !== null && payloadBytes !== undefined ? payloadBytes : payloadHash32Bytes;
@@ -225,18 +259,24 @@ export function buildMpcSignRequest({ payloadHash32Bytes, payloadBytes = null, p
 }
 
 /** v1.signer 回执 SuccessValue(base64) → JSON（非 JSON/空值返回 null，绝不猜测签名内容）。 */
-export function decodeMpcSuccessValueJson(successValueB64, { decodeBase64 = null, decodeText = null } = {}) {
+/** `decodeMpcSuccessValueJson` 的 base64 / 文本解码注入端口。 */
+export interface MpcSuccessDecodeOptions {
+  decodeBase64?: ((b64: string) => Uint8Array) | null;
+  decodeText?: ((bytes: Uint8Array) => string) | null;
+}
+
+export function decodeMpcSuccessValueJson(successValueB64: unknown, { decodeBase64 = null, decodeText = null }: MpcSuccessDecodeOptions = {}): unknown {
   if (!successValueB64 || typeof successValueB64 !== 'string') return null;
   try {
     const toBytes = typeof decodeBase64 === 'function'
       ? decodeBase64
-      : (b64) => {
+      : (b64: string) => {
           const binary = atob(b64);
           const out = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
           return out;
         };
-    const toText = typeof decodeText === 'function' ? decodeText : (bytes) => new TextDecoder().decode(bytes);
+    const toText = typeof decodeText === 'function' ? decodeText : (bytes: Uint8Array) => new TextDecoder().decode(bytes);
     return JSON.parse(toText(toBytes(successValueB64)));
   } catch (_) {
     return null;

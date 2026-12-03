@@ -5,7 +5,7 @@ import { createSolanaContractsHost } from '../solana/contracts-host.ts';
 import { createEvmContractsHost } from '../evm/contracts-host.ts';
 import { createBitcoinContractsHost } from '../bitcoin/contracts-host.ts';
 import { createPearlContractsHost } from '../pearl/contracts-host.ts';
-import { createNearContractsHost } from '../near/contracts-host.mjs';
+import { createNearContractsHost } from '../near/contracts-host.ts';
 import { createGasContractsHost } from './gas-contracts-host.ts';
 import type {
   ContractsHostFactory,

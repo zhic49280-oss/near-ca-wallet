@@ -1,9 +1,9 @@
 // Chains 层 · 旧分片 chain-contracts 的完整宿主编排（供 Node/测试同步初始化 9 个宿主）。
 // 浏览器首屏走 ./contracts-host-boot.ts，由各懒加载功能包按需挂载 refdex / staking / storage。
 import { createBootContractsHosts, attachContractsSubHosts } from './contracts-host-boot.ts';
-import { createNearRefDexContractsHost } from '../near/refdex-contracts-host.mjs';
-import { createNearStakingContractsHost } from '../near/staking-contracts-host.mjs';
-import { createNearStorageContractsHost } from '../near/storage-contracts-host.mjs';
+import { createNearRefDexContractsHost } from '../near/refdex-contracts-host.ts';
+import { createNearStakingContractsHost } from '../near/staking-contracts-host.ts';
+import { createNearStorageContractsHost } from '../near/storage-contracts-host.ts';
 import * as stakingPoolsModule from '../../infra/staking-pools.mjs';
 import type { ContractsHostFactory, ContractsHostOptions, ContractsHosts, StakingPool } from './contracts.ts';
 

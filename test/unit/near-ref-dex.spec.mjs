@@ -1,12 +1,12 @@
-// Chains 层 · Ref Finance / Rhea DCL（src/chains/near/ref-dex.mjs）真实行为测试。
+// Chains 层 · Ref Finance / Rhea DCL（src/chains/near/ref-dex.ts）真实行为测试。
 // 全部通过模块导出函数 + 注入的假节点/假 API 完成；成交金额与滑点边界用已知答案对照。
 import { describe, it, expect, vi } from 'vitest';
-import * as refDexMod from '../../src/chains/near/ref-dex.mjs';
+import * as refDexMod from '../../src/chains/near/ref-dex.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
-import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
+import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.ts';
 import * as infraMod from '../../src/infra/index.mjs';
 
-vi.mock('../../src/chains/near/ref-dex.mjs', { spy: true });
+vi.mock('../../src/chains/near/ref-dex.ts', { spy: true });
 import {
   DCL_CONTRACT_ID,
   KNOWN_REF_V2_POOLS,
@@ -20,7 +20,7 @@ import {
   quoteNearRefFinanceSwap,
   resolveKnownOrApiRefV2PoolId,
   resolveNearDclPoolIds
-} from '../../src/chains/near/ref-dex.mjs';
+} from '../../src/chains/near/ref-dex.ts';
 
 const USDC = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 const QTC = 'qtc.omft.near';

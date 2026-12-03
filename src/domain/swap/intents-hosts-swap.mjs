@@ -8,7 +8,7 @@ import * as intentsRelayPublishModule from './intents-relay-publish.mjs';
 import * as intentsSmartHubClientModule from './intents-smarthub-client.ts';
 import * as nearPairModule from './near-pair.mjs';
 import * as nearSmartRouterModule from './near-smart-router.mjs';
-import * as refDexModule from '../../chains/near/ref-dex.mjs';
+import * as refDexModule from '../../chains/near/ref-dex.ts';
 import { createIntentsConfidentialHost } from './intents-confidential-host.mjs';
 import { createIntentsPairHost } from './intents-pair-host.mjs';
 import { createIntentsBridgeHost } from './intents-bridge-host.mjs';

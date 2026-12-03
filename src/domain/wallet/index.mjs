@@ -16,8 +16,8 @@ import * as balanceSyncFlow from './balance-sync-flow.ts';
 import * as walletBalances from './balances.ts';
 import * as tokenList from './token-list.mjs';
 import * as tokenPicker from './token-picker.mjs';
-import * as nearKeysChains from '../../chains/near/keys.mjs';
-import * as nearKeysOpsChains from '../../chains/near/keys-ops.mjs';
+import * as nearKeysChains from '../../chains/near/keys.ts';
+import * as nearKeysOpsChains from '../../chains/near/keys-ops.ts';
 import * as nearAccountChains from '../../chains/near/account.ts';
 // WalletConnect：Domain 只做「请求→计划→交链层签名」编排，签名能力全部在 Chains 的 wc-signer 内，
 // 私钥不经过 Domain。这里按 nearKeys/nearAccount 的既有做法由组合根转发，Domain 用例模块本身不 import src/chains。
@@ -27,12 +27,12 @@ import * as wcRequest from './wc-request.ts';
 import * as wcRequestFlow from './wc-request-flow.mjs';
 import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
 import * as wcSolanaSigner from '../../chains/solana/wc-signer.ts';
-import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
+import * as wcNearSigner from '../../chains/near/wc-signer.ts';
 // WalletConnect 端口工厂（Domain↔Chains 组合根的唯一实现）：由本出口转发给旧分片 230，
 // 与 wcChains 同一模式，Domain 用例模块本身不 import src/chains。
 import * as wcEvmPorts from '../../chains/evm/wc-ports.mjs';
 import * as wcSolanaPorts from '../../chains/solana/wc-ports.ts';
-import * as wcNearPorts from '../../chains/near/wc-ports.mjs';
+import * as wcNearPorts from '../../chains/near/wc-ports.ts';
 import * as onboarding from './onboarding.mjs';
 import * as txFlow from './tx-flow.mjs';
 import * as txFlowPlan from './tx-flow-plan.mjs';

@@ -2,10 +2,10 @@
 // 直接取到 src/chains/near/{account,ref-dex,keys}.mjs 唯一实现，且 Domain 出口与 Chains 模块不泄漏私钥/钱包字段。
 import { describe, it, expect } from 'vitest';
 import * as accountChains from '../../src/chains/near/account.ts';
-import * as refDexChains from '../../src/chains/near/ref-dex.mjs';
-import * as keysChains from '../../src/chains/near/keys.mjs';
-import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
-import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
+import * as refDexChains from '../../src/chains/near/ref-dex.ts';
+import * as keysChains from '../../src/chains/near/keys.ts';
+import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
+import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.ts';
 
 function makeMinimalRt() {
   return {

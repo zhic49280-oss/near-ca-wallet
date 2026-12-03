@@ -5,8 +5,52 @@
 
 import { NEAR_EXPLORER_TX } from './transfer.ts';
 
+/** 文案翻译端口。 */
+type NearTranslateFn = (zh: string, en: string) => string;
+
+/** 质押会话使用的链上池配置（只读取本模块用到的字段）。 */
+interface NearStakePool {
+  chain?: unknown;
+  id?: unknown;
+  decimals?: unknown;
+  tokenContract?: unknown;
+  contract?: unknown;
+  method?: unknown;
+  isBurrowSupply?: unknown;
+  isNativeWrapSupply?: unknown;
+  isTokenStake?: unknown;
+  isLockConvert?: unknown;
+  lockTiers?: unknown;
+  [field: string]: unknown;
+}
+
+/** `nearCall` 端口入参（签名 + 广播由调用方完成）。 */
+interface NearStakeCallParams {
+  receiverId?: unknown;
+  methodName?: unknown;
+  argsJson?: unknown;
+  gas?: unknown;
+  depositYocto?: unknown;
+  [field: string]: unknown;
+}
+
+/** 质押会话注入端口（余额/Gas 前置校验、签名广播全部由调用方给）。 */
+interface NearStakeSessionPorts {
+  nearCall: (call: NearStakeCallParams) => Promise<unknown>;
+  translate?: unknown;
+  readChainBalance?: ((chain: string) => unknown) | null;
+  fromBaseUnits?: ((value: string, decimals: number) => unknown) | null;
+  readWrappedRaw?: ((tokenContract: string) => Promise<unknown>) | null;
+  ensureStorage?: ((params: { tokenContract: string; depositYocto: string }) => Promise<unknown>) | null;
+  [field: string]: unknown;
+}
+
 export class NearStakeError extends Error {
-  constructor(code, message, details = {}) {
+  declare code: string;
+  declare details: Record<string, unknown>;
+  [key: string]: unknown;
+
+  constructor(code: string, message?: string, details: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'NearStakeError';
     this.code = code;
@@ -29,7 +73,7 @@ export const NEAR_STAKE_LOCK_TIERS = Object.freeze([15, 45, 91, 181]);
 /** RHEA 锁仓目标代币（Oneshot 消息里的 target_token_id）。 */
 export const NEAR_LOCK_CONVERT_TARGET = 'token.rhealab.near';
 
-function positiveAmount(amountYocto) {
+function positiveAmount(amountYocto: unknown): string {
   const text = String(amountYocto === undefined || amountYocto === null ? '' : amountYocto).trim();
   if (!/^\d+$/.test(text) || BigInt(text) <= 0n) {
     throw new NearStakeError('NEAR_STAKE_AMOUNT_INVALID', 'Stake amount must be a positive integer string');
@@ -38,9 +82,9 @@ function positiveAmount(amountYocto) {
 }
 
 /** 锁仓档位校验：必须是整数且命中池子配置（缺省 15/45/91/181）。 */
-export function resolveStakeLockTier({ lockTiers = null, lockDays } = {}) {
+export function resolveStakeLockTier({ lockTiers = null, lockDays }: { lockTiers?: unknown; lockDays?: unknown } = {}): { days: number; allowed: number[] } {
   const configured = Array.isArray(lockTiers)
-    ? lockTiers.map((tier) => Number(tier && tier.days)).filter((d) => Number.isInteger(d) && d > 0)
+    ? lockTiers.map((tier: Record<string, unknown>) => Number(tier && tier.days)).filter((d) => Number.isInteger(d) && d > 0)
     : [];
   const allowed = configured.length > 0 ? configured : [...NEAR_STAKE_LOCK_TIERS];
   const parsed = Number(lockDays);
@@ -54,7 +98,7 @@ export function resolveStakeLockTier({ lockTiers = null, lockDays } = {}) {
 }
 
 /** RHEA Oneshot 锁仓消息（ft_transfer_call 的 msg）。 */
-export function buildLockConvertMsg({ tokenContract, days, targetTokenId = NEAR_LOCK_CONVERT_TARGET } = {}) {
+export function buildLockConvertMsg({ tokenContract, days, targetTokenId = NEAR_LOCK_CONVERT_TARGET }: { tokenContract?: unknown; days?: unknown; targetTokenId?: string } = {}): string {
   if (!tokenContract) throw new NearStakeError('NEAR_TOKEN_CONTRACT_REQUIRED', 'tokenContract is required');
   if (!Number.isInteger(Number(days)) || Number(days) <= 0) {
     throw new NearStakeError('NEAR_STAKE_LOCK_TIER_UNSUPPORTED', `Unsupported lock period: ${days} days`, { days });
@@ -69,7 +113,7 @@ export function buildLockConvertMsg({ tokenContract, days, targetTokenId = NEAR_
 }
 
 /** 原生质押：validator.pool 的 deposit_and_stake（或池子自定义方法），value = 质押金额。 */
-export function buildNativeStakeCall({ contract, method = 'deposit_and_stake', amountYocto } = {}) {
+export function buildNativeStakeCall({ contract, method = 'deposit_and_stake', amountYocto }: { contract?: unknown; method?: string; amountYocto?: unknown } = {}): NearStakeCallParams {
   if (!contract) throw new NearStakeError('NEAR_CONTRACT_REQUIRED', 'Staking contract is required');
   return {
     receiverId: contract,
@@ -81,7 +125,7 @@ export function buildNativeStakeCall({ contract, method = 'deposit_and_stake', a
 }
 
 /** wrap.near `near_deposit`：把 NEAR 差额包成 wNEAR（deposit = 差额）。 */
-export function buildNearDepositCall({ tokenContract, shortfallYocto } = {}) {
+export function buildNearDepositCall({ tokenContract, shortfallYocto }: { tokenContract?: unknown; shortfallYocto?: unknown } = {}): NearStakeCallParams {
   if (!tokenContract) throw new NearStakeError('NEAR_TOKEN_CONTRACT_REQUIRED', 'tokenContract is required');
   return {
     receiverId: tokenContract,
@@ -93,7 +137,7 @@ export function buildNearDepositCall({ tokenContract, shortfallYocto } = {}) {
 }
 
 /** NEP-141 `ft_transfer_call`：把代币转给质押/借贷合约（deposit 固定 1 yocto）。 */
-export function buildFtTransferCallCall({ tokenContract, receiverId, amountRaw, msg = '', gas } = {}) {
+export function buildFtTransferCallCall({ tokenContract, receiverId, amountRaw, msg = '', gas }: { tokenContract?: unknown; receiverId?: unknown; amountRaw?: unknown; msg?: string; gas?: string } = {}): NearStakeCallParams {
   if (!tokenContract || !receiverId) {
     throw new NearStakeError('NEAR_CONTRACT_REQUIRED', 'tokenContract and receiverId are required');
   }
@@ -121,15 +165,15 @@ export const NEAR_STAKE_GAS_RESERVE = Object.freeze({
   SUPPLY: 0.12
 });
 
-const defaultTranslateFn = (zh, en) => String(en || zh || '');
+const defaultTranslateFn = (zh: string, en: string): string => String(en || zh || '');
 
-function sayWith(translate) {
-  return typeof translate === 'function' ? translate : defaultTranslateFn;
+function sayWith(translate: unknown): NearTranslateFn {
+  return typeof translate === 'function' ? translate as NearTranslateFn : defaultTranslateFn;
 }
 
 /** 十进制金额 → 最小单位整数字符串（按精度截断，非法/零返回 '0'）。 */
-export function toRawStakeUnits(amountInput, decimals) {
-  const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
+export function toRawStakeUnits(amountInput: unknown, decimals: unknown): string {
+  const dec = Number.isInteger(decimals as number) && (decimals as number) >= 0 ? decimals as number : (Number(decimals) || 0);
   const text = String(amountInput === undefined || amountInput === null ? '' : amountInput).trim();
   if (!text || /^-/.test(text) || !/^\d*(\.\d*)?$/.test(text.replace(/^\+/, ''))) return '0';
   const num = Number(text);
@@ -140,17 +184,17 @@ export function toRawStakeUnits(amountInput, decimals) {
   return combined || '0';
 }
 
-function requireSessionPorts(ports) {
+function requireSessionPorts(ports: NearStakeSessionPorts | null | undefined): NearStakeSessionPorts {
   if (!ports || typeof ports !== 'object' || typeof ports.nearCall !== 'function') {
     throw new NearStakeError('NEAR_STAKE_PORTS_REQUIRED', 'NEAR stake session requires nearCall port');
   }
   return ports;
 }
 
-async function readWrappedRaw(ports, tokenContract) {
+async function readWrappedRaw(ports: NearStakeSessionPorts, tokenContract: unknown): Promise<bigint> {
   if (!tokenContract) return 0n;
   if (typeof ports.readWrappedRaw !== 'function') return 0n;
-  const raw = await ports.readWrappedRaw(tokenContract);
+  const raw = await ports.readWrappedRaw(tokenContract as string);
   if (raw === null || raw === undefined) return 0n;
   try {
     return BigInt(String(raw));
@@ -159,7 +203,7 @@ async function readWrappedRaw(ports, tokenContract) {
   }
 }
 
-function ensureStorageStep(ports, tokenContract, depositYocto) {
+function ensureStorageStep(ports: NearStakeSessionPorts, tokenContract: string, depositYocto: string): Promise<unknown> | undefined {
   if (typeof ports.ensureStorage !== 'function' || !tokenContract) return;
   return ports.ensureStorage({ tokenContract, depositYocto });
 }
@@ -169,7 +213,7 @@ function ensureStorageStep(ports, tokenContract, depositYocto) {
  * 每一步都真实广播；返回最后一步的 txHash。余额/Gas 前置校验由调用方端口 `readChainBalance` 提供，
  * 本函数只判「该分支要求的最低 Gas」。签名与广播全部走注入的 `nearCall`。
  */
-export async function executeNearStakeSession({ pool, amount, lockDays = 181, ports } = {}) {
+export async function executeNearStakeSession({ pool, amount, lockDays = 181, ports }: { pool?: NearStakePool | null; amount?: unknown; lockDays?: unknown; ports?: NearStakeSessionPorts | null } = {}): Promise<unknown> {
   const p = requireSessionPorts(ports);
   if (!pool || pool.chain !== 'near') {
     throw new NearStakeError('NEAR_POOL_REQUIRED', 'NEAR stake session requires a NEAR pool', { chain: pool && pool.chain });
@@ -177,7 +221,7 @@ export async function executeNearStakeSession({ pool, amount, lockDays = 181, po
   const say = sayWith(p.translate);
   const decimals = pool.decimals || 24;
   const nearGas = Number(typeof p.readChainBalance === 'function' ? p.readChainBalance('near') : 0) || 0;
-  const nearCall = (call) => p.nearCall(call);
+  const nearCall = (call: NearStakeCallParams) => p.nearCall(call);
 
   if (pool.isBurrowSupply && pool.isNativeWrapSupply) {
     if (nearGas < NEAR_STAKE_GAS_RESERVE.SUPPLY) {
@@ -208,10 +252,10 @@ export async function executeNearStakeSession({ pool, amount, lockDays = 181, po
           { available: nearGas, required: shortfallNear + NEAR_STAKE_GAS_RESERVE.SUPPLY }
         );
       }
-      await ensureStorageStep(p, pool.tokenContract, NEAR_STAKE_STORAGE_DEPOSIT.LOCK_STAKE);
+      await ensureStorageStep(p, pool.tokenContract as string, NEAR_STAKE_STORAGE_DEPOSIT.LOCK_STAKE);
       await nearCall(buildNearDepositCall({ tokenContract: pool.tokenContract, shortfallYocto: shortfall }));
     }
-    await ensureStorageStep(p, pool.contract, NEAR_STAKE_STORAGE_DEPOSIT.SUPPLY);
+    await ensureStorageStep(p, pool.contract as string, NEAR_STAKE_STORAGE_DEPOSIT.SUPPLY);
     return nearCall(buildFtTransferCallCall({
       tokenContract: pool.tokenContract,
       receiverId: pool.contract,
@@ -246,7 +290,7 @@ export async function executeNearStakeSession({ pool, amount, lockDays = 181, po
       const tier = resolveStakeLockTier({ lockTiers: pool.lockTiers, lockDays });
       msg = buildLockConvertMsg({ tokenContract: pool.tokenContract, days: tier.days });
     }
-    if (storageDeposit) await ensureStorageStep(p, pool.contract, storageDeposit);
+    if (storageDeposit) await ensureStorageStep(p, pool.contract as string, storageDeposit);
     return nearCall(buildFtTransferCallCall({
       tokenContract: pool.tokenContract,
       receiverId: pool.contract,
@@ -258,7 +302,7 @@ export async function executeNearStakeSession({ pool, amount, lockDays = 181, po
 
   return nearCall(buildNativeStakeCall({
     contract: pool.contract,
-    method: pool.method || 'deposit_and_stake',
+    method: (pool.method as string | undefined) || 'deposit_and_stake',
     amountYocto: toRawStakeUnits(amount, decimals)
   }));
 }
@@ -267,6 +311,16 @@ export async function executeNearStakeSession({ pool, amount, lockDays = 181, po
  * 验证人 unstake_all / withdraw_all：Domain 只给步骤计划，调用形状（receiver/method/gas/deposit）
  * 与广播在本模块完成。txHash 缺失一律抛错（绝不返回假成功）。
  */
+/** `runValidatorAction` 入参（Domain 只给步骤计划）。 */
+interface NearValidatorActionParams {
+  plan?: { steps?: Array<Record<string, unknown>> | null } | null;
+  accountId?: unknown;
+  publicKeyStr?: unknown;
+  privateKeyStr?: unknown;
+  signCall?: ((params: NearStakeCallParams) => Promise<unknown>) | null;
+  explorerBase?: string;
+}
+
 export async function runValidatorAction({
   plan,
   accountId,
@@ -274,8 +328,8 @@ export async function runValidatorAction({
   privateKeyStr,
   signCall,
   explorerBase = NEAR_EXPLORER_TX
-} = {}) {
-  const step = plan && Array.isArray(plan.steps) ? plan.steps[0] : null;
+}: NearValidatorActionParams = {}): Promise<{ txHash: string; explorerUrl: string; validatorId: unknown }> {
+  const step: Record<string, unknown> | null = plan && Array.isArray(plan.steps) ? plan.steps[0] : null;
   if (!step || !step.receiverId || !step.methodName) {
     throw new NearStakeError('NEAR_VALIDATOR_STEP_REQUIRED', 'Validator plan has no callable step');
   }
@@ -285,7 +339,7 @@ export async function runValidatorAction({
   if (!accountId || !publicKeyStr || !privateKeyStr) {
     throw new NearStakeError('NEAR_TX_PARAMS_MISSING', 'Missing NEAR signing credentials');
   }
-  const txHash = await signCall({
+  const txHash = await signCall!({
     accountId,
     publicKeyStr,
     privateKeyStr,

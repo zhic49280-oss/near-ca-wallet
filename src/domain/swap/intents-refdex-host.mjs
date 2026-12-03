@@ -8,7 +8,7 @@ export function createIntentsRefDexHost(opts, peers) {
   const { consts } = opts || {};
   const { NEAR_ASSET_DECIMALS, REF_SMART_ROUTER_URL, DCL_CONTRACT_ID, PRL_PEARL_ASSET_ID, PRL_NEAR_ASSET_ID, PRL_NEAR_CONTRACT, QTC_ORIGIN_ASSET_ID, QTC_NEAR_ASSET_ID, QTC_NEAR_CONTRACT, NEAR_USDC_ASSET_ID, NEAR_USDC_CONTRACT } = consts || {};
     // Ref/DCL/SmartRouter 薄 delegate（Chains/Domain）；存款地址与资产解析转至 Domain 客户端。
-    const NEAR_DCL_POOLS = lazilyDelegatedTable(() => (getSharedImplementation('nearRefDex', './chains/near/ref-dex.mjs') || {}).NEAR_DCL_POOLS);
+    const NEAR_DCL_POOLS = lazilyDelegatedTable(() => (getSharedImplementation('nearRefDex', './chains/near/ref-dex.ts') || {}).NEAR_DCL_POOLS);
 
     function nearRefDexDeps() {
       return {
@@ -21,7 +21,7 @@ export function createIntentsRefDexHost(opts, peers) {
     }
 
     async function quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null } = {}) {
-      const refDex = getSharedImplementation('nearRefDex', './chains/near/ref-dex.mjs');
+      const refDex = getSharedImplementation('nearRefDex', './chains/near/ref-dex.ts');
       if (!refDex) {
         return {
           ok: false, isDcl: true, dclContract: DCL_CONTRACT_ID, poolIds: [], amountOut: null, minAmountOut: '0',

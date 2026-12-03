@@ -31,7 +31,7 @@ import type {
   NearRpcPost,
   NearTranslate
 } from './transfer.ts';
-import { buildAddKeyAction, buildDeleteAccountAction, buildDeleteKeyAction, isFullAccessPermission } from './keys.mjs';
+import { buildAddKeyAction, buildDeleteAccountAction, buildDeleteKeyAction, isFullAccessPermission } from './keys.ts';
 
 // keys.mjs 是未迁移的 JS 叶子：默认值解构只能推断出部分字段，这里显式收窄入参形状（运行时不变）。
 const addKeyAction = buildAddKeyAction as unknown as (params: {
@@ -44,7 +44,7 @@ const deleteAccountAction = buildDeleteAccountAction as unknown as (params: {
   beneficiaryId?: string;
   translate?: NearTranslate;
 }) => NearBytesLike;
-import { NearAccountError, assertRpcPost, classifyNearRpcResponse, formatNearRpcError, say } from './errors.mjs';
+import { NearAccountError, assertRpcPost, classifyNearRpcResponse, formatNearRpcError, say } from './errors.ts';
 
 /** unknown → 普通对象视图（RPC 结果收窄入口，不改写任何字段）。 */
 function asNearRecord(value: unknown): Record<string, unknown> | null {

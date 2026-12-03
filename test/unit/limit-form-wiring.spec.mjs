@@ -5,7 +5,7 @@ import { createLimitCore } from '../../src/domain/limit/core.ts';
 import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
 import * as dclMath from '../../src/domain/limit/dcl.ts';
 import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.ts';
-import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
+import { createNearLimitOrders } from '../../src/chains/near/limit-orders.ts';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
 import { EVM_CHAINS } from '../../src/chains/evm/registry.ts';

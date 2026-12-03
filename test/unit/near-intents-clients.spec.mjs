@@ -57,7 +57,7 @@ import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-c
 import * as relayDomain from '../../src/domain/swap/relay.ts';
 import * as relayExecDomain from '../../src/domain/swap/relay-exec.ts';
 import * as confidentialDomain from '../../src/domain/swap/confidential.ts';
-import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
+import * as nearConfidentialChains from '../../src/chains/near/confidential.ts';
 
 const jsonBytes = (val) => Array.from(new TextEncoder().encode(JSON.stringify(val)));
 const fromBaseUnits = (raw, dec = 0) => {

@@ -16,7 +16,7 @@
 // forward() 用泛型转发，调用方可以显式给入参与返回类型；未指定时退化为 unknown 入参/出参。
 
 import * as evmRegistryModule from '../evm/registry.ts';
-import * as refDexModule from '../near/ref-dex-quotes.mjs';
+import * as refDexModule from '../near/ref-dex-quotes.ts';
 // 仅类型：宿主实现运行时的表面（ContractsHosts.rt / ContractsHostEnv.rt）。
 import type { ContractsRuntime } from './contracts-runtime.ts';
 

@@ -69,7 +69,7 @@ export const NEAR_LIMIT_TOKEN_META = Object.freeze({
   }
 });
 
-export function normalizeNearContract(id) {
+export function normalizeNearContract(id: unknown): string {
   const s = String(id || '').trim();
   if (!s) return '';
   if (s.toLowerCase() === 'near' || s === 'nep141:wrap.near' || s === 'limit:near:wrap.near') return 'wrap.near';
@@ -78,7 +78,7 @@ export function normalizeNearContract(id) {
   return s;
 }
 
-export function localToBaseUnits(amountInput, decimals) {
+export function localToBaseUnits(amountInput: unknown, decimals: unknown): string {
   const dec = Number(decimals) || 0;
   const str = String(amountInput || '').trim();
   const num = Number(str);
@@ -100,7 +100,7 @@ export function localToBaseUnits(amountInput, decimals) {
   return (whole + frac).replace(/^0+/, '') || '0';
 }
 
-export function localFromBaseUnits(baseStr, decimals) {
+export function localFromBaseUnits(baseStr: unknown, decimals: unknown): string {
   const dec = Number(decimals) || 0;
   const raw = String(baseStr || '0').trim();
   if (!/^\d+$/.test(raw) || /^0+$/.test(raw)) return '0';
