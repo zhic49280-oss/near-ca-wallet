@@ -1,6 +1,6 @@
 // Infra · 在途闪兑订单的分键存储与旧公共键迁移（从 caches.mjs 拆出，保持单文件职责）。
 import { STORAGE_KEYS, activeSwapOrderKey } from './keys.mjs';
-import { toStore, parseJson } from './local-store.mjs';
+import { toStore, parseJson } from './local-store.ts';
 
 export const SWAP_ORDER_TTL_MS = 24 * 3600_000;
 

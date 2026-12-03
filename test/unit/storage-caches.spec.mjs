@@ -1,7 +1,7 @@
 // 真实行为测试：src/infra/storage/caches 的 TTL / 形状校验 / 去重排序 / 旧键迁移。
 import { describe, expect, it } from 'vitest';
 import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
-import { createMemoryStore } from '../../src/infra/storage/local-store.mjs';
+import { createMemoryStore } from '../../src/infra/storage/local-store.ts';
 import {
   LIVE_TOKENS_TTL_MS,
   STAKING_METRICS_TTL_MS,

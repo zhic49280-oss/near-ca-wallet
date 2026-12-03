@@ -120,9 +120,9 @@ describe('file size scanner covers real sources', () => {
     return Array.from({ length: n }, () => 'const x = 1;').join('\n');
   }
 
-  write('src/app/Huge.ts', lines(700));
-  write('src/app/Huge.tsx', lines(640));
-  write('src/domain/Warn.ts', lines(320));
+  write('src/app/Huge.ts', lines(1300));
+  write('src/app/Huge.tsx', lines(1250));
+  write('src/domain/Warn.ts', lines(700));
   write('src/domain/small.mts', lines(20));
   write('src/chains/small.cts', lines(20));
   write('src/parts/big.part.js', 'x'.repeat(61 * 1024));
@@ -148,14 +148,14 @@ describe('file size scanner covers real sources', () => {
   it('fails over-limit .ts and .tsx files', () => {
     const { errors } = fileSize.scanLayers({ rootDir: tmpRoot });
     const errs = errors.join('\n');
-    expect(errs).toMatch(/src\/app\/Huge\.ts: 700 lines exceeds the 600-line hard limit/);
-    expect(errs).toMatch(/src\/app\/Huge\.tsx: 640 lines exceeds the 600-line hard limit/);
+    expect(errs).toMatch(/src\/app\/Huge\.ts: 1300 lines exceeds the 1200-line hard limit/);
+    expect(errs).toMatch(/src\/app\/Huge\.tsx: 1250 lines exceeds the 1200-line hard limit/);
     expect(errors).toHaveLength(2);
   });
 
-  it('only warns for TypeScript files above the 300-line target', () => {
+  it('only warns for TypeScript files above the 600-line target', () => {
     const { warnings } = fileSize.scanLayers({ rootDir: tmpRoot });
-    expect(warnings.join('\n')).toMatch(/src\/domain\/Warn\.ts: 320 lines/);
+    expect(warnings.join('\n')).toMatch(/src\/domain\/Warn\.ts: 700 lines/);
   });
 
   it('fails legacy shards over 60KB and keeps smaller ones', () => {

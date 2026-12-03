@@ -4,8 +4,8 @@
 
 import { modNormalize, modPow } from './math.mjs';
 import { concatUint8Arrays, bytesToHex, hexToBytes, getRandomBytes } from './bytes.mjs';
-import { taggedHash } from './hash.mjs';
-import { encodeBech32m } from './encoding.mjs';
+import { taggedHash } from './hash.ts';
+import { encodeBech32m } from './encoding.ts';
 
 export const SECP256K1_P = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F');
 export const SECP256K1_N = BigInt('0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141');

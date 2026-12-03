@@ -3,7 +3,7 @@
 // decodeBech32m/validatePearlAddress，唯一差异只是英文错误文案（浏览器里永远走 crypto）。
 // 地址是链语义，因此留在 Chains；UI / Domain 只拿到 { valid, error } 结果。
 
-import { validatePearlAddress as cryptoValidatePearlAddress } from '../../infra/crypto/encoding.mjs';
+import { validatePearlAddress as cryptoValidatePearlAddress } from '../../infra/crypto/encoding.ts';
 
 /**
  * 清洗矿工输入：去掉可选的 `solo:` 前缀与 `:worker` / `/worker` 后缀，保留原始大小写。

@@ -2292,3 +2292,17 @@
   5. **不新增测试、不改断言、不顺手修 bug**：既有 49 例 send 相关 Vitest + `test/09` 的 `runUnifiedSendFlow` 行为断言作为回归网。`flow.ts` 里 `gasBuf` 解构自 `gasBuffer` 的既有「落 undefined」行为按原样保留（类型上显式允许 `undefined`），留待独立卡片处理。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,710.74 kB / 606 模块）。行数 308/419/595/585，均在 600 硬上限内。
 - **风险**：① `flow.ts` 595 行、`sheet-flow.ts` 585 行已逼近 600 硬上限，再往这两个文件加逻辑前应先拆（类型抽到独立 `.ts` 是首选）；② `checkJs:false` 意味着 `.mjs` 调用方与 `.ts` 实现之间没有双向校验，端口形状漂移仍只能靠运行期守卫与测试发现；③ 类型断言集中在 `.mjs` 边界，若 `.mjs` 返回形状变化（如 reconcile 的 `gasBuffer` 改名），tsc 不会报，需要同步改断言。
+
+## 2026-12-03：Infra 底层 crypto + storage 五模块迁移 TypeScript（`src/infra/crypto`、`src/infra/storage`）
+
+- **背景**：TS 迁移已覆盖 Chains 合约面、Domain 金额面与 send 编排面，但最底层的密码学原语（哈希 / 编码 / BIP-39 / 多链派生）与本地存储适配层仍是弱类型 —— 这里任何一次字节序、截断或编码写错都会直接改地址与签名结果，且没有任何编译期约束。
+- **决定**：
+  1. **只迁 5 个纯实现模块**：`encoding` / `hash` / `bip39` / `derive` / `storage/local-store` 改 `.ts`；同目录的 `bytes` / `bip32` / `secp256k1` / `ed25519` / `near-mpc` 与聚合出口 `index.mjs` 本次不动，只把 specifier 指向新 `.ts`（避免一次性改完整层）。
+  2. **类型从真实边界长出来**：字节输入统一 `ByteInput`（与 `toUint8Array` 的运行期归一化一一对应，不新增也不放宽）；`HexString/Base58String/Bech32Address` 作为语义别名；校验类返回值用判别联合（`Bech32Decoded` / `AddressCheck` / `PearlAddressValidation` / `MnemonicValidation`）；派生结果用显式结构体（`NearDerivedKeys` / `SolanaDerivedKeys` / `EvmDerivedKeys` / `TaprootKeys` / `AllChainKeys`）；存储用 `StorageAdapterLike` / `StoreHandle` / `MemoryStore` / `StoreLike`。禁止 `any` / `@ts-ignore` / `@ts-nocheck`。
+  3. **JS / 宿主边界一律最小端口 + `as unknown as`**：Node 原生 crypto 只声明 `createHash/createHmac/pbkdf2Sync` 三个方法，`fs/path/vm` 只声明实际用到的成员，WebCrypto 的 `BufferSource` 用 `asBufferSource` 收窄（**只收窄类型，不复制字节**，共享视图的 byteOffset 语义不变）。跨 `.mjs` 的 `secpPointMultiply` / `privateKeyToTaprootAddress` / MPC 返回结构在边界一次性声明。
+  4. **保持原样而非「顺手修正」**：`decodeBech32Any.programBytes` 实际是 `number[]`（convertBits 输出）就按 `number[]` 声明；`createMemoryStore` 原本没有 `isAvailable`，`MemoryStore` 就不 extends `StoreHandle`；`StoreHandle.get` 可能返回 `undefined`（历史 adapter），类型上显式允许。
+  5. **保留 `src/infra/crypto/package.json` 与 `src/infra/storage/package.json`（`{"type":"module"}`）**：仓库根是 commonjs，Node 24 原生加载 `.ts` 会按 CJS 解析。实测证据：加文件前 `import('./src/infra/crypto/hash.ts')` 报 `Cannot use import statement outside a module`、`local-store.ts` 报 `Unexpected token 'export'`；加后五个模块均可直接 import。
+  6. **行为等价用对拍脚本证明，不靠「测试全绿」**：同载 HEAD 的 `.mjs` 与迁移后 `.ts`，650 组输入（空/1/55/64/136/1000 字节、HMAC 多种 key 长度、Base58/Bech32 各版本与 program 长度、EVM/Solana/BTC/TRON/NEAR/Pearl/QTC 地址判定、BIP39 校验与 PBKDF2、全部派生同步+异步、local-store 全 API 与抛错降级）序列化结果 0 差异；五个模块导出名集合 md5 逐一一致。脚本一次性使用，不进仓库。
+  7. **修掉 HEAD 上的门禁测试红灯**：`test/unit/guard-baselines.spec.mjs` 仍按 600/300 旧阈值造样例，c17c75b 把门禁放宽到 1200/600 后该用例在 HEAD 上必失败；按现行阈值更新样例文件与断言（1300/1250 触发硬限、700 触发告警），不改门禁脚本本身。
+- **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（deps 613 模块 0 违规、file-size OK 0 warning、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,711.36 kB / 606 模块）。行数 443/405/399/356/260，均在 600 目标内。
+- **风险**：① `checkJs:false` 下 `.mjs` 调用方与 `.ts` 实现之间没有双向校验，`bip32/ed25519/near-mpc` 返回形状漂移 tsc 不会报；② 对拍脚本不入库，后续改动这批模块需重跑同类对拍或依赖 vitest 向量；③ 新增两个目录级 `package.json` 后，任何直接 `require()` 这些 `.ts` 的 CJS 代码都会失败（当前仓库无此调用）。

@@ -3,9 +3,9 @@
 // 规范对照：RFC 8032 §7.1 测试向量、SLIP-0010 ed25519 测试向量（见 test/unit/crypto-vectors.spec.mjs）。
 
 import { modNormalize, modPow } from './math.mjs';
-import { sha512Bytes, sha512BytesAsync, cryptoHmacSha512Sync, cryptoHmacSha512Async } from './hash.mjs';
+import { sha512Bytes, sha512BytesAsync, cryptoHmacSha512Sync, cryptoHmacSha512Async } from './hash.ts';
 import { toUint8Array, concatUint8Arrays, bytesToHex, hexToBytes } from './bytes.mjs';
-import { base58Decode } from './encoding.mjs';
+import { base58Decode } from './encoding.ts';
 
 export const ED_P = (1n << 255n) - 19n;
 export const ED_L = (1n << 252n) + 27742317777372353535851937790883648493n;

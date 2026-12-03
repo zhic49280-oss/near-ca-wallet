@@ -2,7 +2,7 @@
 // 依赖规则：只依赖 ./hash.mjs（HMAC-SHA512）/ ./secp256k1.mjs / ./bytes.mjs；不触网。
 // 规范对照：BIP-32 官方测试向量（见 test/unit/crypto-vectors.spec.mjs）。
 
-import { cryptoHmacSha512Sync, cryptoHmacSha512Async } from './hash.mjs';
+import { cryptoHmacSha512Sync, cryptoHmacSha512Async } from './hash.ts';
 import { SECP256K1_N, secpMod, secpPointMultiply } from './secp256k1.mjs';
 import { bytesToHex, hexToBytes } from './bytes.mjs';
 

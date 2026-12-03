@@ -4,7 +4,7 @@
 // 这里绝不把 secret 暂存到任何模块级变量；secret 只作为参数透传给调用方注入的写入函数。
 
 import { STORAGE_KEYS } from './keys.mjs';
-import { toStore, safeGet, readJson, writeJson, isPlainObject } from './local-store.mjs';
+import { toStore, safeGet, readJson, writeJson, isPlainObject } from './local-store.ts';
 
 /**
  * 一次性读出钱包相关的全部原始块，供 Domain 的 planWalletLoad 判定来源。

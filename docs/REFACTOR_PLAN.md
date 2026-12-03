@@ -104,6 +104,15 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P8 · Infra 底层 crypto + storage 五模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-df3025a4`，子代理 worktree 产出）**：`crypto/encoding`(390→443)、`crypto/hash`(374→405)、`crypto/bip39`(343→399)、`crypto/derive`(212→356)、`storage/local-store`(201→260) 改 `.ts`；同目录其余 `.mjs` 与两个聚合出口 `index.mjs` 保持 JS，只改 specifier。
+  - 类型面：`ByteInput`（字节输入，与 `toUint8Array` 归一化范围一一对应）、`HexString/Base58String/Bech32Address` 语义别名、`Bech32Decoded`/`AddressCheck`/`PearlAddressValidation`/`MnemonicValidation` 判别联合、`MnemonicInput`、`NearDerivedKeys`/`SolanaDerivedKeys`/`EvmDerivedKeys`/`TaprootKeys`/`AllChainKeys` 结构体、`StorageAdapterLike`/`StoreHandle`/`MemoryStore`/`StoreLike`；Node 原生 crypto / WebCrypto / `localStorage` 边界只声明最小端口 + `as unknown as`，零 `any`/`@ts-ignore`/`@ts-nocheck`。同步/异步签名逐字保留。
+  - 新增 `src/infra/crypto/package.json` 与 `src/infra/storage/package.json`（`{"type":"module"}`）：实测加文件前 `import('./src/infra/crypto/hash.ts')` 报 `Cannot use import statement outside a module`、`local-store.ts` 报 `Unexpected token 'export'`，加后均可原生加载。
+  - 行为零变化证据：一次性对拍脚本同载 HEAD `.mjs` 与迁移后 `.ts`，650 组输入（哈希/HMAC/Base58/Bech32/地址判定/BIP39/全部派生同步+异步/local-store 全 API 含抛错降级）序列化结果 0 差异；五个模块导出名集合 md5 与迁移前一致（13/10/8/13/13）。
+  - specifier 同步 13 个 src 文件 + 8 个 test 文件；`infra/crypto/{encoding,hash,bip39,derive}.mjs`、`infra/storage/local-store.mjs` 全仓残留 0（含同目录相对 `./xxx.mjs`）。
+  - **顺带修基线红灯**：`test/unit/guard-baselines.spec.mjs` 仍断言 c17c75b 之前的 600/300 阈值（HEAD 上本就失败），按现行 1200/600 门禁更新样例文件与断言，不改门禁脚本。
+  - 验证（worktree 实测）：`npm run typecheck` / `npm run build` / `npm run check` 全 exit 0（deps 613 模块 0 违规、file-size OK、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,711.36 kB / 606 模块）。
+  - 风险：`bip39.ts` / `encoding.ts` 已近 400 行但离 600 目标仍有空间；`checkJs:false` 下 `.mjs` 调用方（secp256k1/ed25519/near-mpc 等）与 `.ts` 之间仍无双向校验，跨 `.mjs` 返回形状漂移只能靠运行期与对拍脚本发现。
+
 - **P7 · Domain send 执行路径六模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-fae931ff`，子代理 worktree 产出 + 主仓复核）**：`execute`(154→285)、`submission`(171→316)、`send-asset`(164→268)、`gas-reconcile`(302→488)、`evm-call`(311→530)、`solana-transfer`(336→569)，`index.mjs`/`sheet.mjs`/`input.mjs` 等保持 .mjs。
   - 复用 send 目录的 `package.json {"type":"module"}`；specifier 全仓残留 0；tsconfig include 扩到 20 个 .ts。
   - **门禁修复（重要）**：`.dependency-cruiser.cjs` 的 `domain-evm-use-cases-no-concrete-chains` 从 `\.mjs$` 扩为 `\.(mjs|ts)$` —— 否则 `evm-call` 改名后该规则静默失效（Domain 可绕过端口直接 import 具体链实现）。

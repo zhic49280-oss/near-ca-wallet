@@ -7,42 +7,42 @@
 //
 // 目录职责：
 //   bytes.mjs     字节 / hex / base64 / 随机源 / Borsh 原语
-//   hash.mjs      SHA-256 / SHA-512 / Keccak-256 / SHA3-256 / HMAC-SHA512 / tagged hash
-//   bip39.mjs     BIP-39 词库、助记词生成与校验、PBKDF2 种子
-//   encoding.mjs  Base58 / Base58Check / Bech32(m) / EIP-55 / 各链地址格式
+//   hash.ts       SHA-256 / SHA-512 / Keccak-256 / SHA3-256 / HMAC-SHA512 / tagged hash
+//   bip39.ts      BIP-39 词库、助记词生成与校验、PBKDF2 种子
+//   encoding.ts   Base58 / Base58Check / Bech32(m) / EIP-55 / 各链地址格式
 //   secp256k1.mjs secp256k1 点运算、BIP-340 Schnorr、BIP-341/86 Taproot 地址
 //   bip32.mjs     BIP-32 主密钥与路径派生
 //   ed25519.mjs   Ed25519 签名/验签、SLIP-0010（ed25519 全硬化）
 //   near-mpc.mjs  NEAR v1.signer MPC 加法密钥派生（纯密钥材料，无 RPC；链策略见 src/chains/near/mpc.mjs）
-//   derive.mjs    助记词 → 各链私钥/地址的确定性派生
+//   derive.ts     助记词 → 各链私钥/地址的确定性派生
 
 import { concatUint8Arrays, bytesToHex, hexToBytes, bytesToBase64, base64ToBytes } from './bytes.mjs';
 import { encodeBorshString, encodeU32LE, encodeU64LE, encodeU128LE } from './bytes.mjs';
-import { sha256Bytes, sha256BytesAsync, sha512Bytes, sha512BytesAsync, keccak256Bytes, sha3_256Bytes } from './hash.mjs';
-import { cryptoHmacSha512Sync, cryptoHmacSha512Async, taggedHash } from './hash.mjs';
-import { getBip39Wordlist, getBip39WordSet, generateMnemonic, validateMnemonic } from './bip39.mjs';
-import { cryptoPbkdf2Sync, cryptoPbkdf2Async, clearPbkdf2Cache } from './bip39.mjs';
-import { base58Encode, base58Decode, base58CheckDecode, encodeBech32m, decodeBech32, decodeBech32m } from './encoding.mjs';
-import { validatePearlAddress, eip55ChecksumAddress, validateChainAddress, detectAddressNetwork } from './encoding.mjs';
+import { sha256Bytes, sha256BytesAsync, sha512Bytes, sha512BytesAsync, keccak256Bytes, sha3_256Bytes } from './hash.ts';
+import { cryptoHmacSha512Sync, cryptoHmacSha512Async, taggedHash } from './hash.ts';
+import { getBip39Wordlist, getBip39WordSet, generateMnemonic, validateMnemonic } from './bip39.ts';
+import { cryptoPbkdf2Sync, cryptoPbkdf2Async, clearPbkdf2Cache } from './bip39.ts';
+import { base58Encode, base58Decode, base58CheckDecode, encodeBech32m, decodeBech32, decodeBech32m } from './encoding.ts';
+import { validatePearlAddress, eip55ChecksumAddress, validateChainAddress, detectAddressNetwork } from './encoding.ts';
 import { secpPointAdd, secpPointMultiply, signSchnorrBip340, verifySchnorrBip340 } from './secp256k1.mjs';
 import { ed25519PublicKeyFromSeedAsync, ed25519SignAsync, ed25519VerifyAsync } from './ed25519.mjs';
-import { deriveNearFromSeed, deriveNearFromSeedAsync, deriveSolanaFromSeedAsync, deriveEvmFromSeedAsync } from './derive.mjs';
-import { derivePearlFromSeed, derivePearlFromSeedAsync, deriveBitcoinFromSeed, deriveBitcoinFromSeedAsync } from './derive.mjs';
-import { deriveCandidatePearlAddressesAsync, deriveAllChainKeysAsync } from './derive.mjs';
+import { deriveNearFromSeed, deriveNearFromSeedAsync, deriveSolanaFromSeedAsync, deriveEvmFromSeedAsync } from './derive.ts';
+import { derivePearlFromSeed, derivePearlFromSeedAsync, deriveBitcoinFromSeed, deriveBitcoinFromSeedAsync } from './derive.ts';
+import { deriveCandidatePearlAddressesAsync, deriveAllChainKeysAsync } from './derive.ts';
 import { NEAR_MPC_MAINNET_ROOT_KEY, NEAR_MPC_TESTNET_ROOT_KEY, NEAR_MPC_MAINNET_ED25519_ROOT_KEY } from './near-mpc.mjs';
 import { deriveNearMpcEvmAddress, deriveNearMpcSolanaAddress, deriveNearMpcPearlAddress } from './near-mpc.mjs';
 import { deriveNearMpcBitcoinAddress, deriveNearMpcAllAddresses } from './near-mpc.mjs';
 import { signNep413IntentMessageAsync } from './nep413.mjs';
 
 export * from './bytes.mjs';
-export * from './hash.mjs';
-export * from './bip39.mjs';
-export * from './encoding.mjs';
+export * from './hash.ts';
+export * from './bip39.ts';
+export * from './encoding.ts';
 export * from './secp256k1.mjs';
 export * from './bip32.mjs';
 export * from './ed25519.mjs';
 export * from './near-mpc.mjs';
-export * from './derive.mjs';
+export * from './derive.ts';
 export * from './nep413.mjs';
 export { clearPbkdf2Cache };
 
