@@ -364,10 +364,14 @@ test.describe('E2E 96 · 闪兑订单卡/历史列表 Preact 独占渲染', { sk
       }];
       return true;
     })()`;
-    await cdp.evalJs(NOTIFY);
+    // 先落 State（订单 + 历史），再走唯一渲染入口 —— 顺序反了会读到注入前的陈旧渲染。
     await cdp.evalJs(inject);
+    await cdp.evalJs(NOTIFY);
     await cdp.waitFor(`Boolean(document.getElementById('swap-order-card'))`, 5000, 'order card mounted');
-    await cdp.waitFor(`(document.getElementById('swap-history-list')?.children.length || 0) === 1`, 5000, 'history list rendered by one Preact subtree');
+    await cdp.waitFor(`(() => {
+      const list = document.getElementById('swap-history-list');
+      return Boolean(list) && list.children.length === 1 && /USDC ➔ PRL/.test(list.textContent || '');
+    })()`, 5000, 'history row rendered from State activityHistory');
 
     const readCard = `(() => {
       const hooks = window.__TEST_HOOKS__;
