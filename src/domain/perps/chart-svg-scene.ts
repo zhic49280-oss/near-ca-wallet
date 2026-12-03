@@ -14,7 +14,7 @@ import {
   formatPerpAxisTime
 } from './chart.ts';
 import type { CandleGeometry, PerpCandle } from './chart.ts';
-import { formatPerpPx } from './format.mjs';
+import { formatPerpPx } from './format.ts';
 
 /** 市场切片（只读最新标记价）。 */
 export interface PerpChartMarket {

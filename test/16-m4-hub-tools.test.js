@@ -96,7 +96,7 @@ test('M4.3: TP/SL 弹窗 i18n 键位不重复 colContractVol 且使用专用占�
 test('M4.4: Mining controller 深度查询结束后恢复按钮状态并给出原生 App 提示', async () => {
 
 
-  const { createMiningController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const { createMiningController } = require('../src/domain/tools/tools-ui-controller.ts');
   const miningState = { mining: { minerAddress: '', poolKey: 'auto', loading: false, telemetry: null } };
   const busyStates = [];
   const toasts = [];

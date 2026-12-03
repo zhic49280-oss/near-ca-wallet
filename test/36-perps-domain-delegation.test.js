@@ -7,7 +7,7 @@
 
 const { test, assert, uiController, state } = require('./helpers.js');
 const bundle = require('../src/app-bundle.js');
-const perpsDomain = require('../src/domain/perps/index.mjs');
+const perpsDomain = require('../src/domain/perps/index.ts');
 
 const MARKET = { name: 'BTC', markPx: 60000, szDecimals: 5, maxLeverage: 50 };
 const ACCOUNT = { availableMargin: 500, makerFeeRate: 0.00015, takerFeeRate: 0.00045 };
@@ -35,7 +35,7 @@ async function withBridgeAsync(perps, fn) {
   }
 }
 
-test('C4-PERPS: bundle 默认 Perps Domain 入口与 src/domain/perps/index.mjs 行为等价', () => {
+test('C4-PERPS: bundle 默认 Perps Domain 入口与 src/domain/perps/index.ts 行为等价', () => {
   assert.equal(typeof perpsDomain.computePerpOrderQuote, 'function');
   assert.equal(typeof perpsDomain.buildOrderbookView, 'function');
   assert.equal(typeof perpsDomain.resolveNextFundingSettlement, 'function');
@@ -133,7 +133,7 @@ test('C4-PERPS: 资金费率倒计时走 Domain 结算周期（8h 口径下文�
   }
   assert.equal(seen.length, 1, 'countdown must ask Domain for the settlement time');
   assert.ok(Number.isFinite(seen[0].now), 'DOM-free now timestamp is injected');
-  // 倒计时格式是「约定式」的：不足 1 小时 mm:ss，超过 1 小时 H:mm:ss（见 domain/perps/funding.mjs 注释）。
+  // 倒计时格式是「约定式」的：不足 1 小时 mm:ss，超过 1 小时 H:mm:ss（见 domain/perps/funding.ts 注释）。
   // 原断言无条件要求 H:mm:ss，导致每小时最后 1 小时内必红；这里改为两个分支都精确断言。
   assert.match(el.textContent, /^0\.0012% \/ (\d+:)?\d\d:\d\d$/, `unexpected countdown text: ${el.textContent}`);
   // 已知答案：格式化的两个分支都必须对（不再依赖运行时刻）

@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { useLang } from '../store/useWalletStore.js';
-import * as nearStorageDomain from '../../domain/tools/near-storage.mjs';
+import * as nearStorageDomain from '../../domain/tools/near-storage.ts';
 
 const { summarizeStorageAccounts } = nearStorageDomain;
 
@@ -18,7 +18,7 @@ if (typeof globalThis !== 'undefined' && !globalThis.__NEARCA_NEAR_STORAGE_TOOLS
 /**
  * NEAR NEP-145 存储押金回收面板 —— 视图唯一实现（原 210-near-storage 分片里的列表/空态/错误态/汇总/按钮文案全部在此）。
  *
- * 数据链路：旧分片只把 Domain 扫描结果（`domain/tools/near-storage.mjs` 的 summarize 输出）与选择态推进来，
+ * 数据链路：旧分片只把 Domain 扫描结果（`domain/tools/near-storage.ts` 的 summarize 输出）与选择态推进来，
  * 组件不再重算押金/空账本分类 —— 计数与可回收 NEAR 一律由 `summarizeStorageAccounts` 给出，金额已是 NEAR 单位（Domain 换算）。
  *
  * 外壳说明：`#near-storage-summary`、`#btn-execute-near-storage`、`#btn-refresh-near-storage` 由 sheet 外壳

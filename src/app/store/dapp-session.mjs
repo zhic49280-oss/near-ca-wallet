@@ -13,7 +13,7 @@
 import { shared } from './legacy-shared-state.mjs';
 import { $, getContracts, getCrypto, getInfra, getState, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { closeAllSheets, openSheet, syncSheetScrollLock } from './navigation-host.mjs';
-import { DAPP_PROTOCOL } from '../../domain/dapp/index.mjs';
+import { DAPP_PROTOCOL } from '../../domain/dapp/index.ts';
 import { createDappBrowserFeature } from './dapp-browser.mjs';
 
 const root = globalThis;

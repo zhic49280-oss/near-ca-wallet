@@ -14,7 +14,7 @@ import {
   computeAvgBlockTimeSec,
   parseHeroNetworkHistory,
   normalizeHeroDifficulty
-} from '../../src/domain/mining/format.mjs';
+} from '../../src/domain/mining/format.ts';
 
 describe('Domain · 挖矿格式化口径（已知答案）', () => {
   it('数字归一：缺失/非法一律 null，负数不算有效值，0 保留', () => {

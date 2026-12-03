@@ -25,7 +25,7 @@ test('Phase 4.2: computeEstimatedLiqPrice uses dynamic MMR from maxLeverage', ()
 test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validation, and chart rAF fix', async () => {
 
   // 163 实时流与交易动作已下沉 Domain（live-controller.mjs / trade-actions.mjs）：直接校验真实行为，不再匹配分片源码字符串。
-  const { createPerpLiveController, createPerpTradeActions } = require('../src/domain/perps/index.mjs');
+  const { createPerpLiveController, createPerpTradeActions } = require('../src/domain/perps/index.ts');
   const startedSessions = [];
   const liveCtrl = createPerpLiveController({
     getState: () => ({ activeTab: 'perp', perp: { subView: 'trade', selectedCoin: 'BTC', chartInterval: '15m' } }),
@@ -37,7 +37,7 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
         isFeedOpen: () => false
       })
     }),
-    domainFn: (n) => require('../src/domain/perps/index.mjs')[n],
+    domainFn: (n) => require('../src/domain/perps/index.ts')[n],
     isActive: () => true,
     evmAddress: () => '0xabc',
     formatPx: (v) => String(v),
@@ -51,23 +51,23 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   let authBusy = false;
   const actions = createPerpTradeActions({
     getState: () => ({ perp: { submitting: false, account: { positions: [{ coin: 'BTC', szi: '0.1', isLong: true }] } }, getActiveWallet: () => ({ id: 'w1' }) }),
-    flowFn: (n) => require('../src/domain/perps/index.mjs')[n],
+    flowFn: (n) => require('../src/domain/perps/index.ts')[n],
     getMarket: () => ({ name: 'BTC', markPx: 60000 }),
     getHyperliquid: () => ({ closeHlPositionMarket: async () => ({ txHash: '0x1' }) }),
     t: (zh) => zh,
     verifyAuth: async () => { authBusy = actions.isPerpActionBusy(); return false; },
-    domainFn: (n) => require('../src/domain/perps/index.mjs')[n]
+    domainFn: (n) => require('../src/domain/perps/index.ts')[n]
   });
   await actions.closePerpPositionUI('BTC');
   assert.equal(authBusy, true, 'closePerpPositionUI must hold busy lock during auth');
   assert.equal(actions.isPerpActionBusy(), false, 'busy lock must release after completion');
   // TP/SL 参考价口径已下沉 Domain：直接断言真实函数结果，不再匹配源码字符串。
-  const { resolvePerpTpSlRefPx } = require('../src/domain/perps/tpsl.mjs');
+  const { resolvePerpTpSlRefPx } = require('../src/domain/perps/tpsl.ts');
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: true, limitPrice: '59000', markPx: 60000 }), 59000, '限价单用用户限价作为 TP/SL 参考价');
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: false, limitPrice: '59000', markPx: 60000 }), 60000, '市价单用最新价作为 TP/SL 参考价');
 
   // scheduleChartRedraw 已下沉 Domain（createPerpChartController / chart-viewport.ts）：验证快速连续平移在单帧内只排一次 rAF。
-  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const { createPerpChartController } = require('../src/domain/perps/index.ts');
   const chartSt = { perp: { candles: Array.from({ length: 60 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })), chartVisibleCount: 30, chartOffsetFromEnd: 0, inspectedCandleIdx: null } };
   const hostListeners = {};
   const rafQueue = [];

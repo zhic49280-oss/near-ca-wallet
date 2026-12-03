@@ -9,8 +9,8 @@ import {
   buildOnChainMinerData,
   scorePoolCandidate,
   buildUnifiedMinerTelemetry
-} from '../../src/domain/mining/miner.mjs';
-import { createPoolConfigCache } from '../../src/domain/mining/pool-config.mjs';
+} from '../../src/domain/mining/miner.ts';
+import { createPoolConfigCache } from '../../src/domain/mining/pool-config.ts';
 
 const NOW_SEC = 1730000000;
 

@@ -360,7 +360,7 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
     leverage: 10
   };
   // 守卫本身在 Domain 纯函数里（validatePerpTpSlPrices）：负数/NaN/方向错必须抛，且不产生任何链上调用。
-  const { validatePerpTpSlPrices } = await import('../src/domain/perps/tpsl.mjs');
+  const { validatePerpTpSlPrices } = await import('../src/domain/perps/tpsl.ts');
   const cases = [
     [-5, null, 'tp_invalid'],
     [null, -1, 'sl_invalid'],

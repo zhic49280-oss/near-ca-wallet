@@ -5,8 +5,8 @@ import {
   computePerpOrderQuote,
   validatePerpOrder,
   computePerpPercentMargin
-} from '../../src/domain/perps/orders.mjs';
-import { parsePerpTpSlPrice, validatePerpTpSlPrices } from '../../src/domain/perps/tpsl.mjs';
+} from '../../src/domain/perps/orders.ts';
+import { parsePerpTpSlPrice, validatePerpTpSlPrices } from '../../src/domain/perps/tpsl.ts';
 
 // 与 Hyperliquid 精度一致的尺寸格式化器（向下取整 + 去掉尾随 0），供 Domain 注入对照。
 const hlSize = (value, dec) => {

@@ -26,7 +26,7 @@ import {
 } from '../../components/PerpTradePanel.jsx';
 import * as perps from '../../store/perps-ui.mjs';
 import hyperliquidApi from '../../store/hyperliquid.mjs';
-import { resolvePerpFundingSheetView } from '../../../domain/perps/index.mjs';
+import { resolvePerpFundingSheetView } from '../../../domain/perps/index.ts';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';
 import { patchLifecyclePorts } from '../../store/lifecycle.mjs';
 import { patchNavigationHostPorts } from '../../store/navigation-host.mjs';

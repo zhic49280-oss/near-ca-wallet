@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   buildOrderbookSideView,
   selectPerpBboPrice
-} from '../../src/domain/perps/orderbook.mjs';
+} from '../../src/domain/perps/orderbook.ts';
 import {
   normalizePerpPosition,
   summarizePerpPositions,
   resolvePerpPositionRisk,
   resolvePerpLeverageBounds,
   clampPerpLeverage
-} from '../../src/domain/perps/positions.mjs';
+} from '../../src/domain/perps/positions.ts';
 import {
   selectPerpMarket,
   parsePerpCoinName,
@@ -17,10 +17,10 @@ import {
   computePerpOpenInterestUsd,
   resolvePerpContractParams,
   resolvePerpTradeEntry
-} from '../../src/domain/perps/markets.mjs';
-import { aggregatePerpFills } from '../../src/domain/perps/fills.mjs';
-import { formatPerpChangePct } from '../../src/domain/perps/format.mjs';
-import { computePerpPercentCoinSize } from '../../src/domain/perps/orders.mjs';
+} from '../../src/domain/perps/markets.ts';
+import { aggregatePerpFills } from '../../src/domain/perps/fills.ts';
+import { formatPerpChangePct } from '../../src/domain/perps/format.ts';
+import { computePerpPercentCoinSize } from '../../src/domain/perps/orders.ts';
 
 const hlSize = (value, dec) => {
   const factor = Math.pow(10, dec);

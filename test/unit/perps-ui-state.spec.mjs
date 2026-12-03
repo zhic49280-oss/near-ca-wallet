@@ -19,7 +19,7 @@ import {
   buildPerpFillItemsView,
   buildPerpTicketMetaView,
   buildPerpTicketFallbackView
-} from '../../src/domain/perps/index.mjs';
+} from '../../src/domain/perps/index.ts';
 
 describe('domain/perps/ui-state', () => {
   it('normalizes orderType and maps TIF accurately', () => {

@@ -22,5 +22,5 @@ export {
   formatPerpPx,
   formatCompactUsd,
   computePerpTpSlSideEstimate
-} from '../domain/perps/index.mjs';
+} from '../domain/perps/index.ts';
 export { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/limit/index.ts';

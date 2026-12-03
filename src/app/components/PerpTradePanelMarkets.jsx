@@ -1,8 +1,8 @@
 import { h } from 'preact';
 import { useI18n, useWalletState } from '../store/useWalletStore.js';
 import { usePerpFavorites } from '../store/usePerpFavorites.js';
-import { filterAndSortPerpMarketSheet, parsePerpCoinName } from '../../domain/perps/markets.mjs';
-import { formatPerpPx, formatPerpVolumeUsd } from '../../domain/perps/format.mjs';
+import { filterAndSortPerpMarketSheet, parsePerpCoinName } from '../../domain/perps/markets.ts';
+import { formatPerpPx, formatPerpVolumeUsd } from '../../domain/perps/format.ts';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
 import { EmptyState } from './ui/EmptyState.jsx';
 

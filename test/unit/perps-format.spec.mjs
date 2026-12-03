@@ -6,7 +6,7 @@ import {
   formatPerpPx,
   formatCompactUsd,
   computePerpTpSlSideEstimate
-} from '../../src/domain/perps/format.mjs';
+} from '../../src/domain/perps/format.ts';
 
 describe('perps format', () => {
   it('sanitizes pinned intervals, dedupes, caps at five and falls back to defaults', () => {

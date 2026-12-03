@@ -4,8 +4,8 @@ import {
   extractKryptexDataFromHtml,
   fetchNetworkAndPoolTelemetry,
   __resetTelemetryCache
-} from '../../src/domain/mining/telemetry.mjs';
-import { createPoolConfigCache } from '../../src/domain/mining/pool-config.mjs';
+} from '../../src/domain/mining/telemetry.ts';
+import { createPoolConfigCache } from '../../src/domain/mining/pool-config.ts';
 
 function ok(data, status = 200) {
   return { ok: status >= 200 && status < 300, status, data };

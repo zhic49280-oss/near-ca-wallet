@@ -7,7 +7,7 @@ import {
   buildPerpTransferPreviewRequest,
   resolvePerpOrderBlockedReason,
   resolvePerpTpSlErrorText
-} from '../../src/domain/perps/trade-previews.mjs';
+} from '../../src/domain/perps/trade-previews.ts';
 import {
   finishPerpStepper,
   runPerpBatchActionFlow,
@@ -17,7 +17,7 @@ import {
   runPerpPositionTpSlFlow,
   runPerpReversePositionFlow,
   runPerpSpotToPerpTransferFlow
-} from '../../src/domain/perps/trade-flow.mjs';
+} from '../../src/domain/perps/trade-flow.ts';
 
 const tr = (zh, en) => en || zh;
 const formatPair = (coin) => `${String(coin || '').replace(/^.*:/, '')}-USDC`;

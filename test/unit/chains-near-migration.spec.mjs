@@ -337,7 +337,7 @@ describe('ref-dex-exec.mjs & storage-misc.mjs & earn-multichain-exit.mjs：链�
 
   it('storage-misc.mjs 扫描/注销与 Burrow max 提取跳过多余 get_asset RPC', async () => {
     const viewCalls = [];
-    const storageTools = await import('../../src/domain/tools/near-storage.mjs');
+    const storageTools = await import('../../src/domain/tools/near-storage.ts');
     const earnRedeem = await import('../../src/domain/earn/redeem.ts');
     const earnErrors = await import('../../src/domain/earn/errors.ts');
 

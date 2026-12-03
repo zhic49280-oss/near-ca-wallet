@@ -17,7 +17,7 @@ import type { AmountsContractsPort } from '../amounts/index.mjs';
 import {
   classifyPerpDepositStatus as classifyPerpDepositStatusRaw,
   parsePerpAmountInput as parsePerpAmountInputRaw
-} from './funding.mjs';
+} from './funding.ts';
 
 const classifyPerpDepositStatus = classifyPerpDepositStatusRaw as unknown as (status: unknown) => PerpDepositClass;
 const parsePerpAmountInput = parsePerpAmountInputRaw as unknown as (raw: unknown) => PerpAmountInputParsed;

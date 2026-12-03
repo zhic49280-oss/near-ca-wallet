@@ -220,7 +220,7 @@ test('FW-3.4: ui-controller integrations exist, preserve fallback, and stay unde
 });
 
 test('FW-3.5: Sol rent scan disables #btn-execute-sol-rent during scan and on failure & prioritizes working Solana RPC', async () => {
-  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.ts');
   const execCalls = [];
   const refreshCalls = [];
   const summaries = [];

@@ -14,7 +14,7 @@ import {
   resolveStorageTokenMeta,
   scanNearStorageDeposits,
   summarizeStorageAccounts
-} from '../../src/domain/tools/near-storage.mjs';
+} from '../../src/domain/tools/near-storage.ts';
 
 const tZh = (zh) => zh;
 const tEn = (_zh, en) => en;

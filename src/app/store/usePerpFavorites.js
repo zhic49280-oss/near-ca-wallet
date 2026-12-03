@@ -6,7 +6,7 @@ import {
   writePerpFavorites,
   togglePerpFavoriteInStorage,
   isPerpFavoriteInList
-} from '../../domain/perps/favorites.mjs';
+} from '../../domain/perps/favorites.ts';
 
 /**
  * Perps 自选（Watchlist）前端单源：Domain 负责存储协议，这里负责注入 localStorage 与变更通知。

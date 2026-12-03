@@ -8,9 +8,9 @@ import {
   buildOrderbookSideMarkup,
   orderbookDepthPercent,
   formatOrderbookSize
-} from '../../src/domain/perps/orderbook.mjs';
-import { filterAndSortPerpOverview, filterAndSortPerpMarketSheet } from '../../src/domain/perps/markets.mjs';
-import { formatPerpVolumeUsd } from '../../src/domain/perps/format.mjs';
+} from '../../src/domain/perps/orderbook.ts';
+import { filterAndSortPerpOverview, filterAndSortPerpMarketSheet } from '../../src/domain/perps/markets.ts';
+import { formatPerpVolumeUsd } from '../../src/domain/perps/format.ts';
 
 describe('perps orderbook aggregation', () => {
   it('merges levels into 0.5 tick buckets and accumulates size from the best price', () => {

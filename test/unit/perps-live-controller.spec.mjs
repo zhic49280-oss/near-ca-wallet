@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPerpLiveController } from '../../src/domain/perps/live-controller.mjs';
-import * as perpsDomain from '../../src/domain/perps/index.mjs';
+import { createPerpLiveController } from '../../src/domain/perps/live-controller.ts';
+import * as perpsDomain from '../../src/domain/perps/index.ts';
 
 function makeLiveHarness(overrides = {}) {
   let markPx = 95000;

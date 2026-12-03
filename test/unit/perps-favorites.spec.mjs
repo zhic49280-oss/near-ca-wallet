@@ -6,7 +6,7 @@ import {
   writePerpFavorites,
   togglePerpFavoriteInStorage,
   isPerpFavoriteInList
-} from '../../src/domain/perps/favorites.mjs';
+} from '../../src/domain/perps/favorites.ts';
 import {
   readPerpFavoritesShared,
   writePerpFavoritesShared,

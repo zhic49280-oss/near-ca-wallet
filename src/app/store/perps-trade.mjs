@@ -5,7 +5,7 @@
 // 实时传输：../../infra/hyperliquid/perp-ws-feed.mjs。
 // 本模块只留：state 写入、会话装配、全局入口实现与 Preact 刷新信号。
 
-import * as perpsDomain from '../../domain/perps/index.mjs';
+import * as perpsDomain from '../../domain/perps/index.ts';
 import { mountPanel } from './mount-panel.mjs';
 import { PerpMarketsSheetPanel } from '../components/PerpDetailPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';

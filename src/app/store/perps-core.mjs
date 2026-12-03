@@ -6,14 +6,14 @@
 // - 本模块只做「Domain 控制器 + 宿主端口 + 两处 DOM 写入（单位按钮、TP-SL 气泡）」的装配。
 // 全部 Domain 能力走静态 import；迁移前的 运行期 require / 旧全局桥回退已删除。
 
-import * as perpsDomain from '../../domain/perps/index.mjs';
+import * as perpsDomain from '../../domain/perps/index.ts';
 import { createPerpCoreController } from '../../domain/perps/core-controller.ts';
 import {
   sanitizePinnedIntervals as domainSanitizePinnedIntervals,
   formatPerpPx as domainFormatPerpPx,
   computePerpTpSlSideEstimate as domainComputePerpTpSlSideEstimate,
   formatCompactUsd as domainFormatCompactUsd
-} from '../../domain/perps/format.mjs';
+} from '../../domain/perps/format.ts';
 import { perpFavoritesApi } from './usePerpFavorites.js';
 
 const _domainWarned = {};

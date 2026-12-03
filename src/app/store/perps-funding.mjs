@@ -5,7 +5,7 @@
 // funding-transfer.ts（报价 / 轮询 / Max）、funding-exec.ts（预览+鉴权 → 本地签名发送 → 记账 + 刷新）。
 // 本模块只留弹窗数据装配、DOM 取值、视图推送、toast 与端口接线；重入锁与到账轮询会话由表面层持有。
 
-import * as perpsDomain from '../../domain/perps/index.mjs';
+import * as perpsDomain from '../../domain/perps/index.ts';
 import { mountPanel } from './mount-panel.mjs';
 import { PerpFundingInfoPanel } from '../components/PerpDetailPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';

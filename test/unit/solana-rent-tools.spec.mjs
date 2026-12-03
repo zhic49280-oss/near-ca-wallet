@@ -10,7 +10,7 @@ import {
   buildRentExecuteLabel,
   buildRentReclaimView,
   buildRentSummaryText
-} from '../../src/domain/tools/solana-rent.mjs';
+} from '../../src/domain/tools/solana-rent.ts';
 
 const zh = (zhText) => zhText;
 const formatAmount = (value, digits) => Number(value).toFixed(digits);
