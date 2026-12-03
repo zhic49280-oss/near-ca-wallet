@@ -1045,7 +1045,7 @@ test('v6.4 Fixes: Official Icons + Fallback, Live Jupiter ASR APY, Swap USD & Bu
   const [majVer, minVer] = curVer.split('.').map(Number);
   assert.ok(majVer > 6 || (majVer === 6 && minVer >= 7), `Expected v6.7+, got v${curVer}`);
   assert.equal(swSrc.includes('?v=6.5'), false);
-  assert.ok(htmlSrc.includes(`src/app-bundle.js?v=${curVer}`));
+  assert.ok(htmlSrc.includes(`src/app-main.js?v=${curVer}`));
   assert.equal(htmlSrc.includes('?v=6.5'), false);
   assert.ok(uiSrc.includes(`ethers.umd.min.js?v=${curVer}`));
   assert.equal(uiSrc.includes('?v=6.5'), false);

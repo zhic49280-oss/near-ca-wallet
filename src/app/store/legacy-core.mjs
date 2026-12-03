@@ -35,7 +35,7 @@ const root = globalThis;
     const resolved = typeof port === 'function' ? await port() : port;
     if (resolved) return resolved;
     if (typeof document !== 'undefined') {
-      await loadScriptOnce('ethers.umd.min.js?v=7.29');
+      await loadScriptOnce('ethers.umd.min.js?v=7.30');
       return (typeof window !== 'undefined' && window.ethers) || (typeof globalThis !== 'undefined' && globalThis.ethers) || null;
     }
     throw new Error('ETHERS_PORT_REQUIRED');

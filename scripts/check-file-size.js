@@ -46,6 +46,7 @@ const GENERATED_FILES = new Set(
   [
     'index.html',
     'src/app-bundle.js',
+    'src/app-main.js',
     'src/jsqr-lazy.js'
   ].map((p) => p.toLowerCase())
 );

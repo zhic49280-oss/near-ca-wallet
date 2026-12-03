@@ -1705,10 +1705,10 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
 
   // Verify HTML loads core eager scripts in strict dependency order
   const scriptSrcs = [...indexHtml.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]);
-  // F4：旧分片拼接产物全部并入单个 vite IIFE 产物（src/app-bundle.js），只剩 bip39 词表是独立脚本。
+  // 浏览器生产构建采用 Vite ESM（src/app-main.js + src/chunks/*.js），bip39 词表保留为独立前置脚本。
   const expectedScripts = [
     'bip39-wordlist.js',
-    'src/app-bundle.js'
+    'src/app-main.js'
   ];
   const strippedScripts = scriptSrcs.map((s) => s.split('?')[0]);
   assert.deepEqual(strippedScripts, expectedScripts);
@@ -1722,7 +1722,7 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const versionedHtmlAssets = [
     ...indexHtml.matchAll(/(?:href|src)="((?:style\.css|src\/[^"]+\.js)\?v=[^"]+)"/g)
   ].map((m) => `./${m[1]}`);
-  assert.equal(versionedHtmlAssets.length, 2); // style.css + src/app-bundle.js（图标是 href 的 .png，不匹配该正则）
+  assert.equal(versionedHtmlAssets.length, 2); // style.css + src/app-main.js（图标是 href 的 .png，不匹配该正则）
   for (const asset of versionedHtmlAssets) {
     assert.ok(swJs.includes(`'${asset}'`), `sw.js CORE_ASSETS must include ${asset}`);
   }
@@ -1732,7 +1732,8 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   const listMatch = syncScript.match(/const FILES_TO_SYNC = \[([\s\S]*?)\];/);
   assert.ok(listMatch, 'scripts/sync-assets.js must define FILES_TO_SYNC');
   const filesToSync = [...listMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.equal(filesToSync.length, 13); // F4：单 bundle + vendor + style/html/manifest/sw + 3 个图标
+  assert.equal(filesToSync.length, 14); // 浏览器入口 app-main.js + sw-chunks.json + vendor + style/html/manifest/sw + 3 个图标
+  assert.ok(syncScript.includes("'src/chunks'"), 'scripts/sync-assets.js DIRS_TO_SYNC must sync src/chunks');
 
   const targets = [
     path.join(ROOT_DIR, 'dist'),
@@ -1745,12 +1746,23 @@ test('Build & Sync Verification: HTML/CSS/SW artifacts & dist/, android/, ios/ m
   for (const rel of filesToSync) {
     const srcPath = path.join(ROOT_DIR, rel);
     assert.ok(fs.existsSync(srcPath), `Missing root file: ${rel}`);
-    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-bundle.js');
+    const isMinifiedTarget = rel === 'style.css' || (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-main.js' && rel !== 'src/jsqr-lazy.js');
     const expectedHash = isMinifiedTarget ? sha256(path.join(targets[0], rel)) : sha256(srcPath);
     for (const targetDir of targets) {
       const dstPath = path.join(targetDir, rel);
       assert.ok(fs.existsSync(dstPath), `Missing synced file: ${dstPath}`);
       assert.equal(sha256(dstPath), expectedHash, `SHA-256 mismatch for ${dstPath}`);
+    }
+  }
+  const chunksRoot = path.join(ROOT_DIR, 'src', 'chunks');
+  assert.ok(fs.existsSync(chunksRoot), 'src/chunks directory must exist after build');
+  const chunkFiles = fs.readdirSync(chunksRoot).filter((n) => n.endsWith('.js'));
+  for (const chunkName of chunkFiles) {
+    const chunkHash = sha256(path.join(chunksRoot, chunkName));
+    for (const targetDir of targets) {
+      const dstChunk = path.join(targetDir, 'src', 'chunks', chunkName);
+      assert.ok(fs.existsSync(dstChunk), `Missing synced chunk: ${dstChunk}`);
+      assert.equal(sha256(dstChunk), chunkHash, `SHA-256 mismatch for ${dstChunk}`);
     }
   }
 

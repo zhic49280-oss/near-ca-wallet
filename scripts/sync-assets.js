@@ -16,12 +16,14 @@ const FILES_TO_SYNC = [
   'qrcode.min.js',
   'ethers.umd.min.js',
   'walletconnect.umd.min.js',
-  'src/app-bundle.js',
+  'src/app-main.js',
+  'src/sw-chunks.json',
   'src/jsqr-lazy.js'
 ];
 
 const DIRS_TO_SYNC = [
-  'assets/icons'
+  'assets/icons',
+  'src/chunks'
 ];
 
 const TARGET_DIRS = [
@@ -64,13 +66,24 @@ function syncDirectory(relDir, targetRoots) {
   return srcFiles.length;
 }
 
+function writeSwChunksManifest() {
+  const chunksDir = path.join(ROOT_DIR, 'src', 'chunks');
+  fs.mkdirSync(chunksDir, { recursive: true });
+  const chunkUrls = fs.readdirSync(chunksDir)
+    .filter((name) => name.endsWith('.js') && fs.statSync(path.join(chunksDir, name)).isFile())
+    .sort()
+    .map((name) => `./src/chunks/${name}`);
+  fs.writeFileSync(path.join(ROOT_DIR, 'src', 'sw-chunks.json'), `${JSON.stringify(chunkUrls)}\n`, 'utf8');
+  return chunkUrls.length;
+}
+
 function buildProdBuffer(rel, src) {
   const raw = fs.readFileSync(src);
   if (rel === 'style.css') {
     const out = esbuild.transformSync(raw.toString('utf8'), { loader: 'css', minify: true });
     return { buf: Buffer.from(out.code, 'utf8'), rawLen: raw.length };
   }
-  if (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-bundle.js' && rel !== 'src/jsqr-lazy.js') {
+  if (rel.startsWith('src/') && rel.endsWith('.js') && rel !== 'src/app-bundle.js' && rel !== 'src/app-main.js' && rel !== 'src/jsqr-lazy.js') {
     const out = esbuild.transformSync(raw.toString('utf8'), { loader: 'js', minify: true, legalComments: 'none' });
     return { buf: Buffer.from(out.code, 'utf8'), rawLen: raw.length };
   }
@@ -78,6 +91,7 @@ function buildProdBuffer(rel, src) {
 }
 
 function syncAll() {
+  const chunkCount = writeSwChunksManifest();
   for (const rel of FILES_TO_SYNC) {
     const src = path.join(ROOT_DIR, rel);
     if (!fs.existsSync(src)) {
@@ -112,7 +126,7 @@ function syncAll() {
     dirFileTotal += syncDirectory(relDir, TARGET_DIRS);
   }
   const savedKb = Math.round((rawTotal - minTotal) / 1024);
-  console.log(`Successfully synchronized ${FILES_TO_SYNC.length} modular assets (minified ${savedKb} KB) and ${dirFileTotal} bundled icons to dist/, android/, and ios/.`);
+  console.log(`Successfully synchronized ${FILES_TO_SYNC.length} modular assets (minified ${savedKb} KB), ${chunkCount} chunk(s), and ${dirFileTotal - chunkCount} bundled icons to dist/, android/, and ios/.`);
 }
 
 syncAll();
