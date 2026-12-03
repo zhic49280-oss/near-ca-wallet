@@ -5,7 +5,7 @@ import { state } from '../store/state-surface.mjs';
 import * as infraNamespace from '../../infra/boot.mjs';
 import { crypto } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
-import { api as contractsApi } from '../../chains/shared/contracts-surface.mjs';
+import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
 
 registerLegacyHostPorts({
   'platform.state': state,

@@ -68,7 +68,7 @@ describe('legacy 模块下沉契约', () => {
       '../../src/app/store/swap-state.mjs',
       '../../src/app/store/swap-orders.mjs',
       '../../src/domain/swap/orders.mjs',
-      '../../src/chains/shared/contracts.mjs',
+      '../../src/chains/shared/contracts.ts',
       '../../src/app/store/earn.mjs',
       '../../src/app/store/near-keys.mjs',
       '../../src/app/store/balance-sync.mjs',

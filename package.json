@@ -16,7 +16,8 @@
     "check:file-size": "node scripts/check-file-size.js",
     "check:legacy": "node scripts/check-legacy-freeze.js",
     "check:ui-globals": "node scripts/check-ui-globals.js",
-    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run test:unit && npm test",
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "npm run check:deps && npm run check:legacy && npm run check:ui-globals && npm run check:file-size && npm run typecheck && npm run test:unit && npm test",
     "clean:dev": "node scripts/dev-cleanup.mjs",
     "clean:dev:dry": "node scripts/dev-cleanup.mjs --dry-run"
   },
@@ -28,6 +29,7 @@
     "esbuild": "^0.28.2",
     "jsqr": "^1.4.0",
     "preact": "^11.2.0",
+    "typescript": "^5.9.3",
     "vite": "^8.3.8",
     "vitest": "^5.1.2"
   }
