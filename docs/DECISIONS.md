@@ -2377,3 +2377,11 @@
 - **门禁策略变更**：纯类型迁移不再每批跑全量 `npm run check`（4 分钟、含 Chrome E2E，对改名/加类型无新增信息）。子代理只跑 `tsc + build + vitest + check:deps`（约 40s），全量由派单方在整波合并后跑一次；动 `src/app`、运行时行为、构建配置的批次仍必须全量。
 - **唯一失败 `test/unit/wallet-pages-wiring.spec.mjs`**：报 `HookTimeoutError: Hook timed out in 10000ms`（`beforeAll`）。该 hook 只搭环境（造 20 个伪 DOM 元素 + `await import('src/app/main.jsx')` 整个外壳），单跑 856ms 通过；全量 261 worker + 6 路并行构建时入口 import 被挤过 10s。**处理**：只给这个环境 hook 显式放宽到 30s 并注明「不放宽任何用例等待条件」，断言未动；复跑 `vitest` 261/3495、`node --test` 357/357 全绿。
 - **教训**：并行子代理会把同仓库全量测试的耗时敏感点放大成偶发失败；遇到这类失败先区分「环境 hook 超时」与「行为等待超时」，前者可放宽环境预算，后者必须查根因（参见 P4 perps 冷启动那条）。
+
+## 2026-12-03 迁移第三波（6 路并行）+ 合并冲突的两种真实故障
+
+- **规模**：`domain/limit` 整目录 19 文件、`domain/perps` 11 模块、`domain/swap` 9 模块（relay/confidential/6 个 intents 客户端）、`infra` token 体系 10 模块、`chains/evm` 21 + `chains/shared` 11、`chains/{solana,bitcoin,pearl,hyperliquid}` 42。TS 覆盖 90→215 文件，35.8k→70.8k 行，四层总占比 **52.7%**（domain 64.6% / chains 74.6% / infra 51.0% / app 0%）。
+- **故障 1（我的操作）**：清理 worktree 时遍历 `.worktrees/` 全删，删掉 4 路正在跑的子代理目录（`.git` 丢失、内容半残），另 1 路整目录删除。已 stop 重派；核对分支头全部停在基线、零提交，未丢已提交成果。**规则**：只能删「分支已合并进 HEAD」的 worktree，绝不遍历全部。
+- **故障 2（合并方式）**：多路分支的 import 冲突按「行」去重，把多行 `import {` 的开头当重复行删掉，得到孤儿语句，vite 报 `Failed to parse source ... invalid JS syntax`，`npm run build` 直接失败（而 `vitest` 通过的恰好是不含该文件的用例集，差点漏过）。**规则**：import 冲突按「语句」整体合并；或对冲突文件 `git show <branch>:<file>` 取一侧再统一改写 `.mjs → .ts`；合并后必须跑 `npm run build`，不能只看 vitest。
+- **故障 3（类型交叉）**：`chains/shared/dapp-router.ts` 与 `chains/solana/dapp-request.ts` 合并后 tsc 报 13 处 `SolanaDappContext/SolanaDappRequest` 与 shared `DappRequestCtx/DappRequest` 不兼容。解法：在 solana 侧用交叉类型收口（`SolanaDappRequest & DappRequest`），不改任何运行时字段。
+- **验证**：`tsc` 0 error、`npm run build` 通过、`vitest` 261/3495、`node --test` 357/357、`check:deps` 626 模块 0 违规、`check:file-size` 无硬超限（22 条 600 行告警）。

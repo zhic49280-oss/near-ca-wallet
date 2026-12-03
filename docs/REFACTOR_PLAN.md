@@ -491,3 +491,10 @@
 - 已迁至 TS：`domain/earn`（整目录 18 文件）、`domain/perps`（hl-market-data / hl-trading / core-controller / view-model / funding-transfer）、`domain/swap`（catalog / catalog-controller / quote-controller / order-controller / exec-sequence / exec-runner-smart / exec-runner-prl / followup-steps-chain）、`domain/wallet`（balances / balance-sync-flow / onboarding-flow / navigation-flow / near-keys-flow / wc-request / dapp-browser-flow / picker-qr-controller）、`chains/near`（account / tx-exec / actions / transfer / staking-exec）、`infra`（rpc-pool / prices / prices-catalog / oneclick）。
 - 覆盖：TS 90 文件 / 35,766 行，占四层总行数约 26%。
 - 合并提交：`8f3380b` `163349d` `49b0f35` `cd47504` `9486c00` `48fac1e`，全量 `npm run build` + `vitest 261/3495` + `node --test 357/357` 通过（唯一的 `wallet-pages-wiring` 环境 hook 超时已按根因放宽到 30s）。
+
+### 2026-12-03 迁移第三波进度（6 路并行，全部合入）
+
+- 新增 TS：`domain/limit`（整目录 19 文件）、`domain/perps`（chart 交互/场景/渲染、funding-view/exec、live-feed 等 11 模块）、`domain/swap`（relay/relay-exec/confidential + 6 个 intents 客户端）、`infra` token 体系（token-* 十模块）、`chains/evm` 余量 21 文件、`chains/shared` 余量 11 文件、`chains/{solana,bitcoin,pearl,hyperliquid}` 42 文件。
+- 覆盖：TS 215 文件 / 70,845 行，四层总占比 52.7%（domain 64.6%、chains 74.6%、infra 51.0%、app 0%）。
+- 合并故障与规则沉淀见 `docs/DECISIONS.md` 同日条目（worktree 清理必须按已合并分支过滤；import 冲突按语句合并；合并后必须跑 build）。
+- 交接文档：`docs/HANDOFF-2026-12-03.md`（含剩余切分、派单模板、已知坑、完成定义）。

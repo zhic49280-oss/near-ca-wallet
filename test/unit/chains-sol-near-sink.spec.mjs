@@ -20,6 +20,7 @@ import {
 } from '../../src/chains/solana/balances.ts';
 import { resolveSolanaSignerCapability } from '../../src/chains/solana/signers.ts';
 import { broadcastAndConfirmSolanaTransaction } from '../../src/chains/solana/rpc.ts';
+import {
   NEAR_FT_STORAGE_GAS_MARGIN_NEAR,
   NEAR_FT_STORAGE_MIN_YOCTO,
   assertNearFtTransferTargets,
