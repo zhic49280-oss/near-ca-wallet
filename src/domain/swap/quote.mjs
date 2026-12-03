@@ -182,7 +182,8 @@ export function createSwapQuoteFeature(ports = {}) {
     const h = host();
     const routeEl = h.$('swap-quote-route');
     if (!routeEl) return;
-    const fw = catApi().getNearCAFramework();
+    const cat = typeof p?.getSwapCatalogApi === 'function' ? catApi() : null;
+    const fw = getFramework() || (cat && typeof cat.getFramework === 'function' ? cat.getFramework() : null);
     if (fw && typeof fw.mountSwapRouteInfoPanel === 'function') { fw.mountSwapRouteInfoPanel(routeEl, { routeText, quoting, errorText, isEn: h.getState().lang === 'en' }); return; }
     routeEl.textContent = errorText || (quoting ? h.t('多池比价中...', 'Comparing pools...') : (routeText || '--'));
   }

@@ -6,8 +6,8 @@ import { getState } from './core-host.mjs';
 // 供拼接后的旧分片 010-i18n-dict 惰性读取。这条 import 是词典进入 framework-ui.js 的唯一入口。
 import '../i18n/dict.mjs';
 // NearCAState 记录整形/余额视图/主题派发的 ESM 唯一副本（src/app/store/state-core.mjs）在求值时
-// 把桥发布到宿主全局（键名 NearCAStateCore），供拼接后的旧分片 state/000-store 惰性读取。这条 import 同理。
-import './state-core.mjs';
+// 把桥发布到宿主全局（键名 NearCAStateCore），同时这里注册默认主题通知器，避免循环 import。
+import { registerDefaultTopicNotifier } from './state-core.mjs';
 // 钱包/缓存持久化装配的唯一实现（src/app/store/state-publish.mjs）在求值时发布 __NEARCA_STATE_PUBLISH__，
 // 供拼接后的旧分片 020-i18n-render 惰性取用；同样是 side-effect import。
 import './state-publish.mjs';
@@ -106,6 +106,10 @@ export function notifyFrameworkState(topic = '*') {
     _flushScheduled = true;
     scheduleMicrotask(flushFrameworkNotifications);
   }
+}
+
+if (typeof registerDefaultTopicNotifier === 'function') {
+  registerDefaultTopicNotifier(notifyFrameworkState);
 }
 
 /**

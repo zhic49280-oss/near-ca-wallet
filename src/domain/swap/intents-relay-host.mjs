@@ -28,10 +28,6 @@ export function createIntentsRelayHost(opts, peers) {
 
     function getRelayDomain() {
       if (_relayDomainCache) return _relayDomainCache;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearIntents) || null;
-      if (bridge && typeof bridge.selectRelayQuote === 'function') return (_relayDomainCache = bridge);
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (fw && typeof fw.selectRelayQuote === 'function') return (_relayDomainCache = fw);
       const mod = relayDomainModule;
       return mod && typeof mod.selectRelayQuote === 'function' ? (_relayDomainCache = mod) : null;
     }

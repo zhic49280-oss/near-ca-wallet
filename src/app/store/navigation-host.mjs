@@ -4,7 +4,7 @@
 // （src/app/composition/nearca-ui.mjs）通过 installNavigationHostPorts 注入，避免 store ↔ surface 成环。
 // shared.contactsPickerTarget / _sheetScrollPositions 留在本模块作用域，供其它 surface 直接读写。
 
-import { mountPanel } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
 import { clearPanelProps } from './useWalletStore.js';
 import { SendFeeSummaryPanel } from '../components/SendReceivePanels.jsx';
 import { shared } from './legacy-shared-state.mjs';

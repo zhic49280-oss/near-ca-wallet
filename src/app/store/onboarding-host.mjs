@@ -5,7 +5,8 @@
 // shared.backupRevealActive / shared.lastBackupRows 留在本模块作用域（lifecycle 直接读 reveal 状态），
 // 由模块经访问器读写。
 
-import { legacyHostPort, mountPanel } from './host-ports.mjs';
+import { legacyHostPort } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
 import { BackupSecretsPanel, WalletListPanel } from '../components/WalletManagerPanels.jsx';
 import { OnboardSeedGridPanel } from '../components/RemainingIslandsPanels.jsx';
 import { shared } from './legacy-shared-state.mjs';

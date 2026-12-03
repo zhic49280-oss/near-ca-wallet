@@ -25,16 +25,13 @@ export function createIntentsConfidentialHost(opts, peers) {
 
     function getNearcomConfidentialDomain() {
       if (_nearcomConfidentialDomain) return _nearcomConfidentialDomain;
-      const fw = (typeof globalThis !== 'undefined' && globalThis.NearCAFramework) || null;
-      if (fw && typeof fw.buildConfidentialSwapQuoteBody === 'function') return (_nearcomConfidentialDomain = fw);
       const mod = confidentialDomainModule;
       return mod && typeof mod.buildConfidentialSwapQuoteBody === 'function' ? (_nearcomConfidentialDomain = mod) : null;
     }
 
     function getNearcomConfidentialChains() {
       if (_nearcomConfidentialChains) return _nearcomConfidentialChains;
-      const bridge = (typeof globalThis !== 'undefined' && globalThis.NearCAExecution && globalThis.NearCAExecution.nearConfidential) || null;
-      const mod = bridge || nearConfidentialChainsModule;
+      const mod = nearConfidentialChainsModule;
       return mod && typeof mod.signConfidentialNep413Intent === 'function' ? (_nearcomConfidentialChains = mod) : null;
     }
 

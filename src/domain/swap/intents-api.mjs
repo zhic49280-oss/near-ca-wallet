@@ -51,6 +51,11 @@ export const NEAR_DCL_POOLS = new Proxy({}, {
 export function createIntentsApi(opts = {}) {
   const root = opts.root || null;
   const getInfra = () => (typeof opts.getInfra === 'function' ? opts.getInfra() : null);
+  const getCrypto = typeof opts.getCrypto === 'function' ? opts.getCrypto : null;
+  const getTokens = typeof opts.getTokens === 'function' ? opts.getTokens : null;
+  const getContracts = typeof opts.getContracts === 'function' ? opts.getContracts : null;
+  const getState = typeof opts.getState === 'function' ? opts.getState : null;
+  const getLang = typeof opts.getLang === 'function' ? opts.getLang : null;
 
   let _hosts = null;
   let _consts = null;
@@ -87,7 +92,7 @@ export function createIntentsApi(opts = {}) {
   function intentsHosts() {
     if (_hosts) return _hosts;
     if (!root) throw new Error('INTENTS_HOST_MISSING');
-    _hosts = createIntentsHosts({ root, getInfra, consts: buildConsts() });
+    _hosts = createIntentsHosts({ root, getInfra, getCrypto, getTokens, getContracts, getState, getLang, consts: buildConsts() });
     return _hosts;
   }
 

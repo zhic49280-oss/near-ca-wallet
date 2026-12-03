@@ -17,7 +17,11 @@ const root = globalThis;
     if (_intentsCore) return _intentsCore;
     _intentsCore = createIntentsApi({
       root,
-      getInfra: () => legacyHostPort('platform.infra')
+      getInfra: () => legacyHostPort('platform.infra'),
+      getCrypto: () => legacyHostPort('platform.crypto'),
+      getTokens: () => legacyHostPort('platform.tokens'),
+      getContracts: () => legacyHostPort('platform.contracts'),
+      getState: () => legacyHostPort('platform.state') || (typeof globalThis !== 'undefined' ? globalThis.state : null)
     });
     return _intentsCore;
   }

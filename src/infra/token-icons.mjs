@@ -12,6 +12,7 @@ import {
 import { TOKEN_ICON_MAP } from './token-icon-map.mjs';
 import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.mjs';
 import { getChainMeta, TRUSTWALLET_CHAIN_SLUGS } from './token-chains.mjs';
+import { eip55ChecksumAddress } from './crypto/index.mjs';
 
 // ======================== Iridescent Pearl SVG & Token SVG Fallbacks ========================
 
@@ -83,12 +84,9 @@ function formatContractForTrustWallet(twChain, contractAddress) {
   if (!addr) return '';
   if (twChain === 'solana') return addr;
   if (/^0x[0-9a-fA-F]{40}$/.test(addr)) {
-    const cryptoMod = (typeof globalThis !== 'undefined' && globalThis.NearCACrypto)
-      ? globalThis.NearCACrypto
-      : null;
-    if (cryptoMod && typeof cryptoMod.eip55ChecksumAddress === 'function') {
+    if (typeof eip55ChecksumAddress === 'function') {
       try {
-        return cryptoMod.eip55ChecksumAddress(addr);
+        return eip55ChecksumAddress(addr);
       } catch (_) {}
     }
     return addr;

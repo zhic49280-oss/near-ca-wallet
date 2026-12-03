@@ -9,8 +9,8 @@
 //   这里沿用并在 .dependency-cruiser.cjs 中声明（随过渡全局一起删除）。
 // - 业务实现一律不在本目录：这里只做引用装配与同名转发，不新增任何逻辑。
 import './platform-ports.mjs';
-import '../store/state-surface.mjs';
-import '../store/intents.mjs';
+import { state } from '../store/state-surface.mjs';
+import { NearCAIntents as intentsPort } from '../store/intents.mjs';
 import '../store/hyperliquid.mjs';
 import './limit-orders-global.mjs';
 import * as lifecycle from '../store/lifecycle.mjs';
@@ -34,6 +34,7 @@ import { buildInjectedProviderScript } from '../../infra/dapp/injected-provider.
 import { registerTxDetailOpener } from '../store/tx-detail-actions.mjs';
 import { LIMIT_ORDERS_API } from './limit-orders-global.mjs';
 import hyperliquidApi from '../store/hyperliquid.mjs';
+import { installContractsDomainPorts } from './contracts-ports.mjs';
 import { installTestHooks } from './test-hooks.mjs';
 // 平台能力（Infra / Chains）只在组合根 import：UI 层（store/*-host.mjs）不得直接依赖底层，
 // 由本组合根以端口表注入 `platform.*`，保持 src/app → Domain → Chains → Infra 的依赖方向。
@@ -63,7 +64,11 @@ import {
 // 会形成 no-circular 违规。这里在全部宿主模块求值完成后一次性登记同一份函数/对象引用（getter 保持活绑定），
 // 使用方按名在调用期解析；平台能力（Infra / Chains）同样只经端口表交给 UI 层。
 registerLegacyHostPorts({
-  // —— 平台能力（Infra / Chains）：UI 宿主模块经端口表取用，不直接 import 底层 ——
+  // —— 平台能力（Infra / Chains / 核心服务）：UI 宿主模块经端口表取用，不直接 import 底层 ——
+  'platform.state': state,
+  'platform.intents': intentsPort,
+  'platform.limitOrders': LIMIT_ORDERS_API,
+  'platform.hyperliquid': hyperliquidApi,
   'platform.wcInfra': wcInfra,
   'platform.wcChains': { evm: wcEvmSigner, solana: wcSolanaSigner, near: wcNearSigner },
   'platform.wcChainPorts': { evm: wcEvmPorts, solana: wcSolanaPorts, near: wcNearPorts },
@@ -276,6 +281,19 @@ dappSession.installDappHostPorts({
 
 // 交易详情弹窗：wallet-host 持有 token-detail 单例，注册到 UI 层接线点（面板不反向 import 宿主）。
 registerTxDetailOpener(wallet.openTxDetailSheet);
+
+// Chains 合约宿主所需的 UI 端口：在全部 store 模块求值完成后注入，避免与 contracts-ports.mjs 成环。
+installContractsDomainPorts({
+  ui: {
+    openTxPreviewModalAsync: swap.openTxPreviewModalAsync,
+    createTxStepperController: swap.createTxStepperController,
+    closeTxFlowModal: swap.closeTxFlowModal,
+    openSheet: navigationHost.openSheet,
+    recordWalletActivity: wallet.recordWalletActivity,
+    renderAll: lifecycle.renderAll,
+    getTxFlowChainName: swap.getTxFlowChainName
+  }
+});
 
 // 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：在端口全部登记完毕后安装。
 installTestHooks();

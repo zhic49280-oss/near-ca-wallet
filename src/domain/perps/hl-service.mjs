@@ -8,19 +8,11 @@ import { createHlMarketData } from './hl-market-data.mjs';
 import { createHlTrading } from './hl-trading.mjs';
 import { createHlFundingApi } from './hl-funding-api.mjs';
 
-function readGlobal(name) {
-  try {
-    if (typeof globalThis !== 'undefined' && globalThis[name]) return globalThis[name];
-    if (typeof window !== 'undefined' && window[name]) return window[name];
-  } catch (_) {}
-  return null;
-}
-
 export function createHyperliquidApi({
   chain = createHyperliquidChainAdapter(),
-  getState = () => readGlobal('NearCAState'),
-  getContracts = () => readGlobal('NearCAContracts'),
-  getIntents = () => readGlobal('NearCAIntents')
+  getState = () => null,
+  getContracts = () => null,
+  getIntents = () => null
 } = {}) {
   const tr = (zh, en) => {
     const st = getState();

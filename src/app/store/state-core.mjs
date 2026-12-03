@@ -15,10 +15,9 @@
  *   `NearCA*` 字面量写法，本模块属于桥接层，不应用字面量再添一笔（与 `src/app/i18n/dict.mjs` 同款）。
  */
 
+import { legacyHostPort } from './host-ports.mjs';
+
 const BRIDGE_KEY = 'NearCAStateCore';
-const CRYPTO_ENGINE_KEY = 'NearCACrypto';
-const FRAMEWORK_KEY = 'NearCAFramework';
-const TOPICS_KEYS = ['NearCAStateTopics', '__NEARCA_FRAMEWORK_TOPICS__'];
 
 const NATIVE_BALANCE_KEYS = ['near', 'sol', 'eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc', 'prl', 'btc'];
 
@@ -48,22 +47,36 @@ function readHost(name) {
 }
 
 let _topicBridgeWarned = false;
+let _topicNotifier = null;
+let _defaultTopicNotifier = null;
+
+/** 单测用：注册显式主题通知回调（优先于所有端口与默认通道）；传非函数清除。 */
+export function registerTopicNotifier(fn) {
+  _topicNotifier = typeof fn === 'function' ? fn : null;
+  return _topicNotifier;
+}
+
+/** 内部接线：由 useWalletStore.js 注册默认主题通知器，避免循环 import。 */
+export function registerDefaultTopicNotifier(fn) {
+  _defaultTopicNotifier = typeof fn === 'function' ? fn : null;
+  return _defaultTopicNotifier;
+}
 
 /**
- * 主题广播：优先 `NearCAFramework.notifyFrameworkState`（main.jsx 命名导出），
- * 再退到独立主题桥 `NearCAStateTopics.notify`（浏览器当前由 useWalletStore 以
- * `__NEARCA_FRAMEWORK_TOPICS__` 旧键发布，作为兼容别名），两路都没有时只 warn 一次并带主题名。
- * 修复点：旧的 typeof 守卫在两路都缺时静默 no-op，Preact 订阅者收不到任何主题。
+ * 主题广播：优先显式 `registerTopicNotifier(fn)`，其次 `testHooks.notifyFrameworkState` /
+ * `testHooks.topics`，再退到 `useWalletStore.notifyFrameworkState` / `__NEARCA_FRAMEWORK_TOPICS__`。
  * 广播失败绝不影响状态写入（异常一律吞掉）。
  */
 export function emitStateTopic(topic = '*') {
   try {
-    const fw = readHost(FRAMEWORK_KEY);
-    if (fw && typeof fw.notifyFrameworkState === 'function') return fw.notifyFrameworkState(topic);
-    for (const key of TOPICS_KEYS) {
-      const bridge = readHost(key);
-      if (bridge && typeof bridge.notify === 'function') return bridge.notify(topic);
-    }
+    if (_topicNotifier) return _topicNotifier(topic);
+    const hookNotify = legacyHostPort('testHooks.notifyFrameworkState');
+    if (typeof hookNotify === 'function') return hookNotify(topic);
+    const hookTopics = legacyHostPort('testHooks.topics');
+    if (hookTopics && typeof hookTopics.notify === 'function') return hookTopics.notify(topic);
+    if (_defaultTopicNotifier) return _defaultTopicNotifier(topic);
+    const legacyBridge = readHost('__NEARCA_FRAMEWORK_TOPICS__');
+    if (legacyBridge && typeof legacyBridge.notify === 'function') return legacyBridge.notify(topic);
     if (!_topicBridgeWarned) {
       _topicBridgeWarned = true;
       console.warn('[state] topic notify bridge unavailable (topic=' + topic + ')');
@@ -74,8 +87,8 @@ export function emitStateTopic(topic = '*') {
 let _cryptoEngineResolver = null;
 
 /**
- * 注入唯一的加密引擎解析实现（旧分片 `getCryptoEngine`：宿主 `NearCACrypto` → Node `require`）。
- * 幂等；传非函数等于清除注入（退回宿主全局）。
+ * 注入唯一的加密引擎解析实现。
+ * 幂等；传非函数等于清除注入（退回 `platform.crypto` 端口）。
  */
 export function setCryptoEngineResolver(resolver) {
   _cryptoEngineResolver = typeof resolver === 'function' ? resolver : null;
@@ -89,7 +102,7 @@ function getCryptoEngine() {
       return null;
     }
   }
-  return readHost(CRYPTO_ENGINE_KEY);
+  return legacyHostPort('platform.crypto') || null;
 }
 
 export function createEmptyNativeBalances() {

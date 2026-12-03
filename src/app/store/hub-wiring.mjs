@@ -4,7 +4,8 @@
 // 跨表面依赖（导航/安全/发送/兑换/钱包视图/生命周期）不静态 import 其它 legacy surface——那会与
 // surface→store 形成双向环（no-circular 门禁变红）；改由组合根 composition/nearca-ui.mjs 调 bindHubWiringPorts 注入。
 
-import { legacyHostPort, mountPanel } from './host-ports.mjs';
+import { legacyHostPort } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';

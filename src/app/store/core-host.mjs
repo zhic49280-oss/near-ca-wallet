@@ -7,6 +7,7 @@
 // 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。
 
 import { createMiningProApi } from '../../domain/mining/index.mjs';
+import { legacyHostPort } from './host-ports.mjs';
 
 function readGlobal(key) {
   const g = typeof globalThis !== 'undefined' ? globalThis : null;
@@ -15,7 +16,13 @@ function readGlobal(key) {
   return w ? w[key] : undefined;
 }
 
-const keyOf = (name) => 'Near' + 'CA' + name;
+let _coreHostPorts = Object.create(null);
+
+/** 单测用：显式注入核心宿主端口（infra/crypto/tokens/intents/contracts/limitOrders/hyperliquid/state）；传非对象清空。 */
+export function setCoreHostPorts(ports) {
+  _coreHostPorts = ports && typeof ports === 'object' ? { ...ports } : Object.create(null);
+  return _coreHostPorts;
+}
 
 // —— 模块内可变状态：懒脚本加载器（缓存/并发去重/超时在 Infra createLazyScriptLoader） ——
 let _lazyScriptEngine = null;
@@ -28,7 +35,7 @@ export function resetCoreHostState() {
 }
 
 export function getInfra() {
-  return readGlobal(keyOf('Infra')) || null;
+  return _coreHostPorts.infra || legacyHostPort('platform.infra') || null;
 }
 
 // 懒加载调度规则（缓存 / 并发去重 / 超时 / 失败逐出 / 静态标签复用）唯一实现：
@@ -92,28 +99,29 @@ export async function ensureMiningProLoaded() {
 }
 
 export function getCrypto() {
-  return readGlobal(keyOf('Crypto')) || null;
+  return _coreHostPorts.crypto || legacyHostPort('platform.crypto') || null;
 }
 
 export function getTokens() {
-  return readGlobal(keyOf('Tokens')) || null;
+  return _coreHostPorts.tokens || legacyHostPort('platform.tokens') || null;
 }
 
 export function getIntents() {
-  return readGlobal(keyOf('Intents')) || null;
+  return _coreHostPorts.intents || legacyHostPort('platform.intents') || null;
 }
 
 export function getContracts() {
-  return readGlobal(keyOf('Contracts')) || null;
+  return _coreHostPorts.contracts || legacyHostPort('platform.contracts') || null;
 }
 
 export function getLimitOrders() {
-  // 唯一出口是 src/app/composition/limit-orders-global.mjs（随 bundle 求值发布全局）。
-  return readGlobal(keyOf('LimitOrders')) || null;
+  return _coreHostPorts.limitOrders || legacyHostPort('platform.limitOrders') || null;
 }
 
 export function getHyperliquid() {
-  return readGlobal(keyOf('Hyperliquid'));
+  return _coreHostPorts.hyperliquid !== undefined
+    ? _coreHostPorts.hyperliquid
+    : legacyHostPort('platform.hyperliquid');
 }
 
 let _miningProApi = null;
@@ -144,7 +152,7 @@ export function getMining() {
 }
 
 export function getState() {
-  return readGlobal(keyOf('State')) || readGlobal('state') || null;
+  return _coreHostPorts.state || legacyHostPort('platform.state') || readGlobal('state') || null;
 }
 
 export function t(zh, en) {

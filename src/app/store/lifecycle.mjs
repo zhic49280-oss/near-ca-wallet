@@ -112,9 +112,6 @@ let _capAppBackgrounded = false;
 let _warnedLifecycleBridge = false;
 
 // 生命周期与启动编排纯判定在 Domain（lifecycle.mjs / boot-plan.mjs / app-bootstrap.mjs），直接静态 import。
-function requireDomainModule(specifier) {
-  try { return require(specifier); } catch (_) { return null; }
-}
 let _walletLifecycleDomain = undefined;
 function domainModules() {
   if (_walletLifecycleDomain === undefined) {
@@ -410,4 +407,4 @@ async function bootstrapApp() {
   });
 }
 
-export { _delegatedListenersBound, _foregroundResumeBound, _deepLinkListenersBound, _pendingWcDeepLink, _lastResumeWalletId, _langRenderBound, _capAppBackgrounded, _warnedLifecycleBridge, requireDomainModule, _walletLifecycleDomain, domainModules, lifecycleFn, bootPlan, lifecycleModule, isVaultUnlockedNow, isAppInBackground, setCapAppBackgrounded, dispatchWcDeepLink, flushPendingWcDeepLink, handleIncomingAppUrl, initDeepLinkListeners, RESUME_ACTIONS, handleForegroundResume, initForegroundResumeSync, openTxDetailFromDataset, LIFECYCLE_LOCAL_HANDLERS, resolveLifecycleHandler, initDelegatedEventListeners, renderAll, ensureWalletVaultAsync, bootFlags, BOOT_ACTIONS, bootstrapApp };
+export { _delegatedListenersBound, _foregroundResumeBound, _deepLinkListenersBound, _pendingWcDeepLink, _lastResumeWalletId, _langRenderBound, _capAppBackgrounded, _warnedLifecycleBridge, _walletLifecycleDomain, domainModules, lifecycleFn, bootPlan, lifecycleModule, isVaultUnlockedNow, isAppInBackground, setCapAppBackgrounded, dispatchWcDeepLink, flushPendingWcDeepLink, handleIncomingAppUrl, initDeepLinkListeners, RESUME_ACTIONS, handleForegroundResume, initForegroundResumeSync, openTxDetailFromDataset, LIFECYCLE_LOCAL_HANDLERS, resolveLifecycleHandler, initDelegatedEventListeners, renderAll, ensureWalletVaultAsync, bootFlags, BOOT_ACTIONS, bootstrapApp };
