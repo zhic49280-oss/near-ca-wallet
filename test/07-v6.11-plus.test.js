@@ -376,11 +376,11 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       querySelector: () => null,
       querySelectorAll: (sel) => (sel.includes('#limit-offset-pills') ? [pill0, pill1, pill2, pill3] : [])
     };
-    // 限价列表/表单读面已由 Preact 岛独占，旧分片通过 setPanelProps 推视图模型；这里捕获真实推送内容。
-    const prevFw = globalThis.NearCAFramework;
+    // 限价列表/表单读面已由 Preact 岛独占，通过 testHooks.setPanelProps 端口捕获真实推送内容。
+    const { registerLegacyHostPorts } = require('../src/app-bundle.js');
     let limitVm = null;
-    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
-      setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    registerLegacyHostPorts({
+      'testHooks.setPanelProps': (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
     });
 
     try {
@@ -429,7 +429,7 @@ test('v6.14 Swap/Limit Live USD Prices, Smart Price Orientation & Zero-Lag Perp 
       assert.equal(uiController.refreshPerpLongShortAsync, undefined, 'refreshPerpLongShortAsync must be removed');
       assert.equal(uiController.renderPerpLongShortBar, undefined, 'renderPerpLongShortBar must be removed');
     } finally {
-      globalThis.NearCAFramework = prevFw;
+      registerLegacyHostPorts({ 'testHooks.setPanelProps': null });
       globalThis.document = prevDoc;
     }
   });
@@ -772,7 +772,7 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
   const prevActiveId = state.activeWalletId;
   const prevLimit = { ...state.limit };
   const prevDoc = globalThis.document;
-  const prevFw = globalThis.NearCAFramework;
+  const { registerLegacyHostPorts } = require('../src/app-bundle.js');
   let limitVm = null;
 
   const domMap = new Map();
@@ -810,9 +810,9 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
     state.limit.liveMarketRate = null;
     state.limit.poolInfo = null;
     state.limit.priceInverted = null;
-    // 表单读面（池子费率/劣于市价提示）已由 Preact LimitOrderFormPanel 渲染，旧分片只推视图模型。
-    globalThis.NearCAFramework = Object.assign({}, globalThis.NearCAFramework || {}, {
-      setPanelProps: (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
+    // 表单读面（池子费率/劣于市价提示）已由 Preact LimitOrderFormPanel 渲染，通过 testHooks.setPanelProps 捕获视图模型。
+    registerLegacyHostPorts({
+      'testHooks.setPanelProps': (slotId, props) => { if (slotId === 'limit-orders-list') limitVm = props; }
     });
 
     await withMockedFetch(async (url, opts) => {
@@ -863,7 +863,7 @@ test('v6.23 Limit Order: NEAR DCL prioritizes pool currentPoint over Ref V2, dis
     state.wallets = prevWallets;
     state.activeWalletId = prevActiveId;
     Object.assign(state.limit, prevLimit);
-    globalThis.NearCAFramework = prevFw;
+    registerLegacyHostPorts({ 'testHooks.setPanelProps': null });
     globalThis.document = prevDoc;
   }
 });
@@ -2545,9 +2545,7 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevCap = globalThis.Capacitor;
-  const prevExecBridge = globalThis.NearCAExecution;
-  const prevFwBridge = globalThis.NearCAFramework;
-  const prevStateBridge = globalThis.NearCAState;
+  const prevTestHooks = globalThis.__TEST_HOOKS__;
   const domMap = new Map();
   const appendedScripts = [];
   const getOrMake = (id) => {
@@ -2668,9 +2666,8 @@ test('v6.97: Mobile WalletConnect URI unwrapping, init/pair timeouts, Relayer re
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
     globalThis.Capacitor = prevCap;
-    globalThis.NearCAExecution = prevExecBridge;
-    globalThis.NearCAFramework = prevFwBridge;
-    globalThis.NearCAState = prevStateBridge;
+    if (prevTestHooks === undefined) delete globalThis.__TEST_HOOKS__;
+    else globalThis.__TEST_HOOKS__ = prevTestHooks;
     delete require.cache[require.resolve('../src/app-bundle.js')];
     state.wc.client = null;
     state.wc.initProjectId = '';

@@ -279,11 +279,10 @@ test('Item 10: setLanguage triggers onLanguageChange once without double lang to
   await withMockedStorage({}, async () => {
     let langHookCount = 0;
     const emittedTopics = [];
-    const prevFw = globalThis.NearCAFramework;
-    globalThis.NearCAFramework = {
-      ...(prevFw || {}),
-      notifyFrameworkState: (topic) => emittedTopics.push(topic)
-    };
+    const fwHooks = globalThis.__TEST_HOOKS__ && globalThis.__TEST_HOOKS__.framework;
+    assert.ok(fwHooks, '__TEST_HOOKS__.framework must be installed');
+    const prevNotify = fwHooks.notifyFrameworkState;
+    fwHooks.notifyFrameworkState = (topic) => emittedTopics.push(topic);
     state.onLanguageChange(() => { langHookCount += 1; });
     try {
       state.setLanguage('en');
@@ -291,8 +290,7 @@ test('Item 10: setLanguage triggers onLanguageChange once without double lang to
       assert.equal(langHookCount, 2);
       assert.equal(emittedTopics.filter((t) => t === 'lang').length, 2);
     } finally {
-      if (prevFw === undefined) delete globalThis.NearCAFramework;
-      else globalThis.NearCAFramework = prevFw;
+      fwHooks.notifyFrameworkState = prevNotify;
     }
   });
 });

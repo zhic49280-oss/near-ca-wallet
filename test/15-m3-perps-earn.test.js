@@ -125,11 +125,13 @@ test('M3.2: Perps reactive actionBusyKey survives webData2 re-render & refreshPe
       querySelectorAll: () => []
     };
     let mountedProps = null;
-    globalThis.window = {
-      NearCAFramework: {
+    const { registerLegacyHostPorts } = require('../src/app-bundle.js');
+    globalThis.window = {};
+    registerLegacyHostPorts({
+      'testHooks.perpFramework': {
         mountPerpBottomList: (_el, props) => { mountedProps = props; }
       }
-    };
+    });
     try {
       uiController.setPerpBottomTab('positions');
       assert.equal(mountedProps.busyKey, 'close:BTC');
@@ -154,6 +156,7 @@ test('M3.2: Perps reactive actionBusyKey survives webData2 re-render & refreshPe
       assert.equal(trRef.disabled, false);
       assert.match(toastEl.textContent, /已刷新|synced/i);
     } finally {
+      registerLegacyHostPorts({ 'testHooks.perpFramework': null });
       globalThis.document = prevDoc;
       if (prevWin === undefined) delete globalThis.window;
       else globalThis.window = prevWin;
