@@ -36,6 +36,7 @@ import {
 import { planLimitRateOffset, buildLimitTick, planLimitTickStepFromState } from './dcl-tuning.mjs';
 import { loadLimitMarketContext, loadLimitOrders } from './market-context.mjs';
 import { runLimitWrapAction, runLimitClaimAction, runLimitCancelAction, runLimitOrderAction } from './action-runner.mjs';
+import { createLimitCoreActions } from './core-actions.mjs';
 
 // 名称 → 纯函数：保留旧 limitCall(name, args, fallback) 的调用形态，行为与旧层逐行等价。
 const DOMAIN_FNS = Object.freeze({
@@ -300,195 +301,35 @@ export function createLimitCore(ports = {}) {
     peer('refreshLimitMarketContextAsync')?.()?.catch?.(() => {});
   }
 
-  function applyLimitRateOffset(pct) {
-    const st = state();
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const plan = limitCall('planLimitRateOffset', {
-      baseRate: st.limit.liveMarketRate || st.limit.targetRate,
-      inverted,
-      pct,
-      tick: st.limit.chain === 'near' ? limitTickContext(sellToken, buyToken) : null
-    }, null);
-    if (!plan) {
-      host().showToast(t('暂无实时参考价', 'Live reference price unavailable'));
-      return;
-    }
-    st.limit.snappedPoint = plan.point;
-    st.limit.targetRate = plan.targetRate;
-    if (host().$('limit-target-rate')) host().$('limit-target-rate').value = toLimitDisplayPrice(plan.rate, inverted);
-    renderLimitOrderCalculations();
-  }
+  const actions = createLimitCoreActions({
+    host,
+    state,
+    peer,
+    t,
+    limitCall,
+    limitText,
+    limitTokenPrice,
+    getLimitTokenListForChain,
+    getLimitTokenBalance,
+    resolveLimitSelectedTokens,
+    resolveLimitPriceOrientation,
+    toLimitDisplayPrice
+  });
 
-  function applyLimitRateOffsetByIndex(idx) {
-    const mag = limitCall('limitRateOffsetMagnitude', idx, [0, 0.02, 0.05, 0.10][Number(idx)] ?? 0);
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    return applyLimitRateOffset(inverted && mag > 0 ? -mag : mag);
-  }
-
-  // NEAR DCL 点价上下文：池子 id 解析一次，point↔rate 两个换算端口一起交给 Domain。
-  function limitTickContext(sellToken, buyToken) {
-    const lo = host().getLimitOrders();
-    if (!lo || !sellToken || !buyToken) return null;
-    return limitCall('buildLimitTick', {
-      sellToken,
-      buyToken,
-      poolInfo: state().limit.poolInfo,
-      resolvePoolId: (sell, buy) => lo.resolveNearLimitPoolId(sell, buy),
-      ports: {
-        pointToPrice: (args) => lo.dclPointToPrice(args),
-        priceToPoint: (args) => lo.priceToDclPoint(args)
-      }
-    }, null);
-  }
-
-  function stepLimitDclPoint(dir) {
-    const st = state();
-    const lo = host().getLimitOrders();
-    if (!lo || st.limit.chain !== 'near') return;
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const tick = limitTickContext(sellToken, buyToken);
-    if (!tick) return;
-    const { inverted } = resolveLimitPriceOrientation(sellToken, buyToken);
-    // 几何（tokenX / pointDelta）+ 卖出币侧判定 + 步进都在 Domain，旧层只注入合约地址归一。
-    const plan = limitCall('planLimitTickStepFromState', {
-      direction: dir,
-      inverted,
-      sellToken,
-      tick,
-      poolInfo: st.limit.poolInfo,
-      point: st.limit.snappedPoint,
-      targetRate: st.limit.targetRate,
-      liveMarketRate: st.limit.liveMarketRate,
-      normalizeContract: (addr) => lo.normalizeNearContract(addr)
-    }, null);
-    if (!plan) return;
-    st.limit.snappedPoint = plan.point;
-    st.limit.targetRate = plan.targetRate;
-    renderLimitOrderCalculations();
-  }
-
-  function toggleLimitSplitTicks(checked) {
-    state().limit.splitTwoTicks = Boolean(checked);
-    renderLimitOrderCalculations();
-  }
-
-  function setLimitExpiryDays(days) {
-    const st = state();
-    st.limit.expiryDays = limitCall('normalizeLimitExpiryDays', days, Number(days) || 7);
-    // 有效期胶囊的 active 态由 Preact（LimitOrderFormPanel）按视图模型渲染。
-    renderLimitOrderCalculations();
-  }
-
-  function setLimitOrdersTab(tab) {
-    const st = state();
-    st.limit.ordersTab = tab === 'history' ? 'history' : 'active';
-    peer('renderLimitOrdersList')?.();
-  }
-
-  // 限价单 Domain 端口的公共底座：把链适配器的方法批量绑成端口。
-  // `bind` 只在适配器真的提供该函数时才产出端口（缺失保持 null），Domain 侧的缺端口判断仍然有效。
-  function limitBindPorts(target, pairs) {
-    return Object.fromEntries((pairs || []).map(([port, method]) => [
-      port,
-      target && typeof target[method] === 'function' ? (...args) => target[method](...args) : null
-    ]));
-  }
-
-  function limitChainPorts(chain) {
-    const h = host();
-    const lo = h.getLimitOrders();
-    const contracts = h.getContracts();
-    const ownerOf = (w) => (w ? ((contracts && contracts.resolveWalletEvmSender && contracts.resolveWalletEvmSender(w)) || w.mpcEvmAddress || w.evmAddress) : null);
-    return {
-      ...limitBindPorts(lo, h.adapterPortPairs),
-      ...limitBindPorts(contracts, h.contractPortPairs),
-      supportsEvm: Boolean(lo && lo.isEvmChainLimitSupported(chain)),
-      ensureEthers: () => h.ensureEthersLoaded(),
-      tokenBalance: (w, token) => getLimitTokenBalance(w, token),
-      tokenPrice: (token) => limitTokenPrice(token),
-      evmConfig: lo && lo.COW_CHAINS ? lo.COW_CHAINS[chain] : null,
-      isEvmNativeSentinel: (addr) => Boolean(lo && lo.isEvmNativeSentinel(addr)),
-      solNativeMint: lo ? lo.SOL_NATIVE_MINT : '',
-      limits: limitOrderLimits(lo),
-      resolveEvmOwner: ownerOf,
-      evmOwner: ownerOf
-    };
-  }
-
-  // 链级参数（押金 / Gas 预留 / Solana 最低额）的缺省值只有 Domain 一份。
-  function limitOrderLimits(lo) {
-    return limitCall('resolveLimitOrderLimits', lo, {});
-  }
-
-  // 下单按钮读面：取数与文案都在 Domain（submit-view.mjs + panel-model.mjs），旧层只做语言选择。
-  function evaluateLimitOrderState() {
-    const st = state();
-    const chain = st.limit.chain || 'near';
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const view = limitCall('buildLimitSubmitState', {
-      chain,
-      limitState: st.limit,
-      wallet: st.getActiveWallet(),
-      sellToken,
-      buyToken,
-      ports: limitChainPorts(chain)
-    }, null);
-    if (!view || !view.text) return { disabled: true, action: 'submit', text: t('当前链不支持限价单', 'Unsupported chain'), error: '' };
-    return { disabled: Boolean(view.disabled), action: view.action, text: limitText(view.text), error: '' };
-  }
-
-  function buildLimitFormViewModel() {
-    const h = host();
-    const st = h.getState();
-    const lo = h.getLimitOrders();
-    const chain = st.limit.chain || 'near';
-    const { sellToken, buyToken } = resolveLimitSelectedTokens();
-    const { inverted, baseSymbol, quoteSymbol } = resolveLimitPriceOrientation(sellToken, buyToken);
-    const view = limitCall('buildLimitFormPanel', {
-      ...st.limit,
-      chain,
-      lang: st.lang,
-      limitState: st.limit,
-      wallet: st.getActiveWallet(),
-      sellToken,
-      buyToken,
-      inverted,
-      baseSymbol,
-      quoteSymbol,
-      tick: chain === 'near' ? limitTickContext(sellToken, buyToken) : null,
-      evmConfig: lo && lo.COW_CHAINS ? lo.COW_CHAINS[chain] : null,
-      ports: { ...limitChainPorts(chain), t: h.t, formatBal: h.formatBal, formatTokenPrice: h.formatTokenPrice, formatUsd: h.formatUsd, unitPriceOf: h.getTokenUnitPrice, solMinUsd: lo ? lo.SOL_LIMIT_MIN_USD : 5 }
-    }, null);
-    if (!view) return {};
-    // 首个预览档位回写 State：后续刷新沿用链上对齐后的 point（缺失才写，不覆盖用户手动步进）。
-    if ((st.limit.snappedPoint === null || st.limit.snappedPoint === undefined) && view.snappedPoint !== null && view.snappedPoint !== undefined) {
-      st.limit.snappedPoint = view.snappedPoint;
-    }
-    return view.form;
-  }
-
-  /** 挂单列表 + 表单读面的视图模型（DOM 落笔由 UI 组合根推给 Preact，模块不摸框架）。 */
-  function buildLimitPanelProps(formVm = null) {
-    const h = host();
-    const st = h.getState();
-    if (!h.getLimitOrders() || !h.getContracts()) return null;
-    const chain = st.limit.chain || 'near';
-    return limitCall('buildLimitOrdersPanelProps', {
-      chain,
-      lang: st.lang,
-      limitState: st.limit,
-      tokenList: getLimitTokenListForChain(chain),
-      form: formVm || buildLimitFormViewModel(),
-      ports: { ...limitChainPorts(chain), formatBal: h.formatBal }
-    }, null);
-  }
-
-  function renderLimitOrderCalculations() {
-    const push = typeof host().pushPanel === 'function' ? host().pushPanel : null;
-    if (push) push(buildLimitFormViewModel());
-  }
+  function applyLimitRateOffset(pct) { return actions.applyLimitRateOffset(pct); }
+  function applyLimitRateOffsetByIndex(idx) { return actions.applyLimitRateOffsetByIndex(idx); }
+  function limitTickContext(sellToken, buyToken) { return actions.limitTickContext(sellToken, buyToken); }
+  function stepLimitDclPoint(dir) { return actions.stepLimitDclPoint(dir); }
+  function toggleLimitSplitTicks(checked) { return actions.toggleLimitSplitTicks(checked); }
+  function setLimitExpiryDays(days) { return actions.setLimitExpiryDays(days); }
+  function setLimitOrdersTab(tab) { return actions.setLimitOrdersTab(tab); }
+  function limitBindPorts(target, pairs) { return actions.limitBindPorts(target, pairs); }
+  function limitChainPorts(chain) { return actions.limitChainPorts(chain); }
+  function limitOrderLimits(lo) { return actions.limitOrderLimits(lo); }
+  function evaluateLimitOrderState() { return actions.evaluateLimitOrderState(); }
+  function buildLimitFormViewModel() { return actions.buildLimitFormViewModel(); }
+  function buildLimitPanelProps(formVm = null) { return actions.buildLimitPanelProps(formVm); }
+  function renderLimitOrderCalculations() { return actions.renderLimitOrderCalculations(); }
 
   return {
     limitCall,
