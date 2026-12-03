@@ -11,7 +11,7 @@ import {
   filterSpendableBitcoinUtxos,
   planBitcoinTransferFees,
   waitForBitcoinTransaction
-} from '../../chains/bitcoin/transfer.mjs';
+} from '../../chains/bitcoin/transfer.ts';
 import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.ts';
 
 // 旧层兼容：旧分片的 buildSignedBitcoinTaprootTx / bitcoinOutputScriptPubKey 通过 NearCAFramework 拿这些纯函数。
@@ -19,7 +19,7 @@ export {
   bitcoinScriptPubKey,
   bitcoinTaprootScriptPubKey,
   buildBitcoinTaprootTx
-} from '../../chains/bitcoin/transfer.mjs';
+} from '../../chains/bitcoin/transfer.ts';
 
 /** Bitcoin UTXO（mempool.space /address/:addr/utxo 的元素）。 */
 export interface BitcoinUtxo {

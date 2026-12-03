@@ -9,7 +9,7 @@ import { validatePearlAddress as cryptoValidatePearlAddress } from '../../infra/
  * 清洗矿工输入：去掉可选的 `solo:` 前缀与 `:worker` / `/worker` 后缀，保留原始大小写。
  * 先清洗再校验，避免把带 worker 名的合法地址误判为混合大小写。
  */
-export function cleanMinerAddress(rawAddress) {
+export function cleanMinerAddress(rawAddress: unknown): string {
   if (typeof rawAddress !== 'string') return '';
   let trimmed = rawAddress.trim();
   if (/^solo:/i.test(trimmed)) {
@@ -22,7 +22,7 @@ export function cleanMinerAddress(rawAddress) {
  * 校验 Pearl（prl1p…）Taproot Bech32m 地址。
  * 返回 `{ valid:true, decoded }` 或 `{ valid:false, error }`；空输入保持旧文案。
  */
-export function validatePearlAddress(address) {
+export function validatePearlAddress(address: unknown) {
   const clean = cleanMinerAddress(address);
   if (!clean) {
     return { valid: false, error: 'Pearl address is empty' };

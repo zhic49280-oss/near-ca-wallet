@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { createMiningWatchlist } from '../../src/domain/mining/watchlist.mjs';
-import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.mjs';
+import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.ts';
 import { encodeBech32m } from '../../src/infra/crypto/encoding.ts';
 import { createDynamicLocalStore } from '../../src/infra/storage/local-store.ts';
 import { SAVED_MINERS_STORAGE_KEY } from '../../src/domain/mining/constants.mjs';

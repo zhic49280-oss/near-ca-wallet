@@ -19,8 +19,70 @@ export const BTC_DUST_SATS = 546n;
 export const BTC_MIN_FEE_SATS = 150n;
 export const BTC_COINBASE_MATURITY = 100;
 
+/** Bech32/Bech32m 解码结果（Infra crypto 的形状，只声明本层读取的字段）。 */
+export interface BitcoinDecodedAddress {
+  valid?: boolean;
+  hrp?: string;
+  witnessVersion?: number;
+  programBytes?: ArrayLike<number> | null;
+}
+
+/** 注入的 Bitcoin crypto 引擎端口（BIP-340 签名 / 本地验签 / 地址解码）。 */
+export interface BitcoinCryptoEngine {
+  decodeBech32m(address: string): BitcoinDecodedAddress | null | undefined;
+  sha256Bytes(bytes: Uint8Array): Uint8Array;
+  taggedHash(tag: string, message: Uint8Array): Uint8Array;
+  signSchnorrBip340(sighash: Uint8Array, privateKeyHex: string): Uint8Array | null | undefined;
+  verifySchnorrBip340?(signature: Uint8Array, sighash: Uint8Array, publicKey: Uint8Array): boolean;
+  decodeBech32?(address: string): BitcoinDecodedAddress | null | undefined;
+  base58CheckDecode?(address: string): Uint8Array | null | undefined;
+  [method: string]: unknown;
+}
+
+/** UTXO 形状（Esplora `/address/:addr/utxo` 元素，面额单位 sats）。 */
+export interface BitcoinUtxo {
+  txid?: string;
+  vout?: number | string;
+  value?: string | number | bigint | null;
+  confirmations?: number | string | null;
+  coinbase?: boolean;
+  status?: { coinbase?: boolean; confirmed?: boolean } | null;
+  [field: string]: unknown;
+}
+
+/** crypto 注入参数（`crypto` 缺失时明确抛 BTC_CRYPTO_REQUIRED）。 */
+export interface BitcoinCryptoArgs {
+  crypto?: BitcoinCryptoEngine | null;
+  address?: unknown;
+}
+
+/** 已签名交易构建结果。 */
+export interface BitcoinBuiltTx {
+  rawHex: string;
+  feeSats: string;
+  changeSats: string;
+  inputCount: number;
+  outputCount: number;
+}
+
+/** 选币 + 手续费规划结果。 */
+export interface BitcoinFeePlan {
+  feeSats: string;
+  sendSats: string;
+  hasChange: boolean;
+  inputCount: number;
+  satPerVbyte: number;
+}
+
 export class BitcoinTransferError extends Error {
-  constructor(code, message, extra = {}) {
+  code: string;
+  availableRaw?: string;
+  requiredRaw?: string;
+  dustLimit?: string;
+  serverError?: string | null;
+  [field: string]: unknown;
+
+  constructor(code: string, message: string, extra: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'BitcoinTransferError';
     this.code = code;
@@ -28,7 +90,10 @@ export class BitcoinTransferError extends Error {
   }
 }
 
-function assertCrypto(crypto, methods) {
+function assertCrypto(
+  crypto: BitcoinCryptoEngine | null | undefined,
+  methods: string[]
+): asserts crypto is BitcoinCryptoEngine {
   if (!crypto || typeof crypto !== 'object') {
     throw new BitcoinTransferError('BTC_CRYPTO_REQUIRED', 'Bitcoin crypto engine is required');
   }
@@ -39,7 +104,7 @@ function assertCrypto(crypto, methods) {
   }
 }
 
-function taprootSpkFromProgram(programBytes) {
+function taprootSpkFromProgram(programBytes: ArrayLike<number>): Uint8Array {
   const spk = new Uint8Array(34);
   spk[0] = 0x51; // OP_1
   spk[1] = 0x20; // push 32 bytes
@@ -48,7 +113,7 @@ function taprootSpkFromProgram(programBytes) {
 }
 
 /** 发送方脚本：必须是 bc1p… P2TR（BIP-86 key-path spend）。 */
-export function bitcoinTaprootScriptPubKey({ crypto, address } = {}) {
+export function bitcoinTaprootScriptPubKey({ crypto, address }: BitcoinCryptoArgs = {}): Uint8Array {
   assertCrypto(crypto, ['decodeBech32m']);
   const decoded = crypto.decodeBech32m(String(address || '').trim());
   if (
@@ -65,7 +130,7 @@ export function bitcoinTaprootScriptPubKey({ crypto, address } = {}) {
 }
 
 /** 收款地址脚本：支持 bc1p（P2TR）、bc1q（P2WPKH/P2WSH）、1…（P2PKH）、3…（P2SH）。 */
-export function bitcoinScriptPubKey({ crypto, address } = {}) {
+export function bitcoinScriptPubKey({ crypto, address }: BitcoinCryptoArgs = {}): Uint8Array {
   assertCrypto(crypto, ['decodeBech32m']);
   const addr = String(address || '').trim();
   if (!addr) throw new BitcoinTransferError('BTC_ADDRESS_REQUIRED', 'Bitcoin recipient address required');
@@ -90,10 +155,11 @@ export function bitcoinScriptPubKey({ crypto, address } = {}) {
       bech32v0.programBytes &&
       (bech32v0.programBytes.length === 20 || bech32v0.programBytes.length === 32)
     ) {
-      const spk = new Uint8Array(2 + bech32v0.programBytes.length);
+      const programBytes = bech32v0.programBytes;
+      const spk = new Uint8Array(2 + programBytes.length);
       spk[0] = 0x00; // OP_0
-      spk[1] = bech32v0.programBytes.length;
-      spk.set(Uint8Array.from(bech32v0.programBytes), 2);
+      spk[1] = programBytes.length;
+      spk.set(Uint8Array.from(programBytes), 2);
       return spk;
     }
   }
@@ -118,8 +184,8 @@ export function bitcoinScriptPubKey({ crypto, address } = {}) {
 }
 
 /** 只保留可花费 UTXO：有 txid/vout、面额为正、coinbase 需 100 确认。 */
-export function filterSpendableBitcoinUtxos(utxos = []) {
-  return (Array.isArray(utxos) ? utxos : []).filter((u) => {
+export function filterSpendableBitcoinUtxos(utxos: unknown = []): BitcoinUtxo[] {
+  return (Array.isArray(utxos) ? utxos : []).filter((u: BitcoinUtxo) => {
     if (!u || !u.txid || u.vout === undefined) return false;
     if (u.coinbase || (u.status && u.status.coinbase)) {
       const confs = Number(u.confirmations);
@@ -130,13 +196,28 @@ export function filterSpendableBitcoinUtxos(utxos = []) {
 }
 
 /** sat/vB 费率 → 本次交易手续费（sats）。 */
-export function computeBitcoinFeeSats({ satPerVbyte, vbytes } = {}) {
+export function computeBitcoinFeeSats({
+  satPerVbyte,
+  vbytes
+}: { satPerVbyte?: unknown; vbytes?: unknown } = {}): bigint {
   const rate = Number(satPerVbyte);
   const vb = Number(vbytes);
   if (!Number.isFinite(rate) || rate <= 0) {
     throw new BitcoinTransferError('BTC_FEE_RATE_INVALID', 'Bitcoin fee rate must be positive');
   }
   return BigInt(Math.max(Number(BTC_MIN_FEE_SATS), Math.ceil(vb * rate)));
+}
+
+/** `buildBitcoinTaprootTx` 入参。 */
+export interface BitcoinBuildTxArgs {
+  crypto?: BitcoinCryptoEngine | null;
+  fromAddress?: unknown;
+  toAddress?: unknown;
+  amountSats?: unknown;
+  feeSats?: unknown;
+  utxos?: unknown;
+  tweakedPrivateKeyHex?: string | null;
+  verifySignature?: boolean;
 }
 
 /**
@@ -153,18 +234,18 @@ export function buildBitcoinTaprootTx({
   utxos = [],
   tweakedPrivateKeyHex,
   verifySignature = true
-} = {}) {
+}: BitcoinBuildTxArgs = {}): BitcoinBuiltTx {
   assertCrypto(crypto, ['decodeBech32m', 'sha256Bytes', 'taggedHash', 'signSchnorrBip340']);
   if (!tweakedPrivateKeyHex) {
     throw new BitcoinTransferError('BTC_SIGNER_UNAVAILABLE', 'Bitcoin account key unavailable');
   }
-  let sendAmt;
+  let sendAmt: bigint;
   try {
     sendAmt = BigInt(String(amountSats || '0'));
   } catch (_) {
     throw new BitcoinTransferError('BTC_AMOUNT_INVALID', 'Invalid Bitcoin transfer amount');
   }
-  let feeAmt;
+  let feeAmt: bigint;
   try {
     feeAmt = BigInt(String(feeSats || '0'));
   } catch (_) {
@@ -177,13 +258,13 @@ export function buildBitcoinTaprootTx({
     throw new BitcoinTransferError('BTC_FEE_INVALID', 'BTC miner fee must be positive');
   }
 
-  const sortedUtxos = sortUtxosByValueDesc(utxos);
-  const selected = [];
+  const sortedUtxos = sortUtxosByValueDesc(utxos as unknown[]);
+  const selected: BitcoinUtxo[] = [];
   let totalIn = 0n;
   const needed = sendAmt + feeAmt;
   for (const u of sortedUtxos) {
     selected.push(u);
-    totalIn += utxoValue(u);
+    totalIn += utxoValue(u) as bigint;
     if (totalIn >= needed) break;
   }
   if (totalIn < needed) {
@@ -199,7 +280,7 @@ export function buildBitcoinTaprootTx({
   const toSpk = bitcoinScriptPubKey({ crypto, address: toAddress });
   const changeAmt = totalIn - sendAmt - feeAmt;
   const hasChange = changeAmt >= BTC_DUST_SATS;
-  const outputs = [{ value: sendAmt, spk: toSpk }];
+  const outputs: Array<{ value: bigint; spk: Uint8Array }> = [{ value: sendAmt, spk: toSpk }];
   if (hasChange) {
     outputs.push({ value: changeAmt, spk: fromSpk });
   }
@@ -212,7 +293,7 @@ export function buildBitcoinTaprootTx({
   const prevoutsBuf = concatBytes(
     selected.map((u) => concatBytes([reverseHexBytes(u.txid), encodeU32LE(u.vout)]))
   );
-  const amountsBuf = concatBytes(selected.map((u) => encodeU64LE(utxoValue(u).toString())));
+  const amountsBuf = concatBytes(selected.map((u) => encodeU64LE((utxoValue(u) as bigint).toString())));
   const spksBuf = concatBytes(
     selected.map(() => concatBytes([encodeVarInt(fromSpk.length), fromSpk]))
   );
@@ -228,7 +309,7 @@ export function buildBitcoinTaprootTx({
   const shaOuts = crypto.sha256Bytes(outsBuf);
   const canVerify = verifySignature && typeof crypto.verifySchnorrBip340 === 'function';
 
-  const witnesses = [];
+  const witnesses: Uint8Array[] = [];
   for (let i = 0; i < selected.length; i += 1) {
     const sigMsg = concatBytes([
       new Uint8Array([0x00]), // epoch
@@ -248,7 +329,8 @@ export function buildBitcoinTaprootTx({
     if (!sig64 || sig64.length !== 64) {
       throw new BitcoinTransferError('BTC_SIGNATURE_INVALID', 'Bitcoin signer returned an invalid signature');
     }
-    if (canVerify && !crypto.verifySchnorrBip340(sig64, sighash, fromXOnly)) {
+    const verify = canVerify ? crypto.verifySchnorrBip340 : null;
+    if (verify && !verify(sig64, sighash, fromXOnly)) {
       throw new BitcoinTransferError(
         'BTC_SIGNATURE_VERIFY_FAILED',
         'Bitcoin transaction signature verification failed'
@@ -281,6 +363,14 @@ export function buildBitcoinTaprootTx({
   };
 }
 
+/** `planBitcoinTransferFees` 入参。 */
+export interface BitcoinPlanArgs {
+  utxos?: unknown;
+  amountSats?: unknown;
+  feeRateSatVb?: unknown;
+  feeDeductMode?: 'extra' | 'internal';
+}
+
 /**
  * 选币 + 手续费规划（不签名、不触网）。
  * 返回 { feeSats, sendSats, hasChange, inputCount, satPerVbyte }。
@@ -290,13 +380,13 @@ export function planBitcoinTransferFees({
   amountSats,
   feeRateSatVb,
   feeDeductMode = 'extra'
-} = {}) {
+}: BitcoinPlanArgs = {}): BitcoinFeePlan {
   const rate = Number(feeRateSatVb);
   if (!Number.isFinite(rate) || rate <= 0) {
     throw new BitcoinTransferError('BTC_FEE_RATE_UNAVAILABLE', 'Failed to fetch live Bitcoin fee rate');
   }
   const satPerVbyte = Math.max(1, rate);
-  let amountRaw;
+  let amountRaw: bigint;
   try {
     amountRaw = BigInt(String(amountSats || '0'));
   } catch (_) {
@@ -305,14 +395,14 @@ export function planBitcoinTransferFees({
   if (amountRaw <= 0n) {
     throw new BitcoinTransferError('BTC_AMOUNT_INVALID', 'Invalid Bitcoin transfer amount');
   }
-  let plan;
+  let plan: ReturnType<typeof planUtxoTransferFees>;
   try {
     plan = planUtxoTransferFees({
-      utxos: sortUtxosByValueDesc(utxos),
+      utxos: sortUtxosByValueDesc(utxos as unknown[]),
       amountRaw,
       feeDeductMode,
       dust: BTC_DUST_SATS,
-      computeFee: (vbytes) => computeBitcoinFeeSats({ satPerVbyte, vbytes })
+      computeFee: (vbytes: number) => computeBitcoinFeeSats({ satPerVbyte, vbytes })
     });
   } catch (err) {
     if (err instanceof UtxoPlanError) {
@@ -329,12 +419,21 @@ export function planBitcoinTransferFees({
   };
 }
 
+/** `broadcastBitcoinTx` 入参。 */
+export interface BitcoinBroadcastArgs {
+  broadcast?: ((rawHex: string) => Promise<unknown> | unknown) | null;
+  rawHex?: string;
+}
+
 /** 广播已签名交易：broadcast(rawHex) 必须返回 64 位 hex txid，否则抛错。 */
-export async function broadcastBitcoinTx({ broadcast, rawHex } = {}) {
+export async function broadcastBitcoinTx({
+  broadcast,
+  rawHex
+}: BitcoinBroadcastArgs = {}): Promise<string> {
   if (typeof broadcast !== 'function') {
     throw new BitcoinTransferError('BTC_BROADCAST_REQUIRED', 'Bitcoin broadcast transport is required');
   }
-  const res = await broadcast(rawHex);
+  const res = await broadcast(rawHex as string);
   const txHash = typeof res === 'string' ? res.trim() : '';
   if (!/^[0-9a-fA-F]{64}$/.test(txHash)) {
     throw new BitcoinTransferError('BTC_BROADCAST_FAILED', String(res || 'Bitcoin transaction broadcast failed'), {
@@ -344,8 +443,18 @@ export async function broadcastBitcoinTx({ broadcast, rawHex } = {}) {
   return txHash;
 }
 
-function defaultSleep(ms) {
+function defaultSleep(ms: number): Promise<unknown> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** `waitForBitcoinTransaction` 入参。 */
+export interface BitcoinWaitArgs {
+  getTx?: ((txHash: string) => Promise<unknown> | unknown) | null;
+  txHash?: string;
+  timeoutMs?: number | string;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<unknown>;
+  now?: () => number;
 }
 
 /** 轮询交易是否已被节点收录（可选核验步骤；超时返回 null）。 */
@@ -356,15 +465,16 @@ export async function waitForBitcoinTransaction({
   pollMs = 3000,
   sleep = defaultSleep,
   now = () => Date.now()
-} = {}) {
+}: BitcoinWaitArgs = {}): Promise<unknown> {
   if (typeof getTx !== 'function') {
     throw new BitcoinTransferError('BTC_TX_POLLER_REQUIRED', 'getTx is required');
   }
   if (!txHash) throw new BitcoinTransferError('BTC_TX_HASH_MISSING', 'Bitcoin transaction hash is required');
+  const poll = getTx;
   const deadline = now() + Number(timeoutMs || 0);
   while (now() < deadline) {
     const tx = await Promise.resolve()
-      .then(() => getTx(txHash))
+      .then(() => poll(txHash))
       .catch(() => null);
     if (tx) return tx;
     await sleep(pollMs);

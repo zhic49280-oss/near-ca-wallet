@@ -10,7 +10,7 @@ import {
   pearlTaprootScriptPubKey,
   planPearlTransferFees,
   waitForPearlTransaction
-} from '../../src/chains/pearl/transfer.mjs';
+} from '../../src/chains/pearl/transfer.ts';
 import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.ts';
 import { decimalToBaseUnits, baseUnitsToNumber } from '../../src/domain/amounts/base-units.ts';
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';

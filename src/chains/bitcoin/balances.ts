@@ -3,8 +3,36 @@
 
 const BTC_DECIMALS = 8;
 
-function toBtcDefault(rawSats) {
+function toBtcDefault(rawSats: string): number {
   return Number(rawSats) / 10 ** BTC_DECIMALS;
+}
+
+/** Esplora 地址信息里本模块读取的字段（其余字段原样忽略）。 */
+export interface BitcoinAddressInfo {
+  chain_stats?: BitcoinStats | null;
+  mempool_stats?: BitcoinStats | null;
+  [field: string]: unknown;
+}
+
+/** Esplora 的 funded/spent 汇总（sat 口径，节点给字符串或数字）。 */
+export interface BitcoinStats {
+  funded_txo_sum?: string | number | null;
+  spent_txo_sum?: string | number | null;
+  [field: string]: unknown;
+}
+
+/** 十进制换算端口（旧层注入 Domain fromBaseUnits，保证口径一致）。 */
+export interface BitcoinBalancePorts {
+  toBtc?: (rawSats: string) => number;
+}
+
+/** 整形后的 Bitcoin 余额（旧层余额结构）。 */
+export interface BitcoinShapedBalance {
+  raw: string;
+  formatted: number;
+  confirmedRaw: string;
+  confirmedFormatted: number;
+  mempoolDeltaSats: string;
 }
 
 /**
@@ -13,7 +41,10 @@ function toBtcDefault(rawSats) {
  * - 未确认 delta 为负（已花但未确认）时总额按 0 兜底，与旧层一致；
  * - `toBtc(rawSats)` 是十进制换算端口（旧层注入 Domain fromBaseUnits，保证口径一致）。
  */
-export function shapeBitcoinAddressBalance(data, { toBtc = toBtcDefault } = {}) {
+export function shapeBitcoinAddressBalance(
+  data: BitcoinAddressInfo | null | undefined,
+  { toBtc = toBtcDefault }: BitcoinBalancePorts = {}
+): BitcoinShapedBalance | null {
   const cs = data && data.chain_stats;
   if (!cs) return null;
   const ms = data && data.mempool_stats;

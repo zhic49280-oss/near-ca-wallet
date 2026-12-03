@@ -12,7 +12,7 @@ import {
   pearlScriptPubKey,
   planPearlTransferFees,
   waitForPearlTransaction
-} from '../../chains/pearl/transfer.mjs';
+} from '../../chains/pearl/transfer.ts';
 import { sortUtxosByValueDesc } from '../../chains/utxo/fee-plan.mjs';
 import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.ts';
 
@@ -21,7 +21,7 @@ export {
   buildPearlTaprootTx,
   pearlScriptPubKey,
   pearlTaprootScriptPubKey
-} from '../../chains/pearl/transfer.mjs';
+} from '../../chains/pearl/transfer.ts';
 
 /** Pearl UTXO（Pearl 节点 /api/v2/utxo/:addr 的元素）。 */
 export interface PearlUtxo {

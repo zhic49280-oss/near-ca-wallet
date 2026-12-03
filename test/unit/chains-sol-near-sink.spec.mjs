@@ -1,19 +1,19 @@
 // 真实行为测试：Solana 余额/签名能力下沉 + NEAR FT 规划/批量结果整形（C-SOL/NEAR-SINK-03）。
 // 含旧分片接线断言：040/050/060/080 的剩余链内逻辑必须经 Chains 完成，确认失败错误必须保留 txHash。
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
-import * as pearlChains from '../../src/chains/pearl/index.mjs';
+import * as bitcoinChains from '../../src/chains/bitcoin/index.ts';
+import * as pearlChains from '../../src/chains/pearl/index.ts';
 import * as chainsShared from '../../src/chains/shared/index.mjs';
-import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.mjs';
-import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.mjs';
+import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.ts';
+import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.ts';
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.mjs';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 
-vi.mock('../../src/chains/bitcoin/index.mjs', { spy: true });
-vi.mock('../../src/chains/pearl/index.mjs', { spy: true });
+vi.mock('../../src/chains/bitcoin/index.ts', { spy: true });
+vi.mock('../../src/chains/pearl/index.ts', { spy: true });
 import {
   resolveSolanaFeeAta,
   shapeSolanaNativeAndSplBalances

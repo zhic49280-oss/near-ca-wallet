@@ -137,7 +137,7 @@ test('M1.3: Dead 1rpc.io removed, BTC fee avoids blockstream 404, 1Click filter 
   const evmChainsJson = JSON.stringify(chainContracts.EVM_CHAINS);
   assert.equal(evmChainsJson.includes('1rpc.io'), false, 'All 1rpc.io endpoints must be replaced');
 
-  const btcFees = require('../src/chains/bitcoin/fees.mjs');
+  const btcFees = require('../src/chains/bitcoin/fees.ts');
   assert.equal(btcFees.BTC_FEE_MEMPOOL_URL, 'https://mempool.space/api/v1/fees/recommended',
     'BTC fee lookup must use mempool.space, never blockstream /v1/fees/recommended');
   assert.equal(btcFees.pickMempoolFeeRateSatVb({ halfHourFee: 12.2, fastestFee: 20 }), 13,

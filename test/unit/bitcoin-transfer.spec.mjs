@@ -8,7 +8,7 @@ import {
   bitcoinScriptPubKey,
   buildBitcoinTaprootTx,
   planBitcoinTransferFees
-} from '../../src/chains/bitcoin/transfer.mjs';
+} from '../../src/chains/bitcoin/transfer.ts';
 import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.ts';
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';
 

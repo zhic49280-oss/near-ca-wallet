@@ -6,20 +6,30 @@ export const PEARL_DEV_PROXY_PATH = '/pearl-proxy';
 export const PEARL_API_TIMEOUT_MS = 10_000;
 
 /**
- * @param {object} args
- * @param {string} args.apiPath blockbook 路径（如 `/api/v2/address/xxx`）
- * @param {boolean} [args.isDevServer] 是否本地 dev（走 `/pearl-proxy?path=`，绕开浏览器 CORS）
- * @param {string} [args.apiBase] 直连前缀（测试注入）
- * @returns {string} 完整请求 URL
+ * @param args 请求参数
+ * @param args.apiPath blockbook 路径（如 `/api/v2/address/xxx`）
+ * @param args.isDevServer 是否本地 dev（走 `/pearl-proxy?path=`，绕开浏览器 CORS）
+ * @param args.apiBase 直连前缀（测试注入）
+ * @returns 完整请求 URL
  */
-export function buildPearlApiUrl({ apiPath, isDevServer = false, apiBase = PEARL_API_BASE } = {}) {
+export interface PearlApiUrlArgs {
+  apiPath?: unknown;
+  isDevServer?: boolean;
+  apiBase?: string;
+}
+
+export function buildPearlApiUrl({
+  apiPath,
+  isDevServer = false,
+  apiBase = PEARL_API_BASE
+}: PearlApiUrlArgs = {}): string {
   const path = String(apiPath || '');
   if (isDevServer) return `${PEARL_DEV_PROXY_PATH}?path=${encodeURIComponent(path)}`;
   return `${apiBase}${path}`;
 }
 
 /** `/api/v2/address/:addr` 路径（地址做 URL 编码）；地址为空返回空串。 */
-export function pearlAddressApiPath(address) {
+export function pearlAddressApiPath(address: unknown): string {
   const addr = String(address || '').trim();
   return addr ? `/api/v2/address/${encodeURIComponent(addr)}` : '';
 }
