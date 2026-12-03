@@ -16,7 +16,7 @@ import {
   detectGasSpike,
   NEAR_USDC_CONTRACT,
   SOL_SWAP_FEE_MAX_LAMPORTS
-} from '../../src/domain/amounts/gas-plan.mjs';
+} from '../../src/domain/amounts/gas-plan.ts';
 
 describe('Gas 计划纯函数：已知答案', () => {
   it('优先级费中位数：奇数取中位、偶数取中间均值、空/负数不计', () => {

@@ -2,8 +2,8 @@
 
 /**
  * C2-RPCGAS 真实接线：030/135 的薄 delegate 必须真的调用
- *   - src/domain/amounts/gas-estimate-service.mjs + src/chains/gas/estimator.mjs（Gas 估值）
- *   - src/domain/amounts/balance-guard.mjs（余额解析与前置校验）
+ *   - src/domain/amounts/gas-estimate-service.ts + src/chains/gas/estimator.mjs（Gas 估值）
+ *   - src/domain/amounts/balance-guard.ts（余额解析与前置校验）
  * 断言的是行为与返回值；失败链必须给出 exactFeeBaseUnits/liveBalanceBaseUnits = null（UI 显示 --），
  * 绝不把失败写成 0 或伪造 isLive。
  */
@@ -17,11 +17,11 @@ const {
 } = require('./helpers.js');
 
 const bundle = require('../src/app-bundle.js');
-const gasPlan = require('../src/domain/amounts/gas-plan.mjs');
-const gasService = require('../src/domain/amounts/gas-estimate-service.mjs');
+const gasPlan = require('../src/domain/amounts/gas-plan.ts');
+const gasService = require('../src/domain/amounts/gas-estimate-service.ts');
 const gasChains = require('../src/chains/gas/index.mjs');
-const balanceGuard = require('../src/domain/amounts/balance-guard.mjs');
-const baseUnits = require('../src/domain/amounts/base-units.mjs');
+const balanceGuard = require('../src/domain/amounts/balance-guard.ts');
+const baseUnits = require('../src/domain/amounts/base-units.ts');
 
 const bridgeCalls = { gas: [], amounts: [] };
 

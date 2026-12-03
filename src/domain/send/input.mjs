@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；地址识别与逐链校验由调用方（crypto 引擎）注入，
 // 这里只负责策略判定与稳定错误码，文案由 UI 用 t(zh, en) 生成。
 
-import { plainDecimalFromNumber, trimPlainDecimalZeros } from '../amounts/fee-plan.mjs';
+import { plainDecimalFromNumber, trimPlainDecimalZeros } from '../amounts/fee-plan.ts';
 
 export const SEND_INPUT_ERRORS = Object.freeze({
   RECIPIENT_EMPTY: 'SEND_RECIPIENT_EMPTY',

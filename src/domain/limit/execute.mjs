@@ -2,7 +2,7 @@
 // 依赖规则：不得依赖 UI / Chains / Infra；私钥只在调用方（Chains/旧层）掌握，本层只调用注入端口：
 // validateBalance / ensureSigningKeys / getSender / quoteDcl / quoteRef / readWrapBalance /
 // prepareFunding / nearCall / unwrap / t / explorerBase。缺能力即抛稳定 code，绝不假执行。
-import { baseUnitsToNumber } from '../amounts/base-units.mjs';
+import { baseUnitsToNumber } from '../amounts/base-units.ts';
 import {
   DCL_CONTRACT_ID,
   REF_FINANCE_CONTRACT,

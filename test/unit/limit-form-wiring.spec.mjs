@@ -10,9 +10,9 @@ import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mj
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
 import { EVM_CHAINS } from '../../src/chains/evm/registry.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
-import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.mjs';
-import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
-import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.mjs';
+import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.ts';
+import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.ts';
+import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';
 import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.mjs';
 import { buildSwapTokenCatalog } from '../../src/domain/swap/catalog.mjs';
 import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.mjs';

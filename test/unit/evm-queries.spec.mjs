@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { baseUnitsToNumber } from '../../src/domain/amounts/base-units.mjs';
+import { baseUnitsToNumber } from '../../src/domain/amounts/base-units.ts';
 import {
   MULTICALL3_ADDRESS,
   chunkEvmCalls,

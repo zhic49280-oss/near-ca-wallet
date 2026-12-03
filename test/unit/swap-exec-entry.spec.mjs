@@ -12,7 +12,7 @@ import {
 import { buildSwapExecBasePorts } from '../../src/domain/swap/exec-ports.mjs';
 import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/swap/exec-sequence.mjs';
 import { scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
-import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.mjs';
+import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.mjs';
 import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
 import * as swapIndex from '../../src/domain/swap/index.mjs';

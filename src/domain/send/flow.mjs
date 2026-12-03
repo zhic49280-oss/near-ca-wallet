@@ -18,7 +18,7 @@ import {
   buildSendAuthReason
 } from './activity.mjs';
 import { resolveSendDecimals } from './send-asset.mjs';
-import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.mjs';
+import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 
 export const SEND_FLOW_CODES = Object.freeze({
   WALLET_MISSING: 'SEND_WALLET_MISSING',

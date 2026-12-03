@@ -1,5 +1,5 @@
 // Domain 层 · Swap NEAR 路由气费、订单状态与中继/后续段校验。
-import { fromBaseUnits } from '../amounts/base-units.mjs';
+import { fromBaseUnits } from '../amounts/base-units.ts';
 
 export const SWAP_EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 

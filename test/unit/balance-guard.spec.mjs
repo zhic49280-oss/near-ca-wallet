@@ -3,7 +3,7 @@ import {
   resolveCanonicalChainKey,
   resolveWalletChainBalance,
   validateSufficientChainBalance
-} from '../../src/domain/amounts/balance-guard.mjs';
+} from '../../src/domain/amounts/balance-guard.ts';
 
 const ALIASES = { ethereum: 'eth', bnb: 'bsc', matic: 'pol', solana: 'sol', pearl: 'prl' };
 const GAS = { eth: 0.0015, bsc: 0.0005, pol: 0.05, sol: 0.002, prl: 0.003, near: 0.002 };

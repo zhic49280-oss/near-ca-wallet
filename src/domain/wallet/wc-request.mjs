@@ -6,7 +6,7 @@
 //   本模块既不 import chains 具体实现，也不构造任何签名。
 // 错误码按 WalletConnect 规范：4001 用户拒绝 / 4100 未授权 / 4200 不支持的方法 /
 // 4902 未识别的链 / -32602 参数无效。文案翻译留在 UI 层（旧分片 230 的 code→双语映射）。
-import { fromBaseUnits } from '../amounts/base-units.mjs';
+import { fromBaseUnits } from '../amounts/base-units.ts';
 import {
   WC_EVM_METHODS,
   WC_SOLANA_METHODS,

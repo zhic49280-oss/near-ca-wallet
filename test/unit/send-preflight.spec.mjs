@@ -14,7 +14,7 @@ import {
   resolveEffectiveSendBalance,
   SEND_LIVE_GAS_TTL_MS
 } from '../../src/domain/send/gas-reconcile.mjs';
-import { resolveNativeFeeDeductPlan, computeExactMaxSpendable } from '../../src/domain/amounts/fee-plan.mjs';
+import { resolveNativeFeeDeductPlan, computeExactMaxSpendable } from '../../src/domain/amounts/fee-plan.ts';
 
 // 纯整数精度换算：与链层 toBaseUnits/fromBaseUnits 语义一致，用于精确最大可花金额。
 const contractsStub = {

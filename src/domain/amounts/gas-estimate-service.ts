@@ -1,5 +1,8 @@
 // Domain 层 · Gas 估值服务：把 gas-plan 纯函数与注入的 Chains 读取端口编排成旧层入口。
 // 依赖规则：只 import 同层 gas-plan；链读取端口（estimator）由旧分片注入，不 import Chains/Infra/UI。
+//
+// 类型口径：端口（estimator）是「按名调用」的只读能力面，用接口描述；返回结果保持迁移前的
+// 对象形状（gasReserve 是人性化 number，exactFeeBaseUnits 是最小单位字符串，meta 为附加上下文）。
 import {
   GAS_CACHE_TTL_MS,
   OP_STACK_CHAINS,
@@ -30,19 +33,153 @@ import {
   planNearGas,
   isCacheFresh,
   detectGasSpike
-} from './gas-plan.mjs';
+} from './gas-plan.ts';
+import type {
+  BigIntInput,
+  GasCacheEntry,
+  NearStorageCheck,
+  PrioritizationFeeEntry,
+  QuoteLike,
+  TokenLike,
+  Utxo
+} from './gas-plan.ts';
 
-/**
- * Gas 估值服务：把纯计划函数与注入的 Chains 读取端口编排成旧层需要的两个入口。
- *
- * @param {object} config
- * @param {object} config.estimator src/chains/gas/estimator.mjs 的实例（只读端口）
- * @param {Record<string, number>} [config.fallbacks] 各链默认 Gas buffer（旧层 DEFAULT_GAS_BUFFERS）
- * @param {Record<string, boolean>} [config.evmChains] EVM 链表（旧层 EVM_CHAINS）
- * @param {() => number} [config.now]
- * @param {number} [config.cacheTtlMs] 目标链 DEX 估值缓存 TTL（0 = 关闭）
- */
-function normalizeBalanceBaseUnits(value) {
+/** Gas 场景：原生转账 / DEX 兑换。 */
+export type GasKind = 'transfer' | 'dex_swap';
+
+/** 钱包的只读视图（旧层投影，本层不持有私钥）。 */
+export interface GasAccountView {
+  solAddress?: string | null;
+  solAtaMints?: unknown;
+  splBalances?: unknown;
+  evmAddress?: string | null;
+  btcAddress?: string | null;
+  prlAddress?: string | null;
+  nearAccountId?: string | null;
+  nearNep141Balances?: unknown;
+  hasEvmKey?: boolean;
+  hasSolSeed?: boolean;
+}
+
+/** EVM 链上读取结果（gasPrice/estimateGas/余额，单位 wei）。 */
+export interface EvmGasRead {
+  gasPriceWei?: BigIntInput;
+  estimateGas?: BigIntInput;
+  balanceWei?: BigIntInput;
+}
+
+/** BTC UTXO 读取结果。 */
+export interface BtcUtxoRead {
+  utxos?: readonly Utxo[] | null;
+  satPerVbyte?: number | string | null;
+}
+
+/** PRL UTXO 读取结果。 */
+export interface PearlUtxoRead {
+  utxos?: readonly Utxo[] | null;
+  feePerKbPrl?: number | string | null;
+}
+
+/** NEAR 账户 Gas 读取结果（storageUsage/押金检查/余额，单位 byte & yocto）。 */
+export interface NearAccountGasRead {
+  storageUsage?: BigIntInput;
+  checks?: readonly NearStorageCheck[] | null;
+  balanceYocto?: BigIntInput;
+}
+
+/** 注入的链上只读端口（src/chains/gas/estimator.mjs 实例）。 */
+export interface GasEstimatorPort {
+  solanaPriorityFees(options: { timeoutMs: number }): Promise<readonly PrioritizationFeeEntry[] | null>;
+  solanaAtaMissing(options: {
+    owner?: string | null;
+    mint?: string | null;
+    isNewSolAta?: boolean | null;
+    knownAtaMints?: unknown;
+    splBalances?: unknown;
+    timeoutMs: number;
+  }): Promise<boolean | null>;
+  evmGas(options: {
+    chainKey: string;
+    fromAddress: string | null;
+    mode: GasKind;
+    timeoutMs: number;
+  }): Promise<EvmGasRead | null>;
+  evmGasPrice(options: { chainKey: string; timeoutMs: number }): Promise<BigIntInput>;
+  btcUtxoFee(options: {
+    address: string;
+    timeoutMs: number;
+    feeTimeoutMs: number;
+  }): Promise<BtcUtxoRead | null>;
+  pearlUtxoFee(options: { address: string }): Promise<PearlUtxoRead | null>;
+  nearAccountGas(options: {
+    accountId: string;
+    contractIds: readonly string[];
+    cachedHoldings?: unknown;
+    timeoutMs: number;
+  }): Promise<NearAccountGasRead | null>;
+}
+
+/** 本地 Gas 估值结果（isLive=false 表示用的是兜底 buffer，不是链上实时读到）。 */
+export interface GasEstimateResult {
+  chain: string;
+  kind: GasKind;
+  gasReserve: number;
+  exactFeeBaseUnits: string | null;
+  liveBalanceBaseUnits: string | null;
+  isLive: boolean;
+  meta: Record<string, unknown>;
+}
+
+/** 目标链 DEX Gas 估值结果（多带 chainKey / isNewSolAta）。 */
+export interface DestDexGasEstimateResult {
+  chain: string;
+  chainKey: string;
+  kind: 'dest_dex';
+  gasReserve: number;
+  exactFeeBaseUnits: string | null;
+  isLive: boolean;
+  isNewSolAta: boolean;
+  meta: Record<string, unknown>;
+}
+
+export interface GasEstimationServiceConfig {
+  estimator?: GasEstimatorPort;
+  fallbacks?: Record<string, number>;
+  evmChains?: Record<string, boolean>;
+  now?: () => number;
+  cacheTtlMs?: number;
+  opStackChains?: readonly string[];
+  destDexFallbacks?: Record<string, number>;
+}
+
+export interface LiveNativeGasParams {
+  account?: GasAccountView | null;
+  chain?: string;
+  kind?: string;
+  fromToken?: TokenLike | null;
+  toToken?: TokenLike | null;
+  quoteData?: QuoteLike | null;
+  isNewSolAta?: boolean | null;
+}
+
+export interface DestDexGasParams {
+  chainKey?: string;
+  account?: GasAccountView | null;
+  isNewSolAta?: boolean;
+}
+
+/** Gas 估值服务对外面（旧层只调用这两个入口）。 */
+export interface GasEstimationService {
+  estimateLiveNativeGas(params?: LiveNativeGasParams): Promise<GasEstimateResult>;
+  estimateDestDexGas(params?: DestDexGasParams): Promise<DestDexGasEstimateResult>;
+}
+
+/** bigint 最小单位 → 人性化 number。bigint 必然是整数，baseUnitsToNumber 只会返回 number。 */
+function baseUnitsNumberOf(value: bigint, decimals: number): number {
+  return baseUnitsToNumber(value, decimals) as number;
+}
+
+function normalizeBalanceBaseUnits(value: BigIntInput): string | null {
   if (value === null || value === undefined || value === '') return null;
   try {
     const big = BigInt(value);
@@ -52,6 +189,9 @@ function normalizeBalanceBaseUnits(value) {
   }
 }
 
+/**
+ * Gas 估值服务：把纯计划函数与注入的 Chains 读取端口编排成旧层需要的两个入口。
+ */
 export function createGasEstimationService({
   estimator,
   fallbacks = {},
@@ -60,18 +200,20 @@ export function createGasEstimationService({
   cacheTtlMs = GAS_CACHE_TTL_MS,
   opStackChains = OP_STACK_CHAINS,
   destDexFallbacks = DEST_DEX_EVM_FALLBACKS
-} = {}) {
+}: GasEstimationServiceConfig = {}): GasEstimationService {
   if (!estimator) throw new Error('createGasEstimationService: estimator is required');
-  const fallbackReserve = (chainKey) => {
+  // 端口在闭包里按 const 绑定，才能在 async 编排里保持非空收窄（运行期与直接内联完全一致）。
+  const estimatorPort: GasEstimatorPort = estimator;
+  const fallbackReserve = (chainKey: string): number => {
     const value = Number(Object.prototype.hasOwnProperty.call(fallbacks, chainKey) ? fallbacks[chainKey] : NaN);
     return Number.isFinite(value) ? value : 0;
   };
-  const isEvmChain = (chainKey) => Object.prototype.hasOwnProperty.call(evmChains, chainKey) && Boolean(evmChains[chainKey]);
-  const isOpStack = (chainKey) => (Array.isArray(opStackChains) ? opStackChains : []).includes(chainKey);
-  const cache = new Map();
-  const lastLive = new Map();
+  const isEvmChain = (chainKey: string): boolean => Object.prototype.hasOwnProperty.call(evmChains, chainKey) && Boolean(evmChains[chainKey]);
+  const isOpStack = (chainKey: string): boolean => (Array.isArray(opStackChains) ? opStackChains : []).includes(chainKey);
+  const cache = new Map<string, GasCacheEntry<DestDexGasEstimateResult>>();
+  const lastLive = new Map<string, number>();
 
-  function trackSpike(chainKey, reserve) {
+  function trackSpike(chainKey: string, reserve: number): boolean {
     if (!Number.isFinite(Number(reserve)) || Number(reserve) <= 0) return false;
     const previous = lastLive.get(chainKey);
     const spike = detectGasSpike({ reserve: Number(reserve), reference: previous });
@@ -79,7 +221,7 @@ export function createGasEstimationService({
     return spike;
   }
 
-  function readCachedDest(cacheKey) {
+  function readCachedDest(cacheKey: string): DestDexGasEstimateResult | null {
     const entry = cache.get(cacheKey);
     if (!isCacheFresh(entry, now(), cacheTtlMs)) {
       if (entry) cache.delete(cacheKey);
@@ -88,7 +230,7 @@ export function createGasEstimationService({
     return entry.data;
   }
 
-  function writeCachedDest(cacheKey, data) {
+  function writeCachedDest(cacheKey: string, data: DestDexGasEstimateResult): void {
     if (!Number.isFinite(Number(cacheTtlMs)) || Number(cacheTtlMs) <= 0) return;
     cache.set(cacheKey, { ts: now(), data });
   }
@@ -101,11 +243,11 @@ export function createGasEstimationService({
     toToken = null,
     quoteData = null,
     isNewSolAta = null
-  } = {}) {
+  }: LiveNativeGasParams = {}): Promise<GasEstimateResult> {
     const chainKey = String(chain || '').toLowerCase();
-    const mode = kind === 'dex_swap' ? 'dex_swap' : 'transfer';
+    const mode: GasKind = kind === 'dex_swap' ? 'dex_swap' : 'transfer';
     const fallback = fallbackReserve(chainKey);
-    const makeFallback = (customReserve = fallback, extraMeta = {}) => ({
+    const makeFallback = (customReserve = fallback, extraMeta: Record<string, unknown> = {}): GasEstimateResult => ({
       chain: chainKey,
       kind: mode,
       gasReserve: customReserve,
@@ -130,8 +272,8 @@ export function createGasEstimationService({
         }
         const mintAddr = toToken && toToken.contractAddress ? String(toToken.contractAddress).trim() : null;
         const [fees, needAta] = await Promise.all([
-          estimator.solanaPriorityFees({ timeoutMs: 3500 }),
-          estimator.solanaAtaMissing({
+          estimatorPort.solanaPriorityFees({ timeoutMs: 3500 }),
+          estimatorPort.solanaAtaMissing({
             owner: account && account.solAddress,
             mint: mintAddr,
             isNewSolAta,
@@ -146,7 +288,7 @@ export function createGasEstimationService({
         return {
           chain: 'sol',
           kind: 'dex_swap',
-          gasReserve: baseUnitsToNumber(totalLamports, GAS_DECIMALS_SOL),
+          gasReserve: baseUnitsNumberOf(totalLamports, GAS_DECIMALS_SOL),
           exactFeeBaseUnits: totalLamports.toString(),
           liveBalanceBaseUnits: null,
           isLive: solFee.isLive,
@@ -163,7 +305,7 @@ export function createGasEstimationService({
       if (isEvmChain(chainKey)) {
         const fromAddr = account && account.evmAddress ? String(account.evmAddress) : null;
         const canQueryAddr = Boolean(fromAddr && /^0x[0-9a-fA-F]{40}$/.test(fromAddr));
-        const read = await estimator.evmGas({
+        const read = await estimatorPort.evmGas({
           chainKey,
           fromAddress: canQueryAddr ? fromAddr : null,
           mode,
@@ -179,11 +321,11 @@ export function createGasEstimationService({
             l1PadWei
           });
         if (!fee) return makeFallback();
-        const gasReserve = baseUnitsToNumber(fee.exactFeeWei, GAS_DECIMALS_EVM);
+        const gasReserve = baseUnitsNumberOf(fee.exactFeeWei, GAS_DECIMALS_EVM);
         if (!Number.isFinite(gasReserve) || gasReserve <= 0) return makeFallback();
         const liveBalanceBaseUnits = normalizeBalanceBaseUnits(read.balanceWei);
         const spike = trackSpike(`${chainKey}:${mode}`, gasReserve);
-        const meta = {
+        const meta: Record<string, unknown> = {
           gasPriceWei: fee.gasPriceWei.toString(),
           gasLimit: fee.gasLimit.toString()
         };
@@ -202,7 +344,7 @@ export function createGasEstimationService({
 
       if (chainKey === 'btc') {
         const btcAddr = account && account.btcAddress ? String(account.btcAddress).trim() : '';
-        const read = btcAddr ? await estimator.btcUtxoFee({ address: btcAddr, timeoutMs: 5000, feeTimeoutMs: 4500 }) : null;
+        const read = btcAddr ? await estimatorPort.btcUtxoFee({ address: btcAddr, timeoutMs: 5000, feeTimeoutMs: 4500 }) : null;
         if (!read) return makeFallback();
         const spendable = selectSpendableUtxos(read.utxos);
         const totalValue = sumUtxoValue(spendable);
@@ -221,7 +363,7 @@ export function createGasEstimationService({
 
       if (chainKey === 'prl') {
         const prlAddr = account && account.prlAddress ? String(account.prlAddress).trim() : '';
-        const read = prlAddr ? await estimator.pearlUtxoFee({ address: prlAddr }) : null;
+        const read = prlAddr ? await estimatorPort.pearlUtxoFee({ address: prlAddr }) : null;
         if (!read) return makeFallback();
         const spendable = selectSpendableUtxos(read.utxos);
         const totalValue = sumUtxoValue(spendable);
@@ -255,7 +397,7 @@ export function createGasEstimationService({
         ).toFixed(6));
 
         if (nearAcct) {
-          const read = await estimator.nearAccountGas({
+          const read = await estimatorPort.nearAccountGas({
             accountId: nearAcct,
             contractIds: route.contractsToCheck,
             cachedHoldings: account && account.nearNep141Balances,
@@ -271,7 +413,7 @@ export function createGasEstimationService({
               isSameChainNear: route.isSameChainNear,
               isDirect1Click: route.isDirect1Click
             });
-            const gasReserve = baseUnitsToNumber(plan.exactYocto, GAS_DECIMALS_NEAR);
+            const gasReserve = baseUnitsNumberOf(plan.exactYocto, GAS_DECIMALS_NEAR);
             if (Number.isFinite(gasReserve) && gasReserve > 0) {
               const spike = trackSpike(`near:${mode}`, gasReserve);
               return {
@@ -305,7 +447,7 @@ export function createGasEstimationService({
     return makeFallback();
   }
 
-  async function estimateDestDexGas({ chainKey, account = null, isNewSolAta = false } = {}) {
+  async function estimateDestDexGas({ chainKey, account = null, isNewSolAta = false }: DestDexGasParams = {}): Promise<DestDexGasEstimateResult> {
     const ck = String(chainKey || '').trim().toLowerCase();
     if (!ck) {
       return { chain: '', chainKey: '', kind: 'dest_dex', gasReserve: 0, exactFeeBaseUnits: null, isLive: false, isNewSolAta: false, meta: {} };
@@ -315,19 +457,19 @@ export function createGasEstimationService({
     const cached = readCachedDest(cacheKey);
     if (cached) return cached;
 
-    let result = null;
+    let result: DestDexGasEstimateResult | null = null;
     try {
       if (ck === 'sol') {
         const needAta = Boolean(isNewSolAta);
         const rentLamports = needAta ? SOL_ATA_RENT_LAMPORTS : 0n;
-        const fees = await estimator.solanaPriorityFees({ timeoutMs: 3500 });
+        const fees = await estimatorPort.solanaPriorityFees({ timeoutMs: 3500 });
         const solFee = planSolanaDexFee({ fees, fallbackLamports: SOL_DEST_DEX_FALLBACK_LAMPORTS });
         const totalLamports = solFee.execLamports + rentLamports;
         result = {
           chain: 'sol',
           chainKey: 'sol',
           kind: 'dest_dex',
-          gasReserve: baseUnitsToNumber(totalLamports, GAS_DECIMALS_SOL),
+          gasReserve: baseUnitsNumberOf(totalLamports, GAS_DECIMALS_SOL),
           exactFeeBaseUnits: totalLamports.toString(),
           isLive: solFee.isLive,
           isNewSolAta: needAta,
@@ -341,14 +483,14 @@ export function createGasEstimationService({
         const fallbackEvm = Number.isFinite(Number(destDexFallbacks[ck]))
           ? Number(destDexFallbacks[ck])
           : Number(fallbacks[ck] || 0.0005);
-        const gasPriceWei = await estimator.evmGasPrice({ chainKey: ck, timeoutMs: 3500 });
+        const gasPriceWei = await estimatorPort.evmGasPrice({ chainKey: ck, timeoutMs: 3500 });
         const l1PadWei = isOpStack(ck) ? OP_STACK_L1_PAD_WEI : 0n;
         const fee = planDestDexEvmFee({
           gasPriceWei,
           gasLimit: ck === 'arb' ? EVM_ARB_DEX_GAS_LIMIT : EVM_DEX_GAS_LIMIT,
           l1PadWei
         });
-        const gasReserve = fee ? baseUnitsToNumber(fee.exactFeeWei, GAS_DECIMALS_EVM) : null;
+        const gasReserve = fee ? baseUnitsNumberOf(fee.exactFeeWei, GAS_DECIMALS_EVM) : 0;
         result = fee && Number.isFinite(gasReserve) && gasReserve > 0
           ? {
             chain: ck,
@@ -382,16 +524,18 @@ export function createGasEstimationService({
       result = { chain: ck, chainKey: ck, kind: 'dest_dex', gasReserve: fallbackEvm, exactFeeBaseUnits: null, isLive: false, isNewSolAta: Boolean(isNewSolAta), meta: {} };
     }
 
-    if (result.isLive) {
-      const spike = detectGasSpike({ reserve: result.gasReserve, reference: lastLive.get(`dest:${ck}`) });
+    // try / catch 两条路径都赋了值，收窄成非空后走原有暴涨判定。
+    let finalResult = result as DestDexGasEstimateResult;
+    if (finalResult.isLive) {
+      const spike = detectGasSpike({ reserve: finalResult.gasReserve, reference: lastLive.get(`dest:${ck}`) });
       if (spike) {
-        result = { ...result, meta: { ...result.meta, spikeSuspected: true } };
+        finalResult = { ...finalResult, meta: { ...finalResult.meta, spikeSuspected: true } };
       } else {
-        lastLive.set(`dest:${ck}`, result.gasReserve);
-        writeCachedDest(cacheKey, result);
+        lastLive.set(`dest:${ck}`, finalResult.gasReserve);
+        writeCachedDest(cacheKey, finalResult);
       }
     }
-    return result;
+    return finalResult;
   }
 
   return { estimateLiveNativeGas, estimateDestDexGas };
