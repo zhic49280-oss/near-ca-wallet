@@ -26,15 +26,15 @@ function readRoot(key) {
 const win = typeof window !== 'undefined' ? window : null;
 
 function getContracts() {
-  return readRoot(CONTRACTS_KEY) || (win && win[CONTRACTS_KEY]) || null;
+  return legacyHostPort('platform.contracts') || readRoot(CONTRACTS_KEY) || (win && win[CONTRACTS_KEY]) || null;
 }
 
 function getState() {
-  return readRoot(STATE_KEY) || (root && root.state) || (win && (win[STATE_KEY] || win.state)) || null;
+  return legacyHostPort('platform.state') || readRoot(STATE_KEY) || (root && root.state) || (win && (win[STATE_KEY] || win.state)) || null;
 }
 
 function getInfra() {
-  return readRoot(INFRA_KEY) || null;
+  return legacyHostPort('platform.infra') || readRoot(INFRA_KEY) || null;
 }
 
 function requestJson(url, options = {}, timeoutMs = 10_000) {
@@ -54,7 +54,7 @@ function getEthers() {
 }
 
 function getCryptoEngine() {
-  return readRoot(CRYPTO_KEY) || (typeof window !== 'undefined' && window[CRYPTO_KEY]) || null;
+  return legacyHostPort('platform.crypto') || readRoot(CRYPTO_KEY) || (typeof window !== 'undefined' && window[CRYPTO_KEY]) || null;
 }
 
 // 与旧经典脚本的 t(zh, en) 逐字一致：优先 State.t，其次按 lang 前缀选择。

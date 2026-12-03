@@ -166,7 +166,7 @@ describe('图标回退顺序（已知答案）', () => {
       contractAddress: '0x2260fac5e5542a773aa44fbcfedf7c193bc2c599'
     });
     expect(withContract.primaryUrl).toBe(
-      'https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0x2260fac5e5542a773aa44fbcfedf7c193bc2c599/logo.png'
+      'https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/assets/0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599/logo.png'
     );
     expect(withContract.fallbackUrl).toBe(
       'https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/128/color/zzzqq.png'

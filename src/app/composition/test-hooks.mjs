@@ -72,7 +72,7 @@ export function createTestHooks() {
   let _notifyFrameworkState = defaultNotifyFrameworkState;
   let _topicsBridge = (typeof globalThis !== 'undefined' && globalThis.__NEARCA_FRAMEWORK_TOPICS__)
     || Object.freeze({ notify: defaultNotifyFrameworkState, getStats: getFrameworkNotifyStats });
-  let _fetchSwapOrderStatus = defaultFetchSwapOrderStatus;
+  let _fetchSwapOrderStatusOverride = null;
 
   const framework = {
     setPanelProps,
@@ -97,10 +97,13 @@ export function createTestHooks() {
 
   const intentsPort = {
     get fetchSwapOrderStatus() {
-      return _fetchSwapOrderStatus;
+      return _fetchSwapOrderStatusOverride || defaultFetchSwapOrderStatus;
     },
     set fetchSwapOrderStatus(fn) {
-      _fetchSwapOrderStatus = fn;
+      _fetchSwapOrderStatusOverride = typeof fn === 'function' ? fn : null;
+    },
+    getFetchSwapOrderStatusOverride() {
+      return _fetchSwapOrderStatusOverride;
     }
   };
 

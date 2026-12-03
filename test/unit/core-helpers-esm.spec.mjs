@@ -13,7 +13,7 @@ import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
 } from '../../src/domain/shared/format.mjs';
 import {
-  getContracts, getInfra, getState, loadScriptOnce, resetCoreHostState, t, toUserFriendlyError
+  getContracts, getInfra, getState, loadScriptOnce, resetCoreHostState, setCoreHostPorts, t, toUserFriendlyError
 } from '../../src/app/store/core-host.mjs';
 import { resetToastState, showToast } from '../../src/app/store/toast.mjs';
 import {
@@ -37,6 +37,7 @@ let savedDocument;
 
 beforeEach(() => {
   resetCoreHostState();
+  setCoreHostPorts({ contracts: BUNDLE.contracts, infra: BUNDLE.infra, state: BUNDLE.state });
   resetToastState();
   resetDomState();
   installState('zh');
@@ -47,6 +48,7 @@ afterEach(() => {
   if (savedDocument === undefined) delete globalThis.document;
   else globalThis.document = savedDocument;
   delete globalThis.confirm;
+  setCoreHostPorts(null);
   resetCoreHostState();
   resetToastState();
   resetDomState();

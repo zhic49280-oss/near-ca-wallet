@@ -95,9 +95,10 @@ export function createSwapOrders(deps = {}) {
       },
       fetchSwapOrderStatus: (addr) => {
         const testIntents = legacyHostPort('testHooks.intents');
-        const fn = testIntents && typeof testIntents.fetchSwapOrderStatus === 'function'
-          ? testIntents.fetchSwapOrderStatus
-          : d.getIntents().fetchSwapOrderStatus;
+        const override = testIntents && typeof testIntents.getFetchSwapOrderStatusOverride === 'function'
+          ? testIntents.getFetchSwapOrderStatusOverride()
+          : null;
+        const fn = override || d.getIntents().fetchSwapOrderStatus;
         return fn(addr);
       },
       submitExternalDepositTxHash: (a) => d.getIntents().submitExternalDepositTxHash(a),
