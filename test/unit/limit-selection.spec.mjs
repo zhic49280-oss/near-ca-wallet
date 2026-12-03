@@ -12,7 +12,7 @@ import {
   resolveLimitTokenPrice,
   planLimitMaxAmount,
   resolveLimitMaxAmountText
-} from '../../src/domain/limit/selection.mjs';
+} from '../../src/domain/limit/selection.ts';
 
 const CATALOG = [
   { blockchain: 'near', contractAddress: 'token.rhealab.near', symbol: 'RHEA', name: 'Rhea', decimals: 24, assetId: 'nep141:token.rhealab.near', logoURI: 'rhea.png', price: 0.42 },

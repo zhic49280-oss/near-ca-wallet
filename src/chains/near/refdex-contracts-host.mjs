@@ -116,7 +116,7 @@ export function createNearRefDexContractsHost(opts, peers) {
         accountId: sender, inId, outId, amountRaw: amtStr, ports: nearSwapFundingPorts(resolvedWallet)
       });
     }
-    // NEAR Ref DCL / Ref 交换执行：Domain src/domain/limit/execute.mjs + Chains src/chains/near/ref-dex-exec.mjs。
+    // NEAR Ref DCL / Ref 交换执行：Domain src/domain/limit/execute.ts + Chains src/chains/near/ref-dex-exec.mjs。
     const _limitExecutionWarned = false;
     function requireLimitExecutionDomain() {
       const mod = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('limit') : null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../../src/domain/limit/price.mjs';
+import { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../../src/domain/limit/price.ts';
 
 const stablecoins = new Set(['USDC', 'USDT']);
 const isStablecoin = (symbol) => stablecoins.has(String(symbol || '').toUpperCase());

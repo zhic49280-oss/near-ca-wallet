@@ -8,8 +8,26 @@ export const DCL_POINT_STEP = 1.0001;
 export const DCL_MAX_POINT_ABS = 800000;
 export const DCL_GAS_RESERVE_NEAR = 0.01;
 
+/** DCL 池子状态/描述（只声明本模块读取的字段，其余字段原样忽略）。 */
+export interface DclPoolInfo {
+  poolId?: string | null;
+  token_x?: string | null;
+  token_y?: string | null;
+  tokenX?: string | null;
+  tokenY?: string | null;
+  fee?: number | string | null;
+  point_delta?: number | string | null;
+  pointDelta?: number | string | null;
+  currentPoint?: number | string | null;
+  [field: string]: unknown;
+}
+
+/** 任一带稳定 code 的限价单错误（文案由上层 errors 模块渲染）。 */
 export class LimitExecuteError extends Error {
-  constructor(code, message, details = {}) {
+  code: string;
+  details: Record<string, unknown>;
+
+  constructor(code: string, message: string, details: Record<string, unknown> = {}) {
     super(message);
     this.name = 'LimitExecuteError';
     this.code = code;
@@ -17,8 +35,16 @@ export class LimitExecuteError extends Error {
   }
 }
 
+/** 池子描述：token 顺序、费率与格子宽度。 */
+export interface DclPoolDescriptor {
+  tokenX: string;
+  tokenY: string;
+  fee: number;
+  pointDelta: number;
+}
+
 /** 与旧层 normalizeNearRefTokenContract 一致：'near' / 'nep141:x' 归一为 wrap.near。 */
-export function normalizeNearTokenId(tokenId) {
+export function normalizeNearTokenId(tokenId: unknown): string {
   const s = String(tokenId || '').trim();
   if (!s || s.toLowerCase() === 'near' || s === 'nep141:wrap.near') return WRAP_NEAR_CONTRACT;
   if (s.startsWith('1cs_v1:near:nep141:')) return s.slice('1cs_v1:near:nep141:'.length);
@@ -26,7 +52,7 @@ export function normalizeNearTokenId(tokenId) {
   return s;
 }
 
-export function feeToPointDelta(fee) {
+export function feeToPointDelta(fee: unknown): number {
   const f = Number(fee);
   if (f === 100) return 1;
   if (f === 400) return 8;
@@ -36,7 +62,7 @@ export function feeToPointDelta(fee) {
 }
 
 /** poolId 形如 `tokenX|tokenY|fee`；poolInfo 可覆盖 token/pointDelta。 */
-export function parseDclPoolDescriptor(poolId, poolInfo = null) {
+export function parseDclPoolDescriptor(poolId: unknown, poolInfo: DclPoolInfo | null = null): DclPoolDescriptor {
   const parts = String(poolId || '').split('|');
   const tokenX = (poolInfo && (poolInfo.token_x || poolInfo.tokenX)) || parts[0] || '';
   const tokenY = (poolInfo && (poolInfo.token_y || poolInfo.tokenY)) || parts[1] || '';
@@ -46,7 +72,7 @@ export function parseDclPoolDescriptor(poolId, poolInfo = null) {
 }
 
 /** 限制在池子允许的 tick 区间内并对齐 pointDelta。 */
-export function clampDclPoint(point, pointDelta = 1) {
+export function clampDclPoint(point: unknown, pointDelta: unknown = 1): number {
   const d = Math.max(1, Number(pointDelta) || 1);
   const minPt = -Math.floor(DCL_MAX_POINT_ABS / d) * d;
   const maxPt = Math.floor(DCL_MAX_POINT_ABS / d) * d;
@@ -54,11 +80,33 @@ export function clampDclPoint(point, pointDelta = 1) {
   return Math.max(minPt, Math.min(maxPt, snapped));
 }
 
+/** computeDclRawPoint 的入参。 */
+export interface ComputeDclRawPointParams {
+  rateOutPerIn?: unknown;
+  sellIsX?: boolean;
+  sellDecimals?: unknown;
+  buyDecimals?: unknown;
+}
+
+/** raw point 换算结果（rawPoint 未对齐，decX/decY 为 X/Y 侧精度）。 */
+export interface DclRawPointInfo {
+  rawPoint: number;
+  sellIsX: boolean;
+  decX: number;
+  decY: number;
+  humanYPerX: number;
+}
+
 /**
  * 目标价（1 个卖出币换多少买入币）-> DCL raw point。
  * point = ln(rawYPerX) / ln(1.0001)，其中 rawYPerX 按 X/Y 精度归一。
  */
-export function computeDclRawPoint({ rateOutPerIn, sellIsX = true, sellDecimals = 18, buyDecimals = 18 } = {}) {
+export function computeDclRawPoint({
+  rateOutPerIn,
+  sellIsX = true,
+  sellDecimals = 18,
+  buyDecimals = 18
+}: ComputeDclRawPointParams = {}): DclRawPointInfo {
   const rate = Number(rateOutPerIn);
   if (!Number.isFinite(rate) || rate <= 0) {
     throw new LimitExecuteError('LIMIT_PRICE_INVALID', 'Enter a valid target price', { rateOutPerIn });
@@ -76,14 +124,38 @@ export function computeDclRawPoint({ rateOutPerIn, sellIsX = true, sellDecimals 
   };
 }
 
+/** computeDclPoint 的入参（在 raw point 基础上加格宽）。 */
+export interface ComputeDclPointParams extends ComputeDclRawPointParams {
+  pointDelta?: number;
+}
+
+/** raw point + 对齐后的下单 point。 */
+export interface DclPointInfo extends DclRawPointInfo {
+  point: number;
+}
+
 /** 目标价 -> 对齐后的下单 point。 */
-export function computeDclPoint({ rateOutPerIn, sellIsX = true, sellDecimals = 18, buyDecimals = 18, pointDelta = 1 } = {}) {
+export function computeDclPoint({
+  rateOutPerIn,
+  sellIsX = true,
+  sellDecimals = 18,
+  buyDecimals = 18,
+  pointDelta = 1
+}: ComputeDclPointParams = {}): DclPointInfo {
   const info = computeDclRawPoint({ rateOutPerIn, sellIsX, sellDecimals, buyDecimals });
   return { ...info, point: clampDclPoint(info.rawPoint, pointDelta) };
 }
 
+/** dclPointToRate 的入参（sellIsX 决定 point 属于 X 还是 Y 侧）。 */
+export interface DclPointToRateParams {
+  point?: unknown;
+  sellIsX?: boolean;
+  sellDecimals?: unknown;
+  buyDecimals?: unknown;
+}
+
 /** point -> 目标价（computeDclPoint 的逆运算）。 */
-export function dclPointToRate({ point, sellIsX = true, sellDecimals = 18, buyDecimals = 18 } = {}) {
+export function dclPointToRate({ point, sellIsX = true, sellDecimals = 18, buyDecimals = 18 }: DclPointToRateParams = {}): number {
   const decX = sellIsX ? Number(sellDecimals) : Number(buyDecimals);
   const decY = sellIsX ? Number(buyDecimals) : Number(sellDecimals);
   const rawYPerX = Math.pow(DCL_POINT_STEP, Number(point));
@@ -91,8 +163,20 @@ export function dclPointToRate({ point, sellIsX = true, sellDecimals = 18, buyDe
   return sellIsX ? humanYPerX : (1 / humanYPerX);
 }
 
+/** 双档挂单的两个对齐点（顺序已按下单方向排好）。 */
+export interface DclTwoTickPoints {
+  sellIsX: boolean;
+  points: number[];
+}
+
 /** 双档挂单：按下单方向取相邻两个对齐点，价格恒在两侧。 */
-export function splitTwoTickPoints({ rateOutPerIn, sellIsX = true, sellDecimals = 18, buyDecimals = 18, pointDelta = 40 } = {}) {
+export function splitTwoTickPoints({
+  rateOutPerIn,
+  sellIsX = true,
+  sellDecimals = 18,
+  buyDecimals = 18,
+  pointDelta = 40
+}: ComputeDclPointParams = {}): DclTwoTickPoints {
   const info = computeDclRawPoint({ rateOutPerIn, sellIsX, sellDecimals, buyDecimals });
   const d = Math.max(1, Number(pointDelta) || 1);
   const low = clampDclPoint(Math.floor(info.rawPoint / d) * d, d);
@@ -104,11 +188,34 @@ export function splitTwoTickPoints({ rateOutPerIn, sellIsX = true, sellDecimals 
   return { sellIsX, points: sellIsX ? [low, high] : [high, low] };
 }
 
+/** 单档挂单（point + 最小单位数量）。 */
+export interface LimitOrderLeg {
+  point: number;
+  amount: string;
+}
+
+/** planLimitOrderLegs 的入参。 */
+export interface PlanLimitOrderLegsParams extends ComputeDclPointParams {
+  amountRaw?: unknown;
+  point?: unknown;
+  splitTwoTicks?: boolean;
+  rateOutPerIn?: unknown;
+}
+
 /**
  * 挂单档位拆分：总量对半拆成两档时金额守恒（奇数余 1 归第二档）。
  * 单档时原样返回；splitTwoTicks 但总量 < 2 时退化为单档。
  */
-export function planLimitOrderLegs({ amountRaw, point, splitTwoTicks = false, rateOutPerIn = null, sellIsX = true, sellDecimals = 18, buyDecimals = 18, pointDelta = 40 } = {}) {
+export function planLimitOrderLegs({
+  amountRaw,
+  point,
+  splitTwoTicks = false,
+  rateOutPerIn = null,
+  sellIsX = true,
+  sellDecimals = 18,
+  buyDecimals = 18,
+  pointDelta = 40
+}: PlanLimitOrderLegsParams = {}): LimitOrderLeg[] {
   const amtStr = String(amountRaw === undefined || amountRaw === null ? '0' : amountRaw).trim();
   if (!/^\d+$/.test(amtStr) || BigInt(amtStr) <= 0n) {
     throw new LimitExecuteError('LIMIT_AMOUNT_INVALID', 'Limit order amount must be positive', { amountRaw });
@@ -125,13 +232,35 @@ export function planLimitOrderLegs({ amountRaw, point, splitTwoTicks = false, ra
     : [Number(point), Number(point) + (sellIsX ? pointDelta : -pointDelta)];
   const half1 = total / 2n;
   const half2 = total - half1;
-  const legs = [{ point: points[0], amount: half1.toString() }];
+  const legs: LimitOrderLeg[] = [{ point: points[0], amount: half1.toString() }];
   if (half2 > 0n) legs.push({ point: points[1], amount: half2.toString() });
   return legs;
 }
 
+/** planDclCancel 的入参。 */
+export interface PlanDclCancelParams {
+  orderId?: unknown;
+  remainAmount?: unknown;
+  nearBalance?: unknown;
+  chainLabel?: string;
+}
+
+/** 撤单调用参数与幂等键。 */
+export interface DclCancelPlan {
+  orderId: string;
+  amount: string | null;
+  idempotencyKey: string;
+  args: { order_id: string; amount?: string };
+  argsJson: string;
+}
+
 /** 限价单撤单参数与幂等键：同一订单同一数量重复提交只允许一次。 */
-export function planDclCancel({ orderId, remainAmount, nearBalance = 0, chainLabel = 'NEAR' } = {}) {
+export function planDclCancel({
+  orderId,
+  remainAmount,
+  nearBalance = 0,
+  chainLabel = 'NEAR'
+}: PlanDclCancelParams = {}): DclCancelPlan {
   const id = String(orderId === undefined || orderId === null ? '' : orderId).trim();
   if (!id) {
     throw new LimitExecuteError('LIMIT_ORDER_ID_REQUIRED', 'Missing limit order id', { orderId });
@@ -158,8 +287,14 @@ export function planDclCancel({ orderId, remainAmount, nearBalance = 0, chainLab
   };
 }
 
+/** isDuplicateDclCancel 的入参（已提交键集合或数组）。 */
+export interface IsDuplicateDclCancelParams {
+  plan?: Pick<DclCancelPlan, 'idempotencyKey'> | null;
+  submittedKeys?: Set<string> | readonly string[] | null;
+}
+
 /** 幂等判定：幂等键已在途/已提交则跳过，绝不重复发交易。 */
-export function isDuplicateDclCancel({ plan, submittedKeys } = {}) {
+export function isDuplicateDclCancel({ plan, submittedKeys }: IsDuplicateDclCancelParams = {}): boolean {
   if (!plan || !plan.idempotencyKey) {
     throw new LimitExecuteError('LIMIT_CANCEL_PLAN_REQUIRED', 'Cancel plan is required');
   }

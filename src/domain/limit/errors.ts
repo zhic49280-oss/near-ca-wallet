@@ -3,13 +3,28 @@
 // 旧经典脚本 src/limit-orders.js 里的每条 throw 都是「先 t(zh, en) 拼好文案再抛」；迁移后
 // 链适配层只给稳定 code + 参数，中英文案与占位符替换在本模块完成，保证界面文案逐字不变。
 // 依赖规则：不依赖 UI / Chains / Infra；translate(zh, en) 由调用方注入。
-import { LimitExecuteError } from './dcl.mjs';
+import { LimitExecuteError } from './dcl.ts';
+
+/** 一条文案模板：`[中文, English]`。 */
+export type LimitErrorCopy = readonly [string, string];
+
+/** 占位符参数表（数值请由链层先格式化成字符串）。 */
+export type LimitErrorParams = Record<string, unknown>;
+
+/** 语言选择函数（缺省回退中文，与旧层 `t(zh, en)` 一致）。 */
+export type LimitErrorTranslate = (zh: string, en: string) => string;
+
+/** 带稳定 code 与占位符参数的限价单错误（对外承诺的错误形状）。 */
+export interface LimitErrorWithCode extends Error {
+  code: string;
+  params: LimitErrorParams;
+}
 
 /**
  * code -> [zh, en]。占位符写 `{name}`，由 formatLimitError 用参数替换。
  * 数值格式化（toFixed 等）留在产生数据的链层，本层只做文案模板。
  */
-export const LIMIT_ERROR_CATALOG = Object.freeze({
+export const LIMIT_ERROR_CATALOG: Readonly<Record<string, LimitErrorCopy>> = Object.freeze({
   INVALID_TARGET_PRICE: ['请输入有效的目标兑换价格', 'Enter a valid target price'],
   TOKEN_POOL_MISMATCH: ['代币与所选 DCL 池不匹配', 'Token does not match selected DCL pool'],
   COUNTER_TOKEN_POOL_MISMATCH: ['买入代币与所选 DCL 池不匹配', 'Counter token does not match DCL pool'],
@@ -82,19 +97,23 @@ export const LIMIT_ERROR_CATALOG = Object.freeze({
 
 const PLACEHOLDER_RE = /\{([A-Za-z0-9_]+)\}/g;
 
-function fill(template, params) {
-  return String(template).replace(PLACEHOLDER_RE, (match, name) => (
+function fill(template: string, params: LimitErrorParams): string {
+  return String(template).replace(PLACEHOLDER_RE, (match: string, name: string) => (
     params && params[name] !== undefined && params[name] !== null ? String(params[name]) : match
   ));
 }
 
 /**
  * 渲染限价单文案。
- * @param {string} code LIMIT_ERROR_CATALOG 的键
- * @param {object} params 占位符参数（数值请由链层先格式化）
- * @param {(zh:string, en:string)=>string} translate 语言选择函数
+ * @param code LIMIT_ERROR_CATALOG 的键
+ * @param params 占位符参数（数值请由链层先格式化）
+ * @param translate 语言选择函数
  */
-export function formatLimitError(code, params = {}, translate = (zh) => zh) {
+export function formatLimitError(
+  code: string,
+  params: LimitErrorParams = {},
+  translate: LimitErrorTranslate = (zh) => zh
+): string {
   const entry = LIMIT_ERROR_CATALOG[code];
   if (!entry) throw new LimitExecuteError('LIMIT_ERROR_UNKNOWN', `Unknown limit error code: ${code}`, { code });
   const zh = fill(entry[0], params);
@@ -102,12 +121,20 @@ export function formatLimitError(code, params = {}, translate = (zh) => zh) {
   return typeof translate === 'function' ? translate(zh, en) : zh;
 }
 
+/** createLimitError 的可选参数（注入语言选择函数）。 */
+export interface CreateLimitErrorOptions {
+  translate?: LimitErrorTranslate;
+}
+
 /**
  * 构造带稳定 code 的 Error（message 与旧层 t(zh, en) 完全一致）。
- * @returns {Error & {code:string, params:object}}
  */
-export function createLimitError(code, params = {}, { translate } = {}) {
-  const err = new Error(formatLimitError(code, params, translate));
+export function createLimitError(
+  code: string,
+  params: LimitErrorParams = {},
+  { translate }: CreateLimitErrorOptions = {}
+): LimitErrorWithCode {
+  const err = new Error(formatLimitError(code, params, translate)) as LimitErrorWithCode;
   err.code = code;
   err.params = params || {};
   return err;

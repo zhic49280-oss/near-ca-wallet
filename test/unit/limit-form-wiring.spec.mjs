@@ -1,10 +1,10 @@
 // 真实接线测试：限价单（limit-core / limit-orders）必须把「余额/授权预检、终态闸门、表单双清、价格方向提示」
 // 交给 Domain（src/domain/limit/*），失败时在本地下手、零网络请求。直接加载 ESM 模块并注入端口与最小 DOM。
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitCore } from '../../src/domain/limit/core.ts';
 import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
-import * as dclMath from '../../src/domain/limit/dcl.mjs';
-import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
+import * as dclMath from '../../src/domain/limit/dcl.ts';
+import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.ts';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';

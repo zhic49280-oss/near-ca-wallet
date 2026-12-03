@@ -312,7 +312,7 @@ test('M2.6: Part-file source checks for real tokenBalance, refresh button, allow
   // tokenBalance/allowance 的数值正确性由 runLimitOrderAction 真实轮询行为断言；旧 120/121/130/150/151 分片源码检查随 F4 删除。
 
   // 真实行为验证：授权提交后通过 Domain action-runner 轮询 checkEvmAllowance 直到覆盖所需额度
-  const { runLimitOrderAction } = require('../src/domain/limit/action-runner.mjs');
+  const { runLimitOrderAction } = require('../src/domain/limit/action-runner.ts');
   let polls = 0;
   const recordedAllowances = [];
   const res = await runLimitOrderAction({

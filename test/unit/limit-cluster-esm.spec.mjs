@@ -1,8 +1,8 @@
-// 限价簇下沉后的真实行为契约：src/domain/limit/core.mjs（领域编排）+ src/app/store/limit-orders.mjs（UI 编排）。
+// 限价簇下沉后的真实行为契约：src/domain/limit/core.ts（领域编排）+ src/app/store/limit-orders.mjs（UI 编排）。
 // 直接调用真实工厂 + 真实 Domain 纯函数（normalizeLimitTargetRateInput / decideLimitOrderActionById /
 // normalizeLimitExpiryDays），只注入 State/DOM/网络端口；不做源码文本断言。
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitCore } from '../../src/domain/limit/core.ts';
 import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
 
 function makeEl(id, tag = 'input') {

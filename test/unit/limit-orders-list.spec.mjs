@@ -14,9 +14,9 @@ import {
   limitRateOffsetMagnitude,
   computeLimitRateOffset,
   computeLimitWorseMarketPct
-} from '../../src/domain/limit/price.mjs';
-import { evaluateLimitSubmitState } from '../../src/domain/limit/eligibility.mjs';
-import { computeExactBuyRaw, toPlainDecimalString, formatPlainRate } from '../../src/domain/limit/amounts.mjs';
+} from '../../src/domain/limit/price.ts';
+import { evaluateLimitSubmitState } from '../../src/domain/limit/eligibility.ts';
+import { computeExactBuyRaw, toPlainDecimalString, formatPlainRate } from '../../src/domain/limit/amounts.ts';
 
 const t = (zh) => zh;
 

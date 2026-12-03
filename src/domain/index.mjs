@@ -5,7 +5,7 @@ export * from './send/index.mjs';
 export * from './swap/index.mjs';
 export * from './earn/index.ts';
 export * from './perps/index.mjs';
-export * from './limit/index.mjs';
+export * from './limit/index.ts';
 export * from './amounts/index.mjs';
 export * from './tools/index.mjs';
 export * from './ui/index.mjs';

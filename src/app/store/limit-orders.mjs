@@ -1,7 +1,7 @@
 // UI 层 · 限价簇 UI 编排（唯一实现，迁移自 src/app/legacy/modules/limit-orders-ui.mjs）。
 //
 // 只做 UI 边界编排：行情轮询、封装/下单/领取/撤单的执行编排、终态闸门、Preact 按钮忙态。
-// 交易生命周期与数值判定在 src/domain/limit/*；链适配器端口由 core（src/domain/limit/core.mjs）装配。
+// 交易生命周期与数值判定在 src/domain/limit/*；链适配器端口由 core（src/domain/limit/core.ts）装配。
 // DOM/State/t 等宿主能力由 src/app/store/limit-ui.mjs 注入；订单列表 DOM 落笔由 Preact
 // （LimitOrdersPanel）独占。订单列表刷新并发状态机留在 surface（旧测试锚定）。
 /**

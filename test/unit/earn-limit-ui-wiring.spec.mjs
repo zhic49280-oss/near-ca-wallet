@@ -1,11 +1,11 @@
 // 真实接线测试：Earn / 限价单必须先走 Domain 纯函数（状态文案、进度、撤单可用性、Max 上限），
 // 直接加载 ESM store 模块（createLimitCore / createLimitOrdersUi / EARN_API），只注入端口与最小 DOM。
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createLimitCore } from '../../src/domain/limit/core.mjs';
+import { createLimitCore } from '../../src/domain/limit/core.ts';
 import { createLimitOrdersUi } from '../../src/app/store/limit-orders.mjs';
-import * as limitPriceDomain from '../../src/domain/limit/price.mjs';
-import * as dclMath from '../../src/domain/limit/dcl.mjs';
-import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
+import * as limitPriceDomain from '../../src/domain/limit/price.ts';
+import * as dclMath from '../../src/domain/limit/dcl.ts';
+import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.ts';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';

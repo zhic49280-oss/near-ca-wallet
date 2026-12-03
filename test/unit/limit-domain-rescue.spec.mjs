@@ -10,21 +10,21 @@ import {
   planLimitTickStep,
   planLimitTickStepFromState,
   resolveLimitTickGeometry
-} from '../../src/domain/limit/dcl-tuning.mjs';
-import { loadLimitMarketContext, loadLimitOrders } from '../../src/domain/limit/market-context.mjs';
-import { buildLimitSubmitView } from '../../src/domain/limit/submit-view.mjs';
+} from '../../src/domain/limit/dcl-tuning.ts';
+import { loadLimitMarketContext, loadLimitOrders } from '../../src/domain/limit/market-context.ts';
+import { buildLimitSubmitView } from '../../src/domain/limit/submit-view.ts';
 import {
   resolveLimitTokenBalance,
   buildLimitSubmitState,
   buildLimitFormPanel,
   buildLimitOrdersPanelProps
-} from '../../src/domain/limit/panel-model.mjs';
+} from '../../src/domain/limit/panel-model.ts';
 import {
   runLimitWrapAction,
   runLimitClaimAction,
   runLimitCancelAction,
   runLimitOrderAction
-} from '../../src/domain/limit/action-runner.mjs';
+} from '../../src/domain/limit/action-runner.ts';
 
 const SELL_RHEA = { symbol: 'RHEA', contractAddress: 'token.rhealab.near', blockchain: 'near', decimals: 18 };
 const BUY_ORHEA = { symbol: 'oRHEA', contractAddress: 'otoken.rhealab.near', blockchain: 'near', decimals: 18 };
