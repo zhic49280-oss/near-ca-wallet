@@ -9,6 +9,7 @@ import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
 import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { NearKeysPanel } from '../components/HubToolsPanels.jsx';
+import { WalletAddressesPanel } from '../components/WalletManagerPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';
 
 let _host = null;
@@ -317,8 +318,13 @@ export function renderHubView() {
   setIf('hub-wc-count-badge', vm.wcCountText); $('hub-wc-count-badge')?.classList.toggle('hidden', vm.wcHidden);
   const addrList = $('hub-addresses-list');
   if (addrList) {
-    const fw = frameworkBridge();
-    if (fw && typeof fw.mountWalletAddressesPanel === 'function' && fw.mountWalletAddressesPanel(addrList, { items: vm.addressItems, isEn: st.lang === 'en', shortenAddr })) {
+    const customMount = typeof host().mountWalletAddressesPanel === 'function'
+      ? host().mountWalletAddressesPanel
+      : (legacyHostPort('testHooks.framework')?.mountWalletAddressesPanel || null);
+    const mounted = customMount
+      ? customMount(addrList, { items: vm.addressItems, isEn: st.lang === 'en', shortenAddr })
+      : mountPanel(addrList, WalletAddressesPanel, { items: vm.addressItems, isEn: st.lang === 'en', shortenAddr });
+    if (mounted) {
       // Preact 已接管
     } else addrList.innerHTML = vm.addressItems.map((x) => `<div class="meta-row hub-addr-row"><span class="meta-key">${escapeHtml(x.k)}</span><div class="flex items-center gap-2" style="flex-shrink:0;"><span class="mono" style="font-size:11px;">${escapeHtml(shortenAddr(x.v, 8, 6))}</span><button type="button" class="btn-ghost-sm hub-addr-copy-btn" data-action="copy-text" data-val="${escapeHtml(x.v || '')}" data-label="${escapeHtml(x.k)}">${t('复制', 'Copy')}</button></div></div>`).join('');
   }

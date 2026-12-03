@@ -11,7 +11,7 @@ import { DEFAULT_VISIBLE_SYMBOLS, applyOptimisticChainSpend, buildAllOnChainAsse
 import { verifySecurityAuthAsync } from './security-host.mjs';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
 import { setPanelProps } from './useWalletStore.js';
-import { resolveWalletNativeBalanceForToken } from '../../domain/send/index.mjs';
+import * as sendDomain from '../../domain/send/index.mjs';
 import { createSendReceipt } from './send-receipt.mjs';
 import { createSendSheet } from './send-sheet.mjs';
 
@@ -19,8 +19,8 @@ import { createSendSheet } from './send-sheet.mjs';
 // 唯一实现 src/app/store/send-sheet.mjs；字段区/回执/路由摘要仍由 Preact 面板独占渲染。
 export const EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 const __defaultSendFramework = {
-  setPanelProps,
-  resolveWalletNativeBalanceForToken
+  ...sendDomain,
+  setPanelProps
 };
 export function __sendFramework() {
   return legacyHostPort('testHooks.sendFramework')
