@@ -332,11 +332,11 @@ test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework ac
   );
   assert.ok(recoveryOrders.pop().followUpArcRelay, 'ARC Stage 2 failure must persist followUpArcRelay');
 
-  // recordWalletActivity → Preact 通知：直接 spy 框架通知入口验证真实调用（不再读分片源码）。
-  const fwHost = globalThis.NearCAFramework || (globalThis.NearCAFramework = {});
-  const prevNotify = fwHost.notifyFrameworkState;
+  // recordWalletActivity → Preact 通知：通过 __TEST_HOOKS__.framework.notifyFrameworkState 验证真实调用。
+  const fwHooks = require('../src/app-bundle.js').__TEST_HOOKS__.framework;
+  const prevNotify = fwHooks.notifyFrameworkState;
   const notifiedTopics = [];
-  fwHost.notifyFrameworkState = (topic) => { notifiedTopics.push(topic); };
+  fwHooks.notifyFrameworkState = (topic) => { notifiedTopics.push(topic); };
   const prevWalletsNotify = state.wallets;
   const prevActiveNotify = state.activeWalletId;
   try {
@@ -348,7 +348,7 @@ test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework ac
   } finally {
     state.wallets = prevWalletsNotify;
     state.activeWalletId = prevActiveNotify;
-    fwHost.notifyFrameworkState = prevNotify;
+    fwHooks.notifyFrameworkState = prevNotify;
   }
 
   // 前台恢复/可见性恢复的调用链由 Preact E2E 覆盖；旧 010/240 分片源码检查随 F4 删除。

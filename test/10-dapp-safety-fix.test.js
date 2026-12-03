@@ -191,7 +191,7 @@ test('P1-3: eth_sign UI flow passes high-risk banner props and enforces second-c
     const prevDoc = globalThis.document;
     const prevWin = globalThis.window;
     const prevCap = globalThis.Capacitor;
-    const prevFw = globalThis.NearCAFramework;
+    const { registerLegacyHostPorts } = require('../src/app-bundle.js');
     const domMap = new Map([
       ['dapp-connected-section', createMockDomElement('dapp-connected-section')],
       ['dapp-catalog-list', createMockDomElement('dapp-catalog-list')],
@@ -217,9 +217,11 @@ test('P1-3: eth_sign UI flow passes high-risk banner props and enforces second-c
     const responses = [];
     globalThis.window = globalThis;
     globalThis.window.confirm = (msg) => { confirmMessages.push(String(msg)); return false; };
-    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
-      mountDAppBookmarksPanel: () => true,
-      mountDAppApprovePanel: (_el, props) => { capturedPanels.push(props); return true; }
+    registerLegacyHostPorts({
+      'testHooks.dappFramework': {
+        mountDAppBookmarksPanel: () => true,
+        mountDAppApprovePanel: (_el, props) => { capturedPanels.push(props); return true; }
+      }
     });
     globalThis.Capacitor = {
       Plugins: {
@@ -288,7 +290,7 @@ test('P1-3: eth_sign UI flow passes high-risk banner props and enforces second-c
       if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
       if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
       if (prevCap === undefined) delete globalThis.Capacitor; else globalThis.Capacitor = prevCap;
-      if (prevFw === undefined) delete globalThis.NearCAFramework; else globalThis.NearCAFramework = prevFw;
+      registerLegacyHostPorts({ 'testHooks.dappFramework': null });
     }
   });
 });

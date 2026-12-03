@@ -9,7 +9,7 @@ const nodeCrypto = require('node:crypto');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
-// Load all 7 core modules in browser script order (each attaches cleanly to globalThis.NearCA* & module.exports)
+// Load core surfaces from the built app bundle (each surface attaches cleanly to module.exports)
 const cryptoEngine = require('../src/app-bundle.js').crypto;
 const tokenRegistry = require('../src/app-bundle.js').tokens;
 const nearIntents = require('../src/app-bundle.js').intents;
@@ -28,36 +28,6 @@ const dappBrowser = {
   buildInjectedProviderScript: dappInjectedProvider.buildInjectedProviderScript
 };
 const uiController = require('../src/app-bundle.js').ui;
-
-// Legacy Node tests do not load the Preact bundle, but ui-controller reads
-// window.NearCAFramework for domain helpers. Expose the real domain module
-// (pure functions, no DOM) instead of duplicating its logic in tests.
-const receiveDomain = require('../src/domain/wallet/receive-addresses.mjs');
-const walletRecordDomain = require('../src/domain/wallet/wallet-record.mjs');
-const secretScanDomain = require('../src/domain/wallet/secret-scan.mjs');
-const contactDomain = require('../src/domain/contacts/contact-record.mjs');
-const sendDomain = require('../src/domain/send/send-asset.mjs');
-const sendDispatchDomain = require('../src/domain/send/dispatch.mjs');
-const evmTransferDomain = require('../src/domain/send/evm-transfer.mjs');
-const evmCallDomain = require('../src/domain/send/evm-call.mjs');
-const evmSignerCapability = require('../src/chains/evm/signer.mjs');
-const evmCallAdapter = require('../src/chains/evm/adapter.mjs');
-const evmLegacySend = require('../src/chains/legacy/evm-send.mjs');
-const pearlTransferDomain = require('../src/domain/send/pearl-transfer.mjs');
-const bitcoinTransferDomain = require('../src/domain/send/bitcoin-transfer.mjs');
-const baseUnitsDomain = require('../src/domain/amounts/base-units.mjs');
-const solanaTransferDomain = require('../src/domain/send/solana-transfer.mjs');
-const swapDomain = require('../src/domain/swap/price-impact.mjs');
-const swapExecutionDomain = require('../src/domain/swap/execution.mjs');
-const earnDomain = require('../src/domain/earn/pools.mjs');
-const earnAvailableDomain = require('../src/domain/earn/available.mjs');
-const perpsDomain = require('../src/domain/perps/format.mjs');
-const limitDomain = require('../src/domain/limit/price.mjs');
-const amountsDomain = require('../src/domain/amounts/fee-plan.mjs');
-const frameworkHost = (typeof globalThis.window !== 'undefined' && globalThis.window) || globalThis;
-frameworkHost.NearCAFramework = Object.assign({}, frameworkHost.NearCAFramework || {}, receiveDomain, walletRecordDomain, secretScanDomain, contactDomain, sendDomain, sendDispatchDomain, evmTransferDomain, pearlTransferDomain, bitcoinTransferDomain, baseUnitsDomain, solanaTransferDomain, swapDomain, swapExecutionDomain, earnDomain, earnAvailableDomain, perpsDomain, limitDomain, amountsDomain, evmCallDomain, evmSignerCapability, evmCallAdapter, evmLegacySend);if (typeof globalThis.window === 'undefined') {
-  globalThis.NearCAFramework = frameworkHost.NearCAFramework;
-}
 
 const TEST_MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

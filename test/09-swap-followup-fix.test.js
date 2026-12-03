@@ -211,7 +211,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
       ['swap-order-status', statusEl]
     ]);
 
-    const prevFw = globalThis.NearCAFramework;
     const prevSetInterval = globalThis.setInterval;
     const prevClearInterval = globalThis.clearInterval;
     const prevFetchStatus = nearIntents.fetchSwapOrderStatus;
@@ -238,14 +237,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
     chainContracts.fetchSolanaBalance = async () => null;
     chainContracts.fetchBitcoinBalance = async () => null;
     chainContracts.fetchPearlBalance = async () => null;
-
-    const mountedPropsHistory = [];
-    // 保留 helpers 安装的真实 Domain 桥接（读取/扫描需要），只覆盖 panel 挂载。
-    globalThis.NearCAFramework = Object.assign({}, prevFw || {}, {
-      mountSwapActiveOrderPanel: (_el, props) => {
-        mountedPropsHistory.push(props);
-      }
-    });
 
     let capturedIntervalCb = null;
     let clearedCount = 0;
@@ -286,7 +277,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
         });
         assert.equal(timedOutView.pollTimedOut, true, 'Domain view must report the polling timeout');
         assert.equal(timedOutView.statusText, 'Still confirming · Tap Refresh', 'timeout copy must come from Domain');
-        assert.equal(mountedPropsHistory.length, 0, 'legacy must not push props into the old status-cell panel');
 
         // Refreshing and getting a new status must clear pollTimedOut
         await new Promise((r) => setTimeout(r, 10));
@@ -309,7 +299,6 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
       chainContracts.fetchSolanaBalance = prevFetchSol;
       chainContracts.fetchBitcoinBalance = prevFetchBtc;
       chainContracts.fetchPearlBalance = prevFetchPrl;
-      globalThis.NearCAFramework = prevFw;
       globalThis.setInterval = prevSetInterval;
       globalThis.clearInterval = prevClearInterval;
       nearIntents.fetchSwapOrderStatus = prevFetchStatus;

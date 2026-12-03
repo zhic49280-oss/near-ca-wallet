@@ -50,22 +50,22 @@ function loadStoreModuleWithMockPreact({ windowObj, stateObj } = {}) {
     this.detail = init.detail;
   };
 
-  const fakeGlobal = { NearCAState: stateObj || null };
+  const fakeGlobal = { state: stateObj || null };
   fn(
     mod.exports,
     (id) => {
       if (id === 'preact/hooks') return mockPreactHooks;
-      // useWalletStore 以 side-effect import 引入 i18n 词典（发布 globalThis.NearCAI18n），这里返回同一 ESM 命名空间。
+      // useWalletStore 引入 i18n 词典，这里返回同一 ESM 命名空间。
       if (id === '../i18n/dict.mjs') return require(path.join(ROOT_DIR, 'src/app/i18n/dict.mjs'));
-      // useWalletStore 同样以 side-effect import 引入状态核心（发布 globalThis.NearCAStateCore）。
+      // useWalletStore 引入状态核心，这里返回同一 ESM 命名空间。
       if (id === './state-core.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-core.mjs'));
-      // 钱包/缓存持久化装配的唯一实现（020 下沉目标）：返回同一 ESM 命名空间。
+      // 钱包/缓存持久化装配的唯一实现：返回同一 ESM 命名空间。
       if (id === './state-publish.mjs') return require(path.join(ROOT_DIR, 'src/app/store/state-publish.mjs'));
-      // 框架桥：活跃状态对象的唯一读取入口（useWalletStore 不再直接读 window.NearCAState）。
-      // 这里按「浏览器里 window === globalThis」的等价顺序返回注入的假状态，断言保持不变。
+      if (id === './host-ports.mjs') return require(path.join(ROOT_DIR, 'src/app/store/host-ports.mjs'));
+      // 框架桥：活跃状态对象的唯一读取入口。
       if (id === './core-host.mjs') {
         return {
-          getState: () => (windowObj && windowObj.NearCAState) || fakeGlobal.NearCAState || null
+          getState: () => (windowObj && windowObj.state) || fakeGlobal.state || null
         };
       }
       throw new Error(`Unexpected require: ${id}`);
@@ -88,7 +88,7 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
   const listeners = new Map();
   const dispatched = [];
   const windowObj = {
-    NearCAState: {
+    state: {
       lang: 'en',
       t: (zh, en) => en,
       getActiveWallet: () => ({ id: 'w1', name: 'Main' }),
@@ -110,7 +110,7 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
     }
   };
 
-  const store = loadStoreModuleWithMockPreact({ windowObj, stateObj: windowObj.NearCAState });
+  const store = loadStoreModuleWithMockPreact({ windowObj, stateObj: windowObj.state });
   store.exports.useWalletState(['balances']);
 
   // Burst of 3 notifications in the same tick -> should coalesce into 1 CustomEvent
@@ -147,8 +147,8 @@ test('useWalletStore batches rapid notifyFrameworkState calls per microtask and 
 test('state-core emits framework state topics on storage & balance mutations without throwing when absent', () => {
   const core = require('../src/app/store/state-core.mjs');
   const emittedTopics = [];
-  const prevHostFramework = globalThis.NearCAFramework;
-  globalThis.NearCAFramework = { notifyFrameworkState: (topic) => emittedTopics.push(topic) };
+  const prevTopicsBridge = globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+  core.registerTopicNotifier((topic) => emittedTopics.push(topic));
   try {
     core.emitStateTopic('wallet');
     const w = { erc20Balances: {} };
@@ -160,16 +160,17 @@ test('state-core emits framework state topics on storage & balance mutations wit
     assert.equal(core.STORAGE_TOPIC_MAP.near_ca_contacts_v1, 'contacts');
 
     // Must not throw when every bridge is absent
-    delete globalThis.NearCAFramework;
-    delete globalThis.NearCAStateTopics;
+    core.registerTopicNotifier(null);
+    core.registerDefaultTopicNotifier(null);
     delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
     assert.doesNotThrow(() => {
       core.emitStateTopic('wallet');
       core.setWalletErc20Balance(w, 'base', '0xdef', 1);
     });
   } finally {
-    if (prevHostFramework === undefined) delete globalThis.NearCAFramework;
-    else globalThis.NearCAFramework = prevHostFramework;
+    core.registerTopicNotifier(null);
+    if (prevTopicsBridge === undefined) delete globalThis.__NEARCA_FRAMEWORK_TOPICS__;
+    else globalThis.__NEARCA_FRAMEWORK_TOPICS__ = prevTopicsBridge;
   }
 });
 
