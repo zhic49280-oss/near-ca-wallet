@@ -19,9 +19,9 @@ const miningPro = require('../src/domain/mining/index.ts').createMiningProApi();
 const hlPerps = require('../src/app-bundle.js').hyperliquid;
 const state = require('../src/app-bundle.js').state;
 // 旧 DAPP_COMPAT_API（9 键）已删除：测试侧直接静态引用真实模块组装同一形状，
-// 生产调用方改由 src/domain/dapp/ + src/infra/dapp/injected-provider.mjs 静态 import。
+// 生产调用方改由 src/domain/dapp/ + src/infra/dapp/injected-provider.ts 静态 import。
 const dappProtocol = require('../src/domain/dapp/protocol.ts').DAPP_PROTOCOL;
-const dappInjectedProvider = require('../src/infra/dapp/injected-provider.mjs');
+const dappInjectedProvider = require('../src/infra/dapp/injected-provider.ts');
 const dappBrowser = {
   ...dappProtocol,
   DEFAULT_WALLET_ICON: dappInjectedProvider.DEFAULT_WALLET_ICON,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.mjs';
-import { createMemoryKeyProvider, createWebCipher } from '../../src/infra/vault/key-provider.mjs';
+import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.ts';
+import { createMemoryKeyProvider, createWebCipher } from '../../src/infra/vault/key-provider.ts';
 import {
   LEGACY_WALLETS_STORAGE_KEY,
   LEGACY_WALLETS_STORAGE_KEY_V4,
@@ -8,8 +8,8 @@ import {
   VAULT_STORAGE_KEY,
   createMemoryStorage,
   createVaultStore
-} from '../../src/infra/vault/vault-store.mjs';
-import { createVaultRuntime } from '../../src/infra/vault/vault-runtime.mjs';
+} from '../../src/infra/vault/vault-store.ts';
+import { createVaultRuntime } from '../../src/infra/vault/vault-runtime.ts';
 import {
   SECRET_FIELDS,
   assertNoSecretFieldsDeep,

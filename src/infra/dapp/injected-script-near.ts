@@ -1,5 +1,6 @@
 // Infra 层 · 注入脚本片段 4/4：NEAR provider、near-connect、provider 事件与 localStorage 种子。
-export default `  // -------------------- NEAR Provider, near-connect & Auto-Connect Seeds --------------------
+const INJECTED_NEAR: string =
+  `  // -------------------- NEAR Provider, near-connect & Auto-Connect Seeds --------------------
   function hasAvailableNativeBridge() {
     return Boolean(
       (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.nexusBridge) ||
@@ -285,3 +286,5 @@ export default `  // -------------------- NEAR Provider, near-connect & Auto-Con
       }
     }
   };`;
+
+export default INJECTED_NEAR;

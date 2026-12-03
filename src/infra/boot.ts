@@ -21,7 +21,7 @@ export * from './token-catalog-core.ts';
 export * from './token-catalog-dex.ts';
 export * from './token-catalog-index.ts';
 export * from './storage/index.ts';
-export * from './vault/index.mjs';
+export * from './vault/index.ts';
 export { crypto, clearPbkdf2Cache } from './crypto/index.ts';
 export * from './lazy-script-loader.ts';
 export * from './sheet-registry.ts';

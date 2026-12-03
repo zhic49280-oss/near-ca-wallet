@@ -8,7 +8,7 @@ import * as wcPairing from '../../src/domain/wallet/wc-pairing.ts';
 import * as wcSession from '../../src/domain/wallet/wc-session.ts';
 import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
 import * as wcRequestFlow from '../../src/domain/wallet/wc-request-flow.ts';
-import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
+import * as wcInfra from '../../src/infra/walletconnect/index.ts';
 import * as evmSigner from '../../src/chains/evm/wc-signer.ts';
 import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as nearSigner from '../../src/chains/near/wc-signer.ts';

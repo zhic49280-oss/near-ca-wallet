@@ -1,5 +1,6 @@
 // Infra 层 · 注入脚本片段 2/4：EVM EIP-1193 provider、EIP-6963 广播。
-export default `  try {
+const INJECTED_EVM: string =
+  `  try {
     var pageOrigin = (window.location && window.location.origin) || '';
     if (CFG.authorizedOrigin && pageOrigin && pageOrigin !== CFG.authorizedOrigin) {
       CFG.evmAddress = '';
@@ -302,3 +303,5 @@ export default `  try {
   } catch (_) {}
   announceEip6963();
 `;
+
+export default INJECTED_EVM;

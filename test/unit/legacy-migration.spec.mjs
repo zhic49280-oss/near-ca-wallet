@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createWebCipher, createMemoryKeyProvider } from '../../src/infra/vault/key-provider.mjs';
+import { createWebCipher, createMemoryKeyProvider } from '../../src/infra/vault/key-provider.ts';
 import {
   VAULT_MIGRATION_MARKER_KEY,
   LegacyMigrationError,
   createLegacyWalletMigration
-} from '../../src/infra/vault/legacy-migration.mjs';
+} from '../../src/infra/vault/legacy-migration.ts';
 import {
   PUBLIC_WALLETS_STORAGE_KEY,
   createMemoryStorage,
   createVaultStore
-} from '../../src/infra/vault/vault-store.mjs';
+} from '../../src/infra/vault/vault-store.ts';
 import { splitWalletState } from '../../src/domain/wallet/wallet-record.ts';
 
 const LEGACY_STATE = {

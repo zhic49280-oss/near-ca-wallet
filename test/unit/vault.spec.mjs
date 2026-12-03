@@ -6,16 +6,16 @@ import {
   encryptJson,
   generateVaultKey,
   isVaultEnvelope
-} from '../../src/infra/vault/envelope.mjs';
+} from '../../src/infra/vault/envelope.ts';
 import {
   createMemoryKeyProvider,
   createWebCipher
-} from '../../src/infra/vault/key-provider.mjs';
+} from '../../src/infra/vault/key-provider.ts';
 import {
   VaultStoreError,
   createMemoryStorage,
   createVaultStore
-} from '../../src/infra/vault/vault-store.mjs';
+} from '../../src/infra/vault/vault-store.ts';
 
 describe('Vault envelope (AES-256-GCM)', () => {
   it('encrypts and decrypts a JSON payload', async () => {

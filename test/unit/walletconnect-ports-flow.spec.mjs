@@ -14,7 +14,7 @@ import {
   createWcSessionWalletStore,
   createWcModuleBridge,
   createWcClientLifecycle
-} from '../../src/infra/walletconnect/index.mjs';
+} from '../../src/infra/walletconnect/index.ts';
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const TEST_NEAR_PRIV = 'ed25519:3D4YudUahN1nawWv3q1r3vR5V7h7tC4W6vG5Q8xP9jK2mN4pQ6rS8tU1vW2xY3zA4bC5dE6fG7hJ8kL9mN1pQ2r';
