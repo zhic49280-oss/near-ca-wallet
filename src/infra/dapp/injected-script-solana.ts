@@ -1,5 +1,6 @@
 // Infra 层 · 注入脚本片段 3/4：Solana provider、Wallet Standard 注册。
-export default `  // -------------------- Solana Provider & Wallet Standard --------------------
+const INJECTED_SOLANA: string =
+  `  // -------------------- Solana Provider & Wallet Standard --------------------
   function makeSolPublicKey(b58Str) {
     if (!b58Str) return null;
     var cachedBytes = null;
@@ -357,3 +358,5 @@ export default `  // -------------------- Solana Provider & Wallet Standard ----
     }
   } catch (_) {}
 `;
+
+export default INJECTED_SOLANA;

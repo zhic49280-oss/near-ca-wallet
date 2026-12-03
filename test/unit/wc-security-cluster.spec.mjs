@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWcCoreFeature, wcApproval } from '../../src/domain/wallet/wc-core.ts';
 import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.ts';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
-import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
+import * as wcInfra from '../../src/infra/walletconnect/index.ts';
 import * as wcEvmPorts from '../../src/chains/evm/wc-ports.ts';
 import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../src/chains/near/wc-ports.ts';

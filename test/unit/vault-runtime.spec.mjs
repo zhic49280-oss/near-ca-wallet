@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.mjs';
-import { createVaultRuntime } from '../../src/infra/vault/vault-runtime.mjs';
+import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.ts';
+import { createVaultRuntime } from '../../src/infra/vault/vault-runtime.ts';
 import {
   PUBLIC_WALLETS_STORAGE_KEY,
   createMemoryStorage
-} from '../../src/infra/vault/vault-store.mjs';
+} from '../../src/infra/vault/vault-store.ts';
 import { splitWalletState } from '../../src/domain/wallet/wallet-record.ts';
 
 const LEGACY_STATE = {

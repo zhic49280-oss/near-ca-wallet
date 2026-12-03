@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.mjs';
+import { decryptJson, encryptJson, generateVaultKey } from '../../src/infra/vault/envelope.ts';
 import {
   NativeVaultUnavailableError,
   createNativeCipher,
   getNativeVaultPlugin
-} from '../../src/infra/vault/native-cipher.mjs';
-import { createMemoryStorage, createVaultStore } from '../../src/infra/vault/vault-store.mjs';
+} from '../../src/infra/vault/native-cipher.ts';
+import { createMemoryStorage, createVaultStore } from '../../src/infra/vault/vault-store.ts';
 
 async function createFakePlugin() {
   const key = await generateVaultKey();

@@ -1,6 +1,6 @@
 // Infra · 本地存储键（唯一来源）。
 // 值与 legacy 分片里的常量逐字一致：改键名就是一次存储迁移事故，必须同步写迁移代码。
-// 注意：src/infra/vault/vault-store.mjs 已导出 VAULT_STORAGE_KEY / PUBLIC_WALLETS_STORAGE_KEY /
+// 注意：src/infra/vault/vault-store.ts 已导出 VAULT_STORAGE_KEY / PUBLIC_WALLETS_STORAGE_KEY /
 // LEGACY_WALLETS_STORAGE_KEY 三个同值常量（vault 内部使用），这里不再导出同名顶层常量，
 // 避免 src/infra/index.mjs 的 `export *` 出现重名冲突。
 

@@ -1,6 +1,7 @@
 // Infra 层 · 注入脚本片段 1/4：IIFE 头、near-selector manifest 的 4s fetch 兜底、桥接调用骨架。
 // 逐字迁移自 src/dapp-browser.js 的 buildInjectedProviderScript 模板（已删除）。
-export default `  if (typeof window === 'undefined') return;
+const INJECTED_PRELUDE: string =
+  `  if (typeof window === 'undefined') return;
   try { if (window.self !== window.top) return; } catch (_) { return; }
   if (window.__NEXUS_INJECTED__) return;
   window.__NEXUS_INJECTED__ = true;
@@ -60,3 +61,5 @@ export default `  if (typeof window === 'undefined') return;
       };
     }
   } catch (_) {}`;
+
+export default INJECTED_PRELUDE;
