@@ -6,7 +6,7 @@ import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.mjs';
 import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
 import * as wcPairing from '../../src/domain/wallet/wc-pairing.mjs';
 import * as wcSession from '../../src/domain/wallet/wc-session.mjs';
-import * as wcRequest from '../../src/domain/wallet/wc-request.mjs';
+import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
 import * as wcRequestFlow from '../../src/domain/wallet/wc-request-flow.mjs';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as evmSigner from '../../src/chains/evm/wc-signer.mjs';

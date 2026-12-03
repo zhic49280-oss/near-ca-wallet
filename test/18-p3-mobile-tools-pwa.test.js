@@ -86,7 +86,7 @@ test('P3.3: Unqueried WETH/DAI/WBTC stay null (--) & SW/WC boot hardening in pla
     assert.equal(wethGroup.totalBalance, null, 'Unqueried WETH must stay null (--) instead of 0');
   }
 
-  const { parseHexBigInt, buildWcRequestVm } = require('../src/domain/wallet/wc-request.mjs');
+  const { parseHexBigInt, buildWcRequestVm } = require('../src/domain/wallet/wc-request.ts');
   assert.equal(parseHexBigInt('0x'), 0n, 'parseHexBigInt must treat "0x" safely as 0n');
   assert.equal(parseHexBigInt('0x0de0b6b3a7640000'), 1000000000000000000n);
   const vm0x = buildWcRequestVm({

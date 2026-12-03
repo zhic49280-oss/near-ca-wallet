@@ -16,7 +16,7 @@ import { handleSendRecipientInput } from './send-host.mjs';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { WcProposalPanel, WcSessionsPanel } from '../components/WalletConnectPanel.jsx';
-import { createQrScannerController } from '../../domain/wallet/picker-qr-controller.mjs';
+import { createQrScannerController } from '../../domain/wallet/picker-qr-controller.ts';
 import { createWcCoreFeature } from '../../domain/wallet/wc-core.mjs';
 import { createWcFlowFeature } from '../../domain/wallet/wc-flow.mjs';
 
@@ -216,7 +216,7 @@ export function ensureJsQrLoaded() { return __wcFlow.ensureJsQrLoaded(); }
 
 // ==================== QR Code Camera & Image Scanner（UI 外壳） ====================
 // 硬件端口（摄像头流 / Canvas / BarcodeDetector / jsQR 动态加载）在 src/infra/qr/scanner.mjs；
-// 状态流转、载荷路由与防重入在 src/domain/wallet/picker-qr-controller.mjs。
+// 状态流转、载荷路由与防重入在 src/domain/wallet/picker-qr-controller.ts。
 let __qrHardware = null;
 let __qrApi = null;
 

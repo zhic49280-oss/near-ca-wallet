@@ -1,8 +1,8 @@
-// 真实行为测试：DApp 浏览器编排层（dapp-browser-flow.mjs）。
+// 真实行为测试：DApp 浏览器编排层（dapp-browser-flow.ts）。
 // 覆盖：URL 启动与并发门锁、书签/连接状态隔离与钱包切换、NEAR 账户水合、原生壳事件、
 // 只读 RPC 分发、签名闸门（未授权 4100 + 审批/盲签二次确认/设备鉴权 + 真实结果整形）。
 import { describe, it, expect, vi } from 'vitest';
-import { createDappBrowserFlow, createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
+import { createDappBrowserFlow, createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';
 import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.mjs';
 import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.mjs';

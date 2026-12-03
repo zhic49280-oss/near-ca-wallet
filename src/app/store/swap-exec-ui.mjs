@@ -164,7 +164,7 @@ const root = globalThis;
   function runActiveSwapFollowUp(order) { return __swapOrders().runActiveSwapFollowUp(order); }
   // ==================== Token Picker Modal（UI 外壳） ====================
   // 选择逻辑（搜索/筛选/排序/切币复位/防抖）在 src/domain/tokens/picker.mjs（装配）
-  // + src/domain/wallet/picker-qr-controller.mjs；本片只做 Preact 岛挂载与旧函数名转发，
+  // + src/domain/wallet/picker-qr-controller.ts；本片只做 Preact 岛挂载与旧函数名转发，
   // 列表渲染由 Preact 独占（mountTokenPicker*），禁止写 innerHTML。
   let __tokenPickerBound = false;
   let __tokenPickerApi = null;

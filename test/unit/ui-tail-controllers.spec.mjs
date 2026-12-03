@@ -172,7 +172,7 @@ describe('Perps core controller (src/domain/perps/core-controller.mjs)', () => {
   });
 });
 
-describe('Token picker & QR scanner controllers (src/domain/wallet/picker-qr-controller.mjs)', () => {
+describe('Token picker & QR scanner controllers (src/domain/wallet/picker-qr-controller.ts)', () => {
   it('renders swap picker rows, switches token with double-clear, and supports limit picker', () => {
     const st = {
       lang: 'zh',

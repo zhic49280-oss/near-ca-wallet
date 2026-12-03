@@ -9,6 +9,6 @@ export * from '../wallet/dapp-connections.mjs';
 export * from '../wallet/dapp-context.mjs';
 export * from '../wallet/dapp-results.mjs';
 export * from '../wallet/dapp-accounts.mjs';
-export * from '../wallet/dapp-browser-flow.mjs';
+export * from '../wallet/dapp-browser-flow.ts';
 export { DAPP_PROTOCOL, sanitizeDAppUrlWithLocalhost } from './protocol.mjs';
 export { toDappWalletView } from './view.mjs';

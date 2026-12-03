@@ -12,7 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
 import { registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
-import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
+import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
 import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.mjs';
 import { toDappWalletView } from '../../src/domain/dapp/view.mjs';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';

@@ -1,12 +1,12 @@
 // UI 层 · NEAR 账户 / 访问密钥面板编排（迁移自 legacy/modules/near-keys.mjs）。
-// 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.mjs；衍生：src/chains/near/keys-ops.mjs。
+// 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.ts；衍生：src/chains/near/keys-ops.mjs。
 // 本模块只做 Domain/Chains 调用编排、视图模型整形与 DOM 端口调用，不持有私钥逻辑（派生全部经 getCrypto / chains）。
 // Domain 侧静态 import（UI → Domain 合法）；Chains 的 keys-ops 经宿主端口注入（UI 不得直连 Chains）。
 // 宿主依赖（getCrypto / getState / getContracts / getIntents / $ / t / 安全验证 / 面板挂载端口）由
 // src/app/store/hub-wiring.mjs 注入；模块不再向 globalThis 发布桥。Node 单测可直接 import。
 
 import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
-import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
+import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.ts';
 import { mountPanel } from './mount-panel.mjs';
 import { NearKeysPanel } from '../components/HubToolsPanels.jsx';
 import { WalletAddressesPanel } from '../components/WalletManagerPanels.jsx';

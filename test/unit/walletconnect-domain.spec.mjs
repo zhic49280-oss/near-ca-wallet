@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as wcPairing from '../../src/domain/wallet/wc-pairing.mjs';
 import * as wcSession from '../../src/domain/wallet/wc-session.mjs';
-import * as wcRequest from '../../src/domain/wallet/wc-request.mjs';
+import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
 
 const { extractPairingUri, isLegacyPairingUri, parseScannedPayload } = wcPairing;
 const {

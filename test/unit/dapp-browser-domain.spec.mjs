@@ -41,7 +41,7 @@ import {
 } from '../../src/domain/wallet/dapp-context.mjs';
 import { adaptDappResult, buildNearFinalExecutionOutcome } from '../../src/domain/wallet/dapp-results.mjs';
 import { mergeNearAccountLists, filterNamedNearAccounts } from '../../src/domain/wallet/dapp-accounts.mjs';
-import { runWcRequest, authorizeRequest } from '../../src/domain/wallet/wc-request.mjs';
+import { runWcRequest, authorizeRequest } from '../../src/domain/wallet/wc-request.ts';
 import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';
 import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.mjs';
