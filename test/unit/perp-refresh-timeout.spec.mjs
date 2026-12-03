@@ -1,7 +1,7 @@
 // 回归：Hyperliquid 永续取数一旦挂住（RPC 无响应 / 移动网络黑洞 / E2E mock 未 fulfill），
 // 在途去重会让「正在加载…」永久卡死。执行器必须给单次取数加死线并解锁 in-flight。
 import { describe, expect, it } from 'vitest';
-import { createPerpRefreshRunner, PERP_REQUEST_TIMEOUT_MS } from '../../src/infra/hyperliquid/perp-refresh.mjs';
+import { createPerpRefreshRunner, PERP_REQUEST_TIMEOUT_MS } from '../../src/infra/hyperliquid/perp-refresh.ts';
 import * as infraBoot from '../../src/infra/boot.ts';
 
 const never = () => new Promise(() => {});

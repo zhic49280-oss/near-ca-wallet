@@ -9,7 +9,7 @@ import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.ts';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
 import * as infraMod from '../../src/infra/index.ts';
-import * as cryptoMod from '../../src/infra/crypto/index.mjs';
+import * as cryptoMod from '../../src/infra/crypto/index.ts';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 
 vi.mock('../../src/chains/bitcoin/index.ts', { spy: true });

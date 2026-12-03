@@ -18,7 +18,7 @@ import { toDappWalletView } from '../../src/domain/dapp/view.ts';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.ts';
 import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.ts';
 import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.ts';
-import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.ts';
 
 const EVM_ADDRESS = '0x1111111111111111111111111111111111111111';
 const SOL_ADDRESS = '9xQeWvG816bUx9EPf1Wq1i7t3f9Jp3Y8Y9h1kK7rXyZa';

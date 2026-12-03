@@ -6,7 +6,7 @@ import * as evmChains from '../../src/chains/evm/index.ts';
 import * as solanaChains from '../../src/chains/solana/index.ts';
 import * as sendDomain from '../../src/domain/send/index.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
-import { deriveNearMpcAllAddresses } from '../../src/infra/crypto/near-mpc.mjs';
+import { deriveNearMpcAllAddresses } from '../../src/infra/crypto/near-mpc.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

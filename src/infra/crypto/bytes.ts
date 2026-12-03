@@ -1,10 +1,32 @@
 // Infra 层 · 字节工具与 Borsh 基础编码（零依赖，浏览器 + Node 同一份实现）。
 // 依赖规则：只依赖本目录与运行环境探测，不依赖 UI / Domain / Chains，不触网。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 字节输入统一用本文件私有的 ByteInput，与 toUint8Array 运行期归一化范围一一对应。
+// - Node 原生 crypto 与全局 Buffer 是 JS 边界：最小端口接口 + `as unknown as` 收窄，不写 any。
 
-import { nodeCrypto } from './env.mjs';
+import { nodeCrypto as rawNodeCrypto } from './env.ts';
+
+/** 字节输入：与 toUint8Array 运行期可接受的形状一一对应。 */
+type ByteInput = Uint8Array | ArrayBuffer | ArrayBufferView | number[] | string;
+
+/** Node 原生 crypto 的最小端口（只声明本模块实际调用的方法）。 */
+interface NodeRandomPort {
+  randomBytes?(length: number): Uint8Array;
+}
+
+/** 全局 Buffer 的最小端口（浏览器为 undefined）。 */
+interface BufferPort {
+  from(bytes: Uint8Array): { toString(encoding: string): string };
+  from(text: string, encoding: string): Uint8Array;
+}
+
+declare const Buffer: BufferPort | undefined;
+
+const nodeCrypto = rawNodeCrypto as unknown as NodeRandomPort | null;
 
 /** 归一化各种字节输入为 Uint8Array（Uint8Array / ArrayBuffer / 字节数组 / 字符串）。 */
-export function toUint8Array(input) {
+export function toUint8Array(input: ByteInput): Uint8Array {
   if (input instanceof Uint8Array) return input;
   if (typeof ArrayBuffer !== 'undefined') {
     if (ArrayBuffer.isView(input)) {
@@ -19,7 +41,7 @@ export function toUint8Array(input) {
   throw new TypeError('Expected Uint8Array, ArrayBuffer, byte array, or string');
 }
 
-export function concatUint8Arrays(arrs) {
+export function concatUint8Arrays(arrs: readonly ByteInput[]): Uint8Array {
   const normalized = arrs.map((a) => toUint8Array(a));
   const total = normalized.reduce((sum, a) => sum + a.length, 0);
   const out = new Uint8Array(total);
@@ -31,7 +53,7 @@ export function concatUint8Arrays(arrs) {
   return out;
 }
 
-export function bytesToHex(bytes) {
+export function bytesToHex(bytes: ByteInput): string {
   const arr = toUint8Array(bytes);
   let hex = '';
   for (let i = 0; i < arr.length; i++) {
@@ -40,7 +62,7 @@ export function bytesToHex(bytes) {
   return hex;
 }
 
-export function hexToBytes(hexStr) {
+export function hexToBytes(hexStr: unknown): Uint8Array {
   const clean = String(hexStr || '').trim().replace(/^0x/i, '');
   if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
     throw new Error('Invalid hex string');
@@ -52,7 +74,7 @@ export function hexToBytes(hexStr) {
   return out;
 }
 
-export function bytesToBase64(bytes) {
+export function bytesToBase64(bytes: ByteInput): string {
   const arr = toUint8Array(bytes);
   if (typeof btoa === 'function') {
     let bin = '';
@@ -65,7 +87,7 @@ export function bytesToBase64(bytes) {
   throw new Error('Base64 encoding unavailable');
 }
 
-export function base64ToBytes(b64) {
+export function base64ToBytes(b64: unknown): Uint8Array {
   if (typeof atob === 'function') {
     const bin = atob(String(b64 || ''));
     const out = new Uint8Array(bin.length);
@@ -79,7 +101,7 @@ export function base64ToBytes(b64) {
 }
 
 /** 密码学安全随机源：WebCrypto 优先，Node randomBytes 兜底，都不可用则显式抛错（绝不伪随机）。 */
-export function getRandomBytes(length) {
+export function getRandomBytes(length: number): Uint8Array {
   const buf = new Uint8Array(length);
   const cryptoObj =
     typeof window !== 'undefined' && window.crypto
@@ -99,7 +121,7 @@ export function getRandomBytes(length) {
 
 // ======================== Borsh 编码原语 ========================
 
-export function encodeBorshString(str) {
+export function encodeBorshString(str: unknown): Uint8Array {
   const b = new TextEncoder().encode(String(str));
   const out = new Uint8Array(4 + b.length);
   new DataView(out.buffer).setUint32(0, b.length, true);
@@ -107,13 +129,13 @@ export function encodeBorshString(str) {
   return out;
 }
 
-export function encodeU32LE(n) {
+export function encodeU32LE(n: number): Uint8Array {
   const out = new Uint8Array(4);
   new DataView(out.buffer).setUint32(0, Number(n) >>> 0, true);
   return out;
 }
 
-export function encodeU64LE(n) {
+export function encodeU64LE(n: bigint | number | string): Uint8Array {
   const out = new Uint8Array(8);
   let v = BigInt(n);
   if (v < 0n || v >= (1n << 64n)) throw new RangeError('u64 out of range');
@@ -124,7 +146,7 @@ export function encodeU64LE(n) {
   return out;
 }
 
-export function encodeU128LE(n) {
+export function encodeU128LE(n: bigint | number | string): Uint8Array {
   const out = new Uint8Array(16);
   let v = BigInt(n);
   if (v < 0n || v >= (1n << 128n)) throw new RangeError('u128 out of range');

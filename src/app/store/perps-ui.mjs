@@ -258,7 +258,7 @@ const root = globalThis;
   function setPerpMarketFilter(filter) { return __perpOrderbook().setPerpMarketFilter(filter); }
   // ==================== 永续交易页接线层（UI 装配） ====================
   // 实时会话 / 行情装载 / 交易动作编排在 ../../domain/perps/{live-controller,trade-actions}.mjs，
-  // 装配壳在 src/app/store/perps-trade.mjs；实时传输在 src/infra/hyperliquid/perp-ws-feed.mjs。
+  // 装配壳在 src/app/store/perps-trade.mjs；实时传输在 src/infra/hyperliquid/perp-ws-feed.ts。
   // 本分片只做端口注入、会话装配与同名转发，渲染仍是 Preact（PerpOrderTicketColumn / PerpBottomListPanel / PerpTpSlSheetPanel）。
   __perpTradeFeature = createPerpsTradeFeature({
     $, getState, t, showToast, formatPerpPx, getHyperliquid, getContracts, getInfra, getSelectedPerpMarket,

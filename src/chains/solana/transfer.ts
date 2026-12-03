@@ -14,7 +14,7 @@ import {
 } from '../utils/bytes.mjs';
 import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.ts';
 import type { SolanaSha256 } from './pda.ts';
-import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../infra/crypto/index.ts';
 
 export const SOLANA_SYSTEM_PROGRAM_ID = '11111111111111111111111111111111';
 export const SOLANA_ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL';

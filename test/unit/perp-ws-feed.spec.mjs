@@ -7,7 +7,7 @@ import {
   computePerpReconnectDelay,
   createPerpLiveSession,
   createPerpWsFeed
-} from '../../src/infra/hyperliquid/perp-ws-feed.mjs';
+} from '../../src/infra/hyperliquid/perp-ws-feed.ts';
 
 /** 可控假定时器：手动触发 tick，便于断言节奏而不依赖真实时钟。 */
 function makeTimers() {

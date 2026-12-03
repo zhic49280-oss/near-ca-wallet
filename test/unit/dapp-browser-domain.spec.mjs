@@ -42,7 +42,7 @@ import {
 import { adaptDappResult, buildNearFinalExecutionOutcome } from '../../src/domain/wallet/dapp-results.ts';
 import { mergeNearAccountLists, filterNamedNearAccounts } from '../../src/domain/wallet/dapp-accounts.ts';
 import { runWcRequest, authorizeRequest } from '../../src/domain/wallet/wc-request.ts';
-import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto } from '../../src/infra/crypto/index.ts';
 import { createDappOriginStore } from '../../src/infra/dapp-storage.ts';
 import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.ts';
 import { createDappAccountDiscovery, buildFastNearPublicKeyUrl } from '../../src/infra/dapp-account-discovery.ts';

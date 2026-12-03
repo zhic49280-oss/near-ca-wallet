@@ -15,7 +15,7 @@ import * as evmRegistry from '../../src/chains/evm/registry.ts';
 import { readMergedGasBuffers } from '../../src/chains/shared/config.ts';
 import * as infra from '../../src/infra/index.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
-import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
+import { crypto as cryptoEngine } from '../../src/infra/crypto/index.ts';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 

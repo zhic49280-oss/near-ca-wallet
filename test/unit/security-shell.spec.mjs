@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as securityHost from '../../src/app/store/security-host.mjs';
 import * as deviceAuth from '../../src/infra/security/device-auth.ts';
-import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/index.mjs';
+import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/index.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import * as infra from '../../src/infra/index.ts';
 import { legacySurface } from '../../src/app/composition/nearca-ui.mjs';

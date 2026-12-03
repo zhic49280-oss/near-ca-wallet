@@ -9,14 +9,14 @@
 //   只在边界用 `as unknown as` 收窄，函数体不做任何数值 / 字节处理改动。
 
 import { keccak256Bytes } from './hash.ts';
-import { bytesToHex, hexToBytes } from './bytes.mjs';
+import { bytesToHex, hexToBytes } from './bytes.ts';
 import { base58Encode, eip55ChecksumAddress } from './encoding.ts';
 import { cryptoPbkdf2Sync, cryptoPbkdf2Async, normalizeMnemonicInput } from './bip39.ts';
 import type { MnemonicInput } from './bip39.ts';
-import { bip32DeriveMasterKey, bip32DeriveMasterKeyAsync, bip32DerivePath, bip32DerivePathAsync } from './bip32.mjs';
-import { secpPointMultiply, privateKeyToTaprootAddress } from './secp256k1.mjs';
-import { slip0010Ed25519DeriveFromSeedBytesSync, slip0010Ed25519DeriveFromSeedBytesAsync } from './ed25519.mjs';
-import { deriveNearMpcEvmAddress, deriveNearMpcSolanaAddress } from './near-mpc.mjs';
+import { bip32DeriveMasterKey, bip32DeriveMasterKeyAsync, bip32DerivePath, bip32DerivePathAsync } from './bip32.ts';
+import { secpPointMultiply, privateKeyToTaprootAddress } from './secp256k1.ts';
+import { slip0010Ed25519DeriveFromSeedBytesSync, slip0010Ed25519DeriveFromSeedBytesAsync } from './ed25519.ts';
+import { deriveNearMpcEvmAddress, deriveNearMpcSolanaAddress } from './near-mpc.ts';
 
 /** NEAR 派生结果（ed25519，SLIP-0010）。 */
 export interface NearDerivedKeys {

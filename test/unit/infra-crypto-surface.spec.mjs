@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { crypto, clearPbkdf2Cache, bytesToHex } from '../../src/infra/crypto/index.mjs';
+import { crypto, clearPbkdf2Cache, bytesToHex } from '../../src/infra/crypto/index.ts';
 import * as infra from '../../src/infra/index.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

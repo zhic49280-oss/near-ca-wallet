@@ -5,7 +5,7 @@ import {
   STORAGE_KEYS,
   ACTIVE_SWAP_ORDER_KEY_PREFIX,
   activeSwapOrderKey
-} from '../../src/infra/storage/keys.mjs';
+} from '../../src/infra/storage/keys.ts';
 import {
   createMemoryStore,
   createLocalStore,
