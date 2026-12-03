@@ -1,7 +1,7 @@
 // Chains 层 · EVM 余额 / 代币元数据 / allowance 读取的整形。
 // 依赖规则：RPC 传输函数、精度换算（fromBaseUnits）与节点池状态由调用方注入；
 // 本模块只负责「拼 calldata → 发读请求 → 解 ABI → 整形」，不做 UI 文案、不缓存、不伪造缺省金额。
-import { EvmTransferError, isNativeEvmToken, isValidEvmAddress } from './transfer.mjs';
+import { EvmTransferError, isNativeEvmToken, isValidEvmAddress } from './transfer.ts';
 import {
   MULTICALL3_ADDRESS,
   buildErc20BalanceOfCallData,

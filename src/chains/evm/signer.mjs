@@ -6,7 +6,7 @@ import {
   createLocalEvmSigner,
   createMpcEvmSigner,
   isValidEvmAddress
-} from './transfer.mjs';
+} from './transfer.ts';
 
 // 旧层历史差异：本地私钥路径 gas 估算放大 20%，MPC 路径放大 25%。迁移期保持数值不变，避免手续费行为回归。
 export const EVM_LOCAL_ESTIMATE_BUFFER_BPS = 12000;

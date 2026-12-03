@@ -16,7 +16,7 @@ import {
 } from '../../src/chains/evm/erc20.mjs';
 import {
   encodeErc20TransferData
-} from '../../src/chains/evm/transfer.mjs';
+} from '../../src/chains/evm/transfer.ts';
 import {
   encodeErc20ApproveData,
   planEvmApproval

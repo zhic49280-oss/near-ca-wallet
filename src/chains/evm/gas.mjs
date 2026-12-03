@@ -1,6 +1,6 @@
 // Chains 层 · EVM 费用字段与 gas 策略：EIP-1559 vs legacy 选择、gasLimit 缓冲、余额不足前置预检。
-// 依赖规则：纯函数，不触网、不 import UI / Domain。构建字段的底层实现见 ./transfer.mjs。
-import { EvmTransferError } from './transfer.mjs';
+// 依赖规则：纯函数，不触网、不 import UI / Domain。构建字段的底层实现见 ./transfer.ts。
+import { EvmTransferError } from './transfer.ts';
 
 export const EVM_FEE_MODE_EIP1559 = 'eip1559';
 export const EVM_FEE_MODE_LEGACY = 'legacy';

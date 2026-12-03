@@ -1,7 +1,7 @@
 // Chains 层 · EVM 回执解析与 revert 原因解码、确认轮询与超时语义。
 // 依赖规则：回执查询（getReceipt）、sleep/now 由调用方注入；本模块不含 i18n 文案，
 // 只抛带 code 的确定性错误，旧分片负责把 code 映射成用户可读的中英文案。
-import { EvmTransferError, isEvmReceiptSuccess, waitForEvmReceipt } from './transfer.mjs';
+import { EvmTransferError, isEvmReceiptSuccess, waitForEvmReceipt } from './transfer.ts';
 
 /** Error(string) / Panic(uint256) 选择器。 */
 export const EVM_ERROR_STRING_SELECTOR = '0x08c379a0';

@@ -2306,3 +2306,17 @@
   7. **修掉 HEAD 上的门禁测试红灯**：`test/unit/guard-baselines.spec.mjs` 仍按 600/300 旧阈值造样例，c17c75b 把门禁放宽到 1200/600 后该用例在 HEAD 上必失败；按现行阈值更新样例文件与断言（1300/1250 触发硬限、700 触发告警），不改门禁脚本本身。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（deps 613 模块 0 违规、file-size OK 0 warning、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,711.36 kB / 606 模块）。行数 443/405/399/356/260，均在 600 目标内。
 - **风险**：① `checkJs:false` 下 `.mjs` 调用方与 `.ts` 实现之间没有双向校验，`bip32/ed25519/near-mpc` 返回形状漂移 tsc 不会报；② 对拍脚本不入库，后续改动这批模块需重跑同类对拍或依赖 vitest 向量；③ 新增两个目录级 `package.json` 后，任何直接 `require()` 这些 `.ts` 的 CJS 代码都会失败（当前仓库无此调用）。
+
+## 2026-12-03：Chains 层 EVM 四模块迁移 TypeScript（`src/chains/evm/`）
+
+- **背景**：Chains 层 core contracts 与 Domain 金额/发送面 `.ts` 化后，真正「把钱发出去」的 EVM 出口仍是弱类型：`transfer`（交易字段/签名/广播/回执）、`dex-quote`（四家聚合器竞价与冷却）、`dex-exec`（兑换构建 + 授权规划）、`contracts-host`（宿主编排）。这四块决定 calldata、金额与 Gas，写错即链上事故，却没有编译期约束。
+- **决定**：
+  1. **只迁这 4 个模块**：`transfer` / `dex-quote` / `dex-exec` / `contracts-host` 改 `.ts`，同目录其余 20+ 个 `.mjs` 本次不动（一次一层、一个需求）；`index.mjs` 仍是聚合出口，只改 specifier。
+  2. **交易与报价用判别联合，不用 `any`**：`EvmTxRequest` 为 type 0（legacy, `gasPrice`）/ type 2（EIP-1559, `maxFeePerGas` + `maxPriorityFeePerGas`）联合，金额/gas 一律 `bigint`；`EvmDexQuoteResult` 用 `ok` 判别（失败只有本地化 `error`，成功才有 `routeData`/`amountOut`）；回执用 `EvmReceiptLike` 兼容 number / boolean / hex 字符串三种 status。禁止 `any` / `@ts-ignore` / `@ts-nocheck`。
+  3. **`as unknown as` 只出现在三处边界**：① `.mjs` 注入面（`rt` / `peers` / `arc-usdc` / `erc20` 的 `param = null` 默认值会把入参推成 `null|undefined`）；② ethers 注入（只声明 `Wallet` / `Transaction.from` / `Signature.from` 三个成员）；③ 动态名字调用桥 `evmChainsCall(name, args)`。同层 `.ts → .ts` 不加断言。
+  4. **行为零变化**：`BigInt(x)` 一律保持「传原始值」而不是先 `String(x)`（`String(1e21)` 会变成 `'1e+21'` 让 `BigInt` 抛错）；`buildEvmTxRequest` 的字段顺序与三元分支逐字保留；错误文案（中英）一字不改。
+  5. **保留 `src/chains/evm/package.json`（`{"type":"module"}`）**：根 `package.json` 是 commonjs，实测加文件前 `node -e "import('./src/chains/evm/transfer.ts')"` 报 `Cannot use import statement outside a module`（node:51916 Warning: 需要最近的 package.json 设置 type:module），加后 4 个模块均可原生加载（`test/09` 的 `require` 链路依赖它）。
+  6. **门禁不放宽**：`.dependency-cruiser.cjs` 不改；用临时探针 `.ts`（chains → domain）实测 `check:deps` 报 `[chains-no-ui-or-domain]` 失败，确认规则对 `.ts` 同样生效（探针验证后即删）。
+  7. **顺带修既有红灯**：`test/unit/guard-baselines.spec.mjs` 仍写死 600 硬限 / 300 告警（`c17c75b` 放宽到 1200/600 时漏改），改为引用 `check-file-size.js` 的导出常量造样本 —— 断言的行为（超限报错、超目标仅告警、扩展名覆盖）不变，只是不再随阈值漂移而假红。
+- **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK / 2 条超 600 目标告警、vitest 261 文件 3,495 例、node 357 例）；四模块导出名集合与迁移前逐一一致（18 / 3 / 2 / 1）；行数 552 / 619 / 583 / 776。
+- **风险**：① `contracts-host.ts` 776 行、`dex-quote.ts` 619 行已超 600 目标线，再加聚合器/发送分支前应先把类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间没有双向校验，宿主注入面形状漂移仍靠运行期守卫与测试兜底；③ 断言集中在 `.mjs` 边界，若上游 `.mjs` 默认值/返回形状改变，tsc 不会报。

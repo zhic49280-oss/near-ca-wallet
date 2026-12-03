@@ -80,14 +80,14 @@ const root = globalThis as unknown as ContractsRoot;
   const bitcoinOutputScriptPubKey = (...a: unknown[]) => __contractsCore().bitcoinOutputScriptPubKey(...a); const buildSignedBitcoinTaprootTx = (...a: unknown[]) => __contractsCore().buildSignedBitcoinTaprootTx(...a);
   const fetchBitcoinNativeBalance = (...a: unknown[]) => __contractsCore().fetchBitcoinNativeBalance(...a); const executeBitcoinTransfer = (...a: unknown[]) => __contractsCore().executeBitcoinTransfer(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // EVM RPC / 合约执行唯一实现见 src/chains/evm/contracts-host.mjs。
+  // EVM RPC / 合约执行唯一实现见 src/chains/evm/contracts-host.ts。
   const encodeMulticall3Aggregate3 = (...a: unknown[]) => __contractsCore().encodeMulticall3Aggregate3(...a); const decodeMulticall3Aggregate3Result = (...a: unknown[]) => __contractsCore().decodeMulticall3Aggregate3Result(...a);
   const callEvmRpc = (...a: unknown[]) => __contractsCore().callEvmRpc(...a); const waitForEvmTxConfirmation = (...a: unknown[]) => __contractsCore().waitForEvmTxConfirmation(...a);
   const fetchEvmNativeAndErc20Balance = (...a: unknown[]) => __contractsCore().fetchEvmNativeAndErc20Balance(...a); const fetchEvmChainBalancesBatch = (...a: unknown[]) => __contractsCore().fetchEvmChainBalancesBatch(...a);
   const sendEvmContractCall = (...a: unknown[]) => __contractsCore().sendEvmContractCall(...a); const sendEvmMpcSignedTransaction = (...a: unknown[]) => __contractsCore().sendEvmMpcSignedTransaction(...a);
   const signEvmTypedDataUnified = (...a: unknown[]) => __contractsCore().signEvmTypedDataUnified(...a); const executeEvmTransfer = (...a: unknown[]) => __contractsCore().executeEvmTransfer(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // EVM DEX 报价与执行唯一实现见 src/chains/evm/contracts-host.mjs。
+  // EVM DEX 报价与执行唯一实现见 src/chains/evm/contracts-host.ts。
   const quoteArcNetworkDexSwap = (...a: unknown[]) => __contractsCore().quoteArcNetworkDexSwap(...a); const quoteEvmDexSwap = (...a: unknown[]) => __contractsCore().quoteEvmDexSwap(...a);
   const executeEvmDexSwap = (...a: unknown[]) => __contractsCore().executeEvmDexSwap(...a); const executeEvmRawSteps = (...a: unknown[]) => __contractsCore().executeEvmRawSteps(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。

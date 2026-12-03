@@ -2,7 +2,7 @@
 // refdex / staking / storage 子宿主随 Swap / Earn / Limit / Hub-Tools 功能包延迟挂载）。
 import { createContractsRuntime } from './contracts-runtime.ts';
 import { createSolanaContractsHost } from '../solana/contracts-host.mjs';
-import { createEvmContractsHost } from '../evm/contracts-host.mjs';
+import { createEvmContractsHost } from '../evm/contracts-host.ts';
 import { createBitcoinContractsHost } from '../bitcoin/contracts-host.mjs';
 import { createPearlContractsHost } from '../pearl/contracts-host.mjs';
 import { createNearContractsHost } from '../near/contracts-host.mjs';
