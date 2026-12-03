@@ -339,7 +339,7 @@ test('v6.89 Regression 3: iOS ProMotion 120Hz, swap follow-up delta guard, perp 
   // 真实行为断言：非法 TP/SL 必须在 Domain 本地被拒（不发链上请求）；合法值原样转发给链适配器。
   // ESM 化后 UI→Domain 走闭包调用，patch API 对象已无法拦截；这里直接对 Domain 编排函数注入假链适配器，
   // 断言的是真实出口（signHlL1Action + postHlExchange）收到了什么，比旧版 patch 副本更严格。
-  const { createHlTrading } = await import('../src/domain/perps/hl-trading.mjs');
+  const { createHlTrading } = await import('../src/domain/perps/hl-trading.ts');
   const chainCalls = [];
   const fakeChain = {
     async signHlL1Action({ action }) {

@@ -8,28 +8,129 @@
 //
 // 本模块不发网络请求、不读写 DOM、不读全局定时器，也不做国际化（`tr` 注入）。
 // 依赖规则：只用 Domain 内纯函数与 domain/amounts 的金额工具。
+//
+// 类型口径：报价/轮询的返回形状就是调用方实际消费的形状；金额一律走 amounts 的精确路径，
+// 类型只做编译期收窄，不改任何数值换算。
 
 import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/index.mjs';
-import { classifyPerpDepositStatus, parsePerpAmountInput } from './funding.mjs';
+import type { AmountsContractsPort } from '../amounts/index.mjs';
+import {
+  classifyPerpDepositStatus as classifyPerpDepositStatusRaw,
+  parsePerpAmountInput as parsePerpAmountInputRaw
+} from './funding.mjs';
+
+const classifyPerpDepositStatus = classifyPerpDepositStatusRaw as unknown as (status: unknown) => PerpDepositClass;
+const parsePerpAmountInput = parsePerpAmountInputRaw as unknown as (raw: unknown) => PerpAmountInputParsed;
+
+/** 中英双语翻译端口。 */
+export type PerpTranslate = (zh: string, en: string) => string;
+
+/** 错误文案格式化端口（旧层 toUserFriendlyError 兼容签名）。 */
+export type PerpFormatError = (err: unknown, zh: string, en: string) => string;
+
+/** 金额输入解析结果（funding.mjs#parsePerpAmountInput 的真实返回）。 */
+export interface PerpAmountInputParsed {
+  text: string;
+  amount: number;
+  exact: string | number;
+}
+
+/** 到账状态分类（funding.mjs#classifyPerpDepositStatus 的真实返回）。 */
+export interface PerpDepositClass {
+  kind: string;
+  terminal: boolean;
+  refreshBalances: boolean;
+  notify: boolean;
+}
+
+/** 1Click 入金资产条目（旧层 entries 的真实形状，其余字段原样透传）。 */
+export interface PerpOneClickEntry {
+  key?: string;
+  balance?: number | string | null;
+  blockchain?: string;
+  decimals?: number | string;
+  [field: string]: unknown;
+}
+
+/** 原生币实时 Gas 查询结果（旧层 liveGas 的真实形状）。 */
+export interface PerpLiveGas {
+  gasReserve?: number | string | null;
+  liveBalanceBaseUnits?: string | number | bigint | null;
+  exactFeeBaseUnits?: string | number | bigint | null;
+  [field: string]: unknown;
+}
+
+/** 1Click 报价结果（端口返回，字段原样透传）。 */
+export interface PerpOneClickQuote {
+  ok?: boolean;
+  error?: unknown;
+  [field: string]: unknown;
+}
+
+/** Max 取值计划：text 为空串表示「没有可用余额」，绝不填 0 冒充。 */
+export interface TransferPlan {
+  text: string;
+  gasReserve: number;
+}
+
+/** 报价跳过的稳定原因码。 */
+export interface PerpQuoteSkippedResult {
+  status: 'skipped';
+  reason: string;
+}
+
+/** 报价成功。 */
+export interface PerpQuoteQuotedResult {
+  status: 'quoted';
+  quote: PerpOneClickQuote;
+}
+
+/** 报价失败（code + 已本地化的错误文案）。 */
+export interface PerpQuoteFailedResult {
+  status: 'failed';
+  code: string;
+  error: string;
+}
+
+/** 一次 1Click 报价的结果联合。 */
+export type PerpQuoteResult = PerpQuoteSkippedResult | PerpQuoteQuotedResult | PerpQuoteFailedResult;
 
 /** 报价失败的稳定码：调用方据此区分「端口缺失 / 空数量 / 真失败」。 */
 export const PERP_QUOTE_SKIPPED = Object.freeze({ NO_PORT: 'no-port', NO_CONTEXT: 'no-context', EMPTY_AMOUNT: 'empty-amount' });
 export const PERP_QUOTE_FAILED = 'perp_funding_quote_failed';
 
-const pickTr = (fn) => (typeof fn === 'function' ? fn : (zh) => String(zh === undefined ? '' : zh));
+const pickTr = (fn: PerpTranslate | null | undefined): PerpTranslate =>
+  (typeof fn === 'function' ? fn : (zh) => String(zh === undefined ? '' : zh));
+
+/** 带 unref 的定时器句柄（Node Timeout）；浏览器 number 句柄同样兼容。 */
+type UnrefableTimer = { unref?: () => void };
+
+/** 定时器句柄能 unref 则 unref（等价旧实现 `timer && typeof timer.unref === 'function'`）。 */
+function unrefTimer(handle: unknown): void {
+  const timer = handle as UnrefableTimer | null | undefined;
+  if (handle && timer && typeof timer.unref === 'function') timer.unref();
+}
 
 /**
  * 一次 1Click 报价（dry 模式不落单）。
  * 返回 `{ status: 'quoted' | 'failed' | 'skipped', ... }`，永不向调用方抛错：
  * 端口抛错与 `{ ok: false }` 都归一成可展示文案，旧层只写 state + 推视图。
  */
-export async function runPerpOneClickQuote({ quoteDeposit, wallet = null, entry = null, amount = 0, dry = true, tr, formatError } = {}) {
+export async function runPerpOneClickQuote({ quoteDeposit, wallet = null, entry = null, amount = 0, dry = true, tr, formatError }: {
+  quoteDeposit?: ((args: { wallet: unknown; originToken: PerpOneClickEntry; amount: number; dry: boolean }) => Promise<PerpOneClickQuote | null | undefined>) | null;
+  wallet?: unknown;
+  entry?: PerpOneClickEntry | null;
+  amount?: number | string;
+  dry?: boolean;
+  tr?: PerpTranslate;
+  formatError?: PerpFormatError | null;
+} = {}): Promise<PerpQuoteResult> {
   const T = pickTr(tr);
   if (typeof quoteDeposit !== 'function' || !entry) return { status: 'skipped', reason: entry ? PERP_QUOTE_SKIPPED.NO_PORT : PERP_QUOTE_SKIPPED.NO_CONTEXT };
   const amt = Number(amount);
   if (!Number.isFinite(amt) || amt <= 0) return { status: 'skipped', reason: PERP_QUOTE_SKIPPED.EMPTY_AMOUNT };
   const fallback = T('暂无跨链报价', 'Quote unavailable');
-  const fmt = typeof formatError === 'function'
+  const fmt: PerpFormatError = typeof formatError === 'function'
     ? formatError
     : (_err, zh, en) => T(zh, en);
   try {
@@ -64,7 +165,16 @@ export function planPerpOneClickMaxAmount({
   contracts = null,
   solGasReserve = 0.000005,
   solExactFeeBaseUnits = '5000'
-} = {}) {
+}: {
+  entry?: PerpOneClickEntry | null;
+  isNative?: boolean;
+  rawBaseUnits?: string | number | bigint | null;
+  liveGas?: PerpLiveGas | null;
+  defaultBuffers?: Record<string, number> | null;
+  contracts?: AmountsContractsPort | null;
+  solGasReserve?: number;
+  solExactFeeBaseUnits?: string | number | bigint | null;
+} = {}): TransferPlan {
   if (!entry || !(Number(entry.balance) > 0)) return { text: '', gasReserve: 0 };
   const bc = String(entry.blockchain || '').toLowerCase();
   const decimals = entry.decimals || 6;
@@ -76,9 +186,9 @@ export function planPerpOneClickMaxAmount({
     ? Number(liveGas.gasReserve)
     : (bc === 'sol' ? solGasReserve : Number(buffers[bc] || 0));
   let effectiveBal = Number(entry.balance || 0);
-  let effectiveRawUnits = null;
+  let effectiveRawUnits: string | number | bigint | null = null;
   if (liveGas && liveGas.liveBalanceBaseUnits && contracts && typeof contracts.fromBaseUnits === 'function') {
-    const liveNum = Number(contracts.fromBaseUnits(liveGas.liveBalanceBaseUnits, entry.decimals || 18));
+    const liveNum = Number(contracts.fromBaseUnits(liveGas.liveBalanceBaseUnits as string, (entry.decimals || 18) as number));
     if (Number.isFinite(liveNum) && liveNum > 0 && liveNum <= effectiveBal + 1e-12) {
       effectiveBal = liveNum;
       effectiveRawUnits = liveGas.liveBalanceBaseUnits;
@@ -96,6 +206,65 @@ export function planPerpOneClickMaxAmount({
   return { text: maxInfo.maxAmountStr || '0', gasReserve };
 }
 
+/** 轮询终态/提示元信息（announce 的真实入参）。 */
+export interface PerpDepositMeta {
+  status: string;
+  depositAddress: string;
+  kind: string;
+  terminal: boolean;
+  refreshBalances: boolean;
+  notify: boolean;
+  attempts: number;
+}
+
+/** 单个轮询任务的状态。 */
+interface PerpDepositTask {
+  seq: number;
+  depositAddress: string;
+  walletKey: string;
+  intervalMs: number;
+  maxAttempts: number;
+  attempts: number;
+  paused: boolean;
+  inFlight: boolean;
+  tick: () => Promise<unknown>;
+}
+
+/** createPerpDepositPoller 的 runtime ports。 */
+export interface PerpDepositPollerCtx {
+  fetchStatus?: ((depositAddress: string) => Promise<{ ok?: boolean; status?: string } | null | undefined>) | null;
+  classify?: (status: unknown) => PerpDepositClass;
+  isPaused?: () => boolean;
+  getWalletKey?: () => string;
+  onState?: (status: string, depositAddress: string) => void;
+  toast?: (message: string) => void;
+  refreshPerp?: (() => unknown) | null;
+  refreshBalances?: (() => unknown) | null;
+  onError?: (err: unknown) => void;
+  intervalMs?: number;
+  maxAttempts?: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  tr?: PerpTranslate;
+}
+
+/** 轮询器快照。 */
+export interface PerpDepositPollerSnapshot {
+  active: boolean;
+  paused: boolean;
+  attempts: number;
+  intervalMs: number;
+  maxAttempts: number;
+  depositAddress: string;
+}
+
+/** start() 的返回。 */
+export interface PerpDepositStartResult {
+  ok: boolean;
+  started?: boolean;
+  reason?: string;
+}
+
 /**
  * 1Click 到账轮询状态机（单实例，可 start/stop/pause/resume）。
  *
@@ -105,7 +274,7 @@ export function planPerpOneClickMaxAmount({
  * - 状态分类走 `classifyPerpDepositStatus`：success / failure 立刻终止，processing 只提示一次；
  * - 到达 `maxAttempts` 自动失活，不写第二份 state。
  */
-export function createPerpDepositPoller(ctx = {}) {
+export function createPerpDepositPoller(ctx: PerpDepositPollerCtx = {}) {
   const {
     fetchStatus,
     classify = classifyPerpDepositStatus,
@@ -119,13 +288,13 @@ export function createPerpDepositPoller(ctx = {}) {
     intervalMs = 5000,
     maxAttempts = 24,
     setTimer = (fn, ms) => setTimeout(fn, ms),
-    clearTimer = (h) => clearTimeout(h),
+    clearTimer = (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     tr
   } = ctx;
   const T = pickTr(tr);
 
   /** 终态提示文案（到账 / 失败 / 处理中）集中在 Domain，旧层只注入 toast 端口。 */
-  function announce(meta) {
+  function announce(meta: PerpDepositMeta) {
     if (meta.kind === 'success') {
       toast(`✅ ${T('跨链充值已到账，请点击「一键转入合约」', 'Cross-chain deposit arrived; click Move to Trading')}`);
       if (typeof refreshPerp === 'function') Promise.resolve(refreshPerp()).catch(() => {});
@@ -139,8 +308,8 @@ export function createPerpDepositPoller(ctx = {}) {
     if (meta.notify) toast(`⏳ ${T('跨链充值处理中，正在等待到账...', 'Cross-chain deposit processing...')}`);
   }
 
-  let timer = null;
-  let active = null;
+  let timer: unknown = null;
+  let active: PerpDepositTask | null = null;
   let seq = 0;
   let lastNotifiedStatus = '';
 
@@ -163,9 +332,9 @@ export function createPerpDepositPoller(ctx = {}) {
     clearPending();
   }
 
-  function schedule(cur, ms) {
+  function schedule(cur: PerpDepositTask, ms: number) {
     timer = setTimer(() => cur.tick(), ms);
-    if (timer && typeof timer.unref === 'function') timer.unref();
+    unrefTimer(timer);
   }
 
   function pause() {
@@ -187,7 +356,7 @@ export function createPerpDepositPoller(ctx = {}) {
     schedule(cur, 150);
   }
 
-  async function tick() {
+  async function tick(): Promise<PerpDepositMeta | undefined> {
     const cur = active;
     timer = null;
     if (!cur) return undefined;
@@ -214,7 +383,7 @@ export function createPerpDepositPoller(ctx = {}) {
         const status = String(res.status).toUpperCase();
         onState(status, cur.depositAddress);
         const cls = classify(status);
-        const meta = {
+        const meta: PerpDepositMeta = {
           status,
           depositAddress: cur.depositAddress,
           kind: cls.kind,
@@ -248,11 +417,11 @@ export function createPerpDepositPoller(ctx = {}) {
     return undefined;
   }
 
-  function start(depositAddress, opts = {}) {
+  function start(depositAddress: unknown, opts: { walletKey?: string; intervalMs?: number; maxAttempts?: number } = {}): PerpDepositStartResult {
     const addr = String(depositAddress || '').trim();
     if (!addr) return { ok: false, reason: 'empty-address' };
     stop();
-    const cur = {
+    const cur: PerpDepositTask = {
       seq,
       depositAddress: addr,
       walletKey: String(opts.walletKey || ''),
@@ -261,7 +430,7 @@ export function createPerpDepositPoller(ctx = {}) {
       attempts: 0,
       paused: false,
       inFlight: false,
-      tick: null
+      tick: null as unknown as () => Promise<unknown>
     };
     cur.tick = tick;
     active = cur;
@@ -281,7 +450,7 @@ export function createPerpDepositPoller(ctx = {}) {
     resume,
     tick: () => tick(),
     isActive: () => Boolean(active),
-    snapshot: () => ({
+    snapshot: (): PerpDepositPollerSnapshot => ({
       active: Boolean(active),
       paused: Boolean(active && active.paused),
       attempts: active ? active.attempts : 0,
@@ -293,7 +462,7 @@ export function createPerpDepositPoller(ctx = {}) {
 }
 
 /** 报价输入归一化（旧层读 DOM，Domain 只做解析）。 */
-export function parsePerpQuoteAmount(raw) {
+export function parsePerpQuoteAmount(raw: unknown): PerpAmountInputParsed {
   const parsed = parsePerpAmountInput(raw);
   return { text: parsed.text, amount: parsed.amount, exact: parsed.exact };
 }
@@ -303,22 +472,30 @@ export function buildPerpFundingQuoteResetPatch() {
   return { fundingQuote: null, fundingQuoteError: '', fundingQuoting: false };
 }
 
-/**
- * 报价结果 → State 补丁：只有 `quoted` 覆盖报价，`failed` 清空并记错误；
- * `skipped` 只是结束 quoting，绝不动上一次的报价（不伪造成功）。
- */
-export function buildPerpQuoteResultPatch(res = null) {
+/** 报价结果 → State 补丁：只有 `quoted` 覆盖报价，`failed` 清空并记错误；`skipped` 只是结束 quoting，绝不动上一次的报价（不伪造成功）。 */
+export function buildPerpQuoteResultPatch(res: PerpQuoteResult | null = null) {
   if (res && res.status === 'quoted') return { fundingQuote: res.quote, fundingQuoteError: '', fundingQuoting: false };
   if (res && res.status === 'failed') return { fundingQuote: null, fundingQuoteError: res.error, fundingQuoting: false };
   return { fundingQuoting: false };
 }
 
+/** 报价前置校验结果。 */
+export interface PerpOneClickQuoteRequest {
+  status: 'ready' | 'skip';
+  entry: PerpOneClickEntry | null;
+  amount: number;
+  reason: string;
+}
+
 /**
  * 报价前置校验（本地闸门）：没有可用资产 / 金额为空 / 超过余额都直接跳过，零网络请求。
- * @returns {{ status:'ready'|'skip', entry:object|null, amount:number, reason:string }}
  */
-export function resolvePerpOneClickQuoteRequest({ entries = [], selKey = '', amount = 0 } = {}) {
-  const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
+export function resolvePerpOneClickQuoteRequest({ entries = [], selKey = '', amount = 0 }: {
+  entries?: Array<PerpOneClickEntry | null | undefined>;
+  selKey?: string;
+  amount?: number | string;
+} = {}): PerpOneClickQuoteRequest {
+  const list = Array.isArray(entries) ? entries.filter(Boolean) as PerpOneClickEntry[] : [];
   const entry = list.find((e) => e.key === selKey) || list[0] || null;
   if (!entry) return { status: 'skip', entry: null, amount: 0, reason: 'no-entry' };
   const amt = Number(amount);
@@ -329,11 +506,24 @@ export function resolvePerpOneClickQuoteRequest({ entries = [], selKey = '', amo
   return { status: 'ready', entry, amount: amt, reason: '' };
 }
 
+/** 实时 Gas 缓存条目（键 = 钱包:链:动作）。 */
+export interface PerpOneClickGasCacheEntry {
+  key: string;
+  ts: number;
+  data: PerpLiveGas;
+}
+
 /**
  * 原生币实时 Gas 查询结果的缓存条目（键 = 钱包:链:动作），用于 Max 取值时避免重复估 Gas。
- * @returns {{ key:string, ts:number, data:object }|null} 没有实时结果时返回 null（不缓存占位值）。
+ * 没有实时结果时返回 null（不缓存占位值）。
  */
-export function buildPerpOneClickGasCache({ walletKey = '', chain = '', kind = 'transfer', liveGas = null, now = () => Date.now() } = {}) {
+export function buildPerpOneClickGasCache({ walletKey = '', chain = '', kind = 'transfer', liveGas = null, now = () => Date.now() }: {
+  walletKey?: string;
+  chain?: string;
+  kind?: string;
+  liveGas?: PerpLiveGas | null;
+  now?: (() => number) | number;
+} = {}): PerpOneClickGasCacheEntry | null {
   if (!liveGas || typeof liveGas !== 'object') return null;
   const key = `${String(walletKey || 'default')}:${String(chain || '').toLowerCase()}:${String(kind || 'transfer')}`;
   const stamp = Number(typeof now === 'function' ? now() : now);
@@ -345,10 +535,16 @@ export function buildPerpOneClickGasCache({ walletKey = '', chain = '', kind = '
  * `quote(args)` 由调用方提供（通常是 `runPerpOneClickQuote` 的封装），
  * `onResult` 在「仍是最后一次请求」时才回调；定时器与 seq 都在这里，旧层不再持有。
  */
-export function createPerpQuoteScheduler({ quote, onResult = () => {}, delayMs = 360, setTimer, clearTimer } = {}) {
-  const timerFn = typeof setTimer === 'function' ? setTimer : (fn, ms) => setTimeout(fn, ms);
-  const clearFn = typeof clearTimer === 'function' ? clearTimer : (h) => clearTimeout(h);
-  let timer = null;
+export function createPerpQuoteScheduler({ quote, onResult = () => {}, delayMs = 360, setTimer, clearTimer }: {
+  quote?: ((args: unknown) => Promise<PerpQuoteResult>) | null;
+  onResult?: (res: PerpQuoteResult, args: unknown) => void;
+  delayMs?: number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+} = {}) {
+  const timerFn = typeof setTimer === 'function' ? setTimer : (fn: () => void, ms: number) => setTimeout(fn, ms);
+  const clearFn = typeof clearTimer === 'function' ? clearTimer : (h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>);
+  let timer: unknown = null;
   let seq = 0;
 
   function cancel() {
@@ -359,16 +555,16 @@ export function createPerpQuoteScheduler({ quote, onResult = () => {}, delayMs =
     }
   }
 
-  function schedule(args) {
+  function schedule(args: unknown) {
     cancel();
     const mine = seq;
     timer = timerFn(async () => {
       timer = null;
       const res = typeof quote === 'function' ? await quote(args) : { status: 'skipped' };
       if (mine !== seq) return;
-      onResult(res, args);
+      onResult(res as PerpQuoteResult, args);
     }, delayMs);
-    if (timer && typeof timer.unref === 'function') timer.unref();
+    unrefTimer(timer);
     return mine;
   }
 

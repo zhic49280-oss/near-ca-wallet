@@ -165,7 +165,7 @@ test('M3.2: Perps reactive actionBusyKey survives webData2 re-render & refreshPe
 });
 
 test('M3.3: Perps 1Click deposit background polling tracks status and stops on SUCCESS', async () => {
-  const { createPerpDepositPoller } = require('../src/domain/perps/funding-transfer.mjs');
+  const { createPerpDepositPoller } = require('../src/domain/perps/funding-transfer.ts');
   const timers = [];
   const states = [];
   const toasts = [];

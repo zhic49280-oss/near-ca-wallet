@@ -102,7 +102,7 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
 
   // 报价防抖/过期响应丢弃已下沉 Domain（createPerpQuoteScheduler），这里断言真实行为而非源码字符串：
   // 第二次输入必须取消第一次请求，过期的报价结果绝不能落 state。
-  const { createPerpQuoteScheduler } = require('../src/domain/perps/funding-transfer.mjs');
+  const { createPerpQuoteScheduler } = require('../src/domain/perps/funding-transfer.ts');
   const pending = [];
   const results = [];
   const scheduler = createPerpQuoteScheduler({
