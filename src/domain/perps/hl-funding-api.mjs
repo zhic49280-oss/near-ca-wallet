@@ -11,7 +11,7 @@ import {
   HL_ONECLICK_SPOT_USDC_ASSET_ID,
   HL_USD_CLASS_TRANSFER_TYPES,
   HL_WITHDRAW_TYPES
-} from '../../chains/hyperliquid/index.mjs';
+} from '../../chains/hyperliquid/index.ts';
 
 export function createHlFundingApi({
   chain,

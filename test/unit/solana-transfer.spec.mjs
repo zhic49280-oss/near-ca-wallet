@@ -18,7 +18,7 @@ import {
   deriveAssociatedTokenAddress,
   isOnEd25519Curve,
   sendSolanaTransaction
-} from '../../src/chains/solana/transfer.mjs';
+} from '../../src/chains/solana/transfer.ts';
 import {
   executeSolanaNativeTransferOnChain,
   executeSolanaSplTransferOnChain,

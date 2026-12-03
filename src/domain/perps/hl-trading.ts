@@ -4,7 +4,7 @@
 // 类型口径：下单/撤单 payload 的字段名与 HL exchange 接口一致（a/b/p/s/r/t 一个不改），
 // 价格与数量仍由 formatHlPrice / formatHlSize 产出字符串，精度口径不变。
 import { formatHlPrice as formatHlPriceRaw, formatHlSize as formatHlSizeRaw } from './hl-format.mjs';
-import { HL_MIN_ORDER_USD } from '../../chains/hyperliquid/index.mjs';
+import { HL_MIN_ORDER_USD } from '../../chains/hyperliquid/index.ts';
 import type { HlOpenOrder, HlPerpMarket, HlPosition, HlTranslate } from './hl-market-data.ts';
 
 const formatHlPrice = formatHlPriceRaw as unknown as (px: number, szDecimals?: number, isSpot?: boolean) => string;

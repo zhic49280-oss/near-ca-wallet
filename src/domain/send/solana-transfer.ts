@@ -18,7 +18,7 @@ import {
   deriveAssociatedTokenAddress,
   isValidSolanaAddress,
   sendSolanaTransaction
-} from '../../chains/solana/transfer.mjs';
+} from '../../chains/solana/transfer.ts';
 import { NEAR_MPC_SOLANA_PATH, NEAR_MPC_SOLANA_DOMAIN } from '../../chains/near/mpc.mjs';
 
 const SOL_DECIMALS = 9;
@@ -152,7 +152,7 @@ export interface SolanaTransferHandlers {
   executeSplTransfer: (params: SolanaSplTransferParams) => Promise<SolanaTransferReceipt>;
 }
 
-/** 发送事务端口（chains/solana/transfer.mjs#sendSolanaTransaction 的真实契约）。 */
+/** 发送事务端口（chains/solana/transfer.ts#sendSolanaTransaction 的真实契约）。 */
 const sendTx = sendSolanaTransaction as unknown as (args: {
   instructions: unknown[];
   feePayer: string;

@@ -6,7 +6,9 @@ import { createRequire } from 'node:module';
 import * as dclMath from '../../src/domain/limit/dcl.ts';
 import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.ts';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
-import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
+import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
+import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
+import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
 
 const require = createRequire(import.meta.url);

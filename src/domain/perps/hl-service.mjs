@@ -1,7 +1,7 @@
 // Domain 层 · Hyperliquid 服务装配：把 Chains 适配器 + 行情/交易/资金 Domain 模块组装成旧调用面。
 // 依赖规则：只依赖 Chains 适配器与 Domain 纯模块；状态/合约/意图端口由组合根（legacy surface）注入。
-import { createHyperliquidChainAdapter } from '../../chains/hyperliquid/index.mjs';
-import * as hlConstants from '../../chains/hyperliquid/index.mjs';
+import { createHyperliquidChainAdapter } from '../../chains/hyperliquid/index.ts';
+import * as hlConstants from '../../chains/hyperliquid/index.ts';
 import { estimatePerpLiqPrice } from './positions.mjs';
 import { formatHlPrice, formatHlSize, formatHlUsdcAmount } from './hl-format.mjs';
 import { createHlMarketData } from './hl-market-data.ts';

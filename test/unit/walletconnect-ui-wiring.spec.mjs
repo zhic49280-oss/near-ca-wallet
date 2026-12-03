@@ -10,10 +10,14 @@ import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
 import * as wcRequestFlow from '../../src/domain/wallet/wc-request-flow.mjs';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as evmSigner from '../../src/chains/evm/wc-signer.ts';
-import * as solanaSigner from '../../src/chains/solana/wc-signer.mjs';
+import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as nearSigner from '../../src/chains/near/wc-signer.mjs';
 import * as evmWcPorts from '../../src/chains/evm/wc-ports.ts';
-import * as solanaWcPorts from '../../src/chains/solana/wc-ports.mjs';
+import * as solanaWcPorts from '../../src/chains/solana/wc-ports.ts';
+import * as evmSigner from '../../src/chains/evm/wc-signer.ts';
+import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
+import * as evmWcPorts from '../../src/chains/evm/wc-ports.ts';
+import * as solanaWcPorts from '../../src/chains/solana/wc-ports.ts';
 import * as nearWcPorts from '../../src/chains/near/wc-ports.mjs';
 
 const require = createRequire(import.meta.url);

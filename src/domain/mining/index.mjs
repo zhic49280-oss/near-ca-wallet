@@ -20,8 +20,8 @@ import { buildUnifiedMinerTelemetry } from './miner.mjs';
 import { queryMinerDeepStats } from './query.mjs';
 import { prepareSweepMinerToNearIntent } from './sweep.mjs';
 import { createMiningWatchlist } from './watchlist.mjs';
-import { cleanMinerAddress, validatePearlAddress } from '../../chains/pearl/mining-address.mjs';
-import * as pearlMiningApi from '../../chains/pearl/mining-api.mjs';
+import { cleanMinerAddress, validatePearlAddress } from '../../chains/pearl/mining-address.ts';
+import * as pearlMiningApi from '../../chains/pearl/mining-api.ts';
 
 const chainPorts = {
   defaultRpcGateway: pearlMiningApi.DEFAULT_RPC_GATEWAY,

@@ -1,7 +1,7 @@
 // Chains · 外部构建交易（Jupiter/Raydium base64）签名位填充真实行为测试。
 import { describe, it, expect } from 'vitest';
-import { compileSolanaMessage, base58Encode } from '../../src/chains/solana/transfer.mjs';
-import { signSolanaTransactionBase64 } from '../../src/chains/solana/sign-raw.mjs';
+import { compileSolanaMessage, base58Encode } from '../../src/chains/solana/transfer.ts';
+import { signSolanaTransactionBase64 } from '../../src/chains/solana/sign-raw.ts';
 import { base64ToBytes, bytesToBase64, decodeCompactU16 } from '../../src/chains/utils/bytes.mjs';
 
 const OWNER = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';

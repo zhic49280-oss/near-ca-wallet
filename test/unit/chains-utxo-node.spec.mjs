@@ -5,18 +5,18 @@ import {
   BTC_DUST_SATS,
   computeBitcoinFeeSats,
   planBitcoinTransferFees
-} from '../../src/chains/bitcoin/transfer.mjs';
-import { createBitcoinApiClient, BTC_TXID_RE } from '../../src/chains/bitcoin/api.mjs';
+} from '../../src/chains/bitcoin/transfer.ts';
+import { createBitcoinApiClient, BTC_TXID_RE } from '../../src/chains/bitcoin/api.ts';
 import {
   BTC_FEE_RATE_TTL_MS,
   createBtcFeeRateService,
   pickBlockstreamFeeRateSatVb,
   pickMempoolFeeRateSatVb
-} from '../../src/chains/bitcoin/fees.mjs';
-import { shapeBitcoinAddressBalance } from '../../src/chains/bitcoin/balances.mjs';
-import { computePearlFeeGrains, planPearlTransferFees } from '../../src/chains/pearl/transfer.mjs';
-import { buildPearlApiUrl, pearlAddressApiPath, PEARL_API_BASE } from '../../src/chains/pearl/api.mjs';
-import { shapePearlAddressBalance } from '../../src/chains/pearl/balances.mjs';
+} from '../../src/chains/bitcoin/fees.ts';
+import { shapeBitcoinAddressBalance } from '../../src/chains/bitcoin/balances.ts';
+import { computePearlFeeGrains, planPearlTransferFees } from '../../src/chains/pearl/transfer.ts';
+import { buildPearlApiUrl, pearlAddressApiPath, PEARL_API_BASE } from '../../src/chains/pearl/api.ts';
+import { shapePearlAddressBalance } from '../../src/chains/pearl/balances.ts';
 
 const TXID = 'aa'.repeat(32);
 

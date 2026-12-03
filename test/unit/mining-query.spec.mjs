@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { queryMinerDeepStats, __resetMinerStatsCache } from '../../src/domain/mining/query.mjs';
-import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.mjs';
+import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.ts';
 
 const MINER = 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74';
 

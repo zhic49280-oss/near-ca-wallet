@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.mjs';
+import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.ts';
 
 const VALID = 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74';
 

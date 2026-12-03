@@ -1,10 +1,10 @@
 // Chains 层 · 首屏最小 Contracts 宿主编排（仅装配 solana / evm / bitcoin / pearl / near / gas；
 // refdex / staking / storage 子宿主随 Swap / Earn / Limit / Hub-Tools 功能包延迟挂载）。
 import { createContractsRuntime } from './contracts-runtime.ts';
-import { createSolanaContractsHost } from '../solana/contracts-host.mjs';
+import { createSolanaContractsHost } from '../solana/contracts-host.ts';
 import { createEvmContractsHost } from '../evm/contracts-host.ts';
-import { createBitcoinContractsHost } from '../bitcoin/contracts-host.mjs';
-import { createPearlContractsHost } from '../pearl/contracts-host.mjs';
+import { createBitcoinContractsHost } from '../bitcoin/contracts-host.ts';
+import { createPearlContractsHost } from '../pearl/contracts-host.ts';
 import { createNearContractsHost } from '../near/contracts-host.mjs';
 import { createGasContractsHost } from './gas-contracts-host.ts';
 import type {

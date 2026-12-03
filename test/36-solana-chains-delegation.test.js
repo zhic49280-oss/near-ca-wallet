@@ -17,7 +17,7 @@ const {
 } = require('./helpers.js');
 
 const bundle = require('../src/app-bundle.js');
-const chains = require('../src/chains/solana/index.mjs');
+const chains = require('../src/chains/solana/index.ts');
 const { encodeU64LE } = require('../src/chains/utils/bytes.mjs');
 
 const SOL_ADDR = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';

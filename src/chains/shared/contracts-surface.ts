@@ -61,7 +61,7 @@ const root = globalThis as unknown as ContractsRoot;
   const fetchSolanaAccountStakingPositionsAsync = (...a: unknown[]) => __contractsCore().fetchSolanaAccountStakingPositionsAsync(...a); const ensureWalletSigningKeysAsync = (...a: unknown[]) => __contractsCore().ensureWalletSigningKeysAsync(...a);
   const resolveWalletChainBalance = (...a: unknown[]) => __contractsCore().resolveWalletChainBalance(...a); const validateSufficientChainBalance = (...a: unknown[]) => __contractsCore().validateSufficientChainBalance(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // Solana RPC / 解码 / 签名 / 交易与租金回收的唯一实现见 src/chains/solana/contracts-host.mjs。
+  // Solana RPC / 解码 / 签名 / 交易与租金回收的唯一实现见 src/chains/solana/contracts-host.ts。
   const callSolanaRpc = (...a: unknown[]) => __contractsCore().callSolanaRpc(...a); const waitForSolanaTxConfirmation = (...a: unknown[]) => __contractsCore().waitForSolanaTxConfirmation(...a);
   const raceWithGraceWindow = (...a: unknown[]) => __contractsCore().raceWithGraceWindow(...a); const fetchSolanaNativeAndSplBalances = (...a: unknown[]) => __contractsCore().fetchSolanaNativeAndSplBalances(...a);
   const quoteSolanaJupiterSwap = (...a: unknown[]) => __contractsCore().quoteSolanaJupiterSwap(...a); const signSolanaBase64Tx = (...a: unknown[]) => __contractsCore().signSolanaBase64Tx(...a);
@@ -72,11 +72,11 @@ const root = globalThis as unknown as ContractsRoot;
   const buildSolanaStakeDeactivateInstruction = (...a: unknown[]) => __contractsCore().buildSolanaStakeDeactivateInstruction(...a); const buildSolanaStakeWithdrawInstruction = (...a: unknown[]) => __contractsCore().buildSolanaStakeWithdrawInstruction(...a);
   const deactivateSolanaStakeAccount = (...a: unknown[]) => __contractsCore().deactivateSolanaStakeAccount(...a); const withdrawSolanaStakeAccount = (...a: unknown[]) => __contractsCore().withdrawSolanaStakeAccount(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // Pearl Taproot 唯一实现见 src/chains/pearl/contracts-host.mjs。
+  // Pearl Taproot 唯一实现见 src/chains/pearl/contracts-host.ts。
   const pearlOutputScriptPubKey = (...a: unknown[]) => __contractsCore().pearlOutputScriptPubKey(...a); const buildSignedPearlTaprootTx = (...a: unknown[]) => __contractsCore().buildSignedPearlTaprootTx(...a);
   const executePearlTransfer = (...a: unknown[]) => __contractsCore().executePearlTransfer(...a); const fetchPearlNativeBalance = (...a: unknown[]) => __contractsCore().fetchPearlNativeBalance(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。
-  // Bitcoin Taproot 唯一实现见 src/chains/bitcoin/contracts-host.mjs。
+  // Bitcoin Taproot 唯一实现见 src/chains/bitcoin/contracts-host.ts。
   const bitcoinOutputScriptPubKey = (...a: unknown[]) => __contractsCore().bitcoinOutputScriptPubKey(...a); const buildSignedBitcoinTaprootTx = (...a: unknown[]) => __contractsCore().buildSignedBitcoinTaprootTx(...a);
   const fetchBitcoinNativeBalance = (...a: unknown[]) => __contractsCore().fetchBitcoinNativeBalance(...a); const executeBitcoinTransfer = (...a: unknown[]) => __contractsCore().executeBitcoinTransfer(...a);
   // 薄桥：转发 src/chains/shared/contracts.ts（取桥与宿主注入见 000-config-evm-chains）。

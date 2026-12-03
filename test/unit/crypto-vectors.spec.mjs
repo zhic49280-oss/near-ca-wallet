@@ -353,7 +353,7 @@ describe('Chains 层 NEAR MPC 适配器（src/chains/near/mpc.mjs）', () => {
 
 describe('新分层直接使用 Infra Ed25519 引擎与端口注入', () => {
   it('Solana 本地签名直接走 Infra 默认引擎且支持注入引擎（64 字节真实签名）', async () => {
-    const { createLocalSolanaSigner } = require('../../src/chains/solana/transfer.mjs');
+    const { createLocalSolanaSigner } = require('../../src/chains/solana/transfer.ts');
     const seedHex = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
     const pub = await crypto.ed25519PublicKeyFromSeedAsync(seedHex);
     const address = crypto.base58Encode(pub);
