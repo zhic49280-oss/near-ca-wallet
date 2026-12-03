@@ -1,4 +1,8 @@
 /** Wallet save/load/vault secret splitting persistence handlers for state-publish. */
+
+/** 与 Domain 的 WALLET_SAVE_MODES 同值。 */
+const WALLET_SAVE_MODE_VAULT = 'vault';
+const WALLET_SAVE_MODE_PUBLIC_ONLY = 'public_only';
 export function createWalletPublishHandlers({
   state,
   keys,
@@ -36,18 +40,31 @@ export function createWalletPublishHandlers({
       secretWriteAvailable: Boolean(state.vault && typeof state.vault.writeSecretPayload === 'function')
     }) : null;
     if (!plan) {
-      if (state.vaultInitialized) {
-        console.error('[security] wallet save blocked: WALLET_SESSION_DOMAIN_UNAVAILABLE');
-        return false;
-      }
-      return storage('writePlaintextWalletPayload', localStore(), { wallets: state.wallets || [], activeWalletId: state.activeWalletId })
-        ?? persistJsonKey(keys.WALLETS_STORAGE_KEY, { wallets: state.wallets || [], activeWalletId: state.activeWalletId });
+      // 没有 Domain 判定就没有可信的写盘决策：一律拒绝（历史上这里会退回明文写，已移除）。
+      console.error('[security] wallet save blocked: WALLET_SESSION_DOMAIN_UNAVAILABLE');
+      return false;
     }
     if (plan.allowed !== true) {
       console.error('[security] wallet save blocked:', plan.code || 'WALLET_SAVE_BLOCKED');
       return false;
     }
-    if (plan.mode === 'vault') {
+    if (plan.mode === WALLET_SAVE_MODE_PUBLIC_ONLY) {
+      // 没有 vault：只写公开投影；只要载荷里带 secret，就拒绝落盘（绝不把助记词/私钥写进 localStorage）。
+      try {
+        const split = fw.splitWalletState(payload);
+        const secretWallets = split && split.secretPayload && Array.isArray(split.secretPayload.wallets) ? split.secretPayload.wallets : [];
+        const hasSecrets = secretWallets.some((w) => w && typeof w === 'object' && Object.keys(w).some((k) => k !== 'id'));
+        if (hasSecrets) {
+          console.error('[security] wallet save blocked: secrets require vault (WALLET_SAVE_BLOCKED_VAULT_NOT_READY)');
+          return false;
+        }
+        return storage('writePublicWalletPayload', localStore(), split.publicState) ?? false;
+      } catch (err) {
+        console.error('[security] wallet public projection rejected:', (err && err.code) || err);
+        return false;
+      }
+    }
+    if (plan.mode === WALLET_SAVE_MODE_VAULT) {
       try {
         const split = fw.splitWalletState(payload);
         return storage('writeVaultWalletSplit', localStore(), {
@@ -61,7 +78,9 @@ export function createWalletPublishHandlers({
         return false;
       }
     }
-    return storage('writePlaintextWalletPayload', localStore(), payload) ?? persistJsonKey(keys.WALLETS_STORAGE_KEY, payload);
+    // 不存在的模式（含历史 legacy_plaintext）一律拒绝：绝不把 secret 明文落盘。
+    console.error('[security] wallet save blocked: unknown save mode', plan.mode || '');
+    return false;
   }
 
   function saveWalletsDebounced(delayMs = 250) {

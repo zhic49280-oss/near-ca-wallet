@@ -267,7 +267,7 @@ describe('② 语言切换：逐项触发 I18N_DYNAMIC_VIEWS 并扫描 DOM', () 
 });
 
 describe('③ 钱包持久化往返（写入 → 清内存 → 重读）', () => {
-  it('saveWallets 写 near_ca_wallets_v1，loadWallets 读回同一条 public 记录', () => {
+  it('saveWallets 无 vault 时写公开投影（主键），loadWallets 读回同一条记录且不含 secret', () => {
     state.wallets = [{
       id: 'w1',
       accountType: 'standard',

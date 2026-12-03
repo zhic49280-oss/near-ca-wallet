@@ -19,6 +19,17 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+// 钱包可能落在 vault 的 public 块（有 vault）或旧的明文主键（无 vault 的公开投影）；断言统一走这个表达式。
+const READ_WALLETS_JS = `(() => {
+  const raw = localStorage.getItem('near_ca_wallet_public_v1') || localStorage.getItem('near_ca_wallets_v1');
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed;
+    return Array.isArray(parsed && parsed.wallets) ? parsed.wallets : [];
+  } catch (_) { return []; }
+})()`;
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -503,10 +514,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 5000, 'home view visible after create');
 
     const createdPersisted = await cdp.evalJs(`(() => {
-      const raw = localStorage.getItem('near_ca_wallets_v1');
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      const arr = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+      const arr = ${READ_WALLETS_JS};
       const w = arr[0] || null;
       return w ? {
         count: arr.length,
@@ -536,10 +544,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
 
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 5000, 'home view visible after import');
     const importedPersisted = await cdp.evalJs(`(() => {
-      const raw = localStorage.getItem('near_ca_wallets_v1');
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      const arr = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+      const arr = ${READ_WALLETS_JS};
       const w = arr[0] || null;
       return w ? {
         count: arr.length,
@@ -1160,9 +1165,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.clickReal('#header-account-pill');
     await cdp.waitFor(`document.getElementById('sheet-wallets')?.classList.contains('open')`, 2000, 'wallet switcher reopened with 2 wallets');
     const tempWalletId = await cdp.evalJs(`(() => {
-      const raw = localStorage.getItem('near_ca_wallets_v1');
-      const parsed = JSON.parse(raw || '{}');
-      const arr = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+      const arr = ${READ_WALLETS_JS};
       const found = arr.find((w) => w && w.name === 'Temp Wallet 2');
       return found ? found.id : '';
     })()`);
@@ -1196,12 +1199,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     await cdp.waitFor(`!document.getElementById('sheet-confirm-dialog')?.classList.contains('open')`, 2000, 'delete confirm dialog closed');
     await cdp.waitFor(`document.querySelectorAll('#wallets-switcher-list [data-action="delete-wallet"]').length === 0`, 3000, 'delete button removed when 1 wallet remains');
 
-    const remainingWallets = await cdp.evalJs(`(() => {
-      const raw = localStorage.getItem('near_ca_wallets_v1');
-      const parsed = JSON.parse(raw || '{}');
-      const arr = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
-      return arr.map((w) => w.name);
-    })()`);
+    const remainingWallets = await cdp.evalJs(`(() => ${READ_WALLETS_JS}.map((w) => w.name))()`);
     assert.deepEqual(remainingWallets, ['Real E2E Wallet'], 'Only Real E2E Wallet must remain after deleting Temp Wallet 2');
 
     await cdp.waitFor(`document.getElementById('btn-home-refresh')?.disabled === false`, 6000, 'active wallet restored balance sync settled');
@@ -1486,11 +1484,23 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
   });
 
   test('E2E 19: vault dev migration encrypts legacy wallets, survives reload, and leaves no plaintext', async () => {
+    // 直接种一份「旧版明文钱包」：新流程不再产生明文块，迁移逻辑仍必须能处理历史数据。
+    await cdp.evalJs(`(() => {
+      localStorage.removeItem('near_ca_vault_v1');
+      localStorage.removeItem('near_ca_wallet_public_v1');
+      localStorage.setItem('near_ca_wallets_v1', JSON.stringify({
+        wallets: [{
+          id: 'legacy_e2e_19',
+          name: 'Legacy E2E Wallet',
+          accountType: 'standard',
+          nearAddress: 'legacy19wallet.near',
+          mnemonic: '${TEST_MNEMONIC}'
+        }],
+        activeWalletId: 'legacy_e2e_19'
+      }));
+    })()`);
     const before = await cdp.evalJs(`(() => {
-      const raw = localStorage.getItem('near_ca_wallets_v1');
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      const list = Array.isArray(parsed?.wallets) ? parsed.wallets : (Array.isArray(parsed) ? parsed : []);
+      const list = ${READ_WALLETS_JS};
       const w = list[0] || null;
       return w ? { address: w.nearAddress || w.address || '', name: w.name || '' } : null;
     })()`);

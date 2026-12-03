@@ -2436,3 +2436,15 @@
   5. **验收仍用导出面比对**：清理前后 14 个聚合出口的导出键数逐一相同（`domain/index` 1447、`swap/index` 405、`wallet/index` 355、`infra/index` 280、`chains/index` 127 等），证明没有误删对外能力。
 - **结果**：`a7bfbd9`，33 文件 `+22/−446` 行；`app-bundle` 2,726.90 → 2,702.95 kB（−24 kB），构建模块 615 → 595；tsc 0 error、build 0、vitest 261/3,495、node --test 357/357、check:deps 609 模块 0 违规、file-size OK。
 - **风险**：① 模块图变小后，新增功能若只被「曾经的发布桥」引用过，需要确认有真实入口；② `src/app/**` 里仍有 2–3 行提到 `NearCAExecution.*` 的历史注释（UI 层不在本轮范围）。
+
+## 2026-12-03：封掉明文保存 secret 的分支（public_only + 浏览器默认 web vault）
+
+- **背景**：`decideWalletSave()` 在 `vaultInitialized !== true` 时返回 `LEGACY_PLAINTEXT` 且 `writeSecret: true`，`state.saveWallets()` 会把含助记词/私钥的整份载荷写进 localStorage 主键。触发场景：Vault 初始化/迁移失败（IndexedDB 被禁、配额满、迁移异常），或浏览器端没有原生插件（旧逻辑要求 `near_ca_vault_dev=1` 才启用 web vault）——后者意味着**普通浏览器里从来没有保险柜**，只能明文存。
+- **决定**：
+  1. **删除 `legacy_plaintext` 模式，改为 `public_only`**：没有 Vault 时仍允许持久化，但只写「公开投影」（地址/名称/余额快照等链上本就公开的字段），`writeSecret` 恒为 false；只要载荷里含 secret（`splitWalletState().secretPayload` 中出现 `id` 以外的键），保存直接拒绝并返回 `false`。
+  2. **Infra 写入口改名并收紧语义**：`writePlaintextWalletPayload` → `writePublicWalletPayload`，只用于 secret-free 的公开记录；`saveWallets()` 里所有「整份 payload 落明文」的分支删除。
+  3. **浏览器默认启用 web vault**：`ensureWalletVaultAsync` 在「无原生插件 + WebCrypto/IndexedDB 可用」时默认 `devEnabled = true`，不再要求手工开关。这样纯浏览器也走 AES-GCM + 不可导出 CryptoKey，既不留明文、也不必牺牲可用性。
+  4. **创建/导入在 Vault 建立失败时回滚**：`ensureVault` 端口返回布尔；`false` 时把刚 push 的钱包移除、恢复 `activeWalletId`，抛出带 `WALLET_SAVE_BLOCKED_VAULT_NOT_READY` 的错误（既有错误回调负责提示），不再「存不上也继续」。
+  5. **旧明文数据保持只读**：加载路径仍能读旧块供迁移；迁移成功后 `pruneLegacyWalletBlob` 删除，未迁移时旧块保留、新的 secret 写入一律拒绝。
+- **影响**：浏览器/原生两端都不会再有 secret 明文落盘；极端环境下（IndexedDB 不可用）保存会失败并在控制台给出稳定 code，而不是静默降级。
+- **验证**：更新 6 个测试文件到新契约（`wallet-session` / `wallet-session-wiring` / `storage-wallet-store` / `legacy-wallet-load` / `state-publish` / `29-audit-closure`），E2E 中「建钱包/删钱包」改读 vault public 块、E2E 19 改为自行种一份旧明文验证迁移；新增「无 vault 时 secret-free 可写、带 secret 拒绝」与「ensureVault=false → 回滚且不落盘」用例。最终 vitest 261 文件 / 3,496 例、node --test 357 例全绿。

@@ -106,8 +106,8 @@ export function splitPublicWalletState(
   return { publicState, wallets, activeWalletId };
 }
 
-/** 旧明文模式写盘（浏览器无原生 vault 时的既有路径）。 */
-export function writePlaintextWalletPayload(store: StoreLike | null | undefined, payload: unknown): boolean {
+/** 无 vault 时的公开投影写盘：只允许写 secret-free 的公开记录（调用方负责剥离并校验）。 */
+export function writePublicWalletPayload(store: StoreLike | null | undefined, payload: unknown): boolean {
   if (!isPlainObject(payload)) return false;
   return writeJson(toStore(store), STORAGE_KEYS.wallets, payload);
 }

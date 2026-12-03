@@ -42,9 +42,17 @@ describe('decideWalletSave：vault 模式下任何不确定都必须拒绝写盘
     expect(decideWalletSave({ vaultInitialized: 'true' }).allowed).toBe(false);
   });
 
-  it('vault 未初始化 → 旧明文模式（既有产品取舍），public 与 secret 一起写', () => {
+  it('vault 未初始化 → 只允许写公开投影（public_only），writeSecret 恒为 false', () => {
     const plan = decideWalletSave({ vaultInitialized: false });
-    expect(plan).toMatchObject({ allowed: true, mode: WALLET_SAVE_MODES.LEGACY_PLAINTEXT, writePublic: true, writeSecret: true, code: '' });
+    expect(plan).toEqual({
+      allowed: true,
+      mode: WALLET_SAVE_MODES.PUBLIC_ONLY,
+      writePublic: true,
+      writeSecret: false,
+      code: ''
+    });
+    // 历史上存在的 legacy_plaintext 模式必须彻底消失（防止任何调用方再按旧名字判断）
+    expect(Object.values(WALLET_SAVE_MODES)).not.toContain('legacy_plaintext');
   });
 
   it('vault 已初始化但 runtime / secret 守卫缺失 → 拒绝，绝不回退明文', () => {

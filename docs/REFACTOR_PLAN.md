@@ -104,6 +104,11 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P15 · 安全收口：secret 不再明文落盘（2026-12-03）**：`decideWalletSave` 的 `legacy_plaintext` 模式被移除，改为 `public_only`（无 Vault 时只允许 secret-free 的公开投影），并让浏览器默认启用 web vault。
+  - 代码：`WALLET_SAVE_MODES = { vault, public_only, blocked }`；`saveWallets` 删除整份明文写盘分支，`public_only` 下若载荷含 secret 直接拒绝（错误码 `WALLET_SAVE_BLOCKED_VAULT_NOT_READY`）；`infra/storage/wallet-store` 的 `writePlaintextWalletPayload` 改名为 `writePublicWalletPayload`；`ensureWalletVaultAsync` 返回布尔，无原生插件且 WebCrypto/IndexedDB 可用时默认启用 web vault；`onboarding-flow` 在 `ensureVault=false` 时回滚钱包并抛出带 code 的错误。
+  - 测试：6 个 vitest 文件改新契约（含新增 public_only 拒绝 secret / 回滚用例）；E2E 建/删钱包改读 vault public 块，E2E 19 改为自种旧明文验证迁移；vitest **261 文件 / 3,496 例**、node --test **357/357**（含 Chrome E2E）全绿。
+  - 文档：`docs/FEATURES_SPEC.md` 新增 §2.9「密钥存储与解锁（Vault）」。
+
 - **P14 · 清理已退役的执行桥空桩与 legacy 兼容目录（2026-12-03，`a7bfbd9`）**：旧全局 `NearCAExecution.*` 退役后，`publishExecutionBridge()` 已退化为「原样返回参数、不写任何全局」的空桩，但全仓仍有 58 处调用与 7 个纯发布用途的桥文件；`src/chains/legacy/`、`src/domain/bridge/` 两个命名带 legacy 的目录也在架构中留着一个假入口。本轮全部拆除并归位。
   - 删除：`src/domain/bridge/legacy-bridge.ts`（空桩实现）、`src/domain/bridge/chains-near-bridge.ts`（无人 import 的纯发布文件）、`src/domain/swap/{swap,near-intents,near-quote,ref-dex,near-funding,confidential}-bridge.ts`（内容只剩「import 一串模块 + 发布」）；`publishExecutionBridge` 的 58 处调用与其对应 import 全部移除，各出口文件里围绕 publish 的孤立注释同步清理。
   - 归位：`src/chains/legacy/evm-send.ts` → `src/chains/evm/legacy-send.ts`、`src/chains/legacy/contracts-adapter.ts` → `src/chains/shared/contracts-adapter.ts`（按「EVM 出口在 evm/、跨链适配在 shared/」归位，`src/chains/legacy/` 目录删除），引用方（`domain/send/index.ts`、`chains/index.ts`、4 个 unit 测试）同步改 specifier。

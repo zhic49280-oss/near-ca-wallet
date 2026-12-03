@@ -262,6 +262,18 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
 test('Audit closure P0: confirmRotateNearAccountKey never hijacks pure MPC wallets into legacyEvmMnemonic/legacySolMnemonic, while preserving local-key wallets', async () => {
   await withMockedStorage({}, async () => {
     state.initState();
+    // 无 Vault 时带 secret 的保存会被拒绝（安全红线）；本用例验证换钥逻辑，需要一条可用的 Vault 通道。
+    let vaultSecret = null;
+    state.vaultInitialized = true;
+    state.vault = {
+      isUnlocked: () => true,
+      writeSecretPayload: async (payload) => {
+        vaultSecret = payload;
+        globalThis.localStorage.setItem('near_ca_vault_v1', JSON.stringify({ v: 1, ct: 'test-ciphertext' }));
+        return true;
+      },
+      getSecretPayload: () => vaultSecret
+    };
     const keys = await cryptoEngine.deriveAllChainKeysAsync(TEST_MNEMONIC);
     const newMnemonic = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 

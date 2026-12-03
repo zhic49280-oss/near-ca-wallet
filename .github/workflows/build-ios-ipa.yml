@@ -15,11 +15,20 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          # 版本号的 PATCH 位来自提交数，必须取完整历史
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+
+      - name: Resolve app version
+        run: |
+          echo "APP_VER=$(node scripts/app-version.mjs)" >> "$GITHUB_ENV"
+          echo "APP_BUILD=$(node scripts/app-version.mjs --build)" >> "$GITHUB_ENV"
+          echo "app version: $(node scripts/app-version.mjs) (build $(node scripts/app-version.mjs --build))"
 
       - name: Install build dependencies
         run: npm ci
@@ -43,8 +52,8 @@ jobs:
           npx cap add ios
 
           cp /tmp/ios-custom/Info.plist ios/App/App/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 2.7.${GITHUB_RUN_NUMBER}" ios/App/App/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${APP_VER}" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${APP_BUILD}" ios/App/App/Info.plist
           cp /tmp/ios-custom/NativeSecurityPlugin.swift ios/App/App/NativeSecurityPlugin.swift
           cp /tmp/ios-custom/NativeDAppBrowserPlugin.swift ios/App/App/NativeDAppBrowserPlugin.swift
           cp /tmp/ios-custom/NativeVaultPlugin.swift ios/App/App/NativeVaultPlugin.swift
@@ -115,7 +124,7 @@ jobs:
         run: |
           IPA_SIZE=$(stat -f%z build/NEAR-CA-Wallet-unsigned.ipa)
           BUILD_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-          VER="2.7.${GITHUB_RUN_NUMBER}"
+          VER="${APP_VER}"
           TAG="v${VER}"
           IPA_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/NEAR-CA-Wallet-unsigned.ipa"
           cat > sidestore-source.json <<EOF

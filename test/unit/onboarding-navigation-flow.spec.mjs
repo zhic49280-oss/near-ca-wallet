@@ -137,6 +137,50 @@ describe('Domain · onboarding-flow 编排与安全红线', () => {
     expect(st.wallets[0].nearNamedAccount).toBe('alice.near');
   });
 
+  it('创建钱包：保险柜不可用（ensureVault=false）→ 不落盘、回滚 state、报稳定 code', async () => {
+    const st = createMockWalletState([]);
+    const events = [];
+    let pendingClosure = TEST_MNEMONIC;
+    const ctrl = createOnboardingController({
+      ports: {
+        t: (zh) => zh,
+        getState: () => st,
+        generateMnemonic: vi.fn(() => TEST_MNEMONIC),
+        deriveAllChainKeysAsync: vi.fn(async () => makeFakeDerived('c2')),
+        discoverNearAccountsByPublicKeyAsync: vi.fn(async () => []),
+        ensureWalletSigningKeysAsync: vi.fn(async () => {}),
+        onBackgroundNearDiscovered: vi.fn(),
+        getPendingMnemonic: () => pendingClosure,
+        setPendingMnemonic: (p) => { pendingClosure = p; },
+        clearPendingMnemonic: () => { pendingClosure = ''; },
+        unmountSeedGrid: vi.fn(),
+        applyPanelPlan: vi.fn(),
+        renderCreateSeed: vi.fn(),
+        enableCreateButton: vi.fn(),
+        getCreateNameInput: () => 'No Vault',
+        clearCreateNameInput: vi.fn(),
+        setSubmitButtonBusy: () => () => {},
+        ensureVault: vi.fn(async () => false),
+        onWalletCreated: () => events.push('created'),
+        onCreateWalletError: (e) => events.push(['error', e && e.code]),
+        beforeTransientStateReset: vi.fn(),
+        afterTransientStateReset: vi.fn()
+      }
+    });
+    st.saveWallets = vi.fn(() => { events.push('saveWallets'); });
+
+    ctrl.openCreateFlow();
+    const ok = await ctrl.confirmCreateWallet();
+
+    expect(ok).toBe(false);
+    // 红线：没有保险柜就不落盘，且刚加入的钱包必须回滚
+    expect(st.saveWallets).not.toHaveBeenCalled();
+    expect(st.wallets).toHaveLength(0);
+    expect(st.activeWalletId).toBe(null);
+    expect(events).toContainEqual(['error', 'WALLET_SAVE_BLOCKED_VAULT_NOT_READY']);
+    expect(events).not.toContain('created');
+  });
+
   it('导入钱包：同助记词直接切换不重复派生；新助记词走派生 + await ensureVault + saveWallets', async () => {
     const existing = { id: 'w_old', name: 'Old', mnemonic: TEST_MNEMONIC, nearAddress: 'near_old', address: 'prl_old' };
     const st = createMockWalletState([existing]);

@@ -191,7 +191,7 @@ describe('state.loadWallets：legacy 明文记录里的字段型秘密 fail-clos
     expect(state.walletLoadError).toBeNull();
     expect(secretScanDomain.findSecretLeaks(state.wallets)).toEqual([]);
 
-    // 迁移后的 public 记录同样不含 secret 键
+    // 迁移后的 public 记录同样不含 secret 键（无 vault 时只写公开投影）
     const persisted = JSON.parse(globalThis.localStorage.getItem(PRIMARY_KEY));
     expect(persisted.wallets[0].mnemonic).toBeUndefined();
     expect(secretScanDomain.findSecretLeaks(persisted)).toEqual([]);

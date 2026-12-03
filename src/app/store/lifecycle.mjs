@@ -323,13 +323,24 @@ async function ensureWalletVaultAsync(st) {
   const infra = getInfra();
   // 建/迁移 vault 的编排在 Domain（lifecycle.bootstrapWalletVault）；这里只注入 infra 与 dev 开关。
   const bootstrap = lifecycleFn('bootstrapWalletVault');
-  if (!infra || typeof splitWalletState !== 'function' || !bootstrap) return;
+  if (!infra || typeof splitWalletState !== 'function' || !bootstrap) return false;
   let devEnabled = false;
   try { devEnabled = typeof localStorage !== 'undefined' && localStorage.getItem('near_ca_vault_dev') === '1'; } catch (_) {}
-  const result = await bootstrap({ infra, state: st, splitWalletState, devEnabled });
-  if (result && result.status === 'failed' && typeof showToast === 'function') {
-    showToast(t('安全保险柜暂不可用，本次仍使用旧存储；请重试', 'Secure vault unavailable; using legacy storage this session.'));
+  if (!devEnabled) {
+    // 没有原生插件时（纯浏览器/PWA）默认走 web vault（IndexedDB 不可导出 CryptoKey）：
+    // 否则浏览器端只能退回明文存 secret 或干脆存不上，两者都不可接受。
+    let hasNative = false;
+    try { hasNative = Boolean(infra && typeof infra.getNativeVaultPlugin === 'function' && infra.getNativeVaultPlugin()); } catch (_) { hasNative = false; }
+    const webVaultCapable = typeof indexedDB !== 'undefined' && typeof crypto !== 'undefined' && Boolean(crypto && crypto.subtle);
+    if (!hasNative && webVaultCapable) devEnabled = true;
   }
+  const result = await bootstrap({ infra, state: st, splitWalletState, devEnabled });
+  // 返回布尔给调用方：false = 没有可用的保险柜，此时保存会被 Domain 拒绝（不再明文兜底）。
+  const ok = !(result && result.status === 'failed');
+  if (!ok && typeof showToast === 'function') {
+    showToast(t('安全保险柜不可用，已停止保存；请开启系统安全存储后重试', 'Secure vault unavailable; saving is blocked until secure storage is available.'));
+  }
+  return ok;
 }
 
 // 启动标志：静态（WC 会话 / SW 模式）与动态（secret / 锁 / 联网 / 在途订单）都由 Domain 判定，这里只摊平入参。

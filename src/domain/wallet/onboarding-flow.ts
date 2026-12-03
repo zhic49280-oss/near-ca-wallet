@@ -11,6 +11,13 @@ import * as defaultOnboarding from './onboarding.ts';
 export const BACKUP_REVEAL_AUTO_HIDE_MS = 30_000;
 export const IMPORT_NEAR_DISCOVERY_TIMEOUT_MS = 1500;
 
+/** 带稳定 code 的流程错误（UI 按 code 出提示，不依赖错误文案）。 */
+function onboardingError(code: string, message: string): Error {
+  const err = new Error(message) as Error & { code?: string };
+  err.code = code;
+  return err;
+}
+
 /** 多链派生结果（crypto/chain 端口产出；Domain 只做字段映射）。 */
 export interface DerivedChainKeys {
   nearAddress?: string;
@@ -449,6 +456,7 @@ export function createOnboardingController({ getOnboarding = () => defaultOnboar
     const phrase = invoke(ports.getPendingMnemonic);
     if (!phrase) return false;
     const st = stateOf();
+    const beforeActiveWalletId = st ? st.activeWalletId : null;
     const name = invoke(ports.getCreateNameInput) || '';
     _busy = true;
     const busyPlan = obCall('buildOnboardingSubmitButtonPlan', 'create') as OnboardingSubmitButtonPlan;
@@ -462,7 +470,13 @@ export function createOnboardingController({ getOnboarding = () => defaultOnboar
       resetPerWalletTransientState(wallet);
       flow().reset();
       if (st) st.activeTab = 'wallet';
-      await invoke(ports.ensureVault, st);
+      const vaultReady = await invoke(ports.ensureVault, st);
+      if (vaultReady === false) {
+        // 没有可用保险柜就不落盘：回滚刚加入的钱包，避免把它丢进无保护的旧存储。
+        if (st && Array.isArray(st.wallets)) st.wallets.length = Math.max(0, st.wallets.length - 1);
+        if (st) { st.activeWalletId = beforeActiveWalletId; st.activeTab = 'wallet'; }
+        throw onboardingError('WALLET_SAVE_BLOCKED_VAULT_NOT_READY', 'secure vault unavailable; wallet creation aborted');
+      }
       if (st && typeof st.saveWallets === 'function') st.saveWallets(); else invoke(ports.saveWallets);
       invoke(ports.onWalletCreated);
       return true;
@@ -493,6 +507,7 @@ export function createOnboardingController({ getOnboarding = () => defaultOnboar
   async function confirmImportWallet(): Promise<boolean> {
     if (_busy) return false;
     const st = stateOf();
+    const beforeActiveWalletId = st ? st.activeWalletId : null;
     const raw = String(invoke(ports.getImportPhraseInput) || '').trim();
     const name = invoke(ports.getImportNameInput) || '';
     const submitPlan = (args: { existingByMnemonic?: boolean; existingByAddress?: boolean }): ImportSubmitPlan => obCall('buildImportSubmitPlan', args) as ImportSubmitPlan;
@@ -532,7 +547,13 @@ export function createOnboardingController({ getOnboarding = () => defaultOnboar
       }
       invoke(ports.clearInputIds, plan.clearInputIds);
       resetPerWalletTransientState(activeTarget);
-      await invoke(ports.ensureVault, st);
+      const vaultReady = await invoke(ports.ensureVault, st);
+      if (vaultReady === false) {
+        // 与创建分支同一红线：无保险柜不落盘；恢复导入前的钱包列表与当前钱包。
+        if (st && Array.isArray(st.wallets) && !existing) st.wallets.length = Math.max(0, st.wallets.length - 1);
+        if (st && existing) st.activeWalletId = beforeActiveWalletId;
+        throw onboardingError('WALLET_SAVE_BLOCKED_VAULT_NOT_READY', 'secure vault unavailable; wallet import aborted');
+      }
       if (st && typeof st.saveWallets === 'function') st.saveWallets(); else invoke(ports.saveWallets);
       flow().reset();
       if (st) st.activeTab = 'wallet';

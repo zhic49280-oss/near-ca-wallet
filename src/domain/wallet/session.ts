@@ -14,6 +14,7 @@ export const WALLET_SESSION_ERRORS = Object.freeze({
   LOAD_PLAN_INVALID: 'WALLET_LOAD_PLAN_INVALID',
   SAVE_INVALID_SESSION: 'WALLET_SAVE_BLOCKED_INVALID_SESSION',
   SAVE_VAULT_UNAVAILABLE: 'WALLET_SAVE_BLOCKED_VAULT_UNAVAILABLE',
+  SAVE_VAULT_NOT_READY: 'WALLET_SAVE_BLOCKED_VAULT_NOT_READY',
   SAVE_GUARD_UNAVAILABLE: 'WALLET_SAVE_BLOCKED_GUARD_UNAVAILABLE',
   PUBLIC_PROJECTION_UNAVAILABLE: 'WALLET_PUBLIC_PROJECTION_UNAVAILABLE'
 });
@@ -25,10 +26,10 @@ export const WALLET_LOAD_TOASTS = Object.freeze({
   LOAD_FAILED: 'load_failed'
 });
 
-/** 保存模式：vault（明密分离）或 legacy_plaintext（浏览器无 vault 的既有产品取舍）。 */
+/** 保存模式：vault（明密分离）/ public_only（无 vault 时只写公开投影）/ blocked。不存在明文写 secret 的模式。 */
 export const WALLET_SAVE_MODES = Object.freeze({
   VAULT: 'vault',
-  LEGACY_PLAINTEXT: 'legacy_plaintext',
+  PUBLIC_ONLY: 'public_only',
   BLOCKED: 'blocked'
 });
 
@@ -164,9 +165,9 @@ export function classifyWalletLoadError(err: { code?: unknown; leakPaths?: unkno
  * 输入：
  *   { vaultInitialized, vaultAvailable, guardAvailable, vaultUnlocked, secretWriteAvailable }
  * 规则：
+ * - vault 未初始化（迁移未完成 / 安全存储不可用）→ 只允许写公开投影（writeSecret=false），secret 拒绝落盘；
  * - vault 已初始化但 runtime 缺失 / secret 拆分能力缺失 → 拒绝（绝不回退明文）；
- * - vault 锁定时只写 public，不写 secret；
- * - vault 未初始化 → 旧明文模式（既有产品取舍，浏览器无插件路径）。
+ * - vault 锁定时只写 public，不写 secret。
  */
 export function decideWalletSave(session: Record<string, unknown> | null = null): WalletSaveDecision {
   const blocked = (code: string) => ({
@@ -179,11 +180,12 @@ export function decideWalletSave(session: Record<string, unknown> | null = null)
   if (!session || typeof session !== 'object') return blocked(WALLET_SESSION_ERRORS.SAVE_INVALID_SESSION);
   if (typeof session.vaultInitialized !== 'boolean') return blocked(WALLET_SESSION_ERRORS.SAVE_INVALID_SESSION);
   if (session.vaultInitialized !== true) {
+    // 没有 vault 时只允许写「公开投影」（地址/名称等，链上本就公开）；secret 一律由调用方拒绝落盘。
     return {
       allowed: true,
-      mode: WALLET_SAVE_MODES.LEGACY_PLAINTEXT,
+      mode: WALLET_SAVE_MODES.PUBLIC_ONLY,
       writePublic: true,
-      writeSecret: true,
+      writeSecret: false,
       code: ''
     };
   }

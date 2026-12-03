@@ -151,3 +151,14 @@
    - **设备原生安全验证**：统一调用设备原生能力（iOS `LocalAuthentication` / Android `BiometricPrompt` + 系统锁屏凭据 / 浏览器 WebAuthn 平台验证器）进行敏感操作校验与锁屏解锁；当设备不支持或未开启任何系统锁屏/生物识别时，提示建议开启系统锁屏并优雅放行，不阻断用户使用；
    - **内置 DApp 浏览器与 WalletConnect v2 移动端闭环**：连接授权与 WalletConnect 会话按 `wallet.id` 严格隔离，切/删钱包不暴露旧授权并持久化已断连 origin；原生桥接仅绑定主 Frame 真实 `nativeOrigin`，iOS/Android `decidePolicyFor` / `shouldOverrideUrlLoading` 仅对子帧额外放行 `about:`/`blob:`/`data:`（支撑 NEAR Connect 沙盒钱包 iframe，主帧与原生桥接安全边界不变）；生态白名单 (`DAPP_CATALOG`) 统一为单一 `Rhea Finance` (`https://app.rhea.finance`) 入口（零重复 origin 与历史括号备注），仅在确认 `.near` 命名账户后才免弹窗预授权，启动及 `near:signIn` 前自动水合 `.near` 命名账户；未授权或已断连域名不注入真实地址与自动连接标记（并清理未授权 `'selected-wallet'`）；接入 `@hot-labs/near-connect` (`near-selector-ready` 同步响应 `near-wallet-injected`、`getAccounts`/`signIn`/`signInAndSignMessage`/`signOut` 数组规范) 与 `raw.githubusercontent.com/hot-dao/near-selector/.../manifest.json` 4s 超时回退保护；NEAR 返回规范 `FinalExecutionOutcome` 并支持 `BigInt`/`Uint8Array` 桥接序列化；Solana Wallet Standard 支持变长入参与 `'change'` 事件，并在 `signSolanaBase64Tx` 按签名账户匹配真实签名槽位；EVM/Solana/限价单交易广播后强制校验终态回执；交易审批自动解码 ERC-20 `approve` 与 NFT `setApprovalForAll` 授权对象及额度，并对 `eth_sign` 原始高危盲签触发强制二次确认；iOS (`NativeDAppBrowserPlugin.swift` / `Info.plist`) 与 Android (`NativeDAppBrowserPlugin.java` / `AndroidManifest.xml`) 拦截 `wc:`/`wc://`/`nexuswallet:`/`?uri=wc:...` 并支持系统 Deep Link (`appUrlOpen` / `getLaunchUrl`，锁屏态延后至解锁后自动配对)；WalletConnect (`229/230/231` 分片) 配备脚本与初始化/配对/审批 12s 超时、18s Proposal 等待提示、`metadata.url` 公网 HTTPS 规范化、Relayer 断连检测与回前台重连、Solana/NEAR 多链命名空间签名及 375px 两行窄屏布局；
    - **全局错误清洗与终端用户文案规范**：所有链上/网络异常均通过 `toUserFriendlyError` 转换为自然友好的中英文提示，剔除底层 HTTP 状态码、RPC、WebView、CORS、合约协议名等开发者术语。
+
+
+### 2.9 密钥存储与解锁（Vault）
+
+- **加密落盘**：助记词 / 私钥只以 AES-GCM 信封形式保存（WebCrypto `subtle.encrypt`，随机 IV + AAD）；信封密钥是不可导出的 `CryptoKey`，浏览器端存 IndexedDB（同源脚本在解锁态可用，但不可导出密钥字节）。
+- **平台密钥库**：原生端 `NativeVaultPlugin` 把 master key 交给 Android Keystore（`BiometricPrompt.CryptoObject` 绑定认证与解密）与 iOS Keychain（`SecAccessControl(.userPresence)`，读取时弹 Face ID / Touch ID）。
+- **secret 不再明文落盘**：Vault 不可用（迁移失败 / 安全存储缺失）时，Domain 的 `decideWalletSave` 返回 `public_only`——只写地址/名称等公开投影；载荷里只要含助记词/私钥就拒绝保存（`WALLET_SAVE_BLOCKED_VAULT_NOT_READY`）。创建 / 导入在保险柜建立失败时回滚刚加入的钱包并报错，**绝不回落到 localStorage 明文**。
+- **浏览器默认加密**：无原生插件但 WebCrypto + IndexedDB 可用时，自动启用 web vault（不可导出 CryptoKey），不再需要 `near_ca_vault_dev` 开关。
+- **旧数据只读**：历史明文块仍可被读取（供 Vault 迁移），迁移成功后删除旧键；迁移未完成时只允许写 secret-free 的公开投影，旧块原样保留。
+- **UI 边界**：`src/app/**` 不得 import `src/infra/**`（depcruise `ui-no-chains-or-infra`，实测 0 违规）；解锁后的 secret 只存在于内存状态用于触发签名，落盘前另经 `findSecretLeaks` / `scrubSecretLeaks` 守卫清洗。
+- **已知取舍（非缺陷）**：解锁依赖设备原生生物识别/系统锁屏（无应用内 PIN、无用户口令 KDF）；单私钥模型，无 MPC / 多签；浏览器端非硬件隔离；尚未做第三方审计。

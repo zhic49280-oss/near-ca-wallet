@@ -16,7 +16,7 @@ import {
   walletRecordsOf,
   requestedWalletIdOf,
   splitPublicWalletState,
-  writePlaintextWalletPayload,
+  writePublicWalletPayload,
   writeVaultWalletSplit,
   pruneLegacyWalletBlob,
   readContactsSnapshot,
@@ -117,14 +117,6 @@ describe('vault public 块拆分', () => {
 });
 
 describe('写盘：旧明文 / vault 拆分 / 迁移清理', () => {
-  it('旧明文写盘落到主键并保留已知形状', () => {
-    const store = createMemoryStore();
-    const payload = { wallets: [{ id: 'w1' }], activeWalletId: 'w1' };
-    expect(writePlaintextWalletPayload(store, payload)).toBe(true);
-    expect(store.get(STORAGE_KEYS.wallets)).toBe('{"wallets":[{"id":"w1"}],"activeWalletId":"w1"}');
-    expect(writePlaintextWalletPayload(store, null)).toBe(false);
-  });
-
   it('vault 模式：public 落 public 键，secret 交给注入的写入函数（不落任何返回值）', async () => {
     const store = createMemoryStore();
     const writeSecretPayload = vi.fn(async () => true);
@@ -244,15 +236,27 @@ describe('接线：state-publish 持久化读写确实走 Infra 存储层', () =
     }));
   });
 
-  it('saveWallets 明文模式写到 near_ca_wallets_v1，loadWallets 能读回同一份 public 投影', () => {
-    state.wallets = [{ id: 'w1', name: 'Main', nearAddress: 'alice.near', erc20Balances: { eth: { '0xabc': 1.5 } } }];
-    state.activeWalletId = 'w1';
-    expect(state.saveWallets()).toBe(true);
-    const raw = globalThis.localStorage.getItem('near_ca_wallets_v1');
-    expect(JSON.parse(raw)).toEqual({
-      wallets: [{ id: 'w1', name: 'Main', nearAddress: 'alice.near', erc20Balances: { eth: { '0xabc': 1.5 } } }],
-      activeWalletId: 'w1'
+  it('saveWallets 走 vault：public 写 public 键、secret 交注入写入函数，loadWallets 读回 public 投影', () => {
+    // 真实 vault runtime 的 writeSecretPayload 会把加密信封写到 vault 键；这里按同一契约模拟
+    const writeSecretPayload = vi.fn(async () => {
+      globalThis.localStorage.setItem('near_ca_vault_v1', JSON.stringify({ v: 1, ct: 'ciphertext' }));
+      return true;
     });
+    state.vaultInitialized = true;
+    state.vault = { isUnlocked: () => true, writeSecretPayload };
+    state.wallets = [{
+      id: 'w1', name: 'Main', nearAddress: 'alice.near',
+      mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+    }];
+    state.activeWalletId = 'w1';
+
+    expect(state.saveWallets()).toBe(true);
+    expect(writeSecretPayload).toHaveBeenCalledTimes(1);
+    const publicRaw = globalThis.localStorage.getItem('near_ca_wallet_public_v1');
+    expect(publicRaw).toContain('alice.near');
+    expect(publicRaw).not.toContain('abandon');
+    // 关键红线：绝不写明文钱包块
+    expect(globalThis.localStorage.getItem('near_ca_wallets_v1')).toBeNull();
 
     const loaded = state.loadWallets();
     expect(loaded).toHaveLength(1);
@@ -261,7 +265,26 @@ describe('接线：state-publish 持久化读写确实走 Infra 存储层', () =
     expect(state.activeWalletId).toBe('w1');
   });
 
-  it('旧明文键（pearl_user_wallets_v4）迁移：装配 → 回写主键 → 删除旧键', () => {
+  it('无 vault 时只写公开投影：secret-free 记录落主键，带 secret 的记录被拒绝', () => {
+    // 1) secret-free 记录：允许写主键，写回内容不含 secret
+    state.wallets = [{ id: 'p1', name: 'Public', nearAddress: 'carol.near' }];
+    state.activeWalletId = 'p1';
+    expect(state.saveWallets()).toBe(true);
+    const publicRaw = globalThis.localStorage.getItem('near_ca_wallets_v1');
+    expect(publicRaw).toContain('carol.near');
+
+    // 2) 带助记词的记录：拒绝落盘，主键保持上一份 secret-free 内容
+    state.wallets = [{
+      id: 'p2', name: 'Secret', nearAddress: 'dave.near',
+      mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
+    }];
+    state.activeWalletId = 'p2';
+    expect(state.saveWallets()).toBe(false);
+    expect(globalThis.localStorage.getItem('near_ca_wallets_v1')).not.toContain('abandon');
+    expect(globalThis.localStorage.getItem('near_ca_wallets_v1')).toContain('carol.near');
+  });
+
+  it('旧明文键（pearl_user_wallets_v4）迁移：装配 → 回写 secret-free 主键 → 删除旧键', () => {
     globalThis.localStorage.setItem('pearl_user_wallets_v4', JSON.stringify({
       wallets: [{ id: 'legacy1', name: 'Legacy', nearAddress: 'bob.near' }],
       activeWalletId: 'legacy1'
@@ -269,7 +292,9 @@ describe('接线：state-publish 持久化读写确实走 Infra 存储层', () =
     const loaded = state.loadWallets();
     expect(loaded.map((w) => w.id)).toEqual(['legacy1']);
     expect(globalThis.localStorage.getItem('pearl_user_wallets_v4')).toBeNull();
-    expect(JSON.parse(globalThis.localStorage.getItem('near_ca_wallets_v1')).activeWalletId).toBe('legacy1');
+    const written = JSON.parse(globalThis.localStorage.getItem('near_ca_wallets_v1'));
+    expect(written.activeWalletId).toBe('legacy1');
+    expect(written.wallets[0].mnemonic).toBeUndefined();
   });
 
   it('自选代币写盘走 Infra（near_ca_fav_tokens_v1）并可读回', () => {

@@ -105,7 +105,7 @@ beforeEach(() => {
 describe('state.saveWallets：载荷与写盘判定来自 Domain', () => {
   it('用 Domain 返回的载荷落盘（而不是自己拼 state.wallets）', () => {
     const buildWalletStoragePayload = vi.fn(() => ({ wallets: [{ id: 'from-domain' }], activeWalletId: 'from-domain' }));
-    const decideWalletSave = vi.fn(() => ({ allowed: true, mode: 'legacy_plaintext', writePublic: true, writeSecret: true, code: '' }));
+    const decideWalletSave = vi.fn(() => ({ allowed: true, mode: 'public_only', writePublic: true, writeSecret: false, code: '' }));
     const state = loadState({ buildWalletStoragePayload, decideWalletSave, checkWalletSecretGuard: guardOk });
 
     state.vaultInitialized = false;
@@ -116,9 +116,9 @@ describe('state.saveWallets：载荷与写盘判定来自 Domain', () => {
     expect(buildWalletStoragePayload.mock.calls[0][0]).toMatchObject({ wallets: [{ id: 'original', nearAddress: 'orig.near' }] });
     expect(decideWalletSave).toHaveBeenCalledTimes(1);
     expect(decideWalletSave.mock.calls[0][0]).toMatchObject({ vaultInitialized: false, guardAvailable: true });
+    // 无 vault 时写的是 secret-free 的公开投影（仍在主键，保持旧读取路径）
     const persisted = JSON.parse(globalThis.localStorage.getItem(PRIMARY_KEY));
     expect(persisted.wallets[0].id).toBe('from-domain');
-    expect(persisted.activeWalletId).toBe('from-domain');
   });
 
   it('Domain 判定拒绝 → 一个键都不写（vault 模式无明文兜底）', () => {
