@@ -18,6 +18,7 @@ import * as stateCore from '../../src/app/store/state-core.mjs';
 import * as stateShell from '../../src/app/store/state-shell.mjs';
 import * as stateSurface from '../../src/app/store/state-surface.mjs';
 import { createStatePublish } from '../../src/app/store/state-publish.mjs';
+import { createTestHooks } from '../../src/app/composition/test-hooks.mjs';
 
 // 迁移前（HEAD 6d9dd73 构建产物）的 `Object.keys(state).map(k => [k, typeof state[k]])` 快照。
 const STATE_SHAPE = [
@@ -196,8 +197,14 @@ describe('① state 发布面（键名 + 类型 + ESM 导出）', () => {
     expect(actual).toHaveLength(75);
   });
 
-  it('ESM 命名导出与 stateSurface.state 指向同一 state 对象', () => {
-    expect(stateSurface.state).toBe(stateSurface.state);
+  it('ESM 命名导出与 stateSurface.state 指向同一 state 对象', async () => {
+    const reimported = await import('../../src/app/store/state-surface.mjs');
+    const hooks = createTestHooks();
+    expect(reimported.state).toBe(stateSurface.state);
+    expect(hooks.state).toBe(stateSurface.state);
+    expect(stateSurface.t).toBe(stateSurface.state.t);
+    expect(stateSurface.getActiveWallet).toBe(stateSurface.state.getActiveWallet);
+    expect(stateSurface.emitStateTopic).toBe(stateSurface.state.emitStateTopic);
     expect(stateSurface.applyLanguage).toBe(stateSurface.state.applyLanguage);
     expect(stateSurface.setLanguage).toBe(stateSurface.state.setLanguage);
     expect(stateSurface.initState).toBe(stateSurface.state.initState);

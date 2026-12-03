@@ -11,7 +11,7 @@ import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/
 import { getCryptoEngine, installCryptoGlobals } from '../../src/infra/crypto/surface.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 import * as infra from '../../src/infra/index.mjs';
-import { NearCAUI } from '../../src/app/composition/nearca-ui.mjs';
+import { legacySurface } from '../../src/app/composition/nearca-ui.mjs';
 
 const LOCK_IDS = ['app-lock-overlay', 'app-lock-status', 'btn-app-lock-unlock', 'app-privacy-shield'];
 
@@ -175,9 +175,10 @@ describe('认证结果对象只含设备原生语义', () => {
     }
 
     // 唯一出口面与三层实现面里不存在任何应用内 PIN / 密码 API（AGENTS §9）。
+    const uiSurface = legacySurface.ui;
     expect(typeof securityHost.verifySecurityAuthAsync).toBe('function');
-    expect(typeof NearCAUI.verifySecurityAuthAsync).toBe('function');
-    expect(Object.keys(NearCAUI).filter((key) => /^(pin|password)/i.test(key))).toEqual([]);
+    expect(typeof uiSurface.verifySecurityAuthAsync).toBe('function');
+    expect(Object.keys(uiSurface).filter((key) => /^(pin|password)/i.test(key))).toEqual([]);
     const layers = [
       await import('../../src/app/store/security.mjs'),
       await import('../../src/domain/wallet/security.mjs'),
