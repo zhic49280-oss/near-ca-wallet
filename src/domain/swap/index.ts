@@ -26,18 +26,6 @@ export * from './near-smart-router.ts';
 export * from './confidential.ts';
 export * from './smart-hub.ts';
 export * from './intents-hosts.ts';
-import './near-intents-bridge.ts';
-import './exec-bridge.ts';
-// 旧分片 120 的 Ref/DCL 报价薄 delegate 通过 globalThis.NearCAExecution.nearRefDex 取到 Chains 唯一实现。
-import './ref-dex-bridge.ts';
-// 旧分片 100-110 的 swap 目录/表单/报价/按钮薄 delegate 通过 globalThis.NearCAExecution.swap 取到同一实现。
-import './swap-bridge.ts';
-// 旧分片 120 的 wNEAR 充值 / NEP-141 存储押金准备通过 globalThis.NearCAExecution.nearSwapFunding 取到 Chains 唯一实现。
-import './near-funding-bridge.ts';
-// 旧分片 030/050 的 SmartRouter 报价与币对归一薄 delegate 通过 globalThis.NearCAExecution.{nearSmartRouter,nearPair} 取到同一实现。
-import './near-quote-bridge.ts';
-// 旧分片 045 的机密意图薄 delegate 通过 globalThis.NearCAExecution.nearConfidential 取到 Chains 唯一实现。
-import './confidential-bridge.ts';
 export * from './exec-runner-shared.ts';
 export * from './exec-runner-smart.ts';
 export * from './exec-runner-core.ts';

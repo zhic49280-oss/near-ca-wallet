@@ -14,7 +14,7 @@ import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/sw
 import { scaleLiveGasUnits } from '../../src/domain/swap/amounts.ts';
 import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.ts';
-import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.ts';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-registry.ts';
 import * as swapIndex from '../../src/domain/swap/index.ts';
 
 const tEn = (zh, en) => en || zh;

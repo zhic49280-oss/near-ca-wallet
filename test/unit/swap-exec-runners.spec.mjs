@@ -8,7 +8,7 @@ import * as execRunnerPrl from '../../src/domain/swap/exec-runner-prl.ts';
 import * as execRunnerArc from '../../src/domain/swap/exec-runner-arc.ts';
 import * as execRunnerRelay from '../../src/domain/swap/exec-runner-relay.ts';
 import * as swapIndex from '../../src/domain/swap/index.ts';
-import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.ts';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-registry.ts';
 
 const ROOT = resolve(process.cwd());
 

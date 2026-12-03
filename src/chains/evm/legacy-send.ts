@@ -7,8 +7,8 @@ import {
   getEvmFallbackGasLimit,
   hexToBytes,
   isDeterministicEstimateError
-} from '../evm/transfer.ts';
-import { EVM_ALLOWANCE_ABI, EVM_APPROVE_ABI, EVM_ZERO_RESET_APPROVE_TOKENS } from '../evm/call.ts';
+} from './transfer.ts';
+import { EVM_ALLOWANCE_ABI, EVM_APPROVE_ABI, EVM_ZERO_RESET_APPROVE_TOKENS } from './call.ts';
 
 /** 双语翻译函数（zh/en 文案由调用方注入，缺省取 en 兜底）。 */
 export type LegacyEvmTranslate = (zh: string, en: string) => string;

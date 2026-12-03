@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { executeEvmTransferOnChain } from '../../src/domain/send/evm-transfer.ts';
 import { createEvmSignerCapability } from '../../src/chains/evm/signer.ts';
 import { createEvmCallAdapter } from '../../src/chains/evm/adapter.ts';
-import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.ts';
+import { createLegacyContractsAdapters } from '../../src/chains/shared/contracts-adapter.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

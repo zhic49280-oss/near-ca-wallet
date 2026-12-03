@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import nodeCrypto from 'node:crypto';
 
-import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.ts';
+import { createLegacyContractsAdapters } from '../../src/chains/shared/contracts-adapter.ts';
 import { base58Encode, deriveAssociatedTokenAddress, SOLANA_TOKEN_PROGRAM_ID, SOLANA_WSOL_MINT } from '../../src/chains/solana/transfer.ts';
 import { dispatchSendOnChain, dispatchSendWithAdapters } from '../../src/domain/send/dispatch.ts';
 import { createSolanaTransferHandlers } from '../../src/domain/send/solana-transfer.ts';

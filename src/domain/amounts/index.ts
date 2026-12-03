@@ -11,20 +11,3 @@ export { normalizeDecimalInput, toBaseUnits, fromBaseUnits, decimalToBaseUnits }
 // 显式指定唯一来源消除编译期歧义，纯类型、运行期导出集合不变。
 export type { DecimalsInput } from './fee-plan.ts';
 
-// 过渡期桥接（旧分片 030/135 的薄 delegate 用；删除 src/parts 后一并移除）。
-// 只发布函数引用，绝不发布钱包、私钥或状态。浏览器从 globalThis.NearCAExecution.{amounts,gas} 读取；
-// Node 旧测试走 运行期 require 直接加载真实模块，不依赖这里的发布。
-import * as amountsBalanceGuard from './balance-guard.ts';
-import * as amountsGasPlan from './gas-plan.ts';
-import * as amountsGasService from './gas-estimate-service.ts';
-import * as amountsBaseUnits from './base-units.ts';
-import * as chainsGasEstimator from '../../chains/gas/index.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
-
-// baseUnits：020-utils-crypto 的 toBaseUnits / fromBaseUnits 薄 delegate 在这里取唯一实现。
-publishExecutionBridge('amounts', { ...amountsBalanceGuard, ...amountsBaseUnits });
-publishExecutionBridge('gas', {
-  ...amountsGasPlan,
-  ...amountsGasService,
-  createGasEstimator: chainsGasEstimator.createGasEstimator
-});

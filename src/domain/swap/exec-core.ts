@@ -1,7 +1,7 @@
 // Domain 层 · 兑换执行编排（迁移自 legacy/modules/swap-exec-core.mjs）。
 //
 // 执行序列/订单状态/执行编排器/入口守卫/端口装配唯一实现在 ./exec-*.mjs；本模块只做入口编排与链端口装配，
-// 纯编排模块通过 `SWAP_EXEC_DOMAIN`（exec-bridge.mjs 同一份对象）静态取用，不再经 `NearCAExecution.swapExec`
+// 纯编排模块通过 `SWAP_EXEC_DOMAIN`（exec-registry.ts 同一份对象）静态取用，不再经 `NearCAExecution.swapExec`
 // 全局桥或 运行期 require 拼第二份实现。
 //
 // 依赖方向：Domain 不 import UI。DOM/State/钱包端口由 UI 侧 `createSwapExecCore(deps)` 注入；
@@ -9,7 +9,7 @@
 //
 // 与 121/122 共享同一作用域：`getSwapExecDomain` 由旧分片以 `function` 声明转发（先于执行器适配器求值也要可见）。
 
-import { SWAP_EXEC_DOMAIN } from './exec-bridge.ts';
+import { SWAP_EXEC_DOMAIN } from './exec-registry.ts';
 import {
   describeUnsupportedOriginDeposit,
   planOriginDeposit,

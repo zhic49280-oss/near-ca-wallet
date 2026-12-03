@@ -2,7 +2,7 @@
 // 并把 Domain 返回值映射成统一的 { txHash, tag, fee, netSent }；缺少合约能力时显式失败。
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.ts';
+import { createLegacyContractsAdapters } from '../../src/chains/shared/contracts-adapter.ts';
 import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.ts';
 import { executeBitcoinTransferOnChain } from '../../src/domain/send/bitcoin-transfer.ts';
 
