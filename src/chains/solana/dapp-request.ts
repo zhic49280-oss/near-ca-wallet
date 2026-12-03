@@ -4,6 +4,7 @@ import {
   getContractsLib, getCryptoLib, buildRpcError,
   normalizeOriginLabel, ensureApproval, ensureDAppWalletReadyAsync, ensureBiometricAuth
 } from '../shared/dapp-request-core.mjs';
+import type { DappRequest, DappRequestCtx } from '../shared/dapp-request-core.ts';
 
 /** DApp 请求体（method + params 来自页面，其余字段原样透传）。 */
 export interface SolanaDappRequest {
@@ -59,7 +60,7 @@ export interface SolanaDappContext {
   [field: string]: unknown;
 }
 
-async function handleSolanaRequest(req: SolanaDappRequest, ctx: SolanaDappContext) {
+async function handleSolanaRequest(req: SolanaDappRequest & DappRequest, ctx: SolanaDappContext & DappRequestCtx) {
   const contracts = ((ctx && ctx.contracts) || getContractsLib(ctx)) as SolanaDappContracts;
   const crypto = ((ctx && ctx.crypto) || getCryptoLib(ctx)) as SolanaDappCrypto;
   const wallet = ctx && ctx.wallet;

@@ -4,8 +4,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.ts';
 import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.ts';
-import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.ts';
-import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.ts';
 import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
 import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.mjs';

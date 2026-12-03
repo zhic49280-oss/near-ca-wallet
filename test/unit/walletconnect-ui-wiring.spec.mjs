@@ -14,10 +14,6 @@ import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as nearSigner from '../../src/chains/near/wc-signer.mjs';
 import * as evmWcPorts from '../../src/chains/evm/wc-ports.ts';
 import * as solanaWcPorts from '../../src/chains/solana/wc-ports.ts';
-import * as evmSigner from '../../src/chains/evm/wc-signer.ts';
-import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
-import * as evmWcPorts from '../../src/chains/evm/wc-ports.ts';
-import * as solanaWcPorts from '../../src/chains/solana/wc-ports.ts';
 import * as nearWcPorts from '../../src/chains/near/wc-ports.mjs';
 
 const require = createRequire(import.meta.url);

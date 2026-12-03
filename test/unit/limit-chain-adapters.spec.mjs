@@ -8,8 +8,6 @@ import { createLimitError, formatLimitError } from '../../src/domain/limit/error
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
-import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts';
-import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
 
 const require = createRequire(import.meta.url);
 const translateZh = (zh) => zh;

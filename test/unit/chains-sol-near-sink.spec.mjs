@@ -7,12 +7,6 @@ import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.ts';
 import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.ts';
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.ts';
-import * as bitcoinChains from '../../src/chains/bitcoin/index.ts';
-import * as pearlChains from '../../src/chains/pearl/index.ts';
-import * as chainsShared from '../../src/chains/shared/index.ts';
-import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.ts';
-import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.ts';
-import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.ts';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
@@ -26,7 +20,6 @@ import {
 } from '../../src/chains/solana/balances.ts';
 import { resolveSolanaSignerCapability } from '../../src/chains/solana/signers.ts';
 import { broadcastAndConfirmSolanaTransaction } from '../../src/chains/solana/rpc.ts';
-import {
   NEAR_FT_STORAGE_GAS_MARGIN_NEAR,
   NEAR_FT_STORAGE_MIN_YOCTO,
   assertNearFtTransferTargets,

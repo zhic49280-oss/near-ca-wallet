@@ -18,10 +18,6 @@ import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../src/chains/near/wc-ports.mjs';
 import * as wcEvmSigner from '../../src/chains/evm/wc-signer.ts';
 import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.ts';
-import * as wcEvmPorts from '../../src/chains/evm/wc-ports.ts';
-import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.ts';
-import * as wcEvmSigner from '../../src/chains/evm/wc-signer.ts';
-import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../src/chains/near/wc-signer.mjs';
 import { hasWebAuthnCredentials, isFileProtocol, resolveRpId } from '../../src/infra/security/device-auth.mjs';
 
