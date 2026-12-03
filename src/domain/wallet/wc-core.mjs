@@ -9,7 +9,7 @@
 // store/wc-host.mjs 在求值时通过 createWcCoreFeature(ports) 注入；模块求值不再发布任何全局桥。
 import * as wcPairing from './wc-pairing.mjs';
 import * as wcSession from './wc-session.mjs';
-import * as wcRequest from './wc-request.mjs';
+import * as wcRequest from './wc-request.ts';
 import * as wcRequestFlow from './wc-request-flow.mjs';
 
 /** 同层 WalletConnect 能力的唯一命名空间（surface 的 requireWcDomain 默认来源）。 */

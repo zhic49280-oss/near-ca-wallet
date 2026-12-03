@@ -20,7 +20,7 @@ import {
   runRefreshNearKeysFlow,
   runRegisterNearDomainFlow,
   runRotateNearKeyFlow
-} from '../../src/domain/wallet/near-keys-flow.mjs';
+} from '../../src/domain/wallet/near-keys-flow.ts';
 import {
   applyRotatedNearKeysToWallet,
   authorizeNearDomainWithSecret,

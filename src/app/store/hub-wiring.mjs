@@ -44,7 +44,7 @@ const __hubFramework = {
 
   // ==================== Hub: .near Domain, Contacts, WC & NEAR Access Keys（薄桥） ====================
   // 唯一实现：src/app/store/near-keys.mjs（本片静态 import 并注入宿主端口，不再经 globalThis 桥）。
-  // 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.mjs；衍生：src/chains/near/keys-ops.mjs。
+  // 视图：src/app/components/NearKeysPanel.jsx；编排：src/domain/wallet/near-keys-flow.ts；衍生：src/chains/near/keys-ops.mjs。
   // 本分片只做宿主注入与同名转发（衍生私钥仍由 getCrypto / chains 完成，密钥不进入本片）。
 
   // 私钥/助记词字段只在分片宿主侧读取（模块层不得持有），模块只拿布尔结果或派生结果。

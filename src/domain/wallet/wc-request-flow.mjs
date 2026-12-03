@@ -1,7 +1,7 @@
 // Domain · WalletConnect 请求处理编排（传输侧闭环）：本地裁决 → 计划 → Chains 端口 → 回 DApp → 队列前移。
 // 边界：只通过注入的 client（SDK 传输端口）/ 端口工厂 / ui 钩子动作；不读私钥、不发链上请求、
 // 不做文案翻译（messages 为双语对，toastCode/toastError 由 UI 层给出最终文案）。
-import { authorizeRequest, runWcRequest } from './wc-request.mjs';
+import { authorizeRequest, runWcRequest } from './wc-request.ts';
 
 /**
  * @param {object} opts

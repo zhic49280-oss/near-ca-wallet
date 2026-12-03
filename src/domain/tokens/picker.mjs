@@ -2,12 +2,12 @@
 //
 // 分层归属：
 // - 纯选择逻辑（查询归一/字段匹配/源链过滤/链胶囊顺序/自选/行排序）在 ../wallet/token-picker.mjs；
-// - 状态流转（pickerSide/切币复位/搜索防抖/Jupiter 联想）在 ../wallet/picker-qr-controller.mjs；
+// - 状态流转（pickerSide/切币复位/搜索防抖/Jupiter 联想）在 ../wallet/picker-qr-controller.ts；
 // - 限价侧行派生在 ../limit/token-select.mjs。
 // 本模块只把上述 Domain 实现装成控制器，并把宿主端口（State、资产目录、Preact 挂载、DOM 输入）原样转交。
 // 端口全部由调用方注入：Domain 不 import UI/Infra，也不读 globalThis.NearCA*。
 
-import { createTokenPickerController } from '../wallet/picker-qr-controller.mjs';
+import { createTokenPickerController } from '../wallet/picker-qr-controller.ts';
 import * as tokenPickerDomain from '../wallet/token-picker.mjs';
 import * as limitTokenSelect from '../limit/token-select.mjs';
 

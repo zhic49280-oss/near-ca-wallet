@@ -14,9 +14,9 @@ import { fileURLToPath } from 'node:url';
 
 import * as nearKeys from '../../src/app/store/near-keys.mjs';
 import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
-import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.mjs';
+import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
 import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
-import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.mjs';
+import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.ts';
 import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.mjs';
 import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';

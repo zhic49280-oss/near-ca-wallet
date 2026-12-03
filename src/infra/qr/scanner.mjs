@@ -2,7 +2,7 @@
 //
 // 分层归属：本模块只持有摄像头 MediaStream / Canvas / BarcodeDetector / jsQR 这些设备与运行时资源，
 // 以及「取流 → 播放 → 定时检测 → 释放」的硬件生命周期。扫码状态流转、载荷路由、防重入与用户文案
-// 仍在 Domain src/domain/wallet/picker-qr-controller.mjs；DOM 节点定位与 Preact 由 UI 外壳注入。
+// 仍在 Domain src/domain/wallet/picker-qr-controller.ts；DOM 节点定位与 Preact 由 UI 外壳注入。
 //
 // 约束：
 // - jsQR 只在运行时经注入的 `ensureJsQrLoaded()` 动态加载（src/jsqr-lazy.js 是构建产物，禁止静态 import）；

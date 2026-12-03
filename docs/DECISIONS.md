@@ -2346,3 +2346,15 @@
   6. **自查抓到并修掉一个真实金额语义 bug**：初版 `reconcileWalletChainBalance` 写成 `Number(liveBalance)`，把「抓取失败 null」变成 `0`（UI 会显示 0 而不是 `--`）。`test/unit/legacy-balance-sync-esm.spec.mjs` 的 `reconcileFetchedChainBalance(wallet,'prl',null) === null` 立即转红暴露；改回透传原始值后转绿，对拍补 null/undefined/缺 chainKey 三组边界。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size 4 条 >600 目标告警、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例含 Chrome E2E）。行数 582 / 819 / 668 / 407，均在 1200 硬上限内。
 - **风险**：① `balance-sync-flow.ts` 819 行、`onboarding-flow.ts` 668 行已超 600 目标线，继续加分支前应先把端口类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，端口返回形状漂移 tsc 不会报；③ 新增目录级 `package.json` 后，任何 `require()` 这些 `.ts` 的 CJS 代码都会失败（当前仓库无此调用，`safeRequire('./domain/wallet/*.ts')` 走的是 ESM 解析）。
+
+
+## 2026-12-03：Domain/wallet 钱包流四模块迁移 TypeScript（near-keys-flow / wc-request / dapp-browser-flow / picker-qr-controller）
+
+- **背景**：钱包域最敏感、也最容易被弱类型拖垮的四块仍是 `.mjs`：NEAR 访问密钥删除/换钥（本地拦截必须先于任何签名与 RPC）、WalletConnect 请求队列与授权裁决（未授权必须 0 次签名调用）、内置 DApp 浏览器的来源信任与审批编排、代币选择器/扫码器的跨币种表单复位与载荷路由。这些模块的字段一漂移，就可能出现「删掉最后一把全权限密钥」「未授权请求被签名」「跨币种残留金额」。
+- **决定**：
+  1. **只迁这 4 个模块**：`near-keys-flow` / `wc-request` / `dapp-browser-flow` / `picker-qr-controller` 改 `.ts`；同目录其余 40+ `.mjs` 不动，`index.mjs` 仍是聚合出口，只改 specifier。
+  2. **类型从真实边界长出来**：`WalletLike` / `NearKeyRow` / `NearKeyAccessEntry` / `RotationRisk` / `MpcClearPlan` / `FlowResult`；`WcErrorCodeKey` / `WcEvent` / `RequestContext` / `WcRequestQueue` / `WcRequestPlan`（11 种 kind 判别联合）/ `WcRequestPorts` / `WcRunResult`；`DappBrowserSession` / `DappPendingApproval` / `DappBridge` / `DappOriginStore` / `DappAccountDiscovery` / `DappWcInvocation` / `DappBrowserFlow`；`PickerState` / `PickerRenderResult` / `TokenPickerController` / `QrPickResult` / `QrScannerController`。签名与密钥字段（`nearPublicKey`、`walletRef.*`、`evmAddress`）形状一律不动，只加注解。禁止 `any` / `@ts-ignore` / `@ts-nocheck`。
+  3. **不把运行期守卫改成可选调用**：旧代码的 `typeof fn === 'function'` 在「非函数真值」上与 `fn?.()` 行为不同，全部原样保留；跨 `.mjs` 默认参数被推断成 `never[]/null` 的调用点，用模块级一次性窄接口断言（`buildInvocation` / `buildDetails` 等）收敛，不在实现体散落断言。
+  4. **等价证明**：同载 HEAD `d7ad835` 的 `.mjs` 与新 `.ts` 在临时目录用 Node 原生加载，跑 92 组入参（WC 解析/队列/授权/计划/编排，密钥删除阻断与 7 条异步流程，DApp 连接/目录/启动/桥接，选择器渲染/选币，扫码三类载荷与相机兜底），序列化结果 0 差异；Node 原生导入导出键 19 / 10 / 2 / 3 与迁移前一致。
+- **结果**：`npx tsc -p tsconfig.json`、`npm run build`、`npx vitest run`（261 文件 3,495 例）、`npm run check:deps`（613 模块 0 违规）全部 exit 0；行数 785 / 715 / 675 / 720，均在 1200 硬上限内、超 600 目标线（与上一批同口径，暂不拆文件）。
+- **风险**：① 四文件均超 600 目标线，继续加分支前应把端口类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，端口返回形状漂移 tsc 不会报；③ 按卡片要求本批未跑 `npm test` 与全量 `npm run check`（含 Chrome E2E），由派单方合并前补跑。

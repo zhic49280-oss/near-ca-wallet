@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createEvmWcPorts } from '../../src/chains/evm/wc-ports.mjs';
 import { createSolanaWcPorts } from '../../src/chains/solana/wc-ports.mjs';
 import { createNearWcPorts } from '../../src/chains/near/wc-ports.mjs';
-import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.mjs';
+import { buildWcRequestVm, parseHexBigInt } from '../../src/domain/wallet/wc-request.ts';
 import { createWcRequestFlow } from '../../src/domain/wallet/wc-request-flow.mjs';
 import { createWcSessionOps, normalizeTopicWalletMap, pruneTopicWalletMap } from '../../src/domain/wallet/wc-session.mjs';
 import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
