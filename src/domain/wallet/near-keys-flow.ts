@@ -1,10 +1,10 @@
 // Domain 层 · NEAR 访问密钥、换钥、.near 账户注册/绑定、PRL 账户切换与 Hub 视图编排。
-// 依赖边界：只依赖同层 ./near-keys.mjs；所有私钥、助记词与种子派生均通过注入的 Chains 端口在
+// 依赖边界：只依赖同层 ./near-keys.ts；所有私钥、助记词与种子派生均通过注入的 Chains 端口在
 // src/chains/ 内部完成，Domain 状态与视图模型绝不持有或返回任何敏感凭据。
 //
 // 类型口径：本模块只做流程编排与字段映射，签名/密钥相关字段（nearPublicKey 等）形状保持迁移前不变，
 // 只补类型注解；所有宿主副作用（DOM / State / Chains）经调用方注入的函数完成。
-import { nearKeyDeleteConfirmText, normalizeNearKeysForDisplay } from './near-keys.mjs';
+import { nearKeyDeleteConfirmText, normalizeNearKeysForDisplay } from './near-keys.ts';
 
 export const NEAR_KEYS_FLOW_CODES = Object.freeze({
   OK: 'NEAR_KEYS_FLOW_OK',

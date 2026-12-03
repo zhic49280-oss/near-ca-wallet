@@ -5,7 +5,7 @@
 // 宿主依赖（getCrypto / getState / getContracts / getIntents / $ / t / 安全验证 / 面板挂载端口）由
 // src/app/store/hub-wiring.mjs 注入；模块不再向 globalThis 发布桥。Node 单测可直接 import。
 
-import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
+import * as nearKeysViewModule from '../../domain/wallet/near-keys.ts';
 import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.ts';
 import { mountPanel } from './mount-panel.mjs';
 import { NearKeysPanel } from '../components/HubToolsPanels.jsx';
@@ -57,7 +57,7 @@ const resolveWalletEvmAddress = (wallet) => host().resolveWalletEvmAddress(walle
 const requireBalanceSyncDomain = (feature) => host().requireBalanceSyncDomain(feature);
 const openBackupKeysSheet = () => (typeof host().openBackupKeysSheet === 'function' ? host().openBackupKeysSheet() : undefined);
 
-// Domain 侧：唯一实现在 src/domain/wallet/{near-keys,near-keys-flow}.mjs，静态 import（不再经 execution 桥）。
+// Domain 侧：唯一实现在 src/domain/wallet/{near-keys,near-keys-flow}.ts，静态 import（不再经 execution 桥）。
 const requireNearKeysView = () => nearKeysViewModule;
 const requireNearKeysFlow = () => nearKeysFlowModule;
 // Chains 侧：keys-ops 仍由 UI 组合根注入（私钥派生只在 chains 内），缺失时 fail-closed 并只告警一次。

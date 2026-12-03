@@ -6,16 +6,16 @@
 // - nearKeys → chain-contracts/090（Chains 的 NEAR 访问密钥适配，按 domain/send 的既有做法由组合根转发，
 //   Domain 用例模块本身不 import src/chains）
 // - nearAccount → chain-contracts/080（Chains 的 NEAR 账户/RPC 分类/action 编码/签名广播适配）
-import * as walletSession from './session.mjs';
-import * as walletLifecycle from './lifecycle.mjs';
-import * as walletBootPlan from './boot-plan.mjs';
-import * as nearKeysView from './near-keys.mjs';
+import * as walletSession from './session.ts';
+import * as walletLifecycle from './lifecycle.ts';
+import * as walletBootPlan from './boot-plan.ts';
+import * as nearKeysView from './near-keys.ts';
 import * as nearKeysFlow from './near-keys-flow.ts';
-import * as balanceSync from './balance-sync.mjs';
+import * as balanceSync from './balance-sync.ts';
 import * as balanceSyncFlow from './balance-sync-flow.ts';
 import * as walletBalances from './balances.ts';
-import * as tokenList from './token-list.mjs';
-import * as tokenPicker from './token-picker.mjs';
+import * as tokenList from './token-list.ts';
+import * as tokenPicker from './token-picker.ts';
 import * as nearKeysChains from '../../chains/near/keys.ts';
 import * as nearKeysOpsChains from '../../chains/near/keys-ops.ts';
 import * as nearAccountChains from '../../chains/near/account.ts';
@@ -33,9 +33,9 @@ import * as wcNearSigner from '../../chains/near/wc-signer.ts';
 import * as wcEvmPorts from '../../chains/evm/wc-ports.ts';
 import * as wcSolanaPorts from '../../chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../chains/near/wc-ports.ts';
-import * as onboarding from './onboarding.mjs';
-import * as txFlow from './tx-flow.mjs';
-import * as txFlowPlan from './tx-flow-plan.mjs';
+import * as onboarding from './onboarding.ts';
+import * as txFlow from './tx-flow.ts';
+import * as txFlowPlan from './tx-flow-plan.ts';
 // 内置 DApp 浏览器（235 的薄 delegate）：URL 策略 / 方法分类 / 授权裁决 / 书签连接 / 降权上下文 / 结果整形。
 // 全部是纯函数，不 import chains 与 infra；签名仍由 230 的 WC 端口交给 chains/*/wc-signer。
 import * as dappPolicy from './dapp-policy.ts';
@@ -54,25 +54,28 @@ import * as pickerQrController from './picker-qr-controller.ts';
 import * as walletSecurity from './security.ts';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
-export * from './wallet-record.mjs';
+export * from './wallet-record.ts';
 export * from './secret-scan.ts';
-export * from './receive-addresses.mjs';
-export * from './session.mjs';
-export * from './lifecycle.mjs';
-export * from './boot-plan.mjs';
-export * from './near-keys.mjs';
+export * from './receive-addresses.ts';
+export * from './session.ts';
+export * from './lifecycle.ts';
+export * from './boot-plan.ts';
+export * from './near-keys.ts';
 export * from './near-keys-flow.ts';
-export * from './balance-sync.mjs';
+export * from './balance-sync.ts';
 export * from './balance-sync-flow.ts';
 export * from './balances.ts';
-export * from './token-list.mjs';
-export * from './token-picker.mjs';
+// 类型歧义消解（仅编译期；运行时导出名不变）：WalletLike / CodedError 在多个 flow 模块里各自声明。
+export type { WalletLike } from './balance-sync-flow.ts';
+export type { CodedError } from './balances.ts';
+export * from './token-list.ts';
+export * from './token-picker.ts';
 export * from './wc-pairing.ts';
 export * from './wc-session.ts';
 export * from './wc-request.ts';
-export * from './onboarding.mjs';
-export * from './tx-flow.mjs';
-export * from './tx-flow-plan.mjs';
+export * from './onboarding.ts';
+export * from './tx-flow.ts';
+export * from './tx-flow-plan.ts';
 export * from './dapp-policy.ts';
 export * from './dapp-connections.ts';
 export * from './dapp-context.ts';
@@ -84,6 +87,10 @@ export * from './token-detail-flow.ts';
 export * from './onboarding-flow.ts';
 export * from './navigation-flow.ts';
 export * from './picker-qr-controller.ts';
+// 同名类型歧义消解（仅编译期；运行时导出名不变）：wc-request 与 wc-session、dapp-browser-flow 与 dapp-* 各声明一份。
+export type { WalletRef, WalletRefInput, WcSessionLike } from './wc-session.ts';
+export type { ConnectedOriginView } from './dapp-connections.ts';
+export type { TrustedDappOrigin } from './dapp-browser-flow.ts';
 
 publishExecutionBridge('walletSession', walletSession);
 publishExecutionBridge('walletLifecycle', walletLifecycle);

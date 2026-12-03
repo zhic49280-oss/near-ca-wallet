@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTokenDetailFeature } from '../../src/app/store/token-detail.mjs';
-import { createReceiveFeature } from '../../src/domain/wallet/receive.mjs';
+import { createReceiveFeature } from '../../src/domain/wallet/receive.ts';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
 import { createNearStorageReclaimController } from '../../src/chains/near/storage.ts';
 import * as earn from '../../src/app/store/earn.mjs';
@@ -60,7 +60,7 @@ describe('ESM 模块：迁移后不再发布旧全局桥，未注入端口 fail-
     // 新落点仍可用：token-detail 工厂 + earn 编排入口
     expect(typeof createTokenDetailFeature).toBe('function');
     expect(typeof earn.getEarnCtrl).toBe('function');
-    // receive 已迁入 src/domain/wallet/receive.mjs，不再有 legacy 模块/全局桥。
+    // receive 已迁入 src/domain/wallet/receive.ts，不再有 legacy 模块/全局桥。
     expect(globalThis[BRIDGE_KEYS[1]]).toBeUndefined();
     // near-storage 已迁入 Chains（createNearStorageReclaimController），不再发布旧全局桥。
     expect(globalThis['Near' + 'CANearStorage']).toBeUndefined();

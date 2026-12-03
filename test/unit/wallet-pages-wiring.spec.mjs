@@ -123,7 +123,7 @@ beforeAll(async () => {
     get length() { return this._data.size; }
   };
 
-  const tokenList = await import('../../src/domain/wallet/token-list.mjs');
+  const tokenList = await import('../../src/domain/wallet/token-list.ts');
   assetVmSpy = vi.spyOn(tokenList, 'buildAssetListViewModel');
 
   await import('../../src/app/main.jsx');

@@ -1,4 +1,4 @@
-// Domain 纯函数 · 代币选择器搜索/筛选/排序（src/domain/wallet/token-picker.mjs）
+// Domain 纯函数 · 代币选择器搜索/筛选/排序（src/domain/wallet/token-picker.ts）
 import { describe, it, expect } from 'vitest';
 import {
   PINNED_PICKER_CHAINS,
@@ -14,7 +14,7 @@ import {
   buildLimitPickerRows,
   shouldSearchDynamicSolTokens,
   mergeDynamicSolTokens
-} from '../../src/domain/wallet/token-picker.mjs';
+} from '../../src/domain/wallet/token-picker.ts';
 
 const tok = (symbol, blockchain, patch = {}) => Object.assign({
   symbol,

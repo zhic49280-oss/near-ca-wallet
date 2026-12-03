@@ -1,5 +1,5 @@
 // Domain 层统一出口（目前只有钱包记录拆分；后续按切片增加 tx / assets / swap 等）。
-export * from './wallet/index.mjs';
+export * from './wallet/index.ts';
 export * from './contacts/index.mjs';
 export * from './send/index.mjs';
 export * from './swap/index.ts';

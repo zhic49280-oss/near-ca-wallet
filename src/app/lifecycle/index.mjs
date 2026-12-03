@@ -5,7 +5,7 @@
 // - `NearCAExecution.walletAppBootstrap`：Domain 的启动清单/驱动器（与 domain index 的发布同构）。
 // 只发布函数与纯数据引用，不发布钱包、私钥或状态。
 import { publishExecutionBridge } from '../../domain/bridge/legacy-bridge.mjs';
-import * as appBootstrap from '../../domain/wallet/app-bootstrap.mjs';
+import * as appBootstrap from '../../domain/wallet/app-bootstrap.ts';
 import { CLICK_ROUTES, CHANGE_ROUTES, LEGACY_ONLY_ACTIONS, resolveRoute, readArgs } from './route-table.mjs';
 import { attachDelegatedEvents, dispatchClick, dispatchChange, handleTokenImageError, runRoute } from './delegated-events.mjs';
 import { registerServiceWorker, unregisterServiceWorker } from './service-worker.mjs';

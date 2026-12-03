@@ -2,8 +2,8 @@
 //
 // 本文件只剩「依赖注入 + 视图模型推送 + 同名转发」，唯一实现仍在：
 // - 余额/价格同步        src/app/store/balance-sync.mjs（失败链保持 null，UI 显示 `--`，绝不写 0）
-// - 资产聚合/排序/小额拆分 src/domain/wallet/token-list.mjs（静态 import，唯一实现）
-// - 代币详情 / 首页 Hero / 收款  src/app/store/token-detail.mjs / home-shell.mjs / domain/wallet/receive.mjs
+// - 资产聚合/排序/小额拆分 src/domain/wallet/token-list.ts（静态 import，唯一实现）
+// - 代币详情 / 首页 Hero / 收款  src/app/store/token-detail.mjs / home-shell.mjs / domain/wallet/receive.ts
 // - 渲染                  src/app/components/{AssetListPanel,HomePanel,...}.jsx（本文件零 innerHTML）
 //
 // 会反向依赖本文件的旧表面（earn/hub/lifecycle/navigation/swap/wc/send/security/perps/swap-exec）
@@ -15,8 +15,8 @@ import { $, copyText, formatBal, formatTokenPrice, formatUsd, getContracts, getI
 import { BALANCE_SYNC_API } from './balance-sync.mjs';
 import { createHomeShell } from './home-shell.mjs';
 import { createTokenDetailFeature } from './token-detail.mjs';
-import { createReceiveFeature } from '../../domain/wallet/receive.mjs';
-import * as tokenListModule from '../../domain/wallet/token-list.mjs';
+import { createReceiveFeature } from '../../domain/wallet/receive.ts';
+import * as tokenListModule from '../../domain/wallet/token-list.ts';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { AssetListPanel } from '../components/AssetListPanel.jsx';
@@ -71,7 +71,7 @@ export function computePtrPullDistance(dy, maxPull = 68) { return __balance().co
 export function initHomePullToRefresh() { return __balance().initHomePullToRefresh(); }
 
 // ==================== Aggregated Parent-Token List（100% Real On-Chain Balances） ====================
-// 聚合/可见性过滤/排序/小额拆分/组合总 USD → src/domain/wallet/token-list.mjs（唯一实现，静态 import）；
+// 聚合/可见性过滤/排序/小额拆分/组合总 USD → src/domain/wallet/token-list.ts（唯一实现，静态 import）；
 // 渲染归 src/app/components/TokenListPanel.jsx（`#home-unified-asset-list` 是 PanelSlot）；
 // Hero 组合总 USD 归 HomePanel（唯一写入者）。
 
@@ -301,7 +301,7 @@ export function jumpToNearDomainManager() { return __homeShell().jumpToNearDomai
 export function focusMpcInspector() { return __homeShell().focusMpcInspector(); }
 
 // ==================== Unified Receive Sheet（ESM 直连） ====================
-// 唯一实现 src/domain/wallet/receive.mjs（视图模型 / QTC 地址编排 / 选网与复制事件都在 Domain）；
+// 唯一实现 src/domain/wallet/receive.ts（视图模型 / QTC 地址编排 / 选网与复制事件都在 Domain）；
 // 渲染唯一实现是 Preact SendReceivePanels.jsx 的 applyReceiveSheet，本文件零 innerHTML。
 let __receiveApi = null;
 function __receive() {

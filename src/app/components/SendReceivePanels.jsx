@@ -120,7 +120,7 @@ export function ReceiveAddressListPanel({
 /**
  * 收款弹窗动态区域 —— Preact 独占写入。
  *
- * 数据链路：旧分片 `090-receive` 只把 Domain（`src/domain/wallet/receive-addresses.mjs`）
+ * 数据链路：旧分片 `090-receive` 只把 Domain（`src/domain/wallet/receive-addresses.ts`）
  * 算好的网络选项/选中项/地址与 QTC 拉取状态推进来（`applyReceiveSheet`）；
  * 本模块不判断地址是否可复制、不判断 QTC 是否过期、不拼地址文案。
  *

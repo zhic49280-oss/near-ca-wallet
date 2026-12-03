@@ -1,5 +1,5 @@
 // 接线测试：security-host -> lifecycle.mjs 的前台恢复闸门必须真的调用 Domain（lifecycle.mjs）。
-// 做法：通过 vi.spyOn 监听 src/domain/wallet/lifecycle.mjs，用 installLifecyclePorts / registerLegacyHostPorts 接线，
+// 做法：通过 vi.spyOn 监听 src/domain/wallet/lifecycle.ts，用 installLifecyclePorts / registerLegacyHostPorts 接线，
 // 用真实的「后台 → 前台」可见性事件驱动，断言是否继续跑网络/DOM 工作完全由 Domain 判定决定。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +8,7 @@ const WC_SHEET_ID = 'sheet-walletconnect';
 async function loadHarness(over = {}, { missingDomain = false } = {}) {
   vi.resetModules();
   if (missingDomain) {
-    vi.doMock('../../src/domain/wallet/lifecycle.mjs', async (importOriginal) => {
+    vi.doMock('../../src/domain/wallet/lifecycle.ts', async (importOriginal) => {
       const actual = await importOriginal();
       return {
         ...actual,
@@ -18,9 +18,9 @@ async function loadHarness(over = {}, { missingDomain = false } = {}) {
       };
     });
   } else {
-    vi.doUnmock('../../src/domain/wallet/lifecycle.mjs');
+    vi.doUnmock('../../src/domain/wallet/lifecycle.ts');
   }
-  const lifecycleDomain = await import('../../src/domain/wallet/lifecycle.mjs');
+  const lifecycleDomain = await import('../../src/domain/wallet/lifecycle.ts');
   const { state } = await import('../../src/app/store/state-surface.mjs');
   const { clearLegacyHostPorts, registerLegacyHostPorts } = await import('../../src/app/store/host-ports.mjs');
   const lifecycle = await import('../../src/app/store/lifecycle.mjs');
@@ -102,7 +102,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-  vi.doUnmock('../../src/domain/wallet/lifecycle.mjs');
+  vi.doUnmock('../../src/domain/wallet/lifecycle.ts');
 });
 
 describe('前台恢复闸门：Domain 判定决定是否继续', () => {

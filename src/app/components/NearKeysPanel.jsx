@@ -5,7 +5,7 @@ import {
   nearKeyPermissionLabel,
   nearAccountKeyStatusBadge,
   NEAR_KEY_PERMISSION_TAG
-} from '../../domain/wallet/near-keys.mjs';
+} from '../../domain/wallet/near-keys.ts';
 
 function defaultShortenAddr(addr, head = 14, tail = 8) {
   const s = String(addr || '');
@@ -17,7 +17,7 @@ function defaultShortenAddr(addr, head = 14, tail = 8) {
  * NEAR 账户与链上访问密钥面板 —— 视图唯一实现（原 180-near-keys 分片里的账户摘要/状态徽标/
  * 引导卡显隐/密钥行/权限标签/删除按钮全部收敛到这里）。
  *
- * 数据链路：旧分片只把 Domain 结果（`src/domain/wallet/near-keys.mjs` 的
+ * 数据链路：旧分片只把 Domain 结果（`src/domain/wallet/near-keys.ts` 的
  * nearAccountSummaryDisplay / nearAccountKeyStatusBadge / normalizeNearKeysForDisplay 输出）推进来，
  * 组件不重算权限判定、可删除判定、激活状态文案与余额格式化 —— 标签与数值一律来自 Domain。
  *

@@ -1,7 +1,7 @@
 // Domain · tx-flow 弹窗状态机 / 步骤条终态守卫 / 兑换预览计划（真调用断言）。
 import { describe, it, expect } from 'vitest';
-import * as txFlow from '../../src/domain/wallet/tx-flow.mjs';
-import { buildSwapTxFlowPlan } from '../../src/domain/wallet/tx-flow-plan.mjs';
+import * as txFlow from '../../src/domain/wallet/tx-flow.ts';
+import { buildSwapTxFlowPlan } from '../../src/domain/wallet/tx-flow-plan.ts';
 
 const MODES = txFlow.TX_FLOW_MODES;
 const zh = (z) => z;

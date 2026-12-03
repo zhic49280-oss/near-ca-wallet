@@ -87,7 +87,7 @@ describe('NEAR 访问密钥：本地拒绝红线（模块入口，非 Domain 兜
       renderAll: () => {},
       renderHubView: () => {},
       resolveWalletEvmAddress: () => '',
-      requireBalanceSyncDomain: (feature) => safeRequire('domain/wallet/balance-sync.mjs'),
+      requireBalanceSyncDomain: (feature) => safeRequire('domain/wallet/balance-sync.ts'),
       safeRequire,
       getExecution: () => null,
       walletHasMasterMnemonic: () => true,
@@ -166,7 +166,7 @@ describe('NEAR 访问密钥：本地拒绝红线（模块入口，非 Domain 兜
       renderAll: () => {},
       renderHubView: () => {},
       resolveWalletEvmAddress: () => '',
-      requireBalanceSyncDomain: () => safeRequire('domain/wallet/balance-sync.mjs'),
+      requireBalanceSyncDomain: () => safeRequire('domain/wallet/balance-sync.ts'),
       safeRequire,
       getExecution: () => null,
       // 宿主端口代读秘密字段：模块只能看到布尔/派发结果。

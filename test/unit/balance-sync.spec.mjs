@@ -15,7 +15,7 @@ import {
   shouldSyncStakingPositions,
   softCapPromise,
   summarizeChainSync
-} from '../../src/domain/wallet/balance-sync.mjs';
+} from '../../src/domain/wallet/balance-sync.ts';
 
 describe('refresh throttling and TTL gates', () => {
   it('skips a duplicate background refresh and queues exactly one follow-up', () => {

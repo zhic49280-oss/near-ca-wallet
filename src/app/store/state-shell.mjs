@@ -5,7 +5,7 @@
  * - 语言：归一化、`<html lang>`、`data-i18n*` 扫描与动态视图清单的实现在 `src/app/i18n/apply.mjs`，
  *   本模块只按迁移前的时序串起来（状态赋值 → 持久化 → DOM 扫描 → lang topic + 监听器）。
  * - 启动：钱包/联系人/自选/行情缓存逐项加载，钱包加载失败按 Domain 会话分类落地（不吞错）。
- * - 钱包会话判定：直接 import `src/domain/wallet/session.mjs`（与浏览器 `NearCAExecution.walletSession`
+ * - 钱包会话判定：直接 import `src/domain/wallet/session.ts`（与浏览器 `NearCAExecution.walletSession`
  *   是同一份实现），不再经宿主全局兜底。
  *
  * 宿主能力（state / safeStorageSet / 存储键 / 广播 / 词典 / 监听器数组）由调用方注入；本模块不读
@@ -18,7 +18,7 @@ import {
   subscribeLanguageListener,
   normalizeLang
 } from '../i18n/apply.mjs';
-import * as walletSession from '../../domain/wallet/session.mjs';
+import * as walletSession from '../../domain/wallet/session.ts';
 
 let _host = null;
 

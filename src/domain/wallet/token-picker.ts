@@ -2,10 +2,31 @@
 // 依赖规则：不得依赖 UI / Chains / Infra；目录、余额、链名与「源链是否可换」判定全部由调用方注入。
 // 红线：余额未知时为 null（UI 渲染 `--`），价格未知时为 null；不写任何默认值。
 
+/** 目录/搜索条目（只声明本模块读取的字段，其余字段原样透传）。 */
+export interface PickerToken {
+  symbol?: string;
+  name?: string;
+  networkName?: string;
+  contractAddress?: string;
+  blockchain?: string;
+  assetId?: string;
+  price?: unknown;
+  decimals?: unknown;
+  [key: string]: unknown;
+}
+
+/** 换币列表行。 */
+export interface TokenPickerRow {
+  tok: PickerToken;
+  catalogIdx?: number;
+  bal: number | null;
+  [key: string]: unknown;
+}
+
 /** 固定置顶链胶囊（顺序即展示顺序）。 */
-export const PINNED_PICKER_CHAINS = Object.freeze(['near', 'sol', 'eth', 'hood', 'arc']);
+export const PINNED_PICKER_CHAINS: readonly string[] = Object.freeze(['near', 'sol', 'eth', 'hood', 'arc']);
 /** 完整链展示顺序（置顶之后的偏好顺序）。 */
-export const PREFERRED_PICKER_CHAINS = Object.freeze([
+export const PREFERRED_PICKER_CHAINS: readonly string[] = Object.freeze([
   'near', 'sol', 'eth', 'hood', 'arc', 'hype', 'prl', 'qtc', 'base', 'arb', 'bsc', 'btc', 'op', 'pol', 'avax'
 ]);
 /** 单次渲染的最大行数（长目录截断，避免 375px 滚动卡顿）。 */
@@ -13,16 +34,16 @@ export const PICKER_ROW_LIMIT = 80;
 /** 搜索联想（Jupiter）触发的最小查询长度。 */
 export const PICKER_SEARCH_MIN_CHARS = 2;
 
-const SWAP_SEARCH_FIELDS = Object.freeze(['symbol', 'name', 'networkName', 'contractAddress']);
-const LIMIT_SEARCH_FIELDS = Object.freeze(['symbol', 'name', 'contractAddress']);
+const SWAP_SEARCH_FIELDS: readonly string[] = Object.freeze(['symbol', 'name', 'networkName', 'contractAddress']);
+const LIMIT_SEARCH_FIELDS: readonly string[] = Object.freeze(['symbol', 'name', 'contractAddress']);
 
 /** 查询归一：只 trim + 小写，不做模糊兜底。 */
-export function normalizePickerQuery(raw) {
+export function normalizePickerQuery(raw: unknown): string {
   return String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
 }
 
 /** 单条代币是否命中查询（字段缺省时按 `${symbol} ${name} ${networkName} ${contract}` 拼接后精确子串匹配）。 */
-export function matchesTokenQuery(tok, query, fields = SWAP_SEARCH_FIELDS) {
+export function matchesTokenQuery(tok: PickerToken | null | undefined, query: unknown, fields: readonly string[] = SWAP_SEARCH_FIELDS): boolean {
   const q = normalizePickerQuery(query);
   if (!q) return true;
   if (!tok) return false;
@@ -34,7 +55,15 @@ export function matchesTokenQuery(tok, query, fields = SWAP_SEARCH_FIELDS) {
 }
 
 /** 源链选择器只允许「可作为兑换源」的链；目标链选择器不做限制。 */
-export function buildPickerCatalogForSide({ catalog = [], isFromPicker = false, isOriginSupported = null } = {}) {
+export function buildPickerCatalogForSide({
+  catalog = [],
+  isFromPicker = false,
+  isOriginSupported = null
+}: {
+  catalog?: readonly PickerToken[] | null;
+  isFromPicker?: boolean;
+  isOriginSupported?: ((tok: PickerToken) => boolean) | null;
+} = {}): PickerToken[] {
   const list = Array.isArray(catalog) ? catalog : [];
   if (!isFromPicker || typeof isOriginSupported !== 'function') return list;
   return list.filter((tok) => isOriginSupported(tok));
@@ -44,8 +73,16 @@ export function buildPickerCatalogForSide({ catalog = [], isFromPicker = false, 
  * 链胶囊顺序：置顶链（可选 arc）→ 目录里出现但不在偏好表里的链。
  * @returns {{uniqueChains:string[], orderedChains:string[], availableChainSet:Set<string>}}
  */
-export function buildPickerChainOrdering({ pickerCatalog = [], isFromPicker = false, isOriginSupported = null } = {}) {
-  const supported = (ck) => (!isFromPicker || typeof isOriginSupported !== 'function' || isOriginSupported({ blockchain: ck }));
+export function buildPickerChainOrdering({
+  pickerCatalog = [],
+  isFromPicker = false,
+  isOriginSupported = null
+}: {
+  pickerCatalog?: readonly PickerToken[] | null;
+  isFromPicker?: boolean;
+  isOriginSupported?: ((tok: PickerToken) => boolean) | null;
+} = {}): { uniqueChains: string[]; orderedChains: string[]; availableChainSet: Set<string> } {
+  const supported = (ck: string) => (!isFromPicker || typeof isOriginSupported !== 'function' || isOriginSupported({ blockchain: ck }));
   const uniqueChains = Array.from(new Set(
     (Array.isArray(pickerCatalog) ? pickerCatalog : []).map((x) => x && x.blockchain).filter(Boolean)
   ));
@@ -60,9 +97,14 @@ export function buildPickerChainOrdering({ pickerCatalog = [], isFromPicker = fa
 export function resolvePickerChainFilter({
   chainFilter = 'all',
   isFromPicker = false,
-  availableChainSet = new Set(),
+  availableChainSet = new Set<string>(),
   isOriginSupported = null
-} = {}) {
+}: {
+  chainFilter?: string;
+  isFromPicker?: boolean;
+  availableChainSet?: Set<string> | null;
+  isOriginSupported?: ((tok: PickerToken) => boolean) | null;
+} = {}): string {
   const cf = chainFilter || 'all';
   if (cf === 'all') return 'all';
   const supported = (!isFromPicker || typeof isOriginSupported !== 'function' || isOriginSupported({ blockchain: cf }));
@@ -73,10 +115,15 @@ export function resolvePickerChainFilter({
 export function buildPickerChainBar({
   activeChain = 'all',
   isFromPicker = false,
-  availableChainSet = new Set(),
+  availableChainSet = new Set<string>(),
   isOriginSupported = null
-} = {}) {
-  const supported = (ck) => (!isFromPicker || typeof isOriginSupported !== 'function' || isOriginSupported({ blockchain: ck }));
+}: {
+  activeChain?: string;
+  isFromPicker?: boolean;
+  availableChainSet?: Set<string> | null;
+  isOriginSupported?: ((tok: PickerToken) => boolean) | null;
+} = {}): { pinnedVisible: string[]; tempExtraChain: string; moreOrder: string[] } {
+  const supported = (ck: string) => (!isFromPicker || typeof isOriginSupported !== 'function' || isOriginSupported({ blockchain: ck }));
   const pinnedVisible = PINNED_PICKER_CHAINS.filter(
     (ck) => supported(ck) && (ck === 'arc' || (availableChainSet && availableChainSet.has(ck)))
   );
@@ -93,16 +140,22 @@ export function buildPickerChainBar({
 }
 
 /** 自选胶囊：只保留能在当前目录里找到的自选代币（顺序按自选顺序）。 */
-export function buildFavoritePickerTokens({ favoriteTokenIds = [], pickerCatalog = [] } = {}) {
+export function buildFavoritePickerTokens({
+  favoriteTokenIds = [],
+  pickerCatalog = []
+}: {
+  favoriteTokenIds?: readonly string[] | null;
+  pickerCatalog?: readonly PickerToken[] | null;
+} = {}): { favIds: string[]; favSet: Set<string>; catalogById: Map<string, PickerToken>; favTokens: PickerToken[] } {
   const favIds = Array.isArray(favoriteTokenIds) ? favoriteTokenIds : [];
   const favSet = new Set(favIds.map((id) => String(id || '').toLowerCase()));
-  const catalogById = new Map();
+  const catalogById = new Map<string, PickerToken>();
   for (const item of (Array.isArray(pickerCatalog) ? pickerCatalog : [])) {
     if (item && item.assetId) catalogById.set(String(item.assetId).toLowerCase(), item);
   }
   const favTokens = favIds
     .map((id) => catalogById.get(String(id || '').toLowerCase()))
-    .filter(Boolean);
+    .filter(Boolean) as PickerToken[];
   return { favIds, favSet, catalogById, favTokens };
 }
 
@@ -116,10 +169,16 @@ export function buildPickerRows({
   chainFilter = 'all',
   balanceFor = null,
   limit = PICKER_ROW_LIMIT
-} = {}) {
+}: {
+  pickerCatalog?: readonly PickerToken[] | null;
+  query?: unknown;
+  chainFilter?: string | null;
+  balanceFor?: ((tok: PickerToken) => number | null) | null;
+  limit?: number;
+} = {}): TokenPickerRow[] {
   const q = normalizePickerQuery(query);
   const cf = chainFilter || 'all';
-  const rows = [];
+  const rows: TokenPickerRow[] = [];
   const list = Array.isArray(pickerCatalog) ? pickerCatalog : [];
   for (let catalogIdx = 0; catalogIdx < list.length; catalogIdx += 1) {
     const tok = list[catalogIdx];
@@ -137,12 +196,12 @@ export function buildPickerRows({
     const posB = typeof b.bal === 'number' && b.bal > 0;
     if (posA !== posB) return posA ? -1 : 1;
     if (posA && posB) {
-      const usdA = a.bal * (typeof a.tok.price === 'number' && a.tok.price > 0 ? a.tok.price : 0);
-      const usdB = b.bal * (typeof b.tok.price === 'number' && b.tok.price > 0 ? b.tok.price : 0);
+      const usdA = a.bal! * (typeof a.tok.price === 'number' && a.tok.price > 0 ? a.tok.price : 0);
+      const usdB = b.bal! * (typeof b.tok.price === 'number' && b.tok.price > 0 ? b.tok.price : 0);
       if (usdB !== usdA) return usdB - usdA;
-      if (b.bal !== a.bal) return b.bal - a.bal;
+      if (b.bal !== a.bal) return b.bal! - a.bal!;
     }
-    return a.catalogIdx - b.catalogIdx;
+    return a.catalogIdx! - b.catalogIdx!;
   });
   const max = Number.isFinite(limit) && limit > 0 ? limit : PICKER_ROW_LIMIT;
   return rows.slice(0, max);
@@ -151,7 +210,15 @@ export function buildPickerRows({
 /**
  * 限价单侧选择器行：单链目录，查询字段不含 networkName，余额优先排序。
  */
-export function buildLimitPickerRows({ catalog = [], query = '', balanceFor = null } = {}) {
+export function buildLimitPickerRows({
+  catalog = [],
+  query = '',
+  balanceFor = null
+}: {
+  catalog?: readonly PickerToken[] | null;
+  query?: unknown;
+  balanceFor?: ((tok: PickerToken) => number | null) | null;
+} = {}): TokenPickerRow[] {
   const q = normalizePickerQuery(query);
   return (Array.isArray(catalog) ? catalog : [])
     .filter((tok) => tok && matchesTokenQuery(tok, q, LIMIT_SEARCH_FIELDS))
@@ -165,18 +232,26 @@ export function buildLimitPickerRows({ catalog = [], query = '', balanceFor = nu
 }
 
 /** 是否需要触发 Solana 搜索联想（仅「全部/索拉纳」链且查询长度达标）。 */
-export function shouldSearchDynamicSolTokens({ activeChain = 'all', query = '' } = {}) {
+export function shouldSearchDynamicSolTokens({ activeChain = 'all', query = '' }: { activeChain?: string; query?: unknown } = {}): boolean {
   const q = normalizePickerQuery(query);
   return (activeChain === 'all' || activeChain === 'sol') && q.length >= PICKER_SEARCH_MIN_CHARS;
 }
 
 /** 合并新的 Solana 搜索命中（去重、保留尾部 120 条）；返回新数组，不改入参。 */
-export function mergeDynamicSolTokens({ current = [], hits = [], limit = 120 } = {}) {
-  const existing = new Set((Array.isArray(current) ? current : []).map((x) => String((x && x.assetId) || '').toLowerCase()));
+export function mergeDynamicSolTokens({
+  current = [],
+  hits = [],
+  limit = 120
+}: {
+  current?: readonly unknown[] | null;
+  hits?: readonly unknown[] | null;
+  limit?: number;
+} = {}): unknown[] {
+  const existing = new Set((Array.isArray(current) ? current : []).map((x) => String((x && (x as PickerToken).assetId) || '').toLowerCase()));
   const merged = [...(Array.isArray(current) ? current : [])];
   for (const h of Array.isArray(hits) ? hits : []) {
-    if (h && h.assetId && !existing.has(String(h.assetId).toLowerCase())) {
-      existing.add(String(h.assetId).toLowerCase());
+    if (h && (h as PickerToken).assetId && !existing.has(String((h as PickerToken).assetId).toLowerCase())) {
+      existing.add(String((h as PickerToken).assetId).toLowerCase());
       merged.push(h);
     }
   }

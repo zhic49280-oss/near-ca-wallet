@@ -67,7 +67,7 @@ describe('NEAR Chains 宿主静态 ESM 接线（唯一实现与私钥零泄漏�
   });
 
   it('nearKeys 模块与宿主解析保持一致（回归保护）', async () => {
-    await import('../../src/domain/wallet/index.mjs');
+    await import('../../src/domain/wallet/index.ts');
     const nearHost = createNearContractsHost({ rt: makeMinimalRt() }, {});
     expect(nearHost.requireNearKeysChains('probe').fetchNearAccessKeys).toBe(keysChains.fetchNearAccessKeys);
   });

@@ -40,22 +40,61 @@ export const WALLET_TRANSIENT_BALANCE_FIELDS = Object.freeze([
   '_needsSelfHealSave'
 ]);
 
-const KNOWN_LOAD_CODES = new Set([
+const KNOWN_LOAD_CODES = new Set<string>([
   WALLET_SESSION_ERRORS.LOAD_FAILED,
   WALLET_SESSION_ERRORS.LEGACY_SECRETS_BLOCKED,
   WALLET_SESSION_ERRORS.SCAN_INCOMPLETE,
   WALLET_SESSION_ERRORS.SCAN_UNAVAILABLE
 ]);
 
-const LOAD_TOAST_BY_CODE = new Map([
+const LOAD_TOAST_BY_CODE = new Map<string, string>([
   [WALLET_SESSION_ERRORS.LEGACY_SECRETS_BLOCKED, WALLET_LOAD_TOASTS.LEGACY_SECRETS_BLOCKED],
   [WALLET_SESSION_ERRORS.SCAN_INCOMPLETE, WALLET_LOAD_TOASTS.SCAN_INCOMPLETE],
   [WALLET_SESSION_ERRORS.SCAN_UNAVAILABLE, WALLET_LOAD_TOASTS.SCAN_INCOMPLETE],
   [WALLET_SESSION_ERRORS.LOAD_FAILED, WALLET_LOAD_TOASTS.LOAD_FAILED]
 ]);
 
+/** 保存判定结果。 */
+export interface WalletSaveDecision {
+  allowed: boolean;
+  mode: string;
+  writePublic: boolean;
+  writeSecret: boolean;
+  code: string;
+}
+
+/** 加载来源判定结果。 */
+export interface WalletLoadPlan {
+  source: string;
+  available: boolean;
+  parseLegacy: boolean;
+  migratedFromLegacy: boolean;
+  code: string;
+}
+
+/** 加载失败分类结果（statePatch 必须清空内存钱包）。 */
+export interface WalletLoadErrorClassification {
+  code: string;
+  blocked: boolean;
+  toast: string;
+  leakPaths: string[];
+  statePatch: {
+    wallets: unknown[];
+    walletSecrets: null;
+    activeWalletId: null;
+    walletSecretLeaks: string[] | null;
+    walletLoadError: { code: string; leakPaths: string[] };
+  };
+}
+
+/** ERC-20 余额压缩结果：链键（小写）→ 合约（小写）→ 有限数值。 */
+export type CompactedErc20Balances = Record<string, Record<string, number>>;
+
 export class WalletSessionError extends Error {
-  constructor(code, message) {
+  declare code: string;
+  declare leakPaths: string[];
+
+  constructor(code: string, message?: string) {
     super(message || code);
     this.name = 'WalletSessionError';
     this.code = code;
@@ -64,7 +103,7 @@ export class WalletSessionError extends Error {
 }
 
 /** secret 拆分/深扫能力清单：任一缺失都视为"无法确认 public 里没有 secret"。 */
-export const WALLET_SECRET_GUARD_FUNCTIONS = Object.freeze([
+export const WALLET_SECRET_GUARD_FUNCTIONS: readonly string[] = Object.freeze([
   'assertNoSecretFieldLeaks',
   'findSecretLeaks',
   'scrubSecretLeaks',
@@ -72,13 +111,13 @@ export const WALLET_SECRET_GUARD_FUNCTIONS = Object.freeze([
 ]);
 
 /** 检查 secret 守卫是否齐全（不抛错，供保存路径做能力位判断）。 */
-export function checkWalletSecretGuard(api) {
+export function checkWalletSecretGuard(api: Record<string, unknown> | null | undefined): { available: boolean; missing: string[] } {
   const missing = WALLET_SECRET_GUARD_FUNCTIONS.filter((name) => !api || typeof api[name] !== 'function');
   return { available: missing.length === 0, missing };
 }
 
 /** 要求 secret 守卫齐全；缺失时 fail-closed 抛 WALLET_SECRET_SCAN_UNAVAILABLE。 */
-export function requireWalletSecretGuard(api) {
+export function requireWalletSecretGuard(api: Record<string, unknown> | null | undefined): Record<string, unknown> | null | undefined {
   const result = checkWalletSecretGuard(api);
   if (!result.available) {
     throw new WalletSessionError(
@@ -89,9 +128,9 @@ export function requireWalletSecretGuard(api) {
   return api;
 }
 
-function leakPathsOf(err) {
+function leakPathsOf(err: { leakPaths?: unknown } | null): string[] {
   return Array.isArray(err && err.leakPaths)
-    ? err.leakPaths.filter((path) => typeof path === 'string' && path)
+    ? (err as { leakPaths: unknown[] }).leakPaths.filter((path) => typeof path === 'string' && path) as string[]
     : [];
 }
 
@@ -100,7 +139,7 @@ function leakPathsOf(err) {
  * - 未知 code / 无 err 一律归入 WALLET_LOAD_FAILED，且 blocked 恒为 true；
  * - statePatch 直接给出"必须清空内存钱包"的状态补丁，调用方不得保留旧 secret。
  */
-export function classifyWalletLoadError(err = null) {
+export function classifyWalletLoadError(err: { code?: unknown; leakPaths?: unknown } | null = null): WalletLoadErrorClassification {
   const rawCode = err && typeof err === 'object' && typeof err.code === 'string' ? err.code : '';
   const code = KNOWN_LOAD_CODES.has(rawCode) ? rawCode : WALLET_SESSION_ERRORS.LOAD_FAILED;
   const leakPaths = leakPathsOf(err);
@@ -129,8 +168,8 @@ export function classifyWalletLoadError(err = null) {
  * - vault 锁定时只写 public，不写 secret；
  * - vault 未初始化 → 旧明文模式（既有产品取舍，浏览器无插件路径）。
  */
-export function decideWalletSave(session = null) {
-  const blocked = (code) => ({
+export function decideWalletSave(session: Record<string, unknown> | null = null): WalletSaveDecision {
+  const blocked = (code: string) => ({
     allowed: false,
     mode: WALLET_SAVE_MODES.BLOCKED,
     writePublic: false,
@@ -165,8 +204,8 @@ export function decideWalletSave(session = null) {
  * 输入：{ vaultInitialized, hasVaultBlob, hasPublicBlob, splitAvailable, hasPrimaryBlob, hasLegacyBlob }
  * 任何字段不是 boolean → 直接拒绝（source='rejected'），绝不猜一个来源继续装配。
  */
-export function planWalletLoad(input = null) {
-  const rejected = (code) => ({
+export function planWalletLoad(input: Record<string, unknown> | null = null): WalletLoadPlan {
+  const rejected = (code: string) => ({
     source: 'rejected',
     available: false,
     parseLegacy: false,
@@ -196,8 +235,8 @@ export function planWalletLoad(input = null) {
 }
 
 /** 旧 erc20 余额表压缩（键统一小写，只留有限数值）。 */
-export function compactErc20Balances(rawMap) {
-  const out = {};
+export function compactErc20Balances(rawMap: Record<string, unknown> | null | undefined): CompactedErc20Balances {
+  const out: CompactedErc20Balances = {};
   if (!rawMap || typeof rawMap !== 'object') return out;
   for (const [key, value] of Object.entries(rawMap)) {
     if (value && typeof value === 'object') {
@@ -225,15 +264,23 @@ export function compactErc20Balances(rawMap) {
  * 落盘载荷整形：剔除瞬时余额字段 + 压缩 erc20 余额。
  * wallets 不是数组 / 压缩函数缺失 → 返回 null（调用方必须放弃本次写盘，不能写空数组覆盖存储）。
  */
-export function buildWalletStoragePayload({ wallets, activeWalletId = null, compactErc20 = compactErc20Balances } = {}) {
+export function buildWalletStoragePayload({
+  wallets,
+  activeWalletId = null,
+  compactErc20 = compactErc20Balances
+}: {
+  wallets?: unknown;
+  activeWalletId?: unknown;
+  compactErc20?: unknown;
+} = {}): { wallets: unknown[]; activeWalletId: unknown } | null {
   if (!Array.isArray(wallets)) return null;
   if (typeof compactErc20 !== 'function') return null;
   return {
     wallets: wallets.map((wallet) => {
       if (!wallet || typeof wallet !== 'object') return wallet;
-      const copy = { ...wallet };
+      const copy = { ...(wallet as Record<string, unknown>) };
       for (const key of WALLET_TRANSIENT_BALANCE_FIELDS) delete copy[key];
-      copy.erc20Balances = compactErc20(wallet.erc20Balances);
+      copy.erc20Balances = (compactErc20 as (rawMap: unknown) => unknown)(wallet.erc20Balances);
       return copy;
     }),
     activeWalletId: activeWalletId === undefined ? null : activeWalletId
@@ -245,7 +292,17 @@ export function buildWalletStoragePayload({ wallets, activeWalletId = null, comp
  * - 投影函数缺失 → 抛 PUBLIC_PROJECTION_UNAVAILABLE（不装配未拆分的记录）；
  * - 没有可识别身份的记录直接跳过（宁可不显示，也不装配身份不明记录）。
  */
-export function buildPublicWalletIndex({ records, requestedActiveId = '', normalizeRecord, toPublicRecord } = {}) {
+export function buildPublicWalletIndex({
+  records,
+  requestedActiveId = '',
+  normalizeRecord,
+  toPublicRecord
+}: {
+  records?: unknown;
+  requestedActiveId?: unknown;
+  normalizeRecord?: unknown;
+  toPublicRecord?: unknown;
+} = {}): { wallets: Record<string, unknown>[]; activeWalletId: unknown; selfHealed: boolean } {
   if (typeof normalizeRecord !== 'function' || typeof toPublicRecord !== 'function') {
     throw new WalletSessionError(
       WALLET_SESSION_ERRORS.PUBLIC_PROJECTION_UNAVAILABLE,
@@ -253,18 +310,18 @@ export function buildPublicWalletIndex({ records, requestedActiveId = '', normal
     );
   }
   const list = Array.isArray(records) ? records : [];
-  const wallets = [];
+  const wallets: Record<string, unknown>[] = [];
   const seen = new Set();
   let selfHealed = false;
 
   for (const item of list) {
-    const normalized = normalizeRecord(item);
+    const normalized = (normalizeRecord as (entry: unknown) => Record<string, unknown> | null | undefined)(item);
     if (!normalized) continue;
     if (normalized._needsSelfHealSave === true) {
       selfHealed = true;
       delete normalized._needsSelfHealSave;
     }
-    const projected = toPublicRecord(normalized);
+    const projected = (toPublicRecord as (entry: Record<string, unknown>) => { publicRecord?: Record<string, unknown> | null } | null | undefined)(normalized);
     const publicRecord = projected && projected.publicRecord;
     if (!publicRecord || typeof publicRecord !== 'object') continue;
     const dedupeKey = String(
@@ -282,7 +339,15 @@ export function buildPublicWalletIndex({ records, requestedActiveId = '', normal
 }
 
 /** 迁移/自愈后是否还需要补写一次存储（空钱包列表不写，避免抹掉用户数据）。 */
-export function shouldPersistAfterLoad({ migratedFromLegacy = false, selfHealed = false, walletCount = 0 } = {}) {
+export function shouldPersistAfterLoad({
+  migratedFromLegacy = false,
+  selfHealed = false,
+  walletCount = 0
+}: {
+  migratedFromLegacy?: unknown;
+  selfHealed?: unknown;
+  walletCount?: unknown;
+} = {}): boolean {
   if (typeof migratedFromLegacy !== 'boolean' || typeof selfHealed !== 'boolean') return false;
   const count = Number(walletCount);
   if (!Number.isInteger(count) || count <= 0) return false;

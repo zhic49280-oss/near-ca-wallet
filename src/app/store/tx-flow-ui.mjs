@@ -7,9 +7,9 @@
 // 无真实 DOM 不渲染（Node 单测依赖）：hasMountTarget() 必须是 Preact 能真正挂载时才为 true；
 // 不可挂载时 createStepper 返回空操作 stub，绝不写进 DOM。
 import { h, render } from 'preact';
-import { createTxFlowUiController } from '../../domain/wallet/tx-flow/ui-controller.mjs';
-import * as txFlowDomain from '../../domain/wallet/tx-flow.mjs';
-import * as txFlowPlanDomain from '../../domain/wallet/tx-flow-plan.mjs';
+import { createTxFlowUiController } from '../../domain/wallet/tx-flow/ui-controller.ts';
+import * as txFlowDomain from '../../domain/wallet/tx-flow.ts';
+import * as txFlowPlanDomain from '../../domain/wallet/tx-flow-plan.ts';
 import { TxFlowModal } from '../components/TxFlowModals.jsx';
 import { hasRealDocument, isRealDomNode } from '../components/realDom.js';
 import { isPanelSlotRegistered, setPanelProps } from './useWalletStore.js';

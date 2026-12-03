@@ -14,7 +14,7 @@ import {
   shouldSearchDynamicSolTokens,
   mergeDynamicSolTokens,
   buildPickerRows
-} from './token-picker.mjs';
+} from './token-picker.ts';
 import { parseScannedPayload } from './wc-pairing.ts';
 
 export const PICKER_CHAIN_STORAGE_KEY = 'near_ca_swap_picker_chain';

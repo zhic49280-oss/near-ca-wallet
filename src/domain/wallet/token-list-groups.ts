@@ -6,21 +6,90 @@ import {
   NEAR_NEP141_DEFS,
   NEAR_NEP141_META,
   NATIVE_L1_SYMBOLS
-} from './token-list-tables.mjs';
+} from './token-list-tables.ts';
+import type { NearNep141MetaEntry } from './token-list-tables.ts';
 
-function finiteOrNull(value) {
+/** 聚合条目（余额/价格为未知时保持 null）。 */
+export interface AssetGroupEntry {
+  id: string;
+  kind: string;
+  isNative: boolean;
+  blockchain: string;
+  networkName: unknown;
+  assetId: unknown;
+  dexAssetId?: unknown;
+  contractAddress?: unknown;
+  decimals: unknown;
+  balance: number | null;
+  token: unknown;
+}
+
+/** 符号分组（未做可见性过滤/排序）。 */
+export interface AssetGroup {
+  symbolKey: string;
+  symbol: unknown;
+  primaryToken: unknown;
+  price: number | null;
+  entries: AssetGroupEntry[];
+  items: AssetGroupEntry[];
+  totalBalance: number | null;
+  totalUsd: number | null;
+}
+
+/** 聚合依赖（目录/价格/链名/ERC-20 余额由调用方注入）。 */
+export interface TokenListDeps {
+  dexChainTokens?: Record<string, readonly Record<string, unknown>[]> | null;
+  unifiedCoreTokens?: readonly Record<string, unknown>[] | null;
+  liveTokens?: readonly Record<string, unknown>[] | null;
+  priceFor?: unknown;
+  chainNameFor?: unknown;
+  erc20BalanceFor?: unknown;
+  dustThreshold?: unknown;
+}
+
+/** 聚合读取的钱包字段（只声明本模块用到的键，其余字段原样忽略）。 */
+export interface TokenListWalletLike {
+  nativeBalances?: Record<string, unknown> | null;
+  nearNep141Balances?: Record<string, Nep141EntryLike | null | undefined> | null;
+  splBalances?: Record<string, unknown> | null;
+  [key: string]: unknown;
+}
+
+/** 归一化后的依赖（能力缺失时用安全默认值，不猜数据）。 */
+interface NormalizedTokenListDeps {
+  dexChainTokens: Record<string, readonly Record<string, unknown>[]>;
+  unifiedCoreTokens: readonly Record<string, unknown>[];
+  liveTokens: readonly Record<string, unknown>[];
+  priceFor: (sym: unknown) => number | null;
+  chainNameFor: (chain: string) => string;
+  erc20BalanceFor: (wallet: unknown, chain: string, contract: string) => number | null;
+}
+
+/** NEAR NEP-141 余额条目（只读本模块用到的字段）。 */
+interface Nep141EntryLike {
+  formatted?: unknown;
+  symbol?: unknown;
+  decimals?: unknown;
+  icon?: unknown;
+}
+
+function finiteOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function normalizeDeps(deps = {}) {
+function normalizeDeps(deps: TokenListDeps = {}): NormalizedTokenListDeps {
   const d = deps || {};
   return {
-    dexChainTokens: (d.dexChainTokens && typeof d.dexChainTokens === 'object') ? d.dexChainTokens : {},
+    dexChainTokens: (d.dexChainTokens && typeof d.dexChainTokens === 'object')
+      ? d.dexChainTokens as Record<string, readonly Record<string, unknown>[]>
+      : {},
     unifiedCoreTokens: Array.isArray(d.unifiedCoreTokens) ? d.unifiedCoreTokens : [],
     liveTokens: Array.isArray(d.liveTokens) ? d.liveTokens : [],
-    priceFor: typeof d.priceFor === 'function' ? d.priceFor : () => null,
-    chainNameFor: typeof d.chainNameFor === 'function' ? d.chainNameFor : () => '',
-    erc20BalanceFor: typeof d.erc20BalanceFor === 'function' ? d.erc20BalanceFor : () => null
+    priceFor: typeof d.priceFor === 'function' ? d.priceFor as (sym: unknown) => number | null : () => null,
+    chainNameFor: typeof d.chainNameFor === 'function' ? d.chainNameFor as (chain: string) => string : () => '',
+    erc20BalanceFor: typeof d.erc20BalanceFor === 'function'
+      ? d.erc20BalanceFor as (wallet: unknown, chain: string, contract: string) => number | null
+      : () => null
   };
 }
 
@@ -28,12 +97,12 @@ function normalizeDeps(deps = {}) {
  * 聚合「符号 → 多链余额条目」分组（未做可见性过滤/排序）。
  * 每个 group：{ symbolKey, symbol, primaryToken, price, entries, items, totalBalance, totalUsd }
  */
-export function buildAllOnChainAssetGroups(wallet, deps = {}) {
+export function buildAllOnChainAssetGroups(wallet: TokenListWalletLike | null, deps: TokenListDeps = {}): AssetGroup[] {
   const { dexChainTokens, unifiedCoreTokens, liveTokens, priceFor, chainNameFor, erc20BalanceFor } = normalizeDeps(deps);
   if (!wallet) return [];
 
-  const groupsMap = new Map();
-  const ensureGroup = (sym) => {
+  const groupsMap = new Map<string, AssetGroup>();
+  const ensureGroup = (sym: unknown) => {
     const key = String(sym || '').toUpperCase();
     if (!groupsMap.has(key)) {
       groupsMap.set(key, {
@@ -47,7 +116,7 @@ export function buildAllOnChainAssetGroups(wallet, deps = {}) {
         totalUsd: null
       });
     }
-    return groupsMap.get(key);
+    return groupsMap.get(key) as AssetGroup;
   };
 
   // 1. 原生 L1/L2 链余额
@@ -109,16 +178,16 @@ export function buildAllOnChainAssetGroups(wallet, deps = {}) {
 
   // 2b. 其余持有的 NEAR NEP-141 生态/LST 代币（RHEA/xRHEA/stNEAR/…）
   const seenNearContracts = new Set(NEAR_NEP141_DEFS.map((x) => x.contract));
-  const nearMetaLookup = Object.assign({}, NEAR_NEP141_META);
+  const nearMetaLookup: Record<string, NearNep141MetaEntry> = Object.assign({}, NEAR_NEP141_META);
   const allNearDexList = (dexChainTokens && dexChainTokens.near) || [];
   for (const dt of allNearDexList) {
-    if (dt && dt.contractAddress && !nearMetaLookup[dt.contractAddress]) {
-      nearMetaLookup[dt.contractAddress] = { sym: dt.symbol, decimals: dt.decimals || 18, token: dt };
+    if (dt && dt.contractAddress && !nearMetaLookup[dt.contractAddress as string]) {
+      nearMetaLookup[dt.contractAddress as string] = { sym: dt.symbol, decimals: dt.decimals || 18, token: dt };
     }
   }
   for (const lt of liveTokens) {
-    if (lt && String(lt.blockchain || '').toLowerCase() === 'near' && lt.contractAddress && !nearMetaLookup[lt.contractAddress]) {
-      nearMetaLookup[lt.contractAddress] = {
+    if (lt && String(lt.blockchain || '').toLowerCase() === 'near' && lt.contractAddress && !nearMetaLookup[lt.contractAddress as string]) {
+      nearMetaLookup[lt.contractAddress as string] = {
         sym: lt.symbol,
         decimals: typeof lt.decimals === 'number' ? lt.decimals : 18,
         token: lt
@@ -126,14 +195,14 @@ export function buildAllOnChainAssetGroups(wallet, deps = {}) {
     }
   }
   if (wallet.nearNep141Balances && typeof wallet.nearNep141Balances === 'object') {
-    for (const [cid, nepEntry] of Object.entries(wallet.nearNep141Balances)) {
+    for (const [cid, nepEntry] of Object.entries(wallet.nearNep141Balances as Record<string, Nep141EntryLike>)) {
       if (!cid || seenNearContracts.has(cid) || cid === 'wrap.near') continue;
       const fmt = nepEntry && typeof nepEntry.formatted === 'number' && Number.isFinite(nepEntry.formatted)
         ? nepEntry.formatted
         : null;
-      if (!(fmt > 0)) continue;
+      if (!(fmt! > 0)) continue;
       seenNearContracts.add(cid);
-      const info = nearMetaLookup[cid] || {};
+      const info = nearMetaLookup[cid] || ({} as NearNep141MetaEntry);
       const sym = nepEntry.symbol || info.sym || (cid.split('.')[0] || 'NEAR').toUpperCase();
       const dec = typeof nepEntry.decimals === 'number' ? nepEntry.decimals : (info.decimals || 18);
       const grp = ensureGroup(sym);
@@ -178,7 +247,7 @@ export function buildAllOnChainAssetGroups(wallet, deps = {}) {
         (chainKey === 'arc' && contract.toLowerCase() === '0x3600000000000000000000000000000000000000');
       if (isNativeSentinel) continue;
 
-      let bal = null;
+      let bal: number | null = null;
       if (chainKey === 'sol') {
         const splVal = wallet.splBalances && wallet.splBalances[contract];
         if (typeof splVal === 'number' && Number.isFinite(splVal)) bal = splVal;

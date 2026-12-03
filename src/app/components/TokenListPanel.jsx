@@ -5,7 +5,7 @@ import { useLang } from '../store/useWalletStore.js';
 /**
  * 首页聚合资产列表（`#home-unified-asset-list`）—— 视图唯一实现。
  *
- * 数据链路：旧分片 `050-token-list` 只把 Domain（`src/domain/wallet/token-list.mjs`）算好的
+ * 数据链路：旧分片 `050-token-list` 只把 Domain（`src/domain/wallet/token-list.ts`）算好的
  * `{ mainGroups, dustGroups, dustTotalUsd, portfolioUsd }` 推过来；组件不重算聚合、可见性、
  * 排序与小额资产拆分，金额/价格/USD 一律用旧层注入的格式化函数（未知值 `--`，绝不写 0 冒充）。
  *

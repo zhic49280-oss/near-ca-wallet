@@ -1,11 +1,11 @@
 // UI 层 · 多链余额同步的 DOM 编排与视图回调（迁移自 legacy/modules/balance-sync.mjs）。
-// 纯逻辑（刷新闸门/陈旧守卫/扇出计划/价格索引/对账）在 src/domain/wallet/{balance-sync,balance-sync-flow,balances}.mjs，
+// 纯逻辑（刷新闸门/陈旧守卫/扇出计划/价格索引/对账）在 src/domain/wallet/{balance-sync,balance-sync-flow,balances}.ts，
 // 本模块静态 import（UI → Domain）并只保留 DOM、Toast、下拉刷新与视图回调；
 // 并发上限与单飞由 UI 组合根注入的 src/infra/balance-fanout.mjs 实例提供（UI 不直接 import Infra）。
 // 红线：失败链保持 null（UI 显示 --，绝不写 0）；后台静默同步绝不锁死用户手动下拉刷新。
 // 宿主依赖由 store/wallet-host.mjs 装配注入；模块不再向 globalThis 发布桥。
 
-import * as balanceSyncDomain from '../../domain/wallet/balance-sync.mjs';
+import * as balanceSyncDomain from '../../domain/wallet/balance-sync.ts';
 import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.ts';
 import * as balanceAggregate from '../../domain/wallet/balances.ts';
 import { legacyHostPort } from './host-ports.mjs';

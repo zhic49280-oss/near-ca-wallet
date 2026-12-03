@@ -3,7 +3,7 @@
 // 类型口径：金额与价格一律保持 number（与迁移前同一批十进制数值），本模块不做最小单位换算，
 // 只做「读链上返回值 → 写入钱包字段 / 展示」的编排，因此精度与舍入路径零变化；
 // 所有宿主副作用（DOM、State、Chains 抓取）仍由 ports 注入，Domain 保持纯编排。
-import * as defaultBalanceSync from './balance-sync.mjs';
+import * as defaultBalanceSync from './balance-sync.ts';
 import * as defaultBalanceAggregate from './balances.ts';
 import type {
   AppliedChainBalances,

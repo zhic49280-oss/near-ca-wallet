@@ -3,7 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
 import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.ts';
-import * as onboarding from '../../src/domain/wallet/onboarding.mjs';
+import * as onboarding from '../../src/domain/wallet/onboarding.ts';
 
 // 用构建后的 infra 包（与浏览器同一份 crypto 引擎 + 完整 BIP-39 词库），
 // 直接 import ESM 源时 Node 端词库可能未加载，会把合法助记词误判为校验和失败。

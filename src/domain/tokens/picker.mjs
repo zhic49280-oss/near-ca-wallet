@@ -8,7 +8,7 @@
 // 端口全部由调用方注入：Domain 不 import UI/Infra，也不读 globalThis.NearCA*。
 
 import { createTokenPickerController } from '../wallet/picker-qr-controller.ts';
-import * as tokenPickerDomain from '../wallet/token-picker.mjs';
+import * as tokenPickerDomain from '../wallet/token-picker.ts';
 import * as limitTokenSelect from '../limit/token-select.ts';
 
 /** 控制器依赖的 Domain 单例（静态 import；迁移前的 运行期 require/全局桥回退已删除）。 */

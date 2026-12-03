@@ -10,7 +10,7 @@ import {
   nearKeyPermissionTag,
   normalizeNearKeysForDisplay,
   parseNearKeyRef
-} from '../../src/domain/wallet/near-keys.mjs';
+} from '../../src/domain/wallet/near-keys.ts';
 import { base58Decode, base58Encode } from '../../src/chains/near/transfer.ts';
 
 const FULL_PK = 'ed25519:3D4YudUahN1nawWogh8pAKSj92s7UbwLLAt1bGDT1Fy7';

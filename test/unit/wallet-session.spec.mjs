@@ -14,8 +14,8 @@ import {
   planWalletLoad,
   requireWalletSecretGuard,
   shouldPersistAfterLoad
-} from '../../src/domain/wallet/session.mjs';
-import { splitWalletRecord } from '../../src/domain/wallet/wallet-record.mjs';
+} from '../../src/domain/wallet/session.ts';
+import { splitWalletRecord } from '../../src/domain/wallet/wallet-record.ts';
 import { findSecretLeaks } from '../../src/domain/wallet/secret-scan.ts';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

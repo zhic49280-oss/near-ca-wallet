@@ -452,4 +452,4 @@ export function createMiningController(runtime: MiningControllerRuntime = {} as 
 
 // 交易预览/步骤条控制器已迁至 src/domain/wallet/tx-flow/ui-controller.mjs；这里保留同名出口，
 // 让既有消费者（domain/tools/index.ts → NearCAExecution.toolsUi）继续取到同一实现。
-export { createTxFlowUiController } from '../wallet/tx-flow/ui-controller.mjs';
+export { createTxFlowUiController } from '../wallet/tx-flow/ui-controller.ts';

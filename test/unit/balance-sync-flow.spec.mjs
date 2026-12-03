@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createPendingSpendStore } from '../../src/domain/wallet/balance-sync.mjs';
+import { createPendingSpendStore } from '../../src/domain/wallet/balance-sync.ts';
 import {
   CHAIN_FETCH_TIMEOUT_MS,
   createBalanceSyncState,
