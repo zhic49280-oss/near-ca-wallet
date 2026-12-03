@@ -2,7 +2,7 @@
  * Chains · Hyperliquid HTTP 传输（Info / Exchange 请求）。
  * 依赖规则：Chains 不依赖 UI / Domain；HTTP 传输支持端口注入，默认回退同层以下 Infra http.mjs。
  */
-import { requestJson as infraRequestJson, ERR_TIMEOUT, ERR_ABORTED } from '../../infra/http.mjs';
+import { requestJson as infraRequestJson, ERR_TIMEOUT, ERR_ABORTED } from '../../infra/http.ts';
 import { HL_API_URL, HL_DEFAULT_TIMEOUT_MS } from './constants.ts';
 
 /** 用户文案注入端口（默认原样返回中文）。 */

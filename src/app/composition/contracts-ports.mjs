@@ -18,7 +18,7 @@ import * as earnPositions from '../../domain/earn/positions.ts';
 import * as earnErrors from '../../domain/earn/errors.ts';
 import * as sendDomain from '../../domain/send/index.mjs';
 import * as nearStorageTools from '../../domain/tools/index.ts';
-import * as infraNamespace from '../../infra/index.mjs';
+import * as infraNamespace from '../../infra/index.ts';
 import { crypto } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import { NearCAIntents as intents } from '../store/intents.mjs';

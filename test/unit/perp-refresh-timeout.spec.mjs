@@ -2,7 +2,7 @@
 // 在途去重会让「正在加载…」永久卡死。执行器必须给单次取数加死线并解锁 in-flight。
 import { describe, expect, it } from 'vitest';
 import { createPerpRefreshRunner, PERP_REQUEST_TIMEOUT_MS } from '../../src/infra/hyperliquid/perp-refresh.mjs';
-import * as infraBoot from '../../src/infra/boot.mjs';
+import * as infraBoot from '../../src/infra/boot.ts';
 
 const never = () => new Promise(() => {});
 

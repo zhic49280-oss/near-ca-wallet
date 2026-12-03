@@ -19,7 +19,7 @@ import * as wcNearPorts from '../../src/chains/near/wc-ports.ts';
 import * as wcEvmSigner from '../../src/chains/evm/wc-signer.ts';
 import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../src/chains/near/wc-signer.ts';
-import { hasWebAuthnCredentials, isFileProtocol, resolveRpId } from '../../src/infra/security/device-auth.mjs';
+import { hasWebAuthnCredentials, isFileProtocol, resolveRpId } from '../../src/infra/security/device-auth.ts';
 
 const EVM_ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
 const WALLET = { id: 'w_wc', name: 'WC Wallet', evmAddress: EVM_ADDRESS, mpcEvmAddress: EVM_ADDRESS, solAddress: '', nearNamedAccount: 'alice.near' };

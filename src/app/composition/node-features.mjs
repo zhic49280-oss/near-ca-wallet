@@ -4,7 +4,7 @@ import './node-intents-prime.mjs';
 import './index.mjs';
 import { registerLoadedFeature } from '../store/feature-loader.mjs';
 import { registerLegacyHostPorts } from '../store/host-ports.mjs';
-import * as infraNamespace from '../../infra/index.mjs';
+import * as infraNamespace from '../../infra/index.ts';
 import * as perpsFeature from './features/perps.mjs';
 import * as earnFeature from './features/earn.mjs';
 import * as limitFeature from './features/limit.mjs';

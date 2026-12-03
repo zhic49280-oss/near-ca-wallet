@@ -11,7 +11,7 @@ import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.ts
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
 import { EVM_CHAINS } from '../../src/chains/evm/registry.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
-import { STAKING_POOLS, findStakingPool } from '../../src/infra/staking-pools.mjs';
+import { STAKING_POOLS, findStakingPool } from '../../src/infra/staking-pools.ts';
 import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.ts';
 import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';

@@ -19,7 +19,7 @@ import { patchLifecyclePorts } from '../../store/lifecycle.mjs';
 import { attachContractsSubHosts, patchContractsDomainPorts } from '../contracts-ports-boot.mjs';
 import { createNearStakingContractsHost } from '../../../chains/near/staking-contracts-host.ts';
 import { createNearStorageContractsHost } from '../../../chains/near/storage-contracts-host.ts';
-import * as stakingPoolsModule from '../../../infra/staking-pools.mjs';
+import * as stakingPoolsModule from '../../../infra/staking-pools.ts';
 import {
   registerLazyPanel,
   registerLazySheetGroup,

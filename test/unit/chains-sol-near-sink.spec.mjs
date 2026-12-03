@@ -8,7 +8,7 @@ import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-h
 import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.ts';
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.ts';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
-import * as infraMod from '../../src/infra/index.mjs';
+import * as infraMod from '../../src/infra/index.ts';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 

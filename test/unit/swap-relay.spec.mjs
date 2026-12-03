@@ -1,7 +1,7 @@
 // 真实行为测试：src/domain/swap/relay.ts（阶段判定 / 候选选择 / 金额与手续费对账 /
 // 状态机与超时恢复 / 幂等去重 / NEP-413 发布决策）+ 跨链中继接线。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as realInfra from '../../src/infra/index.mjs';
+import * as realInfra from '../../src/infra/index.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import * as relay from '../../src/domain/swap/relay.ts';
 import {

@@ -3,7 +3,7 @@
 // 2) 040「0 额度直接拒」：校验在发网络请求前完成；
 // 3) 045「dry 报价超时预算来自 Domain」：/api/swap/quote 收到 7000ms，净额/手续费由 Domain 拼装。
 import { describe, expect, it, vi } from 'vitest';
-import * as realInfra from '../../src/infra/index.mjs';
+import * as realInfra from '../../src/infra/index.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
 import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.ts';

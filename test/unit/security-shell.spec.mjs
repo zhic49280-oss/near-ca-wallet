@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as securityHost from '../../src/app/store/security-host.mjs';
-import * as deviceAuth from '../../src/infra/security/device-auth.mjs';
+import * as deviceAuth from '../../src/infra/security/device-auth.ts';
 import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
-import * as infra from '../../src/infra/index.mjs';
+import * as infra from '../../src/infra/index.ts';
 import { legacySurface } from '../../src/app/composition/nearca-ui.mjs';
 
 const LOCK_IDS = ['app-lock-overlay', 'app-lock-status', 'btn-app-lock-unlock', 'app-privacy-shield'];
@@ -181,7 +181,7 @@ describe('认证结果对象只含设备原生语义', () => {
     const layers = [
       await import('../../src/app/store/security.mjs'),
       await import('../../src/domain/wallet/security.ts'),
-      await import('../../src/infra/security/device-auth.mjs')
+      await import('../../src/infra/security/device-auth.ts')
     ];
     for (const mod of layers) {
       expect(Object.keys(mod).filter((key) => /^(pin|password)/i.test(key))).toEqual([]);

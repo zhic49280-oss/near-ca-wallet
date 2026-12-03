@@ -1,10 +1,10 @@
 // 基础设施层统一出口。旧脚本通过 scripts/build-infra.js 打成 src/infra.js（全局 NearCAInfra）后使用。
-export * from './http.mjs';
+export * from './http.ts';
 export * from './rpc-pool.ts';
-export * from './balance-fanout.mjs';
+export * from './balance-fanout.ts';
 export * from './prices.ts';
 export * from './prices-catalog.ts';
-export * from './prices-arc.mjs';
+export * from './prices-arc.ts';
 export * from './oneclick.ts';
 export * from './token-catalog.ts';
 // 代币注册表（原 src/parts/token-registry/ 六片的唯一实现）：图标数据 / 本地图标 / 图标工具 /
@@ -19,14 +19,14 @@ export * from './token-catalog-dex.ts';
 export * from './token-catalog-index.ts';
 // 质押/理财池静态表（原 src/parts/chain-contracts/010-staking-pools-data.part.js 的唯一实现）。
 // 旧分片只保留 `STAKING_POOLS` 引用转发（同一数组引用，指标回填对旧消费者立即可见）。
-export * from './staking-pools.mjs';
-export * from './bridges.mjs';
+export * from './staking-pools.ts';
+export * from './bridges.ts';
 export * from './storage/index.mjs';
 export * from './vault/index.mjs';
 // 内置 DApp 浏览器的基础设施（原生壳桥 / 连接记录持久化 / NEAR 账户发现）。旧分片 235 只做薄 delegate。
-export * from './dapp-native-bridge.mjs';
-export * from './dapp-storage.mjs';
-export * from './dapp-account-discovery.mjs';
+export * from './dapp-native-bridge.ts';
+export * from './dapp-storage.ts';
+export * from './dapp-account-discovery.ts';
 // Hyperliquid 永续实时行情 WS 会话（连接/订阅/心跳/退避重连/轮询节奏）。旧分片 163 只做桌面接线。
 export * from './hyperliquid/perp-ws-feed.mjs';
 // WalletConnect SDK 生命周期 / 超时 / 元数据 / 会话钱包缓存（旧分片 229/230 只做薄接线）。
@@ -41,6 +41,6 @@ export { crypto, clearPbkdf2Cache } from './crypto/index.mjs';
 // 浏览器脚本懒加载调度（缓存 / 并发去重 / 超时 / 失败逐出）与底部面板堆叠 / 滚动锁登记
 // （原 ui-controller/000-core 的内联规则）。旧分片 000-core 只保留 DOM 端口适配；
 // 浏览器经 globalThis.NearCAInfra 取用，Node 单测直接 require/import 本模块。
-export * from './lazy-script-loader.mjs';
-export * from './sheet-registry.mjs';
+export * from './lazy-script-loader.ts';
+export * from './sheet-registry.ts';
 

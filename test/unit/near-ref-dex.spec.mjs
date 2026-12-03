@@ -4,7 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as refDexMod from '../../src/chains/near/ref-dex.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.ts';
-import * as infraMod from '../../src/infra/index.mjs';
+import * as infraMod from '../../src/infra/index.ts';
 
 vi.mock('../../src/chains/near/ref-dex.ts', { spy: true });
 import {

@@ -10,7 +10,7 @@ import * as amountsBaseUnits from '../../domain/amounts/base-units.ts';
 import * as amountsGasPlan from '../../domain/amounts/gas-plan.ts';
 import * as amountsGasService from '../../domain/amounts/gas-estimate-service.ts';
 import * as sendDomain from '../../domain/send/index.mjs';
-import * as infraNamespace from '../../infra/boot.mjs';
+import * as infraNamespace from '../../infra/boot.ts';
 import { crypto } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import { NearCAIntents as intents } from '../store/intents.mjs';

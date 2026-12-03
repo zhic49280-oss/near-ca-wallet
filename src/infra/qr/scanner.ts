@@ -7,33 +7,83 @@
 // 约束：
 // - jsQR 只在运行时经注入的 `ensureJsQrLoaded()` 动态加载（src/jsqr-lazy.js 是构建产物，禁止静态 import）；
 // - 本层不 import 任何 app/domain/chains 模块，也不读 globalThis.NearCA*（只读浏览器厂商全局 BarcodeDetector/jsQR）。
+//
+// 类型口径：检测节奏（220ms / 260ms）、facingMode、错误文案与降级返回值逐字不变。
+
+/** jsQR 解码结果（只用到 data）。 */
+export interface JsQrResult {
+  data?: string;
+}
+
+/** jsQR 解码函数签名。 */
+export type JsQrFn = (data: Uint8ClampedArray, width: number, height: number) => JsQrResult | null;
+
+/** BarcodeDetector 单条检测结果。 */
+export interface BarcodeDetection {
+  rawValue?: string;
+}
+
+/** BarcodeDetector 最小面（厂商全局，不在 lib.dom 里）。 */
+export interface BarcodeDetectorLike {
+  detect(source: unknown): Promise<BarcodeDetection[]>;
+}
+
+/** BarcodeDetector 构造器（options 只用到 formats）。 */
+export type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
+
+/** 扫码硬件端口注入（缺省时按无摄像头环境降级）。 */
+export interface QrHardwarePorts {
+  /** 当前 <video> 元素（可为 null）。 */
+  getVideoEl?(): HTMLVideoElement | null;
+  /** 动态加载 jsQR（构建产物，禁止静态 import）。 */
+  ensureJsQrLoaded?(): Promise<JsQrFn | null>;
+  [port: string]: unknown;
+}
+
+/** 相册图片解码结果。 */
+export interface QrImageDecodeResult {
+  supported: boolean;
+  rawQr: string;
+}
+
+/** 扫码硬件对外表面。 */
+export interface QrHardware {
+  hasCameraSupport(): boolean;
+  requestCameraStream(): Promise<MediaStream>;
+  attachStreamAndPlay(stream: MediaStream): Promise<void>;
+  stopStreamResources(): void;
+  bindVisibilityHandler(): void;
+  startCameraLoop(onDetected: (rawQr: string) => unknown, isHandling: () => boolean): Promise<'active' | 'unsupported'>;
+  decodeImageFile(file: Blob): Promise<QrImageDecodeResult>;
+}
 
 /**
- * @param {object} ports getVideoEl() → 当前 <video> 元素（可为 null）；ensureJsQrLoaded() → Promise<jsQR fn|null>
+ * @param ports getVideoEl() → 当前 <video> 元素（可为 null）；ensureJsQrLoaded() → Promise<jsQR fn|null>
  */
-export function createQrHardware(ports = {}) {
+export function createQrHardware(ports: QrHardwarePorts = {}): QrHardware {
   const p = ports && typeof ports === 'object' ? ports : {};
   const getVideoEl = typeof p.getVideoEl === 'function' ? p.getVideoEl : () => null;
   const ensureJsQrLoaded = typeof p.ensureJsQrLoaded === 'function' ? p.ensureJsQrLoaded : async () => null;
 
-  const getDocument = () => (typeof document !== 'undefined' ? document : null);
-  const getNavigator = () => (typeof navigator !== 'undefined' ? navigator : null);
-  const getDetectorCtor = () => (typeof window !== 'undefined' && window.BarcodeDetector)
-    || (typeof globalThis !== 'undefined' && globalThis.BarcodeDetector);
-  const getJsQrGlobal = () => (typeof window !== 'undefined' && window.jsQR)
-    || (typeof globalThis !== 'undefined' && globalThis.jsQR)
+  const getDocument = (): Document | null => (typeof document !== 'undefined' ? document : null);
+  const getNavigator = (): Navigator | null => (typeof navigator !== 'undefined' ? navigator : null);
+  const getDetectorCtor = (): BarcodeDetectorCtor | null => (typeof window !== 'undefined' && (window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector)
+    || (typeof globalThis !== 'undefined' && (globalThis as unknown as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector)
+    || null;
+  const getJsQrGlobal = (): JsQrFn | null => (typeof window !== 'undefined' && (window as unknown as { jsQR?: JsQrFn }).jsQR)
+    || (typeof globalThis !== 'undefined' && (globalThis as unknown as { jsQR?: JsQrFn }).jsQR)
     || null;
 
-  let mediaStream = null;
-  let scanTimer = null;
-  let visibilityListener = null;
+  let mediaStream: MediaStream | null = null;
+  let scanTimer: ReturnType<typeof setInterval> | null = null;
+  let visibilityListener: (() => void) | null = null;
 
-  function hasCameraSupport() {
+  function hasCameraSupport(): boolean {
     const nav = getNavigator();
     return Boolean(nav && nav.mediaDevices && typeof nav.mediaDevices.getUserMedia === 'function' && getVideoEl());
   }
 
-  function requestCameraStream() {
+  function requestCameraStream(): Promise<MediaStream> {
     const nav = getNavigator();
     if (!nav || !nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== 'function') {
       return Promise.reject(new Error('Camera unavailable'));
@@ -41,7 +91,7 @@ export function createQrHardware(ports = {}) {
     return nav.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
   }
 
-  async function attachStreamAndPlay(stream) {
+  async function attachStreamAndPlay(stream: MediaStream): Promise<void> {
     const videoEl = getVideoEl();
     mediaStream = stream;
     if (videoEl) {
@@ -50,7 +100,7 @@ export function createQrHardware(ports = {}) {
     }
   }
 
-  function stopStreamResources() {
+  function stopStreamResources(): void {
     const doc = getDocument();
     if (visibilityListener && doc) {
       doc.removeEventListener('visibilitychange', visibilityListener);
@@ -65,8 +115,9 @@ export function createQrHardware(ports = {}) {
     if (videoEl) { try { videoEl.srcObject = null; } catch (_) {} }
   }
 
-  function bindVisibilityHandler() {
-    const doc = getDocument();
+  function bindVisibilityHandler(): void {
+    // 收窄别名：doc 在可见性回调里使用，取一次非空引用（运行时同一对象）。
+    const doc = getDocument() as Document;
     if (!doc) return;
     const videoEl = getVideoEl();
     visibilityListener = () => {
@@ -78,11 +129,11 @@ export function createQrHardware(ports = {}) {
 
   /**
    * 启动摄像头检测循环：优先 BarcodeDetector，缺失时动态加载 jsQR + Canvas。
-   * @returns {Promise<'active'|'unsupported'>}
    */
-  async function startCameraLoop(onDetected, isHandling) {
-    const videoEl = getVideoEl();
-    const doc = getDocument();
+  async function startCameraLoop(onDetected: (rawQr: string) => unknown, isHandling: () => boolean): Promise<'active' | 'unsupported'> {
+    // 收窄别名：两个宿主句柄都在定时器回调里使用（运行时同一对象，缺失时与旧实现同样在回调里抛错）。
+    const videoEl = getVideoEl() as HTMLVideoElement;
+    const doc = getDocument() as Document;
     const DetectorCtor = getDetectorCtor();
     if (typeof DetectorCtor !== 'function' && !getJsQrGlobal()) await ensureJsQrLoaded();
     if (typeof DetectorCtor === 'function') {
@@ -116,16 +167,16 @@ export function createQrHardware(ports = {}) {
   }
 
   /** 从相册图片解码二维码：优先 BarcodeDetector，缺失时动态加载 jsQR + Canvas。 */
-  async function decodeImageFile(file) {
+  async function decodeImageFile(file: Blob): Promise<QrImageDecodeResult> {
     const DetectorCtor = getDetectorCtor();
     let jsQrFn = getJsQrGlobal();
     if (typeof DetectorCtor !== 'function' && typeof jsQrFn !== 'function') jsQrFn = await ensureJsQrLoaded();
     if (typeof DetectorCtor !== 'function' && typeof jsQrFn !== 'function') return { supported: false, rawQr: '' };
-    let source = null;
+    let source: ImageBitmap | HTMLImageElement | null = null;
     if (typeof createImageBitmap === 'function') source = await createImageBitmap(file);
     else if (typeof Image !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       const objUrl = URL.createObjectURL(file);
-      source = await new Promise((resolve, reject) => {
+      source = await new Promise<ImageBitmap | HTMLImageElement>((resolve, reject) => {
         const img = new Image();
         img.onload = () => { try { URL.revokeObjectURL(objUrl); } catch (_) {} resolve(img); };
         img.onerror = (err) => { try { URL.revokeObjectURL(objUrl); } catch (_) {} reject(err); };
@@ -139,7 +190,7 @@ export function createQrHardware(ports = {}) {
       if (hit?.rawValue) rawQr = hit.rawValue;
     } else if (typeof jsQrFn === 'function' && typeof document !== 'undefined') {
       const canvas = document.createElement('canvas');
-      const w = source.width || source.naturalWidth || 400, h = source.height || source.naturalHeight || 400;
+      const w = source.width || (source as HTMLImageElement).naturalWidth || 400, h = source.height || (source as HTMLImageElement).naturalHeight || 400;
       canvas.width = w; canvas.height = h;
       const ctx2d = canvas.getContext && canvas.getContext('2d');
       if (ctx2d) {

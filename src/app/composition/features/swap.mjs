@@ -14,7 +14,7 @@ import { patchLifecyclePorts } from '../../store/lifecycle.mjs';
 import { patchNavigationHostPorts } from '../../store/navigation-host.mjs';
 import { patchOnboardingHostPorts } from '../../store/onboarding-host.mjs';
 import { registerLazyPanel, registerLazyView } from '../../store/feature-loader.mjs';
-import * as infraBridges from '../../../infra/bridges.mjs';
+import * as infraBridges from '../../../infra/bridges.ts';
 
 let _registered = false;
 

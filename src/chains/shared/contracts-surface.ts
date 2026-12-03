@@ -5,7 +5,7 @@
 
 import { CONTRACTS_BRIDGE } from './contracts.ts';
 import * as chainsSharedModule from './index-boot.ts';
-import * as infraNamespace from '../../infra/boot.mjs';
+import * as infraNamespace from '../../infra/boot.ts';
 import type { ChainsSharedBridge, ContractsBridge, ContractsHostFactory, ContractsPorts, ContractsRoot, InjectedBag, SubHostExtra } from './contracts.ts';
 
 // 旧出口需要在 Node/CJS 下探测 require：ESM 里这个标识符不存在，只能用 typeof 守卫。

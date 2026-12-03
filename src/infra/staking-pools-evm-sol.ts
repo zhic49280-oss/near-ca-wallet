@@ -9,7 +9,7 @@ import {
   POOL_ICON_STETH,
   POOL_ICON_SUSDE,
   POOL_ICON_USDC
-} from './staking-pool-icons.mjs';
+} from './staking-pool-icons.ts';
 
 export const MULTICHAIN_STAKING_POOLS = [
   {

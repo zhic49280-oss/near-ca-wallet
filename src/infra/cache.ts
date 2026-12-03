@@ -1,6 +1,33 @@
 // 基础设施层 · 请求去重（单飞）：同一键的并发调用共享一次真实请求，取消按 waiter 引用计数。
 // 依赖规则：本目录不得依赖 UI / Domain / Chains；不做国际化，取消错误由调用方注入 makeAbortError。
 // 红线：去重只共享「同一次请求」，不缓存结果；失败/成功后立即释放键位，绝不把旧结果当新结果返回。
+//
+// 类型口径：键位、waiter 计数与取消时序逐字不变；类型只做编译期收窄（Promise<T> 泛型化）。
+
+/** 单飞器构造依赖（取消错误与 controller 均可注入）。 */
+export interface InFlightDeduperOptions {
+  makeAbortError?: () => Error;
+  createAbortController?: () => AbortController | null;
+}
+
+/** run 的取消选项（signal 缺失表示不可取消）。 */
+export interface InFlightRunOptions {
+  signal?: AbortSignal | null;
+}
+
+/** 在途条目（promise 由首个调用创建，后续调用复用）。 */
+interface InFlightEntry {
+  promise: Promise<unknown>;
+  ctrl: AbortController | null;
+  waiters: number;
+}
+
+/** 单飞器对外表面。 */
+export interface InFlightDeduper {
+  run<T>(key: unknown, factory: (signal: AbortSignal | null) => T | Promise<T>, opts?: InFlightRunOptions): Promise<T>;
+  size(): number;
+  clear(): void;
+}
 
 /**
  * 创建单飞去重器。
@@ -22,61 +49,63 @@ export function createInFlightDeduper({
     return err;
   },
   createAbortController = () => (typeof AbortController !== 'undefined' ? new AbortController() : null)
-} = {}) {
-  const inflight = new Map();
+}: InFlightDeduperOptions = {}): InFlightDeduper {
+  const inflight = new Map<unknown, InFlightEntry>();
 
-  function run(key, factory, { signal = null } = {}) {
+  function run<T>(key: unknown, factory: (signal: AbortSignal | null) => T | Promise<T>, { signal = null }: InFlightRunOptions = {}): Promise<T> {
     if (typeof factory !== 'function') throw new Error('INFLIGHT_FACTORY_REQUIRED');
     if (signal && signal.aborted) return Promise.reject(makeAbortError());
 
     let entry = inflight.get(key);
     if (!entry) {
       const ctrl = createAbortController();
-      let source;
+      let source: Promise<T>;
       try {
         source = Promise.resolve(factory(ctrl ? ctrl.signal : null));
       } catch (err) {
         source = Promise.reject(err);
       }
-      const promise = source.finally(() => {
+      const promise: Promise<unknown> = source.finally(() => {
         if (inflight.get(key) === entry) inflight.delete(key);
       });
       entry = { promise, ctrl, waiters: 0 };
       inflight.set(key, entry);
     }
-    entry.waiters += 1;
+    // 收窄别名：entry 在闭包里会被 TS 视作可能为空，取一次非空引用（运行时同一对象）。
+    const shared: InFlightEntry = entry;
+    shared.waiters += 1;
 
     if (!signal) {
-      return entry.promise.finally(() => {
-        entry.waiters = Math.max(0, entry.waiters - 1);
+      return (shared.promise as Promise<T>).finally(() => {
+        shared.waiters = Math.max(0, shared.waiters - 1);
       });
     }
 
-    return new Promise((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       let settled = false;
       const cleanup = () => {
         try { signal.removeEventListener('abort', onAbort); } catch (_) {}
       };
       const finish = () => {
-        entry.waiters = Math.max(0, entry.waiters - 1);
+        shared.waiters = Math.max(0, shared.waiters - 1);
         cleanup();
       };
       function onAbort() {
         if (settled) return;
         settled = true;
         finish();
-        if (entry.waiters === 0 && entry.ctrl && !entry.ctrl.signal.aborted) {
-          try { entry.ctrl.abort(); } catch (_) {}
+        if (shared.waiters === 0 && shared.ctrl && !shared.ctrl.signal.aborted) {
+          try { shared.ctrl.abort(); } catch (_) {}
         }
         reject(makeAbortError());
       }
       signal.addEventListener('abort', onAbort, { once: true });
-      entry.promise.then(
+      shared.promise.then(
         (value) => {
           if (settled) return;
           settled = true;
           finish();
-          resolve(value);
+          resolve(value as T);
         },
         (err) => {
           if (settled) return;

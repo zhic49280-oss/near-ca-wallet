@@ -6,8 +6,8 @@ import {
   STAKING_POOL_ALIASES,
   findStakingPool,
   listStakingPoolIds
-} from '../../src/infra/staking-pools.mjs';
-import * as infra from '../../src/infra/index.mjs';
+} from '../../src/infra/staking-pools.ts';
+import * as infra from '../../src/infra/index.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
 import { CONTRACTS_BRIDGE } from '../../src/chains/shared/contracts.ts';
 import { createNearStakingContractsHost } from '../../src/chains/near/staking-contracts-host.ts';
