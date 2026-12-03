@@ -8,7 +8,7 @@ import {
   describeSwapRiskLines,
   isSwapHighSlippage,
   planSwapPreflight
-} from '../../src/domain/swap/preflight.mjs';
+} from '../../src/domain/swap/preflight.ts';
 
 const zhT = (zh) => zh;
 const enT = (zh, en) => en;

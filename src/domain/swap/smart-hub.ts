@@ -5,6 +5,91 @@
 
 import { RELAY_STAGE_TOLERANCE_NUM, RELAY_STAGE_TOLERANCE_DEN } from './relay.ts';
 
+/** 兑换代币（本模块只读这些字段）。 */
+export interface HubTokenLike {
+  contractAddress?: string;
+  decimals?: number;
+  symbol?: string;
+  [field: string]: unknown;
+}
+
+/** NEAR 枢纽池（入口/出口候选的来源）。 */
+export interface HubPool {
+  key: string;
+  contract: string;
+  asset: string;
+  decimals: number;
+  symbol: string;
+}
+
+/** DEX/桥报价（只读候选剪枝与金额字段）。 */
+export interface HubQuoteLike {
+  ok?: boolean;
+  amountOut?: string | number | null;
+  isDcl?: boolean;
+  poolIds?: string[];
+  [field: string]: unknown;
+}
+
+/** 入口候选（NEAR 直入或桥入报价产出）。 */
+export interface HubEntryOption {
+  contract: string;
+  decimals: number;
+  symbol: string;
+  out: string;
+  bridgeIn: HubQuoteLike | null;
+  hubAsset: string;
+}
+
+/** 出口候选（NEAR 终态或桥出枢纽）。 */
+export interface HubExitOption {
+  contract: string;
+  decimals: number;
+  symbol: string;
+  asset: string;
+  isFinal: boolean;
+}
+
+/** 候选组合（排序前）。 */
+export interface HubCandidate {
+  outBig: string | number | bigint;
+  stageCount: number;
+  e: HubEntryOption;
+  x: HubExitOption;
+  swapQ?: HubQuoteLike | null;
+  midOut?: string;
+  bridgeOut?: HubQuoteLike | null;
+  destDexQ?: HubQuoteLike | null;
+}
+
+/** 排序后的候选（outBig 已转 BigInt）。 */
+export type HubRankedCandidate = Omit<HubCandidate, 'outBig'> & { outBig: bigint };
+
+/** 智能路由阶段明细（buildHubStages 的真实输出）。 */
+export interface HubStageLike {
+  type: string;
+  chain?: string;
+  quote?: unknown;
+  originAsset?: string;
+  destinationAsset?: string;
+  hubContract?: string;
+  hubDecimals?: number;
+  hubSymbol?: string;
+  expectedOut?: string | number | null;
+  tokenIn?: string;
+  tokenOut?: string;
+  inDecimals?: number;
+  inSymbol?: string;
+  outDecimals?: number;
+  outSymbol?: string;
+  expectedIn?: string;
+  isDcl?: boolean;
+  poolIds?: string[];
+  refQuote?: HubQuoteLike;
+  recipient?: string;
+  [field: string]: unknown;
+}
+
 export const HUB_STAGE_TYPE = Object.freeze({
   ORIGIN_DEX: 'ORIGIN_DEX',
   BRIDGE_IN: 'BRIDGE_IN',
@@ -14,7 +99,7 @@ export const HUB_STAGE_TYPE = Object.freeze({
 });
 
 /** NEAR 枢纽资产（每条候选路由的入口/出口只能落在这里）。 */
-export const SMART_HUB_POOLS = Object.freeze([
+export const SMART_HUB_POOLS: readonly HubPool[] = Object.freeze([
   { key: 'wnear', contract: 'wrap.near', asset: 'nep141:wrap.near', decimals: 24, symbol: 'wNEAR' },
   { key: 'usdc', contract: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', asset: 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', decimals: 6, symbol: 'USDC' },
   { key: 'prl', contract: 'prl.omft.near', asset: '1cs_v1:near:nep141:prl.omft.near', decimals: 8, symbol: 'PRL' }
@@ -30,7 +115,7 @@ export const SMART_HUB_MAX_COMBOS = 6;
 export const SMART_HUB_CROSS_CHAIN_FEE_BPS = 25;
 
 /** 1Click / 1CS 资产 ID 形态。 */
-export function isOneClickAssetId(assetId) {
+export function isOneClickAssetId(assetId: unknown): boolean {
   return /^(nep141:|nep245:|1cs_v1:)/i.test(String(assetId || ''));
 }
 
@@ -38,11 +123,11 @@ export function isOneClickAssetId(assetId) {
  * 判定源/目标是否为「DEX-only」腿：非 1Click 资产且有代币合约，且不是原生币哨兵。
  * 这类腿必须先在本链 DEX 换回原生币，才能进入 1Click 桥。
  */
-export function classifyHubLegs({ fromBc = '', toBc = '', fromToken = null, toToken = null, fromAsset = '', toAsset = '' } = {}, {
+export function classifyHubLegs({ fromBc = '', toBc = '', fromToken = null, toToken = null, fromAsset = '', toAsset = '' }: { fromBc?: string; toBc?: string; fromToken?: HubTokenLike | null; toToken?: HubTokenLike | null; fromAsset?: string; toAsset?: string } = {}, {
   solNativeMint = '',
   evmNativeSentinel = '',
   evmChains = []
-} = {}) {
+}: { solNativeMint?: string; evmNativeSentinel?: string; evmChains?: string[] } = {}): { originIsSolDex: boolean; originIsEvmDex: boolean; targetIsSolDex: boolean; targetIsEvmDex: boolean } {
   const evmSet = new Set((evmChains || []).map((c) => String(c || '').toLowerCase()));
   const src = String(fromBc || '').toLowerCase();
   const dst = String(toBc || '').toLowerCase();
@@ -60,7 +145,7 @@ export function classifyHubLegs({ fromBc = '', toBc = '', fromToken = null, toTo
 }
 
 /** 按优先级取第一个合法 EVM 地址（0x + 40 hex）。 */
-export function pickEvmAddress(candidates = []) {
+export function pickEvmAddress(candidates: unknown[] = []): string {
   for (const candidate of candidates) {
     const value = String(candidate || '').trim();
     if (/^0x[0-9a-fA-F]{40}$/.test(value)) return value;
@@ -75,31 +160,31 @@ export function resolveHubBridgeOutRecipient({
   solAddress = '',
   evmAddress = '',
   recipient = ''
-} = {}) {
+}: { targetIsSolDex?: boolean; targetIsEvmDex?: boolean; solAddress?: string; evmAddress?: string; recipient?: string } = {}): string {
   if (targetIsSolDex) return String(solAddress || '').trim() || recipient;
   if (targetIsEvmDex) return pickEvmAddress([evmAddress]) || recipient;
   return recipient;
 }
 
 /** 入口桥的 appFee：桥出到外部链时入口免费（出口统一收 25bps），直达 NEAR 才在入口收。 */
-export function resolveHubEntryFeeBps({ hasBridgeOut = false } = {}) {
+export function resolveHubEntryFeeBps({ hasBridgeOut = false }: { hasBridgeOut?: boolean } = {}): number {
   return hasBridgeOut ? 0 : SMART_HUB_CROSS_CHAIN_FEE_BPS;
 }
 
 /** 最终服务费：只要路由里出现过 1Click 桥（进或出）就收 25bps。 */
-export function resolveHubServiceFeeBps({ hasBridgeIn = false, hasBridgeOut = false } = {}) {
+export function resolveHubServiceFeeBps({ hasBridgeIn = false, hasBridgeOut = false }: { hasBridgeIn?: boolean; hasBridgeOut?: boolean } = {}): number {
   return hasBridgeIn || hasBridgeOut ? SMART_HUB_CROSS_CHAIN_FEE_BPS : 0;
 }
 
 /** 入口枢纽池：Pearl 只走 PRL 枢纽；其他链优先 USDC + wNEAR。 */
-export function selectHubEntryPools(fromBc = '') {
+export function selectHubEntryPools(fromBc = ''): HubPool[] {
   const bc = String(fromBc || '').toLowerCase();
   if (bc === 'prl') return SMART_HUB_POOLS.filter((h) => h.key === 'prl');
   return SMART_HUB_POOLS.filter((h) => h.key === 'usdc' || h.key === 'wnear');
 }
 
 /** 出口枢纽池：到 NEAR 直落目标代币，到 Pearl 只走 PRL，其他链走 USDC + wNEAR。 */
-export function selectHubExitPools(toBc = '') {
+export function selectHubExitPools(toBc = ''): HubPool[] {
   const bc = String(toBc || '').toLowerCase();
   if (bc === 'prl') return SMART_HUB_POOLS.filter((h) => h.key === 'prl');
   return SMART_HUB_POOLS.filter((h) => h.key === 'usdc' || h.key === 'wnear');
@@ -112,12 +197,12 @@ export function createNearEntryOption({
   symbol = '',
   amountRaw = '0',
   hubAsset = ''
-} = {}) {
+}: { contract?: string; decimals?: number; symbol?: string; amountRaw?: string | number; hubAsset?: string } = {}): HubEntryOption {
   return { contract, decimals, symbol, out: String(amountRaw), bridgeIn: null, hubAsset };
 }
 
 /** 桥入报价 → 入口候选；报价无效返回 null（候选被剪掉，不做兜底金额）。 */
-export function createBridgedEntryOption({ pool = null, quote = null } = {}) {
+export function createBridgedEntryOption({ pool = null, quote = null }: { pool?: HubPool | null; quote?: HubQuoteLike | null } = {}): HubEntryOption | null {
   if (!pool || !quote || !quote.ok) return null;
   const out = String(quote.amountOut === null || quote.amountOut === undefined ? '' : quote.amountOut);
   if (!/^\d+$/.test(out) || BigInt(out) <= 0n) return null;
@@ -125,12 +210,12 @@ export function createBridgedEntryOption({ pool = null, quote = null } = {}) {
 }
 
 /** 目标链就在 NEAR 时是终态出口（不再桥出）。 */
-export function createNearExitOption({ contract = '', decimals = 0, symbol = '', asset = '' } = {}) {
+export function createNearExitOption({ contract = '', decimals = 0, symbol = '', asset = '' }: { contract?: string; decimals?: number; symbol?: string; asset?: string } = {}): HubExitOption {
   return { contract, decimals, symbol, asset, isFinal: true };
 }
 
 /** 桥出枢纽候选。 */
-export function createHubExitOption({ pool = null } = {}) {
+export function createHubExitOption({ pool = null }: { pool?: HubPool | null } = {}): HubExitOption | null {
   if (!pool) return null;
   return { contract: pool.contract, decimals: pool.decimals, symbol: pool.symbol, asset: pool.asset, isFinal: false };
 }
@@ -143,7 +228,7 @@ export function resolveHubBridgeOutDestination({
   toAsset = '',
   solAssetId = '',
   evmNativeMap = {}
-} = {}) {
+}: { targetIsSolDex?: boolean; targetIsEvmDex?: boolean; toBc?: string; toAsset?: string; solAssetId?: string; evmNativeMap?: Record<string, string> } = {}): string {
   if (targetIsSolDex) return solAssetId;
   const evmAsset = targetIsEvmDex ? (evmNativeMap || {})[String(toBc || '').toLowerCase()] : '';
   return evmAsset || toAsset;
@@ -166,11 +251,11 @@ export function buildHubCombinations({
   bridgeInOriginAsset = '',
   bridgeOutDestAsset = '',
   maxCombos = SMART_HUB_MAX_COMBOS
-} = {}) {
+}: { entries?: HubEntryOption[]; exits?: HubExitOption[]; fromBc?: string; bridgeInOriginAsset?: string; bridgeOutDestAsset?: string; maxCombos?: number } = {}): Array<{ e: HubEntryOption; x: HubExitOption; priority: number }> {
   const src = String(fromBc || '').toLowerCase();
   const sameBridgeAsset = String(bridgeInOriginAsset || '').toLowerCase() === String(bridgeOutDestAsset || '').toLowerCase();
-  const combos = [];
-  const seen = new Set();
+  const combos: Array<{ e: HubEntryOption; x: HubExitOption; priority: number }> = [];
+  const seen = new Set<string>();
   (entries || []).forEach((e) => {
     (exits || []).forEach((x) => {
       // 同枢纽（同币）跨链也保留：这是直桥，阶段更少，交给排序偏好；
@@ -192,7 +277,7 @@ export function countHubStages({
   hasNearSwap = false,
   hasBridgeOut = false,
   hasDestDex = false
-} = {}) {
+}: { hasOriginDex?: boolean; hasBridgeIn?: boolean; hasNearSwap?: boolean; hasBridgeOut?: boolean; hasDestDex?: boolean } = {}): number {
   return [hasOriginDex, hasBridgeIn, hasNearSwap, hasBridgeOut, hasDestDex].filter(Boolean).length;
 }
 
@@ -200,7 +285,7 @@ export function countHubStages({
  * 候选排序：输出更高者优先；输出差距在 0.3% 内时阶段更少者优先；完全相同再比阶段数。
  * （容差常量来自 relay.ts，与中继对账同一套口径。）
  */
-export function rankHubCandidates(candidates = []) {
+export function rankHubCandidates(candidates: HubCandidate[] = []): HubRankedCandidate[] {
   const valid = (Array.isArray(candidates) ? candidates : [])
     .filter((c) => {
       if (!c) return false;
@@ -229,8 +314,16 @@ export function buildHubStages({
   bridgeInOriginAsset = '',
   bridgeOutDestAsset = '',
   bridgeOutRecipient = ''
-} = {}) {
-  const stages = [];
+}: {
+  best?: HubRankedCandidate | null;
+  stage0Dex?: { chain?: string; quote?: unknown } | null;
+  fromBc?: string;
+  toBc?: string;
+  bridgeInOriginAsset?: string;
+  bridgeOutDestAsset?: string;
+  bridgeOutRecipient?: string;
+} = {}): HubStageLike[] {
+  const stages: HubStageLike[] = [];
   if (!best) return stages;
   if (stage0Dex) {
     stages.push({ type: HUB_STAGE_TYPE.ORIGIN_DEX, chain: stage0Dex.chain, quote: stage0Dex.quote });
@@ -282,6 +375,6 @@ export function buildHubStages({
 }
 
 /** 候选是否为「入口即出口」的直桥（阶段只有 BRIDGE_IN，标签用直连文案）。 */
-export function isDirectHubBridge(best) {
+export function isDirectHubBridge(best: HubRankedCandidate | null | undefined): boolean {
   return Boolean(best && best.e && best.e.bridgeIn && !best.swapQ && !best.bridgeOut && !best.destDexQ);
 }

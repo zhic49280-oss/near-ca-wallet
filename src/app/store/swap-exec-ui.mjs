@@ -7,11 +7,11 @@
 import { shared } from './legacy-shared-state.mjs';
 import { $, copyText, ensureEthersLoaded, formatBal, formatTokenPrice, getContracts, getIntents, getState, getTokens, renderQrInto, resetFormFields, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { legacyPeerFn, registerLegacyPeers } from './legacy-peers.mjs';
-import { createSwapExecAdapters } from '../../domain/swap/exec-adapters.mjs';
+import { createSwapExecAdapters } from '../../domain/swap/exec-adapters.ts';
 import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPlan, clearSwapAmountAndQuote, closeTxFlowModal, computeSwapPriceImpact, createTxStepperController, doesSwapRouteRequireSelfRecipient, fetchLiveSwapQuoteAsync, getSwapDomain, getSwapPlanDomain, getSwapTokenAvailableBalance, getSwapTokenCatalog, getTargetChainGasReserveInfo, getWalletDefaultRecipientForChain, isCustomThirdPartySwapRecipient, isPrlSwapToken, isSameChainContractSwap, isSwapMaxSweepActive, isSwapOriginSupported, isSwapTokenNative, openTxPreviewModalAsync, reconcileSwapLiveGasBeforeSignAsync, renderSwapView, resetSwapQuoteDisplay, resolveEffectiveSwapGasPlan, resolveSwapToken, resolveWalletEvmAddress, scaleSwapLiveGasUnits, scheduleSwapQuote, setSwapError, updateSwapPrimaryButtonState, validateSwapNearGasRequirement, warnSwapDomainFallback } from './swap-ui.mjs';
 import { createTokenPickerFeature } from '../../domain/tokens/picker.mjs';
 import { createSwapOrders } from './swap-orders.mjs';
-import { createSwapExecCore } from '../../domain/swap/exec-core.mjs';
+import { createSwapExecCore } from '../../domain/swap/exec-core.ts';
 import { render } from 'preact';
 import { isRealDomNode } from '../components/realDom.js';
 import { clearPanelProps, isPanelSlotRegistered } from './useWalletStore.js';

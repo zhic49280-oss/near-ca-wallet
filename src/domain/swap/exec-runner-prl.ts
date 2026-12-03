@@ -2,17 +2,17 @@
 //
 // 类型口径：ctx/ports 形状见 ./exec-runner-types.ts；阶段金额经 planStageSweep 守恒核对，
 // 失败一律走 recordSwapStageFailureAndThrow 落 follow-up（可续接），不在这里吞错或补默认金额。
-import { buildSwapActivityRecord as buildSwapActivityRecordRaw, planNep141DepositAmount as planNep141DepositAmountRaw } from './execution.mjs';
-import { isOneClickRoute as isOneClickRouteRaw } from './route-plan.mjs';
+import { buildSwapActivityRecord as buildSwapActivityRecordRaw, planNep141DepositAmount as planNep141DepositAmountRaw } from './execution.ts';
+import { isOneClickRoute as isOneClickRouteRaw } from './route-plan.ts';
 import { buildDestDexFollowUp as buildDestDexFollowUpRaw, buildPearlBridgeFollowUp as buildPearlBridgeFollowUpRaw } from './recovery.mjs';
-import { describeStageBalanceError } from './stage-amount.mjs';
+import { describeStageBalanceError } from './stage-amount.ts';
 import { planStageSweep } from './exec-sequence.ts';
-import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.mjs';
+import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.ts';
 import {
   commitInTransitSwapOrder as commitInTransitSwapOrderRaw,
   finishSameChainSwapSuccess as finishSameChainSwapSuccessRaw,
   recordSwapStageFailureAndThrow as recordSwapStageFailureAndThrowRaw
-} from './exec-runner-shared.mjs';
+} from './exec-runner-shared.ts';
 import type {
   SwapDclQuote,
   SwapEvmBalances,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildHubCombinations, buildHubStages, isDirectHubBridge } from '../../src/domain/swap/smart-hub.mjs';
+import { buildHubCombinations, buildHubStages, isDirectHubBridge } from '../../src/domain/swap/smart-hub.ts';
 
 const USDC = { contract: 'nep141:usdc.near', asset: 'nep141:usdc.near', decimals: 6, symbol: 'USDC' };
 const WNEAR = { contract: 'nep141:wrap.near', asset: 'nep141:wrap.near', decimals: 24, symbol: 'wNEAR' };

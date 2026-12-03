@@ -3,7 +3,7 @@ import {
   SWAP_QUOTE_CACHE_TTL_MS,
   planSwapQuoteCacheUse,
   planSwapQuoteRequest
-} from '../../src/domain/swap/quote-select.mjs';
+} from '../../src/domain/swap/quote-select.ts';
 import {
   SWAP_IMPACT_CRITICAL_PCT,
   SWAP_IMPACT_HIGH_PCT,

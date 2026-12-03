@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as execRunnerShared from '../../src/domain/swap/exec-runner-shared.mjs';
+import * as execRunnerShared from '../../src/domain/swap/exec-runner-shared.ts';
 import * as execRunnerSmart from '../../src/domain/swap/exec-runner-smart.ts';
-import * as execRunnerCore from '../../src/domain/swap/exec-runner-core.mjs';
+import * as execRunnerCore from '../../src/domain/swap/exec-runner-core.ts';
 import * as execRunnerPrl from '../../src/domain/swap/exec-runner-prl.ts';
-import * as execRunnerArc from '../../src/domain/swap/exec-runner-arc.mjs';
-import * as execRunnerRelay from '../../src/domain/swap/exec-runner-relay.mjs';
+import * as execRunnerArc from '../../src/domain/swap/exec-runner-arc.ts';
+import * as execRunnerRelay from '../../src/domain/swap/exec-runner-relay.ts';
 import * as swapIndex from '../../src/domain/swap/index.mjs';
-import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.ts';
 
 const ROOT = resolve(process.cwd());
 
@@ -293,12 +293,12 @@ describe('Swap execution Domain runners', () => {
 
   it('Domain exec-runner modules hold zero private key / mnemonic fields', () => {
     const files = [
-      'src/domain/swap/exec-runner-shared.mjs',
+      'src/domain/swap/exec-runner-shared.ts',
       'src/domain/swap/exec-runner-smart.ts',
-      'src/domain/swap/exec-runner-core.mjs',
+      'src/domain/swap/exec-runner-core.ts',
       'src/domain/swap/exec-runner-prl.ts',
-      'src/domain/swap/exec-runner-arc.mjs',
-      'src/domain/swap/exec-runner-relay.mjs'
+      'src/domain/swap/exec-runner-arc.ts',
+      'src/domain/swap/exec-runner-relay.ts'
     ];
     for (const rel of files) {
       const text = readFileSync(resolve(ROOT, rel), 'utf8');

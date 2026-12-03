@@ -150,7 +150,7 @@ test('v6.38-v6.40 UX Audit Fixes: Swap flip & origin change clear swap-amount-in
 
     // 多段路由守卫的字段口径由 Domain 唯一实现（shouldBlockNewSwap → hasPendingSwapFollowUp）；
     // 这里断言真实判定结果，而不是读 120 分片源码文本。
-    const swapExecution = require('../src/domain/swap/execution.mjs');
+    const swapExecution = require('../src/domain/swap/execution.ts');
     const swapRecovery = require('../src/domain/swap/recovery.mjs');
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolDexSwap: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpEvmDexSwap: {} }), true);

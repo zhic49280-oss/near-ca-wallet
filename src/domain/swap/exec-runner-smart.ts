@@ -2,17 +2,17 @@
 //
 // 类型口径：ctx/ports 形状见 ./exec-runner-types.ts；阶段金额一律经 planStageSweep 守恒核对，
 // 任何分支都不在这里改金额精度或补偿默认值（缺数据即 fail-closed）。
-import { buildSwapActivityRecord as buildSwapActivityRecordRaw } from './execution.mjs';
-import { planSameChainSwapExecution as planSameChainSwapExecutionRaw } from './route-plan.mjs';
-import { planBridgeStageAmount as planBridgeStageAmountRaw, describeStageBalanceError } from './stage-amount.mjs';
+import { buildSwapActivityRecord as buildSwapActivityRecordRaw } from './execution.ts';
+import { planSameChainSwapExecution as planSameChainSwapExecutionRaw } from './route-plan.ts';
+import { planBridgeStageAmount as planBridgeStageAmountRaw, describeStageBalanceError } from './stage-amount.ts';
 import { planStageSweep } from './exec-sequence.ts';
-import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.mjs';
+import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.ts';
 import {
   commitInTransitSwapOrder as commitInTransitSwapOrderRaw,
   finishSameChainSwapSuccess as finishSameChainSwapSuccessRaw,
   recordSwapStageFailureAndThrow as recordSwapStageFailureAndThrowRaw,
   buildDestDexFollowUpPayload as buildDestDexFollowUpPayloadRaw
-} from './exec-runner-shared.mjs';
+} from './exec-runner-shared.ts';
 import type {
   SwapExecContext,
   SwapExecPorts,

@@ -6,18 +6,126 @@ import {
   assessSwapRisk,
   describeSwapRiskLines,
   buildSwapImpactPromptSuffix
-} from './preflight.mjs';
-import { shouldBlockThirdPartySwap } from './route-plan.mjs';
+} from './preflight.ts';
+import type { SwapImpactLike } from './preflight.ts';
+import { shouldBlockThirdPartySwap } from './route-plan.ts';
 import { shouldBlockNewSwap } from './recovery.mjs';
 import { resolveExecStageKeys, createSwapExecJournal } from './exec-sequence.ts';
+import type { StageKeyLike } from './exec-sequence.ts';
 import {
   runSameChainSwapRoute,
   runConfidentialSwapRoute,
   runSmartHubSwapRoute
 } from './exec-runner-smart.ts';
+import type { SwapExecPorts, SwapToken } from './exec-runner-types.ts';
+import type { RunnerCtx, RunnerQuote } from './exec-runner-shared.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
-const DEFAULT_SHORTEN = (addr) => String(addr || '');
+type TrFn = (zh: string, en: string) => string;
+
+/** 执行入口的输入（exec-core 在发网络前组装完成）。 */
+export interface SwapCoreInput {
+  wallet: {
+    id?: string;
+    name?: string;
+    nearNamedAccount?: string;
+    nearAddress?: string;
+    solAddress?: string;
+    evmAddress?: string;
+    [field: string]: unknown;
+  };
+  fromToken: SwapToken;
+  toToken: SwapToken;
+  amt: number;
+  amtStr: string;
+  avail: number;
+  effectiveAvail: number;
+  isNative: boolean;
+  gasBuf: number | null;
+  originGasOverride: { gasBuffer: number; meta: Record<string, unknown> } | null;
+  deferExpiredLiveGasCheck: boolean;
+  minNativeGas: number;
+  nativeGasBal: number;
+  baseEthBal: number;
+  slippageBps: number;
+  gasReserveMode: string;
+  recipientInput: string;
+  defaultToRecipient: string;
+  defaultFromRecipient: string;
+  isThirdParty: boolean;
+  sameChainDex: boolean;
+  originIsPrl: boolean;
+  destIsPrl: boolean;
+  constants: RunnerCtx['constants'];
+}
+
+/** 实时 Gas 复算结果（reconcileLiveGas 的真实输出）。 */
+export interface ReconcileGasResult {
+  ok: boolean;
+  error?: string;
+  gasPlan?: { gasBuffer: number | null; liveGas?: { meta?: Record<string, unknown> } | null } | null;
+  effectiveAvail?: number;
+  trimmed?: boolean;
+  amt?: number;
+  amtStr?: string;
+  toastMsg?: string;
+}
+
+/** 交易流计划（buildTxFlowPlan 的真实输出）。 */
+export interface SwapTxFlowPlan {
+  previewConfig?: unknown;
+  steps: Array<string | StageKeyLike>;
+}
+
+/** 交易 stepper（createTxStepperController 的真实输出）。 */
+export interface SwapTxStepper {
+  setStep: (index: number, status: string, opts?: unknown) => void;
+  finish: (ok: boolean, opts: Record<string, unknown>) => void;
+}
+
+/** 执行核心端口（UI 组合根注入的全部副作用）。 */
+export interface SwapCorePorts extends SwapExecPorts {
+  now?: () => number;
+  shortenAddr?: (addr: string | undefined) => string;
+  toUserFriendlyError: (error: unknown, zh: string, en: string) => string;
+  getQuoteData: () => RunnerQuote | null;
+  clearQuoteData: () => void;
+  getLastError: () => string;
+  setSwapError: (message: string | undefined) => void;
+  showToast: (message: string | undefined) => void;
+  setExecuting: (flag: boolean) => void;
+  setControlsDisabled: (flag: boolean) => void;
+  updatePrimaryButtonState: () => void;
+  fetchLiveQuote: () => Promise<unknown>;
+  computePriceImpact: () => SwapImpactLike | null;
+  doesRouteRequireSelfRecipient: (quote: RunnerQuote | null) => boolean;
+  reconcileLiveGas?: (args: { amtStr: string; quoteData: RunnerQuote | null }) => Promise<ReconcileGasResult>;
+  closeTxFlowModal: () => void;
+  buildTxFlowPlan: (args: Record<string, unknown>) => SwapTxFlowPlan;
+  openTxPreviewModalAsync: (config: unknown) => Promise<boolean>;
+  showConfirmDialogAsync: (message: string, opts: Record<string, unknown>) => Promise<boolean>;
+  verifySecurityAuthAsync: (prompt: string) => Promise<boolean>;
+  createTxStepperController: (title: string, steps: Array<string | StageKeyLike>) => SwapTxStepper;
+  ensureWalletSigningKeysAsync: () => Promise<unknown>;
+  validateSufficientChainBalance: (args: Record<string, unknown>) => void;
+  validateNearGasRequirement: (args: Record<string, unknown>) => void;
+  quoteCrossChainWithDexRelay?: (args: Record<string, unknown>) => Promise<RunnerQuote | null>;
+  hasConfidentialDeposit?: boolean;
+  isActiveOrderResumable: () => boolean;
+  clearSwapAmountAndQuote: () => void;
+  runPrlRoutes?: (ctx: RunnerCtx) => Promise<{ handled: boolean; route?: string } | null | undefined>;
+  runRelayRoutes?: (ctx: RunnerCtx) => Promise<{ handled: boolean; route?: string } | null | undefined>;
+}
+
+/** 执行结果（handled/route 决定 UI 收口，executed=false 时带 reason）。 */
+export interface SwapCoreResult {
+  executed: boolean;
+  reason?: string;
+  route?: string;
+  error?: string;
+}
+
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
+const DEFAULT_SHORTEN = (addr: string | undefined) => String(addr || '');
 const QUOTE_TTL_MS = 30_000;
 
 /**
@@ -27,7 +135,7 @@ const QUOTE_TTL_MS = 30_000;
  * 3) 预览弹窗 → 高风险二次确认 → 生物识别/系统锁屏验证 → 二次 Gas/TTL 校验；
  * 4) 初始化 stepper 与执行日志 → 分发至同链 / 机密 / Smart Hub / PRL / Relay & 1Click。
  */
-export async function runSwapExecutionCore({ input, ports }) {
+export async function runSwapExecutionCore({ input, ports }: { input: SwapCoreInput; ports: SwapCorePorts }): Promise<SwapCoreResult> {
   const tr = ports.t || DEFAULT_T;
   const nowFn = typeof ports.now === 'function' ? ports.now : Date.now;
   const {
@@ -90,8 +198,8 @@ export async function runSwapExecutionCore({ input, ports }) {
   ports.setControlsDisabled(true);
   ports.updatePrimaryButtonState();
   let abortedOrFailed = false;
-  let execSeq = null;
-  let stepper = null;
+  let execSeq: ReturnType<typeof createSwapExecJournal> | null = null;
+  let stepper: SwapTxStepper | null = null;
   let activeStepIdx = 0;
 
   try {
@@ -130,7 +238,7 @@ export async function runSwapExecutionCore({ input, ports }) {
       return { executed: false, reason: 'third_party_blocked' };
     }
 
-    const reconcileGas = async (afterAuth) => {
+    const reconcileGas = async (afterAuth: boolean): Promise<boolean> => {
       if (!isNative || typeof ports.reconcileLiveGas !== 'function') return true;
       const gChk = await ports.reconcileLiveGas({ amtStr, quoteData: quoteData || null });
       if (!gChk.ok) {
@@ -142,12 +250,12 @@ export async function runSwapExecutionCore({ input, ports }) {
       }
       if (gChk.gasPlan) {
         gasBuf = gChk.gasPlan.gasBuffer;
-        originGasOverride = { gasBuffer: gChk.gasPlan.gasBuffer, meta: (gChk.gasPlan.liveGas && gChk.gasPlan.liveGas.meta) || {} };
+        originGasOverride = { gasBuffer: gChk.gasPlan.gasBuffer as number, meta: (gChk.gasPlan.liveGas && gChk.gasPlan.liveGas.meta) || {} };
       }
-      if (Number.isFinite(gChk.effectiveAvail)) effectiveAvail = gChk.effectiveAvail;
+      if (Number.isFinite(gChk.effectiveAvail)) effectiveAvail = gChk.effectiveAvail as number;
       if (gChk.trimmed) {
-        amt = gChk.amt;
-        amtStr = gChk.amtStr;
+        amt = gChk.amt as number;
+        amtStr = gChk.amtStr as string;
         if (gChk.toastMsg) ports.showToast(gChk.toastMsg);
         ports.clearQuoteData();
         await ports.fetchLiveQuote().catch(() => null);
@@ -203,17 +311,17 @@ export async function runSwapExecutionCore({ input, ports }) {
 
     ports.setSwapError('');
     stepper = ports.createTxStepperController(tr('正在执行兑换', 'Executing Swap'), flowPlan.steps);
-    let execKeys = null;
+    let execKeys: Array<string | StageKeyLike> | null = null;
     try {
       execKeys = resolveExecStageKeys({ quote: quoteData || {}, minSteps: flowPlan.steps.length, fallbackSteps: flowPlan.steps }).stages;
     } catch (err) {
       throw new Error(ports.toUserFriendlyError(err, '暂不支持该智能路由阶段', 'Unsupported smart route stage'));
     }
     execSeq = createSwapExecJournal({ stages: execKeys || flowPlan.steps, minStages: 3 });
-    const advanceStep = (idx, status, opts) => {
+    const advanceStep = (idx: number, status: string, opts?: { txHash?: string; chain?: string; error?: string }): void => {
       if (execSeq && status !== 'error') execSeq.mark(idx, status, opts || {});
       activeStepIdx = idx;
-      stepper.setStep(idx, status, opts);
+      stepper!.setStep(idx, status, opts);
     };
 
     await ports.ensureWalletSigningKeysAsync();
@@ -241,7 +349,7 @@ export async function runSwapExecutionCore({ input, ports }) {
       execSeq,
       stepsCount: flowPlan.steps.length,
       advanceStep
-    };
+    } as unknown as RunnerCtx;
 
     if (sameChainDex) {
       const sameRes = await runSameChainSwapRoute(ctx, ports);
@@ -251,7 +359,7 @@ export async function runSwapExecutionCore({ input, ports }) {
     const rawRecipient = recipientInput || defaultToRecipient;
     if (!rawRecipient) throw new Error(tr('请填写目标链收款地址', 'Destination address required'));
     const refundTo = defaultFromRecipient || ctx.nearId;
-    let activeQuote = quoteData;
+    let activeQuote: RunnerQuote | null = quoteData;
     let recipient = (!isThirdParty && ports.doesRouteRequireSelfRecipient(activeQuote))
       ? (defaultToRecipient || rawRecipient)
       : rawRecipient;
@@ -274,7 +382,7 @@ export async function runSwapExecutionCore({ input, ports }) {
     }
     ports.validateNearGasRequirement({ quoteData: activeQuote, amountIn: amt });
 
-    ctx.activeQuote = activeQuote;
+    ctx.activeQuote = activeQuote as RunnerQuote;
     ctx.recipient = recipient;
     ctx.refundTo = refundTo;
     ctx.originIsPrl = Boolean(input.originIsPrl);

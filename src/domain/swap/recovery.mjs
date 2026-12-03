@@ -1,7 +1,7 @@
 // Domain 层 · Swap 失败恢复与后续交付订单构建（纯函数）：
 // 订单终态判定、新单阻断判定、多段路由的 followUp* 载荷、失败订单基底字段。
 // 只产出普通对象，写入存储与 UI 渲染由旧层负责。
-import { hasPendingSwapFollowUp } from './execution.mjs';
+import { hasPendingSwapFollowUp } from './execution.ts';
 
 export const SWAP_TERMINAL_STATUSES = ['SUCCESS', 'COMPLETED', 'FAILED', 'REFUNDED'];
 

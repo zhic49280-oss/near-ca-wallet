@@ -9,7 +9,7 @@ import {
   planArcUsdcBridgeAmount,
   scaleArcUsdc6ToWei18,
   shiftArcNativeToUsdc6
-} from '../../src/domain/swap/stage-amount.mjs';
+} from '../../src/domain/swap/stage-amount.ts';
 
 const zhT = (zh) => zh;
 const enT = (zh, en) => en;

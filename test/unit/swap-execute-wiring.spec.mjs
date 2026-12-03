@@ -1,10 +1,10 @@
 // 真实行为测试：兑换执行入口准入必须调用 Domain 判定并在本地中止 ——
 // 零金额 / 多段在途 都不得触发任何网络请求，也不得进入执行态。
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
+import { createSwapExecCore } from '../../src/domain/swap/exec-core.ts';
 import { createSwapState } from '../../src/app/store/swap-state.mjs';
 import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
-import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
+import { createSwapQuoteFeature } from '../../src/domain/swap/quote.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { normalizeWalletRecord, setCryptoEngineResolver } from '../../src/app/store/state-core.mjs';
 import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';

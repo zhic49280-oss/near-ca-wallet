@@ -1,10 +1,59 @@
 // Domain 层 · Swap 跨链阶段金额：前/后余额增量、Gas/ATA 预留后的可发送金额（纯函数，BigInt）。
 // 只做算术与边界判定；余额读取、签名广播留在上层与 Chains 层。
+//
+// 类型口径：金额一律 base units 十进制字符串（也接受 number/bigint 输入），解析失败保持原语义（null 或落 0n）。
+
+type RawAmount = string | number | bigint | null | undefined;
+type TrFn = (zh: string, en: string) => string;
+
+/** 阶段增量判定结果。 */
+export interface StageDeltaResult {
+  ok: boolean;
+  code: string | null;
+  hasPre: boolean;
+  deltaRaw: string;
+  sendRaw: string;
+}
+
+/** SOL 跨链可发送 lamports 判定结果。 */
+export interface SolBridgeAmountResult {
+  ok: boolean;
+  code: string | null;
+  sendLamports: string;
+  deltaLamports: string;
+  maxSendable: string;
+}
+
+/** 扣预留后的跨链本金。 */
+export interface BridgeAmountAfterReserve {
+  ok: boolean;
+  bridgeAmtRaw: string;
+  stageAmtRaw: string;
+}
+
+/** 跨链阶段入口校验结果。 */
+export interface BridgeStageAmountPlan {
+  ok: boolean;
+  code: string | null;
+  bridgeAmtRaw: string;
+  quoteAmtRaw: string;
+  reserveRaw: string;
+}
+
+/** Arc 主网 USDC 跨链金额计划。 */
+export interface ArcUsdcBridgePlan {
+  ok: boolean;
+  code: string | null;
+  arcUsdcRaw: string;
+  bridgeUsdc6: string | null;
+  bridgeWei: string | null;
+  maxSpendableWei: string;
+}
 
 export const ARC_USDC_WEI_TO_6 = 1000000000000n;
 export const ARC_GAS_RESERVE_HUMAN = '0.02';
 
-function toBig(value) {
+function toBig(value: RawAmount): bigint | null {
   if (value === null || value === undefined || value === '') return null;
   try {
     return BigInt(typeof value === 'bigint' ? value : String(value));
@@ -13,7 +62,7 @@ function toBig(value) {
   }
 }
 
-function bigMin(a, b) {
+function bigMin(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }
 
@@ -23,7 +72,7 @@ function bigMin(a, b) {
  * - 有前置快照但余额没增加 → ok=false（上层抛错暂停第二阶段，保护既有余额）；
  * - 增量超过预期值 → 截断到预期值，避免把用户原有余额当成本阶段产出继续跨链。
  */
-export function computeStageDelta({ preRaw = null, postRaw = null, expectedRaw = '0' } = {}) {
+export function computeStageDelta({ preRaw = null, postRaw = null, expectedRaw = '0' }: { preRaw?: RawAmount; postRaw?: RawAmount; expectedRaw?: RawAmount } = {}): StageDeltaResult {
   const pre = toBig(preRaw);
   const post = toBig(postRaw);
   const expected = toBig(expectedRaw) || 0n;
@@ -50,7 +99,7 @@ export function computeSolBridgeAmount({
   postLamports = null,
   expectedLamports = '0',
   reserveLamports = '0'
-} = {}) {
+}: { preLamports?: RawAmount; postLamports?: RawAmount; expectedLamports?: RawAmount; reserveLamports?: RawAmount } = {}): SolBridgeAmountResult {
   const pre = toBig(preLamports);
   const post = toBig(postLamports) || 0n;
   const expected = toBig(expectedLamports) || 0n;
@@ -84,7 +133,7 @@ export function computeSolBridgeAmount({
 /**
  * BRIDGE_IN 阶段：阶段金额扣掉目标链 Gas 预留后才是真正跨链本金。
  */
-export function computeBridgeAmountAfterReserve({ stageAmtRaw = '0', reserveRaw = '0' } = {}) {
+export function computeBridgeAmountAfterReserve({ stageAmtRaw = '0', reserveRaw = '0' }: { stageAmtRaw?: RawAmount; reserveRaw?: RawAmount } = {}): BridgeAmountAfterReserve {
   const stage = toBig(stageAmtRaw) || 0n;
   const reserve = toBig(reserveRaw) || 0n;
   const bridge = stage > reserve ? stage - reserve : 0n;
@@ -99,7 +148,7 @@ export function computeBridgeAmountAfterReserve({ stageAmtRaw = '0', reserveRaw 
  * - 首段沿用用户输入金额（amountIn，已是人类单位）判 > 0，预留只影响 bridgeAmtRaw；
  * - 报价金额 quoteAmtRaw：源链兑换后的段扣预留，首段用原阶段金额（预留在余额校验里已扣）。
  */
-export function planBridgeStageAmount({ stageAmtRaw = '0', reserveRaw = '0', isPostOriginDex = false, amountIn = 0 } = {}) {
+export function planBridgeStageAmount({ stageAmtRaw = '0', reserveRaw = '0', isPostOriginDex = false, amountIn = 0 }: { stageAmtRaw?: RawAmount; reserveRaw?: RawAmount; isPostOriginDex?: boolean; amountIn?: string | number } = {}): BridgeStageAmountPlan {
   const stage = toBig(stageAmtRaw) || 0n;
   const reserve = toBig(reserveRaw) || 0n;
   const bridge = stage > reserve ? stage - reserve : 0n;
@@ -115,13 +164,13 @@ export function planBridgeStageAmount({ stageAmtRaw = '0', reserveRaw = '0', isP
 }
 
 /** Arc 原生 18 位 → Arc USDC 6 位（整数除法，向下取整）。 */
-export function shiftArcNativeToUsdc6(raw) {
+export function shiftArcNativeToUsdc6(raw: RawAmount): string {
   const value = toBig(raw) || 0n;
   return (value / ARC_USDC_WEI_TO_6).toString();
 }
 
 /** Arc USDC 6 位 → 18 位。 */
-export function scaleArcUsdc6ToWei18(raw) {
+export function scaleArcUsdc6ToWei18(raw: RawAmount): bigint {
   const value = toBig(raw) || 0n;
   return value * ARC_USDC_WEI_TO_6;
 }
@@ -138,7 +187,15 @@ export function planArcUsdcBridgeAmount({
   postArcWei = null,
   expectedOutUsdc6 = '0',
   reserveWei = '0'
-} = {}) {
+}: {
+  amountRaw?: RawAmount;
+  decimals?: string | number;
+  isArcSwapStage1?: boolean;
+  preArcWei?: RawAmount;
+  postArcWei?: RawAmount;
+  expectedOutUsdc6?: RawAmount;
+  reserveWei?: RawAmount;
+} = {}): ArcUsdcBridgePlan {
   const raw = toBig(amountRaw) || 0n;
   const directUsdc6 = (!isArcSwapStage1 && Number(decimals) === 18) ? shiftArcNativeToUsdc6(raw) : String(raw);
   if (!isArcSwapStage1) {
@@ -187,8 +244,8 @@ export function planArcUsdcBridgeAmount({
 }
 
 /** 阶段余额未增加时的用户文案（subject 为空则用通用文案）。 */
-export function describeStageBalanceError({ subject = '', txHash = '' } = {}, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeStageBalanceError({ subject = '', txHash = '' }: { subject?: string; txHash?: string } = {}, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const hashSuffix = txHash ? ` (Tx: ${txHash})` : '';
   const zh = subject
     ? `第一阶段兑换后 ${subject} 余额未增加，已暂停第二阶段以保护既有余额${hashSuffix}`
@@ -200,8 +257,8 @@ export function describeStageBalanceError({ subject = '', txHash = '' } = {}, t)
 }
 
 /** 阶段 1 交易未确认时的用户文案。 */
-export function describeStageUnconfirmedError({ txHash = '' } = {}, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeStageUnconfirmedError({ txHash = '' }: { txHash?: string } = {}, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   return tr(
     `第一阶段交易尚未确认，已暂停第二阶段以保护既有余额 (Tx: ${txHash})`,
     `Stage 1 tx not yet confirmed on-chain; Stage 2 paused to protect existing balance (Tx: ${txHash})`

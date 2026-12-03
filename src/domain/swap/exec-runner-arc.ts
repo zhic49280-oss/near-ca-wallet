@@ -1,20 +1,23 @@
 // Domain 层 · Swap Arc 主网跨链中继执行器（EVM->Arc / CrossChain->Base->Arc / Arc->Base->CrossChain）。
-import { buildSwapActivityRecord, planArcDestSwap, resolveRelayRecipient } from './execution.mjs';
-import { planArcUsdcBridgeAmount, shiftArcNativeToUsdc6, describeStageBalanceError } from './stage-amount.mjs';
-import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.mjs';
-import { commitInTransitSwapOrder, recordSwapStageFailureAndThrow } from './exec-runner-shared.mjs';
+import { buildSwapActivityRecord, planArcDestSwap, resolveRelayRecipient } from './execution.ts';
+import { planArcUsdcBridgeAmount, shiftArcNativeToUsdc6, describeStageBalanceError } from './stage-amount.ts';
+import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.ts';
+import { commitInTransitSwapOrder, recordSwapStageFailureAndThrow } from './exec-runner-shared.ts';
+import type { RunnerCtx, RunnerPorts } from './exec-runner-shared.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
-const DEFAULT_SHORTEN = (addr) => String(addr || '');
+type TrFn = (zh: string, en: string) => string;
 
-function stageUnconfirmedMessage(txHash, tr) {
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
+const DEFAULT_SHORTEN = (addr: string) => String(addr || '');
+
+function stageUnconfirmedMessage(txHash: string | undefined, tr: TrFn): string {
   return tr(
     `第一阶段交易尚未确认，已暂停第二阶段以保护既有余额 (Tx: ${txHash})`,
     `Stage 1 tx not yet confirmed on-chain; Stage 2 paused to protect existing balance (Tx: ${txHash})`
   );
 }
 
-export async function runEvmToArcMainnet(ctx, ports) {
+export async function runEvmToArcMainnet(ctx: RunnerCtx, ports: RunnerPorts): Promise<void> {
   const tr = ports.t || DEFAULT_T;
   const shorten = ports.shortenAddr || DEFAULT_SHORTEN;
   const { wallet, fromToken, toToken, amt, amountRaw, avail, isNative, gasBuf, slippageBps, activeQuote, recipient, constants } = ctx;
@@ -46,17 +49,17 @@ export async function runEvmToArcMainnet(ctx, ports) {
     });
   } else {
     const relayRecip = resolveRelayRecipient({ recipient, selfAddress: evmAddr, needsSelfRecipient: needsArcDexSwap }).recipient;
-    const liveRelay = await ports.quoteRelayBridge({
+    const liveRelay = await ports.quoteRelayBridge!({
       user: evmAddr,
       recipient: relayRecip,
-      originChainId: ports.getEvmChainId(origChain, 8453),
+      originChainId: ports.getEvmChainId!(origChain, 8453),
       destinationChainId: 5042,
       originCurrency: fromToken.contractAddress || '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE',
       destinationCurrency: constants.ARC_USDC_CONTRACT,
       amount: amountRaw
     });
     if (!liveRelay.ok || !liveRelay.steps?.length) throw new Error(liveRelay.error || tr('跨链服务暂时不可用，请稍后重试', 'Cross-chain service temporarily unavailable'));
-    bridgeResTx = await ports.executeEvmRawSteps({ chainKey: origChain, steps: liveRelay.steps });
+    bridgeResTx = await ports.executeEvmRawSteps!({ chainKey: origChain, steps: liveRelay.steps });
   }
   requireSwapTxHash(bridgeResTx, { t: tr, stageKey: 'evm_bridge' });
 
@@ -96,7 +99,7 @@ export async function runEvmToArcMainnet(ctx, ports) {
   ports.refreshBalances(false);
 }
 
-export async function runCrossChainToArcMainnet(ctx, ports) {
+export async function runCrossChainToArcMainnet(ctx: RunnerCtx, ports: RunnerPorts): Promise<void> {
   const tr = ports.t || DEFAULT_T;
   const { wallet, nearId, fromToken, toToken, amtStr, amountRaw, avail, originGasOverride, slippageBps, activeQuote, recipient, refundTo, constants } = ctx;
   const evmRecip = wallet.evmAddress;
@@ -144,7 +147,7 @@ export async function runCrossChainToArcMainnet(ctx, ports) {
   });
 }
 
-export async function runArcMainnetToCrossChain(ctx, ports) {
+export async function runArcMainnetToCrossChain(ctx: RunnerCtx, ports: RunnerPorts): Promise<void> {
   const tr = ports.t || DEFAULT_T;
   const shorten = ports.shortenAddr || DEFAULT_SHORTEN;
   const { wallet, fromToken, toToken, amt, amountRaw, avail, isNative, gasBuf, slippageBps, activeQuote, recipient, constants } = ctx;
@@ -221,20 +224,20 @@ export async function runArcMainnetToCrossChain(ctx, ports) {
         tokenBalance: isArcSwapStage1 ? Number(ports.fromBaseUnits(arcUsdcRaw, 6)) : avail
       });
     } else {
-      const liveRelay = await ports.quoteRelayBridge({
+      const liveRelay = await ports.quoteRelayBridge!({
         user: evmAddr, recipient: bridgeRecip, originChainId: 5042, destinationChainId: 8453,
         originCurrency: constants.ARC_USDC_CONTRACT, destinationCurrency: constants.BASE_USDC_EVM, amount: arcUsdcRaw
       });
       if (!liveRelay.ok || !liveRelay.steps?.length) throw new Error(liveRelay.error || tr('跨链服务暂时不可用，请稍后重试', 'Cross-chain service temporarily unavailable'));
       bridgeOutRaw = String(liveRelay.amountOut || bridgeOutRaw);
-      rTx = await ports.executeEvmRawSteps({ chainKey: 'arc', steps: liveRelay.steps });
+      rTx = await ports.executeEvmRawSteps!({ chainKey: 'arc', steps: liveRelay.steps });
     }
   } catch (arcStage2Err) {
     if (srcContract.toLowerCase() !== constants.ARC_USDC_CONTRACT.toLowerCase()) {
       recordSwapStageFailureAndThrow(ctx, ports, {
         originTxHash: (s1Tx && s1Tx.txHash) || '',
         fallbackPrefix: 'arc_bridge',
-        errorText: ports.toUserFriendlyError(arcStage2Err, 'Arc 第一步已换出 USDC，跨链至 Base 失败，请重发或调整金额', 'Arc Stage 1 swapped to USDC; Stage 2 bridge failed'),
+        errorText: ports.toUserFriendlyError!(arcStage2Err, 'Arc 第一步已换出 USDC，跨链至 Base 失败，请重发或调整金额', 'Arc Stage 1 swapped to USDC; Stage 2 bridge failed'),
         followUp: {
           followUpArcRelay: {
             direction: 'arc_to_base', originAsset: constants.ARC_USDC_CONTRACT, destinationAsset: toToken.assetId,

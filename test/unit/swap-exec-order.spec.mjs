@@ -5,7 +5,7 @@ import {
   isSwapOrderTerminal,
   advanceSwapOrderStatus,
   decideSwapOrderPolling
-} from '../../src/domain/swap/exec-order.mjs';
+} from '../../src/domain/swap/exec-order.ts';
 
 function catchError(fn) {
   try {

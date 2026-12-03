@@ -1,25 +1,31 @@
 // Domain 层 · Swap 超级聚合中继路由（SOL/EVM DEX ↔ Cross-Chain / Arc 委托）与直连 1Click 执行器。
-import { buildSwapActivityRecord } from './execution.mjs';
-import { isOneClickRoute } from './route-plan.mjs';
-import { buildPearlCrossChainFollowUp } from './recovery.mjs';
-import { computeSolBridgeAmount, describeStageBalanceError } from './stage-amount.mjs';
+import { buildSwapActivityRecord } from './execution.ts';
+import { isOneClickRoute } from './route-plan.ts';
+import { buildPearlCrossChainFollowUp as buildPearlCrossChainFollowUpRaw } from './recovery.mjs';
+import { computeSolBridgeAmount, describeStageBalanceError } from './stage-amount.ts';
 import { classifyPearlOriginFollowUp } from './exec-sequence.ts';
-import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.mjs';
+import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.ts';
 import {
   commitInTransitSwapOrder,
   recordSwapStageFailureAndThrow,
   buildDestDexFollowUpPayload
-} from './exec-runner-shared.mjs';
+} from './exec-runner-shared.ts';
+import type { RunnerCtx, RunnerPorts } from './exec-runner-shared.ts';
 import {
   runEvmToArcMainnet,
   runCrossChainToArcMainnet,
   runArcMainnetToCrossChain
-} from './exec-runner-arc.mjs';
+} from './exec-runner-arc.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
+type TrFn = (zh: string, en: string) => string;
+
+// 同层 .mjs 的 1:1 调用契约（recovery.mjs 属另一迁移批次，这里按实际调用形状收窄）。
+const buildPearlCrossChainFollowUp = buildPearlCrossChainFollowUpRaw as unknown as (args: Record<string, unknown>) => Record<string, unknown>;
+
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
 const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
 
-async function runSolDexToCrossChain(ctx, ports) {
+async function runSolDexToCrossChain(ctx: RunnerCtx, ports: RunnerPorts): Promise<void> {
   const tr = ports.t || DEFAULT_T;
   const { wallet, nearId, fromToken, toToken, amt, amountRaw, avail, slippageBps, activeQuote, recipient } = ctx;
   const solAddr = wallet.solAddress;
@@ -92,7 +98,7 @@ async function runSolDexToCrossChain(ctx, ports) {
       dry: false
     });
     requireBridgeDeposit(stage2Live, { t: tr, stageKey: 'sol_bridge_out', zhMessage: '第二阶段跨链下单失败', enMessage: 'Stage 2 cross-chain order failed' });
-    sendSolTx = await ports.executeSolanaNativeTransfer({
+    sendSolTx = await ports.executeSolanaNativeTransfer!({
       toAddress: stage2Live.depositAddress,
       amountSol: Number(ports.fromBaseUnits(sendLamports.toString(), 9)),
       gasBuffer: solGasReserve
@@ -101,7 +107,7 @@ async function runSolDexToCrossChain(ctx, ports) {
     recordSwapStageFailureAndThrow(ctx, ports, {
       originTxHash: s1Tx?.txHash,
       fallbackPrefix: 'sol_bridge',
-      errorText: ports.toUserFriendlyError(s2Err, '第一步已换出 SOL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to SOL; tap Resume for Stage 2'),
+      errorText: ports.toUserFriendlyError!(s2Err, '第一步已换出 SOL，第二步跨链失败，请点击继续重试', 'Stage 1 swapped to SOL; tap Resume for Stage 2'),
       followUp: {
         followUpBaseOneClick: null,
         followUpSolBridgeOut: {
@@ -125,7 +131,7 @@ async function runSolDexToCrossChain(ctx, ports) {
   });
 }
 
-async function runCrossChainToDestDex(ctx, ports, targetChain) {
+async function runCrossChainToDestDex(ctx: RunnerCtx, ports: RunnerPorts, targetChain: string): Promise<void> {
   const tr = ports.t || DEFAULT_T;
   const { wallet, nearId, fromToken, amtStr, amountRaw, avail, originGasOverride, slippageBps, activeQuote, refundTo } = ctx;
   const isSol = targetChain === 'sol';
@@ -172,7 +178,7 @@ async function runCrossChainToDestDex(ctx, ports, targetChain) {
 }
 
 /** Super-Aggregator 中继与直连 1Click 路由分发器。 */
-export async function runRelaySwapRoutes(ctx, ports) {
+export async function runRelaySwapRoutes(ctx: RunnerCtx, ports: RunnerPorts): Promise<{ handled: boolean; route: string }> {
   const tr = ports.t || DEFAULT_T;
   const { wallet, nearId, fromToken, toToken, amtStr, amountRaw, avail, originGasOverride, slippageBps, gasReserveMode, activeQuote, recipient, refundTo, originIsPrl, destIsPrl, constants } = ctx;
   const compType = activeQuote?.compositeType;
@@ -205,7 +211,7 @@ export async function runRelaySwapRoutes(ctx, ports) {
   requireBridgeDeposit(liveQuote, { t: tr, stageKey: 'origin_deposit', zhMessage: '创建跨链订单失败', enMessage: 'Failed to create cross-chain order' });
 
   if (!pearl.followUp && toToken.blockchain === 'near' && toToken.contractAddress && effectiveRecipient === nearId && ports.hasEnsureNearNep141StorageRegistered) {
-    await ports.ensureNearNep141StorageRegistered({ accountId: nearId, tokenContract: toToken.contractAddress }).catch(() => {});
+    await ports.ensureNearNep141StorageRegistered!({ accountId: nearId, tokenContract: toToken.contractAddress }).catch(() => {});
   }
 
   const isRelaySolDexPre = pearl.external && compType === 'CROSS_CHAIN_TO_SOL_DEX';

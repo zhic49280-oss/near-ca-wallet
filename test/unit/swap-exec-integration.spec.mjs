@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planSwapExecSequence, createSwapExecJournal, planStageSweep } from '../../src/domain/swap/exec-sequence.ts';
-import { decideSwapOrderPolling } from '../../src/domain/swap/exec-order.mjs';
+import { decideSwapOrderPolling } from '../../src/domain/swap/exec-order.ts';
 
 // 用真实的 plan/journal/sweep/polling 跑一遍多段执行循环，模拟旧分片 advanceStep 的调用顺序。
 // 旧分片里每次链上调用前 mark('active')、拿到 txHash 后 mark('done')，失败时 fail(idx, msg)。

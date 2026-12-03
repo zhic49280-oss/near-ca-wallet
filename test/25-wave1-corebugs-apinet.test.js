@@ -261,7 +261,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
 test('Item 7, 8, 9, 10: Swap followUpSolBridgeOut, Arc 6-dec scaling, string precision, WNEAR balance & qtcDepositAddressAt', () => {
   // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs，覆盖见 test/unit/swap-execution.spec.mjs）；
   // 这里断言真实行为，不再检查源码字符串。
-  const swapExecution = require('../src/domain/swap/execution.mjs');
+  const swapExecution = require('../src/domain/swap/execution.ts');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true, 'hasPendingSwapFollowUp must include followUpSolBridgeOut');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpExecuted: true, followUpSolBridgeOut: true }), false, 'executed follow-ups must not stay pending');
 

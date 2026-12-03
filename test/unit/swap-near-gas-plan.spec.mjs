@@ -5,7 +5,7 @@ import {
   resolveChainGasSymbol,
   resolveSwapNearGasRequirementPlan,
   resolveSwapNearRouteNeeds
-} from '../../src/domain/swap/execution.mjs';
+} from '../../src/domain/swap/execution.ts';
 import { resolveEffectiveAvailableBalance, scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
 
 const fromBaseUnits = (raw, decimals) => {

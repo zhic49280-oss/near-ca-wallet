@@ -24,9 +24,9 @@ import type {
   SwapDestDexGasEstimate,
   SwapGasReserveNetUpdate
 } from './catalog.ts';
-import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT, resolveChainGasSymbol } from './execution.mjs';
+import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT, resolveChainGasSymbol } from './execution.ts';
 import { scaleLiveGasUnits, resolveEffectiveAvailableBalance } from './amounts.mjs';
-import { isOneClickBestQuote } from './quote-select.mjs';
+import { isOneClickBestQuote } from './quote-select.ts';
 import { computeSwapPriceImpact, evaluateSwapImpactGate, describeSwapImpactMessage } from './price-impact.mjs';
 import { isSwapMaxSweepActive } from './form-state.mjs';
 import { evaluateSwapButtonState } from './button-state.mjs';

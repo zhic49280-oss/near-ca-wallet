@@ -1,12 +1,93 @@
 // Domain 层 · Swap 执行路由共用收口与目标链 Follow-up 构建器（纯编排，无私钥/DOM/直接 RPC）。
-import { buildSwapActivityRecord } from './execution.mjs';
-import { buildSwapOrder, buildSwapFollowUpFailure, buildDestDexFollowUp } from './recovery.mjs';
+import { buildSwapActivityRecord } from './execution.ts';
+import { buildSwapOrder as buildSwapOrderRaw, buildSwapFollowUpFailure as buildSwapFollowUpFailureRaw, buildDestDexFollowUp as buildDestDexFollowUpRaw } from './recovery.mjs';
+import type { SwapExecContext, SwapExecPorts, SwapQuote, SwapSourcedQuote, SwapTxResult } from './exec-runner-types.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
-const DEFAULT_SHORTEN = (addr) => String(addr || '');
+type TrFn = (zh: string, en: string) => string;
+
+/** 执行上下文（在共享类型之上补上收口读写到的编排字段）。 */
+export interface RunnerCtx extends SwapExecContext {
+  wallet: SwapExecContext['wallet'] & { id?: string };
+  quoteData: RunnerQuote;
+  activeQuote: RunnerQuote;
+  constants: SwapExecContext['constants'] & { ARC_USDC_CONTRACT: string; BASE_USDC_EVM: string; BASE_USDC_1CLICK_ID: string };
+  stepper: { finish: (ok: boolean, opts: Record<string, unknown>) => void };
+  execSeq: { canRun: (index: number) => boolean } | null | undefined;
+}
+
+/** 执行期报价（在共享 SwapQuote 之上补上复合路由分支读取的字段）。 */
+export interface RunnerQuote extends SwapQuote {
+  bridgeQuote?: { provider?: string; transactionRequest?: unknown; amountOut?: string } | null;
+  stage1DexQuote?: SwapSourcedQuote | null;
+  stage3Quote?: unknown;
+  baseOutRaw?: string;
+  baseBridgeRaw?: string;
+  [field: string]: unknown;
+}
+
+/** 执行端口（在共享端口之上补上收口使用的副作用端口）。 */
+export interface RunnerPorts extends SwapExecPorts {
+  now?: () => number;
+  shortenAddr?: (addr: string | undefined) => string;
+  setActiveOrder: (order: unknown) => void;
+  saveActiveOrder: (order: unknown, ownerId?: string) => void;
+  submitExternalDepositTxHash: (args: Record<string, unknown>) => Promise<unknown>;
+  isCurrentActiveWallet: (walletId: string | undefined) => boolean;
+  renderOrderCard: () => void;
+  startPolling: (order: unknown) => void;
+  showToast: (message: string) => void;
+  refreshBalances: (force: boolean) => void;
+  getEvmChainId?: (chain: string, fallback?: number) => number;
+  hasExecuteEvmRawSteps?: boolean;
+  hasEnsureNearNep141StorageRegistered?: boolean;
+  hasConfidentialDeposit?: boolean;
+  executeSolanaNativeTransfer?: (args: Record<string, unknown>) => Promise<SwapTxResult>;
+  quoteRelayBridge?: (args: Record<string, unknown>) => Promise<RelayBridgeQuote>;
+  executeEvmRawSteps?: (args: Record<string, unknown>) => Promise<SwapTxResult>;
+  ensureNearNep141StorageRegistered?: (args: Record<string, unknown>) => Promise<unknown>;
+  runPrlRoutes?: (ctx: RunnerCtx) => Promise<{ handled: boolean; route?: string } | null | undefined>;
+  runRelayRoutes?: (ctx: RunnerCtx) => Promise<{ handled: boolean; route?: string } | null | undefined>;
+}
+
+/** 中继桥报价（只读字段）。 */
+export interface RelayBridgeQuote {
+  ok?: boolean;
+  error?: string;
+  steps?: unknown[];
+  amountOut?: string;
+  [field: string]: unknown;
+}
+
+/** 跨链转出收口的入参。 */
+export interface CommitInTransitOpts {
+  depositAddress?: unknown;
+  memo?: unknown;
+  originTxHash?: string;
+  status?: string;
+  followUp?: Record<string, unknown> | null;
+  stepIdx?: number;
+  stepChain?: string;
+  activateNext?: boolean;
+  guardCanRun?: boolean;
+  orderFromSymbol?: string;
+  orderToSymbol?: string;
+  activityToSymbol?: string;
+  activityChain?: string;
+  toastText?: string;
+  checkActiveWallet?: boolean;
+  saveWithWalletId?: boolean;
+}
+
+// 同层 .mjs 的 1:1 调用契约（recovery.mjs 属另一迁移批次，这里按实际调用形状收窄）。
+const buildSwapOrder = buildSwapOrderRaw as unknown as (args: Record<string, unknown>) => unknown;
+const buildSwapFollowUpFailure = buildSwapFollowUpFailureRaw as unknown as (args: Record<string, unknown>) => unknown;
+const buildDestDexFollowUp = buildDestDexFollowUpRaw as unknown as (args: Record<string, unknown>) => Record<string, unknown>;
+
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
+const DEFAULT_SHORTEN = (addr: string | undefined) => String(addr || '');
 
 /** 跨链转出成功后的统一收口（推进 stepper / 落盘订单 / 记录流水 / 上报 hash / 轮询）。 */
-export async function commitInTransitSwapOrder(ctx, ports, opts = {}) {
+export async function commitInTransitSwapOrder(ctx: RunnerCtx, ports: RunnerPorts, opts: CommitInTransitOpts = {}): Promise<unknown> {
   const tr = ports.t || DEFAULT_T;
   const {
     depositAddress,
@@ -78,7 +159,7 @@ export async function commitInTransitSwapOrder(ctx, ports, opts = {}) {
 }
 
 /** 同链兑换成功后的统一收口。 */
-export function finishSameChainSwapSuccess(ctx, ports, { txHash, chain, stepIdx = 0 } = {}) {
+export function finishSameChainSwapSuccess(ctx: RunnerCtx, ports: RunnerPorts, { txHash, chain, stepIdx = 0 }: { txHash?: string; chain?: string; stepIdx?: number } = {}): void {
   const tr = ports.t || DEFAULT_T;
   const shorten = ports.shortenAddr || DEFAULT_SHORTEN;
   ctx.advanceStep(stepIdx, 'done', { txHash, chain: chain || ctx.fromToken.blockchain });
@@ -95,7 +176,7 @@ export function finishSameChainSwapSuccess(ctx, ports, { txHash, chain, stepIdx 
 }
 
 /** 后续阶段失败：先落盘可恢复订单并刷新卡片，再向上抛出原始错误。 */
-export function recordSwapStageFailureAndThrow(ctx, ports, { originTxHash, fallbackPrefix, errorText, followUp, cause }) {
+export function recordSwapStageFailureAndThrow(ctx: RunnerCtx, ports: RunnerPorts, { originTxHash, fallbackPrefix, errorText, followUp, cause }: { originTxHash?: string; fallbackPrefix: string; errorText: string; followUp?: Record<string, unknown>; cause: unknown }): never {
   const nowMs = typeof ports.now === 'function' ? ports.now() : Date.now();
   const order = buildSwapFollowUpFailure({
     walletId: ctx.wallet.id,
@@ -114,7 +195,7 @@ export function recordSwapStageFailureAndThrow(ctx, ports, { originTxHash, fallb
 }
 
 /** 构建目标链 DEST_DEX 后续交付载荷（SOL / EVM 统一入口）。 */
-export async function buildDestDexFollowUpPayload(ctx, ports, { chain, expectedInRaw, isNewSolAta = null } = {}) {
+export async function buildDestDexFollowUpPayload(ctx: RunnerCtx, ports: RunnerPorts, { chain, expectedInRaw, isNewSolAta = null }: { chain?: string; expectedInRaw?: string | number | null; isNewSolAta?: boolean | null } = {}): Promise<Record<string, unknown>> {
   const targetChain = String(chain || '').toLowerCase();
   const gasMode = ctx.gasReserveMode || 'auto';
   const info = ports.getTargetChainGasReserveInfo(gasMode, ctx.activeQuote);

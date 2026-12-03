@@ -2,8 +2,8 @@
 
 import { $, getContracts, getState, shortenAddr, t, toUserFriendlyError } from './legacy-core.mjs';
 import { createTxFlowUi } from './tx-flow-ui.mjs';
-import { resolveDefaultRecipientForChain } from '../../domain/swap/route-plan.mjs';
-import { isOneClickBestQuote } from '../../domain/swap/quote-select.mjs';
+import { resolveDefaultRecipientForChain } from '../../domain/swap/route-plan.ts';
+import { isOneClickBestQuote } from '../../domain/swap/quote-select.ts';
 import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.mjs';
 
 export function resolveWalletEvmAddress(wallet) {

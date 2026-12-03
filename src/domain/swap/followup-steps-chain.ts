@@ -4,7 +4,7 @@
 // 类型口径：order.followUp* 是持久化计划（字段按真实读取面声明，未知扩展键透传）；金额一律 base units
 // 十进制字符串，读取缺失即 fail-closed（fail() 抛出的文案就是用户看到的错误）。
 import { planFollowUpNativeSpend as planFollowUpNativeSpendRaw, resolveFollowUpSpendAmount as resolveFollowUpSpendAmountRaw } from './order-followup.mjs';
-import * as SHARED from './followup-shared.mjs';
+import * as SHARED from './followup-shared.ts';
 
 type TrFn = (zh: string, en: string) => string;
 

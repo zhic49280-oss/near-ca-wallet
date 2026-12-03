@@ -1,6 +1,6 @@
 // Domain 层 · Swap 报价展示数值（净值、净到账比例、USD 估值、汇率、服务费）。
 // 净值扣减复用 execution.mjs 的 computeNetSwapOutput（同层），格式化能力由调用方注入。
-import { computeNetSwapOutput } from './execution.mjs';
+import { computeNetSwapOutput } from './execution.ts';
 
 /**
  * 服务费 bps → 展示文案（0.25% / 0%）。

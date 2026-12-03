@@ -2,7 +2,7 @@
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
 
-import * as smartHubDomainModule from './smart-hub.mjs';
+import * as smartHubDomainModule from './smart-hub.ts';
 
 export function createIntentsSmartHubHost(opts, peers) {
   const { rt } = opts || {};

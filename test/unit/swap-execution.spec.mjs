@@ -7,7 +7,7 @@ import {
   hasPendingSwapFollowUp,
   resolveEffectiveSwapGasPlan,
   validateSwapNearGasRequirement
-} from '../../src/domain/swap/execution.mjs';
+} from '../../src/domain/swap/execution.ts';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const NEW_SPL = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';

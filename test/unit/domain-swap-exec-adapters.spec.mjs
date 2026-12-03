@@ -7,7 +7,7 @@
 // 4) Domain 缺 runPrlSwapRoutes / runRelaySwapRoutes 时抛双语错误，存在时原样转发；
 // 5) 工厂实例互不串味：两个实例的宿主端口不互相覆盖（旧模块级单例的缺陷）。
 import { describe, expect, it, vi } from 'vitest';
-import { createSwapExecAdapters } from '../../src/domain/swap/exec-adapters.mjs';
+import { createSwapExecAdapters } from '../../src/domain/swap/exec-adapters.ts';
 
 const tZh = (zh) => zh;
 const tEn = (zh, en) => en;

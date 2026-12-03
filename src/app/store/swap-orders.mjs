@@ -12,7 +12,7 @@ import { hasRealDocument, isRealDomNode } from '../components/realDom.js';
 import { isPanelSlotRegistered, setPanelProps } from './useWalletStore.js';
 import { legacyHostPort } from './host-ports.mjs';
 import * as orderViewDomain from '../../domain/swap/order-view.mjs';
-import { getSwapOrderStatusLabel as domainGetOrderStatusLabel, hasPendingSwapFollowUp as domainHasPendingFollowUp } from '../../domain/swap/execution.mjs';
+import { getSwapOrderStatusLabel as domainGetOrderStatusLabel, hasPendingSwapFollowUp as domainHasPendingFollowUp } from '../../domain/swap/execution.ts';
 import { createSwapOrderController } from '../../domain/swap/order-controller.ts';
 import { createSwapFollowUpRunner, SWAP_FOLLOWUP_DOMAIN } from '../../domain/swap/orders.mjs';
 

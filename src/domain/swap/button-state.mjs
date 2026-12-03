@@ -2,7 +2,7 @@
 // 依赖规则：不得依赖 UI / Chains / Infra；余额、合约校验、Gas 计划、金额换算全部由 deps 注入。
 // 顺序红线（先本地校验再发请求）：执行中 → 源链支持 → 空金额 → 余额/Gas → 报价中 → 报价错误 → 价差确认。
 
-import { SWAP_EVM_CHAIN_KEYS, resolveChainGasSymbol } from './execution.mjs';
+import { SWAP_EVM_CHAIN_KEYS, resolveChainGasSymbol } from './execution.ts';
 import { isSwapOriginSupported, isSwapTokenNative } from './catalog.ts';
 import { describeInsufficientTokenBalance } from './form-state.mjs';
 
