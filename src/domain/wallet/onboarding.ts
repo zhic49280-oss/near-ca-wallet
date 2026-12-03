@@ -6,6 +6,28 @@
 // 这里只回答「这串输入的结构是什么」（词数 / 无效词个数 / 校验和结论）与「下一步该显示哪一面板」；
 // 恢复短语原文始终留在调用方作用域，由调用方原样透传给 Chains（crypto 引擎派生）。
 
+/** 导入/创建流程状态（只含步骤与来源标记，绝不含任何输入原文）。 */
+export interface OnboardingFlowState {
+  step: string;
+  isAddingAdditionalWallet: boolean;
+}
+
+/** 助记词校验结论（只含码/词数/无效词个数，不回传原文）。 */
+export interface OnboardingMnemonicCheck {
+  code: string;
+  wordCount: number;
+  invalidCount: number;
+  tone: string;
+}
+
+/** 导入提交落点计划。 */
+export interface OnboardingImportSubmitPlan {
+  action: string;
+  dedupe: string;
+  clearInputIds: string[];
+  toastKey: string;
+}
+
 /** 导入/创建流程的三个面板步骤（顺序即用户路径）。 */
 export const ONBOARDING_STEPS = Object.freeze({
   CHOICE: 'choice',
@@ -27,20 +49,20 @@ export const ONBOARDING_IDS = Object.freeze({
  * 导入面板的两个输入框：切换钱包成功、切换到已存在钱包、导入失败重试前都必须清空（AGENTS §4 双清）。
  * 只列 DOM id，清空动作由调用方执行。
  */
-export const ONBOARDING_IMPORT_CLEAR_IDS = Object.freeze([
+export const ONBOARDING_IMPORT_CLEAR_IDS: readonly string[] = Object.freeze([
   ONBOARDING_IDS.importPhrase,
   ONBOARDING_IDS.importName
 ]);
 
 /** BIP-39 允许的词数（12 / 15 / 18 / 21 / 24）；数量不在此列一律判为「词数不正确」。 */
-export const ONBOARDING_WORD_COUNTS = Object.freeze([12, 15, 18, 21, 24]);
+export const ONBOARDING_WORD_COUNTS: readonly number[] = Object.freeze([12, 15, 18, 21, 24]);
 
 /** 应用主 Tab（隐藏/显示与导航高亮共用；不在列表里的一律回落 wallet）。 */
-export const APP_TAB_VIEWS = Object.freeze(['wallet', 'swap', 'perp', 'earn', 'hub']);
+export const APP_TAB_VIEWS: readonly string[] = Object.freeze(['wallet', 'swap', 'perp', 'earn', 'hub']);
 
 /** 当前 Tab 归一。 */
-export function resolveAppTab(tab) {
-  return APP_TAB_VIEWS.includes(tab) ? tab : 'wallet';
+export function resolveAppTab(tab: unknown): string {
+  return APP_TAB_VIEWS.includes(tab as string) ? tab as string : 'wallet';
 }
 
 /** 助记词校验结论码：调用方用它选择双语文案，Domain 不产出任何中文/英文句子。 */
@@ -58,12 +80,12 @@ export const ONBOARDING_IMPORT_ACTIONS = Object.freeze({
   ADD: 'add'
 });
 
-const CHOICE = ONBOARDING_STEPS.CHOICE;
-const CREATE = ONBOARDING_STEPS.CREATE;
-const IMPORT = ONBOARDING_STEPS.IMPORT;
+const CHOICE: string = ONBOARDING_STEPS.CHOICE;
+const CREATE: string = ONBOARDING_STEPS.CREATE;
+const IMPORT: string = ONBOARDING_STEPS.IMPORT;
 
 // 合法转换表：`<当前步骤>:<动作>`。表里没有的组合一律拒绝（抛 ONBOARDING_ILLEGAL_TRANSITION）。
-const TRANSITIONS = Object.freeze({
+const TRANSITIONS: Readonly<Record<string, { step: string; isAdding?: boolean }>> = Object.freeze({
   [`${CHOICE}:open_create`]: { step: CREATE },
   [`${CHOICE}:open_import`]: { step: IMPORT },
   // 重复打开同一面板（双击 / 追加钱包入口先置步骤）是幂等的，不视为非法。
@@ -76,18 +98,18 @@ const TRANSITIONS = Object.freeze({
 });
 
 /** 从外的动作可任意步骤进入（钱包页「添加钱包」两个入口），并显式标记「正在追加钱包」。 */
-const START_ADDITIONAL = Object.freeze({
+const START_ADDITIONAL: Readonly<Record<string, string>> = Object.freeze({
   start_additional_create: CREATE,
   start_additional_import: IMPORT
 });
 
 /** 新建流程状态（不包含任何助记词/私钥字段）。 */
-export function createOnboardingFlowState() {
+export function createOnboardingFlowState(): OnboardingFlowState {
   return { step: CHOICE, isAddingAdditionalWallet: false };
 }
 
-function onboardingTransitionError(from, action) {
-  const err = new Error(`Illegal onboarding transition: ${from} -> ${action}`);
+function onboardingTransitionError(from: unknown, action: unknown): Error {
+  const err = new Error(`Illegal onboarding transition: ${from} -> ${action}`) as Error & { code?: string; from?: unknown; action?: unknown };
   err.code = 'ONBOARDING_ILLEGAL_TRANSITION';
   err.from = from;
   err.action = action;
@@ -98,8 +120,8 @@ function onboardingTransitionError(from, action) {
  * 纯状态机：返回**新的**状态对象，不修改入参。
  * 非法组合（例如已完成创建又收到 back、在 choice 收到 complete）直接抛错，绝不静默放行。
  */
-export function transitionOnboardingFlow(state, action) {
-  const current = state && typeof state === 'object' ? state : null;
+export function transitionOnboardingFlow(state: unknown, action: unknown): OnboardingFlowState {
+  const current = (state && typeof state === 'object' ? state : null) as OnboardingFlowState | null;
   const from = current ? current.step : '';
   if (![CHOICE, CREATE, IMPORT].includes(from)) throw onboardingTransitionError(String(from), String(action));
   const act = String(action || '');
@@ -111,7 +133,7 @@ export function transitionOnboardingFlow(state, action) {
   }
   const rule = TRANSITIONS[`${from}:${act}`];
   if (!rule) throw onboardingTransitionError(from, act);
-  const isAdding = rule.isAdding === undefined ? Boolean(current.isAddingAdditionalWallet) : rule.isAdding;
+  const isAdding = rule.isAdding === undefined ? Boolean(current!.isAddingAdditionalWallet) : rule.isAdding;
   return { step: rule.step, isAddingAdditionalWallet: isAdding };
 }
 
@@ -119,7 +141,7 @@ export function transitionOnboardingFlow(state, action) {
  * 强制复位（不是用户动作）：提交成功/失败收尾、或流程被外部关闭后回到选择面板。
  * 与 transitionOnboardingFlow 分开，避免「提交过程中用户已取消」时再走一次非法转换。
  */
-export function resetOnboardingFlowState() {
+export function resetOnboardingFlowState(): OnboardingFlowState {
   return createOnboardingFlowState();
 }
 
@@ -127,9 +149,18 @@ export function resetOnboardingFlowState() {
  * 流程控制器：把「当前步骤 + 是否追加钱包」封在闭包内，只暴露用户动作方法。
  * 非法动作抛 ONBOARDING_ILLEGAL_TRANSITION（是否吞掉由调用方决定）。不保存任何输入。
  */
-export function createOnboardingFlow() {
+export function createOnboardingFlow(): {
+  readonly step: string;
+  readonly isAddingAdditionalWallet: boolean;
+  openCreate(): OnboardingFlowState;
+  openImport(): OnboardingFlowState;
+  back(): OnboardingFlowState;
+  cancel(): OnboardingFlowState;
+  startAdditional(mode: string): OnboardingFlowState;
+  reset(): OnboardingFlowState;
+} {
   let state = createOnboardingFlowState();
-  const apply = (action) => { state = transitionOnboardingFlow(state, action); return state; };
+  const apply = (action: string) => { state = transitionOnboardingFlow(state, action); return state; };
   return {
     get step() { return state.step; },
     get isAddingAdditionalWallet() { return state.isAddingAdditionalWallet; },
@@ -137,7 +168,7 @@ export function createOnboardingFlow() {
     openImport() { return apply('open_import'); },
     back() { return apply('back'); },
     cancel() { return apply('cancel'); },
-    startAdditional(mode) { return apply(mode === 'create' ? 'start_additional_create' : 'start_additional_import'); },
+    startAdditional(mode: string) { return apply(mode === 'create' ? 'start_additional_create' : 'start_additional_import'); },
     reset() { state = resetOnboardingFlowState(); return state; }
   };
 }
@@ -145,8 +176,8 @@ export function createOnboardingFlow() {
 /**
  * 面板显隐计划：true = 加 `hidden`。三块面板永远互斥，避免导入面板和创建面板同时可见。
  */
-export function buildOnboardingPanelPlan(step) {
-  const s = [CHOICE, CREATE, IMPORT].includes(step) ? step : CHOICE;
+export function buildOnboardingPanelPlan(step: unknown): { choiceHidden: boolean; createHidden: boolean; importHidden: boolean } {
+  const s = [CHOICE, CREATE, IMPORT].includes(step as string) ? step as string : CHOICE;
   return {
     choiceHidden: s !== CHOICE,
     createHidden: s !== CREATE,
@@ -160,7 +191,16 @@ export function buildOnboardingPanelPlan(step) {
  * - 有钱包：隐藏 onboarding、显示导航，主视图按 activeTab 重排；
  * - 无钱包：显示 onboarding、隐藏导航、隐藏全部主视图并复位子面板。
  */
-export function buildOnboardingVisibilityPlan({ hasWallet = false, isAddingAdditionalWallet = false } = {}) {
+export function buildOnboardingVisibilityPlan({
+  hasWallet = false,
+  isAddingAdditionalWallet = false
+}: { hasWallet?: boolean; isAddingAdditionalWallet?: boolean } = {}): {
+  showOnboarding: boolean;
+  showNav: boolean;
+  hideAppViews: boolean;
+  resetSubPanel: boolean;
+  syncActiveTab: boolean;
+} {
   if (hasWallet && isAddingAdditionalWallet) {
     return { showOnboarding: true, showNav: false, hideAppViews: false, resetSubPanel: false, syncActiveTab: false };
   }
@@ -173,7 +213,7 @@ export function buildOnboardingVisibilityPlan({ hasWallet = false, isAddingAddit
 /**
  * 助记词词数（不返回任何单词）：与 crypto 引擎的归一规则一致（逗号/句号/分号/换行都算分隔符）。
  */
-export function countMnemonicWords(raw) {
+export function countMnemonicWords(raw: unknown): number {
   if (Array.isArray(raw)) {
     return raw.map((w) => String(w === undefined || w === null ? '' : w).trim()).filter(Boolean).length;
   }
@@ -183,8 +223,8 @@ export function countMnemonicWords(raw) {
   return cleaned ? cleaned.split(/\s+/).filter(Boolean).length : 0;
 }
 
-function mnemonicResultError() {
-  const err = new Error('ONBOARDING_MNEMONIC_RESULT_INVALID');
+function mnemonicResultError(): Error {
+  const err = new Error('ONBOARDING_MNEMONIC_RESULT_INVALID') as Error & { code?: string };
   err.code = 'ONBOARDING_MNEMONIC_RESULT_INVALID';
   return err;
 }
@@ -194,7 +234,10 @@ function mnemonicResultError() {
  * 只读取 `valid` / `invalidWords.length`，**不回传** `words` 或 `invalidWords` 原文（原文可能含用户输入）。
  * 优先级与引擎一致：空 → 词数 → 无效词 → 校验和。
  */
-export function classifyMnemonicValidation(result, { wordCount = 0 } = {}) {
+export function classifyMnemonicValidation(
+  result: { valid?: unknown; words?: unknown; invalidWords?: unknown } | null,
+  { wordCount = 0 }: { wordCount?: number } = {}
+): OnboardingMnemonicCheck {
   if (!result || typeof result !== 'object' || typeof result.valid !== 'boolean') throw mnemonicResultError();
   let count = Number.isFinite(wordCount) ? Math.trunc(wordCount) : 0;
   if (count <= 0) count = countMnemonicWords(Array.isArray(result.words) ? result.words : '');
@@ -215,7 +258,10 @@ export function classifyMnemonicValidation(result, { wordCount = 0 } = {}) {
  * 都不命中 → 新增钱包。三种情况都要清空导入面板的输入框。
  * `toastKey` 是调用方文案表的键，Domain 不写句子。
  */
-export function buildImportSubmitPlan({ existingByMnemonic = false, existingByAddress = false } = {}) {
+export function buildImportSubmitPlan({
+  existingByMnemonic = false,
+  existingByAddress = false
+}: { existingByMnemonic?: boolean; existingByAddress?: boolean } = {}): OnboardingImportSubmitPlan {
   const clearInputIds = ONBOARDING_IMPORT_CLEAR_IDS.slice();
   if (existingByMnemonic) {
     return { action: ONBOARDING_IMPORT_ACTIONS.SWITCH_EXISTING, dedupe: 'mnemonic', clearInputIds, toastKey: 'switched_existing' };
@@ -230,7 +276,15 @@ export function buildImportSubmitPlan({ existingByMnemonic = false, existingByAd
  * 钱包移除计划：最后一个钱包禁止移除；删的是当前钱包时把 activeWalletId 交给剩余第一个。
  * 只返回 id 与判定，**不返回钱包对象**（钱包里含助记词/私钥）。
  */
-export function planWalletRemoval({ wallets = [], activeWalletId = null, walletId = '' } = {}) {
+export function planWalletRemoval({
+  wallets = [],
+  activeWalletId = null,
+  walletId = ''
+}: {
+  wallets?: readonly Record<string, unknown>[] | null;
+  activeWalletId?: unknown;
+  walletId?: string;
+} = {}): { allowed: boolean; reason: string; deletedActive?: boolean; nextActiveWalletId?: unknown } {
   const list = Array.isArray(wallets) ? wallets : [];
   if (list.length <= 1) return { allowed: false, reason: 'last_wallet' };
   const target = list.find((w) => w && w.id === walletId);
@@ -249,7 +303,11 @@ export function planWalletRemoval({ wallets = [], activeWalletId = null, walletI
  * 进入/切换钱包后的「表单双清」计划（AGENTS §4）：把每一块瞬时表单要清空成什么收敛成数据，
  * 只含空值/默认值，绝不含任何账户或密钥。调用方按键写回 state 与 DOM。
  */
-export function buildWalletSwitchResetPlan({ hasWallet = false, walletId = '', walletAddress = '' } = {}) {
+export function buildWalletSwitchResetPlan({
+  hasWallet = false,
+  walletId = '',
+  walletAddress = ''
+}: { hasWallet?: boolean; walletId?: string; walletAddress?: string } = {}): Record<string, unknown> {
   const address = hasWallet ? String(walletAddress || '') : '';
   return {
     expandedSymbol: null,
@@ -286,8 +344,8 @@ export function buildWalletSwitchResetPlan({ hasWallet = false, walletId = '', w
  * 助记词结论码 → 双语提示（唯一一份；`t` 由调用方注入，Domain 不自己决定语言）。
  * 空/未知码返回空串，调用方自行回退到引擎错误文案。
  */
-export function describeMnemonicCheck(check, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeMnemonicCheck(check: { code?: unknown; wordCount?: unknown } | null, t: unknown): string {
+  const tr: (zh: string, en: string) => string = typeof t === 'function' ? t as (zh: string, en: string) => string : (zh) => zh;
   const n = check ? check.wordCount : 0;
   if (!check) return '';
   if (check.code === ONBOARDING_MNEMONIC_CODES.VALID) return tr(`✓ 有效 ${n} 词助记词`, `✓ Valid ${n}-word phrase`);
@@ -310,15 +368,15 @@ export function describeMnemonicCheck(check, t) {
  * 提交按钮态：提交中必须禁用并换成进行中文案；其余情况恢复原按钮文本（由调用方保存/恢复）。
  * `phase` ∈ 'create' | 'import'。
  */
-export function buildOnboardingSubmitButtonPlan(phase) {
+export function buildOnboardingSubmitButtonPlan(phase: unknown): { disabled: boolean; labelKey: string } {
   if (phase === 'create') return { disabled: true, labelKey: 'creating' };
   if (phase === 'import') return { disabled: true, labelKey: 'importing' };
   return { disabled: false, labelKey: '' };
 }
 
 /** 提交中按钮文案（`t` 注入）；非提交态返回空串，调用方恢复原按钮文本。 */
-export function describeOnboardingSubmitLabel(plan, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeOnboardingSubmitLabel(plan: { labelKey?: unknown } | null, t: unknown): string {
+  const tr: (zh: string, en: string) => string = typeof t === 'function' ? t as (zh: string, en: string) => string : (zh) => zh;
   if (!plan || !plan.labelKey) return '';
   if (plan.labelKey === 'creating') return tr('正在创建钱包...', 'Creating wallet...');
   if (plan.labelKey === 'importing') return tr('正在导入...', 'Importing...');

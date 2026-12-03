@@ -11,7 +11,7 @@ import { createOnboardingFeature } from '../../src/app/store/onboarding.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
-const onboardingDomain = safeRequire('./domain/wallet/onboarding.mjs');
+const onboardingDomain = safeRequire('./domain/wallet/onboarding.ts');
 
 // 兼容原测试调用形态：bind 时新建工厂实例；reset 时按同一 host 重建（清空闭包内的助记词/控制器）。
 let _boundHost = null;

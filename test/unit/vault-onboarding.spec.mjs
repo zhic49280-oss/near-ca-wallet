@@ -15,7 +15,7 @@ import {
   assertNoSecretFieldsDeep,
   mergeWalletState,
   splitWalletState
-} from '../../src/domain/wallet/wallet-record.mjs';
+} from '../../src/domain/wallet/wallet-record.ts';
 
 const TEST_MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 

@@ -3,9 +3,9 @@
 // - store/tx-flow-ui：通过 createTxFlowUi(ports) + PanelSlot 登记装配真实模块，断言步骤条状态机委托 Domain。
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createRequire } from 'node:module';
-import * as onboardingDomain from '../../src/domain/wallet/onboarding.mjs';
-import * as txFlowDomain from '../../src/domain/wallet/tx-flow.mjs';
-import * as txFlowPlanDomain from '../../src/domain/wallet/tx-flow-plan.mjs';
+import * as onboardingDomain from '../../src/domain/wallet/onboarding.ts';
+import * as txFlowDomain from '../../src/domain/wallet/tx-flow.ts';
+import * as txFlowPlanDomain from '../../src/domain/wallet/tx-flow-plan.ts';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import { resetFormFields } from '../../src/app/store/dom.mjs';
 import { createOnboardingFeature } from '../../src/app/store/onboarding.mjs';

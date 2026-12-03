@@ -1,11 +1,11 @@
 // 真实行为测试：启动清单与启动驱动循环（spy 记录真实执行顺序）。
-// 断言对象是 src/domain/wallet/app-bootstrap.mjs 与 boot-plan.mjs 的真实函数，不是源码文本。
+// 断言对象是 src/domain/wallet/app-bootstrap.ts 与 boot-plan.ts 的真实函数，不是源码文本。
 import { describe, expect, it, vi } from 'vitest';
 import {
   BOOT_ACTION_BY_STEP, BOOT_ACTION_NAMES, BOOT_STEP_ORDER,
   planBootStep, bootRegisterGaps, runBootSequence
-} from '../../src/domain/wallet/app-bootstrap.mjs';
-import { BOOT_STEP_NAMES, runBootPlan } from '../../src/domain/wallet/boot-plan.mjs';
+} from '../../src/domain/wallet/app-bootstrap.ts';
+import { BOOT_STEP_NAMES, runBootPlan } from '../../src/domain/wallet/boot-plan.ts';
 
 const fullFlags = {
   clearLock: true, allowNetwork: true, hasActiveOrder: true, pollOrder: true,

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as tdFormatModule from '../../src/domain/wallet/token-detail-format.mjs';
 import * as tdFlowModule from '../../src/domain/wallet/token-detail-flow.mjs';
-import * as tokenListModule from '../../src/domain/wallet/token-list.mjs';
+import * as tokenListModule from '../../src/domain/wallet/token-list.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import {
   getExplorerAddressUrl,

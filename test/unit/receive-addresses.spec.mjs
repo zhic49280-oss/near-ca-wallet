@@ -6,7 +6,7 @@ import {
   resolveReceiveNetworkOptions,
   getActiveReceiveOption,
   canCopyReceiveAddress
-} from '../../src/domain/wallet/receive-addresses.mjs';
+} from '../../src/domain/wallet/receive-addresses.ts';
 
 const NOW = 1_800_000_000_000;
 

@@ -1,13 +1,13 @@
 // UI 层 · 引导流程与多钱包编排（迁移自 legacy/modules/onboarding.mjs）。
 //
-// 编排唯一实现在 src/domain/wallet/{onboarding,onboarding-flow}.mjs（静态 import，不再 运行期 require / 全局桥）；
+// 编排唯一实现在 src/domain/wallet/{onboarding,onboarding-flow}.ts（静态 import，不再 运行期 require / 全局桥）；
 // 本模块只做 DOM 端口装配、备份面板挂载与钱包列表渲染。
 // 原始助记词只保存在本模块闭包（`_pendingMnemonic`），绝不写入 NearCAState 或 Domain 状态。
 //
 // 宿主能力由调用方 `createOnboardingFeature(deps)` 注入（State / 框架面板 / 导航 / 安全鉴权等），
 // 避免反向依赖 legacy surface 造成环；未传 deps 即抛 ONBOARDING_HOST_MISSING。
 
-import * as onboardingDomain from '../../domain/wallet/onboarding.mjs';
+import * as onboardingDomain from '../../domain/wallet/onboarding.ts';
 import { createOnboardingController } from '../../domain/wallet/onboarding-flow.ts';
 
 /**

@@ -1,4 +1,4 @@
-// Domain 纯函数 · 首页聚合资产列表（src/domain/wallet/token-list.mjs）
+// Domain 纯函数 · 首页聚合资产列表（src/domain/wallet/token-list.ts）
 // 只调用真实函数 + 公开已知答案，不读源码、不 mock DOM。
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
@@ -11,7 +11,7 @@ import {
   partitionDustAssetGroups,
   summarizePortfolioUsd,
   buildAssetListViewModel
-} from '../../src/domain/wallet/token-list.mjs';
+} from '../../src/domain/wallet/token-list.ts';
 
 const require = createRequire(import.meta.url);
 const registry = require('../../src/app-bundle.js').tokens;

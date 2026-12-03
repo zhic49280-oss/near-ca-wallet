@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createEarnController, buildEarnActionAuthLabel, buildEarnPoolViewModel } from '../../src/domain/earn/index.ts';
 import { createPerpCoreController } from '../../src/domain/perps/index.mjs';
-import { createTokenPickerController, createQrScannerController } from '../../src/domain/wallet/index.mjs';
+import { createTokenPickerController, createQrScannerController } from '../../src/domain/wallet/index.ts';
 import { createSolRentController, createMiningController, createTxFlowUiController } from '../../src/domain/tools/index.mjs';
 
 const t = (zh) => zh;

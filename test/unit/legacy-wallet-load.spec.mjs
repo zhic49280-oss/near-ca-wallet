@@ -2,9 +2,9 @@
 // 红线：字段型秘密（mnemonic / 各链私钥）绝不能经 normalizeWalletRecord 装配进钱包 state；
 // 无法安全拆进 vault 的旧记录必须走带 code 的显式失败路径，且旧明文保持原样供重试。
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
+import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
-import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as walletSession from '../../src/domain/wallet/session.ts';
 import * as infraStorage from '../../src/infra/storage/index.mjs';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import * as stateShell from '../../src/app/store/state-shell.mjs';

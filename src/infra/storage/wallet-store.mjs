@@ -1,6 +1,6 @@
 // Infra · 钱包 / 联系人 / 自选表的存储载荷整形。
 // 只负责“哪一段字节该读、读到的东西该怎么解析、写盘时该拆成哪几段”，
-// 业务判定（能否写、写哪个模式、投影是否安全）全部留在 Domain（src/domain/wallet/session.mjs）。
+// 业务判定（能否写、写哪个模式、投影是否安全）全部留在 Domain（src/domain/wallet/session.ts）。
 // 这里绝不把 secret 暂存到任何模块级变量；secret 只作为参数透传给调用方注入的写入函数。
 
 import { STORAGE_KEYS } from './keys.mjs';

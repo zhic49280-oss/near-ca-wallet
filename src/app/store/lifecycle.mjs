@@ -11,10 +11,10 @@
 import { ensureFeatureLoaded, ensureTabFeatureLoaded, isFeatureLoaded } from './feature-loader.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, getInfra, getState, renderConfirmDialogSheet, showToast, t } from './legacy-core.mjs';
-import * as walletLifecycleDomain from '../../domain/wallet/lifecycle.mjs';
-import * as walletBootPlanDomain from '../../domain/wallet/boot-plan.mjs';
-import * as walletAppBootstrapDomain from '../../domain/wallet/app-bootstrap.mjs';
-import { splitWalletState } from '../../domain/wallet/wallet-record.mjs';
+import * as walletLifecycleDomain from '../../domain/wallet/lifecycle.ts';
+import * as walletBootPlanDomain from '../../domain/wallet/boot-plan.ts';
+import * as walletAppBootstrapDomain from '../../domain/wallet/app-bootstrap.ts';
+import { splitWalletState } from '../../domain/wallet/wallet-record.ts';
 
 const root = globalThis;
 

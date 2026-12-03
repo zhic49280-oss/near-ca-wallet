@@ -10,9 +10,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as i18n from '../../src/app/i18n/apply.mjs';
 import { I18N_DICT } from '../../src/app/i18n/dict.mjs';
-import * as walletRecord from '../../src/domain/wallet/wallet-record.mjs';
+import * as walletRecord from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScan from '../../src/domain/wallet/secret-scan.mjs';
-import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as walletSession from '../../src/domain/wallet/session.ts';
 import * as infraStorage from '../../src/infra/storage/index.mjs';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import * as stateShell from '../../src/app/store/state-shell.mjs';

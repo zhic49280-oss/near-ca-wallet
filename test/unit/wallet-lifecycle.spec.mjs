@@ -13,7 +13,7 @@ import {
   planWalletSwitchCleanup,
   shouldDeferServiceWorkerReload,
   shouldPollSwapOrder
-} from '../../src/domain/wallet/lifecycle.mjs';
+} from '../../src/domain/wallet/lifecycle.ts';
 
 describe('decideForegroundResume：后台/锁定/验证中/无钱包都不恢复', () => {
   const ok = {

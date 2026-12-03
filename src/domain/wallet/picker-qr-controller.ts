@@ -1,5 +1,5 @@
 // Domain 层 · 代币选择器（Token Picker）与二维码扫码器（QR Scanner）控制器。
-// 零 DOM、零私钥、零 Infra 直接依赖；搜索/筛选/排序复用 ./token-picker.mjs，扫码载荷归一复用 ./wc-pairing.mjs。
+// 零 DOM、零私钥、零 Infra 直接依赖；搜索/筛选/排序复用 ./token-picker.ts，扫码载荷归一复用 ./wc-pairing.mjs。
 //
 // 类型口径：控制器只搬运状态与视图模型，金额仍由注入的 getSwapTokenAvailableBalance 返回 number|null，
 // 未知余额保持 null（绝不写成 0）；扫码载荷形状保持 { type, value }（wc / address / empty）。
@@ -14,7 +14,7 @@ import {
   shouldSearchDynamicSolTokens,
   mergeDynamicSolTokens,
   buildPickerRows
-} from './token-picker.mjs';
+} from './token-picker.ts';
 import { parseScannedPayload } from './wc-pairing.mjs';
 
 export const PICKER_CHAIN_STORAGE_KEY = 'near_ca_swap_picker_chain';

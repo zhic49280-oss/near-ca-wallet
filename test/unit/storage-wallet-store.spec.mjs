@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
 import { createMemoryStore } from '../../src/infra/storage/local-store.ts';
 import * as infraStorage from '../../src/infra/storage/index.mjs';
-import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
+import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
-import * as walletSession from '../../src/domain/wallet/session.mjs';
+import * as walletSession from '../../src/domain/wallet/session.ts';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import { createStatePublish } from '../../src/app/store/state-publish.mjs';
 import {

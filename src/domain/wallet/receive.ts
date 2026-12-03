@@ -1,5 +1,5 @@
 // Domain 层 · 收款弹窗编排（视图模型 + QTC 存款地址 + 选网/复制事件）
-// 依赖规则：只依赖同层 receive-addresses.mjs 的纯函数；宿主能力（state/intents/toast/剪贴板/
+// 依赖规则：只依赖同层 receive-addresses.ts 的纯函数；宿主能力（state/intents/toast/剪贴板/
 // 画布/弹窗）全部由 UI 组合根注入，Domain 不接触 DOM、不读全局 UI 桥。
 //
 // 失败一律返回 `--`/空态：QTC 地址未拿到时视图模型走 qtc-loading / qtc-error，
@@ -10,7 +10,64 @@ import {
   resolveReceiveNetworkOptions as buildReceiveNetworkOptions,
   getActiveReceiveOption,
   canCopyReceiveAddress
-} from './receive-addresses.mjs';
+} from './receive-addresses.ts';
+import type { ReceiveNetworkOption, ReceiveWalletLike } from './receive-addresses.ts';
+
+/** 收款流程读写的钱包字段（id 用于 async 归属判定；qtc 字段会被回写）。 */
+export interface ReceiveWallet extends ReceiveWalletLike {
+  id?: string;
+  [key: string]: unknown;
+}
+
+/** 收款弹窗视图模型（推给 Preact 面板的唯一产物）。 */
+export interface ReceiveSheetViewModel {
+  options: ReceiveNetworkOption[];
+  selectedNetwork: string;
+  isEn: boolean;
+  addrLabel: string;
+  mode: string;
+  addrText: string;
+  qrText: string;
+  qrSize: number;
+  drawQr: (text: string, size: number) => void;
+}
+
+/** 收款弹窗面板桥（Preact 侧唯一 DOM 写入者）。 */
+export interface ReceivePanelBridge {
+  apply?: (vm: ReceiveSheetViewModel) => void;
+}
+
+/** 收款流程持有的宿主状态（只声明本模块读写的字段）。 */
+export interface ReceiveStateLike {
+  receive: { selectedNetwork: string };
+  lang?: string;
+  getActiveWallet(): ReceiveWallet | null;
+  saveWallets(): void;
+  emitStateTopic?: (topic: string) => void;
+  recomputeWalletMpcAddresses?: (wallet: ReceiveWallet) => void;
+  [key: string]: unknown;
+}
+
+/** Intents 客户端端口（QTC 跨链收款地址）。 */
+export interface ReceiveIntentsLike {
+  QTC_ORIGIN_ASSET_ID?: string;
+  QTC_NEAR_ASSET_ID?: string;
+  requestCrossChainDepositAddress?: (input: Record<string, unknown>) => Promise<{ ok?: boolean; depositAddress?: string; error?: unknown } | null>;
+}
+
+/** 收款功能注入端口（全部由 UI 组合根提供）。 */
+export interface ReceiveHostPorts {
+  getState?: () => ReceiveStateLike;
+  getIntents?: () => ReceiveIntentsLike;
+  t?: (...args: unknown[]) => string;
+  showToast?: (...args: unknown[]) => void;
+  toUserFriendlyError?: (...args: unknown[]) => string;
+  copyText?: (...args: unknown[]) => void;
+  openSheet?: (...args: unknown[]) => void;
+  renderQrInto?: (...args: unknown[]) => void;
+  $?: (id: string) => { textContent?: string | null } | null;
+  getPanelBridge?: () => ReceivePanelBridge | null;
+}
 
 /**
  * @param {object} ports
@@ -25,39 +82,50 @@ import {
  * @param {Function} [ports.$]
  * @param {Function} [ports.getPanelBridge]    读 Preact 收款面板桥（唯一 DOM 写入者）
  */
-export function createReceiveFeature(ports = {}) {
-  const getState = () => requirePort('getState')();
-  const getIntents = () => requirePort('getIntents')();
-  const t = (...args) => requirePort('t')(...args);
-  const showToast = (...args) => requirePort('showToast')(...args);
-  const toUserFriendlyError = (...args) => requirePort('toUserFriendlyError')(...args);
-  const copyText = (...args) => requirePort('copyText')(...args);
-  const openSheet = (...args) => requirePort('openSheet')(...args);
-  const renderQrInto = (...args) => requirePort('renderQrInto')(...args);
-  const $ = (id) => (typeof ports.$ === 'function' ? ports.$ : () => null)(id);
+export function createReceiveFeature(ports: ReceiveHostPorts = {}): {
+  normalizeReceiveNetworkKey(rawKey: string): string;
+  isQtcDepositExpired(wallet: ReceiveWallet | null | undefined): boolean;
+  activeReceiveOption(options: readonly ReceiveNetworkOption[] | null | undefined): ReceiveNetworkOption | null;
+  openReceiveSheet(networkKey?: string): ReceiveSheetViewModel | null;
+  resolveReceiveNetworkOptions(wallet: ReceiveWallet | null | undefined): ReceiveNetworkOption[];
+  ensureQtcReceiveDepositAddressAsync(wallet: ReceiveWallet | null | undefined): Promise<void>;
+  receivePanelBridge(): ReceivePanelBridge | null;
+  renderReceiveSheet(): ReceiveSheetViewModel | null;
+  selectReceiveNetwork(key: string): ReceiveSheetViewModel | null;
+  copyReceiveAddress(): void;
+} {
+  const getState = (): ReceiveStateLike => requirePort('getState')() as ReceiveStateLike;
+  const getIntents = (): ReceiveIntentsLike => requirePort('getIntents')() as ReceiveIntentsLike;
+  const t = (...args: unknown[]): string => requirePort('t')(...args) as string;
+  const showToast = (...args: unknown[]) => requirePort('showToast')(...args);
+  const toUserFriendlyError = (...args: unknown[]): string => requirePort('toUserFriendlyError')(...args) as string;
+  const copyText = (...args: unknown[]) => requirePort('copyText')(...args);
+  const openSheet = (...args: unknown[]) => requirePort('openSheet')(...args);
+  const renderQrInto = (...args: unknown[]) => requirePort('renderQrInto')(...args);
+  const $ = (id: string) => ((typeof ports.$ === 'function' ? ports.$ : () => null) as (id: string) => { textContent?: string | null } | null)(id);
   const panelBridge = () => (typeof ports.getPanelBridge === 'function' ? ports.getPanelBridge() : null);
 
-  function requirePort(name) {
-    const fn = ports[name];
+  function requirePort(name: string): (...args: unknown[]) => unknown {
+    const fn = ports[name as keyof ReceiveHostPorts];
     if (typeof fn !== 'function') throw new Error('RECEIVE_HOST_MISSING');
-    return fn;
+    return fn as (...args: unknown[]) => unknown;
   }
 
   let qtcDepositPromiseKey = '';
 
-  function normalizeReceiveNetworkKey(rawKey = 'near') {
+  function normalizeReceiveNetworkKey(rawKey: string = 'near') {
     return normalizeReceiveNetwork(rawKey);
   }
 
-  function isQtcDepositExpired(wallet) {
+  function isQtcDepositExpired(wallet: ReceiveWallet | null | undefined) {
     return isQtcDepositExpiredAt(wallet);
   }
 
-  function activeReceiveOption(options) {
+  function activeReceiveOption(options: readonly ReceiveNetworkOption[] | null | undefined) {
     return getActiveReceiveOption(options, getState().receive.selectedNetwork);
   }
 
-  function resolveReceiveNetworkOptions(wallet) {
+  function resolveReceiveNetworkOptions(wallet: ReceiveWallet | null | undefined) {
     const st = getState();
     if (!wallet) return [];
     if (typeof st.recomputeWalletMpcAddresses === 'function') {
@@ -71,7 +139,7 @@ export function createReceiveFeature(ports = {}) {
     });
   }
 
-  async function ensureQtcReceiveDepositAddressAsync(wallet) {
+  async function ensureQtcReceiveDepositAddressAsync(wallet: ReceiveWallet | null | undefined) {
     const st = getState();
     const intents = getIntents();
     const nearId = wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : '';
@@ -85,7 +153,7 @@ export function createReceiveFeature(ports = {}) {
     }
 
     try {
-      const res = await intents.requestCrossChainDepositAddress({
+      const res = await (intents.requestCrossChainDepositAddress as (input: Record<string, unknown>) => Promise<{ ok?: boolean; depositAddress?: string; error?: unknown } | null>)({
         originAsset: intents.QTC_ORIGIN_ASSET_ID || 'nep141:qtc.omft.near',
         destinationAsset: intents.QTC_NEAR_ASSET_ID || '1cs_v1:near:nep141:qtc.omft.near',
         amountRaw: '1000000000000',
@@ -115,7 +183,7 @@ export function createReceiveFeature(ports = {}) {
    * 收款弹窗渲染：只产出视图模型并推给 Preact 面板（唯一写入者）。
    * @returns {object|null} 视图模型；缺面板桥时返回模型但不写 DOM。
    */
-  function renderReceiveSheet() {
+  function renderReceiveSheet(): ReceiveSheetViewModel | null {
     const st = getState();
     const wallet = st.getActiveWallet();
     if (!wallet) return null;
@@ -127,7 +195,7 @@ export function createReceiveFeature(ports = {}) {
     const nearId = wallet.nearNamedAccount || wallet.nearAddress;
     const isFetching = Boolean(nearId && qtcDepositPromiseKey === `${wallet.id}:${nearId}`);
     const hasAddress = Boolean(active.addr) && !(active.key === 'qtc' && !active.addr);
-    const vm = {
+    const vm: ReceiveSheetViewModel = {
       options,
       selectedNetwork: st.receive.selectedNetwork,
       isEn: st.lang === 'en',
@@ -160,7 +228,7 @@ export function createReceiveFeature(ports = {}) {
     return vm;
   }
 
-  function selectReceiveNetwork(key) {
+  function selectReceiveNetwork(key: string) {
     const st = getState();
     st.receive.selectedNetwork = key;
     if (typeof st.emitStateTopic === 'function') st.emitStateTopic('receive');

@@ -9,7 +9,7 @@ import {
   planLegacyWalletMigration,
   splitWalletRecord,
   splitWalletState
-} from '../../src/domain/wallet/wallet-record.mjs';
+} from '../../src/domain/wallet/wallet-record.ts';
 
 const LEGACY_WALLET = {
   id: 'w1',

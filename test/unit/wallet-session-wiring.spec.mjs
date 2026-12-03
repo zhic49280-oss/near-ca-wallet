@@ -2,7 +2,7 @@
 // 做法：把带 spy 的 Domain 门面通过 bindStateShellHost + createStatePublish 端口注入，
 // 断言"判定由 Domain 给出、且存储按判定执行"（不读源码字符串）。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
+import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.ts';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';
 import * as infraStorage from '../../src/infra/storage/index.mjs';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';

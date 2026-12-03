@@ -10,7 +10,7 @@ import {
   WalletRecordError,
   isSecretField,
   splitWalletState
-} from '../../src/domain/wallet/wallet-record.mjs';
+} from '../../src/domain/wallet/wallet-record.ts';
 
 const MNEMONIC_12 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const MNEMONIC_24 = `${MNEMONIC_12} agent agent agent agent agent agent agent agent agent agent agent art`;

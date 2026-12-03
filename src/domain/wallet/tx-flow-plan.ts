@@ -6,7 +6,48 @@
 
 import { computeSwapPriceImpact } from '../swap/price-impact.mjs';
 import { isPrlSwapToken } from '../swap/catalog.ts';
-import { formatTxFlowNum, formatTxFlowUsd, resolveTxFlowChainName } from './tx-flow.mjs';
+import type { TokenMeta } from '../swap/catalog.ts';
+import { formatTxFlowNum, formatTxFlowUsd, resolveTxFlowChainName } from './tx-flow.ts';
+
+/** 兑换预览计划的入参（wallet/代币/报价由调用方注入，本模块只做整形）。 */
+export interface SwapTxFlowPlanInput {
+  wallet?: Record<string, unknown> | null;
+  fromToken?: Record<string, unknown>;
+  toToken?: Record<string, unknown>;
+  amtStr?: unknown;
+  quoteData?: Record<string, unknown> | null;
+  amountOut?: unknown;
+  usdInVal?: unknown;
+  usdOutVal?: unknown;
+  isThirdParty?: boolean;
+  recipient?: string;
+  slippageBps?: number;
+}
+
+/** 兑换预览计划的注入依赖（i18n / 短地址 / 收款地址 / 1Click 判定）。 */
+export interface SwapTxFlowPlanDeps {
+  t?: unknown;
+  shortenAddr?: unknown;
+  resolveRecipient?: unknown;
+  isDirectOneClickQuote?: unknown;
+}
+
+/** 预览计划里的步骤条目。 */
+export interface SwapTxFlowPlanStep {
+  title: string;
+  desc?: string;
+  chain: string;
+  status: string;
+  txHash: string;
+  explorerUrl: string;
+  error: string;
+}
+
+/** 预览计划结果（previewConfig 直接喂给弹窗，steps 喂给步骤条）。 */
+export interface SwapTxFlowPlan {
+  previewConfig: Record<string, unknown>;
+  steps: SwapTxFlowPlanStep[];
+}
 
 /**
  * @param {object} input
@@ -16,7 +57,7 @@ import { formatTxFlowNum, formatTxFlowUsd, resolveTxFlowChainName } from './tx-f
  *   t(zh, en) 双语取值；shortenAddr(addr)；resolveRecipient(wallet, chainKey)；
  *   isDirectOneClickQuote(quoteData)
  */
-export function buildSwapTxFlowPlan(input = {}, deps = {}) {
+export function buildSwapTxFlowPlan(input: SwapTxFlowPlanInput = {}, deps: SwapTxFlowPlanDeps = {}): SwapTxFlowPlan {
   const {
     wallet = null,
     fromToken = {},
@@ -30,10 +71,10 @@ export function buildSwapTxFlowPlan(input = {}, deps = {}) {
     recipient = '',
     slippageBps = 0
   } = input || {};
-  const t = typeof deps.t === 'function' ? deps.t : (zh) => zh;
-  const shortenAddr = typeof deps.shortenAddr === 'function' ? deps.shortenAddr : String;
-  const resolveRecipient = typeof deps.resolveRecipient === 'function' ? deps.resolveRecipient : () => '';
-  const isDirectOneClickQuote = typeof deps.isDirectOneClickQuote === 'function' ? deps.isDirectOneClickQuote : () => false;
+  const t: (zh: string, en: string) => string = typeof deps.t === 'function' ? deps.t as (zh: string, en: string) => string : (zh) => zh;
+  const shortenAddr: (addr: unknown) => string = typeof deps.shortenAddr === 'function' ? deps.shortenAddr as (addr: unknown) => string : String;
+  const resolveRecipient: (wallet: unknown, chain: string) => string = typeof deps.resolveRecipient === 'function' ? deps.resolveRecipient as (wallet: unknown, chain: string) => string : () => '';
+  const isDirectOneClickQuote: (quote: unknown) => boolean = typeof deps.isDirectOneClickQuote === 'function' ? deps.isDirectOneClickQuote as (quote: unknown) => boolean : () => false;
 
   const fromChain = String(fromToken.blockchain || '').toLowerCase();
   const toChain = String(toToken.blockchain || '').toLowerCase();
@@ -54,15 +95,15 @@ export function buildSwapTxFlowPlan(input = {}, deps = {}) {
     rateText = `1 ${fromToken.symbol} ≈ ${formatTxFlowNum(rate, 6)} ${toToken.symbol}`;
   }
 
-  const accountName = wallet ? (wallet.name || t('主钱包', 'Main Wallet')) : '';
+  const accountName = wallet ? ((wallet.name as string) || t('主钱包', 'Main Wallet')) : '';
   const rawAddr = wallet
-    ? (resolveRecipient(wallet, fromChain) || wallet.nearNamedAccount || wallet.nearAddress || '')
+    ? (resolveRecipient(wallet, fromChain) || (wallet.nearNamedAccount as string) || (wallet.nearAddress as string) || '')
     : '';
   const accountText = rawAddr ? `${accountName} (${shortenAddr(rawAddr)})` : accountName;
 
-  const impact = quoteData ? computeSwapPriceImpact(usdInVal, usdOutVal) : null;
+  const impact = quoteData ? computeSwapPriceImpact(usdInVal, usdOutVal) as { pct: number | null; level: string } : null;
   const impactText = impact && (impact.level === 'high' || impact.level === 'critical')
-    ? `-${impact.pct.toFixed(1)}%`
+    ? `-${impact.pct!.toFixed(1)}%`
     : '';
 
   let feeText = t('由网络自动扣除', 'Network auto-calculated');
@@ -75,10 +116,10 @@ export function buildSwapTxFlowPlan(input = {}, deps = {}) {
   }
 
   const compType = String((quoteData && quoteData.compositeType) || '');
-  const originIsPrl = isPrlSwapToken(fromToken);
-  const destIsPrl = isPrlSwapToken(toToken);
+  const originIsPrl = isPrlSwapToken(fromToken as unknown as TokenMeta | null);
+  const destIsPrl = isPrlSwapToken(toToken as unknown as TokenMeta | null);
   const isDirectPrl = Boolean((originIsPrl !== destIsPrl) && quoteData && isDirectOneClickQuote(quoteData));
-  const steps = [];
+  const steps: { title: string; chain: string; desc?: string }[] = [];
 
   if (isSameChain && (!compType || compType === 'PRL_TO_NEAR_DCL')) {
     if (compType === 'PRL_TO_NEAR_DCL') {

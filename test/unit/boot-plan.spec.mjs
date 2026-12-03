@@ -15,7 +15,7 @@ import {
   planPendingDeepLinkFlush,
   planResumeWork,
   classifyLoadErrorNotice
-} from '../../src/domain/wallet/boot-plan.mjs';
+} from '../../src/domain/wallet/boot-plan.ts';
 
 const START_STEPS = [
   'vault_bootstrap', 'state_init', 'load_error_toast', 'perp_prefs', 'delegated_events',

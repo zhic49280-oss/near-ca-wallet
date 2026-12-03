@@ -1,5 +1,5 @@
 // Domain 层 · 代币详情多链聚合视图模型、赚币池匹配、操作计划、历史拉取编排与自动同步控制器（零 DOM / 零 Infra）。
-import { PRIMARY_CHAIN_BY_DEFAULT_SYMBOL } from './token-list-tables.mjs';
+import { PRIMARY_CHAIN_BY_DEFAULT_SYMBOL } from './token-list-tables.ts';
 import { getExplorerAddressUrl, defaultT, defaultFormatBal, formatActivityTime, formatRelativeActivityTime, formatTxConfirmBadgeText, resolveTxDisplayParts } from './token-detail-format.mjs';
 import { getMergedTokenHistoryItems } from './token-detail-history.mjs';
 

@@ -4,7 +4,7 @@ export {
   splitWalletRecord,
   mergeWalletState,
   planLegacyWalletMigration
-} from '../domain/wallet/wallet-record.mjs';
+} from '../domain/wallet/wallet-record.ts';
 export {
   findSecretLeaks,
   scrubSecretLeaks,
@@ -16,7 +16,7 @@ export {
   resolveReceiveNetworkOptions,
   getActiveReceiveOption,
   canCopyReceiveAddress
-} from '../domain/wallet/receive-addresses.mjs';
+} from '../domain/wallet/receive-addresses.ts';
 export {
   createContactRecord,
   isDuplicateContact,

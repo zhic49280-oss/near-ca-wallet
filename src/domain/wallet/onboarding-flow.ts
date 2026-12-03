@@ -1,12 +1,12 @@
 // Domain 层 · 钱包创建、导入、切换、删除与备份面板流程编排。
-// 依赖规则：只依赖同层 ./onboarding.mjs（或注入的 onboarding 端口），严禁 import UI / Chains / Infra。
+// 依赖规则：只依赖同层 ./onboarding.ts（或注入的 onboarding 端口），严禁 import UI / Chains / Infra。
 // 安全红线：
 // 1. 助记词生成与多链密钥派生严格经由注入的 crypto / chain 端口完成；
 // 2. Domain 状态与 NearCAState 绝不保存原始助记词或私钥；
 // 3. 创建与导入落盘前必须先执行 await ensureVault() 再 saveWallets()。
 //
 // 类型口径：本模块只做流程编排与字段映射，不参与金额计算；钱包记录与派生字段按迁移前的字符串/数字形状原样透传。
-import * as defaultOnboarding from './onboarding.mjs';
+import * as defaultOnboarding from './onboarding.ts';
 
 export const BACKUP_REVEAL_AUTO_HIDE_MS = 30_000;
 export const IMPORT_NEAR_DISCOVERY_TIMEOUT_MS = 1500;

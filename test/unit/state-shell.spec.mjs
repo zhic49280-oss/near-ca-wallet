@@ -4,7 +4,7 @@
 // 1) 未注入宿主时 fail-closed（STATE_SHELL_HOST_MISSING），绝不静默返回假语言/假状态；
 // 2) applyLanguage：状态赋值 → 持久化 → data-i18n* 扫描 → lang topic + listener 每通道恰好一次；
 // 3) initState：按顺序加载钱包/联系人/缓存并应用语言；钱包加载失败按 Domain 分类落地，不吞错；
-// 4) walletSessionFn 直接取 Domain ESM（src/domain/wallet/session.mjs），不读旧全局；
+// 4) walletSessionFn 直接取 Domain ESM（src/domain/wallet/session.ts），不读旧全局；
 // 5) state-surface.mjs 切语言仍更新状态、写盘并经 state-shell 广播 lang，不抛错。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -138,7 +138,7 @@ describe('state-shell：启动装配与错误分类', () => {
 });
 
 describe('state-shell：walletSessionFn 直接取 Domain ESM（不读旧全局）', () => {
-  it('classifyWalletLoadError 走 domain/wallet/session.mjs（已知答案：未知 code 归一为 LOAD_FAILED）', () => {
+  it('classifyWalletLoadError 走 domain/wallet/session.ts（已知答案：未知 code 归一为 LOAD_FAILED）', () => {
     const classify = shell.walletSessionFn('classifyWalletLoadError');
     expect(typeof classify).toBe('function');
     expect(classify({ code: 'NOPE' }).statePatch.walletLoadError.code).toBe('WALLET_LOAD_FAILED');

@@ -10,7 +10,7 @@ import {
   createMemoryStorage,
   createVaultStore
 } from '../../src/infra/vault/vault-store.mjs';
-import { splitWalletState } from '../../src/domain/wallet/wallet-record.mjs';
+import { splitWalletState } from '../../src/domain/wallet/wallet-record.ts';
 
 const LEGACY_STATE = {
   wallets: [{
