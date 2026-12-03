@@ -16,8 +16,8 @@ import {
   buildPerpSvgFragments,
   serializePerpSvgMarkup,
   buildPerpCrosshairOverlayAttrs
-} from '../../src/domain/perps/chart-svg-markup.mjs';
-import { buildPerpSvgScene, buildPerpCrosshairLayout } from '../../src/domain/perps/chart-svg-scene.mjs';
+} from '../../src/domain/perps/chart-svg-markup.ts';
+import { buildPerpSvgScene, buildPerpCrosshairLayout } from '../../src/domain/perps/chart-svg-scene.ts';
 
 const candle = (i, base = 100) => ({
   t: 1_700_000_000_000 + i * 900_000,

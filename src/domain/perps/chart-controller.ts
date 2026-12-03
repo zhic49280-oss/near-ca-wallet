@@ -1,18 +1,91 @@
 // Domain 层 · Perps 图表交互与手势状态机（触摸/鼠标/滚轮/长按十字线/点击详情）
 // 依赖规则：不依赖 UI / State / Chains / Infra；宿主 DOM、计时器与渲染端口全部由调用方注入。
-import { resolvePerpChartWindow } from './chart.mjs';
-import { buildPerpCrosshairLayout } from './chart-svg-scene.mjs';
-import { buildPerpCrosshairOverlayAttrs } from './chart-svg-markup.mjs';
-import { PERP_GESTURE } from './chart-interaction.mjs';
-import { createPerpChartViewport, normVisibleCount } from './chart-viewport.mjs';
+//
+// 类型口径：手势阈值（死区/长按/点按）取 chart-interaction 的常量，事件回调按 DOM 事件类型收窄；
+// 视口状态机 createPerpChartViewport 仍是唯一的重绘/惯性实现，本模块只做手势 → 视口调用的编排。
+import { resolvePerpChartWindow } from './chart.ts';
+import type { PerpCandle } from './chart.ts';
+import { buildPerpCrosshairLayout } from './chart-svg-scene.ts';
+import { buildPerpCrosshairOverlayAttrs } from './chart-svg-markup.ts';
+import type { PerpCrosshairOverlayPart } from './chart-svg-markup.ts';
+import { PERP_GESTURE } from './chart-interaction.ts';
+import { createPerpChartViewport, normVisibleCount } from './chart-viewport.ts';
+import type { PerpChartSvgRenderOpts, PerpChartViewport, PerpChartViewportMarket } from './chart-viewport.ts';
 
-function isInsideHost(host, target) {
+/** state.perp 切片（手势状态机读写的字段）。 */
+export interface PerpChartControllerPerp {
+  candles?: PerpCandle[] | null;
+  chartVisibleCount?: number | string | null;
+  chartOffsetFromEnd?: number | string | null;
+  inspectedCandleIdx?: number | null;
+  chartInterval?: string | null;
+}
+
+/** 宿主 state（只要求 perp 存在）。 */
+export interface PerpChartControllerState {
+  perp: PerpChartControllerPerp;
+}
+
+/** 手势宿主（额外挂 `_stopPerpMotion` 供外部打断惯性）。 */
+export interface PerpChartGestureHost extends HTMLElement {
+  _stopPerpMotion?: () => void;
+}
+
+/** 带私有标记的文档（防重复绑定全局 dismiss）。 */
+export type PerpChartDocument = Document & { __perpOutsideDismissBound?: boolean };
+
+/** 控制器运行时端口（全部可注入，未注入时按默认实现兜底）。 */
+export interface PerpChartControllerRuntime {
+  getState?: () => PerpChartControllerState;
+  getMarket?: () => PerpChartViewportMarket | null;
+  getHost?: () => PerpChartGestureHost | null;
+  renderDetailBar?: (candles: PerpCandle[] | null | undefined, idx: number | null | undefined) => void;
+  canUseCanvas?: () => boolean;
+  drawCanvas?: (
+    host: HTMLElement | null,
+    candles: PerpCandle[] | null | undefined,
+    market: PerpChartViewportMarket | null,
+    idx: number | null | undefined,
+    opts: Record<string, unknown>
+  ) => boolean;
+  renderSvg?: (
+    candles: PerpCandle[] | null | undefined,
+    market: PerpChartViewportMarket | null,
+    idx: number | null | undefined,
+    opts?: PerpChartSvgRenderOpts | null
+  ) => string;
+  backfillOlderCandles?: () => unknown;
+  getDocument?: () => PerpChartDocument | null;
+  getWindow?: () => Window | null;
+  getResizeObserver?: () => typeof ResizeObserver | null;
+  getRaf?: () => ((fn: FrameRequestCallback) => number) | null;
+  getCaf?: () => ((id: number) => void) | null;
+  nowMs?: () => number;
+  nowDateMs?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (id: unknown) => void;
+}
+
+/** 控制器对外接口。 */
+export interface PerpChartController {
+  updateCrosshairOverlay: (host: HTMLElement | null, candles: PerpCandle[] | null | undefined, selectedIdx: number | null | undefined) => boolean;
+  inspectCandle: (idx: number, fromTouch?: boolean) => void;
+  clearInspection: () => boolean;
+  bindOutsideDismiss: () => void;
+  stopMotion: () => void;
+  bindGestures: () => void;
+}
+
+/** 手势模式（null = 未判定/空闲）。 */
+type PerpGestureMode = 'pan' | 'scrub' | 'pinch' | 'pinch-end' | 'scroll' | null;
+
+function isInsideHost(host: Element | null, target: EventTarget | null): boolean {
   if (!host || !target) return false;
   if (target === host) return true;
   if (typeof host.contains === 'function') {
-    try { if (host.contains(target)) return true; } catch (_) {}
+    try { if (host.contains(target as Node)) return true; } catch (_) {}
   }
-  let cur = target.parentNode;
+  let cur = (target as Node).parentNode;
   while (cur) {
     if (cur === host) return true;
     cur = cur.parentNode;
@@ -20,15 +93,15 @@ function isInsideHost(host, target) {
   return false;
 }
 
-function setSvgAttrs(el, attrs) {
+function setSvgAttrs(el: Element | null, attrs: Record<string, unknown>): void {
   if (!el || typeof el.setAttribute !== 'function') return;
   for (const k in attrs) el.setAttribute(k, String(attrs[k]));
 }
 
 /** 创建 Perps 图表交互控制器（纯编排状态机，不含全局单例或硬编码 DOM 查询）。 */
-export function createPerpChartController(runtime = {}) {
+export function createPerpChartController(runtime: PerpChartControllerRuntime = {}): PerpChartController {
   const {
-    getState = () => ({}),
+    getState = () => ({} as PerpChartControllerState),
     getMarket = () => null,
     getHost = () => null,
     renderDetailBar = () => {},
@@ -36,7 +109,7 @@ export function createPerpChartController(runtime = {}) {
     drawCanvas = () => false,
     renderSvg = () => '',
     backfillOlderCandles = () => Promise.resolve(),
-    getDocument = () => (typeof document !== 'undefined' ? document : null),
+    getDocument = () => (typeof document !== 'undefined' ? document as PerpChartDocument : null),
     getWindow = () => (typeof window !== 'undefined' ? window : null),
     getResizeObserver = () => (typeof ResizeObserver === 'function' ? ResizeObserver : null),
     getRaf = () => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : null),
@@ -44,17 +117,17 @@ export function createPerpChartController(runtime = {}) {
     nowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now()),
     nowDateMs = () => Date.now(),
     setTimer = (fn, ms) => setTimeout(fn, ms),
-    clearTimer = (id) => clearTimeout(id)
+    clearTimer = (id) => clearTimeout(id as ReturnType<typeof setTimeout>)
   } = runtime;
 
   let lastLongPressAt = 0;
   let lastTapHandledAt = 0;
 
-  function updateCrosshairOverlay(host, candles, selectedIdx) {
+  function updateCrosshairOverlay(host: HTMLElement | null, candles: PerpCandle[] | null | undefined, selectedIdx: number | null | undefined): boolean {
     if (!host || typeof host.querySelector !== 'function') return false;
-    const chGroup = host.querySelector('#perp-chart-crosshair');
+    const chGroup = host.querySelector('#perp-chart-crosshair') as (Element & { style?: CSSStyleDeclaration }) | null;
     if (!chGroup) return false;
-    const hideGroup = () => {
+    const hideGroup = (): boolean => {
       if (chGroup.style) chGroup.style.display = 'none';
       if (typeof chGroup.setAttribute === 'function') chGroup.setAttribute('display', 'none');
       return true;
@@ -64,7 +137,7 @@ export function createPerpChartController(runtime = {}) {
       candles,
       visibleCount: st && st.perp && st.perp.chartVisibleCount,
       offsetFromEnd: st && st.perp && st.perp.chartOffsetFromEnd,
-      selectedIdx,
+      selectedIdx: selectedIdx ?? null,
       interval: (st && st.perp && st.perp.chartInterval) || '15m'
     });
     if (!layout.visible) return hideGroup();
@@ -72,7 +145,7 @@ export function createPerpChartController(runtime = {}) {
     const overlay = buildPerpCrosshairOverlayAttrs(layout);
     if (!overlay.visible) return hideGroup();
 
-    const nodes = [];
+    const nodes: Array<[Element, PerpCrosshairOverlayPart]> = [];
     for (const part of overlay.parts) {
       const el = chGroup.querySelector(`[data-ch="${part.key}"]`);
       if (!el) return false;
@@ -87,7 +160,7 @@ export function createPerpChartController(runtime = {}) {
     return true;
   }
 
-  function redrawHostForSelection(host, candles, market, selIdx) {
+  function redrawHostForSelection(host: HTMLElement | null, candles: PerpCandle[] | null | undefined, market: PerpChartViewportMarket | null, selIdx: number | null | undefined): void {
     if (!host) return;
     if (canUseCanvas()) {
       drawCanvas(host, candles, market, selIdx, { skipResize: true });
@@ -97,7 +170,7 @@ export function createPerpChartController(runtime = {}) {
     if (host.dataset) host.dataset.chartSig = '';
   }
 
-  function inspectCandle(idx, fromTouch = false) {
+  function inspectCandle(idx: number, fromTouch = false): void {
     const now = nowDateMs();
     if (!fromTouch && lastLongPressAt && (now - lastLongPressAt) < 350) return;
     if (!fromTouch && lastTapHandledAt && (now - lastTapHandledAt) < 450) return;
@@ -120,7 +193,7 @@ export function createPerpChartController(runtime = {}) {
     renderDetailBar(st.perp.candles, st.perp.inspectedCandleIdx);
   }
 
-  function clearInspection() {
+  function clearInspection(): boolean {
     const st = getState();
     if (!st || !st.perp || st.perp.inspectedCandleIdx === null || st.perp.inspectedCandleIdx === undefined) {
       return false;
@@ -131,11 +204,11 @@ export function createPerpChartController(runtime = {}) {
     return true;
   }
 
-  function bindOutsideDismiss() {
+  function bindOutsideDismiss(): void {
     const doc = getDocument();
     if (!doc || typeof doc.addEventListener !== 'function' || doc.__perpOutsideDismissBound) return;
     doc.__perpOutsideDismissBound = true;
-    const dismissIfOutside = (e) => {
+    const dismissIfOutside = (e: Event): void => {
       const st = getState();
       if (!st || !st.perp || st.perp.inspectedCandleIdx === null || st.perp.inspectedCandleIdx === undefined) return;
       if (isInsideHost(getHost(), e && e.target)) return;
@@ -146,12 +219,12 @@ export function createPerpChartController(runtime = {}) {
     doc.addEventListener('click', dismissIfOutside, { capture: true });
   }
 
-  function stopMotion() {
+  function stopMotion(): void {
     const host = getHost();
     if (host && typeof host._stopPerpMotion === 'function') host._stopPerpMotion();
   }
 
-  function bindGestures() {
+  function bindGestures(): void {
     const doc = getDocument();
     if (!doc) return;
     bindOutsideDismiss();
@@ -164,7 +237,7 @@ export function createPerpChartController(runtime = {}) {
       if (!host.style.touchAction) host.style.touchAction = 'pan-y';
     }
 
-    const vp = createPerpChartViewport(host, {
+    const vp: PerpChartViewport = createPerpChartViewport(host, {
       getState,
       getMarket,
       renderDetailBar,
@@ -181,24 +254,24 @@ export function createPerpChartController(runtime = {}) {
       clearTimer
     });
 
-    let mode = null; // 'pan' | 'scrub' | 'pinch' | 'pinch-end' | 'scroll'
+    let mode: PerpGestureMode = null; // 'pan' | 'scrub' | 'pinch' | 'pinch-end' | 'scroll'
     let startX = 0;
     let startY = 0;
     let panOriginX = 0;
     let startOffset = 0;
     let startPinchDist = 0;
     let startVisibleCount = 48;
-    let activeTouchId = null;
+    let activeTouchId: number | null = null;
     let touchStartTime = 0;
     let maxTouchMoveDist = 0;
-    let longPressTimer = null;
+    let longPressTimer: unknown = null;
     let mouseDown = false;
     let mouseDragged = false;
     let mouseStartX = 0;
     let mouseStartOffset = 0;
 
-    const clearLongPress = () => { if (longPressTimer) { clearTimer(longPressTimer); longPressTimer = null; } };
-    const isPanActive = () => mode === 'pan' || mouseDragged;
+    const clearLongPress = (): void => { if (longPressTimer) { clearTimer(longPressTimer); longPressTimer = null; } };
+    const isPanActive = (): boolean => mode === 'pan' || mouseDragged;
 
     host._stopPerpMotion = () => {
       clearLongPress();
@@ -209,7 +282,7 @@ export function createPerpChartController(runtime = {}) {
       vp.stopAll();
     };
 
-    const findActiveTouch = (touches) => {
+    const findActiveTouch = (touches: TouchList | null): Touch | null => {
       if (!touches || !touches.length) return null;
       if (activeTouchId !== null && activeTouchId !== undefined) {
         for (let i = 0; i < touches.length; i++) {
@@ -220,7 +293,7 @@ export function createPerpChartController(runtime = {}) {
       return touches[0];
     };
 
-    const preventWebKitZoom = (e) => { if (e && e.cancelable && typeof e.preventDefault === 'function') e.preventDefault(); };
+    const preventWebKitZoom = (e: Event): void => { if (e && e.cancelable && typeof e.preventDefault === 'function') e.preventDefault(); };
     host.addEventListener('gesturestart', preventWebKitZoom, { passive: false });
     host.addEventListener('gesturechange', preventWebKitZoom, { passive: false });
 
@@ -390,7 +463,8 @@ export function createPerpChartController(runtime = {}) {
 
     host.addEventListener('click', (e) => {
       if (!e) return;
-      if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-action="inspect-perp-candle"]')) return;
+      const target = e.target as Element | null;
+      if (target && typeof target.closest === 'function' && target.closest('[data-action="inspect-perp-candle"]')) return;
       const idx = vp.clientXToCandleIdx(e.clientX);
       if (idx !== null) inspectCandle(idx, false);
     });

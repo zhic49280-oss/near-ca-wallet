@@ -8,7 +8,7 @@ import {
   mergePerpCandleBars,
   parsePerpHlWsMessage,
   shouldUsePerpIncrementalCandles
-} from '../../src/domain/perps/live-feed.mjs';
+} from '../../src/domain/perps/live-feed.ts';
 
 const BAR = (t, c) => ({ t, o: c - 1, h: c + 2, l: c - 3, c, v: 7 });
 

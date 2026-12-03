@@ -12,7 +12,7 @@ import {
   shouldShowAxisYear,
   formatPerpCandleTime,
   formatPerpAxisTime
-} from '../../src/domain/perps/chart.mjs';
+} from '../../src/domain/perps/chart.ts';
 
 const makeCandles = (n, base = 100) => Array.from({ length: n }, (_, i) => ({
   t: 1_700_000_000_000 + i * 900_000,

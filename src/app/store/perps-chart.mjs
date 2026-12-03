@@ -1,9 +1,9 @@
 // UI 层 · Perps K 线图表适配（原 src/app/legacy/modules/perps-chart.mjs 的最终落点）。
 //
 // 分层归属：
-// - 几何 / 窗口 / 降采样 / 时间格式化在 ../domain/perps/chart.mjs；
-// - SVG 场景与序列化在 ../domain/perps/chart-svg-scene.mjs + chart-svg-markup.mjs；
-// - 触摸/十字线/长按交互在 ../domain/perps/chart-controller.mjs。
+// - 几何 / 窗口 / 降采样 / 时间格式化在 ../domain/perps/chart.ts；
+// - SVG 场景与序列化在 ../domain/perps/chart-svg-scene.ts + chart-svg-markup.mjs；
+// - 触摸/十字线/长按交互在 ../domain/perps/chart-controller.ts。
 // 本模块只做「State → Domain → DOM / Preact 舞台」的适配，端口全部由调用方注入。
 
 import * as perpsDomain from '../../domain/perps/index.mjs';
@@ -11,16 +11,16 @@ import {
   resolvePerpChartWindow,
   formatPerpCandleTime as domainFormatPerpCandleTime,
   formatPerpAxisTime as domainFormatPerpAxisTime
-} from '../../domain/perps/chart.mjs';
+} from '../../domain/perps/chart.ts';
 import {
   PERP_CHART_EMPTY_HTML,
   buildPerpSvgScene
-} from '../../domain/perps/chart-svg-scene.mjs';
+} from '../../domain/perps/chart-svg-scene.ts';
 import {
   buildPerpSvgFragments,
   buildPerpCandleHudFallbackHtml
-} from '../../domain/perps/chart-svg-markup.mjs';
-import { createPerpChartController } from '../../domain/perps/chart-controller.mjs';
+} from '../../domain/perps/chart-svg-markup.ts';
+import { createPerpChartController } from '../../domain/perps/chart-controller.ts';
 
 /** 按名字取 Domain 常量（与迁移前 perpDomainConst 语义一致）。 */
 export function perpDomainConst(name, fallback) {

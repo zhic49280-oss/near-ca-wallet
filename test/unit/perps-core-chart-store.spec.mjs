@@ -5,11 +5,11 @@ import { describe, expect, it } from 'vitest';
 import {
   PERP_CHART_EMPTY_HTML,
   buildPerpSvgScene
-} from '../../src/domain/perps/chart-svg-scene.mjs';
+} from '../../src/domain/perps/chart-svg-scene.ts';
 import {
   serializePerpSvgMarkup,
   buildPerpCandleHudFallbackHtml
-} from '../../src/domain/perps/chart-svg-markup.mjs';
+} from '../../src/domain/perps/chart-svg-markup.ts';
 import { createPerpsCoreFeature, getPerpsDomain, perpDomainFn } from '../../src/app/store/perps-core.mjs';
 import { createPerpsChartFeature } from '../../src/app/store/perps-chart.mjs';
 import { createPerpsChartCanvasFeature } from '../../src/app/store/perps-canvas.mjs';

@@ -1,8 +1,8 @@
 // UI 层 · Perps 资金 sheet 接线（原 src/app/legacy/modules/perps-funding.mjs 的最终落点）。
 //
 // 渲染唯一实现 = ../../components/PerpFundingPanel.jsx（经 globalThis.__NEARCA_PERP_FUNDING_PANEL__ 落笔）；
-// 报价防抖 / 到账轮询 / 入金提现执行编排在 Domain：funding-view.mjs（判定码 → 文案 + sheet 字段模型）、
-// funding-transfer.ts（报价 / 轮询 / Max）、funding-exec.mjs（预览+鉴权 → 本地签名发送 → 记账 + 刷新）。
+// 报价防抖 / 到账轮询 / 入金提现执行编排在 Domain：funding-view.ts（判定码 → 文案 + sheet 字段模型）、
+// funding-transfer.ts（报价 / 轮询 / Max）、funding-exec.ts（预览+鉴权 → 本地签名发送 → 记账 + 刷新）。
 // 本模块只留弹窗数据装配、DOM 取值、视图推送、toast 与端口接线；重入锁与到账轮询会话由表面层持有。
 
 import * as perpsDomain from '../../domain/perps/index.mjs';

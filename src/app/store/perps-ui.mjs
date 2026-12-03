@@ -181,7 +181,7 @@ const root = globalThis;
   function stopPerpChartMotion() { return __perpsChartFeature.stopPerpChartMotion(); }
   function bindPerpChartGestures() { return __perpsChartFeature.bindPerpChartGestures(); }
   // ==================== Perps Chart Canvas（UI 装配） ====================
-  // Canvas 2D 绘制编排在 src/domain/perps/chart-canvas-renderer.mjs，装配壳在
+  // Canvas 2D 绘制编排在 src/domain/perps/chart-canvas-renderer.ts，装配壳在
   // src/app/store/perps-canvas.mjs；本分片只做宿主 DOM/状态端口注入与同名转发。
   const __perpsChartCanvasFeature = createPerpsChartCanvasFeature({ getState, peer: __perpsPeer });
 

@@ -6,7 +6,7 @@ import {
   describePerpWithdrawState,
   resolvePerpArbBalances,
   resolvePerpDepositFeeWarn
-} from '../../src/domain/perps/funding-view.mjs';
+} from '../../src/domain/perps/funding-view.ts';
 
 const tr = (zh, en) => en || zh;
 const pair = (zh, en) => ({ zh, en });
