@@ -2,6 +2,7 @@
 // 依赖规则：不得依赖 UI / Chains / Infra。RPC 读取、Multicall3 编码与字槽截取在调用方（Chains 端口）；
 // 本层只把已解码的原始值整形成持仓视图对象，阈值/状态/文案由这里统一决定，绝不用默认值伪造余额。
 import { baseUnitsToNumber } from '../amounts/base-units.ts';
+import type { EarnPoolLike, EarnTranslator } from './types.ts';
 
 /** 各头寸的展示阈值（低于该值视为尘埃，不展示）。 */
 export const EVM_POSITION_DUST = Object.freeze({
@@ -9,27 +10,54 @@ export const EVM_POSITION_DUST = Object.freeze({
   TINY: 0.00001
 });
 
-const DEFAULT_T = (_zh, en) => en;
+const DEFAULT_T: EarnTranslator = (_zh, en) => en;
 
-function readRaw(raw) {
+/** ETH 组解码读数（旧层解码 Multicall3 结果后传入；null 表示整组读取失败）。 */
+export interface EvmEthReads {
+  stEthRaw?: unknown;
+  aEthUsdcRaw?: unknown;
+  aEthWethRaw?: unknown;
+  susdeSharesRaw?: unknown;
+  underlyingCooldownRaw?: unknown;
+  cooldownEnd?: unknown;
+  cooldownDuration?: unknown;
+}
+
+/** 单条 EVM 质押持仓视图（字段按头寸类型出现）。 */
+export interface EvmStakingPosition {
+  type: string;
+  poolId: string;
+  chain: string;
+  symbol: string;
+  outSymbol: string;
+  amount: number;
+  decimals?: number;
+  rawAmount?: string;
+  sharesRaw?: string;
+  sharesAmount?: number;
+  canExit?: boolean;
+  canWithdraw?: boolean;
+  title: string;
+  subtitle: string;
+  cooldownEnd?: number;
+  cooldownDuration?: number;
+  underlyingCooldownAmount?: number;
+  canRedeem?: boolean;
+  canUnstakeCooldown?: boolean;
+  needsCooldown?: boolean;
+  [key: string]: unknown;
+}
+
+function readRaw(raw: unknown): string {
   return raw === undefined || raw === null ? '0' : String(raw);
 }
 
-function amountOf(raw, decimals) {
+function amountOf(raw: unknown, decimals: number): number {
   return baseUnitsToNumber(readRaw(raw), decimals);
 }
 
 /**
  * 把已解码的链上读数整形成持仓数组（顺序：ETH 组 -> Base -> Arbitrum -> Arc -> HyperEVM）。
- *
- * @param {object} args
- * @param {object|null} args.eth  ETH 组读数（旧层解码 Multicall3 结果后传入；null 表示整组读取失败）
- * @param {string|null} args.eth.stEthRaw / aEthUsdcRaw / aEthWethRaw / susdeSharesRaw / underlyingCooldownRaw
- * @param {number} args.eth.cooldownEnd / cooldownDuration
- * @param {string|null} args.baseAaveRaw / arbAaveRaw / arcSharesRaw / hypeRaw
- * @param {(poolId: string) => object|null} args.resolvePool 池子元数据查询（注入，避免本层依赖池表）
- * @param {number} args.nowSec 判定冷却状态的“当前秒”（注入，便于已知答案测试）
- * @param {(zh: string, en: string) => string} args.t 文案函数
  */
 export function shapeEvmStakingPositions({
   eth = null,
@@ -40,9 +68,18 @@ export function shapeEvmStakingPositions({
   resolvePool = null,
   nowSec = 0,
   t = DEFAULT_T
-} = {}) {
-  const positions = [];
-  const findPool = typeof resolvePool === 'function' ? resolvePool : () => null;
+}: {
+  eth?: EvmEthReads | null;
+  baseAaveRaw?: unknown;
+  arbAaveRaw?: unknown;
+  arcSharesRaw?: unknown;
+  hypeRaw?: unknown;
+  resolvePool?: ((poolId: string) => EarnPoolLike | null) | null;
+  nowSec?: unknown;
+  t?: EarnTranslator;
+} = {}): EvmStakingPosition[] {
+  const positions: EvmStakingPosition[] = [];
+  const findPool: (poolId: string) => EarnPoolLike | null = typeof resolvePool === 'function' ? resolvePool : () => null;
   const now = Number.isFinite(Number(nowSec)) ? Number(nowSec) : 0;
 
   if (eth && typeof eth === 'object') {
@@ -128,7 +165,7 @@ export function shapeEvmStakingPositions({
     }
   }
 
-  const pushAave = (rawHex, poolId, decimals, symbol, title) => {
+  const pushAave = (rawHex: unknown, poolId: string, decimals: number, symbol: string, title: string) => {
     if (rawHex === undefined || rawHex === null || rawHex === '') return;
     const raw = readRaw(rawHex);
     const amt = amountOf(raw, decimals);
@@ -157,7 +194,7 @@ export function shapeEvmStakingPositions({
     const sharesAmt = amountOf(sharesRaw, 18);
     if (sharesAmt > EVM_POSITION_DUST.STANDARD) {
       const pool = findPool('arc_steak_usdc');
-      const rate = pool && pool.rate > 0 ? (1 / pool.rate) : 1;
+      const rate = pool && Number(pool.rate) > 0 ? (1 / Number(pool.rate)) : 1;
       positions.push({
         type: 'erc4626',
         poolId: 'arc_steak_usdc',

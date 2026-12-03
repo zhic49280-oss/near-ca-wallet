@@ -16,7 +16,7 @@ export {
   formatLockTierLabel,
   formatPoolApyText,
   resolveEarnPoolAvailableBalance
-} from '../domain/earn/index.mjs';
+} from '../domain/earn/index.ts';
 export {
   sanitizePinnedIntervals,
   formatPerpPx,

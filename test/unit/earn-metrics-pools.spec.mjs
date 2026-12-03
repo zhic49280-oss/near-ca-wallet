@@ -8,7 +8,7 @@ import {
   shapeResults,
   STAKING_METRIC_TASK_NAMES,
   LLAMA_FRESH_TTL_MS
-} from '../../src/domain/earn/metrics-pools.mjs';
+} from '../../src/domain/earn/metrics-pools.ts';
 
 const uint256Hex = (value) => `0x${BigInt(value).toString(16).padStart(64, '0')}`;
 

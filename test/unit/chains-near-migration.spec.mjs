@@ -338,8 +338,8 @@ describe('ref-dex-exec.mjs & storage-misc.mjs & earn-multichain-exit.mjs：链�
   it('storage-misc.mjs 扫描/注销与 Burrow max 提取跳过多余 get_asset RPC', async () => {
     const viewCalls = [];
     const storageTools = await import('../../src/domain/tools/near-storage.mjs');
-    const earnRedeem = await import('../../src/domain/earn/redeem.mjs');
-    const earnErrors = await import('../../src/domain/earn/errors.mjs');
+    const earnRedeem = await import('../../src/domain/earn/redeem.ts');
+    const earnErrors = await import('../../src/domain/earn/errors.ts');
 
     const scanRes = await executeNearStorageScan({
       tools: storageTools,
@@ -392,9 +392,9 @@ describe('ref-dex-exec.mjs & storage-misc.mjs & earn-multichain-exit.mjs：链�
   });
 
   it('earn-multichain-exit.mjs 处理 Ethena sUSDe 冷却与 Jupiter DAO Escrow 解码', async () => {
-    const earnRedeem = await import('../../src/domain/earn/redeem.mjs');
-    const earnExit = await import('../../src/domain/earn/exit.mjs');
-    const earnErrors = await import('../../src/domain/earn/errors.mjs');
+    const earnRedeem = await import('../../src/domain/earn/redeem.ts');
+    const earnExit = await import('../../src/domain/earn/exit.ts');
+    const earnErrors = await import('../../src/domain/earn/errors.ts');
     const ethers = require('../../ethers.umd.min.js');
 
     const sentEvm = [];

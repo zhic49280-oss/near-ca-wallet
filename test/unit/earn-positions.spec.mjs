@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shapeEvmStakingPositions } from '../../src/domain/earn/positions.mjs';
+import { shapeEvmStakingPositions } from '../../src/domain/earn/positions.ts';
 
 const POOLS = {
   aave_base_usdc: { chain: 'base', outSymbol: 'aBaseUSDC' },

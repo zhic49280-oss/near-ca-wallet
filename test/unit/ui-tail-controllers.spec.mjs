@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createEarnController, buildEarnActionAuthLabel, buildEarnPoolViewModel } from '../../src/domain/earn/index.mjs';
+import { createEarnController, buildEarnActionAuthLabel, buildEarnPoolViewModel } from '../../src/domain/earn/index.ts';
 import { createPerpCoreController } from '../../src/domain/perps/index.mjs';
 import { createTokenPickerController, createQrScannerController } from '../../src/domain/wallet/index.mjs';
 import { createSolRentController, createMiningController, createTxFlowUiController } from '../../src/domain/tools/index.mjs';
@@ -7,7 +7,7 @@ import { createSolRentController, createMiningController, createTxFlowUiControll
 const t = (zh) => zh;
 const formatBal = (v, d = 4) => (Number.isFinite(Number(v)) ? Number(Number(v).toFixed(d)).toString() : '--');
 
-describe('Earn controller (src/domain/earn/earn-controller.mjs)', () => {
+describe('Earn controller (src/domain/earn/earn-controller.ts)', () => {
   it('syncPoolsSwr merges cached snapshot and buildRenderPlan produces real pool views without fake APY', () => {
     const wallet = { id: 'w1', nearAddress: 'a'.repeat(64), nativeBalances: { near: 4.5 } };
     const st = { staking: { pools: null, filter: 'all', search: '', selectedPoolId: '', lockDays: 181, amountIn: '' }, getActiveWallet: () => wallet };

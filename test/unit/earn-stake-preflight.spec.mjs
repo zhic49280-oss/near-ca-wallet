@@ -1,13 +1,13 @@
 // Earn 质押前置校验 + 预览视图（Domain 唯一实现）真实行为测试。
 import { describe, expect, it } from 'vitest';
-import { EarnExecuteError, assertStakePreconditions } from '../../src/domain/earn/execute.mjs';
+import { EarnExecuteError, assertStakePreconditions } from '../../src/domain/earn/execute.ts';
 import {
   buildStakePreviewView,
   formatStakeFeeText,
   formatStakeLockText,
   resolveLivePoolApyPercent
-} from '../../src/domain/earn/pools.mjs';
-import { describeEarnError } from '../../src/domain/earn/errors.mjs';
+} from '../../src/domain/earn/pools.ts';
+import { describeEarnError } from '../../src/domain/earn/errors.ts';
 
 const zh = (zhText) => zhText;
 const en = (_zhText, enText) => enText;

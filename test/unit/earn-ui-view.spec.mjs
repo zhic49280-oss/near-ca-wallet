@@ -10,12 +10,12 @@ import {
   resolveLockTierPercent,
   formatLockTierLabel,
   getEarnPoolLockupKind
-} from '../../src/domain/earn/pools.mjs';
+} from '../../src/domain/earn/pools.ts';
 import {
   resolveEarnMaxSpend,
   partitionStakingPositionAmounts,
   EARN_POSITION_MODE
-} from '../../src/domain/earn/available.mjs';
+} from '../../src/domain/earn/available.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = 1_700_000_000_000;

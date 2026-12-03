@@ -19,7 +19,7 @@ import {
   roundApy,
   scaledRawToAmount,
   toPositiveNumber
-} from '../../src/domain/earn/metrics.mjs';
+} from '../../src/domain/earn/metrics.ts';
 
 describe('基础口径', () => {
   it('toPositiveNumber / roundApy 拒绝缺失与负值（不把缺值伪装成 0）', () => {

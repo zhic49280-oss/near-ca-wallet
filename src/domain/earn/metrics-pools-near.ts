@@ -12,22 +12,27 @@ import {
   lockTierRates,
   rateFromUnitPrice,
   scaledRawToAmount
-} from './metrics-core.mjs';
-import { formatRateRange, formatTvlToken } from './format-metrics.mjs';
+} from './metrics-core.ts';
+import { formatRateRange, formatTvlToken } from './format-metrics.ts';
+import { settledValue } from './types.ts';
+import type { EarnPoolLike, JsonDict, LlamaResolvers, MetricResults } from './types.ts';
 
-/** settled 形状取值：非 fulfilled 一律 null（与旧实现 `status === 'fulfilled'` 判定等价）。 */
-const settledValue = (res) => (res && res.status === 'fulfilled' ? res.value : null);
+/** 池字段写入器。 */
+export type PoolPatch = (poolId: string, fields: Record<string, unknown>) => void;
+
+/** NEAR / Solana 池整形入参。 */
+export interface NearSolanaMetricsArgs {
+  results?: MetricResults;
+  patch: PoolPatch;
+  findPool?: ((poolId: string) => EarnPoolLike | null) | null;
+  llama?: Partial<LlamaResolvers> | null;
+  fromBaseUnits?: ((raw: string, decimals: number) => string) | null;
+  readJupiterLockerLocked?: ((accountDataBase64: string) => string | null) | null;
+  lang?: string;
+}
 
 /**
  * 应用 NEAR / Solana 池指标（Rhea 系列、Meta Pool、LiNEAR、Stader、Solana LST、Jupiter DAO）。
- * @param {object} args
- * @param {Record<string, {status:string, value?:any}>} args.results 按任务名索引的 settled 结果
- * @param {(poolId:string, fields:object)=>void} args.patch 池字段补丁写入器（同一池多次补丁按调用顺序合并）
- * @param {(poolId:string)=>object|null} args.findPool 池查表（含别名）
- * @param {{apy:Function, tvlUsd:Function, tvlText:Function}} args.llama DeFiLlama 兜底取值器
- * @param {(raw:string, decimals:number)=>string} args.fromBaseUnits 基础单位换算（Jupiter 报价 outAmount）
- * @param {(accountDataBase64:string)=>string|null} [args.readJupiterLockerLocked] Jupiter Locker 锁仓量解码
- * @param {string} [args.lang] 展示语言（'zh' | 'en'）
  */
 export function applyNearSolanaPoolMetrics({
   results = {},
@@ -37,12 +42,12 @@ export function applyNearSolanaPoolMetrics({
   fromBaseUnits,
   readJupiterLockerLocked = null,
   lang = 'zh'
-} = {}) {
+}: NearSolanaMetricsArgs): void {
   if (typeof patch !== 'function') throw new Error('applyNearSolanaPoolMetrics: patch capability required');
   const llamaApy = llama && typeof llama.apy === 'function' ? llama.apy : () => null;
 
   // 1. Rhea Liquid Staking (NEAR -> rNEAR, lst.rhealab.near)
-  const rnearSummary = settledValue(results.rnearSummaryRes);
+  const rnearSummary = settledValue(results.rnearSummaryRes) as JsonDict | null;
   if (rnearSummary) {
     const ftPrice = rnearSummary.ft_price ? scaledRawToAmount(rnearSummary.ft_price, 12, 12) : null;
     const ftRate = ftPrice ? rateFromUnitPrice(ftPrice) : null;
@@ -55,8 +60,8 @@ export function applyNearSolanaPoolMetrics({
   }
   const rnearAccounts = Number(settledValue(results.rnearAccountsRes));
   if (rnearAccounts > 0) patch('rhea_rnear', { stakersCount: rnearAccounts });
-  let rnearApy = null;
-  const rnearApyRaw = settledValue(results.rnearApyRes);
+  let rnearApy: number | null = null;
+  const rnearApyRaw = settledValue(results.rnearApyRes) as JsonDict | null;
   if (rnearApyRaw && rnearApyRaw.data !== undefined) {
     rnearApy = boundedApy(rnearApyRaw.data, { maxPercent: 10_000 });
   }
@@ -72,8 +77,8 @@ export function applyNearSolanaPoolMetrics({
     const rate = rateFromUnitPrice(priceRheaPerXrhea);
     if (rate !== null) patch('rhea_xrhea', { rate });
   }
-  let xrheaApy = null;
-  const xrheaMeta = settledValue(results.xrheaMetaRes);
+  let xrheaApy: number | null = null;
+  const xrheaMeta = settledValue(results.xrheaMetaRes) as JsonDict | null;
   if (xrheaMeta) {
     const lockedRaw = xrheaMeta.cur_locked_token_amount || xrheaMeta.locked_token_amount;
     xrheaApy = apyFromRewardPerSecond({
@@ -106,7 +111,7 @@ export function applyNearSolanaPoolMetrics({
       });
     }
   }
-  const orheaAmounts = settledValue(results.orheaAmountsRes);
+  const orheaAmounts = settledValue(results.orheaAmountsRes) as JsonDict | null;
   if (orheaAmounts && orheaAmounts['otoken.rhealab.near']) {
     const amtOrhea = scaledRawToAmount(orheaAmounts['otoken.rhealab.near'], 12, 6);
     const tvlText = amtOrhea ? formatTvlToken(amtOrhea, 'oRHEA', null, lang) : null;
@@ -124,7 +129,7 @@ export function applyNearSolanaPoolMetrics({
     if (vm.stNearRate !== null) patch('metapool_stnear', { rate: vm.stNearRate });
     if (vm.linearApy !== null) patch('linear_near', { apy: vm.linearApy });
   }
-  const metapoolState = settledValue(results.metapoolStateRes);
+  const metapoolState = settledValue(results.metapoolStateRes) as JsonDict | null;
   if (metapoolState) {
     const staked = metapoolState.total_for_staking
       ? scaledRawToAmount(metapoolState.total_for_staking, 18, 6)
@@ -135,7 +140,7 @@ export function applyNearSolanaPoolMetrics({
       patch('metapool_stnear', { stakersCount: Number(metapoolState.accounts_count) });
     }
   }
-  const linearSummary = settledValue(results.linearSummaryRes);
+  const linearSummary = settledValue(results.linearSummaryRes) as JsonDict | null;
   if (linearSummary) {
     const linearPrice = linearSummary.ft_price ? scaledRawToAmount(linearSummary.ft_price, 12, 12) : null;
     const linearRate = linearPrice ? rateFromUnitPrice(linearPrice) : null;
@@ -164,9 +169,9 @@ export function applyNearSolanaPoolMetrics({
   if (nearxApy !== null) patch('stader_nearx', { apy: nearxApy });
 
   // 7-11. Solana LSTs & Jupiter DAO Staking
-  const sanctumRes = settledValue(results.sanctumValRes);
-  const sanctumVals = sanctumRes && sanctumRes.solValues ? sanctumRes.solValues : {};
-  const setRateFromSanctum = (poolId, symKey) => {
+  const sanctumRes = settledValue(results.sanctumValRes) as JsonDict | null;
+  const sanctumVals = sanctumRes && sanctumRes.solValues ? sanctumRes.solValues as JsonDict : {};
+  const setRateFromSanctum = (poolId: string, symKey: string) => {
     if (!sanctumVals[symKey]) return;
     const solPerLst = Number(sanctumVals[symKey]) / 1e9;
     const rate = rateFromUnitPrice(solPerLst);
@@ -177,7 +182,7 @@ export function applyNearSolanaPoolMetrics({
   setRateFromSanctum('marinade_msol', 'mSOL');
   setRateFromSanctum('sanctum_inf', 'INF');
 
-  const jitoApyRaw = settledValue(results.jitoApyRes);
+  const jitoApyRaw = settledValue(results.jitoApyRes) as JsonDict | null;
   if (jitoApyRaw && Array.isArray(jitoApyRaw.apy)) {
     const jitoApy = apyFromDailyApySeries(jitoApyRaw.apy);
     if (jitoApy !== null) patch('jito_sol', { apy: jitoApy });
@@ -187,19 +192,20 @@ export function applyNearSolanaPoolMetrics({
     const jitoLlama = llamaApy((p) => p.project === 'jito-liquid-staking' && String(p.symbol || '').toUpperCase() === 'JITOSOL');
     if (jitoLlama !== null) patch('jito_sol', { apy: jitoLlama });
   }
-  const jitoRateRaw = settledValue(results.jitoRateRes);
+  const jitoRateRaw = settledValue(results.jitoRateRes) as JsonDict | null;
   if (!(jitoPool && jitoPool.rate) && jitoRateRaw && jitoRateRaw.outAmount && typeof fromBaseUnits === 'function') {
     const r = Number(fromBaseUnits(String(jitoRateRaw.outAmount), 9));
     if (Number.isFinite(r) && r > 0) patch('jito_sol', { rate: r });
   }
 
   // Jupiter DAO Staking（JUP -> Staked JUP）：Solana Locker CVMdMd… 账户 offset 73 的锁仓量做 TVL。
-  const jupLockerRaw = settledValue(results.jupLockerRes);
-  const jupLockerData = jupLockerRaw && jupLockerRaw.value && jupLockerRaw.value.data && jupLockerRaw.value.data[0];
+  const jupLockerRaw = settledValue(results.jupLockerRes) as JsonDict | null;
+  const jupLockerValue = jupLockerRaw && jupLockerRaw.value ? jupLockerRaw.value as JsonDict : null;
+  const jupLockerData = jupLockerValue && jupLockerValue.data ? (jupLockerValue.data as unknown[])[0] : null;
   if (jupLockerData && typeof readJupiterLockerLocked === 'function') {
     const lockedRaw = readJupiterLockerLocked(String(jupLockerData));
     const lockedJup = lockedRaw === null || lockedRaw === undefined ? null : Number(lockedRaw) / 1e6;
-    if (Number.isFinite(lockedJup) && lockedJup > 0) {
+    if (lockedJup !== null && Number.isFinite(lockedJup) && lockedJup > 0) {
       const tvlText = formatTvlToken(lockedJup, 'JUP', null, lang);
       patch('jupiter_jup', { rate: 1.0, apy: null, isAsrEstimated: false, tvlText, tvlTokenAmount: lockedJup });
     }
@@ -209,8 +215,8 @@ export function applyNearSolanaPoolMetrics({
 
   // Solana LST 持有人数与 TVL（按实时汇率折算成已质押的 SOL 数量）
   const jupAssetsRaw = settledValue(results.jupAssetsRes);
-  const jupAssets = Array.isArray(jupAssetsRaw) ? jupAssetsRaw : [];
-  const jupAssetPoolMap = {
+  const jupAssets = Array.isArray(jupAssetsRaw) ? jupAssetsRaw as JsonDict[] : [];
+  const jupAssetPoolMap: Record<string, { id: string; sym: string; stakersOnly?: boolean; solConverted?: boolean }> = {
     JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: { id: 'jupiter_jup', sym: 'JUP', stakersOnly: true },
     J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: { id: 'jito_sol', sym: 'JitoSOL', solConverted: true },
     jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v: { id: 'jupiter_sol', sym: 'jupSOL', solConverted: true },
@@ -222,13 +228,13 @@ export function applyNearSolanaPoolMetrics({
     const cfg = jupAssetPoolMap[String(asset.id || '')]
       || Object.values(jupAssetPoolMap).find((c) => c.sym.toLowerCase() === String(asset.symbol || '').toLowerCase());
     if (!cfg) continue;
-    const patchFields = {};
+    const patchFields: Record<string, unknown> = {};
     if (Number(asset.holderCount) > 0) patchFields.stakersCount = Number(asset.holderCount);
     if (!cfg.stakersOnly && Number(asset.totalSupply) > 0) {
       const poolObj = typeof findPool === 'function' ? findPool(cfg.id) : null;
       const solPerLst = sanctumVals[cfg.sym]
         ? Number(sanctumVals[cfg.sym]) / 1e9
-        : (poolObj && poolObj.rate > 0 ? 1 / poolObj.rate : 1);
+        : (poolObj && Number(poolObj.rate) > 0 ? 1 / Number(poolObj.rate) : 1);
       const stakedAmount = cfg.solConverted && Number.isFinite(solPerLst) && solPerLst > 0
         ? Number(asset.totalSupply) * solPerLst
         : Number(asset.totalSupply);
@@ -242,8 +248,8 @@ export function applyNearSolanaPoolMetrics({
   const jupsolApy = llamaApy((p) => p.project === 'jupiter-staked-sol' && String(p.symbol || '').toUpperCase() === 'JUPSOL');
   if (jupsolApy !== null) patch('jupiter_sol', { apy: jupsolApy });
 
-  let msolApy = null;
-  const marinadeApy = settledValue(results.marinadeApyRes);
+  let msolApy: number | null = null;
+  const marinadeApy = settledValue(results.marinadeApyRes) as JsonDict | null;
   if (marinadeApy) {
     msolApy = apyFromRatio(marinadeApy.value, { maxPercent: 50 });
     const endP = Number(marinadeApy.end_price);

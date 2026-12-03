@@ -7,7 +7,7 @@ import {
   planValidatorWithdraw,
   resolveBurrowInternalDecimals,
   resolveCooldownRemainHours
-} from '../../src/domain/earn/redeem.mjs';
+} from '../../src/domain/earn/redeem.ts';
 
 const AAVE_ETH_USDC = {
   id: 'aave_eth_usdc',

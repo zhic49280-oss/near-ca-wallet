@@ -131,7 +131,7 @@ describe('legacy shard delegates · real domain execution (stubbed signing bound
   it('drives xRHEA stake through Domain and the real NEAR call boundary', async () => {
     const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
-    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.mjs') });
+    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.ts') });
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));
     const sent = [];
     const original = contracts.signAndSendNearFunctionCall;
@@ -170,7 +170,7 @@ describe('legacy shard delegates · real domain execution (stubbed signing bound
   it('drives Burrow wNEAR supply through Domain (wrap -> supply order)', async () => {
     const cryptoEngine = require('../../src/app-bundle.js').crypto;
     const keys = await cryptoEngine.deriveAllChainKeysAsync(MNEMONIC);
-    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.mjs') });
+    bundle.installContractsDomainPorts({ earn: await import('../../src/domain/earn/index.ts') });
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline in unit test'));
     const sent = [];
     const original = contracts.signAndSendNearFunctionCall;

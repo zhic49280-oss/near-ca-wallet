@@ -7,8 +7,10 @@ import {
   WRAP_NEAR_CONTRACT,
   assertNativeGas,
   toRawUnits
-} from './execute.mjs';
-import { NEAR_LST_CONTRACTS, planLiquidStakeExit } from './exit.mjs';
+} from './execute.ts';
+import { NEAR_LST_CONTRACTS, planLiquidStakeExit } from './exit.ts';
+import type { EarnPoolLike } from './types.ts';
+import type { EarnStep } from './execute.ts';
 
 export const BURROW_CONTRACT = 'contract.main.burrow.near';
 export const NEAR_GAS_RESERVE_VALIDATOR = 0.02;
@@ -17,12 +19,22 @@ export const NEAR_GAS_BURROW_EXECUTE = '120000000000000';
 /** Ethena sUSDe cooldownDuration() 读取失败时的协议默认值（7 天），仅用于状态判定。 */
 export const ETHENA_COOLDOWN_FALLBACK_SEC = 604800;
 
-function asFinite(value, fallback = 0) {
+/** 赎回计划步骤（nearCall / evmCall / swap 等，由旧层按 kind 分派）。 */
+export type EarnRedeemStep = Record<string, unknown>;
+
+/** 赎回 / 解质押计划。 */
+export interface EarnRedeemPlan {
+  poolId: string | undefined;
+  kind: string;
+  steps: EarnRedeemStep[];
+}
+
+function asFinite(value: unknown, fallback = 0): number {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
 }
 
-function asBigInt(value) {
+function asBigInt(value: unknown): bigint {
   try {
     return BigInt(String(value === undefined || value === null ? '0' : value));
   } catch (_) {
@@ -30,8 +42,26 @@ function asBigInt(value) {
   }
 }
 
+/** 验证节点解质押计划。 */
+export interface ValidatorUnstakePlan {
+  validatorId: string;
+  steps: EarnRedeemStep[];
+}
+
+/** 验证节点提取计划。 */
+export interface ValidatorWithdrawPlan {
+  validatorId: string;
+  claimable: number;
+  readinessChecked: boolean;
+  steps: EarnRedeemStep[];
+}
+
 /** NEAR 验证节点解质押（unstake_all）；提取已在冷却期的余额请用 planValidatorWithdraw。 */
-export function planValidatorUnstake({ validatorId, nearBalance = 0, chainLabel = 'NEAR' } = {}) {
+export function planValidatorUnstake({
+  validatorId,
+  nearBalance = 0,
+  chainLabel = 'NEAR'
+}: { validatorId?: unknown; nearBalance?: unknown; chainLabel?: string } = {}): ValidatorUnstakePlan {
   const vid = String(validatorId || '').trim();
   if (!vid) throw new EarnExecuteError('EARN_VALIDATOR_REQUIRED', 'Missing validator contract ID');
   assertNativeGas({ chainLabel, available: nearBalance, required: NEAR_GAS_RESERVE_VALIDATOR });
@@ -60,7 +90,13 @@ export function planValidatorWithdraw({
   unstakedNear,
   nearBalance = 0,
   chainLabel = 'NEAR'
-} = {}) {
+}: {
+  validatorId?: unknown;
+  canWithdraw?: unknown;
+  unstakedNear?: unknown;
+  nearBalance?: unknown;
+  chainLabel?: string;
+} = {}): ValidatorWithdrawPlan {
   const vid = String(validatorId || '').trim();
   if (!vid) throw new EarnExecuteError('EARN_VALIDATOR_REQUIRED', 'Missing validator contract ID');
   const readinessProvided = canWithdraw !== undefined || unstakedNear !== undefined;
@@ -90,7 +126,12 @@ export function planValidatorWithdraw({
 }
 
 /** 赎回（借贷/金库）步骤计划：Burrow（NEAR）/ ERC-4626 / Aave V3。 */
-export function planEarnRedeem({ pool, amount = 'max', nearBalance = 0, chainBalance = 0 } = {}) {
+export function planEarnRedeem({
+  pool,
+  amount = 'max',
+  nearBalance = 0,
+  chainBalance = 0
+}: { pool?: EarnPoolLike | null; amount?: unknown; nearBalance?: unknown; chainBalance?: unknown } = {}): EarnRedeemPlan {
   if (!pool) throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Earn pool is required for redeem');
   const isMax = String(amount).trim().toLowerCase() === 'max';
   if (!isMax) {
@@ -145,17 +186,21 @@ export function planEarnRedeem({ pool, amount = 'max', nearBalance = 0, chainBal
 
 /**
  * 解质押 / 流动性质押退出步骤计划。
- * NEAR LST 走 Ref 市价换回 wNEAR；Solana/EVM LST 走各自 DEX 端口。路径选择本身在 exit.mjs，
+ * NEAR LST 走 Ref 市价换回 wNEAR；Solana/EVM LST 走各自 DEX 端口。路径选择本身在 exit.ts，
  * 这里只把它包成旧层既有的步骤形状（不含 calldata / 签名）。
  */
-export function planEarnUnstake({ pool, amount, nearBalance = 0 } = {}) {
+export function planEarnUnstake({
+  pool,
+  amount,
+  nearBalance = 0
+}: { pool?: EarnPoolLike | null; amount?: unknown; nearBalance?: unknown } = {}): EarnRedeemPlan {
   if (!pool) throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Earn pool is required for unstake');
   const amt = Number(amount);
   if (!Number.isFinite(amt) || amt <= 0) {
     throw new EarnExecuteError('EARN_AMOUNT_INVALID', 'Unstake amount must be positive', { amount });
   }
   if (pool.chain === 'near') {
-    if (!NEAR_LST_CONTRACTS[pool.id]) {
+    if (!NEAR_LST_CONTRACTS[String(pool.id)]) {
       throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Instant unstake unsupported for this NEAR pool', { poolId: pool.id });
     }
     assertNativeGas({ chainLabel: pool.chainLabel, available: nearBalance, required: 0.05 });
@@ -200,11 +245,27 @@ export function planEarnUnstake({ pool, amount, nearBalance = 0 } = {}) {
   };
 }
 
+/** Aave V3 提取计划。 */
+export interface AaveWithdrawPlan {
+  poolId: string | undefined;
+  op: string;
+  asset: string | undefined;
+  to: string | undefined;
+  isMax: boolean;
+  rawAmount: string;
+  decimals: number;
+}
+
 /**
  * Aave V3 提取计划：Gas 前置校验 + 提取数量换算（'max' 交给调用方映射成 MaxUint256）。
  * calldata（withdraw(address,uint256,address)）编码与广播由 Chains 端口完成。
  */
-export function planAaveWithdraw({ pool, amount = 'max', chainBalance = 0, minGas = 0.001 } = {}) {
+export function planAaveWithdraw({
+  pool,
+  amount = 'max',
+  chainBalance = 0,
+  minGas = 0.001
+}: { pool?: EarnPoolLike | null; amount?: unknown; chainBalance?: unknown; minGas?: unknown } = {}): AaveWithdrawPlan {
   if (!pool || !pool.isAaveV3) {
     throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Aave V3 pool not found', { poolId: pool && pool.id });
   }
@@ -238,9 +299,14 @@ export function planAaveWithdraw({ pool, amount = 'max', chainBalance = 0, minGa
  * Burrow 提取计划：'max' 省略 max_amount（提取全部），否则按 extra_decimals 换算内部记账精度。
  * assetInfo 由调用方通过 get_asset view 读取后注入（本层不发 RPC）。
  */
-export function resolveBurrowInternalDecimals({ tokenId, decimals = 24, assetInfo = null } = {}) {
+export function resolveBurrowInternalDecimals({
+  tokenId,
+  decimals = 24,
+  assetInfo = null
+}: { tokenId?: string; decimals?: unknown; assetInfo?: Record<string, unknown> | null } = {}): number {
   const baseDec = Number(decimals) || (tokenId === 'wrap.near' ? 24 : 6);
-  const rawExtra = assetInfo && assetInfo.config ? assetInfo.config.extra_decimals : undefined;
+  const config = assetInfo && assetInfo.config ? assetInfo.config as Record<string, unknown> : undefined;
+  const rawExtra = config ? config.extra_decimals : undefined;
   const extraDec = rawExtra === undefined || rawExtra === null ? null : Number(rawExtra);
   if (extraDec !== null && Number.isFinite(extraDec)) return baseDec + extraDec;
   return (tokenId === 'wrap.near' || baseDec === 24) ? 24 : 18;
@@ -250,7 +316,12 @@ export function resolveBurrowInternalDecimals({ tokenId, decimals = 24, assetInf
 export const NEAR_GAS_RESERVE_BURROW_WITHDRAW = 0.05;
 
 /** EVM 赎回的链原生 Gas 前置校验（Aave / ERC-4626 共用）。 */
-export function assertEarnEvmGas({ pool, chainBalance = 0, minGas = 0.001, symbol } = {}) {
+export function assertEarnEvmGas({
+  pool,
+  chainBalance = 0,
+  minGas = 0.001,
+  symbol
+}: { pool?: EarnPoolLike | null; chainBalance?: unknown; minGas?: unknown; symbol?: string } = {}): number {
   const label = (pool && pool.chainLabel) || (pool && pool.chain) || '';
   return assertNativeGas({
     chainLabel: label,
@@ -260,7 +331,33 @@ export function assertEarnEvmGas({ pool, chainBalance = 0, minGas = 0.001, symbo
   });
 }
 
-export function planBurrowWithdraw({ tokenContract, amount = 'max', decimals = 24, assetInfo = null, nearBalance = null } = {}) {
+/** Burrow 提取计划结果。 */
+export interface BurrowWithdrawPlan {
+  tokenId: string;
+  isMax: boolean;
+  internalDecimals: number;
+  maxAmountRaw: string | null;
+  withdrawAction: Record<string, unknown>;
+  receiverId: string;
+  methodName: string;
+  argsJson: string;
+  gas: string;
+  depositYocto: string;
+}
+
+export function planBurrowWithdraw({
+  tokenContract,
+  amount = 'max',
+  decimals = 24,
+  assetInfo = null,
+  nearBalance = null
+}: {
+  tokenContract?: unknown;
+  amount?: unknown;
+  decimals?: unknown;
+  assetInfo?: Record<string, unknown> | null;
+  nearBalance?: unknown;
+} = {}): BurrowWithdrawPlan {
   const tokenId = String(tokenContract || '').trim();
   if (!tokenId) throw new EarnExecuteError('EARN_TOKEN_REQUIRED', 'Missing Burrow token contract', {});
   const isMax = typeof amount === 'string' && amount.trim().toLowerCase() === 'max';
@@ -268,8 +365,8 @@ export function planBurrowWithdraw({ tokenContract, amount = 'max', decimals = 2
   if (nearBalance !== null && nearBalance !== undefined) {
     assertNativeGas({ chainLabel: 'NEAR', available: nearBalance, required: NEAR_GAS_RESERVE_BURROW_WITHDRAW });
   }
-  let withdrawAction = { token_id: tokenId };
-  let maxAmountRaw = null;
+  let withdrawAction: Record<string, unknown> = { token_id: tokenId };
+  let maxAmountRaw: string | null = null;
   if (!isMax) {
     maxAmountRaw = toRawUnits(amount, internalDecimals);
     if (!/^\d+$/.test(maxAmountRaw) || BigInt(maxAmountRaw) <= 0n) {
@@ -292,8 +389,23 @@ export function planBurrowWithdraw({ tokenContract, amount = 'max', decimals = 2
 }
 
 /** 冷却剩余小时数（向上取整，最小 1 小时，用于“还要等多久”的提示）。 */
-export function resolveCooldownRemainHours(cooldownEnd, nowSec) {
+export function resolveCooldownRemainHours(cooldownEnd: unknown, nowSec: unknown): number {
   return Math.max(1, Math.ceil((asFinite(cooldownEnd) - asFinite(nowSec)) / 3600));
+}
+
+/** Ethena sUSDe 冷却读取结果（Chains 端口解码后注入）。 */
+export interface SusdeCooldownState {
+  duration?: unknown;
+  end?: unknown;
+  underlyingRaw?: unknown;
+}
+
+/** ERC-4626 赎回决策结果。 */
+export interface Erc4626RedeemPlan {
+  poolId: string | undefined;
+  op: string;
+  step: string;
+  sharesRaw: string | null;
 }
 
 /**
@@ -310,11 +422,19 @@ export function planErc4626Redeem({
   mode = 'auto',
   nowSec = 0,
   cooldown = null
-} = {}) {
+}: {
+  pool?: EarnPoolLike | null;
+  shares?: unknown;
+  currentSharesRaw?: unknown;
+  sharesDecimals?: number | null;
+  mode?: string;
+  nowSec?: unknown;
+  cooldown?: SusdeCooldownState | null;
+} = {}): Erc4626RedeemPlan {
   if (!pool || !pool.isErc4626) {
     throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'ERC-4626 vault pool not found', { poolId: pool && pool.id });
   }
-  const dec = Number.isInteger(sharesDecimals) ? sharesDecimals : (pool.outDecimals || 18);
+  const dec = Number.isInteger(sharesDecimals) ? (sharesDecimals as number) : (pool.outDecimals || 18);
   const requestedShares = String(shares).trim().toLowerCase() === 'max'
     ? asBigInt(currentSharesRaw)
     : asBigInt(toRawUnits(shares, dec));

@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useWalletState, useI18n } from '../store/useWalletStore.js';
 import { TokenIconBadge } from './TokenIconBadge.jsx';
-import { formatPoolApyText, getPoolCategoryMeta } from '../../domain/earn/index.mjs';
+import { formatPoolApyText, getPoolCategoryMeta } from '../../domain/earn/index.ts';
 
 function defaultFormatBal(val, dp = 4) {
   const n = Number(val);

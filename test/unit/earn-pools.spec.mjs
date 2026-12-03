@@ -5,7 +5,7 @@ import {
   getEffectivePoolRate,
   formatLockTierLabel,
   formatPoolApyText
-} from '../../src/domain/earn/pools.mjs';
+} from '../../src/domain/earn/pools.ts';
 
 const t = (zh) => zh;
 

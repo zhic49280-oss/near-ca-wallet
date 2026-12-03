@@ -91,8 +91,8 @@ describe('唯一实现取自 Chains / Domain + 组合根端口（而非旧分片
 
   it('earnMetrics 端口直接指向 Domain metrics.mjs，并与 format-metrics 共享同一格式化函数', async () => {
     const { buildDefaultContractsDomainPorts } = await import('../../src/app/composition/contracts-ports.mjs');
-    const metricsMod = await import('../../src/domain/earn/metrics.mjs');
-    const formats = await import('../../src/domain/earn/format-metrics.mjs');
+    const metricsMod = await import('../../src/domain/earn/metrics.ts');
+    const formats = await import('../../src/domain/earn/format-metrics.ts');
     const ports = buildDefaultContractsDomainPorts();
     expect(ports.earnMetrics).toBe(metricsMod);
     expect(ports.earnMetrics.formatCompactNumber).toBe(formats.formatCompactNumber);

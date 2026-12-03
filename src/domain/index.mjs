@@ -3,7 +3,7 @@ export * from './wallet/index.mjs';
 export * from './contacts/index.mjs';
 export * from './send/index.mjs';
 export * from './swap/index.mjs';
-export * from './earn/index.mjs';
+export * from './earn/index.ts';
 export * from './perps/index.mjs';
 export * from './limit/index.mjs';
 export * from './amounts/index.mjs';

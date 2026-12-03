@@ -20,11 +20,11 @@ import * as chainsShared from '../../src/chains/shared/index.mjs';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import * as limitExecute from '../../src/domain/limit/execute.mjs';
-import * as earnMetrics from '../../src/domain/earn/metrics.mjs';
-import * as earnRedeem from '../../src/domain/earn/redeem.mjs';
-import * as earnExit from '../../src/domain/earn/exit.mjs';
-import * as earnPositions from '../../src/domain/earn/positions.mjs';
-import * as earnErrors from '../../src/domain/earn/errors.mjs';
+import * as earnMetrics from '../../src/domain/earn/metrics.ts';
+import * as earnRedeem from '../../src/domain/earn/redeem.ts';
+import * as earnExit from '../../src/domain/earn/exit.ts';
+import * as earnPositions from '../../src/domain/earn/positions.ts';
+import * as earnErrors from '../../src/domain/earn/errors.ts';
 import { createIntentsHosts } from '../../src/domain/swap/intents-hosts.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 

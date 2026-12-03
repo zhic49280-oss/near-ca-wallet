@@ -4,11 +4,12 @@
 // 本层决定「调哪个链适配器方法、传什么参数、成功后记什么流水与 toast」，不执行签名与广播：
 // 真实 calldata/签名/广播仍在 Chains（经旧 contracts 薄封装）。
 // 不伪造成功：没有 txHash 一律抛 EARN_TX_HASH_MISSING，绝不把空哈希当成已提交。
-import { EarnExecuteError } from './execute.mjs';
+import { EarnExecuteError } from './execute.ts';
+import type { EarnAddressShortener, EarnAmountFormatter, EarnPoolLike, EarnTranslator, JsonDict } from './types.ts';
 
-const DEFAULT_T = (_zh, en) => en;
-const DEFAULT_FORMAT = (value) => String(value === undefined || value === null ? '--' : value);
-const DEFAULT_SHORTEN = (addr) => String(addr === undefined || addr === null ? '' : addr);
+const DEFAULT_T: EarnTranslator = (_zh, en) => en;
+const DEFAULT_FORMAT: EarnAmountFormatter = (value) => String(value === undefined || value === null ? '--' : value);
+const DEFAULT_SHORTEN: EarnAddressShortener = (addr) => String(addr === undefined || addr === null ? '' : addr);
 
 /** Solana 侧动作：链固定 sol。 */
 const SOL_ACTIONS = new Set(['sol_validator_deactivate', 'sol_validator_withdraw', 'jup_dao_toggle', 'jup_dao_withdraw']);
@@ -19,19 +20,38 @@ const EVM_ACTIONS = new Set(['aave_withdraw', 'erc4626_redeem', 'erc4626_cooldow
  * 动作落在哪条链（预览/步进器/回执要用）：固定链动作直接给出，
  * 依赖池配置的动作按 `findPool(池或池 ID)` 解析，解析不到时沿用迁移前的默认链。
  */
-export function resolveEarnActionChain({ actionType, actionTarget, findPool = null } = {}) {
+export function resolveEarnActionChain({
+  actionType,
+  actionTarget,
+  findPool = null
+}: {
+  actionType?: string;
+  actionTarget?: string;
+  findPool?: ((poolId: string) => EarnPoolLike | null) | null;
+} = {}): string {
   const lookup = typeof findPool === 'function' ? findPool : () => null;
-  if (SOL_ACTIONS.has(actionType)) return 'sol';
+  if (SOL_ACTIONS.has(actionType as string)) return 'sol';
   if (actionType === 'lst_exit') {
     const [poolId] = String(actionTarget || '').split('|');
     const cfg = lookup(poolId);
     return (cfg && cfg.chain) || 'sol';
   }
-  if (EVM_ACTIONS.has(actionType)) {
-    const cfg = lookup(actionTarget);
+  if (EVM_ACTIONS.has(actionType as string)) {
+    const cfg = lookup(actionTarget as string);
     return (cfg && cfg.chain) || 'eth';
   }
   return 'near';
+}
+
+/** 赎回 / 领取预览弹窗视图模型。 */
+export interface EarnRedeemPreviewView {
+  title: string;
+  subtitle: string;
+  networkPath: string;
+  feeText: string;
+  detailRows: Array<{ label: string; value: string; mono: boolean }>;
+  confirmLabel: string;
+  steps: Array<{ title: string; chain: string }>;
 }
 
 /** 赎回 / 领取预览弹窗视图模型（唯一实现，分片只负责交给 TxPreview）。 */
@@ -42,7 +62,14 @@ export function buildEarnRedeemPreviewView({
   chainName = '',
   t = DEFAULT_T,
   formatBal = DEFAULT_FORMAT
-} = {}) {
+}: {
+  chain?: string;
+  authLabel?: string;
+  amount?: unknown;
+  chainName?: string;
+  t?: EarnTranslator;
+  formatBal?: EarnAmountFormatter;
+} = {}): EarnRedeemPreviewView {
   const feeText = chain === 'near'
     ? '< 0.01 NEAR'
     : (chain === 'sol' ? '≈ 0.0005 SOL' : t('由网络自动扣除', 'Network auto-calculated'));
@@ -59,18 +86,44 @@ export function buildEarnRedeemPreviewView({
   };
 }
 
-function splitTarget(actionTarget) {
+/** 一次动作要调用的链端口方法。 */
+export interface EarnActionCall {
+  method: string;
+  args: Record<string, unknown>;
+}
+
+/** 动作成功后写入的流水（由调用方补 type / txHash）。 */
+export interface EarnActionRecord {
+  symbol: string;
+  chain: string;
+  amount: number;
+  title: string;
+  toSymbol?: string;
+}
+
+/** 持仓动作计划。 */
+export interface EarnActionPlan {
+  chain: string;
+  needsEthers: boolean;
+  calls: EarnActionCall[];
+  record: (res?: JsonDict | null) => EarnActionRecord;
+  toastZh: string;
+  toastEn: string;
+}
+
+function splitTarget(actionTarget: unknown): string[] {
   return String(actionTarget === undefined || actionTarget === null ? '' : actionTarget).split('|');
 }
 
-function nearValidatorAmount(wallet, validatorId, isUnstake) {
-  const positions = Array.isArray(wallet && wallet.nearStakingPositions) ? wallet.nearStakingPositions : [];
+function nearValidatorAmount(wallet: JsonDict | null | undefined, validatorId: string, isUnstake: boolean): number {
+  const rawPositions = wallet ? wallet.nearStakingPositions : null;
+  const positions = Array.isArray(rawPositions) ? (rawPositions as JsonDict[]) : [];
   const pos = positions.find((x) => x && x.poolId === validatorId);
   const near = isUnstake ? pos && pos.stakedNear : pos && pos.unstakedNear;
   return Number(near || (pos && pos.totalNear) || 0);
 }
 
-function burrowTokenSymbol(tokenContract) {
+function burrowTokenSymbol(tokenContract: unknown): string {
   if (tokenContract === 'wrap.near') return 'NEAR';
   if (String(tokenContract).includes('usdt')) return 'USDT';
   if (String(tokenContract).includes('17208628')) return 'USDC';
@@ -80,15 +133,12 @@ function burrowTokenSymbol(tokenContract) {
 /**
  * 规划一次持仓动作。
  *
- * @param {object} args
- * @param {string} args.actionType    持仓行的 actionType（near_unstake / aave_withdraw / erc4626_cooldown …）
- * @param {string} args.actionTarget  持仓行的 actionTarget（`池ID|金额` / `账户|lamports|金额` …）
- * @param {number|null} args.customAmount 用户显式输入的数量（null 表示用持仓全额/合约 max）
- * @param {object} args.wallet        钱包快照（只读持仓/余额字段，不含私钥用途）
- * @param {Function} [args.findPool]  池表查询（注入）
- * @param {Function} [args.readPoolTokenBalance] 池代币余额读取（注入，缺省 0）
- * @returns {null|{chain:string, needsEthers:boolean, calls:Array<{method:string,args:object}>,
- *   record:(res?:object)=>object, toastZh:string, toastEn:string}}
+ * @param args.actionType    持仓行的 actionType（near_unstake / aave_withdraw / erc4626_cooldown …）
+ * @param args.actionTarget  持仓行的 actionTarget（`池ID|金额` / `账户|lamports|金额` …）
+ * @param args.customAmount  用户显式输入的数量（null 表示用持仓全额/合约 max）
+ * @param args.wallet        钱包快照（只读持仓/余额字段，不含私钥用途）
+ * @param args.findPool      池表查询（注入）
+ * @param args.readPoolTokenBalance 池代币余额读取（注入，缺省 0）
  *   未知动作返回 null（调用方提示不可用，绝不静默走成功分支）。
  */
 export function planEarnPositionAction({
@@ -101,14 +151,24 @@ export function planEarnPositionAction({
   t = DEFAULT_T,
   formatBal = DEFAULT_FORMAT,
   shortenAddr = DEFAULT_SHORTEN
-} = {}) {
+}: {
+  actionType?: string;
+  actionTarget?: string;
+  customAmount?: unknown;
+  wallet?: JsonDict | null;
+  findPool?: ((poolId: string) => EarnPoolLike | null) | null;
+  readPoolTokenBalance?: ((pool: EarnPoolLike | null) => unknown) | null;
+  t?: EarnTranslator;
+  formatBal?: EarnAmountFormatter;
+  shortenAddr?: EarnAddressShortener;
+} = {}): EarnActionPlan | null {
   const lookup = typeof findPool === 'function' ? findPool : () => null;
   const readPoolBalance = typeof readPoolTokenBalance === 'function' ? readPoolTokenBalance : () => 0;
   const chain = resolveEarnActionChain({ actionType, actionTarget, findPool: lookup });
   const parsedCustom = customAmount !== null && customAmount !== undefined && Number.isFinite(Number(customAmount)) && Number(customAmount) > 0
     ? Number(customAmount)
     : null;
-  const numeric = (value) => {
+  const numeric = (value: unknown): number => {
     const num = Number(value);
     return Number.isFinite(num) ? num : 0;
   };
@@ -159,15 +219,15 @@ export function planEarnPositionAction({
         record: () => ({
           symbol: 'NEAR',
           chain: 'near',
-          amount: nearValidatorAmount(wallet, actionTarget, isUnstake),
-          title: `${isUnstake ? t('解质押', 'Unstake') : t('提取质押', 'Withdraw')} · ${actionTarget}`
+          amount: nearValidatorAmount(wallet, actionTarget as string, isUnstake),
+          title: `${isUnstake ? t('解质押', 'Unstake') : t('提取质押', 'Withdraw')} · ${String(actionTarget)}`
         }),
         toastZh: isUnstake ? '已提交解质押 (冷却约 4 Epochs)' : '已提取至 NEAR 余额',
         toastEn: isUnstake ? 'Unstake submitted' : 'Withdrawn to NEAR balance'
       };
     }
     case 'aave_withdraw': {
-      const poolCfg = lookup(actionTarget);
+      const poolCfg = lookup(actionTarget as string);
       const positionAmount = parsedCustom || numeric(readPoolBalance(poolCfg));
       return {
         chain,
@@ -177,7 +237,7 @@ export function planEarnPositionAction({
           symbol: (poolCfg && poolCfg.inSymbol) || 'USDC',
           chain: (poolCfg && poolCfg.chain) || 'eth',
           amount: positionAmount,
-          title: `${t('Aave V3 提取', 'Aave V3 Withdraw')} · ${actionTarget}`
+          title: `${t('Aave V3 提取', 'Aave V3 Withdraw')} · ${String(actionTarget)}`
         }),
         toastZh: 'Aave 本息提取已提交',
         toastEn: 'Aave V3 withdraw submitted'
@@ -267,7 +327,7 @@ export function planEarnPositionAction({
           symbol: 'NEAR',
           chain: 'near',
           amount: unstakeAmount || 0,
-          title: `${t('解质押', 'Unstake')} · ${contractId}`
+          title: `${t('解质押', 'Unstake')} · ${String(contractId)}`
         }),
         toastZh: '已提交 NEAR LST 解质押 (冷却约 2-3 天)',
         toastEn: 'NEAR LST unstake submitted'
@@ -282,7 +342,7 @@ export function planEarnPositionAction({
           symbol: 'NEAR',
           chain: 'near',
           amount: numeric(res && res.amount),
-          title: `${t('提取已解质押 NEAR', 'Withdraw NEAR LST')} · ${actionTarget}`
+          title: `${t('提取已解质押 NEAR', 'Withdraw NEAR LST')} · ${String(actionTarget)}`
         }),
         toastZh: 'NEAR 提取已提交',
         toastEn: 'NEAR withdraw submitted'
@@ -290,7 +350,8 @@ export function planEarnPositionAction({
     case 'jup_dao_toggle':
     case 'jup_dao_withdraw': {
       const isToggle = actionType === 'jup_dao_toggle';
-      const positions = Array.isArray(wallet && wallet.solStakingPositions) ? wallet.solStakingPositions : [];
+      const rawPositions = wallet ? wallet.solStakingPositions : null;
+      const positions = Array.isArray(rawPositions) ? (rawPositions as JsonDict[]) : [];
       const jupPos = positions.find((x) => x && x.type === 'jupiter_dao');
       return {
         chain,
@@ -330,7 +391,7 @@ export function planEarnPositionAction({
     case 'erc4626_cooldown':
     case 'erc4626_unstake': {
       const mode = actionType === 'erc4626_cooldown' ? 'cooldown' : (actionType === 'erc4626_unstake' ? 'unstake' : 'auto');
-      const poolCfg = lookup(actionTarget);
+      const poolCfg = lookup(actionTarget as string);
       return {
         chain,
         needsEthers: true,
@@ -342,7 +403,7 @@ export function planEarnPositionAction({
           symbol: (poolCfg && poolCfg.inSymbol) || 'USDC',
           chain: (poolCfg && poolCfg.chain) || 'eth',
           amount: parsedCustom || numeric(res && res.amount),
-          title: `${(poolCfg && poolCfg.name) || actionTarget} (${mode})`
+          title: `${(poolCfg && poolCfg.name) || String(actionTarget)} (${mode})`
         }),
         toastZh: actionType === 'erc4626_cooldown' ? '已发起 sUSDe 冷却解锁期' : '金库赎回已提交',
         toastEn: actionType === 'erc4626_cooldown' ? 'sUSDe cooldown initiated' : 'Vault redeem submitted'
@@ -355,9 +416,9 @@ export function planEarnPositionAction({
 
 /**
  * 广播结果必须有真实 txHash：空/缺失一律抛稳定错误码（调用方 toast，绝不当成成功）。
- * @returns {string} 规范化后的 txHash
+ * @returns 规范化后的 txHash
  */
-export function assertEarnTxHash(res, { actionType = '' } = {}) {
+export function assertEarnTxHash(res: JsonDict | null | undefined, { actionType = '' }: { actionType?: string } = {}): string {
   const hash = res && typeof res.txHash === 'string' ? res.txHash.trim() : '';
   if (!hash) {
     throw new EarnExecuteError('EARN_TX_HASH_MISSING', `Earn action returned no tx hash: ${actionType}`, { actionType });

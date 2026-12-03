@@ -6,7 +6,7 @@ import {
   formatRateRange,
   formatTvlToken,
   formatUsdCompact
-} from '../../src/domain/earn/format-metrics.mjs';
+} from '../../src/domain/earn/format-metrics.ts';
 
 describe('formatCompactNumber：中文 亿/万 口径（已知答案）', () => {
   it('1e8 起用 亿（两位小数），1e4 起用 万（整数 + 千分位），以下四舍五入带千分位', () => {

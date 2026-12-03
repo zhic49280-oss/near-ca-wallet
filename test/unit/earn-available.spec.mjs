@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveEarnPoolAvailableBalance } from '../../src/domain/earn/available.mjs';
+import { resolveEarnPoolAvailableBalance } from '../../src/domain/earn/available.ts';
 
 describe('earn available balance', () => {
   it('returns null for missing wallet/pool', () => {

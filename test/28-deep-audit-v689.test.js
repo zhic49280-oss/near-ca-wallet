@@ -119,9 +119,9 @@ test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays gua
     assert.ok(convPos, 'Expected oRHEA lock_convert position');
     assert.deepEqual(convPos.claimableIds, ['ms_past'], 'ms-scale past release_timestamp must be claimable while ns-scale future stays locked');
   });
-  // oRHEA 到期判定已迁到 Domain（src/domain/earn/exit.mjs）：直接调用真函数验证 3 尺度时间戳与
+  // oRHEA 到期判定已迁到 Domain（src/domain/earn/exit.ts）：直接调用真函数验证 3 尺度时间戳与
   // startMs + lockDays 到期口径，而不是在旧分片里找字符串。
-  const rheaExit = require('../src/domain/earn/exit.mjs');
+  const rheaExit = require('../src/domain/earn/exit.ts');
   const nowMs = 1_700_000_000_000;
   assert.equal(rheaExit.normalizeRheaReleaseTimestampMs('1700000000'), nowMs, 'seconds-scale release timestamp -> ms');
   assert.equal(rheaExit.normalizeRheaReleaseTimestampMs('1700000000000000000'), nowMs, 'ns-scale release timestamp -> ms');
