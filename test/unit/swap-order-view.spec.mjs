@@ -11,7 +11,7 @@ import {
   planSwapOrderPollTick,
   planSwapOrderPollingStart,
   selectSwapHistoryItems
-} from '../../src/domain/swap/order-view.mjs';
+} from '../../src/domain/swap/order-view.ts';
 
 const zhT = (zh) => zh;
 const enT = (zh, en) => en;

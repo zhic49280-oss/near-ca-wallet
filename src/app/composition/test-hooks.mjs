@@ -44,7 +44,7 @@ import {
   pearlScriptPubKey,
   sendNearNativeTransfer
 } from '../../domain/send/index.mjs';
-import { buildSwapActiveOrderView } from '../../domain/swap/order-view.mjs';
+import { buildSwapActiveOrderView } from '../../domain/swap/order-view.ts';
 import { advanceSwapOrderStatus, decideSwapOrderPolling } from '../../domain/swap/exec-order.mjs';
 import {
   createSwapExecJournal,

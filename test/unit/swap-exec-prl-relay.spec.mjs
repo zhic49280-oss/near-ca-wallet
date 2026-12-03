@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
 import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
 import {
   SWAP_EXEC_CODES,
@@ -22,7 +22,7 @@ import {
   buildDestDexFollowUp,
   buildPearlBridgeFollowUp,
   buildPearlCrossChainFollowUp
-} from '../../src/domain/swap/recovery.mjs';
+} from '../../src/domain/swap/recovery.ts';
 import {
   classifySwapOrderState,
   isSwapOrderTerminal,

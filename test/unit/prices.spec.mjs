@@ -1,7 +1,7 @@
 // 真实行为测试：src/infra/prices.ts（缓存/TTL/来源冷却/软上限/回退链）与接线。
 // 红线断言：任何缺失价格必须是 null（UI 显示 --），绝不能是 0 或默认价。
 import { describe, expect, it, vi } from 'vitest';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import {
   createPriceService,
   isPriceCacheFresh,

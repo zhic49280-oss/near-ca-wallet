@@ -11,8 +11,8 @@ import {
   INTENTS_DEFAULT_REFERRAL_ACCOUNT,
   NEARCOM_CLI_VERSION,
   NEARCOM_ORIGIN
-} from './intents-constants.mjs';
-import { executeConfidentialSwapAndWithdrawClient } from './intents-confidential-exec.mjs';
+} from './intents-constants.ts';
+import { executeConfidentialSwapAndWithdrawClient } from './intents-confidential-exec.ts';
 import type { NearcomApiResponse, SwapQuotePayload, SwapTokenLike, TrFn } from './client-types.ts';
 import type { ConfidentialQuoteResult } from './confidential.ts';
 

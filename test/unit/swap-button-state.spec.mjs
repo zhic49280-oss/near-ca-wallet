@@ -1,6 +1,6 @@
 // Domain 层 swap 主按钮状态机真实行为测试：前置校验顺序、余额不足文案、价差确认分支。
 import { describe, expect, it } from 'vitest';
-import { evaluateSwapButtonState } from '../../src/domain/swap/button-state.mjs';
+import { evaluateSwapButtonState } from '../../src/domain/swap/button-state.ts';
 
 const zh = (z) => z;
 const en = (_z, e) => e;

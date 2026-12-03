@@ -9,7 +9,7 @@ import {
   resolveFollowUpGasReserveMode,
   resolveFollowUpSpendAmount,
   resolveFollowUpTokenBalance
-} from '../../src/domain/swap/order-followup.mjs';
+} from '../../src/domain/swap/order-followup.ts';
 
 const zhT = (zh) => zh;
 const enT = (zh, en) => en;

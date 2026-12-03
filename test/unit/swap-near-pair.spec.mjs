@@ -8,7 +8,7 @@ import {
   normalizeNearPairSwapRequest,
   pickBestNearPairQuote,
   rankNearPairQuotes
-} from '../../src/domain/swap/near-pair.mjs';
+} from '../../src/domain/swap/near-pair.ts';
 
 const require = createRequire(import.meta.url);
 const nearIntents = require('../../src/app-bundle.js').intents;

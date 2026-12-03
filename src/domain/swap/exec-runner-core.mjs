@@ -8,7 +8,7 @@ import {
   buildSwapImpactPromptSuffix
 } from './preflight.mjs';
 import { shouldBlockThirdPartySwap } from './route-plan.mjs';
-import { shouldBlockNewSwap } from './recovery.mjs';
+import { shouldBlockNewSwap } from './recovery.ts';
 import { resolveExecStageKeys, createSwapExecJournal } from './exec-sequence.ts';
 import {
   runSameChainSwapRoute,

@@ -1,6 +1,6 @@
 // Domain 层 · Swap 执行路由共用收口与目标链 Follow-up 构建器（纯编排，无私钥/DOM/直接 RPC）。
 import { buildSwapActivityRecord } from './execution.mjs';
-import { buildSwapOrder, buildSwapFollowUpFailure, buildDestDexFollowUp } from './recovery.mjs';
+import { buildSwapOrder, buildSwapFollowUpFailure, buildDestDexFollowUp } from './recovery.ts';
 
 const DEFAULT_T = (zh, en) => String(zh || en || '');
 const DEFAULT_SHORTEN = (addr) => String(addr || '');

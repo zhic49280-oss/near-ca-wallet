@@ -15,8 +15,8 @@ import {
   QTC_NEAR_CONTRACT,
   extractNearTokenContract,
   isPrlAssetId
-} from './intents-constants.mjs';
-import { emptyOneClickQuote } from './intents-oneclick-client.mjs';
+} from './intents-constants.ts';
+import { emptyOneClickQuote } from './intents-oneclick-client.ts';
 import type { DexContractsPort, QuoteFn, SwapQuotePayload, TrFn } from './client-types.ts';
 
 function errText(err: unknown, fallback: string): string {

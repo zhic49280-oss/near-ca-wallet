@@ -3,7 +3,7 @@
 // 规则全在 src/domain/swap/*：本模块只做「读 State / 目录缓存 / 调 Domain / 把结果写回 DOM」，
 // 并向同簇（swap-catalog / swap-quote / swap-orders）提供 getSwapStateApi 的同一份实现。
 // Domain 一律真 ESM import（不再读 NearCAExecution / NearCAFramework 全局，也不再 运行期 require）。
-import * as swapDomain from '../../domain/swap/index.mjs';
+import * as swapDomain from '../../domain/swap/index.ts';
 
 export const SWAP_LIVE_GAS_TTL_MS = 15_000;
 /** Domain 模块清单（swap-quote 的预览计划按此顺序合并，保持与迁移前一致）。 */

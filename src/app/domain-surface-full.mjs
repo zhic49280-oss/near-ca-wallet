@@ -8,7 +8,7 @@ export {
   resolveEffectiveSwapGasPlan,
   getSwapOrderStatusLabel,
   hasPendingSwapFollowUp
-} from '../domain/swap/index.mjs';
+} from '../domain/swap/index.ts';
 export {
   getFilteredStakingPools,
   getPoolCategoryMeta,

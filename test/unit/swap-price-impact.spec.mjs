@@ -3,7 +3,7 @@ import {
   SWAP_IMPACT_HIGH_PCT,
   SWAP_IMPACT_CRITICAL_PCT,
   computeSwapPriceImpact
-} from '../../src/domain/swap/price-impact.mjs';
+} from '../../src/domain/swap/price-impact.ts';
 
 describe('swap price-impact', () => {
   it('returns none for invalid or non-positive input', () => {

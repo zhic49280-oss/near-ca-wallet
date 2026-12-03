@@ -2,8 +2,8 @@
 // 端到端接线（已知答案金额，禁止源码字符串断言）。
 import { describe, expect, it, vi } from 'vitest';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
-import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
-import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.ts';
+import { fromBaseUnits } from '../../src/domain/swap/amounts.ts';
 import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 import {
   CONFIDENTIAL_SWAP_COMPOSITE,

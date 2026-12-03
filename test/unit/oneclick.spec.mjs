@@ -1,7 +1,7 @@
 // 真实行为测试：src/infra/oneclick.ts（参数归一 / dry·real / 错误分类 / 重试与冷却 / 轮询判定 / 接线）。
 // 红线断言：任何失败都必须 ok:false + errorCode，绝不返回占位报价或 0 金额。
 import { describe, expect, it, vi } from 'vitest';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import {
   normalizeQuoteParams,
   buildQuoteRequestBody,

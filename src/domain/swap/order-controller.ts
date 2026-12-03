@@ -11,7 +11,7 @@ import {
   planSwapOrderDismiss as planSwapOrderDismissRaw,
   planSwapOrderPollTick as planSwapOrderPollTickRaw,
   planSwapOrderPollingStart as planSwapOrderPollingStartRaw
-} from './order-view.mjs';
+} from './order-view.ts';
 import type { SwapStateView, WalletView } from './catalog.ts';
 
 // 同层纯函数的真实调用契约（.mjs 导出在本层按实际参数形状收窄；运行期实现与签名不变）。

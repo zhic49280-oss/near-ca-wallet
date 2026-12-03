@@ -25,8 +25,8 @@ import * as earnRedeem from '../../src/domain/earn/redeem.ts';
 import * as earnExit from '../../src/domain/earn/exit.ts';
 import * as earnPositions from '../../src/domain/earn/positions.ts';
 import * as earnErrors from '../../src/domain/earn/errors.ts';
-import { createIntentsHosts } from '../../src/domain/swap/intents-hosts.mjs';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createIntentsHosts } from '../../src/domain/swap/intents-hosts.ts';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');

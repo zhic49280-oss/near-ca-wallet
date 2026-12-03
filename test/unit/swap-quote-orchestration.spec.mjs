@@ -11,7 +11,7 @@ import {
   computeSwapPriceImpact,
   describeSwapImpactMessage,
   evaluateSwapImpactGate
-} from '../../src/domain/swap/price-impact.mjs';
+} from '../../src/domain/swap/price-impact.ts';
 
 const zh = (z) => z;
 const en = (_z, e) => e;

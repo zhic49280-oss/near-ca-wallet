@@ -5,8 +5,8 @@ import {
   SWAP_FOLLOWUP_DOMAIN,
   SWAP_FOLLOWUP_MAX_HOPS,
   createSwapFollowUpRunner
-} from '../../src/domain/swap/orders.mjs';
-import { planSwapFollowUpSteps } from '../../src/domain/swap/order-followup.mjs';
+} from '../../src/domain/swap/orders.ts';
+import { planSwapFollowUpSteps } from '../../src/domain/swap/order-followup.ts';
 
 const WALLET = {
   id: 'w1',

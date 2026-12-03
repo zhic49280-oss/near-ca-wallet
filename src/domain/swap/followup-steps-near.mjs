@@ -1,6 +1,6 @@
 // Domain 层 · Swap 后续交付（Stage 2/3）NEAR 侧步骤（机密兑换 / Ref / DCL / SOL 跨链 / Hub 跨链）。
 // 顺序即优先级；每条步骤只产出描述符（calls + patch + toast），链上调用由旧层执行。
-import { describeFollowUpStageUnchanged, resolveFollowUpTokenBalance } from './order-followup.mjs';
+import { describeFollowUpStageUnchanged, resolveFollowUpTokenBalance } from './order-followup.ts';
 import * as SHARED from './followup-shared.mjs';
 
 const {

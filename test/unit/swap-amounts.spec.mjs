@@ -1,6 +1,6 @@
 // 真实行为测试：src/domain/swap/amounts.mjs（科学计数法展开 / 十进制↔最小单位已知答案）。
 import { describe, expect, it } from 'vitest';
-import { normalizeDecimalInput, toBaseUnits, fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
+import { normalizeDecimalInput, toBaseUnits, fromBaseUnits } from '../../src/domain/swap/amounts.ts';
 
 describe('十进制输入规范化', () => {
   it.each([

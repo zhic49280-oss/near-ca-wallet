@@ -5,8 +5,8 @@ import { SwapActiveOrderPanel, SwapRouteInfoPanel } from '../../components/SwapQ
 import * as swap from '../../store/swap-ui.mjs';
 import * as swapExec from '../../store/swap-exec-ui.mjs';
 import { __intentsCore } from '../../store/intents.mjs';
-import { attachSwapIntentsHosts } from '../../../domain/swap/intents-hosts-swap.mjs';
-import * as swapDomain from '../../../domain/swap/index.mjs';
+import { attachSwapIntentsHosts } from '../../../domain/swap/intents-hosts-swap.ts';
+import * as swapDomain from '../../../domain/swap/index.ts';
 import { createNearRefDexContractsHost } from '../../../chains/near/refdex-contracts-host.mjs';
 import { attachContractsSubHosts } from '../contracts-ports-boot.mjs';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';

@@ -42,7 +42,7 @@ describe('NEAR Chains 宿主静态 ESM 接线（唯一实现与私钥零泄漏�
   });
 
   it('createNearRefDexContractsHost 直接解析到 refDexChains 同一份实现', async () => {
-    const swapDomain = await import('../../src/domain/swap/index.mjs');
+    const swapDomain = await import('../../src/domain/swap/index.ts');
     const refHost = createNearRefDexContractsHost({ rt: makeMinimalRt(), consts: {} }, {});
     const resolved = refHost.requireNearRefDexChains('probe');
     expect(resolved).toBe(refDexChains);

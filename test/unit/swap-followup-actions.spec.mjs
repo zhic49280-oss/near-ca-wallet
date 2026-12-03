@@ -9,7 +9,7 @@ import {
   resolveSwapFollowUpAction,
   resolveSwapFollowUpArrivalDelta
 } from '../../src/domain/swap/followup-actions.mjs';
-import { SWAP_FOLLOWUP_STEP_ORDER } from '../../src/domain/swap/order-followup.mjs';
+import { SWAP_FOLLOWUP_STEP_ORDER } from '../../src/domain/swap/order-followup.ts';
 import { fromBaseUnits, toBaseUnits } from '../../src/domain/amounts/base-units.ts';
 
 const BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';

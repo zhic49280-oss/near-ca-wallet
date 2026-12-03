@@ -19,7 +19,7 @@ import { mountPanel } from './mount-panel.mjs';
 import { TokenPickerPanel } from '../components/TokenPickerPanel.jsx';
 import { TokenPickerPillsPanel } from '../components/RemainingIslandsPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';
-import * as swapDomain from '../../domain/swap/index.mjs';
+import * as swapDomain from '../../domain/swap/index.ts';
 const root = globalThis;
 
   // 迁移期端口：仍是 surface 的实现与 limit 簇的选币/视图刷新，按名取用（登记见组合根与 limit-ui）。

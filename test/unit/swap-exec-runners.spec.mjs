@@ -7,7 +7,7 @@ import * as execRunnerCore from '../../src/domain/swap/exec-runner-core.mjs';
 import * as execRunnerPrl from '../../src/domain/swap/exec-runner-prl.ts';
 import * as execRunnerArc from '../../src/domain/swap/exec-runner-arc.mjs';
 import * as execRunnerRelay from '../../src/domain/swap/exec-runner-relay.mjs';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
 import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
 
 const ROOT = resolve(process.cwd());

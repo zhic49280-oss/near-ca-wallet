@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveSwapOrderStage } from '../../src/app/components/SwapOrdersPanel.jsx';
-import { buildSwapActiveOrderView } from '../../src/domain/swap/order-view.mjs';
+import { buildSwapActiveOrderView } from '../../src/domain/swap/order-view.ts';
 
 // 阶段进度只做「Domain 视图模型 → 展示标记」的映射，不另造判定。
 // 这些用例同时用真实 Domain 视图模型交叉验证，防止面板与 Domain 口径漂移。

@@ -4,10 +4,10 @@
 // 3) 045「dry 报价超时预算来自 Domain」：/api/swap/quote 收到 7000ms，净额/手续费由 Domain 拼装。
 import { describe, expect, it, vi } from 'vitest';
 import * as realInfra from '../../src/infra/index.mjs';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
-import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
-import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.ts';
+import { fromBaseUnits } from '../../src/domain/swap/amounts.ts';
 import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';

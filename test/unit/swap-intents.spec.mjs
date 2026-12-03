@@ -5,7 +5,7 @@ import {
   createTokenDiffIntent,
   createFtWithdrawIntent,
   createNativeWithdrawIntent
-} from '../../src/domain/swap/intents.mjs';
+} from '../../src/domain/swap/intents.ts';
 
 describe('intents 载荷构造', () => {
   it('transfer：receiver_id + tokens 原样传递', () => {

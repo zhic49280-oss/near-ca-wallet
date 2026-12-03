@@ -1,7 +1,7 @@
 // UI 层 · 兑换状态外观（src/app/store/swap-state.mjs）真实行为测试。
 // 覆盖：目录缓存、币种解析、可用余额、收件人锁定、Gas 预留行、滑点摘要、价格影响、USD 估算与执行依赖。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
 import {
   SWAP_LIVE_GAS_TTL_MS,
   createSwapState,

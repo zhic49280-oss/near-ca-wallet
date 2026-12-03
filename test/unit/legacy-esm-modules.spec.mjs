@@ -11,7 +11,7 @@ import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/con
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.ts';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');

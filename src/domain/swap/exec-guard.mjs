@@ -2,8 +2,8 @@
 // 只做三件事：广播结果是否真的拿到 txHash、桥订单是否拿到充值地址、失败码到双语文案的映射。
 // 不发网络、不签名、不碰私钥、不写存储；文案 `t` 由旧层注入，错误一律带稳定 code。
 
-import { shouldBlockNewSwap } from './recovery.mjs';
-import { resolveEffectiveAvailableBalance } from './amounts.mjs';
+import { shouldBlockNewSwap } from './recovery.ts';
+import { resolveEffectiveAvailableBalance } from './amounts.ts';
 
 export const SWAP_EXEC_CODES = Object.freeze({
   TX_HASH_MISSING: 'SWAP_TX_HASH_MISSING',

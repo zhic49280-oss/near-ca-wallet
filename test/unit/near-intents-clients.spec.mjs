@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as realInfra from '../../src/infra/index.mjs';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
 import {
   EVM_NATIVE_1CLICK_MAP,
   INTENTS_EVM_NATIVE_SENTINEL,
@@ -15,7 +15,7 @@ import {
   extractNearTokenContract,
   isPrlAssetId,
   resolveOneClickAssetId
-} from '../../src/domain/swap/intents-constants.mjs';
+} from '../../src/domain/swap/intents-constants.ts';
 import {
   createNearRpcClient,
   fetchIntentsUnifiedBalancesClient,
@@ -25,14 +25,14 @@ import {
 import {
   fetchNearTokenMetadataOnChainClient,
   searchJupiterTokensV2Client
-} from '../../src/domain/swap/intents-tokens-meta.mjs';
+} from '../../src/domain/swap/intents-tokens-meta.ts';
 import {
   quoteIntentSwapOrWithdrawClient,
   quoteRawOneClickClient,
   requestCrossChainDepositAddressClient
-} from '../../src/domain/swap/intents-oneclick-client.mjs';
+} from '../../src/domain/swap/intents-oneclick-client.ts';
 import { quoteCompositePrlSwapClient } from '../../src/domain/swap/intents-prl-client.ts';
-import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.mjs';
+import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.ts';
 import {
   quoteCrossChainWithDexRelayCached,
   quoteSmartHubRouteClient
@@ -52,7 +52,7 @@ import {
   fetchSwapOrderStatusClient,
   signAndPublishNep413IntentClient,
   submitExternalDepositTxHashClient
-} from '../../src/domain/swap/intents-relay-publish.mjs';
+} from '../../src/domain/swap/intents-relay-publish.ts';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
 import * as relayDomain from '../../src/domain/swap/relay.ts';
 import * as relayExecDomain from '../../src/domain/swap/relay-exec.ts';

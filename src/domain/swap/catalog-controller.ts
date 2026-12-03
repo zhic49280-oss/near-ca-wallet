@@ -25,11 +25,11 @@ import type {
   SwapGasReserveNetUpdate
 } from './catalog.ts';
 import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT, resolveChainGasSymbol } from './execution.mjs';
-import { scaleLiveGasUnits, resolveEffectiveAvailableBalance } from './amounts.mjs';
+import { scaleLiveGasUnits, resolveEffectiveAvailableBalance } from './amounts.ts';
 import { isOneClickBestQuote } from './quote-select.mjs';
-import { computeSwapPriceImpact, evaluateSwapImpactGate, describeSwapImpactMessage } from './price-impact.mjs';
-import { isSwapMaxSweepActive } from './form-state.mjs';
-import { evaluateSwapButtonState } from './button-state.mjs';
+import { computeSwapPriceImpact, evaluateSwapImpactGate, describeSwapImpactMessage } from './price-impact.ts';
+import { isSwapMaxSweepActive } from './form-state.ts';
+import { evaluateSwapButtonState } from './button-state.ts';
 
 /** 注入几何：格式化/i18n/单价端口在缺失时的本地回退签名（调用点形状不变）。 */
 type SwapFormatBal = (value: unknown, decimals?: number) => string;

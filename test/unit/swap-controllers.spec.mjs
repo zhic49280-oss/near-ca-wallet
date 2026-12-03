@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
 import {
   resolveCachedSwapCatalog,
   doesSwapRouteRequireSelfRecipient,

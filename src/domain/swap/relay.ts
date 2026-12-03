@@ -6,7 +6,7 @@
 // 类型口径：报价只声明本文件读取的字段（ok / amountOut / stages / compositeType / serviceFeeBps），
 // 订单状态机用 RelayOrder 描述，金额字段一律保持 base units 十进制字符串或 null（缺失不补 0）。
 
-import { isSwapStatusTerminal } from './recovery.mjs';
+import { isSwapStatusTerminal } from './recovery.ts';
 import type { SwapQuotePayload, SwapTokenLike } from './client-types.ts';
 
 /** EVM 原生币在 1Click/DEX 里的哨兵地址。 */
@@ -630,6 +630,6 @@ export function decideRelayOrderPoll({
 }
 
 // NEP-413 发布决策/签名归一/发布编排单独成文件（同一层，不依赖 Infra）。
-export * from './intent-publish.mjs';
+export * from './intent-publish.ts';
 // 跨链组合路由的分支判定、候选比较、费用拆分与报价拼装（旧 080 的唯一实现）。
 export * from './relay-exec.ts';

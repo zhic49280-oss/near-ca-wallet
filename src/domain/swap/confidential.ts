@@ -25,7 +25,7 @@ export {
   planNearcomAuthRetry,
   readConfidentialPayload,
   resolveNearcomSignerIdentity
-} from './confidential-session.mjs';
+} from './confidential-session.ts';
 
 export const CONFIDENTIAL_SWAP_COMPOSITE = 'NEARCOM_CONFIDENTIAL_SWAP';
 

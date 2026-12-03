@@ -1,7 +1,7 @@
 // 真实行为测试：000-core-utils 的资产精度解析下沉到 Domain（asserts 已知答案表 + 查表优先级）。
 // 不读源码字符串：直接调用 resolveKnownAssetDecimals / resolveAssetDecimals 并断言返回值。
 import { describe, expect, it, vi } from 'vitest';
-import { resolveKnownAssetDecimals, resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';
+import { resolveKnownAssetDecimals, resolveAssetDecimals } from '../../src/domain/swap/amounts.ts';
 
 const NEAR_USDC = 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 
