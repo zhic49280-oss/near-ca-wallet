@@ -104,6 +104,16 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P13 · 第五波（4 路）：`src/{domain,chains,infra}` 全部 TypeScript 化，非 UI 层 `.mjs` 归零（2026-12-03）**：87 个残余模块（infra 56 / domain 12 / chains 19，共 8,823 行）迁完，三层 `.mjs` 均为 0。至此按用户决定的范围（UI 层不迁）**迁移线完成**。
+  - 4 路合并提交：`a3a4da0` infra root+qr+security 20、`8180484` infra crypto+storage+hyperliquid 17、`2f0a460` infra dapp+vault+walletconnect 19、`62b7c37` domain/chains 残余 31（含聚合出口 `domain/index`、`chains/index`、`send/index`、`amounts/index`、`ui/index`、`contacts/index`、`gas/index`、`evm/index` 等，11 个 1–3 行兼容垫片直接删除）。
+  - 覆盖率（实测行数）：`src/domain` 266 文件 / 73,166 行 **100%**、`src/chains` 120 文件 / 30,410 行 **100%**、`src/infra` 75 文件 / 15,952 行 **100%**；`src/app` 152 文件 / 24,980 行按决定保持 JS。四层合计 461 个 TS 文件 / 119,528 行。
+  - 合并冲突 22 处（同样是 specifier 冲突：`infra/{boot,index}.ts`、`chains/shared/contracts-runtime.ts`、`src/app/composition/*.mjs` 与测试），处理同上（取一侧 + 全仓 specifier 归一 31 处），残留 0。
+  - 新增目录声明 `package.json {"type":"module"}`：`src/domain`、`src/chains`（两个聚合出口落在该目录，缺它 Node 会按根 commonjs 解析）、`src/infra/{qr,security,hyperliquid,dapp,vault,walletconnect}` 及 10 个 domain/chains 子目录。
+  - 导出面自查（主仓实测，解析后比对）：`domain/index` 1447、`infra/index` 280、`infra/boot` 216、`chains/index` 127、`chains/evm/index` 126、`send/index` 117、`crypto/index` 97、`amounts/index` 67、`storage/index` 53、`shared/index-boot` 46、`vault/index` 32、`ui/index` 20、`contacts/index` 14、`walletconnect/index` 8、`gas/index` 1 —— 15/15 与基线逐一相同，`MISMATCH=0`。
+  - 等价证据（子代理侧）：crypto 66 组（BIP-32/SLIP-0010/RFC8032/BIP-340/BIP-86/NEAR-MPC/NEP-413）、storage 49 组、hyperliquid 33 组、vault 加解密双向回环 + legacy 迁移 11 组、注入脚本 4 段 default 字符串逐字节相等、其余模块 token/字面量多重集全等。
+  - 门禁（主仓合并后实测）：`npm run build` exit 0；`npm run check` exit 0（check:deps **617 模块 0 违规**、file-size OK 24 条 >600 目标告警、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例含 Chrome E2E）。`grep` 复查：`src/**/*.ts` 内无 `@ts-ignore`/`@ts-nocheck`/非注释 `any`（仅 `chains/gas/estimator.ts` 的 7 行 JSDoc 历史注释含 `any`）。
+  - 风险：① `test/helpers.js` 等测试改为 `require('.../*.ts')`，依赖 Node ≥22.18 的原生类型擦除（本机 24.14 通过，CI 若降级会失败）；② `checkJs:false` 下 `src/app/**` 对 `.ts` 的形状漂移仍无编译期校验（按范围决定接受）；③ `src/infra/boot.ts` 216 导出是首屏注册面，后续加模块需同步 `index.ts`（当前由导出名比对兜底）。
+
 - **P12 · 第四波（6 路并行）Domain/Chains 收口到 ~99%/96%：swap + wallet + chains/near + perps/mining/tools/dapp 共 168 模块迁移 TypeScript（2026-12-03）**：一次把 HANDOFF §4 前 5 项做完，Domain/Chains 只剩 `src/infra`（6,879 行）与少量 1–3 行垫片。TS 覆盖从 52.7% → **76.2%**（domain 64.6%→98.9%，chains 74.6%→96.1%，infra 51.0%，app 0%）。
   - 6 路子代理（`hermes-subagent/subagent-sa-{0..5}-*`，运行时隔离 worktree、分支基础 `4d0ae6b`），合并后 6 个 merge 提交：`bccd50f` near 27（6,061 行全迁，目录 `.mjs` 归零）、`77b4040` perps/mining/tools/dapp 40（含为三个目录新增 `package.json {"type":"module"}`）、`54030a8` swap 执行器与报价计划 22、`0a3534f` swap intents/机密/订单状态 42、`f70cb7e` wallet WC/DApp/安全/代币详情 19、`be8f296` wallet 引导/会话/余额/交易流 18。
   - 迁移后各目录 `.mjs` 计数：`domain/swap` 0、`domain/wallet` 0、`chains/near` 0、`domain/perps|mining|tools|dapp` 0。

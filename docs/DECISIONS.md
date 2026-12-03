@@ -2413,3 +2413,14 @@
 - **原因**：① UI 层是纯视图与状态装配，类型收益最低，而改动频率最高（每批都要跑全量 check + Chrome E2E）；② 金额、签名、交易字节、跨层边界这些「写错就出事」的面都在 Domain/Chains/Infra，已 100% 覆盖到；③ `checkJs:false` 下 `.mjs` 调用方本就不被 tsc 校验，把 UI 迁进来只会付出成本、拿不到双向校验。
 - **口径调整**：完成定义里的「`.mjs` 清零」只适用于 `src/{domain,chains,infra}`；`src/app/**` 与 1–3 行兼容垫片保留。`tsc` 仍会检查 `src/app` 里 `.jsx` 对 `.ts` 的**调用签名**（通过 allowJs + 声明推断有限参与），但这不构成迁移理由。
 - **后续**：`src/{domain,chains,infra}` 收口后，这条迁移线即告完成；再要动 UI 只能是业务需求，不再以「类型迁移」为名做批量改写。
+
+## 2026-12-03：迁移线收官——`src/{domain,chains,infra}` 全部 TypeScript，UI 层保持 JS
+
+- **结果**：第五波 4 路（87 模块 / 8,823 行）合并后，`src/domain`（73,166 行）、`src/chains`（30,410 行）、`src/infra`（15,952 行）的 `.mjs` **全部为 0**；`src/app` 152 文件 / 24,980 行按决定保持 `.mjs/.jsx`。合计 461 个 TS 文件 / 119,528 行。
+- **决定**：
+  1. **聚合出口一并迁 `.ts`**：`domain/index`、`chains/index`、`infra/index`、`infra/boot` 等出口改名后，所有调用方（含 `src/app/**` 与测试）的 `index.mjs` specifier 同步改指 `.ts`；11 个 1–3 行 `export *` 垫片直接删除，不再保留兼容层。
+  2. **目录级 `package.json {"type":"module"}` 补到根层**：`src/domain`、`src/chains` 两个目录此前没有该声明，聚合出口 `.ts` 落在根 commonjs 作用域下会被 Node 按 CJS 解析并报 `Unexpected token 'export'`；infra 的 qr/security/hyperliquid/dapp/vault/walletconnect 及 10 个 domain/chains 子目录同理。
+  3. **验收口径改为「聚合出口导出键比对」**：单模块 token 对拍在子代理侧做，主仓只对 15 个聚合入口做「基线 `.mjs` vs 当前 `.ts`」的导出键集合比对（`domain/index` 1,447 键、`infra/index` 280、`infra/boot` 216 等），15/15 相同、`MISMATCH=0`。理由：合并期真正会漂移的是出口面，逐文件重跑对拍成本高、收益低。
+  4. **测试侧允许 `require('.../*.ts')`**：Node 24 原生类型擦除可用（仓库既有用法），但这是硬前提 —— 若 CI Node < 22.18 会失败，属于已知约束而非缺陷。
+- **门禁**：`npm run build` exit 0；`npm run check` exit 0（check:deps 617 模块 0 违规、file-size 24 条目标告警无硬超限、tsc 0 error、vitest 261/3,495、node --test 357 含 Chrome E2E）。
+- **遗留（非缺陷）**：① `checkJs:false` 下 `src/app/**` 调用 `.ts` 无编译期校验；② `chains/gas/estimator.ts` 有 7 行 JSDoc 历史注释仍写 `any`（非注解，未改以保持最小 diff）；③ `mining/miner.ts`(647) / `telemetry.ts`(605) 超 600 目标线、未超硬限 1200；④ `infra/boot.ts` 216 导出是首屏注册面，后续增删模块必须同步 `index.ts`，否则要靠导出键比对发现。
