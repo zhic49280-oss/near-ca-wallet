@@ -2370,3 +2370,10 @@
   4. **等价证明**：同载 HEAD `d7ad835` 的 `.mjs` 与新 `.ts` 在临时目录用 Node 原生加载，跑 92 组入参（WC 解析/队列/授权/计划/编排，密钥删除阻断与 7 条异步流程，DApp 连接/目录/启动/桥接，选择器渲染/选币，扫码三类载荷与相机兜底），序列化结果 0 差异；Node 原生导入导出键 19 / 10 / 2 / 3 与迁移前一致。
 - **结果**：`npx tsc -p tsconfig.json`、`npm run build`、`npx vitest run`（261 文件 3,495 例）、`npm run check:deps`（613 模块 0 违规）全部 exit 0；行数 785 / 715 / 675 / 720，均在 1200 硬上限内、超 600 目标线（与上一批同口径，暂不拆文件）。
 - **风险**：① 四文件均超 600 目标线，继续加分支前应把端口类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，端口返回形状漂移 tsc 不会报；③ 按卡片要求本批未跑 `npm test` 与全量 `npm run check`（含 Chrome E2E），由派单方合并前补跑。
+
+## 2026-12-03 迁移第二波（6 路并行）+ 全量 check 唯一失败的真因
+
+- **规模**：`domain/earn` 整目录 18 文件、`domain/perps` 5 模块、`domain/swap` 执行链 4 模块、`domain/wallet` 第二批 4 模块、`chains/near` 首批 5 模块、`infra` 首批 4 模块；合计新增 TS 约 21k 行，TS 覆盖 45→90 文件 / 14.5k→35.8k 行。
+- **门禁策略变更**：纯类型迁移不再每批跑全量 `npm run check`（4 分钟、含 Chrome E2E，对改名/加类型无新增信息）。子代理只跑 `tsc + build + vitest + check:deps`（约 40s），全量由派单方在整波合并后跑一次；动 `src/app`、运行时行为、构建配置的批次仍必须全量。
+- **唯一失败 `test/unit/wallet-pages-wiring.spec.mjs`**：报 `HookTimeoutError: Hook timed out in 10000ms`（`beforeAll`）。该 hook 只搭环境（造 20 个伪 DOM 元素 + `await import('src/app/main.jsx')` 整个外壳），单跑 856ms 通过；全量 261 worker + 6 路并行构建时入口 import 被挤过 10s。**处理**：只给这个环境 hook 显式放宽到 30s 并注明「不放宽任何用例等待条件」，断言未动；复跑 `vitest` 261/3495、`node --test` 357/357 全绿。
+- **教训**：并行子代理会把同仓库全量测试的耗时敏感点放大成偶发失败；遇到这类失败先区分「环境 hook 超时」与「行为等待超时」，前者可放宽环境预算，后者必须查根因（参见 P4 perps 冷启动那条）。

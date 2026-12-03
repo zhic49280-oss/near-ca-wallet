@@ -486,3 +486,8 @@
 
 新项目开头额外说一句：“先和我讨论技术方案，包括框架、目录结构和分层，确认后再写代码。”
 
+### 2026-12-03 迁移第二波进度（6 路并行，全部合入）
+
+- 已迁至 TS：`domain/earn`（整目录 18 文件）、`domain/perps`（hl-market-data / hl-trading / core-controller / view-model / funding-transfer）、`domain/swap`（catalog / catalog-controller / quote-controller / order-controller / exec-sequence / exec-runner-smart / exec-runner-prl / followup-steps-chain）、`domain/wallet`（balances / balance-sync-flow / onboarding-flow / navigation-flow / near-keys-flow / wc-request / dapp-browser-flow / picker-qr-controller）、`chains/near`（account / tx-exec / actions / transfer / staking-exec）、`infra`（rpc-pool / prices / prices-catalog / oneclick）。
+- 覆盖：TS 90 文件 / 35,766 行，占四层总行数约 26%。
+- 合并提交：`8f3380b` `163349d` `49b0f35` `cd47504` `9486c00` `48fac1e`，全量 `npm run build` + `vitest 261/3495` + `node --test 357/357` 通过（唯一的 `wallet-pages-wiring` 环境 hook 超时已按根因放宽到 30s）。

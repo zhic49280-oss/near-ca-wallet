@@ -153,7 +153,10 @@ beforeAll(async () => {
   state.wallets = [wallet];
   state.activeWalletId = wallet.id;
   state.liveTokens = [{ symbol: 'PRL', blockchain: 'near', price: 0.42 }];
-});
+  // 本 hook 只搭环境（伪 DOM + import 整个 app 外壳），不含断言。
+  // 全量并行（261 个 worker）再叠加多路构建时，入口 import 会超过默认 10s；
+  // 放宽到 30s 只影响环境搭建，不放宽任何用例等待条件。
+}, 30_000);
 
 afterAll(() => {
   vi.restoreAllMocks();
