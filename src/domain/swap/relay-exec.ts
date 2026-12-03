@@ -1,7 +1,10 @@
 // Domain 层 · 跨链中继执行计划（relay-exec）：旧分片 080 的跨链组合路由「选哪条分支、比哪个候选、
 // 费用怎么拆、组合报价怎么拼」全部收在这里。纯函数：金额一律 BigInt，缺失即 null/不参与比较；
 // 不做国际化、不发请求、不碰私钥；显示格式化由调用方注入 formatAmount。
-// 与 relay.mjs 的分工：relay.mjs 管状态机/对账/发布决策，本文件管单次报价的分支与结果拼装。
+// 与 relay.ts 的分工：relay.ts 管状态机/对账/发布决策，本文件管单次报价的分支与结果拼装。
+//
+// 类型口径：输入只声明本文件读取的字段（代币链/合约/精度、报价 ok/amountOut/费用），
+// 输出用 RelayCompositeQuote 描述真实拼装结果；金额保持原字段与精度，不做任何换算。
 
 import {
   positiveBig,
@@ -11,6 +14,7 @@ import {
   ONE_CLICK_DIRECT_PREFIX_RE,
   resolveServiceFeeBps
 } from './relay-quotes.mjs';
+import type { MaybeQuote, SwapQuotePayload, SwapTokenLike } from './client-types.ts';
 
 export * from './relay-quotes.mjs';
 
@@ -24,8 +28,58 @@ export const RELAY_EXEC_BRANCH = Object.freeze({
   DIRECT_OR_EVM: 'DIRECT_OR_EVM'
 });
 
-const EVM_CHAIN_KEYS = Object.freeze(['eth', 'base', 'arb', 'bsc', 'hood']);
+const EVM_CHAIN_KEYS: readonly string[] = Object.freeze(['eth', 'base', 'arb', 'bsc', 'hood']);
 const ONE_CLICK_DIRECT_RE = ONE_CLICK_DIRECT_PREFIX_RE;
+
+/** 分支判定结果（纯判定，不含网络结论）。 */
+export interface RelayRouteClassification {
+  branch: string;
+  fromChain: string;
+  toChain: string;
+  originDirect: boolean;
+  destDirect: boolean;
+  targetOneClickDirect: boolean;
+  targetSolDex: boolean;
+  originSolDex: boolean;
+  targetEvmToken: boolean;
+  targetEvmDex: boolean;
+  prlPair: boolean;
+}
+
+/** 组合报价拼装结果（各分支真实字段的并集；金额统一为 base units 字符串）。 */
+export interface RelayCompositeQuote extends SwapQuotePayload {
+  ok?: boolean;
+  compositeType?: string;
+  relayMode?: string;
+  stage1Quote?: SwapQuotePayload | null;
+  bridgeQuote?: SwapQuotePayload | null;
+  dexQuote?: SwapQuotePayload | null;
+  baseBridgeAssetId?: string | null;
+  baseBridgeRaw?: string | null;
+  intermediaryAssetId?: string;
+  intermediaryRaw?: string | null;
+  depositAddress?: string | null;
+  memo?: string | null;
+  serviceFeeBps?: number | null;
+  amountOut?: string | null;
+  amountOutFormatted?: string | null;
+  amountInUsd?: string | number | null;
+  amountOutUsd?: string | number | null;
+  comparedPools?: number;
+  bestSource?: string | null;
+  routeLabel?: string;
+  error?: string | null;
+  stage1DexQuote?: SwapQuotePayload | null;
+  stage3Quote?: SwapQuotePayload | null;
+  baseOutRaw?: string | null;
+  stage2DexQuote?: SwapQuotePayload | null;
+  stage2Quote?: SwapQuotePayload | null;
+  oneClickQuote?: SwapQuotePayload | null;
+  [field: string]: unknown;
+}
+
+/** 格式化端口：base units 字符串 → 展示金额（缺省 null 表示不格式化）。 */
+export type FormatAmountPort = ((raw: string, decimals: number) => string) | null;
 
 /**
  * 跨链组合路由分支判定（纯函数，不涉及网络/合约能力）。
@@ -44,7 +98,18 @@ export function classifyLegacyRelayRoute({
   evmNativeSentinel = '',
   evmChainKeys = EVM_CHAIN_KEYS,
   oneClickDirectPrefix = ONE_CLICK_DIRECT_RE
-} = {}) {
+}: {
+  fromToken?: SwapTokenLike | null;
+  toToken?: SwapTokenLike | null;
+  resolvedOriginAsset?: string;
+  resolvedDestAsset?: string;
+  originIsPrl?: boolean;
+  destIsPrl?: boolean;
+  solNativeMint?: string;
+  evmNativeSentinel?: string;
+  evmChainKeys?: readonly string[];
+  oneClickDirectPrefix?: RegExp;
+} = {}): RelayRouteClassification | null {
   if (!fromToken || !toToken) return null;
   const fromChain = String(fromToken.blockchain || '').toLowerCase();
   const toChain = String(toToken.blockchain || '').toLowerCase();
@@ -75,7 +140,7 @@ export function classifyLegacyRelayRoute({
     && toChain !== 'arc'
     && fromChain !== 'arc';
 
-  let branch = RELAY_EXEC_BRANCH.DIRECT_OR_EVM;
+  let branch: string = RELAY_EXEC_BRANCH.DIRECT_OR_EVM;
   if (prlPair) branch = RELAY_EXEC_BRANCH.PRL_PAIR;
   else if (toChain === 'arc' && fromChain !== 'arc') branch = RELAY_EXEC_BRANCH.TO_ARC;
   else if (fromChain === 'arc' && toChain !== 'arc') branch = RELAY_EXEC_BRANCH.FROM_ARC;
@@ -97,13 +162,23 @@ export function classifyLegacyRelayRoute({
   };
 }
 
+/** 桥/路由候选比较结果。 */
+export interface PickedBridgeQuote {
+  quote: SwapQuotePayload | null;
+  amountOut: string | null;
+  comparedCount: number;
+}
+
 /**
  * 桥/路由候选比较：只承认 `ok && 正数 amountOut`，取输出最高者；同额保留先出现者。
  * 返回 { quote, amountOut, comparedCount }，全无有效候选时 quote=null（不伪造 0 成交）。
  */
-export function pickBestBridgeQuote(candidates = [], { getAmountOut = null } = {}) {
-  const read = typeof getAmountOut === 'function' ? getAmountOut : (candidate) => candidate && candidate.amountOut;
-  const valid = [];
+export function pickBestBridgeQuote(
+  candidates: readonly MaybeQuote[] = [],
+  { getAmountOut = null }: { getAmountOut?: ((candidate: SwapQuotePayload) => unknown) | null } = {}
+): PickedBridgeQuote {
+  const read = typeof getAmountOut === 'function' ? getAmountOut : (candidate: SwapQuotePayload) => candidate && candidate.amountOut;
+  const valid: Array<{ quote: SwapQuotePayload; out: bigint }> = [];
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
     if (!candidate || candidate.ok === false) continue;
     const out = positiveBig(read(candidate));
@@ -118,41 +193,65 @@ export function pickBestBridgeQuote(candidates = [], { getAmountOut = null } = {
   return { quote: best.quote, amountOut: best.out.toString(), comparedCount: valid.length };
 }
 
+/** 少阶段优先比较的结论。 */
+export interface PreferredCompositeQuote {
+  choice: string | null;
+  quote: SwapQuotePayload | null;
+  reason: string;
+  primaryOut: string | null;
+  alternativeOut: string | null;
+}
+
 /**
  * 少阶段优先的报价比较（primary = 阶段更少/更直接，alternative = 组合路由）：
  * alternative 在 toleranceBps 内不高出 primary 时取 primary；否则取输出更高的 alternative。
- * 默认 30bps（0.3%），与 relay.mjs / smart-hub.mjs 的「少一跳」口径一致。
+ * 默认 30bps（0.3%），与 relay.ts / smart-hub.mjs 的「少一跳」口径一致。
  */
 export function pickPreferredCompositeQuote({
   primary = null,
   alternative = null,
   toleranceBps = RELAY_PREFER_SIMPLE_TOLERANCE_BPS,
   getAmountOut = null
-} = {}) {
-  const read = typeof getAmountOut === 'function' ? getAmountOut : (quote) => quote && quote.amountOut;
+}: {
+  primary?: MaybeQuote;
+  alternative?: MaybeQuote;
+  toleranceBps?: number;
+  getAmountOut?: ((quote: MaybeQuote) => unknown) | null;
+} = {}): PreferredCompositeQuote {
+  const read = typeof getAmountOut === 'function' ? getAmountOut : (quote: MaybeQuote) => quote && quote.amountOut;
   const primaryOut = positiveBig(read(primary));
   const alternativeOut = positiveBig(read(alternative));
   if (primaryOut === null && alternativeOut === null) {
     return { choice: null, quote: null, reason: 'no_positive_quote', primaryOut: null, alternativeOut: null };
   }
   if (primaryOut === null) {
-    return { choice: 'alternative', quote: alternative, reason: 'primary_invalid', primaryOut: null, alternativeOut: alternativeOut.toString() };
+    return { choice: 'alternative', quote: alternative, reason: 'primary_invalid', primaryOut: null, alternativeOut: alternativeOut === null ? null : alternativeOut.toString() };
   }
   if (alternativeOut === null) {
     return { choice: 'primary', quote: primary, reason: 'alternative_invalid', primaryOut: primaryOut.toString(), alternativeOut: null };
   }
   const tolerance = BigInt(Math.max(0, Math.round(Number(toleranceBps) || 0)));
   if (alternativeOut * 10000n <= primaryOut * (10000n + tolerance)) {
-    return { choice: 'primary', quote: primary, reason: 'within_tolerance', primaryOut: primaryOut.toString(), alternativeOut: alternativeOut.toString() };
+    return { choice: 'primary', quote: primary, reason: 'within_tolerance', primaryOut: primaryOut.toString(), alternativeOut: alternativeOut === null ? null : alternativeOut.toString() };
   }
-  return { choice: 'alternative', quote: alternative, reason: 'alternative_better', primaryOut: primaryOut.toString(), alternativeOut: alternativeOut.toString() };
+  return { choice: 'alternative', quote: alternative, reason: 'alternative_better', primaryOut: primaryOut.toString(), alternativeOut: alternativeOut === null ? null : alternativeOut.toString() };
+}
+
+/** 组合路由费用拆分结果（bps）。 */
+export interface CompositeFeeSplit {
+  bridgeFeeBps: number;
+  exitFeeBps: number;
+  totalFeeBps: number;
 }
 
 /**
  * 组合路由费用拆分：桥已经在入口收过费就不再在出口重复收；否则出口收 appFee。
  * 已知答案：bridge=0/app=25 → {0,25,25}；bridge=90 → {90,0,90}；bridge=120 → {120,0,120}。
  */
-export function splitCompositeFeeBps({ bridgeFeeBps = 0, appFeeBps = RELAY_DEFAULT_SERVICE_FEE_BPS } = {}) {
+export function splitCompositeFeeBps({
+  bridgeFeeBps = 0,
+  appFeeBps = RELAY_DEFAULT_SERVICE_FEE_BPS
+}: { bridgeFeeBps?: number; appFeeBps?: number } = {}): CompositeFeeSplit {
   const bridge = Number(bridgeFeeBps) > 0 ? Number(bridgeFeeBps) : 0;
   const app = Number(appFeeBps) >= 0 ? Number(appFeeBps) : RELAY_DEFAULT_SERVICE_FEE_BPS;
   if (bridge > 0) return { bridgeFeeBps: bridge, exitFeeBps: 0, totalFeeBps: bridge };
@@ -173,12 +272,22 @@ export function buildRelayToArcQuote({
   baseUsdcAssetId = '',
   arcUsdcContract = '',
   formatAmount = null
-} = {}) {
+}: {
+  fromChain?: string;
+  stage1?: MaybeQuote;
+  bridge?: MaybeQuote;
+  dexQuote?: MaybeQuote;
+  toDecimals?: number;
+  directOrigin?: boolean;
+  baseUsdcAssetId?: string;
+  arcUsdcContract?: string;
+  formatAmount?: FormatAmountPort;
+} = {}): RelayCompositeQuote | null {
   if (!bridge) return null;
   const finalAmountOut = dexQuote ? dexQuote.amountOut : bridge.amountOut;
   if (positiveBig(finalAmountOut) === null) return null;
   const chainLabel = String(fromChain || '').toUpperCase();
-  const stages = [];
+  const stages: string[] = [];
   if (stage1) stages.push(`1Click (${chainLabel}➔Base)`);
   stages.push(`${bridge.provider} (${stage1 ? 'Base' : chainLabel}➔Arc)`);
   if (dexQuote) stages.push(dexQuote.bestSource || dexQuote.label || 'KyberSwap (Arc)');
@@ -224,7 +333,16 @@ export function buildRelayFromArcQuote({
   toDecimals = 18,
   comparedBridgeCount = 1,
   formatAmount = null
-} = {}) {
+}: {
+  stage1Dex?: MaybeQuote;
+  bridge?: MaybeQuote;
+  stage3?: MaybeQuote;
+  destIsBaseUsdc?: boolean;
+  arcUsdcRaw?: string;
+  toDecimals?: number;
+  comparedBridgeCount?: number;
+  formatAmount?: FormatAmountPort;
+} = {}): RelayCompositeQuote | null {
   if (!bridge) return null;
   const prefix = stage1Dex ? `${stage1Dex.bestSource || 'KyberSwap'} + ` : '';
   if (destIsBaseUsdc) {
@@ -275,7 +393,13 @@ export function buildRelayToSolQuote({
   solAssetId = '',
   toDecimals = 6,
   formatAmount = null
-} = {}) {
+}: {
+  stage1?: MaybeQuote;
+  stage2?: MaybeQuote;
+  solAssetId?: string;
+  toDecimals?: number;
+  formatAmount?: FormatAmountPort;
+} = {}): RelayCompositeQuote | null {
   if (!stage1 || !stage2 || positiveBig(stage2.outAmount) === null) return null;
   const dexLabel = stage2.routeLabel || stage2.bestSource || 'Jupiter V1';
   return {
@@ -300,7 +424,11 @@ export function buildRelayToSolQuote({
 }
 
 /** Solana DEX → 跨链（Jupiter 换 SOL + 1Click 桥出）的组合报价（保留 stage2 的其余字段）。 */
-export function buildRelayFromSolQuote({ stage1 = null, stage2 = null, solAssetId = '' } = {}) {
+export function buildRelayFromSolQuote({
+  stage1 = null,
+  stage2 = null,
+  solAssetId = ''
+}: { stage1?: MaybeQuote; stage2?: MaybeQuote; solAssetId?: string } = {}): RelayCompositeQuote | null {
   if (!stage1 || !stage2 || positiveBig(stage2.amountOut) === null) return null;
   return {
     ...stage2,
@@ -322,7 +450,12 @@ export function buildRelayToEvmDexQuote({
   intermediateAssetId = '',
   stage1 = null,
   stage2 = null
-} = {}) {
+}: {
+  toChain?: string;
+  intermediateAssetId?: string;
+  stage1?: MaybeQuote;
+  stage2?: MaybeQuote;
+} = {}): RelayCompositeQuote | null {
   if (!stage1 || !stage2 || positiveBig(stage2.amountOut) === null) return null;
   return {
     ok: true,

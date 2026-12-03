@@ -21,7 +21,7 @@ import {
   fetchIntentsUnifiedBalancesClient,
   fetchNearNativeBalanceClient,
   fetchNearNep141BalancesClient
-} from '../../src/domain/swap/intents-tokens-utils.mjs';
+} from '../../src/domain/swap/intents-tokens-utils.ts';
 import {
   fetchNearTokenMetadataOnChainClient,
   searchJupiterTokensV2Client
@@ -31,32 +31,32 @@ import {
   quoteRawOneClickClient,
   requestCrossChainDepositAddressClient
 } from '../../src/domain/swap/intents-oneclick-client.mjs';
-import { quoteCompositePrlSwapClient } from '../../src/domain/swap/intents-prl-client.mjs';
+import { quoteCompositePrlSwapClient } from '../../src/domain/swap/intents-prl-client.ts';
 import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.mjs';
 import {
   quoteCrossChainWithDexRelayCached,
   quoteSmartHubRouteClient
-} from '../../src/domain/swap/intents-smarthub-client.mjs';
+} from '../../src/domain/swap/intents-smarthub-client.ts';
 import {
   compareEvmBridgesClient,
   quoteLifiBridgeClient,
   quoteRelayBridgeClient,
   quoteRelayFromArcClient,
   quoteRelayToArcClient
-} from '../../src/domain/swap/intents-bridge-client.mjs';
+} from '../../src/domain/swap/intents-bridge-client.ts';
 import {
   execQuoteCrossChainWithDexRelayClient,
   quoteCrossChainWithDexRelayLegacyClient
-} from '../../src/domain/swap/intents-relay-client.mjs';
+} from '../../src/domain/swap/intents-relay-client.ts';
 import {
   fetchSwapOrderStatusClient,
   signAndPublishNep413IntentClient,
   submitExternalDepositTxHashClient
 } from '../../src/domain/swap/intents-relay-publish.mjs';
-import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.mjs';
-import * as relayDomain from '../../src/domain/swap/relay.mjs';
-import * as relayExecDomain from '../../src/domain/swap/relay-exec.mjs';
-import * as confidentialDomain from '../../src/domain/swap/confidential.mjs';
+import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
+import * as relayDomain from '../../src/domain/swap/relay.ts';
+import * as relayExecDomain from '../../src/domain/swap/relay-exec.ts';
+import * as confidentialDomain from '../../src/domain/swap/confidential.ts';
 import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
 
 const jsonBytes = (val) => Array.from(new TextEncoder().encode(JSON.stringify(val)));

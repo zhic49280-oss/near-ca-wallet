@@ -13,7 +13,7 @@ export function createIntentsSmartHubHost(opts, peers) {
   const _execQuoteCrossChainWithDexRelay = (...args) => peers._execQuoteCrossChainWithDexRelay(...args);
   const quoteCrossChainWithDexRelayLegacy = (...args) => peers.quoteCrossChainWithDexRelayLegacy(...args);
     // ==================== Smart Hub Router 薄 delegate ====================
-    // 路径选择/排序在 src/domain/swap/smart-hub.mjs；网络编排与缓存去重在 src/domain/swap/intents-smarthub-client.mjs。
+    // 路径选择/排序在 src/domain/swap/smart-hub.mjs；网络编排与缓存去重在 src/domain/swap/intents-smarthub-client.ts。
     let _smartHubDomainCache;
     const _smartHubDomainWarned = {};
     function getSmartHubDomain() {
@@ -36,7 +36,7 @@ export function createIntentsSmartHubHost(opts, peers) {
       try { smartHubDomain = requireSmartHubDomain('quoteSmartHubRoute'); } catch (err) {
         return Promise.resolve({ ok: false, error: err && err.message ? err.message : t('智能路由模块不可用', 'Smart hub module unavailable') });
       }
-      return requireNearIntentsClient('quoteSmartHubRouteClient', './domain/swap/intents-smarthub-client.mjs').quoteSmartHubRouteClient(params, {
+      return requireNearIntentsClient('quoteSmartHubRouteClient', './domain/swap/intents-smarthub-client.ts').quoteSmartHubRouteClient(params, {
         smartHubDomain,
         contracts: getContractsHelper(),
         resolveOneClickAssetId,
@@ -49,7 +49,7 @@ export function createIntentsSmartHubHost(opts, peers) {
     }
 
     function quoteCrossChainWithDexRelay(params = {}) {
-      return requireNearIntentsClient('quoteCrossChainWithDexRelayCached', './domain/swap/intents-smarthub-client.mjs').quoteCrossChainWithDexRelayCached(params, {
+      return requireNearIntentsClient('quoteCrossChainWithDexRelayCached', './domain/swap/intents-smarthub-client.ts').quoteCrossChainWithDexRelayCached(params, {
         quoteCache: _quoteCache,
         quoteInFlight: _quoteInFlight,
         execQuote: _execQuoteCrossChainWithDexRelay,

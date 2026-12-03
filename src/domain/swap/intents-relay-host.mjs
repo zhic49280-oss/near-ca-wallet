@@ -2,8 +2,8 @@
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
 
-import * as relayDomainModule from './relay.mjs';
-import * as relayExecDomainModule from './relay-exec.mjs';
+import * as relayDomainModule from './relay.ts';
+import * as relayExecDomainModule from './relay-exec.ts';
 
 export function createIntentsRelayHost(opts, peers) {
   const { rt } = opts || {};
@@ -20,7 +20,7 @@ export function createIntentsRelayHost(opts, peers) {
   const warnOneClickInfraFallback = (...args) => peers.warnOneClickInfraFallback(...args);
   const resolveOneClickAssetId = (...args) => peers.resolveOneClickAssetId(...args);
   const quoteNearcomConfidentialSwap = (...args) => peers.quoteNearcomConfidentialSwap(...args);
-    // 跨链中继薄 delegate（决策在 src/domain/swap/relay.mjs & relay-exec.mjs，编排在 intents-relay-client.mjs）。
+    // 跨链中继薄 delegate（决策在 src/domain/swap/relay.ts & relay-exec.ts，编排在 intents-relay-client.ts）。
     let _relayDomainCache;
     const _relayDomainWarned = {};
     const _relayCooldownState = { until: 0 };
@@ -48,7 +48,7 @@ export function createIntentsRelayHost(opts, peers) {
     }
 
     function _execQuoteCrossChainWithDexRelay(params = {}) {
-      return requireNearIntentsClient('execQuoteCrossChainWithDexRelayClient', './domain/swap/intents-relay-client.mjs').execQuoteCrossChainWithDexRelayClient(params, {
+      return requireNearIntentsClient('execQuoteCrossChainWithDexRelayClient', './domain/swap/intents-relay-client.ts').execQuoteCrossChainWithDexRelayClient(params, {
         relayDomain: getRelayDomain(),
         warnFallback: warnRelayDomainFallback,
         legacyQuote: quoteCrossChainWithDexRelayLegacy,
@@ -60,7 +60,7 @@ export function createIntentsRelayHost(opts, peers) {
     }
 
     function quoteCrossChainWithDexRelayLegacy(params = {}) {
-      return requireNearIntentsClient('quoteCrossChainWithDexRelayLegacyClient', './domain/swap/intents-relay-client.mjs').quoteCrossChainWithDexRelayLegacyClient(params, {
+      return requireNearIntentsClient('quoteCrossChainWithDexRelayLegacyClient', './domain/swap/intents-relay-client.ts').quoteCrossChainWithDexRelayLegacyClient(params, {
         execDomain: getRelayExecDomain(),
         contracts: getContractsHelper(),
         resolveOneClickAssetId,

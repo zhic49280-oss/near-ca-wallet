@@ -1,7 +1,7 @@
 // Domain 层 · 1Click 基础报价与存款地址客户端（原 040-oneclick + 030 存款地址请求）。
 // 纯编排：HTTP/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
-import * as relayExecDefault from './relay-exec.mjs';
+import * as relayExecDefault from './relay-exec.ts';
 import {
   INTENTS_DEFAULT_REFERRAL_ACCOUNT,
   INTENTS_DEFAULT_TIMEOUT_MS,

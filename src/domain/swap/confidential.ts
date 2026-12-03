@@ -1,6 +1,9 @@
 // Domain 层 · near.com 机密兑换（1CS confidential）的金额/费用/前置校验/状态机与请求体构造。
 // 纯函数 + 显式入参：不发网络请求、不持私钥、不做 i18n（文案由旧分片按 error code 本地化）。
 // 红线：金额一律 BigInt 比较，缺失即 null；不伪造价格、汇率或成交额。
+//
+// 类型口径：校验/拆分结果用可判别联合（ok:true 携带金额，ok:false 携带错误码），
+// 这样调用方在 ok 分支拿到的 BigInt 一定有值，不会出现「拿 undefined 当 0」的静默补值。
 
 /** 机密兑换订单的复合路由类型（旧分片与执行层共用同一个字符串）。 */
 export {
@@ -48,7 +51,131 @@ const NEP141_RE = /^(nep141:|nep245:)/i;
 const RAW_AMOUNT_RE = /^\d+$/;
 const MIN_CONFIDENTIAL_FEE_BPS = 0;
 
-function toBig(value) {
+/** 金额格式化端口（由调用方注入；缺省 null 表示不格式化）。 */
+type FormatAmount = ((raw: string, decimals: number) => string) | null;
+
+/** 机密账户余额行（near.com /api/account/balances 归一后的最小字段集）。 */
+export interface ConfidentialBalanceRow {
+  tokenId?: string;
+  available?: string | number;
+  [field: string]: unknown;
+}
+
+/** 机密报价的原始响应（解析后的 quote 段）。 */
+export interface ConfidentialRawQuote {
+  quote?: {
+    amountOut?: string;
+    amountInUsd?: string | number | null;
+    amountOutUsd?: string | number | null;
+    [field: string]: unknown;
+  } | null;
+  [field: string]: unknown;
+}
+
+/** 校验/计算失败的统一形状。 */
+export interface ConfidentialFailure {
+  ok: false;
+  error: string;
+}
+
+/** 报价选择校验成功形状（amountRaw 已 trim，仍是十进制字符串）。 */
+export interface ConfidentialSelectionOk {
+  ok: true;
+  amountRaw: string;
+}
+
+/** 报价输出拆分成功形状。 */
+export interface ConfidentialQuoteSplitOk {
+  ok: true;
+  grossOut: bigint;
+  feeRaw: bigint;
+  netOut: bigint;
+  feeBps: number;
+}
+
+/** 入金金额校验成功形状（amountRaw 是 BigInt，与旧实现一致）。 */
+export interface ConfidentialAmountOk {
+  ok: true;
+  amountRaw: bigint;
+}
+
+/** 机密兑换报价请求体。 */
+export interface ConfidentialSwapQuoteBody {
+  dry: boolean;
+  swapType: string;
+  originAsset: string;
+  destinationAsset: string;
+  amount: string;
+  slippageTolerance: number;
+  deadline: string;
+  userAddress: string;
+  authMethod: string;
+  idempotencyKey?: string;
+}
+
+/** 机密入金报价请求体。 */
+export interface ConfidentialDepositQuoteBody {
+  originAsset: string;
+  destinationAsset: string;
+  originChain: string;
+  accountId: string;
+  amount: string;
+  deadline: string;
+}
+
+/** 机密提现 / 手续费提现报价请求体。 */
+export interface ConfidentialWithdrawQuoteBody {
+  dry: boolean;
+  slippageTolerance: number;
+  originAsset: string;
+  destinationAsset: string;
+  amount: string;
+  deadline: string;
+  userAddress: string;
+  authMethod: string;
+  swapType: string;
+  displayRecipient: string;
+  recipient: string;
+  recipientType: string;
+  destinationChainName?: string;
+  isConfidential: boolean;
+}
+
+/** 机密意图请求体（quote 已剔除 appFee）。 */
+export interface ConfidentialIntentBody {
+  depositAddress: string;
+  signerId: string;
+  standard: string;
+  quote?: Record<string, unknown>;
+}
+
+/** 机密报价结果（对上层暴露的完整报价形状）。 */
+export interface ConfidentialQuoteResult {
+  ok: boolean;
+  error?: string | null;
+  compositeType?: string;
+  routeSource?: string;
+  bestSource?: string;
+  routeLabel?: string;
+  depositAddress?: string | null;
+  memo?: string | null;
+  amountOut?: string;
+  grossAmountOut?: string;
+  feeAmountOut?: string;
+  feeRecipient?: string;
+  amountOutFormatted?: string | null;
+  amountInUsd?: string | number | null;
+  amountOutUsd?: string | number | null;
+  serviceFeeBps?: number;
+  confidentialQuote?: ConfidentialRawQuote | null;
+  originAsset?: string;
+  destinationAsset?: string;
+  originChain?: string;
+  destinationChain?: string;
+  [field: string]: unknown;
+}
+
+function toBig(value: unknown): bigint | null {
   if (value === null || value === undefined || value === '') return null;
   try {
     return BigInt(typeof value === 'bigint' ? value : String(value));
@@ -57,26 +184,26 @@ function toBig(value) {
   }
 }
 
-function positiveBig(value) {
+function positiveBig(value: unknown): bigint | null {
   const big = toBig(value);
   return big !== null && big > 0n ? big : null;
 }
 
 /** 费率归一：非有限值回退默认值，负数归零，四舍五入取整。 */
-export function normalizeConfidentialFeeBps(feeBps, fallback = 25) {
+export function normalizeConfidentialFeeBps(feeBps: unknown, fallback = 25): number {
   const num = Number(feeBps);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(MIN_CONFIDENTIAL_FEE_BPS, Math.round(num));
 }
 
 /** 滑点归一：与 near.com 客户端一致——0/缺失/非数字一律回落 100bps。 */
-export function normalizeConfidentialSlippageBps(slippageBps) {
+export function normalizeConfidentialSlippageBps(slippageBps: unknown): number {
   const num = Number(slippageBps);
   return num || 100;
 }
 
 /** 正整数原始金额校验。 */
-export function isValidConfidentialRawAmount(amountRaw) {
+export function isValidConfidentialRawAmount(amountRaw: unknown): boolean {
   const str = String(amountRaw === null || amountRaw === undefined ? '' : amountRaw).trim();
   return RAW_AMOUNT_RE.test(str) && BigInt(str) > 0n;
 }
@@ -91,7 +218,13 @@ export function validateConfidentialQuoteSelection({
   destinationAsset = '',
   fromBlockchain = '',
   toBlockchain = ''
-} = {}) {
+}: {
+  amountRaw?: unknown;
+  originAsset?: unknown;
+  destinationAsset?: unknown;
+  fromBlockchain?: unknown;
+  toBlockchain?: unknown;
+} = {}): ConfidentialFailure | ConfidentialSelectionOk {
   const amount = String(amountRaw === null || amountRaw === undefined ? '' : amountRaw).trim();
   if (!RAW_AMOUNT_RE.test(amount) || BigInt(amount) <= 0n) {
     return { ok: false, error: 'invalid-amount' };
@@ -107,7 +240,10 @@ export function validateConfidentialQuoteSelection({
 }
 
 /** 报价输出拆分：gross → 平台手续费 → net（不足扣费时净额等于毛额）。 */
-export function computeConfidentialQuoteSplit({ grossOutRaw = '0', feeBps = 0 } = {}) {
+export function computeConfidentialQuoteSplit({
+  grossOutRaw = '0',
+  feeBps = 0
+}: { grossOutRaw?: unknown; feeBps?: unknown } = {}): ConfidentialFailure | ConfidentialQuoteSplitOk {
   const grossStr = String(grossOutRaw === null || grossOutRaw === undefined ? '' : grossOutRaw);
   const grossOut = positiveBig(grossStr);
   if (grossOut === null) return { ok: false, error: 'invalid-gross-out' };
@@ -118,7 +254,10 @@ export function computeConfidentialQuoteSplit({ grossOutRaw = '0', feeBps = 0 } 
 }
 
 /** 净输出 USD 展示值：无有效 USD 报价时原样（或 null），绝不编造。 */
-export function computeConfidentialNetUsd({ grossOutUsd = null, feeBps = 0 } = {}) {
+export function computeConfidentialNetUsd({
+  grossOutUsd = null,
+  feeBps = 0
+}: { grossOutUsd?: string | number | null; feeBps?: unknown } = {}): string | number | null {
   const bps = normalizeConfidentialFeeBps(feeBps, 0);
   const usdNum = grossOutUsd ? Number(grossOutUsd) : NaN;
   if (Number.isFinite(usdNum) && usdNum > 0) {
@@ -135,7 +274,11 @@ export function resolveConfidentialSwapInputAmount({
   amountRaw = '0',
   balances = null,
   originAsset = ''
-} = {}) {
+}: {
+  amountRaw?: unknown;
+  balances?: ConfidentialBalanceRow[] | null;
+  originAsset?: unknown;
+} = {}): ConfidentialFailure | ConfidentialAmountOk {
   const requested = positiveBig(amountRaw);
   if (requested === null) return { ok: false, error: 'invalid-amount' };
   let swapIn = requested;
@@ -154,7 +297,12 @@ export function restoreConfidentialSwapProgress({
   swapDepositAddress = '',
   swapIntentHash = '',
   settledOutRaw = ''
-} = {}) {
+}: { swapDepositAddress?: unknown; swapIntentHash?: unknown; settledOutRaw?: unknown } = {}): {
+  depositAddress: string;
+  intentHash: string;
+  settledOut: string;
+  settled: boolean;
+} {
   const settled = positiveBig(settledOutRaw) !== null;
   return {
     depositAddress: String(swapDepositAddress || '').trim(),
@@ -165,7 +313,7 @@ export function restoreConfidentialSwapProgress({
 }
 
 /** near.com 状态字符串归一。 */
-export function classifyConfidentialSwapStatus(status) {
+export function classifyConfidentialSwapStatus(status: unknown): string {
   const upper = String(status || '').toUpperCase();
   if (upper === 'SUCCESS') return CONFIDENTIAL_SWAP_STATUS.SETTLED;
   if (upper === 'FAILED') return CONFIDENTIAL_SWAP_STATUS.FAILED;
@@ -174,7 +322,11 @@ export function classifyConfidentialSwapStatus(status) {
 }
 
 /** 轮询决策：settled / failed / timeout / continue。 */
-export function decideConfidentialSwapPoll({ status = '', now = Date.now(), deadline = 0 } = {}) {
+export function decideConfidentialSwapPoll({
+  status = '',
+  now = Date.now(),
+  deadline = 0
+}: { status?: unknown; now?: number; deadline?: number } = {}): { action: string; kind: string } {
   const kind = classifyConfidentialSwapStatus(status);
   if (kind === CONFIDENTIAL_SWAP_STATUS.SETTLED) return { action: 'settled', kind };
   if (kind === CONFIDENTIAL_SWAP_STATUS.FAILED || kind === CONFIDENTIAL_SWAP_STATUS.REFUNDED) {
@@ -195,7 +347,14 @@ export function decideConfidentialFeeCollection({
   minFeeUsd = CONFIDENTIAL_MIN_FEE_USD,
   feeRecipient = '',
   signerId = ''
-} = {}) {
+}: {
+  settledOutRaw?: unknown;
+  feeBps?: unknown;
+  quoteOutUsd?: string | number | null;
+  minFeeUsd?: number;
+  feeRecipient?: unknown;
+  signerId?: unknown;
+} = {}): { shouldCollect: boolean; targetFeeRaw: bigint; estFeeUsd: number | null; feeBps: number } {
   const settled = positiveBig(settledOutRaw);
   const bps = normalizeConfidentialFeeBps(feeBps, 0);
   const usdNum = quoteOutUsd ? Number(quoteOutUsd) : NaN;
@@ -209,7 +368,10 @@ export function decideConfidentialFeeCollection({
 }
 
 /** 提现金额 = 已结算输出 − 已实收手续费；必须为正。 */
-export function computeConfidentialWithdrawAmount({ settledOutRaw = '0', feeSentRaw = '0' } = {}) {
+export function computeConfidentialWithdrawAmount({
+  settledOutRaw = '0',
+  feeSentRaw = '0'
+}: { settledOutRaw?: unknown; feeSentRaw?: unknown } = {}): ConfidentialFailure | ConfidentialAmountOk {
   const settled = toBig(settledOutRaw);
   if (settled === null || settled <= 0n) return { ok: false, error: 'invalid-settled-out' };
   const feeSent = toBig(feeSentRaw);
@@ -229,8 +391,17 @@ export function buildConfidentialSwapQuoteBody({
   userAddress = '',
   idempotencyKey = '',
   now = Date.now()
-} = {}) {
-  const body = {
+}: {
+  dry?: boolean;
+  originAsset?: string;
+  destinationAsset?: string;
+  amountRaw?: unknown;
+  slippageBps?: unknown;
+  userAddress?: string;
+  idempotencyKey?: string;
+  now?: number;
+} = {}): ConfidentialSwapQuoteBody {
+  const body: ConfidentialSwapQuoteBody = {
     dry: Boolean(dry),
     swapType: 'EXACT_INPUT',
     originAsset,
@@ -252,7 +423,13 @@ export function buildConfidentialDepositQuoteBody({
   accountId = '',
   amountRaw = '0',
   now = Date.now()
-} = {}) {
+}: {
+  routingAsset?: string;
+  originChain?: string;
+  accountId?: string;
+  amountRaw?: unknown;
+  now?: number;
+} = {}): ConfidentialDepositQuoteBody {
   return {
     originAsset: routingAsset,
     destinationAsset: routingAsset,
@@ -273,7 +450,16 @@ export function buildConfidentialWithdrawQuoteBody({
   recipient = '',
   destinationChainName = '',
   now = Date.now()
-} = {}) {
+}: {
+  originAsset?: string;
+  destinationAsset?: string;
+  amountRaw?: unknown;
+  slippageBps?: unknown;
+  userAddress?: string;
+  recipient?: string;
+  destinationChainName?: string;
+  now?: number;
+} = {}): ConfidentialWithdrawQuoteBody {
   return {
     dry: false,
     slippageTolerance: normalizeConfidentialSlippageBps(slippageBps),
@@ -299,7 +485,13 @@ export function buildConfidentialFeeWithdrawQuoteBody({
   userAddress = '',
   feeRecipient = '',
   now = Date.now()
-} = {}) {
+}: {
+  assetId?: string;
+  amountRaw?: unknown;
+  userAddress?: string;
+  feeRecipient?: string;
+  now?: number;
+} = {}): ConfidentialWithdrawQuoteBody {
   return {
     dry: false,
     slippageTolerance: 0,
@@ -318,8 +510,16 @@ export function buildConfidentialFeeWithdrawQuoteBody({
 }
 
 /** 机密意图请求体；交换报价需附带去掉平台 appFee 的 quote（避免二次计费）。 */
-export function buildConfidentialIntentBody({ depositAddress = '', signerId = '', quote = null } = {}) {
-  const body = { depositAddress, signerId, standard: 'nep413' };
+export function buildConfidentialIntentBody({
+  depositAddress = '',
+  signerId = '',
+  quote = null
+}: {
+  depositAddress?: string;
+  signerId?: string;
+  quote?: Record<string, unknown> | null;
+} = {}): ConfidentialIntentBody {
+  const body: ConfidentialIntentBody = { depositAddress, signerId, standard: 'nep413' };
   if (quote && typeof quote === 'object') {
     const { appFee: _ignoredAppFee, ...quoteWithoutAppFee } = quote;
     body.quote = quoteWithoutAppFee;
@@ -341,7 +541,17 @@ export function buildConfidentialQuoteResult({
   originChain = '',
   destinationChain = '',
   feeRecipient = ''
-} = {}) {
+}: {
+  raw?: ConfidentialRawQuote | null;
+  feeBps?: unknown;
+  destDecimals?: number;
+  formatAmount?: FormatAmount;
+  originAsset?: string;
+  destinationAsset?: string;
+  originChain?: string;
+  destinationChain?: string;
+  feeRecipient?: string;
+} = {}): ConfidentialQuoteResult {
   const quote = raw && raw.quote ? raw.quote : null;
   if (!quote) return { ok: false, error: 'invalid-quote' };
   const split = computeConfidentialQuoteSplit({ grossOutRaw: quote.amountOut, feeBps });

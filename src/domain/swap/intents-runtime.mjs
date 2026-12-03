@@ -4,10 +4,10 @@
 
 import * as intentsAmountsModule from './amounts.mjs';
 import * as intentsConstantsModule from './intents-constants.mjs';
-import * as intentsTokensUtilsModule from './intents-tokens-utils.mjs';
+import * as intentsTokensUtilsModule from './intents-tokens-utils.ts';
 import * as intentsTokensMetaModule from './intents-tokens-meta.mjs';
 import * as intentsOneClickClientModule from './intents-oneclick-client.mjs';
-import * as intentsPrlClientModule from './intents-prl-client.mjs';
+import * as intentsPrlClientModule from './intents-prl-client.ts';
 import * as refDexQuotesModule from '../../chains/near/ref-dex-quotes.mjs';
 
 const SHARED_IMPLEMENTATIONS = {
@@ -15,10 +15,10 @@ const SHARED_IMPLEMENTATIONS = {
 };
 const INTENTS_CLIENT_MODULES = {
   './domain/swap/intents-oneclick-client.mjs': intentsOneClickClientModule,
-  './domain/swap/intents-prl-client.mjs': intentsPrlClientModule,
+  './domain/swap/intents-prl-client.ts': intentsPrlClientModule,
   './domain/swap/intents-constants.mjs': intentsConstantsModule,
   './domain/swap/intents-tokens-meta.mjs': intentsTokensMetaModule,
-  './domain/swap/intents-tokens-utils.mjs': intentsTokensUtilsModule
+  './domain/swap/intents-tokens-utils.ts': intentsTokensUtilsModule
 };
 
 export function registerIntentsRuntimeModules({ shared = null, clients = null } = {}) {
@@ -162,13 +162,13 @@ export function createIntentsRuntime(opts, peers) {
 
     function isUnknownNearAccountError(rpcError) {
       const infra = getInfra();
-      return requireNearIntentsClient('isUnknownNearAccountError', './domain/swap/intents-tokens-utils.mjs').isUnknownNearAccountError(rpcError, infra);
+      return requireNearIntentsClient('isUnknownNearAccountError', './domain/swap/intents-tokens-utils.ts').isUnknownNearAccountError(rpcError, infra);
     }
 
     let _nearRpcClient = null;
     async function nearRpcQueryWithFallback(payloadObj, timeoutMs = 4500, signal = null) {
       if (!_nearRpcClient) {
-        _nearRpcClient = requireNearIntentsClient('createNearRpcClient', './domain/swap/intents-tokens-utils.mjs').createNearRpcClient({
+        _nearRpcClient = requireNearIntentsClient('createNearRpcClient', './domain/swap/intents-tokens-utils.ts').createNearRpcClient({
           endpoints: NEAR_RPC_ENDPOINTS,
           cooldownStore: _rpc429Until,
           getInfra,
@@ -184,7 +184,7 @@ export function createIntentsRuntime(opts, peers) {
     }
 
     async function fetchNearNativeBalance(nearAccountId) {
-      return requireNearIntentsClient('fetchNearNativeBalanceClient', './domain/swap/intents-tokens-utils.mjs').fetchNearNativeBalanceClient({
+      return requireNearIntentsClient('fetchNearNativeBalanceClient', './domain/swap/intents-tokens-utils.ts').fetchNearNativeBalanceClient({
         nearAccountId,
         nearRpcQuery: nearRpcQueryWithFallback,
         isUnknownNearAccount: isUnknownNearAccountError,

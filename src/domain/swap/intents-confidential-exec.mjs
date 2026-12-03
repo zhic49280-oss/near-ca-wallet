@@ -1,7 +1,7 @@
 // Domain 层 · near.com Confidential Intents (1CS) 3-Step 兑换与提现执行状态机。
 // 纯编排：认证请求/余额/签名/Domain/Chains/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
-import * as confidentialDefault from './confidential.mjs';
+import * as confidentialDefault from './confidential.ts';
 
 export async function signAndSubmitConfidentialIntent({
   wallet,

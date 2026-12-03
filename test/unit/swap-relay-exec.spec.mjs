@@ -1,4 +1,4 @@
-// 真实行为测试：src/domain/swap/relay-exec.mjs（跨链分支判定 / 候选比较 / 少一跳容差 /
+// 真实行为测试：src/domain/swap/relay-exec.ts（跨链分支判定 / 候选比较 / 少一跳容差 /
 // 费用拆分 / Arc/SOL/EVM 组合报价拼装）。全部已知答案，不读源码字符串。
 import { describe, expect, it } from 'vitest';
 import {
@@ -13,7 +13,7 @@ import {
   buildRelayToSolQuote,
   buildRelayFromSolQuote,
   buildRelayToEvmDexQuote
-} from '../../src/domain/swap/relay-exec.mjs';
+} from '../../src/domain/swap/relay-exec.ts';
 
 const SOL_NATIVE = 'So11111111111111111111111111111111111111112';
 const EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';

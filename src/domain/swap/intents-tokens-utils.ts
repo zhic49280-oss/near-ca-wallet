@@ -1,5 +1,8 @@
 // Domain 层 · NEAR RPC 池与余额查询编排（原生 NEAR / NEP-141 / intents.near 统一余额）。
 // 纯编排：网络/存储/注册表端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
+//
+// 类型口径：RPC 端口统一返回 NearRpcResponse 信封（data.result.result 是 NEAR 的 base64 字节数组）；
+// 余额一律 { raw: 十进制字符串, formatted: number }，缺数据返回 null 而不是 0。
 
 import {
   INTENTS_CONTRACT_ID,
@@ -8,8 +11,70 @@ import {
   utf8ToBase64
 } from './intents-constants.mjs';
 import { fetchNearTokenMetadataOnChainClient } from './intents-tokens-meta.mjs';
+import type { NearRpcResponse } from './client-types.ts';
 
-export function isUnknownNearAccountError(rpcError, infra) {
+// 同层 .mjs 的 1:1 调用契约：默认值会让 tsc 把可选参数推成 null 窄类型，这里按真实调用形状重新声明；
+// 运行期仍是同一个函数对象，调用点与迁移前逐字一致。
+const fetchTokenMetadata = fetchNearTokenMetadataOnChainClient as unknown as (args: {
+  contractId: string;
+  nearRpcQuery: NearRpcQueryPort;
+  registry?: TokenRegistryPort | null;
+  cache?: unknown;
+}) => Promise<{ symbol?: string; name?: string; decimals: number; icon?: string } | null>;
+
+/** NEAR RPC 查询端口（RPC 池 / 单次请求统一签名）。 */
+export type NearRpcQueryPort = (payload: unknown, timeoutMs?: number) => Promise<NearRpcResponse | null>;
+
+/** HTTP 端口（Infra 注入，返回归一化信封）。 */
+export type FetchJsonPort = (url: string, opts: Record<string, unknown>, timeoutMs?: number) => Promise<NearRpcResponse>;
+
+/** RPC 池端口（Infra 提供；run 内部完成轮询/冷却）。 */
+export interface NearRpcPool {
+  run(
+    leg: (rpcUrl: string, legSignal: AbortSignal | null) => Promise<unknown>,
+    opts: { signal: AbortSignal | null }
+  ): Promise<unknown>;
+}
+
+/** 单飞去重端口（同一 body 在飞行中只发一次）。 */
+export interface InFlightDeduper {
+  run<T>(key: string, leg: (signal: AbortSignal | null) => Promise<T>, opts: { signal: AbortSignal | null }): Promise<T>;
+}
+
+/** NEAR RPC 的 Infra 端口集合。 */
+export interface NearRpcInfra {
+  createRpcPool(args: {
+    endpoints: readonly string[];
+    defaultCooldownMs: number;
+    cooldownStore: unknown;
+  }): NearRpcPool;
+  createInFlightDeduper?(args: { makeAbortError: () => Error }): InFlightDeduper;
+  isUnknownNearAccountError?(rpcError: unknown): boolean;
+  classifyNearRpcResponse?(resp: NearRpcResponse): { action: string; cooldownMs?: number };
+  success(resp: NearRpcResponse): unknown;
+  retry(cooldownMs: number | undefined): unknown;
+  ERR_ABORTED?: string;
+}
+
+/** 余额行（raw 保持 base units 十进制字符串）。 */
+export interface BalanceEntry {
+  raw: string;
+  formatted: number;
+  symbol?: string;
+  decimals?: number;
+  icon?: string;
+}
+
+/** 注册表端口（可选；用于给动态发现的 NEP-141 补元数据）。 */
+export interface TokenRegistryPort {
+  findTokenByAssetId?(assetId: string, chain?: string): {
+    symbol?: string;
+    decimals?: number;
+    logoURI?: string;
+  } | null;
+}
+
+export function isUnknownNearAccountError(rpcError: unknown, infra: NearRpcInfra | null | undefined): boolean {
   return Boolean(infra && typeof infra.isUnknownNearAccountError === 'function' && infra.isUnknownNearAccountError(rpcError));
 }
 
@@ -19,11 +84,17 @@ export function createNearRpcClient({
   getInfra,
   fetchJson,
   makeAbortError
-} = {}) {
-  let rpcPool = null;
-  let deduper = null;
+}: {
+  endpoints?: readonly string[];
+  cooldownStore?: unknown;
+  getInfra: () => NearRpcInfra;
+  fetchJson: FetchJsonPort;
+  makeAbortError: () => Error;
+}): { queryWithFallback: NearRpcQueryPort } {
+  let rpcPool: NearRpcPool | null = null;
+  let deduper: InFlightDeduper | null = null;
 
-  const getPool = () => {
+  const getPool = (): NearRpcPool => {
     if (rpcPool) return rpcPool;
     const infra = getInfra();
     rpcPool = infra.createRpcPool({
@@ -34,7 +105,7 @@ export function createNearRpcClient({
     return rpcPool;
   };
 
-  const getDeduper = () => {
+  const getDeduper = (): InFlightDeduper | null => {
     if (deduper) return deduper;
     const infra = getInfra();
     if (!infra || typeof infra.createInFlightDeduper !== 'function') return null;
@@ -42,13 +113,13 @@ export function createNearRpcClient({
     return deduper;
   };
 
-  const execWithFallback = async (body, timeoutMs, signal = null) => {
+  const execWithFallback = async (body: string, timeoutMs?: number, signal: AbortSignal | null = null): Promise<unknown> => {
     const infra = getInfra();
     const pool = getPool();
-    let lastResp = null;
+    let lastResp: NearRpcResponse | null = null;
     try {
       return await pool.run(
-        async (rpcUrl, legSig) => {
+        async (rpcUrl: string, legSig: AbortSignal | null) => {
           const resp = await fetchJson(
             rpcUrl,
             {
@@ -74,18 +145,19 @@ export function createNearRpcClient({
         { signal }
       );
     } catch (err) {
-      if (infra && err && err.code === infra.ERR_ABORTED) throw err;
+      const errCode = err && typeof err === 'object' && 'code' in err ? (err as { code?: unknown }).code : undefined;
+      if (infra && errCode === infra.ERR_ABORTED) throw err;
       if (signal && signal.aborted) throw makeAbortError();
       return lastResp;
     }
   };
 
-  async function queryWithFallback(payloadObj, timeoutMs = 4500, signal = null) {
+  async function queryWithFallback(payloadObj: unknown, timeoutMs = 4500, signal: AbortSignal | null = null): Promise<NearRpcResponse | null> {
     if (signal && signal.aborted) throw makeAbortError();
     const body = typeof payloadObj === 'string' ? payloadObj : JSON.stringify(payloadObj);
     const activeDeduper = getDeduper();
-    if (!activeDeduper) return execWithFallback(body, timeoutMs, signal);
-    return activeDeduper.run(body, (legSig) => execWithFallback(body, timeoutMs, legSig), { signal });
+    if (!activeDeduper) return execWithFallback(body, timeoutMs, signal) as Promise<NearRpcResponse | null>;
+    return activeDeduper.run(body, (legSig) => execWithFallback(body, timeoutMs, legSig) as Promise<NearRpcResponse | null>, { signal });
   }
 
   return { queryWithFallback };
@@ -96,7 +168,12 @@ export async function fetchNearNativeBalanceClient({
   nearRpcQuery,
   isUnknownNearAccount,
   fromBaseUnits
-} = {}) {
+}: {
+  nearAccountId?: unknown;
+  nearRpcQuery: NearRpcQueryPort;
+  isUnknownNearAccount: (rpcError: unknown) => boolean;
+  fromBaseUnits: (raw: string, decimals: number) => string;
+}): Promise<number | null> {
   const accountId = String(nearAccountId || '').trim();
   if (!accountId) return 0;
 
@@ -133,17 +210,38 @@ export async function fetchNearNep141BalancesClient({
   registry = null,
   cachedDefuseTokens = [],
   metaCache = null
-} = {}) {
+}: {
+  nearAccountId?: unknown;
+  contractsMap?: Record<string, string> | null;
+  defaultContracts?: Record<string, string> | null;
+  fastNearApiUrl?: string;
+  fetchJson: FetchJsonPort;
+  nearRpcQuery: NearRpcQueryPort;
+  isUnknownNearAccount: (rpcError: unknown) => boolean;
+  normalizeContractsInput: (input: unknown) => Record<string, number>;
+  isExcludedAutoContract: (contractId: string) => boolean;
+  fromBaseUnits: (raw: string, decimals: number) => string;
+  resolveTokenDecimals: (assetId: string) => number;
+  registry?: TokenRegistryPort | null;
+  cachedDefuseTokens?: Array<{
+    blockchain?: string;
+    contractAddress?: string;
+    symbol?: string;
+    decimals?: number;
+    logoURI?: string;
+  }>;
+  metaCache?: unknown;
+}): Promise<Record<string, BalanceEntry> | null> {
   const accountId = String(nearAccountId || '').trim();
   const isDefaultQuery = contractsMap === defaultContracts || !contractsMap;
   const map = normalizeContractsInput(contractsMap);
   const entries = Object.entries(map);
   if (!accountId || entries.length === 0) return {};
 
-  const results = {};
+  const results: Record<string, BalanceEntry> = {};
   let anySuccess = false;
 
-  const applyAliases = () => {
+  const applyAliases = (): void => {
     const aliasPairs = (contractsMap && typeof contractsMap === 'object' && !Array.isArray(contractsMap))
       ? Object.entries(contractsMap).filter(([, v]) => typeof v === 'string' && v.trim())
       : [];
@@ -152,7 +250,7 @@ export async function fetchNearNep141BalancesClient({
     }
   };
 
-  const queryDirectFtBalance = async (contractId, decimals) => {
+  const queryDirectFtBalance = async (contractId: string, decimals: number): Promise<void> => {
     const argsBase64 = utf8ToBase64(JSON.stringify({ account_id: accountId }));
     try {
       const resp = await nearRpcQuery(
@@ -192,19 +290,20 @@ export async function fetchNearNep141BalancesClient({
     try {
       const fnResp = await fetchJson(`${fastNearApiUrl}/v1/account/${encodeURIComponent(accountId)}/ft`, {}, 4000);
       if (fnResp && fnResp.ok && fnResp.data && Array.isArray(fnResp.data.tokens)) {
-        const balByContract = Object.create(null);
-        const missingBalContracts = new Set();
+        const balByContract: Record<string, string> = Object.create(null) as Record<string, string>;
+        const missingBalContracts = new Set<string>();
         for (const tok of fnResp.data.tokens) {
-          if (tok && tok.contract_id) {
-            const cidLow = String(tok.contract_id).trim().toLowerCase();
-            if (tok.balance === null || tok.balance === undefined || String(tok.balance).trim() === '') {
+          const row = tok as { contract_id?: unknown; balance?: unknown } | null;
+          if (row && row.contract_id) {
+            const cidLow = String(row.contract_id).trim().toLowerCase();
+            if (row.balance === null || row.balance === undefined || String(row.balance).trim() === '') {
               missingBalContracts.add(cidLow);
             } else {
-              balByContract[cidLow] = String(tok.balance);
+              balByContract[cidLow] = String(row.balance);
             }
           }
         }
-        const directFallbacks = [];
+        const directFallbacks: Array<[string, number]> = [];
         for (const [contractId, decimals] of entries) {
           const cidLow = String(contractId).trim().toLowerCase();
           if (missingBalContracts.has(cidLow)) {
@@ -220,14 +319,15 @@ export async function fetchNearNep141BalancesClient({
         }
         if (isDefaultQuery) {
           const seenLower = new Set(Object.keys(results).map((k) => k.toLowerCase()));
-          const unknownDynamic = [];
+          const unknownDynamic: Array<{ cid: string; raw: string }> = [];
           const defuseList = Array.isArray(cachedDefuseTokens) ? cachedDefuseTokens : [];
           for (const tok of fnResp.data.tokens) {
-            if (!tok || !tok.contract_id) continue;
-            const rawCid = String(tok.contract_id).trim();
+            const row = tok as { contract_id?: unknown; balance?: unknown } | null;
+            if (!row || !row.contract_id) continue;
+            const rawCid = String(row.contract_id).trim();
             const cidLow = rawCid.toLowerCase();
             if (seenLower.has(cidLow) || isExcludedAutoContract(cidLow)) continue;
-            const rawStr = tok.balance !== null && tok.balance !== undefined ? String(tok.balance).trim() : '';
+            const rawStr = row.balance !== null && row.balance !== undefined ? String(row.balance).trim() : '';
             if (!/^\d+$/.test(rawStr)) continue;
             let posBal = false;
             try { posBal = BigInt(rawStr) > 0n; } catch (_) {}
@@ -257,7 +357,7 @@ export async function fetchNearNep141BalancesClient({
           }
           if (unknownDynamic.length > 0) {
             await Promise.all(unknownDynamic.slice(0, 8).map(async (item) => {
-              const meta = await fetchNearTokenMetadataOnChainClient({ contractId: item.cid, nearRpcQuery, registry, cache: metaCache });
+              const meta = await fetchTokenMetadata({ contractId: item.cid, nearRpcQuery, registry, cache: metaCache });
               if (!meta || !meta.symbol || /DEPRECATED|TESTNEBULA/i.test(`${meta.symbol} ${meta.name}`)) return;
               const formatted = Number(fromBaseUnits(item.raw, meta.decimals));
               if (!(formatted > 0)) return;
@@ -289,7 +389,14 @@ export async function fetchIntentsUnifiedBalancesClient({
   nearRpcQuery,
   fromBaseUnits,
   resolveTokenDecimals
-} = {}) {
+}: {
+  nearAccountId?: unknown;
+  assetIds?: readonly string[];
+  intentsContractId?: string;
+  nearRpcQuery: NearRpcQueryPort;
+  fromBaseUnits: (raw: string, decimals: number) => string;
+  resolveTokenDecimals: (assetId: string) => number;
+}): Promise<Record<string, BalanceEntry> | null> {
   const accountId = String(nearAccountId || '').trim();
   if (!accountId || !Array.isArray(assetIds) || assetIds.length === 0) return {};
 
@@ -316,7 +423,7 @@ export async function fetchIntentsUnifiedBalancesClient({
     const balances = JSON.parse(new TextDecoder().decode(new Uint8Array(rawByteArray)));
     if (!Array.isArray(balances)) return null;
 
-    const result = {};
+    const result: Record<string, BalanceEntry> = {};
     for (let i = 0; i < assetIds.length; i += 1) {
       const assetId = assetIds[i];
       const raw = balances[i] !== undefined && balances[i] !== null ? String(balances[i]) : '0';

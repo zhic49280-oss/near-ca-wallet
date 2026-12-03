@@ -7,7 +7,7 @@ export function createIntentsBridgeHost(opts, peers) {
   const { getInfra, DEFAULT_TIMEOUT_MS, requireNearIntentsClient, t, fetchJsonWithTimeout } = rt;
   const { consts } = opts || {};
   const { ARC_BRIDGE_EVM_CHAINS, ARC_USDC_CONTRACT, BASE_USDC_1CLICK_ID, BASE_USDC_EVM } = consts || {};
-    // 桥接询价薄 delegate（端点与请求/解析在 src/infra/bridges.mjs，编排在 src/domain/swap/intents-bridge-client.mjs）。
+    // 桥接询价薄 delegate（端点与请求/解析在 src/infra/bridges.mjs，编排在 src/domain/swap/intents-bridge-client.ts）。
     function getBridgeInfra() {
       const infra = getInfra();
       if (!infra || typeof infra.buildRelayQuoteRequest !== 'function' || typeof infra.buildLifiQuoteRequest !== 'function') {
@@ -18,7 +18,7 @@ export function createIntentsBridgeHost(opts, peers) {
 
     const _bridgeInfraAtLoad = getInfra() || {};
     function quoteRelayBridge(params = {}) {
-      return requireNearIntentsClient('quoteRelayBridgeClient', './domain/swap/intents-bridge-client.mjs').quoteRelayBridgeClient(params, {
+      return requireNearIntentsClient('quoteRelayBridgeClient', './domain/swap/intents-bridge-client.ts').quoteRelayBridgeClient(params, {
         getBridgeInfra,
         fetchJson: fetchJsonWithTimeout,
         timeoutMs: DEFAULT_TIMEOUT_MS,
@@ -27,7 +27,7 @@ export function createIntentsBridgeHost(opts, peers) {
     }
 
     function quoteLifiBridge(params = {}) {
-      return requireNearIntentsClient('quoteLifiBridgeClient', './domain/swap/intents-bridge-client.mjs').quoteLifiBridgeClient(params, {
+      return requireNearIntentsClient('quoteLifiBridgeClient', './domain/swap/intents-bridge-client.ts').quoteLifiBridgeClient(params, {
         getBridgeInfra,
         fetchJson: fetchJsonWithTimeout,
         timeoutMs: DEFAULT_TIMEOUT_MS,
