@@ -9,7 +9,7 @@ import {
   planNearLstQuote,
   planRheaClaim,
   resolveRheaClaimableIds
-} from '../../src/domain/earn/exit.mjs';
+} from '../../src/domain/earn/exit.ts';
 
 describe('earn exit · NEAR LST actions', () => {
   it('maps unstake to 24-decimal base units on the LST contract', () => {

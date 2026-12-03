@@ -113,7 +113,7 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
   // Jupiter 不再硬编码 200M ASR APY：test/05 已用离线真实抓取断言 apy === null 兜底。
 
   // 指标抓取必须限流：真实调用 Domain 编排，统计 39 个上游读取的并发峰值（≤ 6 且确实并行）。
-  const { collectStakingMetrics } = require('../src/domain/earn/metrics-pools.mjs');
+  const { collectStakingMetrics } = require('../src/domain/earn/metrics-pools.ts');
   let running = 0;
   let peak = 0;
   let taskCalls = 0;
@@ -178,7 +178,7 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
     buildEarnActionAuthLabel,
     buildEarnLockupNotice,
     resolveEarnPoolMinStake
-  } = require('../src/domain/earn/index.mjs');
+  } = require('../src/domain/earn/index.ts');
   assert.match(buildEarnLockupNotice({ id: 'rhea_orhea_convert', isLockConvert: true }, (zh) => zh), /15~181/);
   assert.equal(resolveEarnPoolMinStake({ chain: 'near', inSymbol: 'NEAR', isBurrowSupply: true }), 0.05);
   assert.equal(resolveEarnPoolMinStake({ chain: 'near', inSymbol: 'NEAR' }), 1);

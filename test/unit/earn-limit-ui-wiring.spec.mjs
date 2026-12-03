@@ -21,12 +21,12 @@ import { escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, sh
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
 import { resetFormFields, setHtmlIfChanged } from '../../src/app/store/dom.mjs';
 import { EARN_API } from '../../src/app/store/earn.mjs';
-import * as earnDomain from '../../src/domain/earn/index.mjs';
+import * as earnDomain from '../../src/domain/earn/index.ts';
 import {
   formatLockTierLabel as domainFormatLockTierLabel,
   formatPoolApyText as domainFormatPoolApyText,
   formatPoolStakersText as domainFormatPoolStakersText
-} from '../../src/domain/earn/ui-helpers.mjs';
+} from '../../src/domain/earn/ui-helpers.ts';
 import { LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS } from '../../src/app/store/limit-ui.mjs';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

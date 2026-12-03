@@ -9,13 +9,13 @@ import {
   resolveLockTierDays,
   runEarnSteps,
   toRawUnits
-} from '../../src/domain/earn/execute.mjs';
+} from '../../src/domain/earn/execute.ts';
 import {
   planEarnRedeem,
   planEarnUnstake,
   planValidatorUnstake,
   planValidatorWithdraw
-} from '../../src/domain/earn/redeem.mjs';
+} from '../../src/domain/earn/redeem.ts';
 
 const NATIVE_POOL = {
   id: 'metapool_stnear', chain: 'near', chainLabel: 'NEAR', contract: 'meta-pool.near',

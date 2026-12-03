@@ -9,7 +9,7 @@ import {
   formatPoolApyText,
   formatPoolStakersText,
   DEFAULT_EARN_LOCK_DAYS
-} from '../../src/domain/earn/ui-helpers.mjs';
+} from '../../src/domain/earn/ui-helpers.ts';
 
 const t = (zh, en) => en || zh;
 

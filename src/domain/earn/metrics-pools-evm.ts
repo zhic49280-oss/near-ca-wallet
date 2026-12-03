@@ -3,24 +3,32 @@
 // 池对象写入通过 `patch(poolId, fields)` 完成。不伪造数据：缺值保持 null（UI `--`），绝不回填 0 / 默认 APY。
 // 代币价格不在本层猜测：NEAR 计价由调用方注入 `nearPriceUsd`（来自代币注册表实时价），拿不到就是 null → TVL 只显示数量不带 USD。
 
-import { apyFromLidoApr, apyFromSupplyApr, rateFromUnitPrice, scaledRawToAmount } from './metrics-core.mjs';
-import { formatTvlToken, formatUsdCompact } from './format-metrics.mjs';
+import { apyFromLidoApr, apyFromSupplyApr, rateFromUnitPrice, scaledRawToAmount } from './metrics-core.ts';
+import { formatTvlToken, formatUsdCompact } from './format-metrics.ts';
+import { settledValue } from './types.ts';
+import type { EarnPoolLike, JsonDict, MetricResults } from './types.ts';
+import type { PoolPatch } from './metrics-pools-near.ts';
 
-const settledValue = (res) => (res && res.status === 'fulfilled' ? res.value : null);
 const ARC_STEAK_VAULT = '0xbeef0016cb2Fd5C352ea7CA08a9f54739DFa7298';
+
+/** EVM / 借贷池整形入参。 */
+export interface EvmMetricsArgs {
+  results?: MetricResults;
+  patch: PoolPatch;
+  findPool?: ((poolId: string) => EarnPoolLike | null) | null;
+  llama?: {
+    apy?: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+    tvlUsd?: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+    tvlText?: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => string | null;
+  } | null;
+  ethCall?: ((chainKey: string, to: string, data: string, timeoutMs?: number) => Promise<unknown>) | null;
+  fromBaseUnits?: ((raw: string, decimals: number) => string) | null;
+  nearPriceUsd?: number | null;
+  lang?: string;
+}
 
 /**
  * 应用 EVM / 借贷池指标。
- * @param {object} args
- * @param {Record<string, {status:string, value?:any}>} args.results 按任务名索引的 settled 结果
- * @param {(poolId:string, fields:object)=>void} args.patch
- * @param {(poolId:string)=>object|null} args.findPool
- * @param {{apy:Function, tvlUsd:Function, tvlText:Function}} args.llama DeFiLlama 兜底取值器
- * @param {(chainKey:string, to:string, data:string, timeoutMs?:number)=>Promise<string|null>} [args.ethCall] 缺口回补用 eth_call
- * @param {(raw:string, decimals:number)=>string} [args.fromBaseUnits] 基础单位换算（Kyber 报价 outAmount）
- * @param {(raw:string, decimals:number)=>string} [args.fromBaseUnits] 基础单位换算（Kyber 报价 outAmount）
- * @param {number|null} [args.nearPriceUsd] NEAR 实时价（拿不到为 null）
- * @param {string} [args.lang]
  */
 export async function applyEvmPoolMetrics({
   results = {},
@@ -31,28 +39,28 @@ export async function applyEvmPoolMetrics({
   fromBaseUnits = null,
   nearPriceUsd = null,
   lang = 'zh'
-} = {}) {
+}: EvmMetricsArgs): Promise<{ patched: boolean }> {
   if (typeof patch !== 'function') throw new Error('applyEvmPoolMetrics: patch capability required');
   const llamaApy = llama && typeof llama.apy === 'function' ? llama.apy : () => null;
   const llamaTvlUsd = llama && typeof llama.tvlUsd === 'function' ? llama.tvlUsd : () => null;
   const llamaTvlText = llama && typeof llama.tvlText === 'function' ? llama.tvlText : () => null;
 
   // 12. Lido Liquid Staking (ETH -> stETH)：Lido 官方 smaApr；TVL 用 blockscout 供应量（ETH）+ DeFiLlama USD 折算。
-  const lidoRes = settledValue(results.lidoRes);
+  const lidoRes = settledValue(results.lidoRes) as JsonDict | null;
   if (lidoRes && lidoRes.data) {
     const lidoApy = apyFromLidoApr(lidoRes);
     if (lidoApy !== null) patch('lido_steth', { apy: lidoApy, rate: 1.0 });
   }
   const lidoUsd = llamaTvlUsd((p) => p.project === 'lido' && String(p.symbol || '').toUpperCase() === 'STETH');
   let lidoTvlSet = false;
-  const lidoInfo = settledValue(results.lidoBlockscoutRes);
+  const lidoInfo = settledValue(results.lidoBlockscoutRes) as JsonDict | null;
   if (lidoInfo) {
     const hCount = Number(lidoInfo.holders_count || lidoInfo.holders);
     if (Number.isFinite(hCount) && hCount > 0) patch('lido_steth', { stakersCount: hCount });
     try {
       const supRaw = lidoInfo.total_supply;
       const ethStaked = supRaw ? scaledRawToAmount(supRaw, 12, 6) : null;
-      if (Number.isFinite(ethStaked) && ethStaked > 0) {
+      if (ethStaked !== null && Number.isFinite(ethStaked) && ethStaked > 0) {
         const tvlText = formatTvlToken(ethStaked, 'ETH', lidoUsd, lang);
         if (tvlText) {
           patch('lido_steth', { tvlText });
@@ -72,7 +80,7 @@ export async function applyEvmPoolMetrics({
   let arcAssetsHex = settledValue(results.arcSteakAssetsRes);
   let arcPreviewHex = settledValue(results.arcSteakPreviewRes);
   if ((!arcAssetsHex || !arcPreviewHex) && typeof ethCall === 'function') {
-    const arcRpcCall = async (data) => {
+    const arcRpcCall = async (data: string) => {
       const viaChain = await ethCall('arc', ARC_STEAK_VAULT, data, 5000).catch(() => null);
       // ethCall 已走 rpc.mainnet.arc.io 主节点；此处不再对同一节点重复请求。
       return viaChain || null;
@@ -88,7 +96,7 @@ export async function applyEvmPoolMetrics({
   let arcTvlSet = false;
   if (arcAssetsHex) {
     try {
-      const usdcStaked = Number(BigInt(arcAssetsHex)) / 1e6;
+      const usdcStaked = Number(BigInt(String(arcAssetsHex))) / 1e6;
       if (Number.isFinite(usdcStaked) && usdcStaked > 0) {
         const tvlText = formatTvlToken(usdcStaked, 'USDC', arcUsd || usdcStaked, lang);
         if (tvlText) {
@@ -98,35 +106,34 @@ export async function applyEvmPoolMetrics({
       }
     } catch (_) {}
   }
-  if (!arcTvlSet && arcUsd > 0) {
+  if (!arcTvlSet && Number(arcUsd) > 0) {
     const tvlText = formatTvlToken(arcUsd, 'USDC', arcUsd, lang);
     if (tvlText) patch('arc_steak_usdc', { tvlText });
   }
   if (arcPreviewHex) {
     const arcRate = scaledRawToAmount(arcPreviewHex, 12, 6);
-    if (Number.isFinite(arcRate) && arcRate > 0) patch('arc_steak_usdc', { rate: arcRate });
+    if (arcRate !== null && Number.isFinite(arcRate) && arcRate > 0) patch('arc_steak_usdc', { rate: arcRate });
   }
 
   // 14. Aave V3 Base USDC
   const baseAaveApy = llamaApy((p) => String(p.chain || '').toLowerCase() === 'base' && p.project === 'aave-v3' && String(p.symbol || '').toUpperCase() === 'USDC');
   if (baseAaveApy !== null) patch('aave_base_usdc', { apy: baseAaveApy, rate: 1.0 });
   const baseUsd = llamaTvlUsd((p) => String(p.chain || '').toLowerCase() === 'base' && p.project === 'aave-v3' && String(p.symbol || '').toUpperCase() === 'USDC');
-  const aaveBaseInfo = settledValue(results.aaveBaseInfoRes);
+  const aaveBaseInfo = settledValue(results.aaveBaseInfoRes) as JsonDict | null;
   if (aaveBaseInfo) {
-    const baseHolders = aaveBaseInfo.data && aaveBaseInfo.data.attributes && aaveBaseInfo.data.attributes.holders
-      ? aaveBaseInfo.data.attributes.holders.count
-      : null;
-    const hCount = Number(baseHolders);
+    const attributes = aaveBaseInfo.data ? (aaveBaseInfo.data as JsonDict).attributes as JsonDict | undefined : undefined;
+    const holders = attributes && attributes.holders ? (attributes.holders as JsonDict).count : null;
+    const hCount = Number(holders);
     if (Number.isFinite(hCount) && hCount > 0) patch('aave_base_usdc', { stakersCount: hCount });
   }
-  if (baseUsd > 0) {
+  if (Number(baseUsd) > 0) {
     const tvlText = formatTvlToken(baseUsd, 'USDC', baseUsd, lang);
     if (tvlText) patch('aave_base_usdc', { tvlText });
   } else {
     const aaveBaseSupply = settledValue(results.aaveBaseSupplyRes);
     if (aaveBaseSupply) {
       try {
-        const usdcSupply = Number(BigInt(aaveBaseSupply)) / 1e6;
+        const usdcSupply = Number(BigInt(String(aaveBaseSupply))) / 1e6;
         if (Number.isFinite(usdcSupply) && usdcSupply > 0) {
           const tvlText = formatTvlToken(usdcSupply, 'USDC', usdcSupply, lang);
           if (tvlText) patch('aave_base_usdc', { tvlText });
@@ -152,14 +159,14 @@ export async function applyEvmPoolMetrics({
   if (ethWethApy !== null) patch('aave_eth_weth', { apy: ethWethApy, rate: 1.0 });
   const ethWethUsd = llamaTvlUsd((p) => p.chain === 'Ethereum' && p.project === 'aave-v3' && String(p.symbol || '').toUpperCase() === 'WETH');
   let ethWethTvlSet = false;
-  const ethWethInfo = settledValue(results.aaveEthWethInfoRes);
+  const ethWethInfo = settledValue(results.aaveEthWethInfoRes) as JsonDict | null;
   if (ethWethInfo) {
     const hCount = Number(ethWethInfo.holders_count || ethWethInfo.holders);
     if (Number.isFinite(hCount) && hCount > 0) patch('aave_eth_weth', { stakersCount: hCount });
     try {
       const supRaw = ethWethInfo.total_supply;
       const ethSupplied = supRaw ? scaledRawToAmount(supRaw, 12, 6) : null;
-      if (Number.isFinite(ethSupplied) && ethSupplied > 0) {
+      if (ethSupplied !== null && Number.isFinite(ethSupplied) && ethSupplied > 0) {
         const tvlText = formatTvlToken(ethSupplied, 'ETH', ethWethUsd, lang);
         if (tvlText) {
           patch('aave_eth_weth', { tvlText });
@@ -168,7 +175,7 @@ export async function applyEvmPoolMetrics({
       }
     } catch (_) {}
   }
-  if (!ethWethTvlSet && ethWethUsd > 0) {
+  if (!ethWethTvlSet && Number(ethWethUsd) > 0) {
     const tvlText = formatUsdCompact(ethWethUsd, lang);
     if (tvlText) patch('aave_eth_weth', { tvlText });
   }
@@ -201,7 +208,7 @@ export async function applyEvmPoolMetrics({
   const susdeApy = llamaApy((p) => p.project === 'ethena-usde' && String(p.symbol || '').toUpperCase() === 'SUSDE');
   if (susdeApy !== null) patch('ethena_susde', { apy: susdeApy });
   const susdeUsd = llamaTvlUsd((p) => p.project === 'ethena-usde' && String(p.symbol || '').toUpperCase() === 'SUSDE');
-  const susdeInfo = settledValue(results.susdeBlockscoutRes);
+  const susdeInfo = settledValue(results.susdeBlockscoutRes) as JsonDict | null;
   if (susdeInfo) {
     const hCount = Number(susdeInfo.holders_count || susdeInfo.holders);
     if (Number.isFinite(hCount) && hCount > 0) patch('ethena_susde', { stakersCount: hCount });
@@ -211,7 +218,7 @@ export async function applyEvmPoolMetrics({
   if (susdeTotalAssets) {
     try {
       const usdeStaked = scaledRawToAmount(susdeTotalAssets, 12, 6);
-      if (Number.isFinite(usdeStaked) && usdeStaked > 0) {
+      if (usdeStaked !== null && Number.isFinite(usdeStaked) && usdeStaked > 0) {
         const tvlText = formatTvlToken(usdeStaked, 'USDe', susdeUsd || usdeStaked, lang);
         if (tvlText) {
           patch('ethena_susde', { tvlText });
@@ -220,7 +227,7 @@ export async function applyEvmPoolMetrics({
       }
     } catch (_) {}
   }
-  if (!susdeTvlSet && susdeUsd > 0) {
+  if (!susdeTvlSet && Number(susdeUsd) > 0) {
     const tvlText = formatTvlToken(susdeUsd, 'USDe', susdeUsd, lang);
     if (tvlText) patch('ethena_susde', { tvlText });
   }
@@ -234,18 +241,17 @@ export async function applyEvmPoolMetrics({
   // 16. Kinetiq kHYPE（HyperEVM）
   const khypeApy = llamaApy((p) => p.project === 'kinetiq-khype' && String(p.symbol || '').toUpperCase() === 'KHYPE');
   if (khypeApy !== null) patch('hyper_khype', { apy: khypeApy });
-  const khypeInfo = settledValue(results.khypeInfoRes);
+  const khypeInfo = settledValue(results.khypeInfoRes) as JsonDict | null;
   if (khypeInfo) {
-    const khypeHolders = khypeInfo.data && khypeInfo.data.attributes && khypeInfo.data.attributes.holders
-      ? khypeInfo.data.attributes.holders.count
-      : null;
+    const attributes = khypeInfo.data ? (khypeInfo.data as JsonDict).attributes as JsonDict | undefined : undefined;
+    const khypeHolders = attributes && attributes.holders ? (attributes.holders as JsonDict).count : null;
     const hCount = Number(khypeHolders || khypeInfo.holders_count);
     if (Number.isFinite(hCount) && hCount > 0) patch('hyper_khype', { stakersCount: hCount });
   }
-  const hyperKhype = settledValue(results.hyperKhypeRes);
-  const hyperKhypeOut = hyperKhype && hyperKhype.data && hyperKhype.data.routeSummary
-    ? hyperKhype.data.routeSummary.amountOut
-    : null;
+  const hyperKhype = settledValue(results.hyperKhypeRes) as JsonDict | null;
+  const hyperKhypeData = hyperKhype && hyperKhype.data ? hyperKhype.data as JsonDict : null;
+  const routeSummary = hyperKhypeData && hyperKhypeData.routeSummary ? hyperKhypeData.routeSummary as JsonDict : null;
+  const hyperKhypeOut = routeSummary ? routeSummary.amountOut : null;
   if (hyperKhypeOut && typeof fromBaseUnits === 'function') {
     const r = Number(fromBaseUnits(String(hyperKhypeOut), 18));
     if (Number.isFinite(r) && r > 0) patch('hyper_khype', { rate: r });
@@ -258,8 +264,8 @@ export async function applyEvmPoolMetrics({
       const supply = scaledRawToAmount(khypeSupply, 12, 6);
       const pool = typeof findPool === 'function' ? findPool('hyper_khype') : null;
       const poolR = pool ? pool.rate : null;
-      const hypeStaked = poolR && poolR > 0 ? (supply / poolR) : supply;
-      if (Number.isFinite(hypeStaked) && hypeStaked > 0) {
+      const hypeStaked = supply !== null && poolR && Number(poolR) > 0 ? (supply / Number(poolR)) : supply;
+      if (hypeStaked !== null && Number.isFinite(hypeStaked) && hypeStaked > 0) {
         const tvlText = formatTvlToken(hypeStaked, 'HYPE', khypeUsd, lang);
         if (tvlText) {
           patch('hyper_khype', { tvlText });
@@ -276,44 +282,73 @@ export async function applyEvmPoolMetrics({
   return { patched: true };
 }
 
+/** Aave V3 稳定币池入参。 */
+interface AaveStablePoolArgs {
+  patch: PoolPatch;
+  llamaApy: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+  llamaTvlUsd: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+  lang: string;
+  poolId: string;
+  chainLabel: string;
+  info: unknown;
+}
+
 /** Aave V3 稳定币池（Ethereum / Arbitrum）：APY 与 TVL 同源 DeFiLlama，持有人数来自 blockscout。 */
-function applyAaveStablePool({ patch, llamaApy, llamaTvlUsd, lang, poolId, chainLabel, info }) {
+function applyAaveStablePool({ patch, llamaApy, llamaTvlUsd, lang, poolId, chainLabel, info }: AaveStablePoolArgs): void {
   const apy = llamaApy((p) => p.chain === chainLabel && p.project === 'aave-v3' && p.symbol === 'USDC');
   if (apy !== null) patch(poolId, { apy, rate: 1.0 });
   const usd = llamaTvlUsd((p) => p.chain === chainLabel && p.project === 'aave-v3' && p.symbol === 'USDC');
-  if (usd > 0) {
+  if (Number(usd) > 0) {
     const tvlText = formatTvlToken(usd, 'USDC', usd, lang);
     if (tvlText) patch(poolId, { tvlText });
   }
   if (info) {
-    const infoHolders = info.data && info.data.attributes && info.data.attributes.holders
-      ? info.data.attributes.holders.count
-      : null;
-    const hCount = Number(infoHolders || info.holders_count);
+    const infoDict = info as JsonDict;
+    const attributes = infoDict.data ? (infoDict.data as JsonDict).attributes as JsonDict | undefined : undefined;
+    const holders = attributes && attributes.holders ? (attributes.holders as JsonDict).count : null;
+    const hCount = Number(holders || infoDict.holders_count);
     if (Number.isFinite(hCount) && hCount > 0) patch(poolId, { stakersCount: hCount });
   }
+}
+
+/** Burrow 资产整形入参。 */
+interface BurrowAssetArgs {
+  patch: PoolPatch;
+  llamaApy: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+  llamaTvlUsd: (predicate: (pool: import('./types.ts').LlamaPoolLike) => boolean) => number | null;
+  lang: string;
+  findPool?: ((poolId: string) => EarnPoolLike | null) | null;
+  poolId: string;
+  rpcRes: unknown;
+  baseDec: number;
+  sym: string;
+  llamaSyms: string[];
+  nearPriceUsd: number | null;
+  burrowAccountsCount: number | null;
 }
 
 /** Burrow：链上 supply 余额（含 extra_decimals）优先，DeFiLlama 只做兜底。 */
 function applyBurrowAsset({
   patch, llamaApy, llamaTvlUsd, lang, poolId, rpcRes, baseDec, sym, llamaSyms, nearPriceUsd, burrowAccountsCount
-}) {
-  const isBurrowProj = (p) => String(p.chain || '').toLowerCase() === 'near' && /burrow|rhea-lend/i.test(String(p.project || ''));
-  const symMatch = (p) => llamaSyms.includes(String(p.symbol || '').toUpperCase());
+}: BurrowAssetArgs): void {
+  const isBurrowProj = (p: import('./types.ts').LlamaPoolLike) => String(p.chain || '').toLowerCase() === 'near' && /burrow|rhea-lend/i.test(String(p.project || ''));
+  const symMatch = (p: import('./types.ts').LlamaPoolLike) => llamaSyms.includes(String(p.symbol || '').toUpperCase());
   let apy = llamaApy((p) => isBurrowProj(p) && symMatch(p));
   const llamaUsd = llamaTvlUsd((p) => isBurrowProj(p) && symMatch(p));
-  const fields = {};
-  const asset = settledValue(rpcRes);
+  const fields: Record<string, unknown> = {};
+  const asset = settledValue(rpcRes) as JsonDict | null;
   if (asset && typeof asset === 'object') {
     fields.rate = 1.0;
     if (apy === null) apy = apyFromSupplyApr(asset.supply_apr);
-    const supBal = asset.supplied && asset.supplied.balance;
+    const supplied = asset.supplied as JsonDict | undefined;
+    const supBal = supplied ? supplied.balance : undefined;
     if (supBal) {
       try {
-        const totalDec = baseDec + Number((asset.config && asset.config.extra_decimals) || 0);
+        const assetConfig = asset.config as JsonDict | undefined;
+        const totalDec = baseDec + Number((assetConfig && assetConfig.extra_decimals) || 0);
         const shift = Math.max(0, totalDec - 6);
         const suppliedAmt = scaledRawToAmount(supBal, shift, 6);
-        if (Number.isFinite(suppliedAmt) && suppliedAmt > 0) {
+        if (suppliedAmt !== null && Number.isFinite(suppliedAmt) && suppliedAmt > 0) {
           fields.tvlTokenAmount = suppliedAmt;
           const isUsdStable = sym === 'USDT' || sym === 'USDC';
           const unitPx = isUsdStable ? 1.0 : (sym === 'NEAR' ? nearPriceUsd : null);
@@ -325,7 +360,7 @@ function applyBurrowAsset({
       } catch (_) {}
     }
   }
-  if (!fields.tvlText && llamaUsd > 0) {
+  if (!fields.tvlText && Number(llamaUsd) > 0) {
     if (sym === 'USDT' || sym === 'USDC') {
       fields.tvlTokenAmount = llamaUsd;
       fields.tvlUsd = llamaUsd;

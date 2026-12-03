@@ -2,7 +2,7 @@
 // 断言 code 命中、数字/地址注入、未知 code 返回 null（调用方保留原错误），并验证旧分片真实接线。
 import { createRequire } from 'node:module';
 import { describe, it, expect } from 'vitest';
-import { describeEarnError } from '../../src/domain/earn/errors.mjs';
+import { describeEarnError } from '../../src/domain/earn/errors.ts';
 
 const require = createRequire(import.meta.url);
 const contracts = require('../../src/app-bundle.js').contracts;

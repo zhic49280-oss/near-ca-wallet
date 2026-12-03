@@ -107,7 +107,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
 
   // 170 Earn 质押/赎回与 200 Solana 租金回收的防重入忙态锁已迁入 Domain（earn-controller / tools-ui-controller）：
   // 真实行为断言在 verifySecurityAuth 之前即持有忙态锁，并发二次调用被拒绝，且结束后释放。
-  const { createEarnController } = require('../src/domain/earn/earn-controller.mjs');
+  const { createEarnController } = require('../src/domain/earn/earn-controller.ts');
   const stakeEvents = [];
   let releaseStakeAuth;
   const stakeCtrl = createEarnController({

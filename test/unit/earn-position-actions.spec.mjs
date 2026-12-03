@@ -6,26 +6,26 @@ import {
   buildEarnPositionItems,
   readErc20PositionBalance,
   EARN_POSITION_DUST
-} from '../../src/domain/earn/position-items.mjs';
+} from '../../src/domain/earn/position-items.ts';
 import {
   planEarnPositionAction,
   resolveEarnActionChain,
   buildEarnRedeemPreviewView,
   assertEarnTxHash
-} from '../../src/domain/earn/actions.mjs';
+} from '../../src/domain/earn/actions.ts';
 import {
   buildStakePreflightPlan,
   assertStakePreconditions,
   resolveStakeGasReserve
-} from '../../src/domain/earn/execute.mjs';
+} from '../../src/domain/earn/execute.ts';
 import {
   buildEarnLockupNotice,
   resolvePoolStakersText,
   resolveEarnPoolMinStake,
   computeEarnOutputAmount
-} from '../../src/domain/earn/pools.mjs';
-import { apyFromValidatorMetrics, apyFromRewardPerSecond } from '../../src/domain/earn/metrics-core.mjs';
-import { formatTvlToken } from '../../src/domain/earn/format-metrics.mjs';
+} from '../../src/domain/earn/pools.ts';
+import { apyFromValidatorMetrics, apyFromRewardPerSecond } from '../../src/domain/earn/metrics-core.ts';
+import { formatTvlToken } from '../../src/domain/earn/format-metrics.ts';
 
 const t = (zh) => zh;
 

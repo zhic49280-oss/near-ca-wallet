@@ -6,7 +6,7 @@
 import { mountPanel } from './mount-panel.mjs';
 import { EarnPoolsPanel } from '../components/EarnPoolsPanel.jsx';
 import { $, ensureEthersLoaded, escapeHtml, formatBal, getContracts, getState, getTokens, isValidHttpsUrl, setHtmlIfChanged, shortenAddr, showToast, t } from './legacy-core.mjs';
-import * as earnDomain from '../../domain/earn/index.mjs';
+import * as earnDomain from '../../domain/earn/index.ts';
 import { EARN_API } from './earn.mjs';
 import {
   getEarnPoolAvailableBalance as domainGetEarnPoolAvailableBalance,
@@ -16,7 +16,7 @@ import {
   formatLockTierLabel as domainFormatLockTierLabel,
   formatPoolApyText as domainFormatPoolApyText,
   formatPoolStakersText as domainFormatPoolStakersText
-} from '../../domain/earn/ui-helpers.mjs';
+} from '../../domain/earn/ui-helpers.ts';
 const root = globalThis;
 
   const __earnPorts = {

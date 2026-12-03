@@ -2,10 +2,11 @@
 // 依赖规则：不得依赖 UI / Chains / Infra，也不接收钱包或私钥；RPC 读取、PDA/指令构造、签名广播
 // 全部由调用方（旧分片 = Chains 端口的过渡载体）完成。
 // 本模块只输出纯决策：选哪条退出路径、参数与最小输出、冷却/到期判定、时间戳单位换算。
-import { EarnExecuteError, WRAP_NEAR_CONTRACT, assertNativeGas, toRawUnits } from './execute.mjs';
+import { EarnExecuteError, WRAP_NEAR_CONTRACT, assertNativeGas, toRawUnits } from './execute.ts';
+import type { EarnPoolLike, JsonDict } from './types.ts';
 
 /** NEAR 流动性质押池 -> LST 合约（一键退出用）。 */
-export const NEAR_LST_CONTRACTS = Object.freeze({
+export const NEAR_LST_CONTRACTS: Readonly<Record<string, string>> = Object.freeze({
   rhea_rnear: 'lst.rhealab.near',
   metapool_stnear: 'meta-pool.near',
   linear_near: 'linear-protocol.near',
@@ -13,7 +14,7 @@ export const NEAR_LST_CONTRACTS = Object.freeze({
 });
 
 /** 允许直接调用解质押方法的 NEAR LST 合约白名单（含 xRHEA，只能走 planNearLstAction 专用分支）。 */
-export const NEAR_LST_ALLOWED_CONTRACTS = Object.freeze([
+export const NEAR_LST_ALLOWED_CONTRACTS: readonly string[] = Object.freeze([
   'lst.rhealab.near',
   'meta-pool.near',
   'linear-protocol.near',
@@ -45,12 +46,12 @@ export const JUPITER_UNSTAKE_COOLDOWN_DAYS = 30;
 
 const MS_PER_DAY = 86_400_000;
 
-function asFinite(value, fallback = 0) {
+function asFinite(value: unknown, fallback = 0): number {
   const num = Number(value);
   return Number.isFinite(num) ? num : fallback;
 }
 
-function asBigInt(value) {
+function asBigInt(value: unknown): bigint {
   try {
     return BigInt(String(value === undefined || value === null ? '0' : value));
   } catch (_) {
@@ -58,7 +59,7 @@ function asBigInt(value) {
   }
 }
 
-function requireSupportedLstContract(contractId) {
+function requireSupportedLstContract(contractId: unknown): string {
   const cid = String(contractId || '').trim();
   if (!NEAR_LST_ALLOWED_CONTRACTS.includes(cid)) {
     throw new EarnExecuteError('EARN_LST_UNSUPPORTED', `Unsupported NEAR LST contract: ${cid}`, { contractId: cid });
@@ -67,21 +68,21 @@ function requireSupportedLstContract(contractId) {
 }
 
 /** 供旧层在签名/密钥整理之前先做合约白名单校验（保持原有错误优先级）。 */
-export function assertSupportedNearLstContract(contractId) {
+export function assertSupportedNearLstContract(contractId: unknown): string {
   return requireSupportedLstContract(contractId);
 }
 
 /** LST 解质押的 NEAR Gas 下限校验（0.03 NEAR）。 */
-export function assertNearLstGas(nearBalance) {
+export function assertNearLstGas(nearBalance: unknown): number {
   return assertNativeGas({ chainLabel: 'NEAR', available: nearBalance, required: NEAR_GAS_RESERVE_LST });
 }
 
 /** oRHEA 领取的 NEAR Gas 下限校验（0.03 NEAR）。 */
-export function assertRheaClaimGas(nearBalance) {
+export function assertRheaClaimGas(nearBalance: unknown): number {
   return assertNativeGas({ chainLabel: 'NEAR', available: nearBalance, required: NEAR_GAS_RESERVE_RHEA_CLAIM });
 }
 
-function requirePositiveRawAmount(amount, decimals, label) {
+function requirePositiveRawAmount(amount: unknown, decimals: number, label: string): string {
   const raw = toRawUnits(amount, decimals);
   if (!/^\d+$/.test(raw) || BigInt(raw) <= 0n) {
     throw new EarnExecuteError('EARN_AMOUNT_INVALID', `${label} must be positive`, { amount, decimals });
@@ -93,15 +94,28 @@ function requirePositiveRawAmount(amount, decimals, label) {
  * 最小输出：按滑点向下取整（与既有 Ref/CLMM 报价口径一致）；无有效报价时退回 '1'（旧层既有行为，
  * 不由本层伪造更“安全”的数字）。
  */
-export function applySlippageFloor(amountRaw, slippageBps = 100) {
+export function applySlippageFloor(amountRaw: unknown, slippageBps: unknown = 100): string {
   const out = asBigInt(amountRaw);
   if (out <= 0n) return '0';
   const clamped = Math.max(1, Math.min(5000, asFinite(slippageBps, 100)));
   return ((out * BigInt(10000 - clamped)) / 10000n).toString();
 }
 
+/** Meta Pool liquid_unstake 报价计划。 */
+export interface NearLstQuote {
+  receiverId: string;
+  methodName: string;
+  argsObj: { st_near_amount: string };
+  contractId: string;
+  action: string;
+}
+
 /** Meta Pool liquid_unstake 需要先 view 报价；返回 null 表示该动作不需要报价（旧层据此决定是否发 RPC）。 */
-export function planNearLstQuote({ contractId, action = 'unstake_all', amount = null } = {}) {
+export function planNearLstQuote({
+  contractId,
+  action = 'unstake_all',
+  amount = null
+}: { contractId?: unknown; action?: unknown; amount?: unknown } = {}): NearLstQuote | null {
   const cid = requireSupportedLstContract(contractId);
   if (cid === NEAR_XTOKEN_CONTRACT) return null;
   if (String(action || 'unstake_all') !== 'liquid_unstake') return null;
@@ -118,6 +132,18 @@ export function planNearLstQuote({ contractId, action = 'unstake_all', amount = 
   };
 }
 
+/** NEAR LST 解质押/提取动作计划。 */
+export interface NearLstAction {
+  contractId: string;
+  requestedAction: string;
+  methodName: string;
+  argsObj: Record<string, unknown>;
+  argsJson: string;
+  gas: string;
+  depositYocto: string;
+  minExpectedNearRaw: string | null;
+}
+
 /**
  * NEAR LST 解质押/提取决策：返回要调用的方法、参数、Gas 与存储押金。
  * estimateNearRaw 为 planNearLstQuote 换回的报价（无报价命中兜底 '1'，与旧行为一致）。
@@ -128,14 +154,20 @@ export function planNearLstAction({
   amount = null,
   requestId = null,
   estimateNearRaw = null
-} = {}) {
+}: {
+  contractId?: unknown;
+  action?: unknown;
+  amount?: unknown;
+  requestId?: unknown;
+  estimateNearRaw?: unknown;
+} = {}): NearLstAction {
   const cid = requireSupportedLstContract(contractId);
   const requested = String(action || 'unstake_all');
   let methodName = requested;
-  let argsObj = {};
+  let argsObj: Record<string, unknown> = {};
   let depositYocto = '0';
   let gas = NEAR_LST_GAS;
-  let minExpectedNearRaw = null;
+  let minExpectedNearRaw: string | null = null;
 
   if (cid === NEAR_XTOKEN_CONTRACT) {
     // xtoken.rhealab.near 的方法都是 #[payable]，需要 1 yocto 押金。
@@ -182,11 +214,50 @@ export function planNearLstAction({
   };
 }
 
+/** NEAR LST 退出路径（Ref 市价换回 wNEAR）。 */
+export interface NearRefExit {
+  venue: 'near-ref';
+  poolId: string | undefined;
+  tokenIn: string;
+  tokenOut: string;
+  amount: number;
+  amountRaw: string;
+  decimals: number;
+  slippageBps: number;
+}
+
+/** Solana LST 退出路径（Jupiter）。 */
+export interface SolJupiterExit {
+  venue: 'sol-jupiter';
+  poolId: string | undefined;
+  inputMint: string;
+  amount: number;
+  amountRaw: string;
+  decimals: number;
+  slippageBps: number;
+}
+
+/** EVM / HyperEVM LST 退出路径（DEX 聚合）。 */
+export interface EvmDexExit {
+  venue: 'evm-dex';
+  poolId: string | undefined;
+  chain: string | undefined;
+  srcToken: string | undefined;
+  amount: number;
+  amountRaw: string;
+  decimals: number;
+  slippageBps: number;
+}
+
 /**
  * 流动性质押代币极速退出的路径选择：NEAR 走 Ref、Solana 走 Jupiter、EVM/HyperEVM 走 DEX 聚合。
  * 目标代币常量（wNEAR / WSOL / 原生哨兵）由调用方按链补齐，本层只决定路径与金额。
  */
-export function planLiquidStakeExit({ pool, amount, slippageBps = 100 } = {}) {
+export function planLiquidStakeExit({
+  pool,
+  amount,
+  slippageBps = 100
+}: { pool?: EarnPoolLike | null; amount?: unknown; slippageBps?: unknown } = {}): NearRefExit | SolJupiterExit | EvmDexExit {
   if (!pool) throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Staking pool is required for exit');
   const amt = Number(amount);
   if (!Number.isFinite(amt) || amt <= 0) {
@@ -195,7 +266,7 @@ export function planLiquidStakeExit({ pool, amount, slippageBps = 100 } = {}) {
   const bps = asFinite(slippageBps, 100);
 
   if (pool.chain === 'near') {
-    const lstContract = NEAR_LST_CONTRACTS[pool.id];
+    const lstContract = NEAR_LST_CONTRACTS[String(pool.id)];
     if (!lstContract) {
       throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Instant swap exit unsupported for this NEAR pool', { poolId: pool.id });
     }
@@ -239,6 +310,15 @@ export function planLiquidStakeExit({ pool, amount, slippageBps = 100 } = {}) {
   throw new EarnExecuteError('EARN_UNSTAKE_UNSUPPORTED', 'Exit not supported for this pool', { poolId: pool.id, chain: pool.chain });
 }
 
+/** Jupiter DAO 退出决策结果。 */
+export interface JupiterDaoExitPlan {
+  poolId: string;
+  step: string;
+  instruction: string;
+  cooldownDays?: number;
+  endsAtSec?: number;
+}
+
 /**
  * Jupiter DAO 解锁/提取决策：
  * - 永久锁仓中 -> 先 toggle_max_lock(false) 开启 30 天冷却；
@@ -252,7 +332,13 @@ export function planJupiterDaoExit({
   escrowEndsAtSec = 0,
   isMaxLock = false,
   nowSec = 0
-} = {}) {
+}: {
+  action?: string;
+  amountRaw?: unknown;
+  escrowEndsAtSec?: unknown;
+  isMaxLock?: boolean;
+  nowSec?: unknown;
+} = {}): JupiterDaoExitPlan {
   const amount = asBigInt(amountRaw);
   if (amount <= 0n) {
     throw new EarnExecuteError('EARN_JUP_EMPTY', 'No locked JUP in Jupiter DAO escrow', { amountRaw: String(amountRaw) });
@@ -280,7 +366,7 @@ export function planJupiterDaoExit({
  * Rhea oRHEA 释放时间戳单位归一：< 1e10 视为秒，< 1e13 视为毫秒，其余视为纳秒。
  * 返回毫秒；无法识别返回 0（调用方据此判定不可领取，绝不猜一个到期时间）。
  */
-export function normalizeRheaReleaseTimestampMs(raw) {
+export function normalizeRheaReleaseTimestampMs(raw: unknown): number {
   const value = asBigInt(raw);
   if (value <= 0n) return 0;
   if (value < 10_000_000_000n) return Number(value) * 1000;
@@ -288,18 +374,16 @@ export function normalizeRheaReleaseTimestampMs(raw) {
   return Number(value / 1_000_000n);
 }
 
-function rheaEntryMatured(entry, detail, nowMs) {
-  const lockDays = asFinite(entry && entry.conversion_strategy && entry.conversion_strategy.Oneshot
-    ? entry.conversion_strategy.Oneshot.lock_period_days
-    : (detail && detail.lock_period_days), 0);
-  const startMs = asFinite(detail ? detail.start_time_ms : 0, 0) || asFinite(entry ? entry.start_time_ms : 0, 0);
+function rheaEntryMatured(entry: JsonDict, detail: JsonDict, nowMs: number): boolean {
+  const strategy = entry.conversion_strategy as JsonDict | undefined;
+  const oneshot = strategy && strategy.Oneshot ? strategy.Oneshot as JsonDict : undefined;
+  const lockDays = asFinite(oneshot
+    ? oneshot.lock_period_days
+    : detail.lock_period_days, 0);
+  const startMs = asFinite(detail.start_time_ms, 0) || asFinite(entry.start_time_ms, 0);
   if (startMs > 0 && lockDays > 0) return startMs + lockDays * MS_PER_DAY <= nowMs;
-  const rawRelease = detail
-    ? (detail.release_timestamp ?? detail.unlock_time ?? detail.end_timestamp)
-    : undefined;
-  const fallbackRelease = entry
-    ? (entry.release_timestamp ?? entry.unlock_time ?? entry.end_timestamp)
-    : undefined;
+  const rawRelease = detail.release_timestamp ?? detail.unlock_time ?? detail.end_timestamp;
+  const fallbackRelease = entry.release_timestamp ?? entry.unlock_time ?? entry.end_timestamp;
   const releaseMs = normalizeRheaReleaseTimestampMs(rawRelease ?? fallbackRelease ?? '0');
   if (releaseMs <= 0) return false;
   return releaseMs <= nowMs;
@@ -309,23 +393,34 @@ function rheaEntryMatured(entry, detail, nowMs) {
  * 从 orhea-conv get_account 结果里挑出已到期未领取的 conversion id。
  * 已领取 / 已撤回 / 已领完（source - claimed <= 0）一律跳过；结构异常条目静默忽略（不猜 id）。
  */
-export function resolveRheaClaimableIds({ account, nowMs = 0 } = {}) {
-  const entries = Array.isArray(account)
-    ? account.map((c, idx) => [c && (c.conversion_id ?? c.id) !== undefined ? (c.conversion_id ?? c.id) : idx, c])
-    : (account && typeof account === 'object'
-      ? (Array.isArray(account.conversions)
-        ? account.conversions.map((c, idx) => [c && (c.conversion_id ?? c.id) !== undefined ? (c.conversion_id ?? c.id) : idx, c])
-        : (account.conversions && typeof account.conversions === 'object' ? Object.entries(account.conversions) : []))
-      : []);
+export function resolveRheaClaimableIds({ account, nowMs = 0 }: { account?: unknown; nowMs?: unknown } = {}): string[] {
+  let entries: Array<[unknown, unknown]> = [];
+  if (Array.isArray(account)) {
+    entries = (account as JsonDict[]).map((c, idx) => [
+      c && (c.conversion_id ?? c.id) !== undefined ? (c.conversion_id ?? c.id) : idx,
+      c
+    ]);
+  } else if (account && typeof account === 'object') {
+    const acc = account as JsonDict;
+    if (Array.isArray(acc.conversions)) {
+      entries = (acc.conversions as JsonDict[]).map((c, idx) => [
+        c && (c.conversion_id ?? c.id) !== undefined ? (c.conversion_id ?? c.id) : idx,
+        c
+      ]);
+    } else if (acc.conversions && typeof acc.conversions === 'object') {
+      entries = Object.entries(acc.conversions as JsonDict);
+    }
+  }
   const now = asFinite(nowMs, 0);
-  const ids = [];
-  for (const [entryId, entry] of entries) {
-    if (!entry || typeof entry !== 'object') continue;
+  const ids: string[] = [];
+  for (const [entryId, rawEntry] of entries) {
+    if (!rawEntry || typeof rawEntry !== 'object') continue;
+    const entry = rawEntry as JsonDict;
     const statusLower = String(entry.status || '').toLowerCase();
     if (entry.is_withdrawn === true || entry.withdrawn === true || statusLower === 'withdrawn' || statusLower === 'claimed') {
       continue;
     }
-    const detail = (entry.conversion_detail && typeof entry.conversion_detail === 'object') ? entry.conversion_detail : entry;
+    const detail = (entry.conversion_detail && typeof entry.conversion_detail === 'object') ? entry.conversion_detail as JsonDict : entry;
     const cid = entry.conversion_id ?? entry.id ?? entryId;
     if (cid === undefined || cid === null) continue;
     try {
@@ -338,8 +433,19 @@ export function resolveRheaClaimableIds({ account, nowMs = 0 } = {}) {
   return ids;
 }
 
+/** oRHEA 领取计划。 */
+export interface RheaClaimPlan {
+  contractId: string;
+  methodName: string;
+  argsJson: string;
+  gas: string;
+  depositYocto: string;
+  claimedCount: number;
+  conversionIds: string[];
+}
+
 /** 领取调用计划：多条走 batch_claim（Gas 更高），单条走 claim。 */
-export function planRheaClaim({ accountId, conversionIds = [] } = {}) {
+export function planRheaClaim({ accountId, conversionIds = [] }: { accountId?: unknown; conversionIds?: unknown[] } = {}): RheaClaimPlan {
   const ids = (Array.isArray(conversionIds) ? conversionIds : [])
     .filter((x) => x !== undefined && x !== null && x !== '')
     .map((x) => String(x));

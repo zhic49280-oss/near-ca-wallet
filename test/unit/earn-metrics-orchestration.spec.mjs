@@ -6,7 +6,7 @@ import {
   mergeLlamaPoolsSnapshot,
   runTasksWithLimit,
   settleWithin
-} from '../../src/domain/earn/metrics.mjs';
+} from '../../src/domain/earn/metrics.ts';
 
 const delay = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms));
 

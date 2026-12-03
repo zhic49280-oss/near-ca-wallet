@@ -1,5 +1,5 @@
 // UI 层 · Earn 质押/赎回页编排（迁移自 legacy/modules/earn.mjs）。
-// 编排/状态机/防重入锁/前置校验/步进器协同全在 src/domain/earn/earn-controller.mjs；本模块只做
+// 编排/状态机/防重入锁/前置校验/步进器协同全在 src/domain/earn/earn-controller.ts；本模块只做
 // 「Domain 计划 → Preact 面板/DOM 端口」的落笔与交互转发（列表卡片兜底模板只在无框架的 Node 测试里生效）。
 // 宿主依赖（State/合约目录/格式化/面板挂载/路由/鉴权）由 src/app/store/earn-wiring.mjs 注入；
 // 模块不再向 globalThis 发布桥。169 经 surface 的 getEarnCtrl() 取控制器，名字保持不变。

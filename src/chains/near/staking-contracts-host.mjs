@@ -23,7 +23,7 @@ export function createNearStakingContractsHost(opts, peers) {
   const requireNearAccountChains = (...args) => peers.requireNearAccountChains(...args);
   const nearRpcPostAsync = (...args) => peers.nearRpcPostAsync(...args);
     // ==================== On-Chain Staking 指标（Meta Pool / Rhea / Jito / Lido / Aave / Burrow …） ====================
-    // 唯一实现：Domain src/domain/earn/metrics.mjs + Chains src/chains/near/staking-metrics.mjs。
+    // 唯一实现：Domain src/domain/earn/metrics.ts + Chains src/chains/near/staking-metrics.mjs。
     const _earnMetricsWarned = false;
     function requireEarnMetrics(feature) {
       const mod = typeof rt.getDomainPort === 'function' ? rt.getDomainPort('earnMetrics') : null;
@@ -87,7 +87,7 @@ export function createNearStakingContractsHost(opts, peers) {
       return getStakingMetricsRunner()(opts);
     }
     // ==================== Multi-Chain Staking Execution ====================
-    // 唯一实现：Domain src/domain/earn/execute.mjs + Chains src/chains/near/{staking,staking-exec}.mjs。
+    // 唯一实现：Domain src/domain/earn/execute.ts + Chains src/chains/near/{staking,staking-exec}.mjs。
     function requireStakingExecChains() {
       const mod = stakingExecModule;
       if (mod) return mod;

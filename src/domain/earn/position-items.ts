@@ -3,12 +3,13 @@
 // 阈值、动作类型与标题全部在这里判定，旧分片只负责把结果推给 Preact 面板（DOM/class 零改动）。
 // 不伪造数据：余额缺失或低于粉尘阈值一律不出行，金额格式化缺值显示 `--`。
 
-import { partitionStakingPositionAmounts } from './available.mjs';
+import { partitionStakingPositionAmounts } from './available.ts';
+import type { EarnAmountFormatter, EarnTranslator, JsonDict } from './types.ts';
 
-const DEFAULT_T = (_zh, en) => en;
+const DEFAULT_T: EarnTranslator = (_zh, en) => en;
 
 /** 与旧层 formatBal 完全同口径：缺失 `--`、0 显示 `0`、极小值科学计数、其余去尾零。 */
-export function defaultFormatAmount(value, maxDec = 6) {
+export function defaultFormatAmount(value: unknown, maxDec = 6): string {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '--';
   const num = Number(value);
   if (num === 0) return '0';
@@ -22,17 +23,47 @@ export const EARN_POSITION_DUST = Object.freeze({
   SMALL: 0.0001
 });
 
+/** 单条持仓视图行（Preact 面板直接渲染）。 */
+export interface EarnPositionItem {
+  symbol: string;
+  chain: string;
+  title: string;
+  subtitle: string;
+  amountText: string;
+  actionType: string;
+  actionTarget: string;
+  actionLabel: string;
+}
+
+/** 持仓行动作（无动作时为空字符串字段）。 */
+interface NearPositionAction {
+  type?: string;
+  target?: unknown;
+  label?: string;
+}
+
+/** NEAR 钱包字段里的四类非验证节点持仓规格。 */
+interface NearPositionSpec {
+  min: number;
+  sym: string;
+  chain: (vp: JsonDict) => string;
+  title: (vp: JsonDict, sym: string) => string;
+  sub: (vp: JsonDict, sym: string, t: EarnTranslator) => string;
+  amount: (vp: JsonDict, sym: string, formatBal: EarnAmountFormatter) => string;
+  action: (vp: JsonDict, sym: string, t: EarnTranslator) => NearPositionAction | null;
+}
+
 /** NEAR 钱包字段里的四类非验证节点持仓：只有阈值/文案/动作不同，用一张表描述。 */
-export const EARN_NEAR_POSITION_SPECS = Object.freeze({
+export const EARN_NEAR_POSITION_SPECS: Readonly<Record<string, NearPositionSpec>> = Object.freeze({
   lock_convert: {
     min: 0.00001,
     sym: 'oRHEA',
-    chain: (vp) => vp.chain || 'near',
-    title: (vp) => vp.poolId || 'Rhea oRHEA Convert',
+    chain: (vp) => String(vp.chain || 'near'),
+    title: (vp) => String(vp.poolId || 'Rhea oRHEA Convert'),
     sub: (vp, sym, t) => t('锁仓兑换中', 'Locked Converting'),
     amount: (vp, sym, formatBal) => `${formatBal(vp.totalAmount, 4)} ${sym}`,
     action: (vp, sym, t) => (Boolean(vp.canClaim) && Array.isArray(vp.claimableIds) && vp.claimableIds.length > 0)
-      ? { type: 'orhea_claim', target: vp.claimableIds.join(','), label: t('领取 RHEA', 'Claim') }
+      ? { type: 'orhea_claim', target: (vp.claimableIds as unknown[]).join(','), label: t('领取 RHEA', 'Claim') }
       : null
   },
   xrhea_unstake: {
@@ -50,7 +81,7 @@ export const EARN_NEAR_POSITION_SPECS = Object.freeze({
     min: 0.0001,
     sym: 'NEAR',
     chain: () => 'near',
-    title: (vp) => vp.contractId || 'NEAR LST',
+    title: (vp) => String(vp.contractId || 'NEAR LST'),
     sub: (vp, sym, t) => t('解质押冷却中', 'Unbonding'),
     amount: (vp, sym, formatBal) => `${formatBal(vp.totalAmount, 4)} NEAR`,
     action: (vp, sym, t) => (vp.canWithdraw && vp.contractId)
@@ -64,12 +95,20 @@ export const EARN_NEAR_POSITION_SPECS = Object.freeze({
     title: (vp, sym) => `Burrow ${sym}`,
     sub: (vp, sym, t) => t('Burrow 活期存款', 'Burrow Supply Position'),
     amount: (vp, sym, formatBal) => `${formatBal(vp.totalAmount, 4)} ${sym}`,
-    action: (vp, sym, t) => ({ type: 'burrow_withdraw', target: `${vp.tokenContract || 'wrap.near'}|${vp.decimals || 24}`, label: t('提取', 'Withdraw') })
+    action: (vp, sym, t) => ({ type: 'burrow_withdraw', target: `${String(vp.tokenContract || 'wrap.near')}|${String(vp.decimals || 24)}`, label: t('提取', 'Withdraw') })
   }
 });
 
+/** NEAR LST 合约表条目。 */
+export interface NearLstContract {
+  cid: string;
+  sym: string;
+  name: string;
+  actionType: string;
+}
+
 /** NEAR 钱包里以 NEP-141 余额形式存在的 LST 合约表（余额来自 wallet.nearNep141Balances[cid].formatted）。 */
-export const EARN_NEAR_LST_CONTRACTS = Object.freeze([
+export const EARN_NEAR_LST_CONTRACTS: readonly NearLstContract[] = Object.freeze([
   Object.freeze({ cid: 'lst.rhealab.near', sym: 'rNEAR', name: 'Rhea Staked NEAR', actionType: 'near_lst_unstake' }),
   Object.freeze({ cid: 'xtoken.rhealab.near', sym: 'xRHEA', name: 'Staked RHEA', actionType: 'xrhea_unstake' }),
   Object.freeze({ cid: 'meta-pool.near', sym: 'stNEAR', name: 'Meta Pool stNEAR', actionType: 'near_lst_unstake' }),
@@ -77,16 +116,35 @@ export const EARN_NEAR_LST_CONTRACTS = Object.freeze([
   Object.freeze({ cid: 'v2-nearx.stader-labs.near', sym: 'NearX', name: 'Stader NearX', actionType: 'near_lst_unstake' })
 ]);
 
+/** Solana LST mint 表条目。 */
+export interface SolLstMint {
+  poolId: string;
+  mint: string;
+  sym: string;
+  name: string;
+}
+
 /** Solana LST mint 表（余额来自 wallet.splBalances[mint]）。 */
-export const EARN_SOL_LST_MINTS = Object.freeze([
+export const EARN_SOL_LST_MINTS: readonly SolLstMint[] = Object.freeze([
   Object.freeze({ poolId: 'jito_sol', mint: 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn', sym: 'JitoSOL', name: 'Jito Liquid Staking' }),
   Object.freeze({ poolId: 'jupiter_sol', mint: 'jupSoLaHXQiZZTSfEWMTRRgpnyFm8f6sZdosWBjx93v', sym: 'jupSOL', name: 'Jupiter Staked SOL' }),
   Object.freeze({ poolId: 'marinade_msol', mint: 'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So', sym: 'mSOL', name: 'Marinade Staked SOL' }),
   Object.freeze({ poolId: 'sanctum_inf', mint: '5oVNBeEEQvYi1cX3ir8Dx5n1P7pdxydbGF2X4TxVusJm', sym: 'INF', name: 'Sanctum Infinity' })
 ]);
 
+/** EVM 静态持仓表条目。 */
+export interface EvmPositionSpec {
+  chain: string;
+  contract: string;
+  sym: string;
+  title: string;
+  subtitle: string;
+  poolId: string;
+  actionType: string;
+}
+
 /** EVM 静态持仓表：钱包里没有实时 evmStakingPositions 时按 ERC-20 余额兜底展示。 */
-export const EARN_EVM_POSITION_SPECS = Object.freeze([
+export const EARN_EVM_POSITION_SPECS: readonly EvmPositionSpec[] = Object.freeze([
   Object.freeze({ chain: 'eth', contract: '0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84', sym: 'stETH', title: 'Lido Staked ETH', subtitle: 'Ethereum · Lido', poolId: 'lido_steth', actionType: 'lst_exit' }),
   Object.freeze({ chain: 'eth', contract: '0x9D39A5DE30e57443BfF2A8307A4256c8797A3497', sym: 'sUSDe', title: 'Ethena Staked USDe', subtitle: 'Ethereum · Ethena', poolId: 'ethena_susde', actionType: 'erc4626_cooldown' }),
   Object.freeze({ chain: 'eth', contract: '0x98C23E9d8f34FEFb1B7BD6a91B7FF122F4e16F5c', sym: 'aEthUSDC', title: 'Aave V3 Ethereum USDC', subtitle: 'Ethereum · Aave V3', poolId: 'aave_eth_usdc', actionType: 'aave_withdraw' }),
@@ -101,52 +159,57 @@ export const EARN_EVM_POSITION_SPECS = Object.freeze([
  * ERC-20 余额读取：同时支持嵌套 `erc20Balances[chain][contract]` 与扁平 `erc20Balances[`${chain}_${contract}`]`。
  * 非有限数字一律 0（旧层同口径）；地址大小写不敏感。
  */
-export function readErc20PositionBalance({ erc20Balances, chain, contract } = {}) {
+export function readErc20PositionBalance({
+  erc20Balances,
+  chain,
+  contract
+}: { erc20Balances?: JsonDict | null; chain?: unknown; contract?: unknown } = {}): number {
   if (!erc20Balances || !chain || !contract) return 0;
   const chainKey = String(chain).toLowerCase();
   const addr = String(contract).toLowerCase();
-  const nested = erc20Balances[chainKey] ? erc20Balances[chainKey][addr] : undefined;
+  const chainMap = erc20Balances[chainKey] as JsonDict | undefined;
+  const nested = chainMap ? chainMap[addr] : undefined;
   if (typeof nested === 'number' && Number.isFinite(nested)) return nested;
   const flat = erc20Balances[`${chainKey}_${addr}`];
   if (typeof flat === 'number' && Number.isFinite(flat)) return flat;
   return 0;
 }
 
-function pushItem(items, base) {
+function pushItem(items: EarnPositionItem[], base: Partial<EarnPositionItem>): void {
   items.push({
     actionType: '',
     actionTarget: '',
     actionLabel: '',
     ...base
-  });
+  } as EarnPositionItem);
 }
 
 /** NEAR 验证节点 / oRHEA / xRHEA / NEAR LST / Burrow 五类 NEAR 侧持仓。 */
-function collectNearPositions(items, wallet, t, formatBal) {
-  const validators = Array.isArray(wallet.nearStakingPositions) ? wallet.nearStakingPositions : [];
+function collectNearPositions(items: EarnPositionItem[], wallet: JsonDict, t: EarnTranslator, formatBal: EarnAmountFormatter): void {
+  const validators = Array.isArray(wallet.nearStakingPositions) ? (wallet.nearStakingPositions as JsonDict[]) : [];
   for (const vp of validators) {
     if (!vp) continue;
-    const spec = EARN_NEAR_POSITION_SPECS[vp.type];
+    const spec = EARN_NEAR_POSITION_SPECS[String(vp.type)];
     if (spec) {
-      if (!(vp.totalAmount > spec.min)) continue;
-      const sym = vp.symbol || spec.sym;
+      if (!(Number(vp.totalAmount) > spec.min)) continue;
+      const sym = String(vp.symbol || spec.sym);
       const act = spec.action(vp, sym, t) || {};
       pushItem(items, {
         symbol: sym,
         chain: spec.chain(vp),
-        title: vp.title || spec.title(vp, sym),
-        subtitle: vp.subtitle || spec.sub(vp, sym, t),
+        title: String(vp.title || spec.title(vp, sym)),
+        subtitle: String(vp.subtitle || spec.sub(vp, sym, t)),
         amountText: spec.amount(vp, sym, formatBal),
-        actionType: act.type || '',
-        actionTarget: act.target || '',
-        actionLabel: act.label || ''
+        actionType: String(act.type || ''),
+        actionTarget: act.target === undefined || act.target === null ? '' : String(act.target),
+        actionLabel: String(act.label || '')
       });
       continue;
     }
     const buckets = partitionStakingPositionAmounts(vp);
     if (!buckets.hasPosition) continue;
     const unlocked = buckets.unstaking + buckets.withdrawable;
-    let statusText;
+    let statusText: string;
     if (buckets.mode === 'mixed') {
       statusText = `${t('质押中', 'Staked')}: ${formatBal(buckets.staked, 4)} · ${buckets.ready ? t('可提现', 'Withdrawable') : t('解质押冷却中', 'Unstaking')}: ${formatBal(unlocked, 4)}`;
     } else if (buckets.mode === 'staked') {
@@ -157,18 +220,19 @@ function collectNearPositions(items, wallet, t, formatBal) {
     pushItem(items, {
       symbol: 'NEAR',
       chain: 'near',
-      title: vp.poolId,
+      title: vp.poolId as string,
       subtitle: statusText,
       amountText: `${formatBal(buckets.total, 4)} NEAR`,
       actionType: buckets.ready ? 'near_withdraw' : (buckets.staked > 0 ? 'near_unstake' : ''),
-      actionTarget: vp.poolId,
+      actionTarget: vp.poolId as string,
       actionLabel: buckets.ready ? t('提取', 'Withdraw') : (buckets.staked > 0 ? t('解质押', 'Unstake') : '')
     });
   }
 
-  const nepMap = wallet.nearNep141Balances || {};
+  const nepMap = (wallet.nearNep141Balances || {}) as JsonDict;
   for (const lst of EARN_NEAR_LST_CONTRACTS) {
-    const balance = nepMap[lst.cid] && nepMap[lst.cid].formatted;
+    const entry = nepMap[lst.cid] as JsonDict | undefined;
+    const balance = entry && entry.formatted;
     if (typeof balance === 'number' && balance > EARN_POSITION_DUST.TINY) {
       pushItem(items, {
         symbol: lst.sym,
@@ -185,10 +249,10 @@ function collectNearPositions(items, wallet, t, formatBal) {
 }
 
 /** Solana 验证节点 / Jupiter DAO / Solana LST 三类持仓。 */
-function collectSolanaPositions(items, wallet, t, formatBal) {
-  const solPositions = Array.isArray(wallet.solStakingPositions) ? wallet.solStakingPositions : [];
+function collectSolanaPositions(items: EarnPositionItem[], wallet: JsonDict, t: EarnTranslator, formatBal: EarnAmountFormatter): void {
+  const solPositions = Array.isArray(wallet.solStakingPositions) ? (wallet.solStakingPositions as JsonDict[]) : [];
   for (const sp of solPositions) {
-    if (!sp || !(sp.amount > EARN_POSITION_DUST.TINY)) continue;
+    if (!sp || !(Number(sp.amount) > EARN_POSITION_DUST.TINY)) continue;
     const isJup = sp.type === 'jupiter_dao';
     const subAddr = String(sp.subtitle || '');
     const shortAddr = subAddr.length > 12 ? `${subAddr.slice(0, 6)}...${subAddr.slice(-4)}` : subAddr;
@@ -208,21 +272,21 @@ function collectSolanaPositions(items, wallet, t, formatBal) {
     } else if (sp.type === 'sol_validator' && sp.subtitle) {
       if (sp.isDeactivating && sp.isReadyToWithdraw) {
         actionType = 'sol_validator_withdraw';
-        actionTarget = `${sp.subtitle}|${sp.lamports || 0}|${sp.amount || 0}`;
+        actionTarget = `${String(sp.subtitle)}|${sp.lamports || 0}|${sp.amount || 0}`;
         actionLabel = t('提取', 'Withdraw');
       } else if (sp.isDeactivating) {
         actionLabel = t('冷却中', 'Cooling');
       } else {
         actionType = 'sol_validator_deactivate';
-        actionTarget = `${sp.subtitle}|${sp.amount || 0}`;
+        actionTarget = `${String(sp.subtitle)}|${sp.amount || 0}`;
         actionLabel = t('解质押', 'Unstake');
       }
     }
-    const sym = sp.symbol || (isJup ? 'JUP' : 'SOL');
+    const sym = String(sp.symbol || (isJup ? 'JUP' : 'SOL'));
     pushItem(items, {
       symbol: sym,
-      chain: sp.chain || 'sol',
-      title: sp.title || (isJup ? 'Jupiter DAO (ASR)' : 'Solana Validator'),
+      chain: String(sp.chain || 'sol'),
+      title: String(sp.title || (isJup ? 'Jupiter DAO (ASR)' : 'Solana Validator')),
       subtitle: isJup
         ? t('Jupiter DAO 锁仓质押', 'Jupiter DAO Locked Stake')
         : (shortAddr ? `${t('验证节点质押', 'Validator Stake')} · ${shortAddr}` : t('Solana 原生质押', 'Solana Native Stake')),
@@ -233,7 +297,7 @@ function collectSolanaPositions(items, wallet, t, formatBal) {
     });
   }
 
-  const spl = wallet.splBalances || {};
+  const spl = (wallet.splBalances || {}) as JsonDict;
   for (const sl of EARN_SOL_LST_MINTS) {
     const balance = spl[sl.mint];
     if (typeof balance === 'number' && balance > EARN_POSITION_DUST.TINY) {
@@ -252,44 +316,44 @@ function collectSolanaPositions(items, wallet, t, formatBal) {
 }
 
 /** EVM：实时 evmStakingPositions 优先，未被覆盖的再按静态 ERC-20 余额兜底（同 poolId 不重复出行）。 */
-function collectEvmPositions(items, wallet, t, formatBal) {
-  const seenPoolIds = new Set();
-  const live = Array.isArray(wallet.evmStakingPositions) ? wallet.evmStakingPositions : [];
+function collectEvmPositions(items: EarnPositionItem[], wallet: JsonDict, t: EarnTranslator, formatBal: EarnAmountFormatter): void {
+  const seenPoolIds = new Set<string>();
+  const live = Array.isArray(wallet.evmStakingPositions) ? (wallet.evmStakingPositions as JsonDict[]) : [];
   for (const ep of live) {
-    if (!ep || !(ep.amount > EARN_POSITION_DUST.TINY)) continue;
-    if (ep.poolId) seenPoolIds.add(ep.poolId);
+    if (!ep || !(Number(ep.amount) > EARN_POSITION_DUST.TINY)) continue;
+    if (ep.poolId) seenPoolIds.add(String(ep.poolId));
     let actionType = '';
     let actionTarget = '';
     let actionLabel = '';
     if (ep.type === 'aave_v3' && ep.canWithdraw !== false && ep.poolId) {
       actionType = 'aave_withdraw';
-      actionTarget = ep.poolId;
+      actionTarget = String(ep.poolId);
       actionLabel = t('提取', 'Withdraw');
     } else if (ep.type === 'erc4626' && ep.poolId) {
       if (ep.canUnstakeCooldown) {
         actionType = 'erc4626_unstake';
-        actionTarget = ep.poolId;
+        actionTarget = String(ep.poolId);
         actionLabel = t('领取', 'Claim');
       } else if (ep.needsCooldown) {
         actionType = 'erc4626_cooldown';
-        actionTarget = ep.poolId;
+        actionTarget = String(ep.poolId);
         actionLabel = t('发起冷却', 'Cooldown');
       } else if (ep.canRedeem) {
         actionType = 'erc4626_redeem';
-        actionTarget = ep.poolId;
+        actionTarget = String(ep.poolId);
         actionLabel = t('赎回', 'Redeem');
       }
     } else if (ep.type === 'liquid_lst' && ep.canExit && ep.poolId) {
       actionType = 'lst_exit';
-      actionTarget = `${ep.poolId}|${ep.amount}`;
+      actionTarget = `${String(ep.poolId)}|${String(ep.amount)}`;
       actionLabel = t('换回', 'Exit');
     }
     pushItem(items, {
-      symbol: ep.outSymbol || ep.symbol,
-      chain: ep.chain || 'eth',
-      title: ep.title || ep.poolId,
-      subtitle: ep.subtitle || `${String(ep.chain || 'eth').toUpperCase()} Earn`,
-      amountText: `${formatBal(ep.amount, 4)} ${ep.symbol || ep.outSymbol}`,
+      symbol: (ep.outSymbol || ep.symbol) as string,
+      chain: String(ep.chain || 'eth'),
+      title: (ep.title || ep.poolId) as string,
+      subtitle: String(ep.subtitle || `${String(ep.chain || 'eth').toUpperCase()} Earn`),
+      amountText: `${formatBal(ep.amount, 4)} ${String(ep.symbol || ep.outSymbol)}`,
       actionType,
       actionTarget,
       actionLabel
@@ -298,7 +362,7 @@ function collectEvmPositions(items, wallet, t, formatBal) {
 
   for (const ep of EARN_EVM_POSITION_SPECS) {
     if (ep.poolId && seenPoolIds.has(ep.poolId)) continue;
-    const balance = readErc20PositionBalance({ erc20Balances: wallet.erc20Balances, chain: ep.chain, contract: ep.contract });
+    const balance = readErc20PositionBalance({ erc20Balances: wallet.erc20Balances as JsonDict | undefined, chain: ep.chain, contract: ep.contract });
     if (!(balance > EARN_POSITION_DUST.TINY)) continue;
     const isExit = ep.actionType === 'lst_exit';
     pushItem(items, {
@@ -320,12 +384,13 @@ function collectEvmPositions(items, wallet, t, formatBal) {
 
 /**
  * Earn 持仓区视图模型（唯一实现）。
- * @param {{wallet?:object, t?:Function, formatBal?:Function}} args
- * @returns {Array<{symbol:string,chain:string,title:string,subtitle:string,amountText:string,
- *   actionType:string,actionTarget:string,actionLabel:string}>}
  */
-export function buildEarnPositionItems({ wallet, t = DEFAULT_T, formatBal = defaultFormatAmount } = {}) {
-  const items = [];
+export function buildEarnPositionItems({
+  wallet,
+  t = DEFAULT_T,
+  formatBal = defaultFormatAmount
+}: { wallet?: JsonDict | null; t?: EarnTranslator; formatBal?: EarnAmountFormatter } = {}): EarnPositionItem[] {
+  const items: EarnPositionItem[] = [];
   if (!wallet || typeof wallet !== 'object') return items;
   collectNearPositions(items, wallet, t, formatBal);
   collectSolanaPositions(items, wallet, t, formatBal);

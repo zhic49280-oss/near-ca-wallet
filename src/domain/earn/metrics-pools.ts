@@ -14,10 +14,12 @@ import {
   resolveLlamaTvlUsd,
   runTasksWithLimit,
   settleWithin
-} from './metrics-core.mjs';
-import { formatUsdCompact } from './format-metrics.mjs';
-import { applyNearSolanaPoolMetrics } from './metrics-pools-near.mjs';
-import { applyEvmPoolMetrics } from './metrics-pools-evm.mjs';
+} from './metrics-core.ts';
+import { formatUsdCompact } from './format-metrics.ts';
+import { applyNearSolanaPoolMetrics } from './metrics-pools-near.ts';
+import { applyEvmPoolMetrics } from './metrics-pools-evm.ts';
+import { settledValue } from './types.ts';
+import type { EarnPoolLike, JsonDict, LlamaPoolLike, LlamaResolvers, MetricResults, SettledResult } from './types.ts';
 
 /** DeFiLlama 池快照：新鲜期（可跳过网络）与过期期（仍可兜底展示）。 */
 export const LLAMA_FRESH_TTL_MS = 900_000;
@@ -83,24 +85,39 @@ export const STAKING_METRIC_TASK_NAMES = Object.freeze([
   'khypeInfoRes'
 ]);
 
+/** 抓取编排端口（组合根注入；Domain 自身不发请求）。 */
+export interface StakingMetricsPorts {
+  fetchJson?: (url: string, opts?: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
+  viewCall?: (contractId: string, method: string, args?: Record<string, unknown>) => Promise<unknown>;
+  ethCall?: (chainKey: string, to: string, data: string, timeoutMs?: number) => Promise<unknown>;
+  solanaCall?: (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>;
+  jupiterApiUrl?: string;
+  wsolMint?: string;
+  pools?: EarnPoolLike[];
+  findPool?: (poolId: string) => EarnPoolLike | null;
+  readJupiterLockerLocked?: (accountDataBase64: string) => string | null;
+  resolveNearPriceUsd?: () => number | null;
+  fromBaseUnits?: (raw: string, decimals: number) => string;
+  lang?: string;
+  [key: string]: unknown;
+}
+
 /** 39 个读取任务（顺序与 STAKING_METRIC_TASK_NAMES 一一对应）。 */
-export function buildStakingMetricTasks(ports = {}) {
-  const fetchJson = ports.fetchJson;
-  const viewCall = ports.viewCall;
+export function buildStakingMetricTasks(ports: StakingMetricsPorts = {}): Array<() => Promise<unknown>> {
+  const need = <T>(fn: T | undefined, name: string): T => {
+    if (typeof fn !== 'function') throw new Error(`staking metrics port missing: ${name}`);
+    return fn;
+  };
+  const fetchJson = need(ports.fetchJson, 'fetchJson');
+  const viewCall = need(ports.viewCall, 'viewCall');
   const ethCall = ports.ethCall;
   const solanaCall = ports.solanaCall;
   const jupiterApiUrl = ports.jupiterApiUrl || DEFAULT_JUPITER_API_URL;
   const wsolMint = ports.wsolMint || DEFAULT_WSOL_MINT;
-  const need = (fn, name) => {
-    if (typeof fn !== 'function') throw new Error(`staking metrics port missing: ${name}`);
-    return fn;
-  };
-  need(fetchJson, 'fetchJson');
-  need(viewCall, 'viewCall');
-  const evmRead = (chainKey, to, data, timeoutMs = 6000) => (
+  const evmRead = (chainKey: string, to: string, data: string, timeoutMs = 6000) => (
     typeof ethCall === 'function' ? ethCall(chainKey, to, data, timeoutMs) : Promise.resolve(null)
   );
-  const solRead = (method, params, timeoutMs) => (
+  const solRead = (method: string, params: unknown, timeoutMs: number) => (
     typeof solanaCall === 'function' ? solanaCall(method, params, timeoutMs) : Promise.resolve(null)
   );
 
@@ -159,33 +176,39 @@ export function buildStakingMetricTasks(ports = {}) {
 }
 
 /** settled 结果数组 → 具名对象（长度不符视为编排错误，直接抛错而不是静默错位）。 */
-export function shapeResults(settledResults) {
-  const list = Array.isArray(settledResults) ? settledResults : [];
+export function shapeResults(settledResults: unknown): Record<string, SettledResult> {
+  const list = Array.isArray(settledResults) ? (settledResults as SettledResult[]) : [];
   if (list.length !== STAKING_METRIC_TASK_NAMES.length) {
     throw new Error(`staking metrics task result count mismatch: ${list.length} !== ${STAKING_METRIC_TASK_NAMES.length}`);
   }
-  const out = {};
+  const out: Record<string, SettledResult> = {};
   STAKING_METRIC_TASK_NAMES.forEach((name, index) => {
     out[name] = list[index];
   });
   return out;
 }
 
-const settledValue = (res) => (res && res.status === 'fulfilled' ? res.value : null);
+/** 抓取编排选项。 */
+export interface CollectStakingMetricsOpts {
+  useCache?: boolean;
+  onFastUpdate?: (pools: EarnPoolLike[]) => void;
+}
+
+/** DeFiLlama 快照入参。 */
+export interface LlamaCacheLike {
+  ts: number;
+  data: unknown[] | null;
+}
+
+/** 抓取编排结果。 */
+export interface CollectStakingMetricsResult {
+  pools: EarnPoolLike[];
+  llamaCache: LlamaCacheLike;
+  persistLlama: boolean;
+}
 
 /**
  * 抓取并整形全部池指标（原地回填 `ports.pools`），返回快照供调用方持久化。
- * @param {object} args
- * @param {object} args.ports 见 buildStakingMetricTasks + 下列字段
- * @param {Array} args.ports.pools 池数组（原地回填）
- * @param {(poolId:string)=>object|null} args.ports.findPool 池查表
- * @param {(accountDataBase64:string)=>string|null} [args.ports.readJupiterLockerLocked]
- * @param {()=>number|null} [args.ports.resolveNearPriceUsd]
- * @param {string} [args.ports.lang]
- * @param {{useCache?:boolean, onFastUpdate?:Function}} [args.opts]
- * @param {{ts:number, data:Array|null}} [args.llamaCache] 调用方持有的 DeFiLlama 快照
- * @param {number} [args.now] 当前时间戳（测试注入）
- * @returns {Promise<{pools:Array, llamaCache:{ts:number,data:Array|null}, persistLlama:boolean}>}
  */
 export async function collectStakingMetrics({
   ports = {},
@@ -194,11 +217,18 @@ export async function collectStakingMetrics({
   freshTtlMs = LLAMA_FRESH_TTL_MS,
   staleTtlMs = LLAMA_STALE_TTL_MS,
   now = Date.now()
-} = {}) {
+}: {
+  ports?: StakingMetricsPorts;
+  opts?: CollectStakingMetricsOpts;
+  llamaCache?: LlamaCacheLike;
+  freshTtlMs?: number;
+  staleTtlMs?: number;
+  now?: number;
+} = {}): Promise<CollectStakingMetricsResult> {
   const pools = Array.isArray(ports.pools) ? ports.pools : [];
   const findPool = typeof ports.findPool === 'function' ? ports.findPool : () => null;
   const lang = ports.lang || 'zh';
-  const patch = (poolId, fields) => {
+  const patch = (poolId: string, fields: Record<string, unknown>) => {
     const target = findPool(poolId);
     if (target && fields && typeof fields === 'object') Object.assign(target, fields);
   };
@@ -207,22 +237,23 @@ export async function collectStakingMetrics({
   const useCachedLlama = Boolean(opts && opts.useCache === true && cachedLlamaPools
     && isSnapshotFresh(llamaCache.ts, freshTtlMs, now));
   // 超时竞速：5500ms 请求 deadline 之外再留 5800ms 兜底，避免 DeFiLlama 拖死首屏。
-  const llamaPromise = useCachedLlama
+  const llamaPromise: Promise<unknown> = useCachedLlama
     ? Promise.resolve({ data: cachedLlamaPools })
     : settleWithin(
       Promise.resolve()
-        .then(() => ports.fetchJson(LLAMA_POOLS_URL, {}, 5500))
+        .then(() => (typeof ports.fetchJson === 'function' ? ports.fetchJson(LLAMA_POOLS_URL, {}, 5500) : Promise.resolve(null)))
         .catch(() => null),
       5800
     );
 
   const fastResults = await runTasksWithLimit(buildStakingMetricTasks(ports), STAKING_METRICS_CONCURRENCY);
-  const results = shapeResults(fastResults);
+  const results: MetricResults = shapeResults(fastResults);
 
   // 早渲染：DeFiLlama 已并行拉取，先到就先渲染；120ms 内没到就先用 NEAR/Jito 快指标，{ done:false } 让快指标先行。
-  let earlyLlama = null;
+  let earlyLlama: unknown = null;
   if (opts && typeof opts.onFastUpdate === 'function') {
-    const probe = await settleWithin(
+    interface Probe { done: boolean; value: unknown }
+    const probe = await settleWithin<Probe>(
       llamaPromise.then((v) => ({ done: true, value: v })).catch(() => ({ done: true, value: null })),
       120,
       { done: false, value: null }
@@ -238,12 +269,12 @@ export async function collectStakingMetrics({
           if (vm.stNearRate !== null) patch('metapool_stnear', { rate: vm.stNearRate });
           if (vm.linearApy !== null) patch('linear_near', { apy: vm.linearApy });
         }
-        const rnearApyRaw = settledValue(results.rnearApyRes);
+        const rnearApyRaw = settledValue(results.rnearApyRes) as JsonDict | null;
         if (rnearApyRaw && rnearApyRaw.data !== undefined) {
           const apy = boundedApy(rnearApyRaw.data, { maxPercent: 10_000 });
           if (apy !== null) patch('rhea_rnear', { apy });
         }
-        const jitoApyRaw = settledValue(results.jitoApyRes);
+        const jitoApyRaw = settledValue(results.jitoApyRes) as JsonDict | null;
         if (jitoApyRaw && Array.isArray(jitoApyRaw.apy)) {
           const apy = apyFromDailyApySeries(jitoApyRaw.apy);
           if (apy !== null) patch('jito_sol', { apy });
@@ -253,12 +284,13 @@ export async function collectStakingMetrics({
     }
   }
 
-  let llamaPools = [];
+  let llamaPools: LlamaPoolLike[] = [];
   let llamaFromNetwork = false;
   try {
     const llamaRaw = earlyLlama || (await llamaPromise);
-    if (llamaRaw && Array.isArray(llamaRaw.data)) {
-      llamaPools = useCachedLlama ? llamaRaw.data : filterAndSortLlamaPools(llamaRaw.data);
+    const llamaDict = llamaRaw as JsonDict | null;
+    if (llamaDict && Array.isArray(llamaDict.data)) {
+      llamaPools = useCachedLlama ? (llamaDict.data as LlamaPoolLike[]) : filterAndSortLlamaPools(llamaDict.data);
       if (!useCachedLlama && llamaPools.length > 0) llamaFromNetwork = true;
     }
   } catch (_) {
@@ -274,7 +306,7 @@ export async function collectStakingMetrics({
   });
   llamaPools = snapshot.pools;
 
-  const llama = {
+  const llama: LlamaResolvers = {
     apy: (predicate) => resolveLlamaApy(llamaPools, predicate),
     tvlUsd: (predicate) => resolveLlamaTvlUsd(llamaPools, predicate),
     tvlText: (predicate) => formatUsdCompact(resolveLlamaTvlUsd(llamaPools, predicate), lang)
