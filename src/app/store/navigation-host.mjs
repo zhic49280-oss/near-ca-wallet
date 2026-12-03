@@ -147,34 +147,39 @@ function switchTab(tab) {
   const needPerp = tab === 'perp' && (!isFeatureLoaded('perps') || !isFeatureDomCommitted('tab:perps'));
   const needEarn = tab === 'earn' && (!isFeatureLoaded('earn') || !isFeatureDomCommitted('tab:earn'));
   const needHub = tab === 'hub' && (!isFeatureLoaded('hub-tools') || !isFeatureDomCommitted('tab:hub-tools'));
+  // 渲染动作必须与「是否刚加载」解耦：功能页可能在其它入口（预热 / 面板跳转 / 恢复）已加载并提交过，
+  // 此时切到该 tab 仍要跑一次渲染编排，否则页面停在只有外壳、没有数据的空壳。
+  const renderActiveTab = () => {
+    const cur = typeof getState === 'function' ? getState() : null;
+    if (!cur || cur.activeTab !== tab) return;
+    const viewEl = typeof $ === 'function' ? $(`view-${tab}`) : null;
+    if (viewEl && viewEl.classList) viewEl.classList.remove('hidden');
+    if (tab === 'swap') {
+      if (cur.swap && cur.swap.panelMode === 'limit') {
+        setSwapPanelMode('limit');
+        renderLimitOrderView();
+      } else {
+        renderSwapView();
+        scheduleSwapQuote();
+      }
+    } else if (tab === 'perp') {
+      renderPerpView();
+      refreshPerpDataAsync(false);
+    } else if (tab === 'earn') {
+      renderEarnView();
+      ensureStakingMetricsFresh(false);
+    } else if (tab === 'hub') {
+      renderHubView();
+    }
+  };
   if (needSwap || needPerp || needEarn || needHub) {
     ensureTabFeatureLoaded(tab, { swapPanelMode: swapMode })
       .then(() => whenFeatureDomCommitted(`tab:${tabFeature}`))
       .then(() => (tab === 'swap' && swapMode === 'limit' ? whenFeatureDomCommitted('tab:limit') : Promise.resolve()))
-      .then(() => {
-        const cur = typeof getState === 'function' ? getState() : null;
-        if (!cur || cur.activeTab !== tab) return;
-        const viewEl = typeof $ === 'function' ? $(`view-${tab}`) : null;
-        if (viewEl && viewEl.classList) viewEl.classList.remove('hidden');
-        if (tab === 'swap') {
-          if (cur.swap && cur.swap.panelMode === 'limit') {
-            setSwapPanelMode('limit');
-            renderLimitOrderView();
-          } else {
-            renderSwapView();
-            scheduleSwapQuote();
-          }
-        } else if (tab === 'perp') {
-          renderPerpView();
-          refreshPerpDataAsync(false);
-        } else if (tab === 'earn') {
-          renderEarnView();
-          ensureStakingMetricsFresh(false);
-        } else if (tab === 'hub') {
-          renderHubView();
-        }
-      })
+      .then(renderActiveTab)
       .catch(() => {});
+  } else if (tabFeature) {
+    try { renderActiveTab(); } catch (_) { /* 渲染异常不得阻断 tab 切换 */ }
   }
   return res;
 }
