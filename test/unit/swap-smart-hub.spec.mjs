@@ -1,7 +1,7 @@
 // 真实行为测试：Smart Hub 路由下沉后的 Domain 唯一实现（腿判定 / 组合剪枝 / 候选排序 / 阶段明细 / 服务费）
 // + 客户端端到端接线（注入的 1Click 与 Ref 报价端口，已知答案金额）。
 import { describe, expect, it, vi } from 'vitest';
-import { quoteSmartHubRouteClient } from '../../src/domain/swap/intents-smarthub-client.mjs';
+import { quoteSmartHubRouteClient } from '../../src/domain/swap/intents-smarthub-client.ts';
 import { quoteRawOneClickClient } from '../../src/domain/swap/intents-oneclick-client.mjs';
 import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
 import { fromBaseUnits, resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';

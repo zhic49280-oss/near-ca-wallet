@@ -1,9 +1,9 @@
 // Domain 层 · Smart Hub 跨链路由（任意链 → NEAR 流动性枢纽 → 任意链）的路径选择与费用比较。
 // 纯函数：入口/出口候选剪枝、阶段组合上限、DEX-only 腿判定、收款人解析、候选排序（含 0.3% 容差与阶段数偏好）、
 // 阶段明细组装、平台服务费 bps 决策。所有报价/余额由调用方注入，本模块不发请求、不持私钥。
-// 排序容差复用 relay.mjs 的常量，避免第二套阈值。
+// 排序容差复用 relay.ts 的常量，避免第二套阈值。
 
-import { RELAY_STAGE_TOLERANCE_NUM, RELAY_STAGE_TOLERANCE_DEN } from './relay.mjs';
+import { RELAY_STAGE_TOLERANCE_NUM, RELAY_STAGE_TOLERANCE_DEN } from './relay.ts';
 
 export const HUB_STAGE_TYPE = Object.freeze({
   ORIGIN_DEX: 'ORIGIN_DEX',
@@ -198,7 +198,7 @@ export function countHubStages({
 
 /**
  * 候选排序：输出更高者优先；输出差距在 0.3% 内时阶段更少者优先；完全相同再比阶段数。
- * （容差常量来自 relay.mjs，与中继对账同一套口径。）
+ * （容差常量来自 relay.ts，与中继对账同一套口径。）
  */
 export function rankHubCandidates(candidates = []) {
   const valid = (Array.isArray(candidates) ? candidates : [])

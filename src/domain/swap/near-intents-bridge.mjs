@@ -4,21 +4,21 @@
 // 因此这里把唯一实现发布到 globalThis.NearCAExecution.nearIntents。
 // 只发布函数与常量，不发布钱包、私钥、状态；删除 src/parts 后随 legacy-bridge 一起删除。
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
-import * as relay from './relay.mjs';
-import * as relayExec from './relay-exec.mjs';
+import * as relay from './relay.ts';
+import * as relayExec from './relay-exec.ts';
 import * as amounts from './amounts.mjs';
 import * as intents from './intents.mjs';
 import * as intentsConstants from './intents-constants.mjs';
-import * as intentsTokens from './intents-tokens-utils.mjs';
+import * as intentsTokens from './intents-tokens-utils.ts';
 import * as intentsTokensMeta from './intents-tokens-meta.mjs';
 import * as intentsOneclick from './intents-oneclick-client.mjs';
-import * as intentsPrl from './intents-prl-client.mjs';
+import * as intentsPrl from './intents-prl-client.ts';
 import * as intentsNearPair from './intents-near-pair-client.mjs';
-import * as intentsSmarthub from './intents-smarthub-client.mjs';
-import * as intentsBridge from './intents-bridge-client.mjs';
-import * as intentsRelay from './intents-relay-client.mjs';
+import * as intentsSmarthub from './intents-smarthub-client.ts';
+import * as intentsBridge from './intents-bridge-client.ts';
+import * as intentsRelay from './intents-relay-client.ts';
 import * as intentsRelayPublish from './intents-relay-publish.mjs';
-import * as intentsConfidential from './intents-confidential-client.mjs';
+import * as intentsConfidential from './intents-confidential-client.ts';
 import * as intentsConfidentialExec from './intents-confidential-exec.mjs';
 import * as intentsHosts from './intents-hosts.mjs';
 

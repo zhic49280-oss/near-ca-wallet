@@ -269,8 +269,8 @@ describe('createSwapQuoteFeature · 端口 fail-closed、框架选择与滑点�
 
 describe('Swap 报价费用口径（已知答案回归）', () => {
   it('1,000,000 @25bps → 费用 2500 / 净额 997,500；汇率 0.5 展示与反向一致', async () => {
-    // 费用拆分是 Domain 报价同层唯一实现（confidential.mjs），迁移目录/报价装配不得改变其口径。
-    const { computeConfidentialQuoteSplit } = await import('../../src/domain/swap/confidential.mjs');
+    // 费用拆分是 Domain 报价同层唯一实现（confidential.ts），迁移目录/报价装配不得改变其口径。
+    const { computeConfidentialQuoteSplit } = await import('../../src/domain/swap/confidential.ts');
     const split = computeConfidentialQuoteSplit({ grossOutRaw: '1000000', feeBps: 25 });
     expect(split.feeRaw).toBe(2500n);
     expect(split.netOut).toBe(997500n);

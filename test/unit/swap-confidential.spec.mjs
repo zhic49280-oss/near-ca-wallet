@@ -1,7 +1,7 @@
 // 真实行为测试：near.com 机密兑换（1CS）下沉后的 Domain/Chains 唯一实现 +
 // 端到端接线（已知答案金额，禁止源码字符串断言）。
 import { describe, expect, it, vi } from 'vitest';
-import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.mjs';
+import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
 import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
 import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
 import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
@@ -31,7 +31,7 @@ import {
   buildNearcomSession,
   createNearcomSessionManager,
   normalizeConfidentialFeeBps
-} from '../../src/domain/swap/confidential.mjs';
+} from '../../src/domain/swap/confidential.ts';
 import {
   CONFIDENTIAL_VERIFYING_CONTRACT,
   mapNearcomChainName,

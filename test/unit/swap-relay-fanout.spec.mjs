@@ -15,7 +15,7 @@ import {
   pickBestPoolQuote,
   buildPoolRouteLabel,
   classifyOneClickQuoteRequest
-} from '../../src/domain/swap/relay-exec.mjs';
+} from '../../src/domain/swap/relay-exec.ts';
 
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_USDC = '0x3600000000000000000000000000000000000000';

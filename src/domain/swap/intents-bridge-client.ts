@@ -1,8 +1,25 @@
 // Domain 层 · Relay / LI.FI 双桥询价与 Arc Mainnet (5042) 跨链桥接编排（原 060-bridges + 080 Case D/E）。
 // 纯编排：Bridge 请求/解析端口（Infra）、DEX 合约端口与本地化端口由调用方注入，本模块不碰私钥。
+//
+// 类型口径：桥请求构造结果是可判别联合（ok:false 时没有 url），报价结果统一 SwapQuotePayload；
+// 金额（amount / amountOut）在所有阶段原样传递，不在这里做单位换算。
 
-import * as relayExecDefault from './relay-exec.mjs';
+import * as relayExecDefault from './relay-exec.ts';
 import { INTENTS_DEFAULT_TIMEOUT_MS, INTENTS_EVM_NATIVE_SENTINEL } from './intents-constants.mjs';
+import type {
+  BridgeInfraPort,
+  DexContractsPort,
+  FetchJsonPort,
+  QuoteFn,
+  SwapQuotePayload,
+  SwapTokenLike,
+  TrFn
+} from './client-types.ts';
+
+function errText(err: unknown, fallback: string): string {
+  const message = err && typeof err === 'object' ? (err as { message?: unknown }).message : null;
+  return typeof message === 'string' && message ? message : fallback;
+}
 
 export async function quoteRelayBridgeClient({
   user,
@@ -14,8 +31,28 @@ export async function quoteRelayBridgeClient({
   amount,
   slippageBps = 100,
   signal = null
-} = {}, { getBridgeInfra, fetchJson, timeoutMs = INTENTS_DEFAULT_TIMEOUT_MS, translate } = {}) {
-  const t = translate || ((_zh, en) => en);
+}: {
+  user?: string;
+  recipient?: string;
+  originChainId?: number;
+  destinationChainId?: number;
+  originCurrency?: string;
+  destinationCurrency?: string;
+  amount?: string;
+  slippageBps?: number;
+  signal?: AbortSignal | null;
+} = {}, {
+  getBridgeInfra,
+  fetchJson,
+  timeoutMs = INTENTS_DEFAULT_TIMEOUT_MS,
+  translate
+}: {
+  getBridgeInfra: () => BridgeInfraPort;
+  fetchJson: FetchJsonPort;
+  timeoutMs?: number;
+  translate?: TrFn;
+}): Promise<SwapQuotePayload> {
+  const t: TrFn = translate || ((_zh, en) => en);
   try {
     const infra = getBridgeInfra();
     const request = infra.buildRelayQuoteRequest({
@@ -43,7 +80,7 @@ export async function quoteRelayBridgeClient({
     );
     return infra.parseRelayQuoteResponse(resp);
   } catch (err) {
-    return { ok: false, error: err && err.message ? err.message : 'Relay quote failed' };
+    return { ok: false, error: errText(err, 'Relay quote failed') };
   }
 }
 
@@ -57,8 +94,28 @@ export async function quoteLifiBridgeClient({
   toAddress,
   slippageBps = 100,
   signal = null
-} = {}, { getBridgeInfra, fetchJson, timeoutMs = INTENTS_DEFAULT_TIMEOUT_MS, translate } = {}) {
-  const t = translate || ((_zh, en) => en);
+}: {
+  fromChain?: number;
+  toChain?: number;
+  fromToken?: string;
+  toToken?: string;
+  fromAmount?: string;
+  fromAddress?: string;
+  toAddress?: string;
+  slippageBps?: number;
+  signal?: AbortSignal | null;
+} = {}, {
+  getBridgeInfra,
+  fetchJson,
+  timeoutMs = INTENTS_DEFAULT_TIMEOUT_MS,
+  translate
+}: {
+  getBridgeInfra: () => BridgeInfraPort;
+  fetchJson: FetchJsonPort;
+  timeoutMs?: number;
+  translate?: TrFn;
+}): Promise<SwapQuotePayload> {
+  const t: TrFn = translate || ((_zh, en) => en);
   try {
     const infra = getBridgeInfra();
     const request = infra.buildLifiQuoteRequest({
@@ -77,7 +134,7 @@ export async function quoteLifiBridgeClient({
     const resp = await fetchJson(request.url, { signal }, timeoutMs);
     return infra.parseLifiQuoteResponse(resp);
   } catch (err) {
-    return { ok: false, error: err && err.message ? err.message : 'LI.FI quote failed' };
+    return { ok: false, error: errText(err, 'LI.FI quote failed') };
   }
 }
 
@@ -91,7 +148,25 @@ export async function compareEvmBridgesClient({
   amount,
   slippageBps = 100,
   signal = null
-} = {}, { exec = relayExecDefault, quoteRelayBridge, quoteLifiBridge } = {}) {
+}: {
+  user?: string;
+  recipient?: string;
+  originChainId?: number;
+  destinationChainId?: number;
+  originCurrency?: string;
+  destinationCurrency?: string;
+  amount?: string | null;
+  slippageBps?: number;
+  signal?: AbortSignal | null;
+} = {}, {
+  exec = relayExecDefault,
+  quoteRelayBridge,
+  quoteLifiBridge
+}: {
+  exec?: typeof relayExecDefault;
+  quoteRelayBridge: QuoteFn;
+  quoteLifiBridge: QuoteFn;
+}): Promise<SwapQuotePayload> {
   const [relayQ, lifiQ] = await Promise.all([
     quoteRelayBridge({ user, recipient, originChainId, destinationChainId, originCurrency, destinationCurrency, amount, slippageBps, signal }),
     quoteLifiBridge({
@@ -111,6 +186,37 @@ export async function compareEvmBridgesClient({
   return { ...picked.quote, comparedBridgeCount: picked.comparedCount };
 }
 
+/** 任意链 → Arc 询价端口（由上层装配注入；exec 缺省用 relay-exec 实现）。 */
+export interface ArcToPorts {
+  exec?: typeof relayExecDefault;
+  contracts?: DexContractsPort | null;
+  arcBridgeEvmChains?: Record<string, number>;
+  arcUsdcContract?: string;
+  baseUsdc1ClickId?: string;
+  baseUsdcEvm?: string;
+  quoteBridgeToIntermediate: (assetId: string, recipient: string | undefined) => Promise<SwapQuotePayload>;
+  quoteRelayBridge: QuoteFn;
+  quoteLifiBridge: QuoteFn;
+  fromBaseUnits?: (raw: string, decimals: number) => string;
+  translate?: TrFn;
+}
+
+/** Arc → 任意链 询价端口。 */
+export interface ArcFromPorts {
+  exec?: typeof relayExecDefault;
+  contracts?: DexContractsPort | null;
+  arcUsdcContract?: string;
+  baseUsdc1ClickId?: string;
+  baseUsdcEvm?: string;
+  quoteRelayBridge: QuoteFn;
+  quoteLifiBridge: QuoteFn;
+  quoteCompositePrlSwap: QuoteFn;
+  quoteIntentSwapOrWithdraw: QuoteFn;
+  resolveTokenDecimals: (assetId: string) => number;
+  fromBaseUnits?: (raw: string, decimals: number) => string;
+  translate?: TrFn;
+}
+
 export async function quoteRelayToArcClient({
   fromBc,
   fromToken,
@@ -120,7 +226,16 @@ export async function quoteRelayToArcClient({
   recipient,
   evmAddress,
   signal = null
-} = {}, ports = {}) {
+}: {
+  fromBc: string;
+  fromToken: SwapTokenLike;
+  toToken: SwapTokenLike;
+  amtStr?: string;
+  slippageBps?: number;
+  recipient?: string;
+  evmAddress?: string;
+  signal?: AbortSignal | null;
+}, ports: ArcToPorts): Promise<SwapQuotePayload | null> {
   const {
     exec = relayExecDefault,
     contracts = null,
@@ -134,7 +249,7 @@ export async function quoteRelayToArcClient({
     fromBaseUnits,
     translate
   } = ports;
-  const t = translate || ((_zh, en) => en);
+  const t: TrFn = translate || ((_zh, en) => en);
 
   const evmUser = exec.firstEvmAddress([evmAddress, recipient]);
   if (!evmUser) {
@@ -148,10 +263,10 @@ export async function quoteRelayToArcClient({
   const destIsArcUsdc = arcDestContract.toLowerCase() === String(arcUsdcContract || '').toLowerCase();
   const toDec = typeof toToken.decimals === 'number' ? toToken.decimals : (destIsArcUsdc ? 6 : 18);
 
-  const directOriginChainId = arcBridgeEvmChains[fromBc];
+  const directOriginChainId = arcBridgeEvmChains[fromBc || ''];
   const arcBridgeRecip = destIsArcUsdc ? arcRecip : evmUser;
-  let stage1 = null;
-  let bridge = null;
+  let stage1: SwapQuotePayload | null = null;
+  let bridge: SwapQuotePayload | null = null;
   if (directOriginChainId && directOriginChainId !== 5042) {
     bridge = await compareEvmBridgesClient({
       user: evmUser,
@@ -187,7 +302,7 @@ export async function quoteRelayToArcClient({
   }
 
   const arcUsdcOut = bridge.amountOut;
-  let dexQuote = null;
+  let dexQuote: SwapQuotePayload | null = null;
   if (!destIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
     dexQuote = await contracts.quoteEvmDexSwap({
       chainKey: 'arc',
@@ -232,7 +347,20 @@ export async function quoteRelayFromArcClient({
   destIsPrl,
   resolvedDestAsset,
   signal = null
-} = {}, ports = {}) {
+}: {
+  toBc: string;
+  fromToken: SwapTokenLike;
+  toToken: SwapTokenLike;
+  amtStr?: string;
+  slippageBps?: number;
+  recipient?: string;
+  refundTo?: string;
+  nearAccountId?: string;
+  evmAddress?: string;
+  destIsPrl: boolean;
+  resolvedDestAsset: string;
+  signal?: AbortSignal | null;
+}, ports: ArcFromPorts): Promise<SwapQuotePayload | null> {
   const {
     exec = relayExecDefault,
     contracts = null,
@@ -247,7 +375,7 @@ export async function quoteRelayFromArcClient({
     fromBaseUnits,
     translate
   } = ports;
-  const t = translate || ((_zh, en) => en);
+  const t: TrFn = translate || ((_zh, en) => en);
 
   const evmUser = exec.firstEvmAddress([evmAddress, refundTo]);
   if (!evmUser) {
@@ -259,10 +387,10 @@ export async function quoteRelayFromArcClient({
   });
   const srcIsArcUsdc = arcSrcContract.toLowerCase() === String(arcUsdcContract || '').toLowerCase();
 
-  let arcUsdcAmt = srcIsArcUsdc && Number(fromToken.decimals) === 18
+  let arcUsdcAmt: string | null | undefined = srcIsArcUsdc && Number(fromToken.decimals) === 18
     ? exec.scaleArcNativeToUsdc6(amtStr)
     : amtStr;
-  let stage1Dex = null;
+  let stage1Dex: SwapQuotePayload | null = null;
   if (!srcIsArcUsdc && contracts && typeof contracts.quoteEvmDexSwap === 'function') {
     stage1Dex = await contracts.quoteEvmDexSwap({
       chainKey: 'arc',

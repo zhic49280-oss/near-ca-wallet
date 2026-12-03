@@ -1,7 +1,7 @@
 // Domain 层 · NEP-413 意图签名发布与 1Click 订单状态/凭证客户端。
 // 纯编排：签名、链上执行、HTTP、Domain 决策与本地化端口由调用方注入。
 
-import * as relayDefault from './relay.mjs';
+import * as relayDefault from './relay.ts';
 import {
   INTENTS_CONTRACT_ID,
   INTENTS_SOLVER_RELAY_URL,

@@ -11,7 +11,7 @@ import {
   buildConfidentialQuoteResult,
   CONFIDENTIAL_SWAP_POLL_DEADLINE_MS,
   CONFIDENTIAL_SWAP_POLL_INTERVAL_MS
-} from '../../src/domain/swap/confidential.mjs';
+} from '../../src/domain/swap/confidential.ts';
 
 describe('near.com 请求超时预算（已知答案表）', () => {
   it.each([

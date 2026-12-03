@@ -1,11 +1,11 @@
 // Domain 层 · near-intents Swap 延迟宿主与客户端扩展（随 feature-swap 按需加载）。
 import { registerIntentsRuntimeModules } from './intents-runtime.mjs';
-import * as intentsBridgeClientModule from './intents-bridge-client.mjs';
-import * as intentsConfidentialClientModule from './intents-confidential-client.mjs';
+import * as intentsBridgeClientModule from './intents-bridge-client.ts';
+import * as intentsConfidentialClientModule from './intents-confidential-client.ts';
 import * as intentsNearPairClientModule from './intents-near-pair-client.mjs';
-import * as intentsRelayClientModule from './intents-relay-client.mjs';
+import * as intentsRelayClientModule from './intents-relay-client.ts';
 import * as intentsRelayPublishModule from './intents-relay-publish.mjs';
-import * as intentsSmartHubClientModule from './intents-smarthub-client.mjs';
+import * as intentsSmartHubClientModule from './intents-smarthub-client.ts';
 import * as nearPairModule from './near-pair.mjs';
 import * as nearSmartRouterModule from './near-smart-router.mjs';
 import * as refDexModule from '../../chains/near/ref-dex.mjs';
@@ -23,12 +23,12 @@ export function registerSwapIntentsRuntime() {
       nearSmartRouter: nearSmartRouterModule
     },
     clients: {
-      './domain/swap/intents-bridge-client.mjs': intentsBridgeClientModule,
-      './domain/swap/intents-confidential-client.mjs': intentsConfidentialClientModule,
+      './domain/swap/intents-bridge-client.ts': intentsBridgeClientModule,
+      './domain/swap/intents-confidential-client.ts': intentsConfidentialClientModule,
       './domain/swap/intents-near-pair-client.mjs': intentsNearPairClientModule,
-      './domain/swap/intents-relay-client.mjs': intentsRelayClientModule,
+      './domain/swap/intents-relay-client.ts': intentsRelayClientModule,
       './domain/swap/intents-relay-publish.mjs': intentsRelayPublishModule,
-      './domain/swap/intents-smarthub-client.mjs': intentsSmartHubClientModule
+      './domain/swap/intents-smarthub-client.ts': intentsSmartHubClientModule
     }
   });
 }

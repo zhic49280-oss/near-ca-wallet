@@ -2,7 +2,7 @@
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
 
-import * as relayExecDomainModule from './relay-exec.mjs';
+import * as relayExecDomainModule from './relay-exec.ts';
 
 export function createIntentsOneClickHost(opts, peers) {
   const { rt } = opts || {};
@@ -59,7 +59,7 @@ export function createIntentsOneClickHost(opts, peers) {
     }
 
     function quoteCompositePrlSwap(params = {}) {
-      return requireNearIntentsClient('quoteCompositePrlSwapClient', './domain/swap/intents-prl-client.mjs').quoteCompositePrlSwapClient(params, {
+      return requireNearIntentsClient('quoteCompositePrlSwapClient', './domain/swap/intents-prl-client.ts').quoteCompositePrlSwapClient(params, {
         execDomain: getOneClickRelayExecDomain(),
         quoteRawOneClick,
         quoteRefSmartRouterPath,

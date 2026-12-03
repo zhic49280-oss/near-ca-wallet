@@ -1,9 +1,9 @@
-// 真实行为测试：src/domain/swap/relay.mjs（阶段判定 / 候选选择 / 金额与手续费对账 /
+// 真实行为测试：src/domain/swap/relay.ts（阶段判定 / 候选选择 / 金额与手续费对账 /
 // 状态机与超时恢复 / 幂等去重 / NEP-413 发布决策）+ 跨链中继接线。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as realInfra from '../../src/infra/index.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
-import * as relay from '../../src/domain/swap/relay.mjs';
+import * as relay from '../../src/domain/swap/relay.ts';
 import {
   RELAY_STAGE,
   RELAY_STATE,
@@ -26,9 +26,9 @@ import {
   buildNep413SignedData,
   buildIntentMessage,
   nextRelayCooldownUntil
-} from '../../src/domain/swap/relay.mjs';
+} from '../../src/domain/swap/relay.ts';
 
-vi.mock('../../src/domain/swap/relay.mjs', { spy: true });
+vi.mock('../../src/domain/swap/relay.ts', { spy: true });
 const SOL_NATIVE = 'So11111111111111111111111111111111111111112';
 const EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const RESOLVE = (token) => (token && token.assetId) || '';

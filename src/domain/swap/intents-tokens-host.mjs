@@ -7,7 +7,7 @@ export function createIntentsTokensHost(opts, peers) {
   const { getInfra, FASTNEAR_API_URL, INTENTS_CONTRACT_ID, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS, requireNearIntentsClient, getTokenRegistry, getNetworkLabels, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals, isUnknownNearAccountError, nearRpcQueryWithFallback } = rt;
   const { consts } = opts || {};
   const { DEFAULT_NEAR_NEP141_CONTRACTS, SOL_DEXSCREENER_MINTS, EVM_NATIVE_SENTINEL_LOWER, DEAD_ONECLICK_SYMBOL_REGEX } = consts || {};
-    // 代币目录（src/infra/token-catalog.mjs）与 NEAR/Jupiter 编排（src/domain/swap/intents-tokens-utils.mjs）薄 delegate。
+    // 代币目录（src/infra/token-catalog.mjs）与 NEAR/Jupiter 编排（src/domain/swap/intents-tokens-utils.ts）薄 delegate。
     function getTokenCatalog() {
       const infra = getInfra();
       if (!infra || typeof infra.normalizeNep141ContractsInput !== 'function') {
@@ -40,7 +40,7 @@ export function createIntentsTokensHost(opts, peers) {
     }
 
     function fetchNearNep141Balances(nearAccountId, contractsMap = DEFAULT_NEAR_NEP141_CONTRACTS) {
-      return requireNearIntentsClient('fetchNearNep141BalancesClient', './domain/swap/intents-tokens-utils.mjs').fetchNearNep141BalancesClient({
+      return requireNearIntentsClient('fetchNearNep141BalancesClient', './domain/swap/intents-tokens-utils.ts').fetchNearNep141BalancesClient({
         nearAccountId,
         contractsMap,
         defaultContracts: DEFAULT_NEAR_NEP141_CONTRACTS,
@@ -59,7 +59,7 @@ export function createIntentsTokensHost(opts, peers) {
     }
 
     function fetchIntentsUnifiedBalances(nearAccountId, assetIds = []) {
-      return requireNearIntentsClient('fetchIntentsUnifiedBalancesClient', './domain/swap/intents-tokens-utils.mjs').fetchIntentsUnifiedBalancesClient({
+      return requireNearIntentsClient('fetchIntentsUnifiedBalancesClient', './domain/swap/intents-tokens-utils.ts').fetchIntentsUnifiedBalancesClient({
         nearAccountId,
         assetIds,
         intentsContractId: INTENTS_CONTRACT_ID,

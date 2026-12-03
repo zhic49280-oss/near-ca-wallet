@@ -1,10 +1,10 @@
 // 真实接线测试：PRL 组合路由必须调用 Domain 的少一跳比较
 // （pickPreferredCompositeQuote），而不是第二份阈值；用 ESM spy 记录真实入参并断言结果。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as relayExec from '../../src/domain/swap/relay-exec.mjs';
+import * as relayExec from '../../src/domain/swap/relay-exec.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 
-vi.mock('../../src/domain/swap/relay-exec.mjs', { spy: true });
+vi.mock('../../src/domain/swap/relay-exec.ts', { spy: true });
 
 const SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
 

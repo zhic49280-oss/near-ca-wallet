@@ -2,7 +2,7 @@
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Domain 静态 import 与全局桥，不 import UI/旧全局。
 
-import * as confidentialDomainModule from './confidential.mjs';
+import * as confidentialDomainModule from './confidential.ts';
 import * as nearConfidentialChainsModule from '../../chains/near/confidential.mjs';
 
 export function createIntentsConfidentialHost(opts, peers) {
@@ -10,8 +10,8 @@ export function createIntentsConfidentialHost(opts, peers) {
   const { DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, requireNearIntentsClient, getCryptoEngine, t, fromBaseUnits, fetchJsonWithTimeout, resolveTokenDecimals } = rt;
   const resolveOneClickAssetId = (...args) => peers.resolveOneClickAssetId(...args);
     // ==================== near.com Confidential Intents (1CS) 薄 delegate ====================
-    // 编排客户端在 src/domain/swap/intents-confidential-client.mjs；纯逻辑在 domain/swap/confidential.mjs；
-    // 链与意图校验/签名在 src/chains/near/confidential.mjs。本片只保留端口注入与薄转发。
+    // 编排客户端在 src/domain/swap/intents-confidential-client.ts；纯逻辑在 domain/swap/confidential.ts；
+    // 链与意图校验/签名在 src/chains/near/confidential.ts。本片只保留端口注入与薄转发。
     let _nearcomConfidentialDomain;
     let _nearcomConfidentialChains;
     let _nearcomClientInstance = null;
@@ -51,7 +51,7 @@ export function createIntentsConfidentialHost(opts, peers) {
 
     function getConfidentialClient() {
       if (_nearcomClientInstance) return _nearcomClientInstance;
-      const factory = requireNearIntentsClient('createNearcomConfidentialClient', './domain/swap/intents-confidential-client.mjs').createNearcomConfidentialClient;
+      const factory = requireNearIntentsClient('createNearcomConfidentialClient', './domain/swap/intents-confidential-client.ts').createNearcomConfidentialClient;
       _nearcomClientInstance = factory({
         getDomain: () => requireNearcomConfidentialDomain('confidential'),
         getChains: () => requireNearcomConfidentialChains('confidential'),
