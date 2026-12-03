@@ -4,7 +4,7 @@ import { registerLegacyHostPorts } from '../store/host-ports.mjs';
 import { state } from '../store/state-surface.mjs';
 import * as infraNamespace from '../../infra/boot.mjs';
 import { crypto } from '../../infra/crypto/index.mjs';
-import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
 
 registerLegacyHostPorts({

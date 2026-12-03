@@ -22,7 +22,7 @@ import {
   whenFeatureDomCommitted
 } from '../store/feature-loader.mjs';
 import { clearPbkdf2Cache, crypto as cryptoEngine } from '../../infra/crypto/index.mjs';
-import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import * as infraNamespace from '../../infra/boot.mjs';
 import { bootstrapApp, handleIncomingAppUrl, isAppInBackground, renderAll } from '../store/lifecycle.mjs';
 import { closeAllSheets, openSheet, switchTab, toggleLanguage } from '../store/navigation-host.mjs';

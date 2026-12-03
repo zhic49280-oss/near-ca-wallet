@@ -6,17 +6,17 @@ export * from './prices.ts';
 export * from './prices-catalog.ts';
 export * from './prices-arc.mjs';
 export * from './oneclick.ts';
-export * from './token-catalog.mjs';
+export * from './token-catalog.ts';
 // 代币注册表（原 src/parts/token-registry/ 六片的唯一实现）：图标数据 / 本地图标 / 图标工具 /
 // 链元信息 / 图标解析渲染 / 代币表 / 索引。旧分片只保留 window.NearCATokens 引用转发的兼容 shim。
-export * from './token-icon-map.mjs';
-export * from './token-icon-local-map.mjs';
-export * from './token-icon-utils.mjs';
-export * from './token-chains.mjs';
-export * from './token-icons.mjs';
-export * from './token-catalog-core.mjs';
-export * from './token-catalog-dex.mjs';
-export * from './token-catalog-index.mjs';
+export * from './token-icon-map.ts';
+export * from './token-icon-local-map.ts';
+export * from './token-icon-utils.ts';
+export * from './token-chains.ts';
+export * from './token-icons.ts';
+export * from './token-catalog-core.ts';
+export * from './token-catalog-dex.ts';
+export * from './token-catalog-index.ts';
 // 质押/理财池静态表（原 src/parts/chain-contracts/010-staking-pools-data.part.js 的唯一实现）。
 // 旧分片只保留 `STAKING_POOLS` 引用转发（同一数组引用，指标回填对旧消费者立即可见）。
 export * from './staking-pools.mjs';

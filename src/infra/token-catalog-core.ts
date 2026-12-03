@@ -1,7 +1,27 @@
 // Infra 层 · 统一核心代币表（各链原生币与主流稳定币；price 恒为 null，零假价格）。
 // 唯一实现：原 src/parts/token-registry/030-core-tokens.part.js 已删除。
+//
+// 类型口径：字段与迁移前逐字一致；只做编译期收窄，不改任何符号、精度与哨兵地址。
+// price/priceUpdatedAt/logoURI 由 token-catalog-index 的实时价格回填原地写入，故可写可选。
 
-export const UNIFIED_CORE_TOKENS = [
+/** 统一核心代币（静态表一行）。 */
+export interface CoreToken {
+  symbol: string;
+  name: string;
+  blockchain: string;
+  assetId: string;
+  contractAddress: string;
+  decimals: number;
+  networkName: string;
+  /** 恒为 null 直到实时价格回填；禁止写入假价格。 */
+  price: number | null;
+  /** 实时价格回填时写入（ISO 时间或上游原值）。 */
+  priceUpdatedAt?: string | null;
+  /** 实时价格回填时补上的图标（静态表本身不带）。 */
+  logoURI?: string;
+}
+
+export const UNIFIED_CORE_TOKENS: CoreToken[] = [
   {
     symbol: 'NEAR',
     name: 'NEAR Protocol',

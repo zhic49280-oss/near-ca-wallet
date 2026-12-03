@@ -1,6 +1,9 @@
 // Infra 层 · 图标解析与渲染（回退顺序 / 珍珠 SVG / 链角标合成）唯一实现。
 // 原 src/parts/token-registry/020-chain-meta-render.part.js 的解析与渲染部分。
 // 纯函数：只产出 URL 与 HTML 字符串，不碰 DOM、不发网络请求。
+//
+// 类型口径：入参 unknown（旧调用方传字符串/半结构化对象都有），出参给确定形状；
+// 回退顺序、URL 拼接与 3 级 fallback 语义与迁移前逐字一致，不得调整。
 import {
   sanitizeImageUrl,
   escapeHtml,
@@ -8,17 +11,39 @@ import {
   normalizePerpBaseSymbol,
   DYNAMIC_ICON_BY_SYMBOL,
   DYNAMIC_ICON_BY_CONTRACT
-} from './token-icon-utils.mjs';
-import { TOKEN_ICON_MAP } from './token-icon-map.mjs';
-import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.mjs';
-import { getChainMeta, TRUSTWALLET_CHAIN_SLUGS } from './token-chains.mjs';
+} from './token-icon-utils.ts';
+import { TOKEN_ICON_MAP } from './token-icon-map.ts';
+import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.ts';
+import { getChainMeta, TRUSTWALLET_CHAIN_SLUGS } from './token-chains.ts';
 import { eip55ChecksumAddress } from './crypto/index.mjs';
+
+/** 图标解析入参（都允许缺省：调用方常只拿得到符号或只有合约）。 */
+export interface TokenIconResolveInput {
+  symbol?: unknown;
+  blockchain?: unknown;
+  logoURI?: unknown;
+  contractAddress?: unknown;
+}
+
+/** 图标解析结果：主图 + 两级兜底 + 是否需要珍珠网络专用 SVG。 */
+export interface TokenIconResolveResult {
+  primaryUrl: string;
+  fallbackUrl: string;
+  secondFallbackUrl: string;
+  isPearlSvg: boolean;
+}
+
+/** 渲染入参：既接受代币对象，也接受裸符号字符串。 */
+export interface TokenIconRenderInput extends TokenIconResolveInput {
+  chain?: unknown;
+  iconUrl?: unknown;
+}
 
 // ======================== Iridescent Pearl SVG & Token SVG Fallbacks ========================
 
 let _svgUid = 0;
 
-export function getPearlIconSvg(size = 36) {
+export function getPearlIconSvg(size: number = 36): string {
     const uid = ++_svgUid;
     const s = Number(size) || 36;
     return `<svg width="${s}" height="${s}" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" class="rounded-full flex-shrink-0">
@@ -44,13 +69,14 @@ export function getPearlIconSvg(size = 36) {
     </svg>`;
   }
 
-export function getFallbackTokenIconSvg(symbol, blockchain = '', size = 36) {
+export function getFallbackTokenIconSvg(symbol: unknown, blockchain: unknown = '', size: number = 36): string {
   const cleanBase = normalizePerpBaseSymbol(symbol) || String(symbol || '?').trim().toUpperCase().replace(/^\$/, '');
   const sym = cleanBase;
   const s = Number(size) || 36;
   if (sym === 'PRL') return getPearlIconSvg(s);
   const meta = getChainMeta(blockchain);
-  const bgMap = {
+  /** 符号 → 品牌底色（迁移前逐字一致）。 */
+  const bgMap: Record<string, string> = {
     USDT: '#26A17B',
     USDC: '#2775CA',
     BTC: '#F7931A',
@@ -79,7 +105,7 @@ export function getFallbackTokenIconSvg(symbol, blockchain = '', size = 36) {
   return `<svg width="${s}" height="${s}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" class="rounded-full flex-shrink-0"><circle cx="16" cy="16" r="16" fill="${bg}"/><text x="16" y="19.5" text-anchor="middle" fill="${textColor}" font-size="${fontSize}" font-weight="800" font-family="system-ui,-apple-system,sans-serif">${label}</text></svg>`;
 }
 
-function formatContractForTrustWallet(twChain, contractAddress) {
+function formatContractForTrustWallet(twChain: string, contractAddress: unknown): string {
   const addr = String(contractAddress || '').trim();
   if (!addr) return '';
   if (twChain === 'solana') return addr;
@@ -94,7 +120,11 @@ function formatContractForTrustWallet(twChain, contractAddress) {
   return '';
 }
 
-export function resolveTokenIcon({ symbol, blockchain, logoURI, contractAddress } = {}) {
+/**
+ * 代币图标三级回退解析：静态内联图 → 本地打包图 → 显式 logoURI → 链/合约推导。
+ * 返回 primaryUrl / fallbackUrl / secondFallbackUrl（渲染层写进 <img data-fb/data-fb2>）。
+ */
+export function resolveTokenIcon({ symbol, blockchain, logoURI, contractAddress }: TokenIconResolveInput = {}): TokenIconResolveResult {
   const rawTrim = String(symbol || '').trim().replace(/^\$/, '');
   const colonIdx = rawTrim.indexOf(':');
   const dexPrefix = colonIdx > 0 ? rawTrim.slice(0, colonIdx).toLowerCase() : '';
@@ -150,7 +180,7 @@ export function resolveTokenIcon({ symbol, blockchain, logoURI, contractAddress 
     ? [localBundledUrl, mappedUrl, explicitUrl]
     : (isStaleGeneratedSvg ? [mappedUrl, explicitUrl] : [explicitUrl, localBundledUrl, mappedUrl]);
 
-  const unique = [];
+  const unique: string[] = [];
   for (const u of preferredOrder) {
     if (u && !unique.includes(u)) unique.push(u);
   }
@@ -196,8 +226,8 @@ export function resolveTokenIcon({ symbol, blockchain, logoURI, contractAddress 
   };
 }
 
-export function renderTokenIconWithBadge(token = {}, size = 36, showChainBadge = true) {
-  const opts = typeof token === 'string' ? { symbol: token } : (token || {});
+export function renderTokenIconWithBadge(token: TokenIconRenderInput | string = {}, size: number = 36, showChainBadge: boolean = true): string {
+  const opts: TokenIconRenderInput = typeof token === 'string' ? { symbol: token } : (token || {});
   const symbol = opts.symbol || '?';
   const blockchain = opts.blockchain || opts.chain || '';
   const s = Number(size) || 36;

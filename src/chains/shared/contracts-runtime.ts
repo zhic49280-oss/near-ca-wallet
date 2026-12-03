@@ -10,7 +10,7 @@ import * as evmRegistryModule from '../evm/registry.mjs';
 import * as chainsBytesModule from '../utils/bytes.mjs';
 import * as infraNamespace from '../../infra/boot.mjs';
 import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
-import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import type {
   ChainsSharedBridge,
   ContractsHostOptions,

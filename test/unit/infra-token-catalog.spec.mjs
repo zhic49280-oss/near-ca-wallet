@@ -1,4 +1,4 @@
-// Infra 层 · NEAR 代币目录（src/infra/token-catalog.mjs）真实行为测试。
+// Infra 层 · NEAR 代币目录（src/infra/token-catalog.ts）真实行为测试。
 // 精度表 / 图标回退规则 / 记录归一全部用已知答案对照；不读源码文本。
 import { describe, it, expect } from 'vitest';
 import {
@@ -13,7 +13,7 @@ import {
   normalizeNep141ContractsInput,
   normalizeTokenRecord,
   planNearFtIconLookups
-} from '../../src/infra/token-catalog.mjs';
+} from '../../src/infra/token-catalog.ts';
 
 const USDC_NEAR = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 

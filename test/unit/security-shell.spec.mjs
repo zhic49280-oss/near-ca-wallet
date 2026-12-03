@@ -8,7 +8,7 @@ import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as securityHost from '../../src/app/store/security-host.mjs';
 import * as deviceAuth from '../../src/infra/security/device-auth.mjs';
 import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/index.mjs';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import * as infra from '../../src/infra/index.mjs';
 import { legacySurface } from '../../src/app/composition/nearca-ui.mjs';
 
