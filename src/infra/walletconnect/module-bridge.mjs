@@ -28,7 +28,7 @@ export function createWcModuleBridge({
     }
     const evm = req ? req('./chains/evm/wc-signer.mjs') : null;
     const solana = req ? req('./chains/solana/wc-signer.ts') : null;
-    const near = req ? req('./chains/near/wc-signer.mjs') : null;
+    const near = req ? req('./chains/near/wc-signer.ts') : null;
     return {
       domain: portDomain || (Object.keys(mergedDomain).length > 0 ? mergedDomain : null),
       chains: portChains || ((evm || solana || near) ? { evm, solana, near } : null)

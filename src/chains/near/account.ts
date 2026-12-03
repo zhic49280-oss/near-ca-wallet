@@ -13,8 +13,8 @@
 
 import { NEAR_EXPLORER_TX, bytesToBase64 } from './transfer.ts';
 import type { NearBytesLike, NearRpcPost, NearTranslate } from './transfer.ts';
-import { assertValidNearNamedAccount, buildDeleteAccountAction } from './keys.mjs';
-import { NearAccountError, assertRpcPost, classifyNearRpcResponse, formatNearRpcError, say } from './errors.mjs';
+import { assertValidNearNamedAccount, buildDeleteAccountAction } from './keys.ts';
+import { NearAccountError, assertRpcPost, classifyNearRpcResponse, formatNearRpcError, say } from './errors.ts';
 
 /** unknown → 普通对象视图（RPC 结果收窄入口，不改写任何字段）。 */
 function asNearRecord(value: unknown): Record<string, unknown> | null {
@@ -24,7 +24,7 @@ function asNearRecord(value: unknown): Record<string, unknown> | null {
 import { encodeFunctionCallAction, encodeTransferAction, sendNearActions } from './actions.ts';
 import type { NearSignDigest, NearTxResult } from './actions.ts';
 
-export * from './errors.mjs';
+export * from './errors.ts';
 export {
   encodeActionList,
   encodeFunctionCallAction,
@@ -36,7 +36,7 @@ export {
   sendNearActions,
   shapeNearBatchOutcome
 } from './actions.ts';
-export * from './ft-transfer.mjs';
+export * from './ft-transfer.ts';
 export {
   NEAR_LOCK_CONVERT_TARGET,
   NEAR_STAKE_GAS,
@@ -47,7 +47,7 @@ export {
   buildNativeStakeCall,
   buildNearDepositCall,
   resolveStakeLockTier
-} from './staking.mjs';
+} from './staking.ts';
 
 /** 钱包记录（只声明本模块读取的字段；其余字段原样忽略）。 */
 export interface NearWalletLike {

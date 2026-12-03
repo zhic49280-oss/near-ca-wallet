@@ -9,7 +9,7 @@ import {
   signWcSolanaTransactions,
   sendWcSolanaTransaction
 } from '../../src/chains/solana/wc-signer.ts';
-import { signWcNearMessage } from '../../src/chains/near/wc-signer.mjs';
+import { signWcNearMessage } from '../../src/chains/near/wc-signer.ts';
 import { decodeBase58 } from '../../src/chains/utils/bytes.mjs';
 
 const require = createRequire(import.meta.url);

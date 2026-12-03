@@ -11,11 +11,35 @@ import {
   resolveKnownOrApiRefV2PoolId,
   resolveNearDclPoolIds,
   sayRefDex
-} from './ref-dex-quotes.mjs';
+} from './ref-dex-quotes.ts';
+import type { NearDexQuote, NearRefDexDeps } from './ref-dex-quotes.ts';
 
-export * from './ref-dex-quotes.mjs';
+export * from './ref-dex-quotes.ts';
 
-function parseSmartRouterQuote(data, { inId, outId, amtStr }) {
+/** SmartRouter 响应（result_data.routes 为动态数组）。 */
+interface SmartRouterPayload {
+  result_code?: unknown;
+  result_data?: Record<string, unknown> | null;
+  result_message?: unknown;
+}
+
+/** 本模块额外注入的报价端口（缓存去重 / 竞速 / 路由表 / 翻译）。 */
+interface NearRefDexQuoteDeps extends NearRefDexDeps {
+  withQuoteCacheAndDedup?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
+  raceWithGraceWindow?: (
+    promises: Promise<unknown>[],
+    isValid: (value: unknown) => boolean,
+    graceMs: number,
+    timeoutMs: number,
+    ctrl: AbortController | null
+  ) => Promise<PromiseSettledResult<unknown>[]>;
+  smartRouterUrl?: string;
+  hubs?: string[] | null;
+  dclPools?: Record<string, unknown> | null;
+  [field: string]: unknown;
+}
+
+function parseSmartRouterQuote(data: SmartRouterPayload | null | undefined, { inId, outId, amtStr }: { inId: string; outId: string; amtStr: string }): NearDexQuote | null {
   if (!data || Number(data.result_code) !== 0 || !data.result_data) return null;
   const rData = data.result_data;
   const routes = Array.isArray(rData.routes) ? rData.routes : [];
@@ -31,7 +55,7 @@ function parseSmartRouterQuote(data, { inId, outId, amtStr }) {
         token_out: String(p.token_out),
         min_amount_out: String(p.min_amount_out || '0')
       };
-      if (p.amount_in && String(p.amount_in) !== '0') act.amount_in = String(p.amount_in);
+      if (p.amount_in && String(p.amount_in) !== '0') (act as Record<string, unknown>).amount_in = String(p.amount_in);
       actions.push(act);
     }
   }
@@ -59,6 +83,16 @@ function parseSmartRouterQuote(data, { inId, outId, amtStr }) {
  * 综合报价：SmartRouter + 直连已知池 + Rhea DCL 三路并发竞速，
  * 全部失败后再走 动态池 / 2-hop（经 hub）/ 3-hop（经两个 hub）逐级回退，最后回到 DCL。
  */
+/** `quoteNearRefFinanceSwap` 入参。 */
+interface QuoteNearRefParams {
+  tokenIn?: unknown;
+  tokenOut?: unknown;
+  amountRaw?: unknown;
+  slippageBps?: unknown;
+  signal?: AbortSignal | null;
+  deps?: NearRefDexQuoteDeps;
+}
+
 export async function quoteNearRefFinanceSwap({
   tokenIn,
   tokenOut,
@@ -66,7 +100,7 @@ export async function quoteNearRefFinanceSwap({
   slippageBps = 100,
   signal = null,
   deps = {}
-} = {}) {
+}: QuoteNearRefParams = {}): Promise<NearDexQuote> {
   const translate = deps.translate;
   const inId = normalizeNearRefTokenContract(tokenIn);
   const outId = normalizeNearRefTokenContract(tokenOut);
@@ -94,7 +128,7 @@ export async function quoteNearRefFinanceSwap({
 
   const slipVal = Number(slippageBps) || 100;
   const refCacheKey = `nearRef:${inId}:${outId}:${amtStr}:${slipVal}`;
-  const dedupe = typeof deps.withQuoteCacheAndDedup === 'function'
+  const dedupe: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T> = typeof deps.withQuoteCacheAndDedup === 'function'
     ? deps.withQuoteCacheAndDedup
     : (key, ttl, fn) => Promise.resolve().then(fn);
   return dedupe(refCacheKey, 10_000, async () => {
@@ -109,7 +143,7 @@ export async function quoteNearRefFinanceSwap({
     const mergedSig = (stage1Ctrl && signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function')
       ? AbortSignal.any([signal, stage1Ctrl.signal])
       : (stage1Ctrl ? stage1Ctrl.signal : signal);
-    let onExtAbort = null;
+    let onExtAbort: (() => void) | null = null;
     if (stage1Ctrl && signal && (!mergedSig || mergedSig === stage1Ctrl.signal)) {
       if (signal.aborted) stage1Ctrl.abort();
       else {
@@ -133,29 +167,29 @@ export async function quoteNearRefFinanceSwap({
         }).catch(() => null)
         : Promise.resolve(null);
 
-      const parseRouter = (data) => parseSmartRouterQuote(data, { inId, outId, amtStr });
-      const race = typeof deps.raceWithGraceWindow === 'function'
+      const parseRouter = (data: unknown) => parseSmartRouterQuote(data as SmartRouterPayload | null, { inId, outId, amtStr });
+      const race: NonNullable<NearRefDexQuoteDeps['raceWithGraceWindow']> = typeof deps.raceWithGraceWindow === 'function'
         ? deps.raceWithGraceWindow
         : (promises) => Promise.allSettled(promises);
       const [srRace, dirRace, dclRace] = await race(
         [smartRouterPromise, directKnownPromise, dclStage1Promise],
-        (v) => Boolean(v && ((v.ok && v.amountOut) || parseRouter(v))),
+        (v) => Boolean(v && (((v as NearDexQuote).ok && (v as NearDexQuote).amountOut) || parseRouter(v))),
         1500,
         5500,
         stage1Ctrl
       );
 
-      const srData = srRace && srRace.status === 'fulfilled' ? srRace.value : null;
+      const srData = srRace && srRace.status === 'fulfilled' ? srRace.value as SmartRouterPayload : null;
       const smartRouterBest = parseRouter(srData);
       const directKnownRes = dirRace && dirRace.status === 'fulfilled' ? dirRace.value : null;
       const dclStage1Res = dclRace && dclRace.status === 'fulfilled' ? dclRace.value : null;
 
       // Stage 1 fast-path：任一来源给出有效路由就取最高，跳过逐级回退。
-      const stage1Candidates = [smartRouterBest, directKnownRes, dclStage1Res].filter((c) => c && c.ok && c.amountOut);
+      const stage1Candidates = [smartRouterBest as NearDexQuote, directKnownRes as NearDexQuote, dclStage1Res as NearDexQuote].filter((c) => c && c.ok && c.amountOut);
       if (stage1Candidates.length > 0) {
         stage1Candidates.sort((a, b) => {
-          const x = BigInt(a.amountOut);
-          const y = BigInt(b.amountOut);
+          const x = BigInt(a.amountOut as string);
+          const y = BigInt(b.amountOut as string);
           return y > x ? 1 : (y < x ? -1 : 0);
         });
         return { serviceFeeBps: 0, ...stage1Candidates[0] };
@@ -174,7 +208,7 @@ export async function quoteNearRefFinanceSwap({
         }
       }
 
-      const hubs = Array.isArray(deps.hubs) && deps.hubs.length > 0 ? deps.hubs : REF_HUB_TOKENS;
+      const hubs: readonly string[] = Array.isArray(deps.hubs) && deps.hubs.length > 0 ? deps.hubs : REF_HUB_TOKENS;
       const twoHopResults = (signal && signal.aborted)
         ? []
         : await Promise.all(hubs.map(async (mid) => {
@@ -273,8 +307,8 @@ export async function quoteNearRefFinanceSwap({
 
       if (refCandidates.length > 0) {
         refCandidates.sort((a, b) => {
-          const x = BigInt(a.amountOut);
-          const y = BigInt(b.amountOut);
+          const x = BigInt(a.amountOut as string);
+          const y = BigInt(b.amountOut as string);
           return y > x ? 1 : (y < x ? -1 : 0);
         });
         return { serviceFeeBps: 0, ...refCandidates[0] };

@@ -18,7 +18,7 @@ const {
 
 test('v6.89 Regression 1: oRHEA storage_deposit, 3-scale timestamp, lockDays guard & CoW x402 across chains', async () => {
   // 存储押金与锁仓档位的唯一实现在 Chains：直接调用真函数断言调用形状与非法周期零调用。
-  const nearChains = require(path.join(ROOT_DIR, 'src/chains/near/keys.mjs'));
+  const nearChains = require(path.join(ROOT_DIR, 'src/chains/near/keys.ts'));
   const lockPool = {
     id: 'rhea_orhea_convert',
     chain: 'near',

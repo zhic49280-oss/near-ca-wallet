@@ -2,8 +2,8 @@
 // 旧分片（080-near）只做 RPC 调用、签名广播与 i18n 文案；押金下限/押金 Gas 口径只有这一份。
 // 依赖规则：Chains 不依赖 UI / Domain；不做国际化（错误只带 code，文案由旧层映射）。
 
-import { NearAccountError } from './errors.mjs';
-import { normalizeNearAccountId } from './keys.mjs';
+import { NearAccountError } from './errors.ts';
+import { normalizeNearAccountId } from './keys.ts';
 
 /** 代币合约 `storage_balance_bounds()` 拿不到时的兜底押金（0.00125 NEAR = 1.25e21 yocto，NEP-141 FT 惯例）。 */
 export const NEAR_FT_STORAGE_MIN_YOCTO = '1250000000000000000000';
@@ -18,14 +18,14 @@ export const NEAR_FT_TRANSFER_ATTACHED_YOCTO = '1';
 /** NEAR 账户 ID（含 64 位十六进制隐式账户）语法：`a.b` / `a-b` / `a_b`，每段以字母数字开头结尾。 */
 const NEAR_ACCOUNT_ID_SYNTAX_RE = /^(([a-z\d]+[-_])*[a-z\d]+\.)*([a-z\d]+[-_])*[a-z\d]+$/;
 
-export function isValidNearAccountIdSyntax(accountId) {
+export function isValidNearAccountIdSyntax(accountId: unknown): boolean {
   const clean = normalizeNearAccountId(accountId);
   if (!clean || clean.length > 64) return false;
   return NEAR_ACCOUNT_ID_SYNTAX_RE.test(clean);
 }
 
 /** yocto（字符串）→ NEAR（数字，保留 24 位小数的精确串再转 Number）；非法输入返回 null。 */
-export function nearYoctoToNumber(yocto) {
+export function nearYoctoToNumber(yocto: unknown): number | null {
   const text = String(yocto === null || yocto === undefined ? '' : yocto);
   if (!/^\d+$/.test(text)) return null;
   const whole = BigInt(text) / 10n ** 24n;
@@ -38,7 +38,7 @@ export function nearYoctoToNumber(yocto) {
  * 好处：格式错误的账户在任何 RPC 之前就被拦住，不再把参数错误交给节点换文案。
  * @returns {{ contract: string, dest: string }}
  */
-export function assertNearFtTransferTargets({ contractId, receiverId } = {}) {
+export function assertNearFtTransferTargets({ contractId, receiverId }: { contractId?: unknown; receiverId?: unknown } = {}): { contract: string; dest: string } {
   const contract = normalizeNearAccountId(contractId);
   if (!contract) {
     throw new NearAccountError('NEAR_FT_CONTRACT_REQUIRED', 'Missing NEAR token contract');
@@ -56,6 +56,24 @@ export function assertNearFtTransferTargets({ contractId, receiverId } = {}) {
   return { contract, dest };
 }
 
+/** `planNearFtTransferStorage` 入参：storage 为调用方已查询到的存储余额视图（只读字段子集）。 */
+export interface NearFtStorageParams {
+  storage?: { fetched?: unknown; total?: unknown } | null;
+  storageMinBound?: unknown;
+  nearBalance?: unknown;
+}
+
+/** FT 转账存储押金计划（返回形状；`nearRequired` 为押金 + Gas 余量）。 */
+export interface NearFtStoragePlan {
+  needsStorageDeposit: boolean;
+  registered: boolean;
+  storageUnknown: boolean;
+  storageDepositYocto: string | null;
+  nearRequired: number | null;
+  nearBalance?: number | null;
+}
+
+
 /**
  * FT 转账前的存储押金判定：
  * - `storage.fetched && storage.total === null` = **确认未注册** → 需要先 storage_deposit（押金取合约 bounds，缺省 1.25 NEAR）；
@@ -64,7 +82,7 @@ export function assertNearFtTransferTargets({ contractId, receiverId } = {}) {
  *
  * `nearRequired` = 押金 + 0.003 NEAR 手续费余量，用于本地余额前置校验。
  */
-export function planNearFtTransferStorage({ storage = null, storageMinBound = null, nearBalance = null } = {}) {
+export function planNearFtTransferStorage({ storage = null, storageMinBound = null, nearBalance = null }: NearFtStorageParams = {}): NearFtStoragePlan {
   const fetched = Boolean(storage && storage.fetched);
   const total = storage ? storage.total : null;
   if (!fetched || total !== null) {

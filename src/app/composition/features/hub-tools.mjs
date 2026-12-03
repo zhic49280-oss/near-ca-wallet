@@ -22,20 +22,20 @@ import * as wcInfra from '../../../infra/walletconnect/index.mjs';
 import * as infraFullNamespace from '../../../infra/index.mjs';
 import * as wcEvmSigner from '../../../chains/evm/wc-signer.ts';
 import * as wcSolanaSigner from '../../../chains/solana/wc-signer.ts';
-import * as wcNearSigner from '../../../chains/near/wc-signer.mjs';
+import * as wcNearSigner from '../../../chains/near/wc-signer.ts';
 import * as wcEvmPorts from '../../../chains/evm/wc-ports.ts';
 import * as wcSolanaPorts from '../../../chains/solana/wc-ports.ts';
-import * as wcNearPorts from '../../../chains/near/wc-ports.mjs';
-import * as nearKeysOps from '../../../chains/near/keys-ops.mjs';
+import * as wcNearPorts from '../../../chains/near/wc-ports.ts';
+import * as nearKeysOps from '../../../chains/near/keys-ops.ts';
 import * as solanaRentChains from '../../../chains/solana/rent.ts';
 import * as nearStorageTools from '../../../domain/tools/index.mjs';
 import { createMiningProApi } from '../../../domain/mining/index.mjs';
 import { createLazyMiningStorage } from '../../store/core-host.mjs';
 import { createQrHardware } from '../../../infra/qr/scanner.mjs';
 import { buildInjectedProviderScript } from '../../../infra/dapp/injected-provider.mjs';
-import { createNearStorageReclaimController } from '../../../chains/near/storage.mjs';
+import { createNearStorageReclaimController } from '../../../chains/near/storage.ts';
 import { legacyHostPort, registerLegacyHostPorts } from '../../store/host-ports.mjs';
-import { createNearStorageContractsHost } from '../../../chains/near/storage-contracts-host.mjs';
+import { createNearStorageContractsHost } from '../../../chains/near/storage-contracts-host.ts';
 import { attachContractsSubHosts, patchContractsDomainPorts } from '../contracts-ports-boot.mjs';
 import {
   lazyFeatureMethod,

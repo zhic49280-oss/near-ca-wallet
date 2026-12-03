@@ -3,12 +3,12 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 import * as txExecMod from '../../src/chains/near/tx-exec.ts';
-import * as keysExecMod from '../../src/chains/near/keys-exec.mjs';
-import * as stakingMetricsMod from '../../src/chains/near/staking-metrics.mjs';
+import * as keysExecMod from '../../src/chains/near/keys-exec.ts';
+import * as stakingMetricsMod from '../../src/chains/near/staking-metrics.ts';
 import * as stakingExecMod from '../../src/chains/near/staking-exec.ts';
-import * as refDexExecMod from '../../src/chains/near/ref-dex-exec.mjs';
-import * as storageMiscMod from '../../src/chains/near/storage-misc.mjs';
-import * as earnMultichainExitMod from '../../src/chains/near/earn-multichain-exit.mjs';
+import * as refDexExecMod from '../../src/chains/near/ref-dex-exec.ts';
+import * as storageMiscMod from '../../src/chains/near/storage-misc.ts';
+import * as earnMultichainExitMod from '../../src/chains/near/earn-multichain-exit.ts';
 import {
   executeNearActionsBatch,
   executeNearNativeTransfer,
@@ -21,12 +21,12 @@ import {
   executeRequestNearMpcSignature,
   executeRotateNearAccountKey,
   runNearMpcOp
-} from '../../src/chains/near/keys-exec.mjs';
+} from '../../src/chains/near/keys-exec.ts';
 import {
   createStakingMetricsCollector,
   readEvmContractCall,
   resolveNearPriceFromRegistry
-} from '../../src/chains/near/staking-metrics.mjs';
+} from '../../src/chains/near/staking-metrics.ts';
 import {
   executeLegacyMultiChainStaking,
   resolveWalletPoolTokenBalance
@@ -35,16 +35,16 @@ import {
   localizeLimitSwapError,
   quoteNearDclWithFallback,
   unwrapNearToNative
-} from '../../src/chains/near/ref-dex-exec.mjs';
+} from '../../src/chains/near/ref-dex-exec.ts';
 import {
   executeNearStorageReclaimFlow,
   executeNearStorageScan,
   executeWithdrawFromBurrow
-} from '../../src/chains/near/storage-misc.mjs';
+} from '../../src/chains/near/storage-misc.ts';
 import {
   executeRedeemErc4626Vault,
   executeUnstakeJupiterDao
-} from '../../src/chains/near/earn-multichain-exit.mjs';
+} from '../../src/chains/near/earn-multichain-exit.ts';
 
 const require = createRequire(import.meta.url);
 const zh = (z) => z;
@@ -318,7 +318,7 @@ describe('staking-metrics.mjs & staking-exec.mjs：指标缓存、单飞与多�
 
 describe('ref-dex-exec.mjs & storage-misc.mjs & earn-multichain-exit.mjs：链上参数与错误文案', () => {
   it('quoteNearDclWithFallback、localizeLimitSwapError 与 unwrapNearToNative 行为正确', async () => {
-    const refDexChains = require('../../src/chains/near/ref-dex.mjs');
+    const refDexChains = require('../../src/chains/near/ref-dex.ts');
     const same = await quoteNearDclWithFallback({
       refDexChains, dclContractId: 'dclv2.ref-labs.near', dclPools: {},
       tokenIn: 'near', tokenOut: 'wrap.near', amountRaw: '100', translate: en

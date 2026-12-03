@@ -8,7 +8,7 @@ import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
 import { createNearcomConfidentialClient } from '../../src/domain/swap/intents-confidential-client.ts';
 import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
 import { fromBaseUnits } from '../../src/domain/swap/amounts.mjs';
-import * as nearConfidentialChains from '../../src/chains/near/confidential.mjs';
+import * as nearConfidentialChains from '../../src/chains/near/confidential.ts';
 
 const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_USDC = '0x3600000000000000000000000000000000000000';

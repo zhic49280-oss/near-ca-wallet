@@ -3,11 +3,66 @@
 import {
   getContractsLib, getCryptoLib, buildRpcError,
   normalizeOriginLabel, ensureApproval, ensureDAppWalletReadyAsync, ensureBiometricAuth
-} from '../shared/dapp-request-core.mjs';
+} from '../shared/dapp-request-core.ts';
+import type { DappRequest, DappRequestCtx } from '../shared/dapp-request-core.ts';
 
-function formatNearActionsPreview(actions) {
+/** 通用 JSON 形状收窄（本模块只按字段名读取注入端口返回的对象）。 */
+type NearDappRecord = Record<string, unknown>;
+
+/** 钱包记录（只读取 NEAR 私钥种子字段）。 */
+interface NearDappWallet {
+  nearPrivateSeedHex?: unknown;
+  nearPrivateKeyHex?: unknown;
+  [field: string]: unknown;
+}
+
+/** NEAR 签名凭据（chains/account 的整形结果）。 */
+interface NearDappCreds {
+  accountId?: string;
+  publicKeyStr?: string;
+  privateKeyStr?: string;
+}
+
+/** 注入的 contracts 出口面（DApp 请求实际调用的方法）。 */
+interface NearDappContractsPort {
+  _lastNearOutcome?: NearDappRecord | null;
+  fromBaseUnits: (value: string, decimals: number) => unknown;
+  getWalletNearSignerCredentials: (wallet: unknown) => NearDappCreds;
+  signAndSendNearActionsBatch?: (params: NearDappRecord) => Promise<unknown>;
+  signAndSendNearTransfer: (params: NearDappRecord) => Promise<{ txHash?: unknown }>;
+  signAndSendNearFunctionCall: (params: NearDappRecord) => Promise<unknown>;
+  [field: string]: unknown;
+}
+
+/** 最终执行回执（与旧层同形状：status / transaction / receipts_outcome / txHash）。 */
+interface NearDappOutcome {
+  status: unknown;
+  transaction: NearDappRecord;
+  transaction_outcome: unknown;
+  receipts_outcome: unknown[];
+  txHash: string;
+  transactionHashes: unknown[];
+  [field: string]: unknown;
+}
+
+/** 注入的 crypto 出口面（DApp 请求实际调用的方法）。 */
+interface NearDappCryptoPort {
+  base64ToBytes: (b64: string) => Uint8Array;
+  bytesToBase64: (bytes: Uint8Array) => string;
+  base58Decode: (text: string) => Uint8Array;
+  signNep413IntentMessageAsync: (params: {
+    message: string;
+    recipient: string;
+    nonceBytes: unknown;
+    callbackUrl?: string | null;
+    nearPrivateSeedHex: unknown;
+    nearPublicKey: unknown;
+  }) => Promise<{ signature?: unknown; publicKey?: unknown; [field: string]: unknown }>;
+}
+
+function formatNearActionsPreview(actions: unknown): string {
   try {
-    return JSON.stringify(actions || [], (_k, val) => {
+    return JSON.stringify(actions || [], (_k: string, val: unknown) => {
       if (typeof val === 'bigint') return val.toString();
       if (val instanceof Uint8Array) {
         if (typeof TextDecoder !== 'undefined') {
@@ -25,10 +80,10 @@ function formatNearActionsPreview(actions) {
   }
 }
 
-function buildFinalExecutionOutcome(contracts, creds, receiverId, rawOutcome, extraHashes) {
+function buildFinalExecutionOutcome(contracts: NearDappContractsPort | null | undefined, creds: NearDappCreds | null | undefined, receiverId: string, rawOutcome: unknown, extraHashes?: unknown[]): NearDappOutcome {
   const isObj = rawOutcome && typeof rawOutcome === 'object';
   let txHash = isObj
-    ? String(rawOutcome.txHash || (rawOutcome.transaction && rawOutcome.transaction.hash) || '')
+    ? String((rawOutcome as NearDappRecord).txHash || ((rawOutcome as NearDappRecord).transaction && ((rawOutcome as NearDappRecord).transaction as NearDappRecord).hash) || '')
     : String(rawOutcome || '');
   if (!txHash && Array.isArray(extraHashes) && extraHashes.length) {
     txHash = String(extraHashes[extraHashes.length - 1] || '');
@@ -36,15 +91,15 @@ function buildFinalExecutionOutcome(contracts, creds, receiverId, rawOutcome, ex
   const cachedOutcome = contracts && contracts._lastNearOutcome && (!txHash || contracts._lastNearOutcome.txHash === txHash)
     ? contracts._lastNearOutcome
     : null;
-  const rpcRes = (isObj && rawOutcome.transaction && rawOutcome.status ? rawOutcome : null)
-    || (isObj && rawOutcome.result && typeof rawOutcome.result === 'object' ? rawOutcome.result : null)
-    || (cachedOutcome && cachedOutcome.result && typeof cachedOutcome.result === 'object' ? cachedOutcome.result : null);
-  const resolvedHash = String((rpcRes && rpcRes.transaction && rpcRes.transaction.hash) || txHash || '');
+  const rpcRes: NearDappRecord | null = (isObj && (rawOutcome as NearDappRecord).transaction && (rawOutcome as NearDappRecord).status ? (rawOutcome as NearDappRecord) : null)
+    || (isObj && (rawOutcome as NearDappRecord).result && typeof (rawOutcome as NearDappRecord).result === 'object' ? (rawOutcome as NearDappRecord).result as NearDappRecord : null)
+    || (cachedOutcome && cachedOutcome.result && typeof cachedOutcome.result === 'object' ? cachedOutcome.result as NearDappRecord : null);
+  const resolvedHash = String((rpcRes && rpcRes.transaction && (rpcRes.transaction as NearDappRecord).hash) || txHash || '');
   const defaultStatus = (cachedOutcome && typeof cachedOutcome.successValueB64 === 'string')
     ? { SuccessValue: cachedOutcome.successValueB64 }
     : { SuccessValue: '' };
   const status = (rpcRes && rpcRes.status) || defaultStatus;
-  const transaction = (rpcRes && rpcRes.transaction) || {
+  const transaction = (rpcRes && (rpcRes.transaction as NearDappRecord)) || {
     signer_id: (creds && creds.accountId) || '',
     public_key: (creds && creds.publicKeyStr) || '',
     receiver_id: receiverId || '',
@@ -60,12 +115,12 @@ function buildFinalExecutionOutcome(contracts, creds, receiverId, rawOutcome, ex
       gas_burnt: 0
     }
   };
-  const receiptsOutcome = Array.isArray(rpcRes && rpcRes.receipts_outcome) ? rpcRes.receipts_outcome : [];
+  const receiptsOutcome = Array.isArray(rpcRes && rpcRes.receipts_outcome) ? rpcRes!.receipts_outcome as unknown[] : [];
   const txHashes = Array.isArray(extraHashes) && extraHashes.length
     ? extraHashes.filter(Boolean)
     : (resolvedHash ? [resolvedHash] : []);
   return {
-    ...(rpcRes && typeof rpcRes === 'object' ? rpcRes : {}),
+    ...(rpcRes && typeof rpcRes === 'object' ? rpcRes : {} as NearDappRecord),
     status,
     transaction,
     transaction_outcome: transactionOutcome,
@@ -75,9 +130,9 @@ function buildFinalExecutionOutcome(contracts, creds, receiverId, rawOutcome, ex
   };
 }
 
-async function executeSingleNearTx(contracts, creds, wallet, txObj) {
+async function executeSingleNearTx(contracts: NearDappContractsPort, creds: NearDappCreds, wallet: NearDappWallet, txObj: NearDappRecord): Promise<NearDappOutcome> {
   const receiverId = String((txObj && txObj.receiverId) || '');
-  const actions = Array.isArray(txObj && txObj.actions) ? txObj.actions : [];
+  const actions = Array.isArray(txObj && txObj.actions) ? txObj.actions as unknown[] : [];
   if (!receiverId || !actions.length) {
     throw buildRpcError(-32602, 'NEAR transaction requires receiverId and actions');
   }
@@ -93,9 +148,9 @@ async function executeSingleNearTx(contracts, creds, wallet, txObj) {
     return buildFinalExecutionOutcome(contracts, creds, receiverId, batchRes);
   }
   const hashes = [];
-  for (const act of actions) {
+  for (const act of actions as NearDappRecord[]) {
     const kind = String((act && (act.type || (act.functionCall ? 'FunctionCall' : (act.transfer ? 'Transfer' : '')))) || '').toLowerCase();
-    const body = (act && (act.params || act.functionCall || act.transfer || act)) || {};
+    const body = ((act && (act.params || act.functionCall || act.transfer || act)) || {}) as NearDappRecord;
     if (kind === 'transfer') {
       const yocto = String(body.deposit || body.amountYocto || '0');
       const amountNear = body.amountNear !== undefined
@@ -138,9 +193,9 @@ async function executeSingleNearTx(contracts, creds, wallet, txObj) {
   return buildFinalExecutionOutcome(contracts, creds, receiverId, hashes[hashes.length - 1] || '', hashes);
 }
 
-async function handleNearRequest(req, ctx) {
-  const contracts = (ctx && ctx.contracts) || getContractsLib(ctx);
-  const crypto = (ctx && ctx.crypto) || getCryptoLib(ctx);
+async function handleNearRequest(req: DappRequest, ctx: DappRequestCtx | null | undefined): Promise<unknown> {
+  const contracts = ((ctx && ctx.contracts) || getContractsLib(ctx)) as NearDappContractsPort | null;
+  const crypto = ((ctx && ctx.crypto) || getCryptoLib(ctx)) as NearDappCryptoPort;
   const wallet = ctx && ctx.wallet;
   if (!wallet || !contracts || !crypto) throw buildRpcError(4900, 'Wallet or crypto unavailable');
   await ensureDAppWalletReadyAsync(wallet, contracts, ctx);
@@ -148,7 +203,7 @@ async function handleNearRequest(req, ctx) {
   const creds = contracts.getWalletNearSignerCredentials(wallet);
   const method = String(req.method || '').trim();
   const params = Array.isArray(req.params) ? req.params : [];
-  const arg0 = params[0] || {};
+  const arg0 = (params[0] || {}) as NearDappRecord;
 
   if (method === 'getAccountId') {
     const origin = normalizeOriginLabel(req, ctx);
@@ -211,8 +266,8 @@ async function handleNearRequest(req, ctx) {
       nonceBytes = new Uint8Array(arg0.nonce.buffer, arg0.nonce.byteOffset, arg0.nonce.byteLength);
     } else if (Array.isArray(arg0.nonce)) {
       nonceBytes = Uint8Array.from(arg0.nonce, (b) => Number(b) & 0xff);
-    } else if (arg0.nonce && typeof arg0.nonce === 'object' && Array.isArray(arg0.nonce.data)) {
-      nonceBytes = Uint8Array.from(arg0.nonce.data, (b) => Number(b) & 0xff);
+    } else if (arg0.nonce && typeof arg0.nonce === 'object' && Array.isArray((arg0.nonce as { data?: unknown }).data)) {
+      nonceBytes = Uint8Array.from((arg0.nonce as { data?: unknown }).data as ArrayLike<number>, (b) => Number(b) & 0xff);
     } else {
       nonceBytes = new Uint8Array(32);
     }
@@ -227,7 +282,7 @@ async function handleNearRequest(req, ctx) {
       message,
       recipient,
       nonceBytes,
-      callbackUrl: arg0.callbackUrl || '',
+      callbackUrl: (arg0.callbackUrl as string | undefined) || '',
       nearPrivateSeedHex: wallet.nearPrivateSeedHex || wallet.nearPrivateKeyHex,
       nearPublicKey: creds.publicKeyStr
     });
@@ -268,7 +323,7 @@ async function handleNearRequest(req, ctx) {
       kind: 'sendTransactions',
       chainLabel: 'NEAR',
       account: creds.accountId || '',
-      summary: `Batch ${txs.length} NEAR transactions (${txs.map((t) => t.receiverId).join(', ')})`
+      summary: `Batch ${txs.length} NEAR transactions (${txs.map((t: NearDappRecord) => t.receiverId).join(', ')})`
     });
     await ensureBiometricAuth(req, ctx);
     const results = [];

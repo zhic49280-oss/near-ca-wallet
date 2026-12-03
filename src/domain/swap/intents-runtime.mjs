@@ -8,7 +8,7 @@ import * as intentsTokensUtilsModule from './intents-tokens-utils.ts';
 import * as intentsTokensMetaModule from './intents-tokens-meta.mjs';
 import * as intentsOneClickClientModule from './intents-oneclick-client.mjs';
 import * as intentsPrlClientModule from './intents-prl-client.ts';
-import * as refDexQuotesModule from '../../chains/near/ref-dex-quotes.mjs';
+import * as refDexQuotesModule from '../../chains/near/ref-dex-quotes.ts';
 
 const SHARED_IMPLEMENTATIONS = {
   nearRefDex: refDexQuotesModule

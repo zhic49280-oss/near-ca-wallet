@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTokenDetailFeature } from '../../src/app/store/token-detail.mjs';
 import { createReceiveFeature } from '../../src/domain/wallet/receive.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
-import { createNearStorageReclaimController } from '../../src/chains/near/storage.mjs';
+import { createNearStorageReclaimController } from '../../src/chains/near/storage.ts';
 import * as earn from '../../src/app/store/earn.mjs';
 
 const BRIDGE_KEYS = ['Near' + 'CATokenDetail', 'Near' + 'CAReceive', 'Near' + 'CAEarn'];

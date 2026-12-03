@@ -13,14 +13,14 @@ import {
   readStorageDeposit,
   resolveStorageDepositYocto,
   sendStorageUnregister
-} from '../../src/chains/near/storage.mjs';
+} from '../../src/chains/near/storage.ts';
 import {
   NEAR_STAKE_STORAGE_DEPOSIT,
   executeNearStakeSession,
   runValidatorAction,
   toRawStakeUnits
-} from '../../src/chains/near/staking.mjs';
-import * as nearKeysChains from '../../src/chains/near/keys.mjs';
+} from '../../src/chains/near/staking.ts';
+import * as nearKeysChains from '../../src/chains/near/keys.ts';
 
 const ACCOUNT = 'alice.near';
 
@@ -373,7 +373,7 @@ describe('浏览器桥接：nearKeys 命名空间转发同一份 Chains 实现',
   });
 
   it('nearKeys 宿主静态解析与导出暴露质押会话与注销能力', async () => {
-    const { createNearContractsHost } = await import('../../src/chains/near/contracts-host.mjs');
+    const { createNearContractsHost } = await import('../../src/chains/near/contracts-host.ts');
     const nearHost = createNearContractsHost({
       rt: {
         getInfra: () => ({}),

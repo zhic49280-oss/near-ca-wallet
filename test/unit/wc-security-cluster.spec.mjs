@@ -15,10 +15,10 @@ import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as wcEvmPorts from '../../src/chains/evm/wc-ports.ts';
 import * as wcSolanaPorts from '../../src/chains/solana/wc-ports.ts';
-import * as wcNearPorts from '../../src/chains/near/wc-ports.mjs';
+import * as wcNearPorts from '../../src/chains/near/wc-ports.ts';
 import * as wcEvmSigner from '../../src/chains/evm/wc-signer.ts';
 import * as wcSolanaSigner from '../../src/chains/solana/wc-signer.ts';
-import * as wcNearSigner from '../../src/chains/near/wc-signer.mjs';
+import * as wcNearSigner from '../../src/chains/near/wc-signer.ts';
 import { hasWebAuthnCredentials, isFileProtocol, resolveRpId } from '../../src/infra/security/device-auth.mjs';
 
 const EVM_ADDRESS = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';

@@ -2,8 +2,13 @@
 // 设计要点：错误一律带 `code`；用户文案由调用方注入 translate(zh, en)，本层不维护 i18n 词典；
 // RPC 分类是**确定性契约**：账户/方法不存在、合约执行失败 = 确定性错误（不重试），只有限流/超时才换节点。
 
+/** NEAR 链层错误：带稳定 `code`，`details` 的字段同时平铺到错误对象（旧层语义）。 */
 export class NearAccountError extends Error {
-  constructor(code, message, details = {}) {
+  declare code: string;
+  declare details: Record<string, unknown>;
+  [key: string]: unknown;
+
+  constructor(code: string, message?: string, details: Record<string, unknown> = {}) {
     super(message || code);
     this.name = 'NearAccountError';
     this.code = code;
@@ -12,14 +17,14 @@ export class NearAccountError extends Error {
   }
 }
 
-const defaultTranslate = (zh, en) => String(en || zh || '');
+const defaultTranslate = (zh: string, en: string): string => String(en || zh || '');
 
-export function say(translate, zh, en) {
+export function say(translate: unknown, zh: string, en: string): string {
   const fn = typeof translate === 'function' ? translate : defaultTranslate;
   return fn(zh, en);
 }
 
-export function assertRpcPost(rpcPost, translate) {
+export function assertRpcPost(rpcPost: unknown, translate?: unknown): void {
   if (typeof rpcPost !== 'function') {
     throw new NearAccountError('NEAR_RPC_REQUIRED', say(translate, 'NEAR 节点请求不可用', 'NEAR RPC is required'));
   }
@@ -39,13 +44,13 @@ export const NEAR_RPC_RETRYABLE_ERROR_RE = /rate|limit|429|timeout|unavailable/i
 export const NEAR_RPC_RETRY_AFTER_MS = Object.freeze({ retryable: 90_000, malformed: 30_000 });
 
 /** RPC 错误对象无法 JSON 化时兜底为空串，避免分类函数抛错。 */
-export function stringifyNearRpcError(error) {
+export function stringifyNearRpcError(error: unknown): string {
   if (error === undefined || error === null) return '';
   if (typeof error === 'string') return error;
   try {
     return JSON.stringify(error);
   } catch (_) {
-    return String((error && error.message) || '');
+    return String(((error as { message?: unknown }) && (error as { message?: unknown }).message) || '');
   }
 }
 
@@ -58,15 +63,23 @@ export function stringifyNearRpcError(error) {
  * - malformed    → 既无 result 也无 error，按短暂冷却重试。
  * 返回 { kind, accept, retryAfterMs, text }。
  */
-export function classifyNearRpcResponse(response) {
+/** JSON-RPC 响应分类结果（确定性契约，调用方据此决定是否换节点）。 */
+export interface NearRpcClassification {
+  kind: 'result' | 'deterministic' | 'retryable' | 'unknown' | 'malformed';
+  accept: boolean;
+  retryAfterMs: number | null;
+  text: string;
+}
+
+export function classifyNearRpcResponse(response: unknown): NearRpcClassification {
   if (!response || typeof response !== 'object' || Array.isArray(response)) {
     return { kind: 'malformed', accept: false, retryAfterMs: NEAR_RPC_RETRY_AFTER_MS.malformed, text: '' };
   }
-  if (response.result !== undefined) {
+  if ((response as { result?: unknown }).result !== undefined) {
     return { kind: 'result', accept: true, retryAfterMs: null, text: '' };
   }
-  if (response.error !== undefined) {
-    const text = stringifyNearRpcError(response.error);
+  if ((response as { error?: unknown }).error !== undefined) {
+    const text = stringifyNearRpcError((response as { error?: unknown }).error);
     if (NEAR_RPC_DETERMINISTIC_ERROR_RE.test(text)) {
       return { kind: 'deterministic', accept: true, retryAfterMs: null, text };
     }
@@ -79,13 +92,13 @@ export function classifyNearRpcResponse(response) {
 }
 
 /** 把 JSON-RPC error 整形为一句可展示文案（保留旧层 data/message 优先级）。 */
-export function formatNearRpcError(errObj, fallbackMsg = '') {
+export function formatNearRpcError(errObj: unknown, fallbackMsg = ''): string {
   if (!errObj) return fallbackMsg;
-  const raw = errObj.data !== undefined ? errObj.data : (errObj.message !== undefined ? errObj.message : errObj);
+  const raw = (errObj as { data?: unknown }).data !== undefined ? (errObj as { data?: unknown }).data : ((errObj as { message?: unknown }).message !== undefined ? (errObj as { message?: unknown }).message : errObj);
   if (typeof raw === 'string') return raw;
   if (raw && typeof raw === 'object') {
-    if (typeof raw.Failure === 'string') return raw.Failure;
-    if (raw.TxExecutionError) return stringifyNearRpcError(raw.TxExecutionError);
+    if (typeof (raw as { Failure?: unknown }).Failure === 'string') return (raw as { Failure?: unknown }).Failure as string;
+    if ((raw as { TxExecutionError?: unknown }).TxExecutionError) return stringifyNearRpcError((raw as { TxExecutionError?: unknown }).TxExecutionError);
     try {
       return JSON.stringify(raw);
     } catch (_) {

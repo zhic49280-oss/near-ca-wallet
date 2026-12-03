@@ -136,7 +136,7 @@ test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复
 test('Phase 1.4: NEAR key rotation verifies new key on-chain before DeleteKey and preserves legacy EVM/SOL mnemonics', async () => {
   // 行为断言（替代旧的源码字符串查找）：新密钥要经过多轮 RPC 轮询确认可见，之后才允许删旧密钥。
   const { pathToFileURL } = require('node:url');
-  const nearKeysChain = await import(pathToFileURL(path.join(ROOT_DIR, 'src/chains/near/keys.mjs')).href);
+  const nearKeysChain = await import(pathToFileURL(path.join(ROOT_DIR, 'src/chains/near/keys.ts')).href);
   let verifyCalls = 0;
   const verified = await nearKeysChain.waitForNearAccessKeyVisible({
     rpcPost: async (payload) => {

@@ -5,10 +5,44 @@
 // signAndBroadcastNearActions（action 编码 + 签名 + 广播同属链层），不在本文件重复。
 import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
 
-function nearError(code, message) {
-  const err = new Error(message || code);
+/** 带稳定 `code` 的错误（WC 请求失败时 DApp 侧按 code 分支）。 */
+interface NearWcError extends Error {
+  code: string;
+}
+
+function nearError(code: string, message?: string): NearWcError {
+  const err = new Error(message || code) as NearWcError;
   err.code = code;
   return err;
+}
+
+/** NEP-413 签名结果（DApp 侧消费；不含任何密钥材料）。 */
+export interface WcNearSignedMessage {
+  signature: string;
+  publicKey: string;
+  accountId: string;
+  nonceBase64?: string;
+  [field: string]: unknown;
+}
+
+/** Infra NEP-413 签名原语入参（该模块为未类型化 JS，这里给出本层实际使用的形状）。 */
+export interface Nep413IntentParams {
+  message: string;
+  recipient: string;
+  nonceBytes?: string | Uint8Array | number[] | null;
+  callbackUrl?: string | null;
+  nearPrivateSeedHex: string;
+  nearPublicKey: string;
+}
+
+/** `signWcNearMessage` 入参（wallet 只读取 NEAR 私钥种子字段）。 */
+export interface WcNearSignMessageParams {
+  wallet?: unknown;
+  message?: unknown;
+  recipient?: unknown;
+  nonce?: string | Uint8Array | number[] | null;
+  callbackUrl?: unknown;
+  signerCredentials?: { publicKeyStr?: unknown; accountId?: unknown };
 }
 
 /**
@@ -22,16 +56,16 @@ export async function signWcNearMessage({
   nonce = null,
   callbackUrl = '',
   signerCredentials = {}
-} = {}) {
+}: WcNearSignMessageParams = {}): Promise<WcNearSignedMessage> {
   if (!wallet) throw nearError('NEAR_WALLET_REQUIRED', 'Wallet is required');
-  const seedHex = String(wallet.nearPrivateSeedHex || wallet.nearPrivateKeyHex || '').trim();
+  const seedHex = String((wallet as { nearPrivateSeedHex?: unknown; nearPrivateKeyHex?: unknown }).nearPrivateSeedHex || (wallet as { nearPrivateSeedHex?: unknown; nearPrivateKeyHex?: unknown }).nearPrivateKeyHex || '').trim();
   if (!seedHex) throw nearError('NEAR_PRIVATE_KEY_REQUIRED', 'NEAR signing key unavailable');
   const publicKeyStr = String(signerCredentials.publicKeyStr || '').trim();
   const nonceBytes = typeof nonce === 'string'
     ? infraCrypto.base64ToBytes(nonce)
     : (nonce instanceof Uint8Array ? nonce : (Array.isArray(nonce) ? Uint8Array.from(nonce) : undefined));
 
-  const sigRes = await infraCrypto.signNep413IntentMessageAsync({
+  const sigRes = await (infraCrypto.signNep413IntentMessageAsync as unknown as (params: Nep413IntentParams) => Promise<Record<string, unknown>>)({
     message: String(message === undefined || message === null ? '' : message),
     recipient: String(recipient || ''),
     nonceBytes,
@@ -50,7 +84,7 @@ export async function signWcNearMessage({
   return {
     ...sigRes,
     accountId: String(signerCredentials.accountId || ''),
-    publicKey: sigRes.publicKey || publicKeyStr || '',
+    publicKey: (sigRes.publicKey as string | undefined) || publicKeyStr || '',
     signature
   };
 }

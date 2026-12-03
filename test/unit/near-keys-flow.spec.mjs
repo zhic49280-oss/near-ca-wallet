@@ -29,7 +29,7 @@ import {
   preparePrlMnemonicBinding,
   queryAuthorizedNearKey,
   restoreDefaultPrlOnWallet
-} from '../../src/chains/near/keys-ops.mjs';
+} from '../../src/chains/near/keys-ops.ts';
 import { base58Decode, base58Encode } from '../../src/chains/near/transfer.ts';
 
 const zh = (z) => z;

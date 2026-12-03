@@ -7,7 +7,7 @@ import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.ts';
 import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.ts';
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.ts';
-import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
+import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
@@ -27,7 +27,7 @@ import {
   isValidNearAccountIdSyntax,
   nearYoctoToNumber,
   planNearFtTransferStorage
-} from '../../src/chains/near/ft-transfer.mjs';
+} from '../../src/chains/near/ft-transfer.ts';
 import { shapeNearBatchOutcome } from '../../src/chains/near/actions.ts';
 import { encodeBase58 } from '../../src/chains/utils/bytes.mjs';
 

@@ -3,7 +3,7 @@
 import { getCryptoLib, restoreBridgeMarkers, inferNamespace, type DappRequest, type DappRequestCtx } from './dapp-request-core.ts';
 import { handleEvmRequest } from '../evm/dapp-request.ts';
 import { handleSolanaRequest } from '../solana/dapp-request.ts';
-import { handleNearRequest } from '../near/dapp-request.mjs';
+import { handleNearRequest } from '../near/dapp-request.ts';
 
 export async function handleDAppRpcRequest(req: DappRequest = {}, ctx: DappRequestCtx = {}): Promise<unknown> {
   const crypto = (ctx && ctx.crypto) || getCryptoLib(ctx);

@@ -7,7 +7,7 @@ import * as swapExec from '../../store/swap-exec-ui.mjs';
 import { __intentsCore } from '../../store/intents.mjs';
 import { attachSwapIntentsHosts } from '../../../domain/swap/intents-hosts-swap.mjs';
 import * as swapDomain from '../../../domain/swap/index.mjs';
-import { createNearRefDexContractsHost } from '../../../chains/near/refdex-contracts-host.mjs';
+import { createNearRefDexContractsHost } from '../../../chains/near/refdex-contracts-host.ts';
 import { attachContractsSubHosts } from '../contracts-ports-boot.mjs';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';
 import { patchLifecyclePorts } from '../../store/lifecycle.mjs';

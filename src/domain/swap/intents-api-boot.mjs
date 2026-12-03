@@ -1,7 +1,7 @@
 // Domain 层 · near-intents 首屏最小 API 装配（仅包含 tokens / refdex 存款 / oneclick，Swap 宿主按需并入）。
 import { createBootIntentsHosts } from './intents-hosts-boot.mjs';
 import * as intentsBuilders from './intents.mjs';
-import { NEAR_DCL_POOLS as CHAINS_NEAR_DCL_POOLS } from '../../chains/near/ref-dex-quotes.mjs';
+import { NEAR_DCL_POOLS as CHAINS_NEAR_DCL_POOLS } from '../../chains/near/ref-dex-quotes.ts';
 
 export const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
 export const FASTNEAR_RPC_URL = 'https://free.rpc.fastnear.com';

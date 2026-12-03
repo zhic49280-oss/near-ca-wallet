@@ -307,9 +307,9 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
 });
 
 test('P2 rhea_xrhea storage deposit uses 1250000000000000000000 (0.00125 NEAR) and SwapQuoteStatusPanel supports pollTimedOut', async () => {
-  // 存储押金口径的唯一实现在 Chains（near/staking.mjs#executeNearStakeSession）：直接调用真函数，
+  // 存储押金口径的唯一实现在 Chains（near/staking.ts#executeNearStakeSession）：直接调用真函数，
   // 断言 rhea_xrhea 走 0.00125 NEAR 的 NEP-141 账户押金，而不是在旧分片里找字符串。
-  const { executeNearStakeSession } = require(path.join(ROOT_DIR, 'src/chains/near/staking.mjs'));
+  const { executeNearStakeSession } = require(path.join(ROOT_DIR, 'src/chains/near/staking.ts'));
   const pool = chainContracts.STAKING_POOLS.find((p) => p.id === 'rhea_xrhea');
   assert.ok(pool && pool.isTokenStake && pool.tokenContract, 'rhea_xrhea pool config must be token-stake');
   const storageSteps = [];

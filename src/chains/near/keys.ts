@@ -25,9 +25,35 @@ import {
   normalizeNearAccountId,
   sayKeysText,
   waitForNearAccessKeyVisible
-} from './keys-query.mjs';
+} from './keys-query.ts';
 
-export * from './keys-query.mjs';
+export * from './keys-query.ts';
+
+import type { NearBytes, NearBytesLike, NearFinalExecutionOutcome, NearRpcPost } from './transfer.ts';
+
+/** `signAndBroadcastNearActions` 入参（私钥只在本函数签名步骤内使用）。 */
+interface NearSignBroadcastParams {
+  rpcPost?: NearRpcPost;
+  accountId?: unknown;
+  publicKeyStr?: unknown;
+  privateKeyStr?: unknown;
+  receiverId?: unknown;
+  actionsBytes?: NearBytesLike | null;
+  actionCount?: number | string;
+  explorerBase?: string;
+  timeoutMs?: number;
+}
+
+/** 密钥操作的公共凭据字段。 */
+interface NearKeyCreds {
+  rpcPost?: NearRpcPost;
+  accountId?: unknown;
+  publicKeyStr?: unknown;
+  privateKeyStr?: unknown;
+  translate?: unknown;
+  explorerBase?: string;
+  assertFunds?: (() => Promise<unknown>) | null;
+}
 
 /**
  * 构建并广播任意 actions 交易（AddKey / DeleteKey / DeleteAccount 共用）。
@@ -43,7 +69,7 @@ export async function signAndBroadcastNearActions({
   actionCount = 1,
   explorerBase = NEAR_EXPLORER_TX,
   timeoutMs = 18000
-} = {}) {
+}: NearSignBroadcastParams = {}): Promise<{ txHash: string; explorerUrl: string; result: NearFinalExecutionOutcome }> {
   if (typeof rpcPost !== 'function') throw new NearKeysError('NEAR_RPC_REQUIRED', 'rpcPost is required');
   if (!accountId || !publicKeyStr || !privateKeyStr || !receiverId) {
     throw new NearKeysError('NEAR_TX_PARAMS_MISSING', 'Missing NEAR transaction signing parameters');
@@ -61,27 +87,27 @@ export async function signAndBroadcastNearActions({
     },
     8000
   );
-  if (!akRes || akRes.error || !akRes.result || typeof akRes.result.nonce !== 'number') {
+  if (!akRes || akRes.error || !akRes.result || typeof (akRes.result as { nonce?: unknown }).nonce !== 'number') {
     throw new NearKeysError(
       'NEAR_ACCESS_KEY_MISSING',
       'NEAR account not activated or access key missing for the signing key'
     );
   }
 
-  const blockHashBytes = base58Decode(akRes.result.block_hash);
+  const blockHashBytes = base58Decode((akRes.result as { block_hash?: unknown }).block_hash as string);
   if (blockHashBytes.length !== 32) throw new NearKeysError('NEAR_BLOCK_HASH_INVALID', 'Invalid NEAR block hash length');
 
   const txBytes = concatBytes(
-    encodeBorshString(accountId),
-    encodeNearPublicKey(publicKeyStr),
-    encodeU64LE(BigInt(akRes.result.nonce) + 1n),
-    encodeBorshString(receiverId),
+    encodeBorshString(accountId as string),
+    encodeNearPublicKey(publicKeyStr as string),
+    encodeU64LE(BigInt((akRes.result as { nonce?: unknown }).nonce as string | number | bigint) + 1n),
+    encodeBorshString(receiverId as string),
     blockHashBytes,
     encodeU32LE(Number(actionCount) || 1),
     actionsBytes
   );
   const txHashBytes = await sha256Bytes(txBytes);
-  const signature = await signEd25519(extractEd25519Seed(privateKeyStr), txHashBytes);
+  const signature = await signEd25519(extractEd25519Seed(privateKeyStr as string), txHashBytes);
   const signedTx = concatBytes(txBytes, new Uint8Array([0]), signature); // 0 = ED25519 signature
   const expectedTxHash = base58Encode(txHashBytes);
 
@@ -89,14 +115,19 @@ export async function signAndBroadcastNearActions({
     rpcPost,
     signedTxBase64: bytesToBase64(signedTx),
     txHash: expectedTxHash,
-    signerId: accountId,
+    signerId: accountId as string | null | undefined,
     timeoutMs
   });
-  const txHash = (result && result.transaction && result.transaction.hash) || expectedTxHash;
+  const txHash = ((result && result.transaction && result.transaction.hash) as string | undefined) || expectedTxHash;
   return { txHash, explorerUrl: txHash ? `${explorerBase}${txHash}` : '', result };
 }
 
 /** 新增完全权限密钥。`assertFunds` 由调用方注入（金额策略属于上层）。 */
+/** `addNearAccessKey` 入参（`assertFunds` 由调用方注入）。 */
+interface NearAddKeyParams extends NearKeyCreds {
+  newPublicKeyStr?: unknown;
+}
+
 export async function addNearAccessKey({
   rpcPost,
   accountId,
@@ -106,7 +137,7 @@ export async function addNearAccessKey({
   assertFunds = null,
   translate,
   explorerBase = NEAR_EXPLORER_TX
-} = {}) {
+}: NearAddKeyParams = {}): Promise<{ txHash: string; explorerUrl: string }> {
   const actionBytes = buildAddKeyAction({ newPublicKeyStr, permission: FULL_ACCESS_SENTINEL, translate });
   if (typeof assertFunds === 'function') await assertFunds();
   const sent = await signAndBroadcastNearActions({
@@ -126,6 +157,13 @@ export async function addNearAccessKey({
  * 删除密钥：本地安全拦截（当前密钥 / 最后一把完全权限密钥）→ 余额预检 → 签名广播。
  * 安全拦截命中时零广播；`assertFunds` 抛出时同样零广播。
  */
+/** `deleteNearAccessKey` 入参。 */
+interface NearDeleteKeyParams extends NearKeyCreds {
+  targetPublicKeyStr?: unknown;
+  currentPublicKeys?: unknown;
+  skipSafetyCheck?: boolean;
+}
+
 export async function deleteNearAccessKey({
   rpcPost,
   accountId,
@@ -137,13 +175,13 @@ export async function deleteNearAccessKey({
   assertFunds = null,
   translate,
   explorerBase = NEAR_EXPLORER_TX
-} = {}) {
+}: NearDeleteKeyParams = {}): Promise<{ txHash: string; explorerUrl: string }> {
   const target = String(targetPublicKeyStr || '').trim();
   const currentList = Array.isArray(currentPublicKeys) ? currentPublicKeys : [publicKeyStr];
   // 第一道：纯本地，未做任何网络请求前就拦住“删自己”。
   assertNearKeyRemovalSafe({ targetPublicKeyStr: target, currentPublicKeys: currentList, skipSafetyCheck, translate });
 
-  let accessKeys = [];
+  let accessKeys: unknown[] = [];
   if (!skipSafetyCheck) {
     const list = await fetchNearAccessKeys({ rpcPost, accountId, translate });
     accessKeys = list.keys;
@@ -171,6 +209,16 @@ export async function deleteNearAccessKey({
  * 顺序不可交换：新密钥未确认前绝不动旧密钥，否则用户可能永久失去账户。
  * `assertFunds` 由调用方注入（余额策略属于上层），在任何 RPC 之前执行。
  */
+/** `rotateNearAccessKey` 入参（顺序：先加新钥、确认可见后再删旧钥）。 */
+interface NearRotateKeyParams extends NearKeyCreds {
+  newPublicKeyStr?: unknown;
+  newPrivateKeyStr?: unknown;
+  deleteOldKey?: boolean;
+  attempts?: number;
+  delayMs?: number;
+  sleep?: (ms: number) => Promise<unknown>;
+}
+
 export async function rotateNearAccessKey({
   rpcPost,
   accountId,
@@ -185,7 +233,7 @@ export async function rotateNearAccessKey({
   attempts = 5,
   delayMs = 900,
   sleep
-} = {}) {
+}: NearRotateKeyParams = {}): Promise<{ addTxHash: string; deleteTxHash: string; rotatedPublicKey: string; previousPublicKey: string; explorerUrl: string }> {
   if (typeof rpcPost !== 'function') throw new NearKeysError('NEAR_RPC_REQUIRED', 'rpcPost is required');
   const account = normalizeNearAccountId(accountId);
   const oldPub = String(publicKeyStr || '').trim();
@@ -286,14 +334,14 @@ export {
   readStorageDeposit,
   resolveStorageDepositYocto,
   sendStorageUnregister
-} from './storage.mjs';
+} from './storage.ts';
 export {
   NEAR_STAKE_GAS_RESERVE,
   NEAR_STAKE_STORAGE_DEPOSIT,
   executeNearStakeSession,
   runValidatorAction,
   toRawStakeUnits
-} from './staking.mjs';
+} from './staking.ts';
 export {
   NEAR_MPC_ECDSA_DIGEST_BYTES,
   NEAR_MPC_MAX_EDDSA_PAYLOAD_BYTES,
@@ -302,4 +350,4 @@ export {
   decodeMpcSuccessValueJson,
   normalizeMpcDigest32,
   normalizeMpcEddsaPayload
-} from './mpc.mjs';
+} from './mpc.ts';

@@ -8,7 +8,7 @@ import {
   prepareNearSwapFunding,
   planNearSwapFunding,
   resolveStorageDepositYocto
-} from '../../src/chains/near/swap-funding.mjs';
+} from '../../src/chains/near/swap-funding.ts';
 
 const WRAP = 'wrap.near';
 

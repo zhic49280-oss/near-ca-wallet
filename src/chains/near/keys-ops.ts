@@ -2,13 +2,33 @@
 // 安全红线：所有私钥、助记词、种子派生及向 wallet 写入密钥字段仅在本模块完成；
 // 严禁把私钥或助记词返回给 Domain 或 UI 层，也不得写入日志。
 
-import { NearKeysError, nearKeyBelongsToWallet, viewNearAccessKey } from './keys.mjs';
+import { NearKeysError, nearKeyBelongsToWallet, viewNearAccessKey } from './keys.ts';
+import type { NearRpcPost } from './transfer.ts';
 
 const ED25519_PREFIX = 'ed25519:';
 const PRL_DERIVATION_PATH = "m/86'/808276'/0'/0/0";
 const BTC_DERIVATION_PATH = "m/86'/0'/0'/0/0";
 
-function normalizePhrase(raw) {
+/** 钱包记录（本模块会写入派生密钥字段，只声明性形状）。 */
+type NearWalletMut = Record<string, unknown>;
+
+/** 助记词校验端口结果（只读取 valid / error / words）。 */
+interface NearMnemonicCheck {
+  valid?: unknown;
+  error?: unknown;
+  words?: unknown;
+}
+
+/** 助记词 → NEAR 密钥派生端口。 */
+type NearDeriveNearFromSeed = (phrase: string, index: number) => Promise<Record<string, unknown>>;
+
+/** 助记词 → PRL / BTC 密钥派生端口。 */
+type NearDeriveCoinFromSeed = (phrase: string, path: string, includeKey: boolean) => Promise<Record<string, unknown>>;
+
+/** 文案翻译端口。 */
+type NearTranslateFn = (zh: string, en: string) => string;
+
+function normalizePhrase(raw: unknown): string {
   return String(raw || '').trim().split(/\s+/).filter(Boolean).join(' ');
 }
 
@@ -22,7 +42,13 @@ export async function checkNearRotationSameKey({
   currentPublicKeys = [],
   currentMnemonic = '',
   deriveNearFromSeed = null
-} = {}) {
+}: {
+  newMnemonic?: unknown;
+  newPublicKeyStr?: unknown;
+  currentPublicKeys?: unknown;
+  currentMnemonic?: unknown;
+  deriveNearFromSeed?: NearDeriveNearFromSeed | null;
+} = {}): Promise<{ sameKey: boolean; candidatePublicKey: string }> {
   const currentPubs = (Array.isArray(currentPublicKeys) ? currentPublicKeys : [])
     .map((k) => String(k || '').trim())
     .filter(Boolean);
@@ -52,16 +78,22 @@ export async function preparePrlMnemonicBinding({
   validateMnemonic = null,
   derivePearlFromSeed = null,
   translate = null
-} = {}) {
-  const say = (zh, en) => (typeof translate === 'function' ? translate(zh, en) : en);
+}: {
+  rawPhrase?: unknown;
+  currentAddress?: unknown;
+  validateMnemonic?: ((phrase: string) => NearMnemonicCheck) | null;
+  derivePearlFromSeed?: NearDeriveCoinFromSeed | null;
+  translate?: NearTranslateFn | null;
+} = {}): Promise<{ sameAccount: boolean; address: unknown; applyToWallet: (wallet: NearWalletMut | null | undefined) => { address: unknown } }> {
+  const say = (zh: string, en: string): string => (typeof translate === 'function' ? translate(zh, en) : en);
   const check = typeof validateMnemonic === 'function' ? validateMnemonic(String(rawPhrase || '').trim()) : { valid: false };
   if (!check || !check.valid) {
     throw new NearKeysError(
       'PRL_MNEMONIC_INVALID',
-      (check && check.error) || say('请输入有效的 12 或 24 词助记词', 'Enter a valid 12 or 24-word mnemonic')
+      ((check && check.error) as string) || say('请输入有效的 12 或 24 词助记词', 'Enter a valid 12 or 24-word mnemonic')
     );
   }
-  const cleanPhrase = check.words.join(' ');
+  const cleanPhrase = (check.words as string[]).join(' ');
   if (typeof derivePearlFromSeed !== 'function') {
     throw new NearKeysError('PRL_DERIVE_UNAVAILABLE', say('PRL 地址派生失败', 'Failed to derive PRL address'));
   }
@@ -73,7 +105,7 @@ export async function preparePrlMnemonicBinding({
   return {
     sameAccount,
     address: derivedPrl.address,
-    applyToWallet(wallet) {
+    applyToWallet(wallet: NearWalletMut | null | undefined) {
       if (!wallet || typeof wallet !== 'object') return { address: derivedPrl.address };
       const mainMnemonic = String(wallet.mnemonic || '').trim();
       wallet.prlMnemonic = cleanPhrase === mainMnemonic ? '' : cleanPhrase;
@@ -81,7 +113,7 @@ export async function preparePrlMnemonicBinding({
       wallet.privateKeyHex = derivedPrl.privateKeyHex;
       wallet.tweakedPrivateKeyHex = derivedPrl.tweakedPrivateKeyHex;
       if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') {
-        wallet.nativeBalances.prl = null;
+        (wallet.nativeBalances as Record<string, unknown>).prl = null;
       }
       wallet.balance = null;
       return { address: derivedPrl.address };
@@ -94,8 +126,12 @@ export async function restoreDefaultPrlOnWallet({
   wallet,
   derivePearlFromSeed = null,
   translate = null
-} = {}) {
-  const say = (zh, en) => (typeof translate === 'function' ? translate(zh, en) : en);
+}: {
+  wallet?: NearWalletMut | null;
+  derivePearlFromSeed?: NearDeriveCoinFromSeed | null;
+  translate?: NearTranslateFn | null;
+} = {}): Promise<{ address: unknown }> {
+  const say = (zh: string, en: string): string => (typeof translate === 'function' ? translate(zh, en) : en);
   const mainMnemonic = String((wallet && wallet.mnemonic) || '').trim();
   if (!mainMnemonic) {
     throw new NearKeysError(
@@ -110,14 +146,14 @@ export async function restoreDefaultPrlOnWallet({
   if (!derivedPrl || !derivedPrl.address) {
     throw new NearKeysError('PRL_DERIVE_FAILED', say('PRL 地址派生失败', 'Failed to derive PRL address'));
   }
-  wallet.prlMnemonic = '';
-  wallet.address = derivedPrl.address;
-  wallet.privateKeyHex = derivedPrl.privateKeyHex;
-  wallet.tweakedPrivateKeyHex = derivedPrl.tweakedPrivateKeyHex;
-  if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') {
-    wallet.nativeBalances.prl = null;
+  wallet!.prlMnemonic = '';
+  wallet!.address = derivedPrl.address;
+  wallet!.privateKeyHex = derivedPrl.privateKeyHex;
+  wallet!.tweakedPrivateKeyHex = derivedPrl.tweakedPrivateKeyHex;
+  if (wallet!.nativeBalances && typeof wallet!.nativeBalances === 'object') {
+    (wallet!.nativeBalances as Record<string, unknown>).prl = null;
   }
-  wallet.balance = null;
+  wallet!.balance = null;
   return { address: derivedPrl.address };
 }
 
@@ -137,7 +173,19 @@ export async function applyRotatedNearKeysToWallet({
   hasLocalSolKey = false,
   derivePearlFromSeed = null,
   deriveBitcoinFromSeed = null
-} = {}) {
+}: {
+  wallet?: NearWalletMut | null;
+  newPhrase?: unknown;
+  newDerived?: Record<string, unknown>;
+  hasCustomPrl?: boolean;
+  hasCustomBtc?: boolean;
+  prlBal?: number | null;
+  btcBal?: number | null;
+  hasLocalEvmKey?: boolean;
+  hasLocalSolKey?: boolean;
+  derivePearlFromSeed?: NearDeriveCoinFromSeed | null;
+  deriveBitcoinFromSeed?: NearDeriveCoinFromSeed | null;
+} = {}): Promise<{ minerAddress: string }> {
   if (!wallet || typeof wallet !== 'object') return { minerAddress: '' };
   const oldMnemonic = String(wallet.mnemonic || '').trim();
   const nextPhrase = String((newDerived && newDerived.mnemonic) || newPhrase || '').trim();
@@ -158,13 +206,13 @@ export async function applyRotatedNearKeysToWallet({
     if ((prlBal === null || prlBal > 0) && oldMnemonic && oldMnemonic !== wallet.mnemonic) {
       wallet.prlMnemonic = oldMnemonic;
     } else if (typeof derivePearlFromSeed === 'function') {
-      const newPrl = await derivePearlFromSeed(wallet.mnemonic, PRL_DERIVATION_PATH, true);
+      const newPrl = await derivePearlFromSeed(wallet.mnemonic as string, PRL_DERIVATION_PATH, true);
       wallet.address = newPrl.address;
       wallet.privateKeyHex = newPrl.privateKeyHex;
       wallet.tweakedPrivateKeyHex = newPrl.tweakedPrivateKeyHex;
-      if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') wallet.nativeBalances.prl = null;
+      if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') (wallet.nativeBalances as Record<string, unknown>).prl = null;
       wallet.balance = null;
-      minerAddress = newPrl.address;
+      minerAddress = newPrl.address as string;
     }
   }
 
@@ -172,11 +220,11 @@ export async function applyRotatedNearKeysToWallet({
     if ((btcBal === null || btcBal > 0) && oldMnemonic && oldMnemonic !== wallet.mnemonic) {
       wallet.btcMnemonic = oldMnemonic;
     } else if (typeof deriveBitcoinFromSeed === 'function') {
-      const newBtc = await deriveBitcoinFromSeed(wallet.mnemonic, BTC_DERIVATION_PATH, true);
+      const newBtc = await deriveBitcoinFromSeed(wallet.mnemonic as string, BTC_DERIVATION_PATH, true);
       wallet.btcAddress = newBtc.address;
       wallet.btcPrivateKeyHex = newBtc.privateKeyHex;
       wallet.btcTweakedPrivateKeyHex = newBtc.tweakedPrivateKeyHex;
-      if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') wallet.nativeBalances.btc = null;
+      if (wallet.nativeBalances && typeof wallet.nativeBalances === 'object') (wallet.nativeBalances as Record<string, unknown>).btc = null;
     }
   }
 
@@ -184,7 +232,7 @@ export async function applyRotatedNearKeysToWallet({
 }
 
 /** 仅提取公开布尔标志，供 Domain 评估换钥备份风险（绝不返回任何助记词或私钥）。 */
-export function getWalletRotationRiskFlags(wallet) {
+export function getWalletRotationRiskFlags(wallet: NearWalletMut | null | undefined): { hasMnemonic: boolean; hasCustomPrl: boolean; hasCustomBtc: boolean; hasLocalEvmKey: boolean; hasLocalSolKey: boolean } {
   if (!wallet || typeof wallet !== 'object') {
     return { hasMnemonic: false, hasCustomPrl: false, hasCustomBtc: false, hasLocalEvmKey: false, hasLocalSolKey: false };
   }
@@ -199,7 +247,7 @@ export function getWalletRotationRiskFlags(wallet) {
 }
 
 /** 依次检查一组候选公钥是否已在目标 NEAR 账户上获得访问密钥授权。 */
-export async function queryAuthorizedNearKey({ rpcPost, accountId, candidateKeys = [], timeoutMs = 8000 } = {}) {
+export async function queryAuthorizedNearKey({ rpcPost, accountId, candidateKeys = [], timeoutMs = 8000 }: { rpcPost?: NearRpcPost; accountId?: unknown; candidateKeys?: unknown[]; timeoutMs?: number } = {}): Promise<{ authorized: boolean; matchedKey: string; permission: unknown }> {
   for (const rawKey of candidateKeys) {
     const pk = String(rawKey || '').trim();
     if (!pk) continue;
@@ -211,7 +259,11 @@ export async function queryAuthorizedNearKey({ rpcPost, accountId, candidateKeys
   return { authorized: false, matchedKey: '', permission: null };
 }
 
-function parseAuthSecretInChain(raw, { validateMnemonic, base58Decode, base58Encode } = {}) {
+function parseAuthSecretInChain(raw: unknown, { validateMnemonic, base58Decode, base58Encode }: {
+  validateMnemonic?: ((phrase: string) => NearMnemonicCheck) | null;
+  base58Decode?: ((text: string) => Uint8Array) | null;
+  base58Encode?: ((bytes: Uint8Array) => string) | null;
+} = {}): { kind: string; authPub?: string; authPriv?: string; phrase?: string } {
   const text = String(raw || '').trim();
   if (!text) {
     throw new NearKeysError('NEAR_AUTH_SECRET_REQUIRED', 'Missing mnemonic or private key');
@@ -234,10 +286,10 @@ function parseAuthSecretInChain(raw, { validateMnemonic, base58Decode, base58Enc
   if (!check || !check.valid) {
     throw new NearKeysError(
       'NEAR_AUTH_SECRET_INVALID_MNEMONIC',
-      (check && check.error) || 'Invalid original mnemonic or private key'
+      ((check && check.error) as string) || 'Invalid original mnemonic or private key'
     );
   }
-  return { kind: 'mnemonic', phrase: check.words.join(' ') };
+  return { kind: 'mnemonic', phrase: (check.words as string[]).join(' ') };
 }
 
 /**
@@ -255,16 +307,27 @@ export async function authorizeNearDomainWithSecret({
   deriveNearFromSeed = null,
   addNearAccessKey = null,
   translate = null
-} = {}) {
-  const say = (zh, en) => (typeof translate === 'function' ? translate(zh, en) : en);
+}: {
+  authSecret?: unknown;
+  domain?: string;
+  targetPublicKeyStr?: string;
+  domainNearBal?: number | null;
+  validateMnemonic?: ((phrase: string) => NearMnemonicCheck) | null;
+  base58Decode?: ((text: string) => Uint8Array) | null;
+  base58Encode?: ((bytes: Uint8Array) => string) | null;
+  deriveNearFromSeed?: NearDeriveNearFromSeed | null;
+  addNearAccessKey?: ((params: { wallet: Record<string, unknown>; newPublicKeyStr: string }) => Promise<unknown>) | null;
+  translate?: NearTranslateFn | null;
+} = {}): Promise<{ ok: boolean; authorizedBy: unknown }> {
+  const say = (zh: string, en: string): string => (typeof translate === 'function' ? translate(zh, en) : en);
   let parsed;
   try {
     parsed = parseAuthSecretInChain(authSecret, { validateMnemonic, base58Decode, base58Encode });
   } catch (err) {
-    if (err && err.code === 'NEAR_AUTH_SECRET_INVALID_PRIVATE_KEY') {
-      throw new NearKeysError(err.code, say('Ed25519 私钥格式无效', 'Invalid Ed25519 private key'));
+    if (err && (err as { code?: unknown }).code === 'NEAR_AUTH_SECRET_INVALID_PRIVATE_KEY') {
+      throw new NearKeysError((err as { code?: unknown }).code as string, say('Ed25519 私钥格式无效', 'Invalid Ed25519 private key'));
     }
-    throw new NearKeysError((err && err.code) || 'NEAR_AUTH_SECRET_INVALID_MNEMONIC', (err && err.message) || say('原助记词或私钥格式无效', 'Invalid original mnemonic or private key'));
+    throw new NearKeysError(((err && (err as { code?: string }).code) || 'NEAR_AUTH_SECRET_INVALID_MNEMONIC') as string, ((err && (err as { message?: string }).message) || say('原助记词或私钥格式无效', 'Invalid original mnemonic or private key')) as string);
   }
   let authPub = parsed.authPub || '';
   let authPriv = parsed.authPriv || '';
@@ -272,9 +335,9 @@ export async function authorizeNearDomainWithSecret({
     if (typeof deriveNearFromSeed !== 'function') {
       throw new NearKeysError('NEAR_DERIVE_UNAVAILABLE', 'NEAR key derivation unavailable');
     }
-    const derived = await deriveNearFromSeed(parsed.phrase, 0);
-    authPub = derived.nearPublicKey;
-    authPriv = derived.nearPrivateKey;
+    const derived = await deriveNearFromSeed(parsed.phrase as string, 0);
+    authPub = derived.nearPublicKey as string;
+    authPriv = derived.nearPrivateKey as string;
   }
   if (typeof addNearAccessKey !== 'function') {
     throw new NearKeysError('NEAR_ADD_KEY_UNAVAILABLE', 'addNearAccessKey capability missing');

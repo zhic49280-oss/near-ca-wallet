@@ -1,7 +1,7 @@
 // 030/050/060 的 Domain/Chains 客户端行为测试：证明通过 intents-api 与客户端端口调用的就是唯一实现。
 // 全部真实调用（假 RPC / 假 HTTP 只替换网络，不替换算法），不读源码文本。
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import * as refDexChains from '../../src/chains/near/ref-dex.mjs';
+import * as refDexChains from '../../src/chains/near/ref-dex.ts';
 import * as realInfra from '../../src/infra/index.mjs';
 import * as swapIndex from '../../src/domain/swap/index.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';

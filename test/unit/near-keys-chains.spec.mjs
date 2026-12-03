@@ -14,7 +14,7 @@ import {
   normalizeNearAccountId,
   summarizeNearAccessKeys,
   waitForNearAccessKeyVisible
-} from '../../src/chains/near/keys.mjs';
+} from '../../src/chains/near/keys.ts';
 import { base58Encode } from '../../src/chains/near/transfer.ts';
 
 // 已知答案：ed25519:3D4YudUahN1nawWogh8pAKSj92s7UbwLLAt1bGDT1Fy7 的原始 32 字节

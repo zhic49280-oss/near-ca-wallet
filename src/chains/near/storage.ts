@@ -6,7 +6,13 @@
 //   `signCall` 广播，本模块自己绝不发写请求；
 // - 错误带稳定 code，用户文案由调用方注入 `translate(zh, en)`。
 
-import { NearAccountError, say } from './errors.mjs';
+import { NearAccountError, say } from './errors.ts';
+
+/** 通用视图调用端口（contractId + method + args）。 */
+type NearStorageViewCall = (contractId: unknown, methodName: string, args: Record<string, unknown>) => Promise<unknown>;
+
+/** 签名广播端口（只负责把构造好的调用发出去）。 */
+type NearStorageSignCall = (call: Record<string, unknown>) => Promise<unknown>;
 
 /** NEP-145 相关调用 Gas（yoctoGas，与协议既有常量逐值一致）。 */
 export const NEAR_STORAGE_GAS = Object.freeze({
@@ -17,7 +23,7 @@ export const NEAR_STORAGE_GAS = Object.freeze({
 /** storage_deposit 单次押金安全上限（0.2 NEAR）：链上 min 异常时不用离谱金额扣押金。 */
 export const NEAR_STORAGE_DEPOSIT_MAX_YOCTO = '200000000000000000000000';
 
-function positiveYocto(depositYocto, translate) {
+function positiveYocto(depositYocto: unknown, translate: unknown): string {
   const text = String(depositYocto === undefined || depositYocto === null ? '' : depositYocto).trim();
   if (!/^\d+$/.test(text)) {
     throw new NearAccountError(
@@ -28,15 +34,15 @@ function positiveYocto(depositYocto, translate) {
   return text;
 }
 
-function requireViewPort(viewContractCall) {
+function requireViewPort(viewContractCall: unknown): NearStorageViewCall {
   if (typeof viewContractCall !== 'function') {
     throw new NearAccountError('NEAR_STORAGE_VIEW_REQUIRED', 'viewContractCall is required');
   }
-  return viewContractCall;
+  return viewContractCall as NearStorageViewCall;
 }
 
 /** `storage_balance_of` 整形：查询失败 fetched:false（区别于「已确认未注册」）。 */
-export async function readStorageDeposit({ viewContractCall, contractId, accountId } = {}) {
+export async function readStorageDeposit({ viewContractCall, contractId, accountId }: { viewContractCall?: unknown; contractId?: unknown; accountId?: unknown } = {}): Promise<{ fetched: boolean; registered: boolean; total: string | null; available: string | null }> {
   const view = requireViewPort(viewContractCall);
   const account = String(accountId || '').trim();
   let raw = null;
@@ -48,18 +54,18 @@ export async function readStorageDeposit({ viewContractCall, contractId, account
   }
   if (!fetched) return { fetched: false, registered: false, total: null, available: null };
   if (raw === null || typeof raw !== 'object') return { fetched: true, registered: false, total: null, available: null };
-  const text = String(raw.total === undefined || raw.total === null ? '0' : raw.total);
+  const text = String((raw as Record<string, unknown>).total === undefined || (raw as Record<string, unknown>).total === null ? '0' : (raw as Record<string, unknown>).total);
   const registered = /^\d+$/.test(text) && BigInt(text) > 0n;
   return {
     fetched: true,
     registered,
-    total: raw.total === undefined || raw.total === null ? null : String(raw.total),
-    available: raw.available === undefined || raw.available === null ? null : String(raw.available)
+    total: (raw as Record<string, unknown>).total === undefined || (raw as Record<string, unknown>).total === null ? null : String((raw as Record<string, unknown>).total),
+    available: (raw as Record<string, unknown>).available === undefined || (raw as Record<string, unknown>).available === null ? null : String((raw as Record<string, unknown>).available)
   };
 }
 
 /** `ft_balance_of`：只返回严格十进制串；查询失败返回 null（调用方不得当成 0）。 */
-export async function readFtBalanceRaw({ viewContractCall, contractId, accountId } = {}) {
+export async function readFtBalanceRaw({ viewContractCall, contractId, accountId }: { viewContractCall?: unknown; contractId?: unknown; accountId?: unknown } = {}): Promise<string | null> {
   const view = requireViewPort(viewContractCall);
   let raw = null;
   try {
@@ -73,7 +79,7 @@ export async function readFtBalanceRaw({ viewContractCall, contractId, accountId
 }
 
 /** `storage_deposit(account_id, registration_only: true)`：押金由调用方按 NEP-145 口径给出。 */
-export function buildStorageDepositCall({ contractId, accountId, depositYocto, translate } = {}) {
+export function buildStorageDepositCall({ contractId, accountId, depositYocto, translate }: { contractId?: unknown; accountId?: unknown; depositYocto?: unknown; translate?: unknown } = {}): Record<string, unknown> {
   if (!contractId) {
     throw new NearAccountError('NEAR_STORAGE_CONTRACT_REQUIRED', say(translate, '缺少代币合约地址', 'Missing token contract'));
   }
@@ -87,7 +93,7 @@ export function buildStorageDepositCall({ contractId, accountId, depositYocto, t
 }
 
 /** `storage_unregister(force: false)`：只注销空账本回收押金，绝不强制清账。 */
-export function buildStorageUnregisterCall({ contractId } = {}) {
+export function buildStorageUnregisterCall({ contractId }: { contractId?: unknown } = {}): Record<string, unknown> {
   return {
     receiverId: contractId,
     methodName: 'storage_unregister',
@@ -107,7 +113,13 @@ export async function resolveStorageDepositYocto({
   depositYocto,
   maxYocto = NEAR_STORAGE_DEPOSIT_MAX_YOCTO,
   translate
-} = {}) {
+}: {
+  viewContractCall?: unknown;
+  contractId?: unknown;
+  depositYocto?: unknown;
+  maxYocto?: unknown;
+  translate?: unknown;
+} = {}): Promise<string> {
   const fallback = positiveYocto(depositYocto, translate);
   if (typeof viewContractCall !== 'function') return fallback;
   let raw = null;
@@ -116,7 +128,7 @@ export async function resolveStorageDepositYocto({
   } catch (_) {
     return fallback;
   }
-  const min = raw && typeof raw === 'object' ? raw.min : raw;
+  const min = raw && typeof raw === 'object' ? (raw as { min?: unknown }).min : raw;
   if (min === null || min === undefined || !/^\d+$/.test(String(min))) return fallback;
   const minBig = BigInt(String(min));
   const maxBig = BigInt(String(maxYocto || NEAR_STORAGE_DEPOSIT_MAX_YOCTO));
@@ -140,7 +152,16 @@ export async function ensureStorageDeposit({
   depositYocto,
   maxYocto = NEAR_STORAGE_DEPOSIT_MAX_YOCTO,
   translate
-} = {}) {
+}: {
+  readStorageState?: (() => Promise<{ fetched?: unknown; registered?: unknown } | null>) | null;
+  viewContractCall?: unknown;
+  signCall?: NearStorageSignCall | null;
+  contractId?: unknown;
+  accountId?: unknown;
+  depositYocto?: unknown;
+  maxYocto?: unknown;
+  translate?: unknown;
+} = {}): Promise<{ sent: boolean; registered: boolean; depositYocto: string | null; txHash?: string }> {
   if (typeof readStorageState !== 'function') {
     throw new NearAccountError('NEAR_STORAGE_STATE_REQUIRED', 'readStorageState is required');
   }
@@ -152,11 +173,11 @@ export async function ensureStorageDeposit({
   }
   const call = buildStorageDepositCall({ contractId, accountId, depositYocto: finalDeposit, translate });
   const txHash = await signCall(call);
-  return { sent: true, registered: false, depositYocto: finalDeposit, txHash: txHash || '' };
+  return { sent: true, registered: false, depositYocto: finalDeposit, txHash: (txHash as string | undefined) || '' };
 }
 
 /** 注销一个零余额合约的存储账本并回收押金；调用形状（方法名/Gas/deposit）由本模块唯一决定。 */
-export async function sendStorageUnregister({ signCall, accountId, contractId } = {}) {
+export async function sendStorageUnregister({ signCall, accountId, contractId }: { signCall?: NearStorageSignCall | null; accountId?: unknown; contractId?: unknown } = {}): Promise<unknown> {
   if (typeof signCall !== 'function') {
     throw new NearAccountError('NEAR_STORAGE_SIGN_REQUIRED', 'signCall is required');
   }
@@ -179,30 +200,69 @@ export async function sendStorageUnregister({ signCall, accountId, contractId } 
  *   pushPanel/refreshAllBalancesAsync/openTxPreviewModalAsync/verifySecurityAuthAsync/
  *   closeTxFlowModal/createTxStepperController
  */
-export function createNearStorageReclaimController(ports = {}) {
+/** 存储回收钱包记录（只读取 id / NEAR 账户字段）。 */
+interface NearStorageWallet {
+  id?: unknown;
+  nearNamedAccount?: unknown;
+  nearAddress?: unknown;
+  [field: string]: unknown;
+}
+
+/** 全局状态视图（只读取当前钱包）。 */
+interface NearStorageStateView {
+  getActiveWallet: () => NearStorageWallet | null;
+}
+
+/** 存储回收扫描结果单条。 */
+interface NearStorageScanAccount {
+  isEmpty?: unknown;
+  contractId?: unknown;
+  depositNear?: unknown;
+  [field: string]: unknown;
+}
+
+/** 注入的 contracts 出口面（扫描 / 执行回收）。 */
+interface NearStorageContractsPort {
+  scanNearReclaimableStorageAsync: (accountId: unknown) => Promise<{ accounts?: unknown }>;
+  executeNearStorageReclaim: (params: { wallet: NearStorageWallet; contracts: NearStorageScanAccount[] }) => Promise<{ txHashes?: unknown[]; reclaimedCount?: unknown }>;
+  [field: string]: unknown;
+}
+
+/** 交易步进器视图（只调用 setStep / finish）。 */
+interface NearTxStepper {
+  setStep: (index: number, state: string, extra?: Record<string, unknown>) => void;
+  finish: (success: boolean, message: string) => void;
+}
+
+/** `createNearStorageReclaimController` 注入端口（宿主缺少必需项时按名字抛错）。 */
+interface NearStorageHostPorts {
+  [field: string]: unknown;
+}
+
+export function createNearStorageReclaimController(ports: NearStorageHostPorts = {}) {
   const p = ports && typeof ports === 'object' ? ports : {};
-  const host = (name) => (typeof p[name] === 'function' ? p[name] : null);
-  const requirePort = (name) => {
+  const host = (name: string) => (typeof p[name] === 'function' ? p[name] as (...args: unknown[]) => unknown : null);
+  const requirePort = (name: string) => {
     const fn = host(name);
     if (!fn) throw new Error(`NEAR_STORAGE_HOST_MISSING:${name}`);
     return fn;
   };
-  const t = (zh, en) => requirePort('t')(zh, en);
-  const getState = () => requirePort('getState')();
-  const getContracts = () => requirePort('getContracts')();
-  const showToast = (msg) => requirePort('showToast')(msg);
-  const toUserFriendlyError = (err, zh, en) => requirePort('toUserFriendlyError')(err, zh, en);
-  const shortenAddr = (value) => requirePort('shortenAddr')(value);
-  const openSheet = (id) => requirePort('openSheet')(id);
-  const pushPanel = (extra) => requirePort('pushPanel')(extra);
-  const refreshAllBalancesAsync = (fg) => { const fn = host('refreshAllBalancesAsync'); if (fn) fn(fg); };
-  const openTxPreviewModalAsync = (cfg) => { const fn = host('openTxPreviewModalAsync'); return fn ? fn(cfg) : true; };
-  const verifySecurityAuthAsync = (wallet, promptText) => requirePort('verifySecurityAuthAsync')(wallet, promptText);
+  const t = (zh: string, en: string) => requirePort('t')(zh, en) as string;
+  const getState = () => requirePort('getState')() as NearStorageStateView;
+  const getContracts = () => requirePort('getContracts')() as NearStorageContractsPort | null;
+  const showToast = (msg: string) => requirePort('showToast')(msg) as void;
+  const toUserFriendlyError = (err: unknown, zh: string, en: string) => requirePort('toUserFriendlyError')(err, zh, en) as string;
+  const shortenAddr = (value: string) => requirePort('shortenAddr')(value) as string;
+  const openSheet = (id: string) => requirePort('openSheet')(id) as void;
+  const pushPanel = (extra?: Record<string, unknown>) => requirePort('pushPanel')(extra) as void;
+  const refreshAllBalancesAsync = (fg: boolean) => { const fn = host('refreshAllBalancesAsync'); if (fn) fn(fg); };
+  const openTxPreviewModalAsync = (cfg: Record<string, unknown>) => { const fn = host('openTxPreviewModalAsync'); return fn ? fn(cfg) as Promise<boolean> | boolean : true; };
+  const verifySecurityAuthAsync = (wallet: unknown, promptText: string) => requirePort('verifySecurityAuthAsync')(wallet, promptText) as Promise<boolean>;
   const closeTxFlowModal = () => { const fn = host('closeTxFlowModal'); if (fn) fn(); };
-  const createTxStepperController = (title, steps) => { const fn = host('createTxStepperController'); return fn ? fn(title, steps) : null; };
+  const createTxStepperController = (title: string, steps: unknown[]) => { const fn = host('createTxStepperController'); return fn ? fn(title, steps) as NearTxStepper | null : null; };
 
-  let scanAccounts = [];
-  let selectedContracts = new Set();
+  let scanAccounts: NearStorageScanAccount[] = [];
+  let selectedContracts = new Set<unknown>();
   let scanSeq = 0;
   // 扫描失败文案在下次扫描前保持不变（与迁移前一致：错误态不会被执行流程的收尾重绘冲掉）。
   let errorMsg = '';
@@ -245,9 +305,9 @@ export function createNearStorageReclaimController(ports = {}) {
       const timeoutPromise = new Promise((_, reject) =>
         setTimeout(() => reject(new Error(t('NEAR 网络响应超时，请点击刷新重试', 'NEAR network timed out, please tap Refresh'))), 8000)
       );
-      const res = await Promise.race([scanPromise, timeoutPromise]);
+      const res = await Promise.race([scanPromise, timeoutPromise]) as { accounts?: unknown } | null;
       if (isStaleScan()) return;
-      scanAccounts = Array.isArray(res && res.accounts) ? res.accounts : [];
+      scanAccounts = Array.isArray(res && res.accounts) ? res!.accounts as NearStorageScanAccount[] : [];
       selectedContracts = new Set(
         scanAccounts
           .filter((acc) => acc.isEmpty)
@@ -267,7 +327,7 @@ export function createNearStorageReclaimController(ports = {}) {
     pushPanel();
   }
 
-  function toggleNearStorageItem(contractId, isChecked) {
+  function toggleNearStorageItem(contractId: unknown, isChecked: boolean) {
     if (isChecked) selectedContracts.add(contractId);
     else selectedContracts.delete(contractId);
     renderNearStorageList();
@@ -306,7 +366,7 @@ export function createNearStorageReclaimController(ports = {}) {
       stepper = createTxStepperController(t('正在回收 NEAR 存储押金', 'Reclaiming NEAR Storage'), nearSteps);
       if (stepper) stepper.setStep(0, 'active');
       const res = await contracts.executeNearStorageReclaim({ wallet, contracts: selected });
-      const firstHash = res.txHashes && res.txHashes[0] ? res.txHashes[0] : '';
+      const firstHash = res.txHashes && res.txHashes[0] ? res.txHashes[0] as string : '';
       const successMsg = `${t('已回收', 'Reclaimed')} +${totalNear.toFixed(5)} NEAR (${res.reclaimedCount} ${t('个合约', 'contracts')})`;
       if (stepper) {
         stepper.setStep(0, 'done', { txHash: firstHash, chain: 'near' });

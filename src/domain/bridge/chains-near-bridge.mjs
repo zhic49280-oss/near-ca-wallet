@@ -2,12 +2,12 @@
 // globalThis.NearCAExecution，供经典脚本旧分片（080/090/100/110/120/130/135）在浏览器内解析。
 // 只发布函数引用，绝不发布钱包、私钥或状态。删除 src/parts 后与 legacy-bridge.mjs 一并移除。
 import * as nearTxExec from '../../chains/near/tx-exec.ts';
-import * as nearKeysExec from '../../chains/near/keys-exec.mjs';
-import * as nearStakingMetrics from '../../chains/near/staking-metrics.mjs';
+import * as nearKeysExec from '../../chains/near/keys-exec.ts';
+import * as nearStakingMetrics from '../../chains/near/staking-metrics.ts';
 import * as nearStakingExec from '../../chains/near/staking-exec.ts';
-import * as nearRefDexExec from '../../chains/near/ref-dex-exec.mjs';
-import * as nearStorageMisc from '../../chains/near/storage-misc.mjs';
-import * as nearEarnMultichainExit from '../../chains/near/earn-multichain-exit.mjs';
+import * as nearRefDexExec from '../../chains/near/ref-dex-exec.ts';
+import * as nearStorageMisc from '../../chains/near/storage-misc.ts';
+import * as nearEarnMultichainExit from '../../chains/near/earn-multichain-exit.ts';
 import { publishExecutionBridge } from './legacy-bridge.mjs';
 
 publishExecutionBridge('nearTxExec', nearTxExec);

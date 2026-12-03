@@ -13,7 +13,7 @@ import * as solanaChains from '../../src/chains/solana/index.ts';
 import * as bitcoinChains from '../../src/chains/bitcoin/index.ts';
 import * as evmRegistry from '../../src/chains/evm/registry.ts';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
-import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
+import * as nearRefDex from '../../src/chains/near/ref-dex.ts';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
@@ -115,7 +115,7 @@ describe('数据表只传引用，绝不复制（复制会让指标回填 / 链�
   // 旧分片在 Node 里走 createRequire 载入 Chains/Domain 的唯一实现；vitest 的 ESM import 是另一个实例，
   // 所以同一引用断言必须比对「分片侧」的同一实例（srcRequire），否则会误报成两份实现。
   const evmRegistryCjs = srcRequire('./chains/evm/registry.ts');
-  const nearRefDexCjs = srcRequire('./chains/near/ref-dex.mjs');
+  const nearRefDexCjs = srcRequire('./chains/near/ref-dex.ts');
 
   it('EVM_CHAINS 读穿透到 Chains 注册表：逐链等于唯一实现，且只读（不是快照副本）', () => {
     // 产物自带 chainsShared 实例，与测试的 createRequire 实例是两份 ESM；

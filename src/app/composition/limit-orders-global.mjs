@@ -5,7 +5,7 @@
 // 依赖方向：src/app/composition/** 是组合根例外，允许读 Infra / 组合 Chains + Domain（见 .dependency-cruiser.cjs）。
 import * as dclMath from '../../domain/limit/dcl.ts';
 import { createLimitError, formatLimitError } from '../../domain/limit/errors.ts';
-import { createNearLimitOrders } from '../../chains/near/limit-orders.mjs';
+import { createNearLimitOrders } from '../../chains/near/limit-orders.ts';
 import { createSolanaLimitOrders } from '../../chains/solana/limit-orders.ts';
 import { createEvmLimitOrders } from '../../chains/evm/limit-orders.ts';
 import { legacyHostPort } from '../store/host-ports.mjs';
