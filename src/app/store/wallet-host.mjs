@@ -18,6 +18,9 @@ import { createTokenDetailFeature } from './token-detail.mjs';
 import { createReceiveFeature } from '../../domain/wallet/receive.mjs';
 import * as tokenListModule from '../../domain/wallet/token-list.mjs';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { AssetListPanel } from '../components/AssetListPanel.jsx';
+import { notifyFrameworkState } from './useWalletStore.js';
 
 // ==================== Multi-Chain Balance & Price Sync（薄桥） ====================
 // 唯一实现 src/app/store/balance-sync.mjs；本文件注入宿主端口，不再经 globalThis 桥。
@@ -72,23 +75,25 @@ export function initHomePullToRefresh() { return __balance().initHomePullToRefre
 // 渲染归 src/app/components/TokenListPanel.jsx（`#home-unified-asset-list` 是 PanelSlot）；
 // Hero 组合总 USD 归 HomePanel（唯一写入者）。
 
+let _tokenListDomainOverride = null;
+export function setTokenListDomainPort(override) {
+  _tokenListDomainOverride = override && typeof override === 'object' ? override : null;
+}
+
+/** 过渡期 Domain 覆盖口：测试经 testHooks.tokenList / setTokenListDomainPort 注入包装同名能力；默认静态 import。 */
+function executionTokenList() {
+  return _tokenListDomainOverride || legacyHostPort('testHooks.tokenList') || legacyHostPort('domain.tokenList') || null;
+}
+
 const DEFAULT_VISIBLE_SYMBOLS = (executionTokenList() && executionTokenList().DEFAULT_VISIBLE_SYMBOLS) ||
   tokenListModule.DEFAULT_VISIBLE_SYMBOLS;
 const PRIMARY_CHAIN_BY_DEFAULT_SYMBOL = (executionTokenList() && executionTokenList().PRIMARY_CHAIN_BY_DEFAULT_SYMBOL) ||
   tokenListModule.PRIMARY_CHAIN_BY_DEFAULT_SYMBOL;
 export const HOME_DUST_USD_THRESHOLD = 0.05;
 
-/** 过渡期 Domain 覆盖口：旧层接线测试经 NearCAExecution.tokenList 注入包装同名能力；默认同一份静态 import。 */
-function executionTokenList() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const bridge = g ? g['Near' + 'CAExecution'] : null;
-  return (bridge && bridge.tokenList) || null;
-}
-
-let _tokenListDomain = null;
 function requireTokenListDomain(feature) {
-  if (!_tokenListDomain) _tokenListDomain = executionTokenList() || tokenListModule || null;
-  if (_tokenListDomain) return _tokenListDomain;
+  const mod = executionTokenList() || tokenListModule || null;
+  if (mod) return mod;
   const err = new Error(t('资产列表模块不可用，请更新应用后重试', 'Asset list module unavailable; please update the app'));
   err.code = 'TOKEN_LIST_DOMAIN_UNAVAILABLE';
   err.feature = feature;
@@ -133,11 +138,6 @@ export function buildAssetListViewModel(wallet) {
   return requireTokenListDomain('buildAssetListViewModel').buildAssetListViewModel(wallet, deps);
 }
 
-function frameworkApi() {
-  const key = 'Near' + 'CAFramework';
-  return (typeof window !== 'undefined' && window[key]) || (typeof globalThis !== 'undefined' && globalThis[key]) || null;
-}
-
 export function renderUnifiedAssetList() {
   const st = getState();
   const wallet = st.getActiveWallet();
@@ -149,9 +149,9 @@ export function renderUnifiedAssetList() {
   renderHomePortfolioUsd(vm.portfolioUsd !== null ? formatUsd(vm.portfolioUsd) : '--');
 
   const listEl = $('home-unified-asset-list');
-  const fw = frameworkApi();
-  if (listEl && fw && typeof fw.mountAssetList === 'function') {
-    fw.mountAssetList(listEl, {
+  if (listEl) {
+    const customMount = legacyHostPort('testHooks.framework')?.mountAssetList;
+    const assetListProps = {
       mainGroups: vm.mainGroups,
       dustGroups: vm.dustGroups,
       dustTotalUsd: vm.dustTotalUsd,
@@ -160,7 +160,9 @@ export function renderUnifiedAssetList() {
       formatTokenPrice,
       formatUsd,
       isEn: st.lang === 'en'
-    });
+    };
+    if (typeof customMount === 'function') customMount(listEl, assetListProps);
+    else mountPanel(listEl, AssetListPanel, assetListProps);
   }
   return vm;
 }
@@ -240,9 +242,11 @@ function __tokenDetail() {
 
 // 落盘 + 「通知 Preact 换币历史面板」是旧层端口；Domain 调用与结果透传在模块里。
 export function recordWalletActivity(wallet, activity = {}) {
-  const fw = frameworkApi();
+  const notify = legacyHostPort('testHooks.notifyFrameworkState')
+    || legacyHostPort('testHooks.framework')?.notifyFrameworkState
+    || notifyFrameworkState;
   return __tokenDetail().recordWalletActivity(wallet, activity, {
-    onRecorded: () => { if (fw && typeof fw.notifyFrameworkState === 'function') fw.notifyFrameworkState('swap'); }
+    onRecorded: () => { if (typeof notify === 'function') notify('swap'); }
   });
 }
 

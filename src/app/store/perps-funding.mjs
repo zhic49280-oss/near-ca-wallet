@@ -6,13 +6,11 @@
 // 本模块只留弹窗数据装配、DOM 取值、视图推送、toast 与端口接线；重入锁与到账轮询会话由表面层持有。
 
 import * as perpsDomain from '../../domain/perps/index.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { PerpFundingInfoPanel } from '../components/PerpDetailPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 
 const L = (zh, en) => ({ zh, en });
-
-function framework() {
-  const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
-  return (scope && scope['Near' + 'CAFramework']) || null;
-}
 
 function perpFundingPanelBridge() {
   const scope = typeof globalThis !== 'undefined' ? globalThis : null;
@@ -224,9 +222,12 @@ export function createPerpsFundingFeature(ports = {}) {
 
     // 资产下拉的选项由 Preact（PerpFundingInfoPanel）按下发数据渲染，本层不再缓存/拼 HTML。
     const sel = h.$('perp-oc-origin-select');
-    const fw = framework();
-    if (sel && fw && typeof fw.mountPerpFundingInfoPanel === 'function') {
-      fw.mountPerpFundingInfoPanel(sel, { entries, formatBal: h.formatBal, selectedValue: entry ? entry.key : '' });
+    if (sel) {
+      const customMount = legacyHostPort('testHooks.perpFramework')?.mountPerpFundingInfoPanel
+        || legacyHostPort('testHooks.framework')?.mountPerpFundingInfoPanel;
+      const panelProps = { entries, formatBal: h.formatBal, selectedValue: entry ? entry.key : '' };
+      if (typeof customMount === 'function') customMount(sel, panelProps);
+      else mountPanel(sel, PerpFundingInfoPanel, panelProps);
     }
 
     evaluatePerpOneClickUI();

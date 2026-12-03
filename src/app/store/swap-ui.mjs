@@ -13,6 +13,11 @@ import { createTxFlowUi } from './tx-flow-ui.mjs';
 import { createSwapState } from './swap-state.mjs';
 import { createSwapCatalogFeature } from '../../domain/swap/catalog.mjs';
 import { createSwapQuoteFeature } from '../../domain/swap/quote.mjs';
+import { legacyHostPort } from './host-ports.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { SwapRouteInfoPanel } from '../components/SwapQuoteStatusPanel.jsx';
+import * as amountsDomain from '../../domain/amounts/index.mjs';
+import * as swapPlanDomain from '../../domain/swap/index.mjs';
 const root = globalThis;
 
   // 迁移期端口：仍是 surface 的实现（send 的余额读法 / limit 的视图刷新 / swap-exec 的订单 API）按名取用。
@@ -23,12 +28,17 @@ const root = globalThis;
   const getTokenUnitPrice = legacyPeerFn('getTokenUnitPrice');
 
 
-  /** 框架实例：旧全局出口在浏览器里由 framework-ui.js 发布，Node 单测可注入 globalThis。 */
+  const __defaultSwapFramework = {
+    ...amountsDomain,
+    ...swapPlanDomain,
+    mountSwapRouteInfoPanel: (containerEl, props = {}) => mountPanel(containerEl, SwapRouteInfoPanel, props)
+  };
+
+  /** 框架实例：直接组合 ESM Domain + mountPanel（测试可通过 testHooks.swapFramework 注入覆盖）。 */
   function __swapFramework() {
-    const w = typeof window !== 'undefined' ? window : null;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const key = 'Near' + 'CAFramework';
-    return (w && w[key]) || (g && g[key]) || null;
+    return legacyHostPort('testHooks.swapFramework')
+      || legacyHostPort('testHooks.framework')
+      || __defaultSwapFramework;
   }
 
   // ==================== Unified Any-Chain Swap Controller（薄桥） ====================

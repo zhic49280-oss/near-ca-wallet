@@ -7,6 +7,9 @@
 
 import * as nearKeysViewModule from '../../domain/wallet/near-keys.mjs';
 import * as nearKeysFlowModule from '../../domain/wallet/near-keys-flow.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { NearKeysPanel } from '../components/HubToolsPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 
 let _host = null;
 let _nearKeysOpsModule = null;
@@ -52,11 +55,6 @@ const getCachedBioProfile = () => (typeof host().getCachedBioProfile === 'functi
 const resolveWalletEvmAddress = (wallet) => host().resolveWalletEvmAddress(wallet);
 const requireBalanceSyncDomain = (feature) => host().requireBalanceSyncDomain(feature);
 const openBackupKeysSheet = () => (typeof host().openBackupKeysSheet === 'function' ? host().openBackupKeysSheet() : undefined);
-const frameworkBridge = () => {
-  const fwKey = 'Near' + 'CAFramework';
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  return (typeof window !== 'undefined' && window[fwKey]) || (g && g[fwKey]) || null;
-};
 
 // Domain 侧：唯一实现在 src/domain/wallet/{near-keys,near-keys-flow}.mjs，静态 import（不再经 execution 桥）。
 const requireNearKeysView = () => nearKeysViewModule;
@@ -91,11 +89,13 @@ function makeFlowPorts(btn, busyLabel, extra = {}) {
   };
 }
 export function pushNearKeysPanel(patch = {}) {
-  const fw = frameworkBridge();
   const listEl = $('near-keys-list');
   Object.assign(_nearKeysPanelState, patch);
   const view = { ..._nearKeysPanelState, isEn: getState().lang === 'en', shortenAddr };
-  if (listEl && fw && typeof fw.mountNearKeysPanel === 'function' && fw.mountNearKeysPanel(listEl, view)) return true;
+  const customMount = typeof host().mountNearKeysPanel === 'function'
+    ? host().mountNearKeysPanel
+    : (legacyHostPort('testHooks.framework')?.mountNearKeysPanel || null);
+  if (listEl && (customMount ? customMount(listEl, view) : mountPanel(listEl, NearKeysPanel, view))) return true;
   if (!_nearKeysPanelWarned) { _nearKeysPanelWarned = true; console.warn('[legacy] Preact NEAR keys panel unavailable; legacy fallback render in use'); }
   const summary = view.summary || null;
   const status = typeof view.unactivated === 'boolean' ? requireNearKeysView('renderNearAccessKeys').nearAccountKeyStatusBadge({ namedAccount: view.namedAccount, unactivated: view.unactivated, t }) : null;

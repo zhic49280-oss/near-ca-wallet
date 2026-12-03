@@ -18,6 +18,14 @@ import {
   DAPP_CATALOG,
   toDappWalletView
 } from '../../domain/dapp/index.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { DAppApprovePanel, DAppBookmarksPanel } from '../components/DAppBrowserPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
+
+const DAPP_PANELS = {
+  mountDAppBookmarksPanel: DAppBookmarksPanel,
+  mountDAppApprovePanel: DAppApprovePanel
+};
 
 /**
  * 创建 DApp 浏览器 UI 装配。
@@ -152,11 +160,12 @@ export function createDappBrowserFeature(ports = {}) {
   // ==================== 渲染：Preact 面板独占（本模块不拼 HTML） ====================
   function mountDappPanel(containerEl, mountName, props) {
     if (!containerEl) return false;
-    const fwKey = 'Near' + 'CAFramework';
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const fw = (typeof window !== 'undefined' && window[fwKey]) || (g && g[fwKey]) || null;
-    const mount = fw && typeof fw[mountName] === 'function' ? fw[mountName] : null;
-    return mount ? Boolean(mount(containerEl, Object.assign({ isEn: getState()?.lang === 'en' }, props))) : false;
+    const nextProps = Object.assign({ isEn: getState()?.lang === 'en' }, props);
+    const customFw = dep('getFramework')?.() || legacyHostPort('testHooks.dappFramework') || legacyHostPort('testHooks.framework');
+    const customMount = customFw && typeof customFw[mountName] === 'function' ? customFw[mountName] : null;
+    if (customMount) return Boolean(customMount(containerEl, nextProps));
+    const Panel = DAPP_PANELS[mountName];
+    return Panel ? Boolean(mountPanel(containerEl, Panel, nextProps)) : false;
   }
 
   function renderDAppConnectedSection() {

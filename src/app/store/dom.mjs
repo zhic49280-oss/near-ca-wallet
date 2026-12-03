@@ -4,6 +4,10 @@
 // 确认弹窗需要 Sheet 滚动锁与底部面板注册表，二者仍由旧表面层注册（Infra 实现），
 // 通过 `__NEARCA_SYNC_SHEET_SCROLL__` 与 Infra `createSheetRegistry` 取同一份实现。
 
+import { render } from 'preact';
+import { isRealDomNode } from '../components/realDom.js';
+import { clearPanelProps, isPanelSlotRegistered } from './useWalletStore.js';
+import { legacyHostPort } from './host-ports.mjs';
 import { getInfra, ensureQrcodeLoaded, t } from './core-host.mjs';
 
 let _confirmDialogResolve = null;
@@ -184,22 +188,25 @@ export function setHtmlIfChanged(el, nextHtml) {
   return true;
 }
 
-function framework() {
-  const key = 'Near' + 'CAFramework';
-  const w = typeof window !== 'undefined' ? window : null;
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  return (w && w[key]) || (g && g[key]) || null;
-}
-
 export function unmountPreactContainer(el) {
   if (!el) return;
-  const fw = framework();
-  if (fw && typeof fw.render === 'function') {
-    try { fw.render(null, el); } catch (_) {}
-  }
-  if (fw && typeof fw.isPanelSlotRegistered === 'function' && el.id && fw.isPanelSlotRegistered(el.id)) {
+  const customFw = legacyHostPort('testHooks.framework');
+  if (customFw && typeof customFw.render === 'function') {
+    try { customFw.render(null, el); } catch (_) {}
+    if (typeof customFw.isPanelSlotRegistered === 'function' && el.id && customFw.isPanelSlotRegistered(el.id)) {
+      return;
+    }
+    el.innerHTML = '';
     return;
   }
+  const slotted = Boolean(el.id && isPanelSlotRegistered(el.id));
+  if (isRealDomNode(el)) {
+    try {
+      if (slotted) clearPanelProps(el.id);
+      else render(null, el);
+    } catch (_) {}
+  }
+  if (slotted) return;
   el.innerHTML = '';
 }
 

@@ -9,18 +9,23 @@ import { shared } from './legacy-shared-state.mjs';
 import { $, ensureEthersLoaded, formatBal, getContracts, getCrypto, getIntents, getState, getTokens, isValidHttpsUrl, resetFormFields, shortenAddr, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { DEFAULT_VISIBLE_SYMBOLS, applyOptimisticChainSpend, buildAllOnChainAssetGroups, getExplorerTxUrl, getSymbolPrice, openTxDetailSheet, recordWalletActivity, refreshAllBalancesAsync } from './wallet-host.mjs';
 import { verifySecurityAuthAsync } from './security-host.mjs';
-import { hostDeps } from './host-ports.mjs';
+import { hostDeps, legacyHostPort } from './host-ports.mjs';
+import { setPanelProps } from './useWalletStore.js';
+import { resolveWalletNativeBalanceForToken } from '../../domain/send/index.mjs';
 import { createSendReceipt } from './send-receipt.mjs';
 import { createSendSheet } from './send-sheet.mjs';
 
 // ==================== Unified Send Sheet ====================
 // 唯一实现 src/app/store/send-sheet.mjs；字段区/回执/路由摘要仍由 Preact 面板独占渲染。
 export const EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
-const SEND_FRAMEWORK_KEY = 'Near' + 'CAFramework';
+const __defaultSendFramework = {
+  setPanelProps,
+  resolveWalletNativeBalanceForToken
+};
 export function __sendFramework() {
-  const w = typeof window !== 'undefined' ? window : null;
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  return (w && w[SEND_FRAMEWORK_KEY]) || (g && g[SEND_FRAMEWORK_KEY]) || null;
+  return legacyHostPort('testHooks.sendFramework')
+    || legacyHostPort('testHooks.framework')
+    || __defaultSendFramework;
 }
 
 const __sendSheetApi = createSendSheet(hostDeps({

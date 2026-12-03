@@ -6,6 +6,9 @@
 // 本模块只留：state 写入、会话装配、全局入口实现与 Preact 刷新信号。
 
 import * as perpsDomain from '../../domain/perps/index.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { PerpMarketsSheetPanel } from '../components/PerpDetailPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 
 const PERP_WS_URL = 'wss://api.hyperliquid.xyz/ws';
 
@@ -268,10 +271,12 @@ export function createPerpsTradeFeature(ports = {}) {
         btn.classList.toggle('active', btn.getAttribute('data-mkt-filter') === activeFilter);
       });
     }
-    const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
-    const fw = scope ? scope['Near' + 'CAFramework'] : null;
-    if (fw && typeof fw.mountPerpMarketsSheetPanel === 'function') fw.mountPerpMarketsSheetPanel(listEl, {});
-    else if (typeof st.emitStateTopic === 'function') st.emitStateTopic('perp');
+    const customMount = legacyHostPort('testHooks.perpFramework')?.mountPerpMarketsSheetPanel
+      || legacyHostPort('testHooks.framework')?.mountPerpMarketsSheetPanel;
+    const mounted = typeof customMount === 'function'
+      ? customMount(listEl, {})
+      : mountPanel(listEl, PerpMarketsSheetPanel, {});
+    if (!mounted && typeof st.emitStateTopic === 'function') st.emitStateTopic('perp');
   }
 
   function openPerpMarketsSheet() {
