@@ -6,7 +6,8 @@
  */
 
 const { test, assert, uiController, state, tokenRegistry, TEST_MNEMONIC } = require('./helpers.js');
-const cryptoEngine = require('../src/app-bundle.js').crypto;
+const bundle = require('../src/app-bundle.js');
+const cryptoEngine = bundle.crypto;
 
 function makeDom() {
   const domMap = new Map();
@@ -77,20 +78,21 @@ async function seedWallet() {
 test('C3-SWAP-EXEC: renderSwapView 与 executeActiveSwap 优先调用 Domain 实现', async () => {
   const dom = makeDom();
   const w = await seedWallet();
-  const prevFw = globalThis.NearCAFramework;
   const prevFetch = globalThis.fetch;
   const calls = { badge: 0, block: 0 };
   let fetchCalls = 0;
   // 门面只需提供 buildSwapQuoteView（Domain 桥的就绪标记）+ 被测符号。
-  globalThis.NearCAFramework = Object.assign({}, prevFw, {
-    buildSwapQuoteView: () => null,
-    resolveSwapRouteBadgeText: (args, deps) => {
-      calls.badge += 1;
-      assert.equal(typeof deps.t, 'function', 'i18n must be injected into Domain');
-      assert.equal(deps.shortNameOf('near'), 'NEAR');
-      return 'DOMAIN_BADGE';
-    },
-    shouldBlockNewSwap: () => { calls.block += 1; return true; }
+  bundle.registerLegacyHostPorts({
+    'testHooks.swapFramework': {
+      buildSwapQuoteView: () => null,
+      resolveSwapRouteBadgeText: (args, deps) => {
+        calls.badge += 1;
+        assert.equal(typeof deps.t, 'function', 'i18n must be injected into Domain');
+        assert.equal(deps.shortNameOf('near'), 'NEAR');
+        return 'DOMAIN_BADGE';
+      },
+      shouldBlockNewSwap: () => { calls.block += 1; return true; }
+    }
   });
   globalThis.fetch = () => { fetchCalls += 1; throw new Error('network must not be touched'); };
   try {
@@ -109,7 +111,7 @@ test('C3-SWAP-EXEC: renderSwapView 与 executeActiveSwap 优先调用 Domain 实
     assert.equal(fetchCalls, fetchAfterRender, 'blocked swap must not fire any network request');
     assert.equal(state.swap._executing, false, 'blocked swap must not enter executing state');
   } finally {
-    globalThis.NearCAFramework = prevFw;
+    bundle.registerLegacyHostPorts({ 'testHooks.swapFramework': null });
     globalThis.fetch = prevFetch;
     state.swap.activeOrder = null;
   }
@@ -118,14 +120,14 @@ test('C3-SWAP-EXEC: renderSwapView 与 executeActiveSwap 优先调用 Domain 实
 test('C3-SWAP-EXEC: Domain 符号缺失时显式回退旧实现并 console.warn 留痕', async () => {
   const dom = makeDom();
   await seedWallet();
-  const prevFw = globalThis.NearCAFramework;
   const prevWarn = console.warn;
   const warnings = [];
   console.warn = (...args) => warnings.push(args.join(' '));
-  // F4：bundle 内联了 state，重载 require 会重置钱包状态；Domain 解析按当前 NearCAFramework 实时解析
-  // （见 swap-quote.getSwapPlanDomain，不缓存框架引用），所以无需重载产物。
-  globalThis.NearCAFramework = Object.assign({}, prevFw, { buildSwapQuoteView: () => null });
-  delete globalThis.NearCAFramework.resolveSwapRouteBadgeText;
+  // F4：bundle 内联了 state，重载 require 会重置钱包状态；Domain 解析按当前 host-ports 实时解析
+  // （见 swap-ui.__swapFramework），所以无需重载产物。
+  bundle.registerLegacyHostPorts({
+    'testHooks.swapFramework': { buildSwapQuoteView: () => null }
+  });
   try {
     uiController.renderSwapView();
     assert.equal(dom.get('swap-auto-route-badge').textContent, 'NEAR 最优路由');
@@ -134,7 +136,7 @@ test('C3-SWAP-EXEC: Domain 符号缺失时显式回退旧实现并 console.warn 
       `expected explicit fallback warning, got: ${warnings.join(' | ')}`
     );
   } finally {
-    globalThis.NearCAFramework = prevFw;
+    bundle.registerLegacyHostPorts({ 'testHooks.swapFramework': null });
     console.warn = prevWarn;
   }
 });

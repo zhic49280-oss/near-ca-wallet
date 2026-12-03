@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * C2-SOL-01 真实接线测试：旧 `NearCAContracts.executeSolanaNativeTransfer / executeSolanaSplTransfer`
+ * C2-SOL-01 真实接线测试：`contracts.executeSolanaNativeTransfer / executeSolanaSplTransfer`
  * 必须把构建/签名/广播交给 Chains 适配器（经 Domain 包装），并用 mocked JSON-RPC 断言真实签名交易内容。
  * 不触网、不伪造签名：签名由钱包真实 solPrivateSeedHex 产出，再用公钥独立验证。
  */
@@ -18,6 +18,23 @@ const {
   withMockedFetch,
   withMockedStorage
 } = require('./helpers.js');
+
+const bundle = require('../src/app-bundle.js');
+
+function patchSendPort(name, nextOrWrapper) {
+  const prevPorts = bundle.getContractsDomainPorts();
+  const prevSend = prevPorts && prevPorts.send ? prevPorts.send : {};
+  const original = prevSend[name];
+  const nextFn = typeof nextOrWrapper === 'function' ? nextOrWrapper(original) : nextOrWrapper;
+  bundle.registerContractsDomainPorts({
+    ...prevPorts,
+    send: { ...prevSend, [name]: nextFn }
+  });
+  return {
+    original,
+    restore: () => bundle.registerContractsDomainPorts(prevPorts)
+  };
+}
 
 const BLOCKHASH = 'EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N';
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -155,15 +172,15 @@ async function makeSolWallet(overrides = {}) {
   return Object.assign(w, overrides);
 }
 
-test('C2-SOL-01: 旧 executeSolanaNativeTransfer 经 Framework 桥接，签名可被公钥验证且 txHash 来自真实广播', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeSolanaNativeTransferOnChain;
-  assert.equal(typeof originalBridge, 'function', 'helpers 必须暴露真实 Domain 桥接函数');
+test('C2-SOL-01: 旧 executeSolanaNativeTransfer 经 Domain 端口桥接，签名可被公钥验证且 txHash 来自真实广播', async () => {
   const bridgeCalls = [];
-  frameworkHost.executeSolanaNativeTransferOnChain = async (args) => {
-    bridgeCalls.push(args);
-    return originalBridge(args);
-  };
+  const patched = patchSendPort('executeSolanaNativeTransferOnChain', (originalBridge) => {
+    assert.equal(typeof originalBridge, 'function', 'Domain send 端口必须暴露真实桥接函数');
+    return async (args) => {
+      bridgeCalls.push(args);
+      return originalBridge(args);
+    };
+  });
 
   try {
     await withMockedStorage({}, async () => {
@@ -206,19 +223,19 @@ test('C2-SOL-01: 旧 executeSolanaNativeTransfer 经 Framework 桥接，签名�
       );
     });
   } finally {
-    frameworkHost.executeSolanaNativeTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-SOL-01: 旧 executeSolanaSplTransfer 经桥接构建 ATA 幂等创建 + TransferChecked（精度 6）', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeSolanaSplTransferOnChain;
-  assert.equal(typeof originalBridge, 'function', 'helpers 必须暴露真实 Domain 桥接函数');
   const bridgeCalls = [];
-  frameworkHost.executeSolanaSplTransferOnChain = async (args) => {
-    bridgeCalls.push(args);
-    return originalBridge(args);
-  };
+  const patched = patchSendPort('executeSolanaSplTransferOnChain', (originalBridge) => {
+    assert.equal(typeof originalBridge, 'function', 'Domain send 端口必须暴露真实桥接函数');
+    return async (args) => {
+      bridgeCalls.push(args);
+      return originalBridge(args);
+    };
+  });
 
   try {
     await withMockedStorage({}, async () => {
@@ -259,14 +276,12 @@ test('C2-SOL-01: 旧 executeSolanaSplTransfer 经桥接构建 ATA 幂等创建 +
       );
     });
   } finally {
-    frameworkHost.executeSolanaSplTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-SOL-01: 桥接不可用时旧层直接报错，不发 RPC（不静默伪造成功）', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeSolanaNativeTransferOnChain;
-  delete frameworkHost.executeSolanaNativeTransferOnChain;
+  const patched = patchSendPort('executeSolanaNativeTransferOnChain', undefined);
 
   try {
     await withMockedStorage({}, async () => {
@@ -285,21 +300,19 @@ test('C2-SOL-01: 桥接不可用时旧层直接报错，不发 RPC（不静默�
       assert.equal(fetchCount, 0, '模块不可用时不应对链上发起任何请求');
     });
   } finally {
-    frameworkHost.executeSolanaNativeTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-SOL-FIX-01: SOLANA_CONFIRM_TIMEOUT 映射双语并保留 txHash，toUserFriendlyError 不得改写成“网络不稳定，请重试”', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeSolanaNativeTransferOnChain;
   const TX = '5ConfirmTimeoutSig111111111111111111111111111111111111111111111111';
-  frameworkHost.executeSolanaNativeTransferOnChain = async () => {
+  const patched = patchSendPort('executeSolanaNativeTransferOnChain', () => async () => {
     const err = new Error(`Solana transaction confirmation timed out; please check explorer (tx: ${TX})`);
     err.name = 'SolanaTransferError';
     err.code = 'SOLANA_CONFIRM_TIMEOUT';
     err.txHash = TX;
     throw err;
-  };
+  });
   const prevLang = state.lang;
 
   try {
@@ -336,7 +349,7 @@ test('C2-SOL-FIX-01: SOLANA_CONFIRM_TIMEOUT 映射双语并保留 txHash，toUse
       assert.equal(/Network connection timed out/i.test(en), false, `en 文案不得退化成网络重试: ${en}`);
     });
   } finally {
-    frameworkHost.executeSolanaNativeTransferOnChain = originalBridge;
+    patched.restore();
     if (prevLang) state.setLanguage(prevLang);
   }
 });
@@ -407,7 +420,8 @@ test('C2-SOL-01: dispatchSendOnChain 走 Domain+Chains（旧 executeSolana* 不�
     try {
       let sentRawTx = null;
       await withMockedFetch(makeSolanaRpcHandler({ onRawTx: (raw) => { sentRawTx = raw; } }), async () => {
-        const res = await globalThis.NearCAFramework.dispatchSendOnChain({
+        const { dispatchSendOnChain } = require('../src/domain/send/index.mjs');
+        const res = await dispatchSendOnChain({
           contracts: chainContracts,
           asset: { blockchain: 'sol', symbol: 'SOL' },
           wallet: w,

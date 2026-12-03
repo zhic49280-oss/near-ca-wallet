@@ -2,7 +2,7 @@
 
 /**
  * C2-EVM-ADAPTER-01 真实接线测试：Swap/Staking/DApp/Earn 共用的 EVM 发送入口
- * `NearCAContracts.sendEvmContractCall` 必须把签名方式选择、approve 顺序、广播交给
+ * `contracts.sendEvmContractCall` 必须把签名方式选择、approve 顺序、广播交给
  * Domain 用例（executeEvmContractCallOnChain / executeEvmStepsOnChain）。
  * 用真实 ethers 签名 + mocked JSON-RPC（不触网），断言广播出的原始交易；
  * 桥接缺失时必须显式回退旧实现并 console.warn 留痕。
@@ -19,7 +19,8 @@ const {
 } = require('./helpers.js');
 
 const ethers = require('../ethers.umd.min.js');
-require('../src/app-bundle.js').installContractsDomainPorts({ getEthers: () => ethers });
+const bundle = require('../src/app-bundle.js');
+bundle.installContractsDomainPorts({ getEthers: () => ethers });
 
 const ROUTER = '0x3535353535353535353535353535353535353535';
 const USDT = '0xdAC17F958D2ee523a2206206994597C13D831ec7';
@@ -107,13 +108,17 @@ async function makeLocalWallet(id = 'w_evm_call') {
 }
 
 function withPatchedBridge(name, wrapper, fn) {
-  const host = globalThis.NearCAFramework;
-  const original = host[name];
-  host[name] = wrapper(original);
+  const prevPorts = bundle.getContractsDomainPorts();
+  const prevSend = prevPorts && prevPorts.send ? prevPorts.send : {};
+  const original = prevSend[name];
+  bundle.registerContractsDomainPorts({
+    ...prevPorts,
+    send: { ...prevSend, [name]: wrapper(original) }
+  });
   return Promise.resolve()
     .then(fn)
     .finally(() => {
-      host[name] = original;
+      bundle.registerContractsDomainPorts(prevPorts);
     });
 }
 
@@ -436,36 +441,34 @@ test('C2-EVM-ADAPTER-01: sendEvmContractCall 的 mode=mpc 不被本地私钥抢�
 });
 
 test('C2-EVM-ADAPTER-01: Domain 桥接缺失时显式回退旧实现并 console.warn 留痕（不得静默）', async () => {
-  const host = globalThis.NearCAFramework;
-  const original = host.executeEvmContractCallOnChain;
-  delete host.executeEvmContractCallOnChain;
   const warnings = [];
   const originalWarn = console.warn;
   console.warn = (...args) => { warnings.push(args.join(' ')); };
   try {
-    await withMockedStorage({}, async () => {
-      state.initState();
-      const w = await makeLocalWallet('w_evm_call_legacy');
-      let rawTx = null;
-      await withMockedFetch(makeRpcHandler({ onRawTx: (raw) => { rawTx = raw; } }), async () => {
-        const res = await chainContracts.sendEvmContractCall({
-          wallet: w,
-          chainKey: 'eth',
-          to: ROUTER,
-          data: '0xabcdef',
-          value: '0'
+    await withPatchedBridge('executeEvmContractCallOnChain', () => undefined, async () => {
+      await withMockedStorage({}, async () => {
+        state.initState();
+        const w = await makeLocalWallet('w_evm_call_legacy');
+        let rawTx = null;
+        await withMockedFetch(makeRpcHandler({ onRawTx: (raw) => { rawTx = raw; } }), async () => {
+          const res = await chainContracts.sendEvmContractCall({
+            wallet: w,
+            chainKey: 'eth',
+            to: ROUTER,
+            data: '0xabcdef',
+            value: '0'
+          });
+          assert.ok(res && res.txHash, '旧路径仍必须返回真实 txHash');
+          assert.equal(res.txHash, ethers.keccak256(rawTx));
+          const parsed = ethers.Transaction.from(rawTx);
+          assert.equal(parsed.to, ROUTER);
+          assert.equal(parsed.data, '0xabcdef');
+          assert.equal(parsed.gasLimit, 78000n, '旧路径 gas 决策必须与迁移前一致');
         });
-        assert.ok(res && res.txHash, '旧路径仍必须返回真实 txHash');
-        assert.equal(res.txHash, ethers.keccak256(rawTx));
-        const parsed = ethers.Transaction.from(rawTx);
-        assert.equal(parsed.to, ROUTER);
-        assert.equal(parsed.data, '0xabcdef');
-        assert.equal(parsed.gasLimit, 78000n, '旧路径 gas 决策必须与迁移前一致');
       });
     });
   } finally {
     console.warn = originalWarn;
-    host.executeEvmContractCallOnChain = original;
   }
   assert.ok(warnings.some((line) => line.includes('Chains bridge unavailable')), '回退旧路径必须留痕');
 });

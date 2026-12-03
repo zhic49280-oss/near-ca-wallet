@@ -939,9 +939,7 @@ test('Wave 4 P2-B: WC 请求预览/高危判定由 Preact 文案层产出，旧�
     // 渲染与文案已迁到 Preact：Node 侧用真实文案模块 + 桥接桩验证「视图模型 → 文案」契约。
     const wcText = loadJsxModule('src/app/components/WalletConnectPanelText.jsx').WC_TEXT;
     const pushed = [];
-    const prevFw = globalThis.NearCAFramework;
     const prevSheet = globalThis.__NEARCA_WC_SHEET__;
-    globalThis.NearCAFramework = { mountWcProposalPanel() {}, mountWcSessionsPanel() {} };
     globalThis.__NEARCA_WC_SHEET__ = {
       request(vm) { pushed.push(vm); },
       hint() {},
@@ -1040,8 +1038,6 @@ test('Wave 4 P2-B: WC 请求预览/高危判定由 Preact 文案层产出，旧�
       assert.ok(sendText.payload.includes('1 ETH'), `value must be formatted from wei: ${sendText.payload}`);
       assert.ok(sendText.payload.includes('None'));
     } finally {
-      if (prevFw === undefined) delete globalThis.NearCAFramework;
-      else globalThis.NearCAFramework = prevFw;
       if (prevSheet === undefined) delete globalThis.__NEARCA_WC_SHEET__;
       else globalThis.__NEARCA_WC_SHEET__ = prevSheet;
       env.restore();

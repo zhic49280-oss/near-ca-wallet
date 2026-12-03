@@ -112,7 +112,7 @@ test('Swarm audit: openTxDetailSheet(item, "") + navigateBackFromTxDetail() clos
     },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.txModal = state.txModal || {};
@@ -155,7 +155,7 @@ test('Swarm audit: schedulePerpOneClickQuote(true) syncs fundingOriginAssetId an
     querySelectorAll() { return []; },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.perp.fundingOriginAssetId = 'near:native';
@@ -328,7 +328,7 @@ test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsVi
     querySelectorAll() { return []; },
     querySelector() { return null; }
   };
-  globalThis.window = { NearCAFramework: {} };
+  globalThis.window = {};
 
   try {
     state.perp.selectedCoin = 'BTC';

@@ -6,58 +6,60 @@
  */
 
 const { test, assert, uiController, state } = require('./helpers.js');
+const bundle = require('../src/app-bundle.js');
 const perpsDomain = require('../src/domain/perps/index.mjs');
 
 const MARKET = { name: 'BTC', markPx: 60000, szDecimals: 5, maxLeverage: 50 };
 const ACCOUNT = { availableMargin: 500, makerFeeRate: 0.00015, takerFeeRate: 0.00045 };
 
 function withBridge(perps, fn) {
-  const prevExec = globalThis.NearCAExecution;
-  const prevFw = globalThis.NearCAFramework;
   const warnings = [];
   const prevWarn = console.warn;
   console.warn = (...args) => warnings.push(args.join(' '));
+  bundle.registerLegacyHostPorts({ 'testHooks.perpsDomain': perps });
   try {
-    if (prevFw && prevFw.computePerpOrderQuote) delete prevFw.computePerpOrderQuote;
-    globalThis.NearCAExecution = Object.assign({}, prevExec, { perps });
     return fn(warnings);
   } finally {
-    globalThis.NearCAExecution = prevExec;
-    if (prevFw) globalThis.NearCAFramework = prevFw;
+    bundle.registerLegacyHostPorts({ 'testHooks.perpsDomain': null });
     console.warn = prevWarn;
   }
 }
 
 // 异步流程（await 内部步骤）必须等 fn 结束再还原桥接，否则 spy 在 await 期间就被摘掉了。
 async function withBridgeAsync(perps, fn) {
-  const prevExec = globalThis.NearCAExecution;
-  const prevFw = globalThis.NearCAFramework;
-  if (prevFw && prevFw.computePerpOrderQuote) delete prevFw.computePerpOrderQuote;
-  globalThis.NearCAExecution = Object.assign({}, prevExec, { perps });
+  bundle.registerLegacyHostPorts({ 'testHooks.perpsDomain': perps });
   try {
     return await fn();
   } finally {
-    globalThis.NearCAExecution = prevExec;
-    if (prevFw) globalThis.NearCAFramework = prevFw;
+    bundle.registerLegacyHostPorts({ 'testHooks.perpsDomain': null });
   }
 }
 
-test('C4-PERPS: Domain 出口把纯函数发布到 NearCAExecution.perps（同一函数对象）', () => {
-  const bridge = globalThis.NearCAExecution && globalThis.NearCAExecution.perps;
-  assert.ok(bridge, 'NearCAExecution.perps must be published by src/domain/perps/index.mjs');
-  assert.equal(typeof bridge.computePerpOrderQuote, 'function');
-  assert.equal(typeof bridge.buildOrderbookView, 'function');
-  assert.equal(typeof bridge.resolveNextFundingSettlement, 'function');
-  // F4：Domain 模块被 Vite 内联进 app-bundle，跨 bundle/源码边界的函数对象身份不再相同；
-  // 改为断言「同一输入 → 同一输出」的行为等价（bridge 不是另写一份实现）。
+test('C4-PERPS: bundle 默认 Perps Domain 入口与 src/domain/perps/index.mjs 行为等价', () => {
+  assert.equal(typeof perpsDomain.computePerpOrderQuote, 'function');
+  assert.equal(typeof perpsDomain.buildOrderbookView, 'function');
+  assert.equal(typeof perpsDomain.resolveNextFundingSettlement, 'function');
   const quoteArgs = {
     side: 'long', orderType: 'market', leverage: 10, amount: 100, markPx: 60000,
     szDecimals: 5, maxLeverage: 50, makerFeeRate: 0.00015, takerFeeRate: 0.00045
   };
+  const domainQuote = perpsDomain.computePerpOrderQuote(quoteArgs);
+  // F4：Domain 模块被 Vite 内联进 app-bundle，校验默认路径（无覆盖）与 ESM Domain 同输入同输出。
+  bundle.registerLegacyHostPorts({ 'testHooks.perpsDomain': null });
+  const uiRes = uiController.evaluatePerpOrderState({
+    market: MARKET,
+    account: ACCOUNT,
+    orderType: 'market',
+    leverage: 10,
+    marginInput: '100'
+  });
+  assert.equal(uiRes.notional, domainQuote.notional);
+  assert.ok(Math.abs(uiRes.estFeeUsd - domainQuote.estFeeUsd) < 1e-9);
+  assert.ok(Math.abs(uiRes.estLiqPx - domainQuote.estLiqPx) < 1e-6);
+  const sheetViewArgs = { mode: 'withdraw', tab: 'arbitrum', entriesCount: 0, spotUsd: 0 };
   assert.deepEqual(
-    bridge.computePerpOrderQuote(quoteArgs),
-    perpsDomain.computePerpOrderQuote(quoteArgs),
-    'bridge.computePerpOrderQuote must behave exactly like Domain computePerpOrderQuote'
+    bundle.__TEST_HOOKS__.domain.perps.resolvePerpFundingSheetView(sheetViewArgs),
+    perpsDomain.resolvePerpFundingSheetView(sheetViewArgs)
   );
 });
 

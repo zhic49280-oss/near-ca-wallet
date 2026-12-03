@@ -1,13 +1,14 @@
 'use strict';
 
 /**
- * C2-BTC-PRL-01 真实接线测试：旧 `NearCAContracts.executePearlTransfer` / `executeBitcoinTransfer`
+ * C2-BTC-PRL-01 真实接线测试：`contracts.executePearlTransfer` / `executeBitcoinTransfer`
  * 必须把构建/签名/广播交给 Chains + Domain，并保留显式“桥接缺失”错误（不在旧分片重建假交易）。
  * 用真实 BIP-340 Schnorr 签名 + mocked HTTP（不触网），断言广播出的原始交易字段。
  */
 
 const { test, assert, chainContracts, TEST_MNEMONIC, withMockedFetch, jsonResponse } = require('./helpers.js');
-const cryptoEngine = require('../src/app-bundle.js').crypto;
+const bundle = require('../src/app-bundle.js');
+const cryptoEngine = bundle.crypto;
 
 function readU64LE(buf, offset) {
   return buf.readBigUInt64LE(offset);
@@ -143,14 +144,18 @@ test('C2-BTC-PRL-01: executeBitcoinTransfer 真实走 Chains 构建/签名/广�
 
 test('C2-BTC-PRL-01: 桥接缺失时显式报错，绝不在旧分片重建假交易', async () => {
   const sender = await cryptoEngine.derivePearlFromSeedAsync(TEST_MNEMONIC, "m/86'/808276'/0'/0/0", true);
-  const bridge = globalThis.NearCAFramework;
-  const savedPearlExecute = bridge.executePearlTransferOnChain;
-  const savedPearlBuild = bridge.buildPearlTaprootTx;
-  const savedBtcExecute = bridge.executeBitcoinTransferOnChain;
+  const prevPorts = bundle.getContractsDomainPorts();
+  const prevSend = prevPorts && prevPorts.send ? prevPorts.send : {};
   try {
-    delete bridge.executePearlTransferOnChain;
-    delete bridge.buildPearlTaprootTx;
-    delete bridge.executeBitcoinTransferOnChain;
+    bundle.registerContractsDomainPorts({
+      ...prevPorts,
+      send: {
+        ...prevSend,
+        executePearlTransferOnChain: undefined,
+        buildPearlTaprootTx: undefined,
+        executeBitcoinTransferOnChain: undefined
+      }
+    });
     await assert.rejects(
       chainContracts.executePearlTransfer({
         wallet: { address: sender.address, tweakedPrivateKeyHex: sender.tweakedPrivateKeyHex, nativeBalances: { prl: 10 } },
@@ -173,8 +178,6 @@ test('C2-BTC-PRL-01: 桥接缺失时显式报错，绝不在旧分片重建假�
     assert.match(built.rawHex, /^020000000001/);
     assert.equal(/^[0-9a-f]+$/.test(built.rawHex), true);
   } finally {
-    bridge.executePearlTransferOnChain = savedPearlExecute;
-    bridge.buildPearlTaprootTx = savedPearlBuild;
-    bridge.executeBitcoinTransferOnChain = savedBtcExecute;
+    bundle.registerContractsDomainPorts(prevPorts);
   }
 });

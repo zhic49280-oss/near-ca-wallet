@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * C2-EVM-02 真实接线测试：旧 `NearCAContracts.executeEvmTransfer` 必须把构建/签名/广播交给
+ * C2-EVM-02 真实接线测试：`contracts.executeEvmTransfer` 必须把构建/签名/广播交给
  * Chains 适配器（经 Domain 包装），并保留显式旧路径兜底。
  * 用真实 ethers 签名 + mocked JSON-RPC（不触网），断言广播出的原始交易字段。
  */
@@ -17,7 +17,23 @@ const {
 } = require('./helpers.js');
 
 const ethers = require('../ethers.umd.min.js');
-require('../src/app-bundle.js').installContractsDomainPorts({ getEthers: () => ethers });
+const bundle = require('../src/app-bundle.js');
+bundle.installContractsDomainPorts({ getEthers: () => ethers });
+
+function patchSendPort(name, nextOrWrapper) {
+  const prevPorts = bundle.getContractsDomainPorts();
+  const prevSend = prevPorts && prevPorts.send ? prevPorts.send : {};
+  const original = prevSend[name];
+  const nextFn = typeof nextOrWrapper === 'function' ? nextOrWrapper(original) : nextOrWrapper;
+  bundle.registerContractsDomainPorts({
+    ...prevPorts,
+    send: { ...prevSend, [name]: nextFn }
+  });
+  return {
+    original,
+    restore: () => bundle.registerContractsDomainPorts(prevPorts)
+  };
+}
 
 const USDC_ARB = '0xaf88d065e77c8cC2239327C5EDb3A432268e5831';
 const RECIPIENT = `0x${'22'.repeat(20)}`;
@@ -115,15 +131,15 @@ function transferParams(w) {
   };
 }
 
-test('C2-EVM-02: 旧 executeEvmTransfer 经 Framework 桥接到 Chains，广播字段与金额/代币一致', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeEvmTransferOnChain;
-  assert.equal(typeof originalBridge, 'function', 'helpers 必须暴露真实 Domain 桥接函数');
+test('C2-EVM-02: 旧 executeEvmTransfer 经 Domain 端口桥接到 Chains，广播字段与金额/代币一致', async () => {
   const bridgeCalls = [];
-  frameworkHost.executeEvmTransferOnChain = async (args) => {
-    bridgeCalls.push(args);
-    return originalBridge(args);
-  };
+  const patched = patchSendPort('executeEvmTransferOnChain', (originalBridge) => {
+    assert.equal(typeof originalBridge, 'function', 'Domain send 端口必须暴露真实桥接函数');
+    return async (args) => {
+      bridgeCalls.push(args);
+      return originalBridge(args);
+    };
+  });
 
   try {
     await withMockedStorage({}, async () => {
@@ -171,14 +187,12 @@ test('C2-EVM-02: 旧 executeEvmTransfer 经 Framework 桥接到 Chains，广播�
       assert.equal(parsed.maxPriorityFeePerGas, 0n, '真实的 0 priority fee 不能被替换');
     });
   } finally {
-    frameworkHost.executeEvmTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-EVM-02: 桥接不可用时显式回退旧签名路径，行为与 Chains 路径一致（gas/priority 不变）', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeEvmTransferOnChain;
-  delete frameworkHost.executeEvmTransferOnChain;
+  const patched = patchSendPort('executeEvmTransferOnChain', undefined);
 
   try {
     await withMockedStorage({}, async () => {
@@ -197,20 +211,18 @@ test('C2-EVM-02: 桥接不可用时显式回退旧签名路径，行为与 Chain
       assert.equal(parsed.maxPriorityFeePerGas, 0n);
     });
   } finally {
-    frameworkHost.executeEvmTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-EVM-FIX-01: MPC 钱包（无本地私钥）经桥接注入 requestMpcSignature，用真实签名广播', async () => {
   const mpcSigner = new ethers.Wallet(MPC_SIGNER_KEY);
 
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeEvmTransferOnChain;
   const bridgeCalls = [];
-  frameworkHost.executeEvmTransferOnChain = async (args) => {
+  const patched = patchSendPort('executeEvmTransferOnChain', (originalBridge) => async (args) => {
     bridgeCalls.push(args);
     return originalBridge(args);
-  };
+  });
 
   // 模拟 NEAR v1.signer 的返回形状：big_r.affine_point = 04||X||Y，s.scalar 为裸 hex，recovery_id 为 yParity。
   const originalMpcRequest = chainContracts.requestNearMpcChainSignature;
@@ -300,18 +312,16 @@ test('C2-EVM-FIX-01: MPC 钱包（无本地私钥）经桥接注入 requestMpcSi
     });
   } finally {
     chainContracts.requestNearMpcChainSignature = originalMpcRequest;
-    frameworkHost.executeEvmTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
 
 test('C2-EVM-02: Chains 抛出的 revert 必须冒泡给调用方，不静默成功', async () => {
-  const frameworkHost = globalThis.NearCAFramework;
-  const originalBridge = frameworkHost.executeEvmTransferOnChain;
-  frameworkHost.executeEvmTransferOnChain = async () => {
+  const patched = patchSendPort('executeEvmTransferOnChain', () => async () => {
     const err = new Error('On-chain transaction reverted');
     err.code = 'EVM_TX_REVERTED';
     throw err;
-  };
+  });
 
   try {
     await withMockedStorage({}, async () => {
@@ -327,6 +337,6 @@ test('C2-EVM-02: Chains 抛出的 revert 必须冒泡给调用方，不静默成
       assert.equal(broadcastCount, 0, 'revert 情况下不应有二次广播');
     });
   } finally {
-    frameworkHost.executeEvmTransferOnChain = originalBridge;
+    patched.restore();
   }
 });
