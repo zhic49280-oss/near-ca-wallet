@@ -1,11 +1,15 @@
 /**
  * 永续实时行情事件（Domain 层，纯函数）。
  *
- * 旧分片 `163-perps-trade` 从 WebSocket 收到原文后调这里：
+ * 调用方从 WebSocket 收到原文后调这里：
  *  - `parsePerpHlWsMessage` 把 Hyperliquid 报文变成稳定事件（orderbook / markPrice / candles / account / ignore）；
  *  - `buildPerpOrderbookFromLevels`、`mergePerpCandleBars`、`applyPerpAccountEvent` 负责事件 → 数据模型的整形。
  * 不碰 DOM、不读全局状态、不做国际化；账户解析（szi/杠杆/TPSL 挂靠）由调用方注入 Domain 既有实现。
+ *
+ * 类型口径：报文先收成 `unknown`，再用窄接口读出字段；HL 字段名（l2Book / allMids / trades /
+ * candle / webData2，以及 szi / openOrders / clearinghouseState）逐字保留，不做重命名或数值换算。
  */
+import type { PerpCandle } from './chart.ts';
 
 const CHANNEL_ORDERBOOK = 'l2Book';
 const CHANNEL_ALL_MIDS = 'allMids';
@@ -13,24 +17,162 @@ const CHANNEL_TRADES = 'trades';
 const CHANNEL_CANDLE = 'candle';
 const CHANNEL_WEB_DATA2 = 'webData2';
 
+/** 订单簿档位（px/sz 为 HL 原始字段，n 为挂单笔数，缺省 1）。 */
+export interface PerpOrderbookLevel {
+  px: number;
+  sz: number;
+  n: number;
+}
+
+/** 订单簿模型（买卖各前 depth 档 + 合计 + 买盘占比）。 */
+export interface PerpOrderbook {
+  bids: PerpOrderbookLevel[];
+  asks: PerpOrderbookLevel[];
+  bidTotalSz: number;
+  askTotalSz: number;
+  bidRatioPct: number;
+}
+
+/** WS 报文外壳。 */
+export interface PerpHlWsMessage {
+  channel?: unknown;
+  data?: unknown;
+}
+
+/** l2Book 帧（只取 coin / levels）。 */
+export interface PerpHlWsBookFrame {
+  coin?: unknown;
+  levels?: unknown;
+}
+
+/** allMids 帧（mids 为 coin → 价格字符串）。 */
+export interface PerpHlWsMidsFrame {
+  mids?: Record<string, unknown>;
+}
+
+/** trades 帧里的单笔成交。 */
+export interface PerpHlWsTradeFrame {
+  coin?: unknown;
+  px?: unknown;
+}
+
+/** candle 帧。 */
+export interface PerpHlWsCandleFrame {
+  t?: unknown;
+  o?: unknown;
+  h?: unknown;
+  l?: unknown;
+  c?: unknown;
+  v?: unknown;
+  s?: unknown;
+  i?: unknown;
+}
+
+/** webData2 帧（账户快照）。 */
+export interface PerpHlWsAccountFrame {
+  user?: unknown;
+  openOrders?: PerpOpenOrderLike[];
+  clearinghouseState?: unknown;
+}
+
+/** 挂单（只读 coin，其余原样透传）。 */
+export interface PerpOpenOrderLike {
+  coin?: string;
+  [field: string]: unknown;
+}
+
+/** 持仓（只读 coin，其余原样透传）。 */
+export interface PerpPositionLike {
+  coin?: string;
+  [field: string]: unknown;
+}
+
+/** 账户模型（positions / openOrders 为合并后的数组）。 */
+export interface PerpAccountLike {
+  positions?: PerpPositionLike[];
+  openOrders?: PerpOpenOrderLike[];
+  [field: string]: unknown;
+}
+
+/** 市场切片（可写 markPx）。 */
+export interface PerpLiveFeedMarket {
+  name?: string;
+  markPx?: number;
+  [field: string]: unknown;
+}
+
+/** state.perp 切片（本模块原地写入的字段）。 */
+export interface PerpLiveFeedPerp {
+  orderbook?: PerpOrderbook | null;
+  markets?: PerpLiveFeedMarket[];
+  selectedCoin?: string;
+  candles?: PerpCandle[];
+  account?: PerpAccountLike | null;
+  [field: string]: unknown;
+}
+
+/** 宿主 state（只要求 perp 存在）。 */
+export interface PerpLiveFeedState {
+  perp: PerpLiveFeedPerp;
+}
+
+/** HL 账户解析端口（Domain 既有实现的注入面）。 */
+export interface PerpLiveFeedHlPort {
+  parseHlClearinghouseState?: (state: unknown, orders: PerpOpenOrderLike[]) => PerpAccountLike | null | undefined;
+  attachTpslOrdersToPositions?: ((positions: PerpPositionLike[], orders: PerpOpenOrderLike[]) => void) | null;
+}
+
+/** 解析后的事件联合（ignore 带 reason 供调用方打点）。 */
+export type PerpHlWsEvent =
+  | { type: 'orderbook'; book: PerpOrderbook }
+  | { type: 'markPrice'; px: number; source: string }
+  | { type: 'candles'; bars: PerpCandle[] }
+  | { type: 'account'; data: PerpHlWsAccountFrame }
+  | { type: 'ignore'; reason?: string; channel?: string };
+
+/** 事件写入 state 后的动作类型（调用方据此决定渲染/限频刷新）。 */
+export interface PerpWsApplyResult {
+  kind: 'noop' | 'orderbook' | 'markPrice' | 'candles' | 'account';
+  px?: number;
+  bars?: PerpCandle[];
+  hip3Refresh?: boolean;
+  syncAt?: number;
+}
+
+/** 成交量合并结果（原地修改输入数组）。 */
+export interface PerpCandleMergeResult {
+  list: PerpCandle[];
+  appended: number;
+  replaced: number;
+}
+
+/** 账户事件合并结果。 */
+export interface PerpAccountApplyResult {
+  account: PerpAccountLike;
+  hip3Refresh: boolean;
+  ignored: boolean;
+}
+
 /** 订单簿深度：与旧实现一致只留前 12 档。 */
 export const PERP_ORDERBOOK_DEPTH = 12;
 
-function asObject(raw) {
+function asObject(raw: unknown): PerpHlWsMessage | null {
   if (!raw) return null;
   if (typeof raw === 'string') {
-    try { return JSON.parse(raw); } catch (_) { return null; }
+    try { return JSON.parse(raw) as PerpHlWsMessage; } catch (_) { return null; }
   }
-  return typeof raw === 'object' ? raw : null;
+  return typeof raw === 'object' ? raw as PerpHlWsMessage : null;
 }
 
 /** L2 档位 → 订单簿模型（买卖各取前 depth 档，含合计与买盘占比）。 */
-export function buildPerpOrderbookFromLevels(levels, depth = PERP_ORDERBOOK_DEPTH) {
-  const mapLevels = (rows) => (Array.isArray(rows) ? rows.slice(0, depth).map((r) => ({
-    px: Number(r && r.px),
-    sz: Number(r && r.sz),
-    n: Number(r && r.n) || 1
-  })) : []);
+export function buildPerpOrderbookFromLevels(levels: unknown, depth: number = PERP_ORDERBOOK_DEPTH): PerpOrderbook {
+  const mapLevels = (rows: unknown): PerpOrderbookLevel[] => (Array.isArray(rows)
+    ? (rows as Array<{ px?: unknown; sz?: unknown; n?: unknown }>).slice(0, depth).map((r) => ({
+      px: Number(r && r.px),
+      sz: Number(r && r.sz),
+      n: Number(r && r.n) || 1
+    }))
+    : []);
   const bids = mapLevels(Array.isArray(levels) ? levels[0] : null);
   const asks = mapLevels(Array.isArray(levels) ? levels[1] : null);
   const bidTotalSz = bids.reduce((sum, r) => sum + r.sz, 0);
@@ -50,7 +192,7 @@ export function buildPerpOrderbookFromLevels(levels, depth = PERP_ORDERBOOK_DEPT
  * 返回 `{ type: 'orderbook' | 'markPrice' | 'candles' | 'account' | 'ignore' }`，
  * 事件只携带通过基本校验的数据；被忽略的帧带 `reason`，调用方无需再判空。
  */
-export function parsePerpHlWsMessage(raw, { coin = '', interval = '15m' } = {}) {
+export function parsePerpHlWsMessage(raw: unknown, { coin = '', interval = '15m' }: { coin?: string; interval?: string } = {}): PerpHlWsEvent {
   const msg = asObject(raw);
   if (!msg) return { type: 'ignore', reason: 'invalid-frame' };
   const channel = String(msg.channel || '');
@@ -58,22 +200,25 @@ export function parsePerpHlWsMessage(raw, { coin = '', interval = '15m' } = {}) 
   const targetCoin = String(coin || '');
 
   if (channel === CHANNEL_ORDERBOOK) {
-    if (!data || String(data.coin || '') !== targetCoin || !Array.isArray(data.levels)) {
+    const frame = data as PerpHlWsBookFrame | null;
+    if (!frame || String(frame.coin || '') !== targetCoin || !Array.isArray(frame.levels)) {
       return { type: 'ignore', channel, reason: 'orderbook-mismatch' };
     }
-    return { type: 'orderbook', book: buildPerpOrderbookFromLevels(data.levels) };
+    return { type: 'orderbook', book: buildPerpOrderbookFromLevels(frame.levels) };
   }
 
   if (channel === CHANNEL_ALL_MIDS) {
-    if (!data || !data.mids) return { type: 'ignore', channel, reason: 'no-mids' };
-    const px = Number(data.mids[targetCoin]);
+    const frame = data as PerpHlWsMidsFrame | null;
+    if (!frame || !frame.mids) return { type: 'ignore', channel, reason: 'no-mids' };
+    const px = Number(frame.mids[targetCoin]);
     if (!Number.isFinite(px) || px <= 0) return { type: 'ignore', channel, reason: 'no-mid' };
     return { type: 'markPrice', px, source: CHANNEL_ALL_MIDS };
   }
 
   if (channel === CHANNEL_TRADES) {
-    if (!Array.isArray(data) || data.length === 0) return { type: 'ignore', channel, reason: 'no-trades' };
-    const last = data[data.length - 1];
+    const trades = Array.isArray(data) ? data as PerpHlWsTradeFrame[] : null;
+    if (!trades || trades.length === 0) return { type: 'ignore', channel, reason: 'no-trades' };
+    const last = trades[trades.length - 1];
     const px = Number(last && last.px);
     if (!last || String(last.coin || '') !== targetCoin || !Number.isFinite(px) || px <= 0) {
       return { type: 'ignore', channel, reason: 'trade-mismatch' };
@@ -83,14 +228,14 @@ export function parsePerpHlWsMessage(raw, { coin = '', interval = '15m' } = {}) 
 
   if (channel === CHANNEL_CANDLE) {
     if (!data) return { type: 'ignore', channel, reason: 'no-candle' };
-    const frames = Array.isArray(data) ? data : [data];
+    const frames = Array.isArray(data) ? data as PerpHlWsCandleFrame[] : [data as PerpHlWsCandleFrame];
     const targetInterval = String(interval || '15m');
-    const bars = [];
+    const bars: PerpCandle[] = [];
     for (const frame of frames) {
       if (!frame) continue;
       if (frame.s && String(frame.s) !== targetCoin) continue;
       if (frame.i && String(frame.i) !== targetInterval) continue;
-      const bar = {
+      const bar: PerpCandle = {
         t: Number(frame.t),
         o: Number(frame.o),
         h: Number(frame.h),
@@ -107,7 +252,7 @@ export function parsePerpHlWsMessage(raw, { coin = '', interval = '15m' } = {}) 
 
   if (channel === CHANNEL_WEB_DATA2) {
     if (!data) return { type: 'ignore', channel, reason: 'no-account' };
-    return { type: 'account', data };
+    return { type: 'account', data: data as PerpHlWsAccountFrame };
   }
 
   return { type: 'ignore', channel: channel || 'unknown' };
@@ -117,7 +262,11 @@ export function parsePerpHlWsMessage(raw, { coin = '', interval = '15m' } = {}) 
  * 把实时 K 线合进当前列表（原地修改，保持数组引用不变——图表与缓存都按引用读）。
  * 规则与旧实现一致：同 `t` 覆盖最后一根，更晚的追加，超过 `maxBars` 丢最早。
  */
-export function mergePerpCandleBars(list, bars, maxBars = 1000) {
+export function mergePerpCandleBars(
+  list: PerpCandle[] | null | undefined,
+  bars: PerpCandle[] | null | undefined,
+  maxBars = 1000
+): PerpCandleMergeResult {
   const target = Array.isArray(list) ? list : [];
   if (!Array.isArray(bars) || bars.length === 0) return { list: target, appended: 0, replaced: 0 };
   let appended = 0;
@@ -147,7 +296,13 @@ export function shouldUsePerpIncrementalCandles({
   now = 0,
   minBars = 20,
   maxMissedBars = 180
-} = {}) {
+}: {
+  cached?: PerpCandle[] | null;
+  ivMs?: number | string | null;
+  now?: number | string | null;
+  minBars?: number;
+  maxMissedBars?: number;
+} = {}): boolean {
   if (!Array.isArray(cached) || cached.length < minBars) return false;
   const newestT = Number(cached[cached.length - 1] && cached[cached.length - 1].t);
   if (!Number.isFinite(newestT) || newestT <= 0) return false;
@@ -160,7 +315,15 @@ export function shouldUsePerpIncrementalCandles({
 }
 
 /** 回补窗口：从最老一根往前推 `bars` 个周期。金额/时间均用整数毫秒，负数夹到 0。 */
-export function computePerpBackfillRange({ oldestT = 0, ivMs = 0, bars = 180 } = {}) {
+export function computePerpBackfillRange({
+  oldestT = 0,
+  ivMs = 0,
+  bars = 180
+}: {
+  oldestT?: number | string | null;
+  ivMs?: number | string | null;
+  bars?: number | string | null;
+} = {}): { startTime: number; endTime: number } | null {
   const oldest = Number(oldestT);
   const step = Number(ivMs);
   if (!Number.isFinite(oldest) || oldest <= 0 || !Number.isFinite(step) || step <= 0) return null;
@@ -180,21 +343,28 @@ export function applyPerpAccountEvent({
   data = null,
   parseClearinghouse = null,
   attachTpsl = null
-} = {}) {
-  const prev = prevAccount && typeof prevAccount === 'object' ? prevAccount : {};
+}: {
+  prevAccount?: PerpAccountLike | null;
+  data?: PerpHlWsAccountFrame | null;
+  parseClearinghouse?: ((state: unknown, orders: PerpOpenOrderLike[]) => PerpAccountLike | null | undefined) | null;
+  attachTpsl?: ((positions: PerpPositionLike[], orders: PerpOpenOrderLike[]) => void) | null;
+} = {}): PerpAccountApplyResult {
+  const prev: PerpAccountLike = prevAccount && typeof prevAccount === 'object' ? prevAccount : {};
   if (!data) return { account: prev, hip3Refresh: false, ignored: true };
 
-  const prevHip3Orders = Array.isArray(prev.openOrders)
+  const prevHip3Orders: PerpOpenOrderLike[] = Array.isArray(prev.openOrders)
     ? prev.openOrders.filter((o) => o && String(o.coin || '').includes(':'))
     : [];
   const incomingOrders = Array.isArray(data.openOrders) ? data.openOrders : null;
-  const mergedOrders = incomingOrders !== null ? [...incomingOrders, ...prevHip3Orders] : (Array.isArray(prev.openOrders) ? prev.openOrders : []);
+  const mergedOrders: PerpOpenOrderLike[] = incomingOrders !== null
+    ? [...incomingOrders, ...prevHip3Orders]
+    : (Array.isArray(prev.openOrders) ? prev.openOrders : []);
 
   if (data.clearinghouseState && typeof parseClearinghouse === 'function') {
-    const nextAcct = parseClearinghouse(data.clearinghouseState, mergedOrders) || {};
-    const mainPositions = Array.isArray(nextAcct.positions) ? nextAcct.positions : [];
+    const nextAcct: PerpAccountLike = parseClearinghouse(data.clearinghouseState, mergedOrders) || {};
+    const mainPositions: PerpPositionLike[] = Array.isArray(nextAcct.positions) ? nextAcct.positions : [];
     const mainCoins = new Set(mainPositions.map((p) => String((p && p.coin) || '')));
-    const hip3Positions = Array.isArray(prev.positions)
+    const hip3Positions: PerpPositionLike[] = Array.isArray(prev.positions)
       ? prev.positions.filter((p) => p && String(p.coin || '').includes(':') && !mainCoins.has(String(p.coin || '')))
       : [];
     const mergedPositions = [...mainPositions, ...hip3Positions];
@@ -214,7 +384,7 @@ export function applyPerpAccountEvent({
   }
 
   if (incomingOrders !== null) {
-    const positions = Array.isArray(prev.positions) ? prev.positions.map((p) => ({ ...p })) : [];
+    const positions: PerpPositionLike[] = Array.isArray(prev.positions) ? prev.positions.map((p) => ({ ...p })) : [];
     if (typeof attachTpsl === 'function') attachTpsl(positions, mergedOrders);
     return { account: { ...prev, positions, openOrders: mergedOrders }, hip3Refresh: false, ignored: false };
   }
@@ -223,7 +393,15 @@ export function applyPerpAccountEvent({
 }
 
 /** 账户帧是否属于当前登录地址（地址大小写不敏感；缺任一地址即判为不匹配，绝不误写别人账户）。 */
-export function isPerpAccountEventForUser({ dataUser = '', expectedUser = '', currentAddress = '' } = {}) {
+export function isPerpAccountEventForUser({
+  dataUser = '',
+  expectedUser = '',
+  currentAddress = ''
+}: {
+  dataUser?: unknown;
+  expectedUser?: string | null;
+  currentAddress?: string | null;
+} = {}): boolean {
   const expected = String(expectedUser || '').toLowerCase();
   const current = String(currentAddress || '').toLowerCase();
   if (!current) return false;
@@ -232,7 +410,7 @@ export function isPerpAccountEventForUser({ dataUser = '', expectedUser = '', cu
   return !msgUser || msgUser === expected;
 }
 
-function findPerpMarket(markets, coin) {
+function findPerpMarket(markets: PerpLiveFeedMarket[] | null | undefined, coin: unknown): PerpLiveFeedMarket | null {
   const list = Array.isArray(markets) ? markets : [];
   const target = String(coin || '');
   return list.find((m) => m && String(m.name || '') === target) || null;
@@ -256,7 +434,16 @@ export function applyPerpWsEventToState({
   now = () => Date.now(),
   hip3SyncAt = 0,
   hip3MinMs = 15_000
-} = {}) {
+}: {
+  state?: PerpLiveFeedState | null;
+  event?: PerpHlWsEvent | null;
+  hl?: PerpLiveFeedHlPort | null;
+  currentAddress?: string;
+  expectedAddress?: string;
+  now?: () => number;
+  hip3SyncAt?: number;
+  hip3MinMs?: number;
+} = {}): PerpWsApplyResult {
   const st = state;
   if (!st || !st.perp || !event || event.type === 'ignore') return { kind: 'noop' };
 

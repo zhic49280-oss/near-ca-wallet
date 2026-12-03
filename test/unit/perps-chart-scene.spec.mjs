@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CANDLE_GEOMETRY, createCandleScale, computePerpMaCached, clampPerpOffset } from '../../src/domain/perps/chart.mjs';
+import { CANDLE_GEOMETRY, createCandleScale, computePerpMaCached, clampPerpOffset } from '../../src/domain/perps/chart.ts';
 import {
   buildPerpSvgScene,
   buildPerpCrosshairLayout,
   resolvePerpTimePillWidth
-} from '../../src/domain/perps/chart-svg-scene.mjs';
+} from '../../src/domain/perps/chart-svg-scene.ts';
 import {
   buildPerpCanvasScene,
   computePerpCanvasBitmap,
   computePerpCanvasPillLayout,
   buildPerpChartSignature
-} from '../../src/domain/perps/chart-canvas-scene.mjs';
+} from '../../src/domain/perps/chart-canvas-scene.ts';
 import {
   computePerpPlotMetrics,
   computePerpPanOffset,
@@ -25,7 +25,7 @@ import {
   shouldStartPerpInertia,
   shouldStopPerpInertia,
   shouldBackfillPerpOlderCandles
-} from '../../src/domain/perps/chart-interaction.mjs';
+} from '../../src/domain/perps/chart-interaction.ts';
 
 const candle = (i, base = 100, opts = {}) => ({
   t: 1_700_000_000_000 + i * 900_000,

@@ -7,7 +7,7 @@ import {
   runPerpArbBridgeDepositFlow,
   runPerpOneClickDepositFlow,
   runPerpWithdrawFlow
-} from '../../src/domain/perps/funding-exec.mjs';
+} from '../../src/domain/perps/funding-exec.ts';
 
 const tr = (zh, en) => en || zh;
 

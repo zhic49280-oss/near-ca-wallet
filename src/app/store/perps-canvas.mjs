@@ -1,6 +1,6 @@
 // UI 层 · Perps K 线 Canvas 宿主适配（原 src/app/legacy/modules/perps-chart-canvas.mjs 的最终落点）。
 //
-// Canvas 2D 绘制编排（场景构建 / DPR 双缓冲 / 十字线）在 ../domain/perps/chart-canvas-renderer.mjs；
+// Canvas 2D 绘制编排（场景构建 / DPR 双缓冲 / 十字线）在 ../domain/perps/chart-canvas-renderer.ts；
 // 本模块只做「宿主 DOM/State 端口 → Domain 调用」的适配，端口全部由调用方注入。
 
 import {
@@ -8,7 +8,7 @@ import {
   ensurePerpChartCanvasState as domainEnsurePerpChartCanvasState,
   drawPerpCandleCanvas as domainDrawPerpCandleCanvas,
   renderPerpChartHost as domainRenderPerpChartHost
-} from '../../domain/perps/chart-canvas-renderer.mjs';
+} from '../../domain/perps/chart-canvas-renderer.ts';
 
 const getDoc = () => (typeof document !== 'undefined' ? document : null);
 const getWin = () => (typeof window !== 'undefined' ? window : null);

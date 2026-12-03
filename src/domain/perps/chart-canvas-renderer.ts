@@ -1,19 +1,96 @@
 // Domain 层 · Perps K 线 Canvas 2D 渲染编排（离屏底图缓存 / 十字线叠加 / 主机签名单次重绘）
 // 依赖规则：不依赖 UI / State / Chains / Infra；宿主 DOM 与窗口对象由调用方注入。
-import { CANDLE_GEOMETRY } from './chart.mjs';
+//
+// 类型口径：宿主一律按 HTMLElement（含 dataset / style）+ 两个私有缓存字段描述；
+// 2D 上下文在创建时已校验 `getContext('2d')` 非空（空则整条链路返回 null/false），
+// 因此状态对象里的 ctx 类型为非空，运行期判断保持原样不变。
+import { CANDLE_GEOMETRY } from './chart.ts';
+import type { CandleGeometry, PerpCandle } from './chart.ts';
 import {
   buildPerpCanvasScene,
   computePerpCanvasBitmap,
   computePerpCanvasPillLayout,
   buildPerpChartSignature
-} from './chart-canvas-scene.mjs';
+} from './chart-canvas-scene.ts';
+import type {
+  PerpCanvasAxisTick,
+  PerpCanvasBar,
+  PerpCanvasCrosshair,
+  PerpCanvasLegendItem,
+  PerpCanvasMaLine,
+  PerpCanvasScene
+} from './chart-canvas-scene.ts';
 
-let _canvasCheckDoc = null;
+/** 宿主上的 Perps 图表切片（交叉线渲染只读这几项）。 */
+export interface PerpChartHostPerp {
+  selectedCoin?: string | null;
+  chartInterval?: string | null;
+  chartOffsetFromEnd?: number | string | null;
+  chartVisibleCount?: number | string | null;
+}
+
+/** 市场切片。 */
+export interface PerpChartRendererMarket {
+  markPx?: number | string | null;
+}
+
+/** Canvas 状态（显示画布 + 离屏底图 + 位图尺寸 + 底图签名）。 */
+export interface PerpCanvasState {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  baseCanvas: HTMLCanvasElement;
+  baseCtx: CanvasRenderingContext2D;
+  baseKey: string;
+  bmpW: number;
+  bmpH: number;
+}
+
+/** 图表宿主（含 Canvas 状态缓存字段）。 */
+export interface PerpChartCanvasHost extends HTMLElement {
+  _perpCanvasState?: PerpCanvasState;
+}
+
+/** 画布准备参数。 */
+export interface PerpCanvasEnsureOpts {
+  cachedRect?: { width?: number | null; height?: number | null; left?: number | null } | null;
+  skipResize?: boolean;
+  doc?: Document | null;
+  win?: Window | null;
+  hasPreactStage?: boolean;
+}
+
+/** 单次绘制的可选参数。 */
+export interface PerpCanvasDrawOpts {
+  cachedRect?: { width?: number | null; height?: number | null; left?: number | null } | null;
+  skipResize?: boolean;
+  doc?: Document | null;
+  win?: Window | null;
+  hasPreactStage?: boolean;
+  perp?: PerpChartHostPerp | null;
+  geometry?: CandleGeometry;
+  floatVisibleCount?: number | string | null;
+  floatOffset?: number | string | null;
+  nowYear?: number;
+}
+
+/** 宿主渲染参数（Canvas 优先，不可用时回退 SVG）。 */
+export interface PerpChartHostRenderOpts {
+  perp?: PerpChartHostPerp | null;
+  doc?: Document | null;
+  win?: Window | null;
+  hasPreactStage?: boolean;
+  nowYear?: number;
+  lang?: string | null;
+  renderSvg?: ((candles: PerpCandle[], market: PerpChartRendererMarket | null, selectedIdx: number | null) => string) | null;
+  visibleLength?: ((candles: PerpCandle[]) => number) | null;
+}
+
+let _canvasCheckDoc: Document | null = null;
 let _canvasSupported = false;
-const _perpCanvasStateMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+const _perpCanvasStateMap: WeakMap<PerpChartCanvasHost, PerpCanvasState> | null = typeof WeakMap === 'function' ? new WeakMap() : null;
 
 /** 检测当前文档是否支持 2D Canvas 绘图上下文（同一文档实例仅探测一次）。 */
-export function canUsePerpChartCanvas(doc = typeof document !== 'undefined' ? document : null) {
+export function canUsePerpChartCanvas(doc: Document | null = typeof document !== 'undefined' ? document : null): boolean {
   if (!doc || typeof doc.createElement !== 'function') return false;
   if (_canvasCheckDoc === doc) return _canvasSupported;
   _canvasCheckDoc = doc;
@@ -28,7 +105,7 @@ export function canUsePerpChartCanvas(doc = typeof document !== 'undefined' ? do
 }
 
 /** 复用 Preact 挂载的唯一画布或（缺桥时）在宿主内自建，并按 DPR 同步显示/离屏双缓冲尺寸。 */
-export function ensurePerpChartCanvasState(host, opts = {}) {
+export function ensurePerpChartCanvasState(host: PerpChartCanvasHost | null, opts: PerpCanvasEnsureOpts = {}): PerpCanvasState | null {
   const {
     cachedRect = null,
     skipResize = false,
@@ -40,21 +117,22 @@ export function ensurePerpChartCanvasState(host, opts = {}) {
   let cState = _perpCanvasStateMap ? _perpCanvasStateMap.get(host) : host._perpCanvasState;
   let canvas = cState && cState.canvas && cState.canvas.parentNode === host ? cState.canvas : null;
   if (!canvas) {
-    canvas = (typeof host.querySelector === 'function' && host.querySelector('canvas.perp-chart-canvas')) || null;
+    canvas = (typeof host.querySelector === 'function' && host.querySelector('canvas.perp-chart-canvas') as HTMLCanvasElement | null) || null;
     if (!canvas && hasPreactStage) return null;
     if (!canvas) {
       host.innerHTML = '';
-      canvas = doc.createElement('canvas');
+      canvas = (doc as Document).createElement('canvas');
       canvas.className = 'perp-chart-canvas';
       if (canvas.style) canvas.style.cssText = 'width:100%;height:100%;display:block';
       host.appendChild(canvas);
     }
-    const baseCanvas = doc.createElement('canvas');
+    const baseCanvas = (doc as Document).createElement('canvas');
     cState = {
       canvas,
-      ctx: canvas.getContext('2d'),
+      // 已由 createElement('canvas').getContext('2d') 的可用性保证；取不到时下面的 !ctx 检查返回 null。
+      ctx: canvas.getContext('2d') as CanvasRenderingContext2D,
       baseCanvas,
-      baseCtx: baseCanvas.getContext('2d'),
+      baseCtx: baseCanvas.getContext('2d') as CanvasRenderingContext2D,
       baseKey: '',
       bmpW: 0,
       bmpH: 0
@@ -65,8 +143,8 @@ export function ensurePerpChartCanvasState(host, opts = {}) {
   if (!cState || !cState.ctx || !cState.baseCtx) return null;
 
   if (!skipResize || !cState.bmpW || !cState.bmpH) {
-    let cssW = cachedRect && cachedRect.width > 0 ? cachedRect.width : 0;
-    let cssH = cachedRect && cachedRect.height > 0 ? cachedRect.height : 0;
+    let cssW = cachedRect && Number(cachedRect.width) > 0 ? Number(cachedRect.width) : 0;
+    let cssH = cachedRect && Number(cachedRect.height) > 0 ? Number(cachedRect.height) : 0;
     if ((!cssW || !cssH) && typeof host.getBoundingClientRect === 'function') {
       const r = host.getBoundingClientRect();
       if (r && r.width > 0) cssW = r.width;
@@ -87,7 +165,7 @@ export function ensurePerpChartCanvasState(host, opts = {}) {
   return cState;
 }
 
-function drawCanvasRoundedRect(ctx, x, y, w, h, r) {
+function drawCanvasRoundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + rad, y);
@@ -102,7 +180,7 @@ function drawCanvasRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawCanvasBaseLayer(baseCtx, scene, sx, sy, geometry) {
+function drawCanvasBaseLayer(baseCtx: CanvasRenderingContext2D, scene: PerpCanvasScene, sx: number, sy: number, geometry: CandleGeometry): void {
   const { width: W, height: H, plotLeft, plotRight, candleTop, volBottom } = geometry;
   const plotW = plotRight - plotLeft;
   baseCtx.setTransform(sx, 0, 0, sy, 0, 0);
@@ -209,7 +287,7 @@ function drawCanvasBaseLayer(baseCtx, scene, sx, sy, geometry) {
   }
 }
 
-function drawCanvasCrosshairOverlay(ctx, ch, sx, sy, geometry) {
+function drawCanvasCrosshairOverlay(ctx: CanvasRenderingContext2D, ch: PerpCanvasCrosshair, sx: number, sy: number, geometry: CandleGeometry): void {
   const { volBottom } = geometry;
   ctx.setTransform(sx, 0, 0, sy, 0, 0);
   ctx.save();
@@ -266,7 +344,13 @@ function drawCanvasCrosshairOverlay(ctx, ch, sx, sy, geometry) {
 }
 
 /** 按 Domain 场景把 K 线底图缓存与十字线前景画进 Canvas 2D 上下文。 */
-export function drawPerpCandleCanvas(host, candles, market = null, selectedIdx = null, opts = null) {
+export function drawPerpCandleCanvas(
+  host: PerpChartCanvasHost | null,
+  candles: PerpCandle[] | null | undefined,
+  market: PerpChartRendererMarket | null = null,
+  selectedIdx: number | null = null,
+  opts: PerpCanvasDrawOpts | null = null
+): boolean {
   const o = opts || {};
   const cState = ensurePerpChartCanvasState(host, {
     cachedRect: o.cachedRect,
@@ -295,12 +379,11 @@ export function drawPerpCandleCanvas(host, candles, market = null, selectedIdx =
       ? Number(o.floatOffset)
       : Number(perp.chartOffsetFromEnd || 0),
     interval: perp.chartInterval || '15m',
-    nowYear: Number.isFinite(o.nowYear) ? o.nowYear : new Date().getFullYear(),
+    nowYear: Number.isFinite(o.nowYear) ? Number(o.nowYear) : new Date().getFullYear(),
     bitmapWidth: bmpW,
     bitmapHeight: bmpH,
     geometry
   });
-  if (!scene) return false;
 
   if (scene.empty) {
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
@@ -311,7 +394,7 @@ export function drawPerpCandleCanvas(host, candles, market = null, selectedIdx =
     ctx.textBaseline = 'middle';
     ctx.fillText('--', W / 2, H / 2);
     cState.baseKey = '';
-    if (host.dataset) {
+    if (host && host.dataset) {
       host.dataset.candleCount = '0';
       host.dataset.selectedIdx = '';
     }
@@ -331,7 +414,7 @@ export function drawPerpCandleCanvas(host, candles, market = null, selectedIdx =
     drawCanvasCrosshairOverlay(ctx, scene.crosshair, sx, sy, geometry);
   }
 
-  if (host.dataset) {
+  if (host && host.dataset) {
     host.dataset.candleCount = String(scene.visibleCount);
     host.dataset.selectedIdx = scene.selectedIndex === null ? '' : String(scene.selectedIndex);
   }
@@ -339,7 +422,14 @@ export function drawPerpCandleCanvas(host, candles, market = null, selectedIdx =
 }
 
 /** 统一图表宿主渲染：签名命中跳过重绘，Canvas 优先，不可用时回退 SVG 渲染。 */
-export function renderPerpChartHost(host, candles, market = null, selectedIdx = null, forceRedraw = false, opts = {}) {
+export function renderPerpChartHost(
+  host: PerpChartCanvasHost | null,
+  candles: PerpCandle[] | null | undefined,
+  market: PerpChartRendererMarket | null = null,
+  selectedIdx: number | null = null,
+  forceRedraw = false,
+  opts: PerpChartHostRenderOpts = {}
+): void {
   if (!host) return;
   const o = opts || {};
   const perp = o.perp || {};
@@ -379,6 +469,6 @@ export function renderPerpChartHost(host, candles, market = null, selectedIdx = 
     if (typeof o.visibleLength === 'function') {
       host.dataset.candleCount = String(o.visibleLength(list));
     }
-    host.dataset.selectedIdx = Number.isInteger(selectedIdx) ? String(selectedIdx) : '';
+    host.dataset.selectedIdx = typeof selectedIdx === 'number' && Number.isInteger(selectedIdx) ? String(selectedIdx) : '';
   }
 }

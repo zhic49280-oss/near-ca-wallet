@@ -8,7 +8,7 @@
  * 与其他图表/账户状态无关，可随时整体丢弃。
  */
 
-import { computePerpBackfillRange, shouldUsePerpIncrementalCandles } from './live-feed.mjs';
+import { computePerpBackfillRange, shouldUsePerpIncrementalCandles } from './live-feed.ts';
 
 const CANDLE_PAGE = 200;
 const INCREMENTAL_TAIL_BARS = 2;

@@ -66,7 +66,7 @@ test('Phase 4.3: Perps WS live feed, reverse leverage passthrough, TP/SL validat
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: true, limitPrice: '59000', markPx: 60000 }), 59000, '限价单用用户限价作为 TP/SL 参考价');
   assert.equal(resolvePerpTpSlRefPx({ isLimitLike: false, limitPrice: '59000', markPx: 60000 }), 60000, '市价单用最新价作为 TP/SL 参考价');
 
-  // scheduleChartRedraw 已下沉 Domain（createPerpChartController / chart-viewport.mjs）：验证快速连续平移在单帧内只排一次 rAF。
+  // scheduleChartRedraw 已下沉 Domain（createPerpChartController / chart-viewport.ts）：验证快速连续平移在单帧内只排一次 rAF。
   const { createPerpChartController } = require('../src/domain/perps/index.mjs');
   const chartSt = { perp: { candles: Array.from({ length: 60 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })), chartVisibleCount: 30, chartOffsetFromEnd: 0, inspectedCandleIdx: null } };
   const hostListeners = {};

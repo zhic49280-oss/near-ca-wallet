@@ -1,27 +1,266 @@
 // Domain 层 · Perps 入金/提现执行编排（1Click 跨链充值 / Arbitrum 直充 / 提现）。
 //
 // 交易生命周期收在一处：本地预校验 → 预览+生物识别（`beginFlow` 端口）→ 签名广播
-// （`hl` / `chains` 端口）→ 成功/失败文案 → 记账 + 刷新。旧分片只剩 busy 锁、toast 与轮询启动。
+// （`hl` / `chains` 端口）→ 成功/失败文案 → 记账 + 刷新。调用方只剩 busy 锁、toast 与轮询启动。
 //
 // 依赖全部由调用方注入（ctx）：预览/鉴权/步骤条、链适配器、记账、刷新、toast、格式化、定时器。
 // 本模块不发网络请求（只调注入端口）、不读写 DOM、不做国际化（`tr(zh, en)` 注入）、不持有单例。
 //
 // 红线（AGENTS §2）：余额/报价不足时在本地直接返回 `{ ok: false, reason: 'blocked' }`，
 // 不触碰报价端口与链上端口 —— 由测试用调用计数钉住。
+//
+// 类型口径：端口返回的转账结果只读 `txHash` / `feeBtc`（缺失时 requireTxHash 在运行时抛稳定码），
+// 金额一律沿用调用方传入的 `exact` 字符串与 `Number` 口径，本模块不做任何换算或兜底假值。
 
-import { parsePerpAmountInput } from './funding.mjs';
-import { describePerpArbDepositState, describePerpOneClickState, describePerpWithdrawState } from './funding-view.mjs';
+import { parsePerpAmountInput as parsePerpAmountInputRaw } from './funding.mjs';
+import type { PerpFormatBal, PerpFundingEntry, PerpFundingQuote, PerpTranslate } from './funding-view.ts';
+import {
+  describePerpArbDepositState,
+  describePerpOneClickState,
+  describePerpWithdrawState
+} from './funding-view.ts';
+import type {
+  PerpArbFundingView,
+  PerpOneClickFundingView,
+  PerpWithdrawFundingView
+} from './funding-view.ts';
+
+/** 稳定错误码。 */
+export interface PerpFundingCodes {
+  EMPTY_TX_HASH: string;
+  NO_ROUTE: string;
+  NO_CONTEXT: string;
+  WITHDRAW_FAILED: string;
+}
+
+/** 金额输入解析结果（funding.mjs#parsePerpAmountInput 的真实返回）。 */
+export interface PerpAmountInputParsed {
+  text?: string;
+  amount: number;
+  exact: string | number;
+}
+
+/** 钱包切片（只读 id / NEAR 账户）。 */
+export interface PerpFundingWallet {
+  id?: string;
+  nearNamedAccount?: string;
+  nearAddress?: string;
+  [field: string]: unknown;
+}
+
+/** 1Click 入金资产条目。 */
+export interface PerpFundingOriginEntry extends PerpFundingEntry {
+  blockchain?: string;
+  kind?: string;
+  contractAddress?: string | null;
+  decimals?: number | string;
+}
+
+/** 步骤条的一步。 */
+export interface PerpFundingFlowStep {
+  title: string;
+  chain?: string;
+}
+
+/** 预览弹窗字段。 */
+export interface PerpFundingFlowPreview {
+  title: string;
+  subtitle?: string;
+  payLabel?: string;
+  payAmountText?: string;
+  receiveLabel?: string;
+  receiveAmountText?: string;
+  networkPath?: string;
+  feeText?: string;
+  confirmLabel?: string;
+  steps: PerpFundingFlowStep[];
+}
+
+/** 步骤条端口。 */
+export interface PerpFundingStepper {
+  setStep: (idx: number, status: string, extra?: Record<string, unknown>) => void;
+  finish: (ok: boolean, msg: string) => void;
+}
+
+/** 预览/鉴权端口返回。 */
+export interface PerpFundingFlowHandle {
+  ok?: boolean;
+  stepper?: PerpFundingStepper | null;
+}
+
+/** 链上转账结果（端口返回；txHash 缺失由 requireTxHash 拒绝）。 */
+export interface PerpTransferOutcome {
+  txHash?: string | null;
+  feeBtc?: number | null;
+  ok?: boolean;
+  error?: string;
+  [field: string]: unknown;
+}
+
+/** 1Click 出款路由（hl.quoteOneClickDepositToHlSpot）。 */
+export interface PerpOneClickDepositRoute {
+  ok?: boolean;
+  depositAddress?: string;
+  error?: string;
+  amountOutFormatted?: string;
+  [field: string]: unknown;
+}
+
+/** Hyperliquid 交易端口（本模块用到的部分）。 */
+export interface PerpHlExecutionPort {
+  quoteOneClickDepositToHlSpot: (args: {
+    wallet: PerpFundingWallet;
+    originToken: PerpFundingOriginEntry;
+    amount: string | number;
+    dry: boolean;
+  }) => Promise<PerpOneClickDepositRoute | null | undefined>;
+  depositArbUsdcToHlBridge: (args: { wallet: PerpFundingWallet; amount: string | number }) => Promise<PerpTransferOutcome>;
+  withdrawHlToArbitrum: (args: { wallet: PerpFundingWallet; amount: number; withdrawable: number }) => Promise<PerpTransferOutcome>;
+  HL_ARB_BRIDGE_MIN_USDC?: number | string;
+  HL_ARB_MIN_ETH_GAS?: number | string;
+  HL_WITHDRAW_MIN_USDC?: number | string;
+  HL_WITHDRAW_FEE_USDC?: number | string;
+  [field: string]: unknown;
+}
+
+/** 链适配器端口（按链分派；返回值由 requireTxHash 校验）。 */
+export interface PerpFundingChainsPort {
+  signAndSendNearTransfer: (args: { wallet: PerpFundingWallet; receiverId: string; amountNear: string | number; gasBuffer: number | null }) => Promise<PerpTransferOutcome>;
+  executeNearNep141Transfer: (args: {
+    wallet: PerpFundingWallet;
+    tokenContract: string;
+    receiverId: string;
+    amount: string | number;
+    decimals: number | string;
+    tokenSymbol?: string;
+    tokenBalance?: number | null;
+  }) => Promise<PerpTransferOutcome>;
+  executeSolanaNativeTransfer: (args: { wallet: PerpFundingWallet; toAddress: string; amountSol: string | number; gasBuffer: number | null }) => Promise<PerpTransferOutcome>;
+  executeSolanaSplTransfer: (args: {
+    wallet: PerpFundingWallet;
+    mintAddress: string;
+    toAddress: string;
+    amount: string | number;
+    decimals: number | string;
+    tokenBalance?: number | null;
+  }) => Promise<PerpTransferOutcome>;
+  executeBitcoinTransfer: (args: {
+    wallet: PerpFundingWallet;
+    toAddress: string;
+    amountBtc: string | number;
+    feeDeductMode: string;
+    feeRateSatVb: unknown;
+    gasBuffer: number | null;
+  }) => Promise<PerpTransferOutcome>;
+  executeEvmTransfer: (args: {
+    wallet: PerpFundingWallet;
+    chainKey?: string;
+    toAddress: string;
+    amount: string | number;
+    tokenContract?: string | null;
+    decimals: number | string;
+    tokenBalance?: number | null;
+    gasBuffer: number | null;
+    gasPriceWei: unknown;
+    gasLimit: unknown;
+  }) => Promise<PerpTransferOutcome>;
+}
+
+/** state.perp 切片（资金报价 / 账户 / 1Click Gas 缓存）。 */
+export interface PerpFundingStatePerp {
+  fundingQuote?: PerpFundingQuote | null;
+  fundingQuoteError?: string;
+  account?: { withdrawable?: number | string | null; [field: string]: unknown } | null;
+  _ocLiveGas?: {
+    key?: string;
+    ts?: number;
+    data?: { gasReserve?: unknown; meta?: Record<string, unknown> };
+    [field: string]: unknown;
+  } | null;
+  [field: string]: unknown;
+}
+
+/** 宿主 state。 */
+export interface PerpFundingState {
+  perp?: PerpFundingStatePerp | null;
+}
+
+/** 意向端口（外部充值 txHash 回填）。 */
+export interface PerpFundingIntentsPort {
+  submitExternalDepositTxHash?: (args: {
+    depositAddress: string;
+    txHash: string;
+    nearSenderAccount?: string;
+  }) => Promise<unknown>;
+}
+
+/** 执行上下文（全部端口注入）。 */
+export interface PerpFundingCtx {
+  state?: PerpFundingState | null;
+  hl?: PerpHlExecutionPort | null;
+  chains?: PerpFundingChainsPort | null;
+  wallet?: PerpFundingWallet | null;
+  entry?: PerpFundingOriginEntry | null;
+  amountInput?: string | number | null;
+  tr?: PerpTranslate;
+  formatBal?: PerpFormatBal;
+  formatError?: ((err: unknown, zh: string, en: string) => string) | null;
+  formatTxNum?: (value: unknown, digits?: number) => string;
+  chainName?: (blockchain: unknown) => string;
+  toast: (msg: string) => void;
+  beginFlow: (preview: PerpFundingFlowPreview, authText: string, busyText: string, steps: PerpFundingFlowStep[]) => Promise<PerpFundingFlowHandle | null | undefined>;
+  ensureEthersLoaded?: () => unknown;
+  isNativeAsset?: (entry: PerpFundingOriginEntry) => unknown;
+  readBalances?: () => unknown;
+  optimisticSpend?: (wallet: PerpFundingWallet, chainKey: string, amount: number, fee: number, txHash: string) => void;
+  recordActivity?: (wallet: PerpFundingWallet, activity: Record<string, unknown>) => void;
+  intents?: PerpFundingIntentsPort | null;
+  resetForm?: () => void;
+  closeSheets?: () => void;
+  refreshBalances?: () => void;
+  refresh?: () => unknown;
+  shortenAddr?: (addr: string, head?: number, tail?: number) => string;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  minUsdc?: number | string;
+  minEth?: number | string;
+  minWithdraw?: number | string;
+  fee?: number | string;
+}
+
+/** 出款成功。 */
+export interface PerpFundingFlowOk {
+  ok: true;
+  txHash: string;
+  depositAddress?: string;
+  amount: number;
+  symbol?: string;
+  netReceive?: number | null;
+}
+
+/** 出款失败/取消/拦截（reason 稳定，可据此决定是否重试）。 */
+export interface PerpFundingFlowFail {
+  ok: false;
+  reason: 'no-context' | 'blocked' | 'cancelled' | 'error';
+  code?: string;
+  error?: string;
+}
+
+/** 一次资金执行的结果联合。 */
+export type PerpFundingFlowResult = PerpFundingFlowOk | PerpFundingFlowFail;
 
 /** 执行期的稳定错误码：调用方按码区分「没路由 / 没哈希 / 没上下文 / 提现未确认」，不解析文案。 */
-export const PERP_FUNDING_CODES = Object.freeze({
+export const PERP_FUNDING_CODES: Readonly<PerpFundingCodes> = Object.freeze({
   EMPTY_TX_HASH: 'perp_funding_empty_tx_hash',
   NO_ROUTE: 'perp_funding_no_route',
   NO_CONTEXT: 'perp_funding_no_context',
   WITHDRAW_FAILED: 'perp_funding_withdraw_failed'
 });
 
+/** 资金执行错误（code 为稳定码，message 仅作调试/端口格式化的兜底）。 */
 export class PerpFundingError extends Error {
-  constructor(code, message) {
+  code: string;
+
+  constructor(code: string, message?: string) {
     super(message || String(code));
     this.name = 'PerpFundingError';
     this.code = code;
@@ -29,8 +268,8 @@ export class PerpFundingError extends Error {
 }
 
 /** 链上转账结果必须带非空 txHash：缺哈希直接抛稳定码，绝不空串记账或提示成功。 */
-export function requireTxHash(res) {
-  const raw = res && typeof res === 'object' ? res.txHash : res;
+export function requireTxHash(res: unknown): string {
+  const raw = res && typeof res === 'object' ? (res as PerpTransferOutcome).txHash : res;
   const txHash = String(raw === null || raw === undefined ? '' : raw).trim();
   if (!txHash) throw new PerpFundingError(PERP_FUNDING_CODES.EMPTY_TX_HASH, 'chain returned an empty txHash');
   return txHash;
@@ -40,7 +279,7 @@ export function requireTxHash(res) {
  * Hyperliquid withdraw3 是 L1 签名动作，真实返回 `{ ok: true, amount, destination, response }`（无 EVM txHash）。
  * 必须确认 `res.ok === true` 或存在非空 `txHash`，拒绝 null / `{}` / `{ ok: false }` 假成功。
  */
-export function resolveWithdrawResult(res) {
+export function resolveWithdrawResult(res: PerpTransferOutcome | null | undefined): string {
   if (!res || typeof res !== 'object' || res.ok === false) {
     throw new PerpFundingError(PERP_FUNDING_CODES.WITHDRAW_FAILED, (res && res.error) || 'withdraw failed or returned empty result');
   }
@@ -51,17 +290,20 @@ export function resolveWithdrawResult(res) {
   return txHash;
 }
 
-const pickTr = (fn) => (typeof fn === 'function' ? fn : (zh) => String(zh === undefined ? '' : zh));
+const parsePerpAmountInput = parsePerpAmountInputRaw as unknown as (raw: unknown) => PerpAmountInputParsed;
+
+const pickTr = (fn: PerpTranslate | null | undefined): PerpTranslate =>
+  (typeof fn === 'function' ? fn : (zh) => String(zh === undefined ? '' : zh));
 const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
 
-function perpSlice(state) {
+function perpSlice(state: PerpFundingState | null | undefined): PerpFundingStatePerp | null {
   return (state && state.perp) || null;
 }
 
 /** 执行错误 → 用户文案：稳定码有专用文案，其余交给注入的 formatError。 */
-function messageOf(err, ctx, fallbackZh, fallbackEn) {
+function messageOf(err: unknown, ctx: PerpFundingCtx, fallbackZh: string, fallbackEn: string): string {
   const T = pickTr(ctx.tr);
-  const code = err && err.code;
+  const code = (err as { code?: string } | null | undefined)?.code;
   if (code === PERP_FUNDING_CODES.EMPTY_TX_HASH) {
     return T('链上交易未返回哈希，请稍后到交易记录确认', 'Transaction returned no hash; please check activity later');
   }
@@ -74,15 +316,36 @@ function messageOf(err, ctx, fallbackZh, fallbackEn) {
   return typeof ctx.formatError === 'function' ? ctx.formatError(err, fallbackZh, fallbackEn) : T(fallbackZh, fallbackEn);
 }
 
+/** 1Click 充值 Gas 计划。 */
+export interface PerpOneClickGasPlan {
+  live: { gasReserve?: unknown; meta?: Record<string, unknown> } | null;
+  meta: Record<string, unknown>;
+  isNative: boolean;
+  gasBuffer: number | null;
+}
+
 /**
  * 1Click 充值的 Gas 计划：实时 Gas 缓存（60s 内有效，key = wallet:chain:transfer）优先，
  * 缺失时按链默认缓冲；只有原生资产才把 gasBuffer 传给链适配器。
  */
-function resolveOneClickGasPlan({ st, wallet, entry, isNative }) {
+function resolveOneClickGasPlan({
+  st,
+  wallet,
+  entry,
+  isNative
+}: {
+  st: PerpFundingStatePerp;
+  wallet: PerpFundingWallet;
+  entry: PerpFundingOriginEntry;
+  isNative: boolean;
+}): PerpOneClickGasPlan {
   const walletKey = wallet.id || wallet.nearNamedAccount || wallet.nearAddress || 'default';
   const bc = String(entry.blockchain || '').toLowerCase();
-  const cached = st && st.perp ? st.perp._ocLiveGas : null;
-  const live = cached && cached.key === `${walletKey}:${bc}:transfer` && (Date.now() - cached.ts) < 60_000 ? cached.data : null;
+  // 旧实现读的是 perp 切片上的 `st.perp._ocLiveGas`（该字段在切片上恒为 undefined，等于不启用实时 Gas 缓存）；
+  // 纯类型迁移保持原状，不擅自激活这条死分支。
+  const gasSlice = (st as { perp?: PerpFundingStatePerp | null }).perp || null;
+  const cached = gasSlice ? gasSlice._ocLiveGas ?? null : null;
+  const live = cached && cached.key === `${walletKey}:${bc}:transfer` && (Date.now() - (cached.ts || 0)) < 60_000 ? cached.data ?? null : null;
   const gasBuffer = isNative
     ? (live && Number.isFinite(Number(live.gasReserve)) ? Number(live.gasReserve) : (bc === 'sol' ? 0.000005 : null))
     : null;
@@ -90,7 +353,23 @@ function resolveOneClickGasPlan({ st, wallet, entry, isNative }) {
 }
 
 /** 跨链充值出款：按链分派到 Chains 适配器（只用注入的 `chains` 命名空间）。 */
-async function dispatchOneClickTransfer({ chains, wallet, entry, depositAddress, amountExact, tokenBalance, gasPlan }) {
+async function dispatchOneClickTransfer({
+  chains,
+  wallet,
+  entry,
+  depositAddress,
+  amountExact,
+  tokenBalance,
+  gasPlan
+}: {
+  chains: PerpFundingChainsPort;
+  wallet: PerpFundingWallet;
+  entry: PerpFundingOriginEntry;
+  depositAddress: string;
+  amountExact: string | number;
+  tokenBalance: number;
+  gasPlan: PerpOneClickGasPlan;
+}): Promise<PerpTransferOutcome> {
   const bc = String(entry.blockchain || '');
   if (bc === 'near' && entry.kind !== 'nep141' && entry.symbol === 'NEAR') {
     return chains.signAndSendNearTransfer({ wallet, receiverId: depositAddress, amountNear: amountExact, gasBuffer: gasPlan.gasBuffer });
@@ -144,16 +423,16 @@ async function dispatchOneClickTransfer({ chains, wallet, entry, depositAddress,
 
 /**
  * 1Click 跨链充值：本地校验（余额/报价）→ 预览+鉴权 → dry=false 取路由 → 出款 → 记账。
- * 成功返回 `{ ok: true, txHash, depositAddress, amount, symbol }`，由旧层启动到账轮询。
+ * 成功返回 `{ ok: true, txHash, depositAddress, amount, symbol }`，由调用方启动到账轮询。
  */
-export async function runPerpOneClickDepositFlow(ctx = {}) {
+export async function runPerpOneClickDepositFlow(ctx: PerpFundingCtx = {} as unknown as PerpFundingCtx): Promise<PerpFundingFlowResult> {
   const T = pickTr(ctx.tr);
   const st = perpSlice(ctx.state);
   const { hl, chains, wallet } = ctx;
   if (!hl || !chains || !wallet || !st) return { ok: false, reason: 'no-context', code: PERP_FUNDING_CODES.NO_CONTEXT };
   const entry = ctx.entry || null;
   const parsed = parsePerpAmountInput(ctx.amountInput);
-  const gate = describePerpOneClickState({
+  const gate: PerpOneClickFundingView = describePerpOneClickState({
     entry,
     amount: parsed.amount,
     quote: st.fundingQuote,
@@ -166,6 +445,7 @@ export async function runPerpOneClickDepositFlow(ctx = {}) {
     if (gate.error) ctx.toast(gate.error);
     return { ok: false, reason: 'blocked', code: gate.code };
   }
+  if (!entry) return { ok: false, reason: 'no-context', code: PERP_FUNDING_CODES.NO_CONTEXT };
   const amt = parsed.amount;
   const amtExact = parsed.exact;
   const avail = Number(entry.balance || 0);
@@ -174,11 +454,11 @@ export async function runPerpOneClickDepositFlow(ctx = {}) {
   const estOut = fq && fq.amountOutFormatted
     ? `${typeof ctx.formatTxNum === 'function' ? ctx.formatTxNum(fq.amountOutFormatted, 4) : fq.amountOutFormatted} USDC`
     : '-- USDC';
-  const steps = [
+  const steps: PerpFundingFlowStep[] = [
     { title: T(`从 ${chainName} 发送 ${entry.symbol}`, `Send ${entry.symbol} from ${chainName}`), chain: entry.blockchain },
     { title: T('跨链结算至 Hyperliquid 账户', 'Settle to Hyperliquid account'), chain: 'hype' }
   ];
-  const preview = {
+  const preview: PerpFundingFlowPreview = {
     title: T('确认合约跨链充值', 'Confirm Perp Cross-Chain Deposit'),
     subtitle: `${entry.symbol} → Hyperliquid USDC`,
     payLabel: T('充值支付', 'Deposit Pay'),
@@ -191,12 +471,12 @@ export async function runPerpOneClickDepositFlow(ctx = {}) {
     steps
   };
   const authText = `${T('跨链充值至 Hyperliquid', 'Cross-chain deposit to Hyperliquid')} (${parsed.text || amt} ${entry.symbol})`;
-  let stepper = null;
+  let stepper: PerpFundingStepper | null = null;
   let activeStepIdx = 0;
   try {
     const flow = await ctx.beginFlow(preview, authText, T('正在跨链充值至合约', 'Depositing to Perp'), steps);
     if (!flow || !flow.ok) return { ok: false, reason: 'cancelled' };
-    stepper = flow.stepper;
+    stepper = flow.stepper || null;
     if (typeof ctx.ensureEthersLoaded === 'function') await ctx.ensureEthersLoaded();
     const q = await hl.quoteOneClickDepositToHlSpot({ wallet, originToken: entry, amount: amtExact, dry: false });
     if (!q || !q.ok || !q.depositAddress) {
@@ -259,23 +539,23 @@ export async function runPerpOneClickDepositFlow(ctx = {}) {
       stepper.finish(false, msg);
     }
     ctx.toast(msg);
-    return { ok: false, reason: 'error', code: (err && err.code) || '', error: msg };
+    return { ok: false, reason: 'error', code: (err as { code?: string } | null | undefined)?.code || '', error: msg };
   }
 }
 
 /** Arbitrum USDC 直充 Hyperliquid 桥：单步提交 + 20s/60s 两轮补刷。 */
-export async function runPerpArbBridgeDepositFlow(ctx = {}) {
+export async function runPerpArbBridgeDepositFlow(ctx: PerpFundingCtx = {} as unknown as PerpFundingCtx): Promise<PerpFundingFlowResult> {
   const T = pickTr(ctx.tr);
   const { hl, wallet } = ctx;
   if (!hl || !wallet) return { ok: false, reason: 'no-context', code: PERP_FUNDING_CODES.NO_CONTEXT };
-  const balances = typeof ctx.readBalances === 'function' ? (await ctx.readBalances()) || {} : {};
+  const balances = typeof ctx.readBalances === 'function' ? ((await ctx.readBalances()) as { arbUsdc?: unknown; arbEth?: unknown } | null) || {} : {};
   const minUsdc = Number(ctx.minUsdc !== undefined ? ctx.minUsdc : (hl.HL_ARB_BRIDGE_MIN_USDC !== undefined ? hl.HL_ARB_BRIDGE_MIN_USDC : 5));
   const minEth = Number(ctx.minEth !== undefined ? ctx.minEth : (hl.HL_ARB_MIN_ETH_GAS !== undefined ? hl.HL_ARB_MIN_ETH_GAS : 0.0002));
   const parsed = parsePerpAmountInput(ctx.amountInput);
-  const gate = describePerpArbDepositState({
+  const gate: PerpArbFundingView = describePerpArbDepositState({
     amount: parsed.amount,
-    arbUsdc: balances.arbUsdc,
-    arbEth: balances.arbEth,
+    arbUsdc: balances.arbUsdc as number | string | null | undefined,
+    arbEth: balances.arbEth as number | string | null | undefined,
     minUsdc,
     minEth,
     tr: ctx.tr
@@ -285,9 +565,9 @@ export async function runPerpArbBridgeDepositFlow(ctx = {}) {
     return { ok: false, reason: 'blocked', code: gate.code };
   }
   const amt = parsed.amount;
-  const steps = [{ title: T('向 Hyperliquid 桥接合约转入 USDC', 'Deposit USDC to Hyperliquid bridge'), chain: 'arb' }];
+  const steps: PerpFundingFlowStep[] = [{ title: T('向 Hyperliquid 桥接合约转入 USDC', 'Deposit USDC to Hyperliquid bridge'), chain: 'arb' }];
   const doneMsg = T('Arbitrum 充值已提交 (约 1~2 分钟到账)', 'Arbitrum deposit sent (~1-2 min arrival)');
-  const preview = {
+  const preview: PerpFundingFlowPreview = {
     title: T('确认 Arbitrum 充值', 'Confirm Arbitrum Deposit'),
     subtitle: `${parsed.text || amt} USDC → Hyperliquid`,
     payLabel: T('充值数量', 'Deposit Amount'),
@@ -300,11 +580,11 @@ export async function runPerpArbBridgeDepositFlow(ctx = {}) {
     steps
   };
   const authText = `${T('Arbitrum 充值 USDC 至 Hyperliquid', 'Deposit Arbitrum USDC to Hyperliquid')} (${parsed.text || amt} USDC)`;
-  let stepper = null;
+  let stepper: PerpFundingStepper | null = null;
   try {
     const flow = await ctx.beginFlow(preview, authText, T('正在提交 Arbitrum 充值', 'Depositing via Arbitrum'), steps);
     if (!flow || !flow.ok) return { ok: false, reason: 'cancelled' };
-    stepper = flow.stepper;
+    stepper = flow.stepper || null;
     if (typeof ctx.ensureEthersLoaded === 'function') await ctx.ensureEthersLoaded();
     const res = await hl.depositArbUsdcToHlBridge({ wallet, amount: parsed.exact });
     const txHash = requireTxHash(res);
@@ -330,7 +610,7 @@ export async function runPerpArbBridgeDepositFlow(ctx = {}) {
     if (typeof ctx.refresh === 'function') await Promise.resolve(ctx.refresh()).catch(() => {});
     const setTimer = typeof ctx.setTimer === 'function' ? ctx.setTimer : setTimeout;
     for (const delay of [20000, 60000]) {
-      const timer = setTimer(() => { if (typeof ctx.refresh === 'function') Promise.resolve(ctx.refresh()).catch(() => {}); }, delay);
+      const timer = setTimer(() => { if (typeof ctx.refresh === 'function') Promise.resolve(ctx.refresh()).catch(() => {}); }, delay) as { unref?: () => void } | null;
       if (timer && typeof timer.unref === 'function') timer.unref();
     }
     return { ok: true, txHash, amount: amt };
@@ -341,12 +621,12 @@ export async function runPerpArbBridgeDepositFlow(ctx = {}) {
       stepper.finish(false, msg);
     }
     ctx.toast(msg);
-    return { ok: false, reason: 'error', code: (err && err.code) || '', error: msg };
+    return { ok: false, reason: 'error', code: (err as { code?: string } | null | undefined)?.code || '', error: msg };
   }
 }
 
 /** 提现：Hyperliquid → Arbitrum 钱包（L1 签名动作，返回 ok: true 或带 txHash，拒绝空/失败响应）。 */
-export async function runPerpWithdrawFlow(ctx = {}) {
+export async function runPerpWithdrawFlow(ctx: PerpFundingCtx = {} as unknown as PerpFundingCtx): Promise<PerpFundingFlowResult> {
   const T = pickTr(ctx.tr);
   const { hl, wallet } = ctx;
   const st = perpSlice(ctx.state);
@@ -356,14 +636,14 @@ export async function runPerpWithdrawFlow(ctx = {}) {
   const amt = Number(String(ctx.amountInput === null || ctx.amountInput === undefined ? '' : ctx.amountInput).trim() || 0);
   const minWithdraw = Number(ctx.minWithdraw !== undefined ? ctx.minWithdraw : (hl.HL_WITHDRAW_MIN_USDC !== undefined ? hl.HL_WITHDRAW_MIN_USDC : 2));
   const fee = Number(ctx.fee !== undefined ? ctx.fee : (hl.HL_WITHDRAW_FEE_USDC !== undefined ? hl.HL_WITHDRAW_FEE_USDC : 1));
-  const gate = describePerpWithdrawState({ amount: amt, withdrawable, minWithdraw, fee, tr: ctx.tr });
+  const gate: PerpWithdrawFundingView = describePerpWithdrawState({ amount: amt, withdrawable, minWithdraw, fee, tr: ctx.tr });
   if (gate.disabled) {
     if (gate.error) ctx.toast(gate.error);
     return { ok: false, reason: 'blocked', code: gate.code };
   }
-  const steps = [{ title: T('签名提交 Hyperliquid 提现至 Arbitrum', 'Sign & submit withdrawal to Arbitrum'), chain: 'hype' }];
+  const steps: PerpFundingFlowStep[] = [{ title: T('签名提交 Hyperliquid 提现至 Arbitrum', 'Sign & submit withdrawal to Arbitrum'), chain: 'hype' }];
   const doneMsg = T('提现请求已提交至 Arbitrum (约几分钟到账)', 'Withdrawal submitted to Arbitrum');
-  const preview = {
+  const preview: PerpFundingFlowPreview = {
     title: T('确认合约提现', 'Confirm Perp Withdrawal'),
     subtitle: `${amt} USDC → Arbitrum`,
     payLabel: T('提现金额', 'Withdraw Amount'),
@@ -374,11 +654,11 @@ export async function runPerpWithdrawFlow(ctx = {}) {
     steps
   };
   const authText = T('提现 USDC 至 Arbitrum 钱包', 'Withdraw USDC to Arbitrum wallet');
-  let stepper = null;
+  let stepper: PerpFundingStepper | null = null;
   try {
     const flow = await ctx.beginFlow(preview, authText, T('正在提交合约提现', 'Submitting Withdrawal'), steps);
     if (!flow || !flow.ok) return { ok: false, reason: 'cancelled' };
-    stepper = flow.stepper;
+    stepper = flow.stepper || null;
     if (typeof ctx.ensureEthersLoaded === 'function') await ctx.ensureEthersLoaded();
     const res = await hl.withdrawHlToArbitrum({ wallet, amount: amt, withdrawable });
     const txHash = resolveWithdrawResult(res);
@@ -398,6 +678,6 @@ export async function runPerpWithdrawFlow(ctx = {}) {
       stepper.finish(false, msg);
     }
     ctx.toast(msg);
-    return { ok: false, reason: 'error', code: (err && err.code) || '', error: msg };
+    return { ok: false, reason: 'error', code: (err as { code?: string } | null | undefined)?.code || '', error: msg };
   }
 }
