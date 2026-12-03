@@ -104,6 +104,15 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P14 · 清理已退役的执行桥空桩与 legacy 兼容目录（2026-12-03，`a7bfbd9`）**：旧全局 `NearCAExecution.*` 退役后，`publishExecutionBridge()` 已退化为「原样返回参数、不写任何全局」的空桩，但全仓仍有 58 处调用与 7 个纯发布用途的桥文件；`src/chains/legacy/`、`src/domain/bridge/` 两个命名带 legacy 的目录也在架构中留着一个假入口。本轮全部拆除并归位。
+  - 删除：`src/domain/bridge/legacy-bridge.ts`（空桩实现）、`src/domain/bridge/chains-near-bridge.ts`（无人 import 的纯发布文件）、`src/domain/swap/{swap,near-intents,near-quote,ref-dex,near-funding,confidential}-bridge.ts`（内容只剩「import 一串模块 + 发布」）；`publishExecutionBridge` 的 58 处调用与其对应 import 全部移除，各出口文件里围绕 publish 的孤立注释同步清理。
+  - 归位：`src/chains/legacy/evm-send.ts` → `src/chains/evm/legacy-send.ts`、`src/chains/legacy/contracts-adapter.ts` → `src/chains/shared/contracts-adapter.ts`（按「EVM 出口在 evm/、跨链适配在 shared/」归位，`src/chains/legacy/` 目录删除），引用方（`domain/send/index.ts`、`chains/index.ts`、4 个 unit 测试）同步改 specifier。
+  - 重命名：`src/domain/swap/exec-bridge.ts` → `exec-registry.ts` —— 它自己 `export const SWAP_EXEC_DOMAIN` 仍被 `exec-core.ts` 与 3 个测试使用，属真实静态注册表，只去掉桥的名字。
+  - 行为零变化验证：导出名集合逐一相同（swap 405 / wallet 355 / perps 231 / send 117 / chains 127 / domain 1447 / infra 280 / earn 107 / limit 109 / tools 37 / ui 20 / contacts 14 / amounts 67 / dapp 61）；`publishExecutionBridge` 原本无副作用（`return api || null`），删除调用与死 import 不改变任何运行期路径。
+  - 门禁（主仓实测）：`tsc` 0 error、`npm run build` exit 0（595 模块，`app-bundle.js` 2,726.90 → **2,702.95 kB**，gzip 852.28 kB）、`vitest` 261 文件 3,495 例、`node --test` 357/357（含 Chrome E2E）、`check:deps` 609 模块 0 违规、`check:file-size` OK（24 条目标告警）、`check:legacy`/`check:ui-globals` OK。
+  - 代码量：33 文件、`+22 / −446` 行。
+  - 风险：① 打包模块数 615 → 595 是因为纯发布文件与其死 import 被移除，若某条链模块此前只经由发布桥进入图，现在改为经真实调用方进入（本轮 E2E 与 357 例覆盖了主流路径）；② `src/app/store/state-shell.mjs` 与 `src/infra/tokens/index.ts` 仍有 2–3 行注释提到 `NearCAExecution.*`，属历史说明，未改（属 UI 层范围）。
+
 - **P13 · 第五波（4 路）：`src/{domain,chains,infra}` 全部 TypeScript 化，非 UI 层 `.mjs` 归零（2026-12-03）**：87 个残余模块（infra 56 / domain 12 / chains 19，共 8,823 行）迁完，三层 `.mjs` 均为 0。至此按用户决定的范围（UI 层不迁）**迁移线完成**。
   - 4 路合并提交：`a3a4da0` infra root+qr+security 20、`8180484` infra crypto+storage+hyperliquid 17、`2f0a460` infra dapp+vault+walletconnect 19、`62b7c37` domain/chains 残余 31（含聚合出口 `domain/index`、`chains/index`、`send/index`、`amounts/index`、`ui/index`、`contacts/index`、`gas/index`、`evm/index` 等，11 个 1–3 行兼容垫片直接删除）。
   - 覆盖率（实测行数）：`src/domain` 266 文件 / 73,166 行 **100%**、`src/chains` 120 文件 / 30,410 行 **100%**、`src/infra` 75 文件 / 15,952 行 **100%**；`src/app` 152 文件 / 24,980 行按决定保持 JS。四层合计 461 个 TS 文件 / 119,528 行。

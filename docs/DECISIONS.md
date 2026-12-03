@@ -2424,3 +2424,15 @@
   4. **测试侧允许 `require('.../*.ts')`**：Node 24 原生类型擦除可用（仓库既有用法），但这是硬前提 —— 若 CI Node < 22.18 会失败，属于已知约束而非缺陷。
 - **门禁**：`npm run build` exit 0；`npm run check` exit 0（check:deps 617 模块 0 违规、file-size 24 条目标告警无硬超限、tsc 0 error、vitest 261/3,495、node --test 357 含 Chrome E2E）。
 - **遗留（非缺陷）**：① `checkJs:false` 下 `src/app/**` 调用 `.ts` 无编译期校验；② `chains/gas/estimator.ts` 有 7 行 JSDoc 历史注释仍写 `any`（非注解，未改以保持最小 diff）；③ `mining/miner.ts`(647) / `telemetry.ts`(605) 超 600 目标线、未超硬限 1200；④ `infra/boot.ts` 216 导出是首屏注册面，后续增删模块必须同步 `index.ts`，否则要靠导出键比对发现。
+
+## 2026-12-03：拆除执行桥空桩与 legacy 兼容目录（迁移收尾清理）
+
+- **背景**：旧全局 `NearCAExecution.*` 退役时把 `publishExecutionBridge()` 留成了空桩（`return api || null`，不写任何全局），但 58 处调用、7 个「只 import 一串模块 + 发布」的桥文件、`src/chains/legacy/` 与 `src/domain/bridge/` 两个目录都还在，读代码时像是仍有一套全局发布机制。
+- **决定**：
+  1. **空桩一律删除，不做兼容保留**：调用点无副作用（函数只返回参数），删除不改变任何运行期路径；保留只会让下一个人以为还有全局桥。
+  2. **纯发布桥文件直接删，不保留「以防万一」的 import 壳**：它们的内容只有 import + publish，删掉后模块改由真实调用方引入；若某模块确实只在发布桥里被引入过，说明它是死代码，应由真实使用方决定去留。
+  3. **真实聚合器改名而不是删除**：`exec-bridge.ts` 里的 `SWAP_EXEC_DOMAIN` 仍被 `exec-core.ts` 与 3 个测试使用，属于「按名字取同一批函数引用」的静态注册表，改名为 `exec-registry.ts`，语义正名。
+  4. **legacy 目录按依赖方向归位**：`chains/legacy/evm-send.ts` → `chains/evm/legacy-send.ts`；`chains/legacy/contracts-adapter.ts` → `chains/shared/contracts-adapter.ts`（它跨 EVM/Solana/UTXO）。目录本身删除，引用方与 4 个 unit 测试同步改 specifier。
+  5. **验收仍用导出面比对**：清理前后 14 个聚合出口的导出键数逐一相同（`domain/index` 1447、`swap/index` 405、`wallet/index` 355、`infra/index` 280、`chains/index` 127 等），证明没有误删对外能力。
+- **结果**：`a7bfbd9`，33 文件 `+22/−446` 行；`app-bundle` 2,726.90 → 2,702.95 kB（−24 kB），构建模块 615 → 595；tsc 0 error、build 0、vitest 261/3,495、node --test 357/357、check:deps 609 模块 0 违规、file-size OK。
+- **风险**：① 模块图变小后，新增功能若只被「曾经的发布桥」引用过，需要确认有真实入口；② `src/app/**` 里仍有 2–3 行提到 `NearCAExecution.*` 的历史注释（UI 层不在本轮范围）。
