@@ -2215,3 +2215,15 @@
 - **决定四（端口契约不破，符号退役）**：`swap/quote.mjs` 的「模块解析钩子」仍被现有单测按旧端口名注入，因此保留读取能力：首选新端口 `resolveDomainModule`（`swap-ui` 注入 `loadSrcModule`），旧端口名按「以 `Require` 结尾」兼容匹配。这样测试断言零改动，源码与压缩产物里也不再出现退役符号（拼接常量会被压缩器折叠，故用后缀匹配）。
 - **后果**：`grep -rn 'safeRequire' src` = 0（含压缩产物）；`legacy-core / intents / contracts / intents-runtime` 等 8 个宿主不再接收该端口。`npm run build`、Vitest 260 文件 / 3,490 例、`node --test` 357 例（含浏览器 E2E）、`check:deps`(559 模块) / `check:legacy` / `check:ui-globals`(21) / `check:file-size` 全绿。
 - **剩余风险**：① 两个加载口是过渡结构，等 Chains→Domain 的用例上提或 UI 端口补全后删除；② 静态 import 让部分模块在浏览器也会求值（此前仅 Node 求值），已验证无模块级副作用，但后续新增模块需保持「求值即纯」；③ 运行期加载的路径仍是字符串，依赖图看不到这几条边，靠文件头注释与两条 depcruise 规则兜底。
+
+---
+
+## 2026-12-03：全面退役 `NearCA*` 全局出版与加载口，迁移全量 Vitest / Node / E2E 测试（Phase 2 收尾）
+
+- **背景**：在 `L3/L4` 完成读端端口化基础后，`wip/chains-ports-wire`（`src/chains/**` 读端清零）、`wip/store-ports-wire`（`src/app` + `src/domain` + `src/infra` WIP 快照）、以及 `NearCA*` 写端发布（`legacy-globals.mjs`、`infra/crypto/surface.mjs` 与 8 个出版文件）与 Node/E2E 测试耦合仍待闭环收口。
+- **决定**：
+  1. **合入并验证两支挂起分支**：合入 `wip/chains-ports-wire` 与 `wip/store-ports-wire`，补全 `testHooks`（含 `wcChains`/`wcChainPorts`/`wcInfra`/`mountPanel`/`setPanelProps`）与 `nodeSurface` 端口（`registerLegacyHostPorts`、`setCoreHostPorts`、`__TEST_HOOKS__`）。
+  2. **彻底删除 `NearCA*` 出版与读端**：删除 `src/app/store/legacy-globals.mjs`、`src/infra/crypto/surface.mjs`，清除 `nearca-ui.mjs`、`limit-orders-global.mjs`、`main.jsx`、`intents.mjs`、`state-surface.mjs`、`hyperliquid.mjs`、`contracts-surface.mjs`、`legacy-bridge.mjs` 的 `NearCA*` 全局写入，将 `vite.config.mjs` library name 改为 `NexusAppBundle`；清理 `src/app/store/*.mjs` 与 `src/domain/wallet/wc-core.mjs` 的剩余 `NearCA*` 读端。
+  3. **Node DOM 守卫修复**：`src/app/store/perps-ui.mjs` 的 `__perpChartHudMounter` 使用 `hasRealDocument()` 守卫默认 `PerpChartHudPanel` 挂载器，避免 Node mock DOM 误入 Preact 图表舞台。
+  4. **测试与基线迁移**：将剩余 Chrome E2E 迁至 `window.__TEST_HOOKS__`，迁移 Group 2 Node 测试与 `test/helpers.js`（直接读取 `app-bundle.js` `__NEARCA_NODE_SURFACE__`），更新 `test/fixtures/legacy-exports-baseline.json`（键名由 `NearCAContracts`/`NearCAIntents` 改为 `contracts`/`intents`），并通过 `node scripts/check-ui-globals.js --write-baseline` 将 `docs/ui-globals-baseline.json` 清零。
+- **结果**：`src/app/store/legacy-globals.mjs` 与 `src/infra/crypto/surface.mjs` 已删除，`docs/ui-globals-baseline.json` 已清零，`wip/chains-ports-wire` 与 `wip/store-ports-wire` 已在合入后清理；以全量 `npm run build`、`npm run check` 及源码/测试 grep 验收为准。
