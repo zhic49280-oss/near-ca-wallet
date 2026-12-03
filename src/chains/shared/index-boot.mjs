@@ -1,8 +1,3 @@
-// Chains 层 · 首屏最小跨链共享模块出口（使用 contracts-host-boot 避免拉入 Earn/Swap/Storage 重宿主）。
-export * from './config.mjs';
-export * from './errors.mjs';
-export * from './rpc-pools.mjs';
-export * from './wallet-keys.mjs';
-export * from './staking-positions.mjs';
-export * from './gas-bridge.mjs';
-export * from './contracts-host-boot.ts';
+// 兼容垫片：index-boot.ts 的旧 specifier 入口（本层白名单外的引用方仍按 `.mjs` 导入）。
+// 删除时机：引用方所在层（src/domain / src/infra / 其他链目录）迁移或改 specifier 后，本文件整行删除。
+export * from './index-boot.ts';

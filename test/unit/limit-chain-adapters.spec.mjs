@@ -7,7 +7,7 @@ import * as dclMath from '../../src/domain/limit/dcl.mjs';
 import { createLimitError, formatLimitError } from '../../src/domain/limit/errors.mjs';
 import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
-import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
+import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.ts';
 
 const require = createRequire(import.meta.url);
 const translateZh = (zh) => zh;

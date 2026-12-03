@@ -2,7 +2,7 @@
 // 用固定私钥/种子算出固定签名，断言签名器只在 Chains 内读密钥、返回值只有签名不含密钥。
 import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { signWcPersonalMessage, signWcTypedData } from '../../src/chains/evm/wc-signer.mjs';
+import { signWcPersonalMessage, signWcTypedData } from '../../src/chains/evm/wc-signer.ts';
 import {
   signWcSolanaMessage,
   signWcSolanaTransaction,

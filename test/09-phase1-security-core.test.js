@@ -57,7 +57,7 @@ test('Phase 1.1: Address checksum helper rejects bad EIP-55 & Pearl addresses an
 
   // Arc 原生/预编译地址判定已迁入 Chains（src/chains/evm/erc20.mjs）：旧分片不再自带常量，
   // 因此这里改成调用唯一实现（不读源码找文字，见 AGENTS §10.2）。
-  const arcErc20 = await import('../src/chains/evm/erc20.mjs');
+  const arcErc20 = await import('../src/chains/evm/erc20.ts');
   assert.equal(arcErc20.isNativeEvmToken(arcErc20.ARC_USDC_PRECOMPILE), true, 'executeEvmTransfer must recognize Arc native precompile');
   assert.equal(arcErc20.isNativeEvmToken('0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'), false);
 });
@@ -85,7 +85,7 @@ test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复
   // 实现已迁入 Chains/Domain：用真实签名与真实 approve 计划钉住这两条安全语义（不读源码找文字）。
   const ethers = require('../ethers.umd.min.js');
   const { createMpcEvmSigner, sendEvmTransfer } = require('../src/chains/evm/transfer.ts');
-  const { planEvmApproval } = require('../src/chains/evm/call.mjs');
+  const { planEvmApproval } = require('../src/chains/evm/call.ts');
   const pk = '0x4646464646464646464646464646464646464646464646464646464646464646';
   const signerAddress = '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F';
   const recipient = '0x3535353535353535353535353535353535353535';
@@ -158,7 +158,7 @@ test('Phase 1.5: WalletConnect enforces session wallet match, advances request q
   // 会话归属、队列推进、4902 链切换校验已迁入 Domain / Chains（真实行为验证，不读旧分片源码）。
   const { authorizeRequest, buildWcRequestVm, createRequestQueue } = require('../src/domain/wallet/wc-request.ts');
   const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
-  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.mjs');
+  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.ts');
 
   const evmAddr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
   const session = {

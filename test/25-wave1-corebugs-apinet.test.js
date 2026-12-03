@@ -79,7 +79,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
   // approveWcRequest 的忙态锁已迁入 Domain（wc-request-flow.mjs）+ Chains（wc-ports.mjs）：
   // 真实行为断言 setBusy(true) 一定早于 confirmSecurity（verifySecurityAuthAsync）触发。
   const { createWcRequestFlow } = require('../src/domain/wallet/wc-request-flow.mjs');
-  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.mjs');
+  const { createEvmWcPorts } = require('../src/chains/evm/wc-ports.ts');
   const order = [];
   const addr = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8';
   const session = {

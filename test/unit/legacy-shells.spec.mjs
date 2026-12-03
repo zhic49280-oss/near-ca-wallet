@@ -11,12 +11,12 @@ import { fileURLToPath } from 'node:url';
 
 import * as solanaChains from '../../src/chains/solana/index.mjs';
 import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
-import * as evmRegistry from '../../src/chains/evm/registry.mjs';
+import * as evmRegistry from '../../src/chains/evm/registry.ts';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
 import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';
-import * as chainsShared from '../../src/chains/shared/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.ts';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import * as limitExecute from '../../src/domain/limit/execute.mjs';
@@ -45,7 +45,7 @@ const legacyHostOpts = () => ({
   root: {},
   safeRequire: srcRequire,
   getInfra: () => infra,
-  getChainsShared: () => srcRequire('./chains/shared/index.mjs'),
+  getChainsShared: () => srcRequire('./chains/shared/index.ts'),
   ports: {
     amounts: amountsDomain,
     gas: amountsDomain,
@@ -114,7 +114,7 @@ describe('表面出口形状：收口后与基线逐字一致', () => {
 describe('数据表只传引用，绝不复制（复制会让指标回填 / 链配置热更新失效）', () => {
   // 旧分片在 Node 里走 createRequire 载入 Chains/Domain 的唯一实现；vitest 的 ESM import 是另一个实例，
   // 所以同一引用断言必须比对「分片侧」的同一实例（srcRequire），否则会误报成两份实现。
-  const evmRegistryCjs = srcRequire('./chains/evm/registry.mjs');
+  const evmRegistryCjs = srcRequire('./chains/evm/registry.ts');
   const nearRefDexCjs = srcRequire('./chains/near/ref-dex.mjs');
 
   it('EVM_CHAINS 读穿透到 Chains 注册表：逐链等于唯一实现，且只读（不是快照副本）', () => {

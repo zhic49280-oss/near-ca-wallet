@@ -6,7 +6,7 @@ import { createEvmContractsHost } from '../evm/contracts-host.ts';
 import { createBitcoinContractsHost } from '../bitcoin/contracts-host.mjs';
 import { createPearlContractsHost } from '../pearl/contracts-host.mjs';
 import { createNearContractsHost } from '../near/contracts-host.mjs';
-import { createGasContractsHost } from './gas-contracts-host.mjs';
+import { createGasContractsHost } from './gas-contracts-host.ts';
 import type {
   ContractsHostFactory,
   ContractsHostOptions,

@@ -2,7 +2,7 @@
 // 不读源码文本：数据一致性靠 require 真实的 chain-contracts.js（拼接产物）后取值比对。
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import * as registry from '../../src/chains/evm/registry.mjs';
+import * as registry from '../../src/chains/evm/registry.ts';
 
 const require = createRequire(import.meta.url);
 const chain = require('../../src/app-bundle.js').contracts;
@@ -128,7 +128,7 @@ describe('旧分片 000 的 EVM 配置 = 注册表（同一份数据，不是副
   });
 
   it('Chains EVM 统一出口（src/chains/evm/index.mjs）暴露完整入口并与注册表共享同一引用', async () => {
-    const evmChains = await import('../../src/chains/evm/index.mjs');
+    const evmChains = await import('../../src/chains/evm/index.ts');
     expect(evmChains.EVM_CHAINS).toBe(registry.EVM_CHAINS);
     for (const name of [
       'EVM_CHAINS',
@@ -151,7 +151,7 @@ describe('旧分片 000 的 EVM 配置 = 注册表（同一份数据，不是副
     // 旧层通过 safeRequire 加载注册表（CJS require(ESM) 会得到独立模块实例），
     // 产物与测试各自一份模块实例，跨加载器无法比对对象身份；这里断言：
     // ① 旧层通过只读代理暴露条目（自身无字面量副本）② 逐值等于注册表实例 ③ 写入失败。
-    const partRegistry = require('../../src/chains/evm/registry.mjs');
+    const partRegistry = require('../../src/chains/evm/registry.ts');
     const descriptor = Object.getOwnPropertyDescriptor(chain.EVM_CHAINS, 'base');
     expect(descriptor).toMatchObject({ enumerable: true, configurable: true, writable: false });
     expect(descriptor.value).toEqual(partRegistry.EVM_CHAINS.base);

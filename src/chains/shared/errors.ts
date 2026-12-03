@@ -1,15 +1,35 @@
 // Chains 层 · 跨链错误清洗与双语映射。
 // 依赖规则：纯函数模块，不 import UI / Domain / 旧全局；语言由调用方传入。
 
-export function translateInfraRequestError(err, infra, translate) {
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
+/** 注入的双语翻译函数（只有 zh 必填）。 */
+export type ChainErrorTranslate = (zh: string, en?: string) => string;
+
+/** 注入的 Infra 错误码表（只读取两个取消/超时码）。 */
+export interface InfraErrorCodesLike {
+  ERR_TIMEOUT?: unknown;
+  ERR_ABORTED?: unknown;
+  [field: string]: unknown;
+}
+
+/** 任意抛出物（错误链）的最小可读形状。 */
+interface ErrNodeLike {
+  [field: string]: unknown;
+}
+
+export function translateInfraRequestError(
+  err: unknown,
+  infra: InfraErrorCodesLike | null | undefined,
+  translate?: unknown
+): unknown {
+  const t: ChainErrorTranslate = typeof translate === 'function' ? (translate as ChainErrorTranslate) : (zh: string) => zh;
   if (err && infra) {
-    if (err.code === infra.ERR_TIMEOUT) {
+    const errCode = (err as ErrNodeLike).code;
+    if (errCode === infra.ERR_TIMEOUT) {
       const e = new Error(t('网络请求超时', 'Request timeout'));
       e.name = 'AbortError';
       return e;
     }
-    if (err.code === infra.ERR_ABORTED) {
+    if (errCode === infra.ERR_ABORTED) {
       const e = new Error(t('请求已取消', 'Request aborted'));
       e.name = 'AbortError';
       return e;
@@ -18,7 +38,16 @@ export function translateInfraRequestError(err, infra, translate) {
   return err;
 }
 
-function collectErrMeta(node, state, depth = 0) {
+/** 错误链收集状态。 */
+interface ErrMetaState {
+  names: string[];
+  codes: string[];
+  statuses: number[];
+  messages: string[];
+  seen: Set<unknown> | null;
+}
+
+function collectErrMeta(node: unknown, state: ErrMetaState, depth = 0): void {
   if (!node || depth > 4) return;
   if (typeof node === 'string') {
     const s = node.trim();
@@ -34,46 +63,50 @@ function collectErrMeta(node, state, depth = 0) {
     if (state.seen.has(node)) return;
     state.seen.add(node);
   }
-  if (node.name) state.names.push(String(node.name));
-  if (node.code !== undefined && node.code !== null && node.code !== '') state.codes.push(String(node.code));
-  if (node.status !== undefined && node.status !== null && Number.isFinite(Number(node.status))) {
-    state.statuses.push(Number(node.status));
+  const rec = node as ErrNodeLike;
+  if (rec.name) state.names.push(String(rec.name));
+  if (rec.code !== undefined && rec.code !== null && rec.code !== '') state.codes.push(String(rec.code));
+  if (rec.status !== undefined && rec.status !== null && Number.isFinite(Number(rec.status))) {
+    state.statuses.push(Number(rec.status));
   }
-  if (typeof node.message === 'string' && node.message.trim()) state.messages.push(node.message.trim());
-  if (typeof node.shortMessage === 'string' && node.shortMessage.trim()) state.messages.push(node.shortMessage.trim());
-  if (typeof node.reason === 'string' && node.reason.trim()) state.messages.push(node.reason.trim());
-  if (typeof node.error === 'string' && node.error.trim()) {
-    state.messages.push(node.error.trim());
-  } else if (node.error && typeof node.error === 'object') {
-    collectErrMeta(node.error, state, depth + 1);
+  if (typeof rec.message === 'string' && rec.message.trim()) state.messages.push(rec.message.trim());
+  if (typeof rec.shortMessage === 'string' && rec.shortMessage.trim()) state.messages.push(rec.shortMessage.trim());
+  if (typeof rec.reason === 'string' && rec.reason.trim()) state.messages.push(rec.reason.trim());
+  if (typeof rec.error === 'string' && rec.error.trim()) {
+    state.messages.push(rec.error.trim());
+  } else if (rec.error && typeof rec.error === 'object') {
+    collectErrMeta(rec.error, state, depth + 1);
   }
-  if (typeof node.data === 'string' && node.data.trim()) {
-    state.messages.push(node.data.trim());
-  } else if (node.data && typeof node.data === 'object') {
-    collectErrMeta(node.data, state, depth + 1);
+  if (typeof rec.data === 'string' && rec.data.trim()) {
+    state.messages.push(rec.data.trim());
+  } else if (rec.data && typeof rec.data === 'object') {
+    collectErrMeta(rec.data, state, depth + 1);
   }
-  if (node.cause !== undefined && node.cause !== null) {
-    collectErrMeta(node.cause, state, depth + 1);
+  if (rec.cause !== undefined && rec.cause !== null) {
+    collectErrMeta(rec.cause, state, depth + 1);
   }
 }
 
-function extractExtraJsonMessages(messages, codes) {
-  const extraJsonParts = [];
+function extractExtraJsonMessages(messages: string[], codes: string[]): string[] {
+  const extraJsonParts: string[] = [];
   for (const m of messages) {
     if (m.startsWith('{') && m.includes('"')) {
       try {
-        const parsed = JSON.parse(m);
+        const parsed = JSON.parse(m) as ErrNodeLike | null;
         if (parsed && typeof parsed === 'object') {
           if (parsed.code !== undefined && parsed.code !== null) codes.push(String(parsed.code));
-          if (parsed.error && typeof parsed.error === 'object') {
-            if (parsed.error.code !== undefined && parsed.error.code !== null) codes.push(String(parsed.error.code));
-            if (typeof parsed.error.message === 'string') extraJsonParts.push(parsed.error.message);
-            if (parsed.error.data && typeof parsed.error.data.message === 'string') extraJsonParts.push(parsed.error.data.message);
-          } else if (typeof parsed.error === 'string') {
-            extraJsonParts.push(parsed.error);
+          const parsedErr = parsed.error as ErrNodeLike | string | null | undefined;
+          if (parsedErr && typeof parsedErr === 'object') {
+            if (parsedErr.code !== undefined && parsedErr.code !== null) codes.push(String(parsedErr.code));
+            if (typeof parsedErr.message === 'string') extraJsonParts.push(parsedErr.message);
+            const parsedErrData = parsedErr.data as ErrNodeLike | null | undefined;
+            if (parsedErrData && typeof parsedErrData.message === 'string') extraJsonParts.push(parsedErrData.message);
+          } else if (typeof parsedErr === 'string') {
+            extraJsonParts.push(parsedErr);
           }
           if (typeof parsed.message === 'string') extraJsonParts.push(parsed.message);
-          if (parsed.data && typeof parsed.data.message === 'string') extraJsonParts.push(parsed.data.message);
+          const parsedData = parsed.data as ErrNodeLike | null | undefined;
+          if (parsedData && typeof parsedData.message === 'string') extraJsonParts.push(parsedData.message);
         }
       } catch (_) {}
     }
@@ -81,7 +114,7 @@ function extractExtraJsonMessages(messages, codes) {
   return extraJsonParts;
 }
 
-function stripTechnicalErrorNoise(rawMsg) {
+function stripTechnicalErrorNoise(rawMsg: string): string {
   return rawMsg
     .replace(/\r?\n\s*at\s+(?:[^\r\n(]+\s*\([^\r\n)]*(?::\d+|<anonymous>|native|https?:|file:|capacitor:|webpack|node:|\/|\\)[^\r\n)]*\)|(?:https?:|file:|capacitor:|webpack(?:-internal)?:|node:|\/|[A-Za-z]:\\|<anonymous>|VM\d+:\d+|[^\s:]+\.(?:[cm]?[jt]sx?|html):\d+))[\s\S]*/g, '')
     .replace(/\r?\n[ \t]*[^\r\n]*@(?:https?:\/\/|file:\/\/|capacitor:\/\/|moz-extension:\/\/|resource:\/\/|webpack(?:-internal)?:\/\/|debugger eval code:\d+(?::\d+)?|\S+:\d+)[\s\S]*/g, '')
@@ -107,38 +140,40 @@ function stripTechnicalErrorNoise(rawMsg) {
 }
 
 export function toUserFriendlyError(
-  err,
-  fallbackZh = '操作失败，请稍后重试',
-  fallbackEn = 'Operation failed. Please try again.',
-  { lang = 'zh' } = {}
-) {
+  err: unknown,
+  fallbackZh: string = '操作失败，请稍后重试',
+  fallbackEn: string = 'Operation failed. Please try again.',
+  { lang = 'zh' }: { lang?: string } = {}
+): string {
   const fbZh = String(fallbackZh || '操作失败，请稍后重试');
   const fbEn = String(fallbackEn || 'Operation failed. Please try again.');
   const normLang = lang === 'en' ? 'en' : 'zh';
-  const t = (zh, en) => (normLang === 'en' ? en : zh);
+  const t: ChainErrorTranslate = (zh: string, en?: string) => (normLang === 'en' ? (en as string) : zh);
   const fallbackMsg = normLang === 'en' ? fbEn : fbZh;
   if (!err) return fallbackMsg;
 
-  if (typeof err === 'object' && err.code === 'INSUFFICIENT_BALANCE') {
-    const balMsg = normLang === 'en' ? (err.enMessage || err.message) : (err.zhMessage || err.message);
+  if (typeof err === 'object' && err && (err as ErrNodeLike).code === 'INSUFFICIENT_BALANCE') {
+    const inc = err as ErrNodeLike;
+    const balMsg = normLang === 'en' ? (inc.enMessage || inc.message) : (inc.zhMessage || inc.message);
     if (balMsg) return String(balMsg);
   }
 
   if (typeof err === 'object' && err) {
-    const solTx = err.txHash ? String(err.txHash) : '';
+    const node = err as ErrNodeLike;
+    const solTx = node.txHash ? String(node.txHash) : '';
     const solTxTag = solTx ? ` (tx: ${solTx})` : '';
-    if (err.code === 'SOLANA_CONFIRM_TIMEOUT') {
+    if (node.code === 'SOLANA_CONFIRM_TIMEOUT') {
       return t(
         `Solana 交易确认超时，请到区块浏览器核对结果${solTxTag}`,
         `Solana transaction not confirmed yet; check the explorer${solTxTag}`
       );
     }
-    if (err.code === 'SOLANA_TX_FAILED') {
+    if (node.code === 'SOLANA_TX_FAILED') {
       return t(`Solana 链上交易执行失败${solTxTag}`, `Solana transaction failed${solTxTag}`);
     }
-    if (err.code === 'SOLANA_GAS_INSUFFICIENT') {
-      const need = Number(err.requiredSol);
-      const avail = Number(err.availableSol);
+    if (node.code === 'SOLANA_GAS_INSUFFICIENT') {
+      const need = Number(node.requiredSol);
+      const avail = Number(node.availableSol);
       const nums = Number.isFinite(need) && Number.isFinite(avail)
         ? t(` (需 ${need.toFixed(5)}, 当前 ${avail.toFixed(5)} SOL)`, ` (Need ${need.toFixed(5)}, Available: ${avail.toFixed(5)} SOL)`)
         : '';
@@ -146,12 +181,12 @@ export function toUserFriendlyError(
     }
   }
 
-  const meta = {
+  const meta: ErrMetaState = {
     names: [],
     codes: [],
     statuses: [],
     messages: [],
-    seen: typeof Set === 'function' ? new Set() : null
+    seen: typeof Set === 'function' ? new Set<unknown>() : null
   };
   collectErrMeta(err, meta, 0);
   const { names, codes, statuses, messages } = meta;

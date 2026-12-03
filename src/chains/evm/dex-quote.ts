@@ -4,7 +4,7 @@
 // 类型说明：本模块的共享 EVM 类型（EvmChainConfig / Translate / FetchJson / FromBaseUnits 等）
 // 与 dex-exec、contracts-host 同层复用，统一从本文件导出，避免出现第二份链配置/注入面描述。
 // 报价结果是判别联合：ok=false 时只有 error 文案，ok=true 时才有最优路由与金额。
-import { normalizeArcUsdcParams } from './arc-usdc.mjs';
+import { normalizeArcUsdcParams } from './arc-usdc.ts';
 
 /** EVM 链键（小写短名，如 'eth' / 'arb' / 'arc'）。 */
 export type EvmChainKey = string;

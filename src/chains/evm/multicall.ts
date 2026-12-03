@@ -8,14 +8,27 @@ export const ERC20_BALANCE_OF_SELECTOR = '0x70a08231';
 export const ERC20_ALLOWANCE_SELECTOR = '0xdd62ed3e';
 export const MULTICALL3_GET_ETH_BALANCE_SELECTOR = '0x4d2301cc';
 
+/** 单条 aggregate3 子调用。 */
+export interface Multicall3Call {
+  target?: string;
+  allowFailure?: boolean;
+  callData?: string;
+}
+
+/** aggregate3 解码结果条目。 */
+export interface Multicall3DecodedItem {
+  success: boolean;
+  returnData: string;
+}
+
 const WORD_HEX_LEN = 64;
 
-function cleanHex(value) {
+function cleanHex(value: unknown): string {
   return String(value === undefined || value === null ? '' : value).replace(/^0x/i, '');
 }
 
 /** 读取第 wordIndex 个 ABI 字（uint256）为十进制字符串；越界返回 '0'（与旧行为一致）。 */
-export function sliceUint256Word(hexResult, wordIndex = 0) {
+export function sliceUint256Word(hexResult: unknown, wordIndex = 0): string {
   const clean = cleanHex(hexResult);
   const start = wordIndex * WORD_HEX_LEN;
   if (clean.length < start + WORD_HEX_LEN) return '0';
@@ -23,22 +36,22 @@ export function sliceUint256Word(hexResult, wordIndex = 0) {
 }
 
 /** 地址左填充到 32 字节参数位（去掉 0x，小写）。 */
-export function padEvmAddressWord(address) {
+export function padEvmAddressWord(address: unknown): string {
   return cleanHex(String(address || '').trim().toLowerCase()).padStart(WORD_HEX_LEN, '0');
 }
 
 /** ERC-20 balanceOf(owner) calldata。 */
-export function buildErc20BalanceOfCallData(owner) {
+export function buildErc20BalanceOfCallData(owner: unknown): string {
   return ERC20_BALANCE_OF_SELECTOR + padEvmAddressWord(owner);
 }
 
 /** Multicall3.getEthBalance(owner) calldata。 */
-export function buildMulticallEthBalanceCallData(owner) {
+export function buildMulticallEthBalanceCallData(owner: unknown): string {
   return MULTICALL3_GET_ETH_BALANCE_SELECTOR + padEvmAddressWord(owner);
 }
 
 /** ERC-20 allowance(owner, spender) calldata。 */
-export function buildErc20AllowanceCallData(owner, spender) {
+export function buildErc20AllowanceCallData(owner: unknown, spender: unknown): string {
   return ERC20_ALLOWANCE_SELECTOR + padEvmAddressWord(owner) + padEvmAddressWord(spender);
 }
 
@@ -46,10 +59,10 @@ export function buildErc20AllowanceCallData(owner, spender) {
  * 解码 ABI 字符串：兼容 `string`（offset + length + utf8）与早期 `bytes32` 两种符号写法。
  * 无法识别返回 null（不猜测代币名）。
  */
-export function decodeEvmAbiString(hexResult) {
+export function decodeEvmAbiString(hexResult: unknown): string | null {
   const clean = cleanHex(hexResult);
   if (!clean) return null;
-  const toUtf8 = (bytesHex) => {
+  const toUtf8 = (bytesHex: string): string | null => {
     try {
       const bytes = new Uint8Array(bytesHex.length / 2);
       for (let i = 0; i < bytes.length; i += 1) bytes[i] = parseInt(bytesHex.slice(i * 2, i * 2 + 2), 16);
@@ -78,15 +91,15 @@ export function decodeEvmAbiString(hexResult) {
  * 头部 = 数组偏移(0x20) + 长度；随后是每个元素的相对偏移，再是元素体：
  * target(32) | allowFailure(32) | callData 相对偏移(0x60) | 字节长度(32) | 右侧补零数据。
  */
-export function encodeMulticall3Aggregate3(calls = []) {
-  const list = Array.isArray(calls) ? calls : [];
+export function encodeMulticall3Aggregate3(calls: unknown = []): string {
+  const list = (Array.isArray(calls) ? calls : []) as Multicall3Call[];
   const headWords = [
     (32).toString(16).padStart(WORD_HEX_LEN, '0'),
     list.length.toString(16).padStart(WORD_HEX_LEN, '0')
   ];
   let elemOffset = list.length * 32;
-  const offsetWords = [];
-  const bodyChunks = [];
+  const offsetWords: string[] = [];
+  const bodyChunks: string[] = [];
 
   for (const call of list) {
     offsetWords.push(elemOffset.toString(16).padStart(WORD_HEX_LEN, '0'));
@@ -109,10 +122,10 @@ export function encodeMulticall3Aggregate3(calls = []) {
  * 解码 aggregate3 返回值 → [{ success, returnData }]；结构不合法返回 null（调用方据此降级）。
  * 与旧行为一致：success 只有在「调用成功且返回数据非空」时才算 true。
  */
-export function decodeMulticall3Aggregate3Result(hexResult) {
+export function decodeMulticall3Aggregate3Result(hexResult: unknown): Multicall3DecodedItem[] | null {
   const clean = cleanHex(hexResult);
   if (clean.length < 128) return null;
-  const readWord = (byteOff) => {
+  const readWord = (byteOff: number): bigint => {
     const start = byteOff * 2;
     if (start + WORD_HEX_LEN > clean.length) return 0n;
     return BigInt('0x' + clean.slice(start, start + WORD_HEX_LEN));
@@ -121,7 +134,7 @@ export function decodeMulticall3Aggregate3Result(hexResult) {
   const count = Number(readWord(arrOffset));
   if (!Number.isFinite(count) || count < 0 || count > 2000) return null;
   const elemsBase = arrOffset + 32;
-  const out = [];
+  const out: Multicall3DecodedItem[] = [];
   for (let i = 0; i < count; i += 1) {
     const rel = Number(readWord(elemsBase + i * 32));
     const elemPos = elemsBase + rel;
@@ -138,10 +151,10 @@ export function decodeMulticall3Aggregate3Result(hexResult) {
 }
 
 /** 按固定上限切分调用列表（避免单次 eth_call 体积过大被节点拒绝）。 */
-export function chunkEvmCalls(calls = [], chunkSize = 100) {
-  const list = Array.isArray(calls) ? calls : [];
+export function chunkEvmCalls<T>(calls: unknown = [], chunkSize = 100): T[][] {
+  const list = (Array.isArray(calls) ? calls : []) as T[];
   const size = Number(chunkSize) > 0 ? Math.floor(Number(chunkSize)) : list.length || 1;
-  const out = [];
+  const out: T[][] = [];
   for (let off = 0; off < list.length; off += size) out.push(list.slice(off, off + size));
   return out;
 }

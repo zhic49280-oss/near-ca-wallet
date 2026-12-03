@@ -2,7 +2,7 @@
 // 只调用模块对外导出的函数 + 模拟 RPC 节点；不读源码文本、不做字符串断言。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as accountMod from '../../src/chains/near/account.ts';
-import * as chainsShared from '../../src/chains/shared/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
 import * as infraMod from '../../src/infra/index.mjs';

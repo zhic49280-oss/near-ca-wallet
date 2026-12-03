@@ -8,7 +8,20 @@ export const GPV2_VAULT_RELAYER = '0xC92E8bdf79f0507f65a392b0ab4667716BFE0110';
 export const ZERO_HASH = '0x0000000000000000000000000000000000000000000000000000000000000000';
 export const COW_DEFAULT_TIMEOUT_MS = 10_000;
 
-export const COW_CHAINS = Object.freeze({
+/** CoW 支持的 EVM 链参数。 */
+export interface CowChainConfig {
+  chainKey: string;
+  slug: string;
+  chainId: number;
+  name: string;
+  minUsd: number;
+  nativeSymbol: string;
+  wrappedSymbol: string;
+  wrappedNative: string;
+  gasReserve: number;
+}
+
+export const COW_CHAINS: Readonly<Record<string, CowChainConfig>> = Object.freeze({
   eth: {
     chainKey: 'eth',
     slug: 'mainnet',
@@ -77,7 +90,19 @@ export const COW_CHAINS = Object.freeze({
   }
 });
 
-export const LIMIT_EVM_FALLBACK_TOKENS = Object.freeze({
+/** 回退代币目录条目（价格缺失保持 null，不伪造行情）。 */
+export interface LimitFallbackToken {
+  symbol: string;
+  name: string;
+  blockchain: string;
+  assetId: string;
+  contractAddress: string;
+  decimals: number;
+  networkName: string;
+  price: number | null;
+}
+
+export const LIMIT_EVM_FALLBACK_TOKENS: Readonly<Record<string, ReadonlyArray<LimitFallbackToken>>> = Object.freeze({
   pol: [
     { symbol: 'WPOL', name: 'Wrapped POL', blockchain: 'pol', assetId: 'pol:0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', contractAddress: '0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270', decimals: 18, networkName: 'Polygon', price: null },
     { symbol: 'USDC', name: 'USD Coin (Polygon)', blockchain: 'pol', assetId: 'pol:0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', contractAddress: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', decimals: 6, networkName: 'Polygon', price: null },
@@ -92,7 +117,13 @@ export const LIMIT_EVM_FALLBACK_TOKENS = Object.freeze({
   ]
 });
 
-export const COW_ORDER_EIP712_TYPES = Object.freeze({
+/** EIP-712 字段定义。 */
+export interface Eip712Field {
+  name: string;
+  type: string;
+}
+
+export const COW_ORDER_EIP712_TYPES: Readonly<Record<string, ReadonlyArray<Eip712Field>>> = Object.freeze({
   Order: Object.freeze([
     { name: 'sellToken', type: 'address' },
     { name: 'buyToken', type: 'address' },
@@ -109,11 +140,19 @@ export const COW_ORDER_EIP712_TYPES = Object.freeze({
   ])
 });
 
-export const COW_CANCEL_EIP712_TYPES = Object.freeze({
+export const COW_CANCEL_EIP712_TYPES: Readonly<Record<string, ReadonlyArray<Eip712Field>>> = Object.freeze({
   OrderCancellations: Object.freeze([{ name: 'orderUids', type: 'bytes[]' }])
 });
 
-export function buildCowDomain(chainId) {
+/** CoW 订单 domain。 */
+export interface CowDomain {
+  name: string;
+  version: string;
+  chainId: number;
+  verifyingContract: string;
+}
+
+export function buildCowDomain(chainId: unknown): CowDomain {
   return {
     name: 'Gnosis Protocol',
     version: 'v2',
@@ -122,7 +161,7 @@ export function buildCowDomain(chainId) {
   };
 }
 
-function localFromBaseUnits(baseStr, decimals) {
+function localFromBaseUnits(baseStr: unknown, decimals: unknown): string {
   const dec = Number(decimals) || 0;
   const raw = String(baseStr || '0').trim();
   if (!/^\d+$/.test(raw) || /^0+$/.test(raw)) return '0';
@@ -134,89 +173,181 @@ function localFromBaseUnits(baseStr, decimals) {
   return frac ? `${whole}.${frac}` : whole;
 }
 
-export function createEvmLimitOrders(deps = {}) {
-  const getContracts = () => (typeof deps.getContracts === 'function' ? deps.getContracts() : null) || null;
-  const getEthers = typeof deps.getEthers === 'function' ? deps.getEthers : () => null;
-  const getState = typeof deps.getState === 'function' ? deps.getState : () => null;
+/** 注入的合约宿主（旧分片组合根提供）。 */
+export interface EvmLimitContractsLike {
+  callEvmRpc?: (chainKey: string, payload: unknown) => Promise<unknown>;
+  ensureWalletSigningKeysAsync?: (wallet: unknown) => Promise<Record<string, unknown> & { evmPrivateKey?: string | null; mpcEvmAddress?: string | null; evmAddress?: string | null }>;
+  validateSufficientChainBalance?: (opts: Record<string, unknown>) => unknown;
+  resolveWalletEvmSender?: (wallet: unknown, ethersLib?: unknown) => string;
+  executeEvmRawSteps?: (opts: Record<string, unknown>) => Promise<unknown>;
+  signEvmTypedDataUnified?: (opts: Record<string, unknown>) => Promise<{ signature: string }>;
+  toUserFriendlyError?: (desc: string, fallback: string) => string;
+  fromBaseUnits?: (raw: string, decimals: number) => string;
+}
+
+/** 注入的 ethers 表面（CoW 限价单只用到这几个）。 */
+export interface EvmLimitEthersLib {
+  Wallet?: new (privateKey: string) => { address: string };
+  getAddress?: (address: string) => string;
+  keccak256?: (bytes: Uint8Array) => string;
+  toUtf8Bytes?: (text: string) => Uint8Array;
+}
+
+/** 注入的状态查询端口。 */
+export interface EvmLimitStateLike {
+  getWalletErc20Balance?: (wallet: unknown, chainKey: string, token: string) => unknown;
+}
+
+/** requestJson 响应形状。 */
+export interface LimitJsonResponse {
+  ok?: boolean;
+  status?: number;
+  data?: unknown;
+  rawText?: string;
+}
+
+/** errors 端口（Domain 的限价错误构造与文案）。 */
+export interface LimitErrorsPort {
+  create?: (code: string, params?: Record<string, unknown>) => Error;
+  text?: (code: string, params?: Record<string, unknown>) => string;
+}
+
+export interface EvmLimitOrdersDeps {
+  getContracts?: (() => EvmLimitContractsLike | null) | null;
+  getEthers?: (() => EvmLimitEthersLib | null) | null;
+  getState?: (() => EvmLimitStateLike | null) | null;
+  requestJson?: ((url: string, options: Record<string, unknown>, timeoutMs: number) => Promise<LimitJsonResponse>) | null;
+  errors?: LimitErrorsPort | null;
+}
+
+/** CoW 订单报文（EIP-712 value）。 */
+export interface CowOrderMessage {
+  sellToken: string;
+  buyToken: string;
+  receiver: string;
+  sellAmount: string;
+  buyAmount: string;
+  validTo: number;
+  appData: string;
+  feeAmount: string;
+  kind: string;
+  partiallyFillable: boolean;
+  sellTokenBalance: string;
+  buyTokenBalance: string;
+}
+
+export interface CowPlaceOrderResult {
+  ok: true;
+  chain: string;
+  orderUid: string;
+  signature: string;
+  order: CowOrderMessage;
+}
+
+export interface CowOrdersResult {
+  active: Array<Record<string, unknown>>;
+  history: Array<Record<string, unknown>>;
+  rateLimited: boolean;
+  unavailable?: boolean;
+}
+
+export function createEvmLimitOrders(deps: EvmLimitOrdersDeps = {}) {
+  const getContracts = (): EvmLimitContractsLike | null => (typeof deps.getContracts === 'function' ? deps.getContracts() : null) || null;
+  const getEthers = typeof deps.getEthers === 'function' ? deps.getEthers : (): EvmLimitEthersLib | null => null;
+  const getState = typeof deps.getState === 'function' ? deps.getState : (): EvmLimitStateLike | null => null;
   const requestJson = typeof deps.requestJson === 'function' ? deps.requestJson : null;
   const errors = deps.errors || null;
 
-  function fail(code, params) {
+  function fail(code: string, params?: Record<string, unknown>): Error {
     if (!errors || typeof errors.create !== 'function') throw new Error(`LIMIT_ERRORS_UNAVAILABLE:${code}`);
     return errors.create(code, params);
   }
 
-  function text(code, params) {
+  function text(code: string, params?: Record<string, unknown>): string {
     return errors && typeof errors.text === 'function' ? errors.text(code, params) : code;
   }
 
-  function fromBaseUnits(baseStr, decimals) {
+  function fromBaseUnits(baseStr: unknown, decimals: unknown): string {
     const contracts = getContracts();
-    if (contracts && typeof contracts.fromBaseUnits === 'function') return contracts.fromBaseUnits(baseStr, decimals);
+    if (contracts && typeof contracts.fromBaseUnits === 'function') return contracts.fromBaseUnits(String(baseStr), Number(decimals));
     return localFromBaseUnits(baseStr, decimals);
   }
 
-  function fetchJson(url, options = {}, timeoutMs = COW_DEFAULT_TIMEOUT_MS) {
+  function fetchJson(url: string, options: Record<string, unknown> = {}, timeoutMs = COW_DEFAULT_TIMEOUT_MS): Promise<LimitJsonResponse> {
     if (!requestJson) return Promise.reject(new Error('fetch API unavailable'));
     return requestJson(url, options, timeoutMs);
   }
 
-  function isEvmNativeSentinel(address) {
+  function isEvmNativeSentinel(address: unknown): boolean {
     const low = String(address || '').trim().toLowerCase();
     return !low || low === NATIVE_EVM_SENTINEL;
   }
 
-  function isEvmChainLimitSupported(chainKey) {
+  function isEvmChainLimitSupported(chainKey: unknown): boolean {
     return Boolean(COW_CHAINS[String(chainKey || '').toLowerCase()]);
   }
 
-  function encodeAddressArg32(addr) {
+  function encodeAddressArg32(addr: unknown): string {
     return String(addr || '').replace(/^0x/i, '').toLowerCase().padStart(64, '0');
   }
 
-  async function checkEvmCowAllowance({ chainKey, owner, tokenAddress }) {
+  async function checkEvmCowAllowance({
+    chainKey,
+    owner,
+    tokenAddress
+  }: { chainKey?: string | null; owner?: string | null; tokenAddress?: string | null }): Promise<bigint> {
     const contracts = getContracts();
     const key = String(chainKey || '').toLowerCase();
     if (!COW_CHAINS[key]) throw fail('EVM_CHAIN_UNSUPPORTED', { chain: chainKey });
     if (isEvmNativeSentinel(tokenAddress)) return 0n;
     const calldata = '0xdd62ed3e' + encodeAddressArg32(owner) + encodeAddressArg32(GPV2_VAULT_RELAYER);
+    if (!contracts || typeof contracts.callEvmRpc !== 'function') throw fail('EVM_ALLOWANCE_QUERY_FAILED');
     const rpcRes = await contracts.callEvmRpc(key, {
       jsonrpc: '2.0',
       id: 1,
       method: 'eth_call',
       params: [{ to: tokenAddress, data: calldata }, 'latest']
     });
-    if (rpcRes === null || rpcRes === undefined || (rpcRes && rpcRes.error)) {
+    if (rpcRes === null || rpcRes === undefined || (rpcRes && (rpcRes as { error?: unknown }).error)) {
       throw fail('EVM_ALLOWANCE_QUERY_FAILED');
     }
-    const hex = typeof rpcRes === 'string' ? rpcRes : (rpcRes && typeof rpcRes.result === 'string' ? rpcRes.result : '');
+    const hex = typeof rpcRes === 'string' ? rpcRes : ((rpcRes as { result?: unknown }).result && typeof (rpcRes as { result?: unknown }).result === 'string' ? (rpcRes as { result: string }).result : '');
     if (!hex || hex === '0x' || !/^0x[0-9a-fA-F]+$/.test(hex)) return 0n;
     return BigInt(hex);
   }
 
-  async function approveEvmCowToken({ wallet, chainKey, tokenAddress }) {
+  async function approveEvmCowToken({
+    wallet,
+    chainKey,
+    tokenAddress
+  }: { wallet?: unknown; chainKey?: string | null; tokenAddress?: string | null }): Promise<unknown> {
     const contracts = getContracts();
     const ethers = getEthers();
     const key = String(chainKey || '').toLowerCase();
     const cfg = COW_CHAINS[key];
     if (!cfg) throw fail('EVM_CHAIN_UNSUPPORTED', { chain: chainKey });
+    if (!contracts || typeof contracts.ensureWalletSigningKeysAsync !== 'function') throw new Error('EVM signing engine unavailable');
     if (isEvmNativeSentinel(tokenAddress)) {
       throw fail('EVM_NATIVE_APPROVE', { native: cfg.nativeSymbol, wrapped: cfg.wrappedSymbol });
     }
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);
-    contracts.validateSufficientChainBalance({
-      wallet: resolvedWallet,
-      chain: key,
-      tokenSymbol: cfg.nativeSymbol,
-      amount: cfg.gasReserve,
-      isNative: false
-    });
-    const steps = [];
+    if (typeof contracts.validateSufficientChainBalance === 'function') {
+      contracts.validateSufficientChainBalance({
+        wallet: resolvedWallet,
+        chain: key,
+        tokenSymbol: cfg.nativeSymbol,
+        amount: cfg.gasReserve,
+        isNative: false
+      });
+    }
+    const steps: Array<Record<string, unknown>> = [];
     const tokenLower = String(tokenAddress || '').trim().toLowerCase();
     if (key === 'eth' && tokenLower === '0xdac17f958d2ee523a2206206994597c13d831ec7') {
       const owner = typeof contracts.resolveWalletEvmSender === 'function'
         ? contracts.resolveWalletEvmSender(resolvedWallet, ethers)
-        : (resolvedWallet.evmPrivateKey && ethers ? new ethers.Wallet(resolvedWallet.evmPrivateKey).address : (resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress));
+        : (resolvedWallet.evmPrivateKey && ethers && ethers.Wallet
+            ? new ethers.Wallet(resolvedWallet.evmPrivateKey).address
+            : (resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress));
       if (!owner) throw fail('EVM_OWNER_UNAVAILABLE');
       const curAllow = await checkEvmCowAllowance({ chainKey: key, owner, tokenAddress });
       if (curAllow > 0n) {
@@ -230,26 +361,35 @@ export function createEvmLimitOrders(deps = {}) {
     }
     const maxUintHex = 'f'.repeat(64);
     steps.push({ to: tokenAddress, data: '0x095ea7b3' + encodeAddressArg32(GPV2_VAULT_RELAYER) + maxUintHex, value: '0', chainId: cfg.chainId });
+    if (typeof contracts.executeEvmRawSteps !== 'function') throw new Error('EVM signing engine unavailable');
     return contracts.executeEvmRawSteps({ wallet: resolvedWallet, chainKey: key, steps });
   }
 
-  async function wrapEvmNativeForLimit({ wallet, chainKey, amountRaw }) {
+  async function wrapEvmNativeForLimit({
+    wallet,
+    chainKey,
+    amountRaw
+  }: { wallet?: unknown; chainKey?: string | null; amountRaw?: unknown }): Promise<unknown> {
     const contracts = getContracts();
     const key = String(chainKey || '').toLowerCase();
     const cfg = COW_CHAINS[key];
     if (!cfg) throw fail('EVM_WRAP_UNSUPPORTED', { chain: chainKey });
+    if (!contracts || typeof contracts.ensureWalletSigningKeysAsync !== 'function') throw new Error('EVM signing engine unavailable');
     const amtStr = String(amountRaw || '0').trim();
     if (!/^\d+$/.test(amtStr) || BigInt(amtStr) <= 0n) throw fail('WRAP_AMOUNT_INVALID');
     const humanAmt = Number(fromBaseUnits(amtStr, 18));
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);
-    contracts.validateSufficientChainBalance({
-      wallet: resolvedWallet,
-      chain: key,
-      tokenSymbol: cfg.nativeSymbol,
-      amount: humanAmt,
-      isNative: true,
-      gasBuffer: cfg.gasReserve
-    });
+    if (typeof contracts.validateSufficientChainBalance === 'function') {
+      contracts.validateSufficientChainBalance({
+        wallet: resolvedWallet,
+        chain: key,
+        tokenSymbol: cfg.nativeSymbol,
+        amount: humanAmt,
+        isNative: true,
+        gasBuffer: cfg.gasReserve
+      });
+    }
+    if (typeof contracts.executeEvmRawSteps !== 'function') throw new Error('EVM signing engine unavailable');
     return contracts.executeEvmRawSteps({
       wallet: resolvedWallet,
       chainKey: key,
@@ -257,7 +397,7 @@ export function createEvmLimitOrders(deps = {}) {
     });
   }
 
-  function cowServiceBusyError(key, cfg) {
+  function cowServiceBusyError(key: string, cfg: CowChainConfig): Error {
     const chainLabel = key === 'bsc' ? 'BSC' : (cfg.name || key.toUpperCase());
     return fail('COW_SERVICE_BUSY', { chainLabel });
   }
@@ -274,7 +414,19 @@ export function createEvmLimitOrders(deps = {}) {
     sellBalance = null,
     sellDecimals = 18,
     sellSymbol = 'TOKEN'
-  } = {}) {
+  }: {
+    wallet?: unknown;
+    chainKey?: string | null;
+    sellToken?: string | null;
+    buyToken?: string | null;
+    sellAmount?: unknown;
+    buyAmount?: unknown;
+    validTo?: unknown;
+    sellUsdValue?: unknown;
+    sellBalance?: unknown;
+    sellDecimals?: number | string;
+    sellSymbol?: string;
+  } = {}): Promise<CowPlaceOrderResult> {
     const contracts = getContracts();
     const ethers = getEthers();
     if (!contracts || !ethers) throw new Error('EVM signing engine unavailable');
@@ -301,18 +453,22 @@ export function createEvmLimitOrders(deps = {}) {
       throw fail('COW_BELOW_MIN_USD', { name: cfg.name, minUsd: cfg.minUsd });
     }
 
+    if (typeof contracts.ensureWalletSigningKeysAsync !== 'function') throw new Error('EVM signing engine unavailable');
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);
     const ownerRaw = typeof contracts.resolveWalletEvmSender === 'function'
       ? contracts.resolveWalletEvmSender(resolvedWallet, ethers)
-      : (resolvedWallet.evmPrivateKey ? new ethers.Wallet(resolvedWallet.evmPrivateKey).address : (resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress));
+      : (resolvedWallet.evmPrivateKey && ethers.Wallet
+          ? new ethers.Wallet(resolvedWallet.evmPrivateKey).address
+          : (resolvedWallet.mpcEvmAddress || resolvedWallet.evmAddress));
     if (!ownerRaw) throw fail('EVM_OWNER_UNAVAILABLE');
+    if (typeof ethers.getAddress !== 'function') throw new Error('EVM signing engine unavailable');
     const owner = ethers.getAddress(ownerRaw);
 
     const humanSell = Number(fromBaseUnits(sellStr, sellDecimals));
     const st = getState();
     const bal = sellBalance !== null && sellBalance !== undefined
       ? Number(sellBalance)
-      : Number((st && typeof st.getWalletErc20Balance === 'function' ? st.getWalletErc20Balance(resolvedWallet, key, sellToken) : 0) || 0);
+      : Number((st && typeof st.getWalletErc20Balance === 'function' ? st.getWalletErc20Balance(resolvedWallet, key, String(sellToken)) : 0) || 0);
     if (!Number.isFinite(bal) || bal < humanSell) {
       throw fail('SELL_BALANCE_INSUFFICIENT', { symbol: sellSymbol, available: bal.toFixed(6) });
     }
@@ -320,18 +476,21 @@ export function createEvmLimitOrders(deps = {}) {
     const allowance = await checkEvmCowAllowance({ chainKey: key, owner, tokenAddress: sellToken });
     if (allowance < BigInt(sellStr)) throw fail('COW_APPROVAL_REQUIRED', { symbol: sellSymbol });
 
-    const checksumSell = ethers.getAddress(sellToken);
+    const checksumSell = ethers.getAddress(String(sellToken));
     const checksumBuy = String(buyToken).toLowerCase() === NATIVE_EVM_SENTINEL
       ? '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE'
-      : ethers.getAddress(buyToken);
+      : ethers.getAddress(String(buyToken));
 
     const expirySec = Number(validTo) > Math.floor(Date.now() / 1000)
       ? Math.floor(Number(validTo))
       : Math.floor(Date.now() / 1000) + 7 * 86400;
 
     const appDataDoc = JSON.stringify({ version: '1.1.0', metadata: {} });
+    if (typeof ethers.keccak256 !== 'function' || typeof ethers.toUtf8Bytes !== 'function') {
+      throw new Error('EVM signing engine unavailable');
+    }
     const appDataHash = ethers.keccak256(ethers.toUtf8Bytes(appDataDoc));
-    const orderMessage = {
+    const orderMessage: CowOrderMessage = {
       sellToken: checksumSell,
       buyToken: checksumBuy,
       receiver: owner,
@@ -346,6 +505,7 @@ export function createEvmLimitOrders(deps = {}) {
       buyTokenBalance: 'erc20'
     };
 
+    if (typeof contracts.signEvmTypedDataUnified !== 'function') throw new Error('EVM signing engine unavailable');
     const domain = buildCowDomain(cfg.chainId);
     const signed = await contracts.signEvmTypedDataUnified({
       wallet: resolvedWallet,
@@ -369,12 +529,13 @@ export function createEvmLimitOrders(deps = {}) {
     }, COW_DEFAULT_TIMEOUT_MS);
 
     if (!res.ok) {
-      const desc = String((res.data && (res.data.description || res.data.errorType || res.data.error)) || res.rawText || `HTTP ${res.status}`);
+      const data = res.data as Record<string, unknown> | null | undefined;
+      const desc = String((data && (data.description || data.errorType || data.error)) || res.rawText || `HTTP ${res.status}`);
       if (res.status === 429 || res.status === 402 || /x402/i.test(desc)) {
         if (res.status === 402 || /x402/i.test(desc)) throw cowServiceBusyError(key, cfg);
         throw fail('COW_RATE_LIMITED');
       }
-      const friendly = typeof contracts.toUserFriendlyError === 'function'
+      const friendly = contracts.toUserFriendlyError
         ? contracts.toUserFriendlyError(desc, text('COW_SUBMIT_FAILED'))
         : desc;
       throw new Error(friendly);
@@ -384,26 +545,27 @@ export function createEvmLimitOrders(deps = {}) {
     return { ok: true, chain: key, orderUid, signature, order: orderMessage };
   }
 
-  async function fetchEvmCowOrders(chainKey, owner) {
+  async function fetchEvmCowOrders(chainKey: unknown, owner: unknown): Promise<CowOrdersResult> {
     const key = String(chainKey || '').toLowerCase();
     const cfg = COW_CHAINS[key];
     if (!cfg || !owner) return { active: [], history: [], rateLimited: false };
     const res = await fetchJson(
-      `https://api.cow.fi/${cfg.slug}/api/v1/account/${encodeURIComponent(owner)}/orders?limit=30`,
+      `https://api.cow.fi/${cfg.slug}/api/v1/account/${encodeURIComponent(String(owner))}/orders?limit=30`,
       {},
       8000
     ).catch(() => null);
     if (!res) return { active: [], history: [], rateLimited: false };
     if (res.status === 429 || res.status === 402) {
-      const desc = String((res.data && (res.data.description || res.data.errorType || res.data.error)) || res.rawText || '');
+      const data = res.data as Record<string, unknown> | null | undefined;
+      const desc = String((data && (data.description || data.errorType || data.error)) || res.rawText || '');
       const isX402 = res.status === 402 || /x402/i.test(desc);
       return { active: [], history: [], rateLimited: true, unavailable: isX402 };
     }
     if (!res.ok || !Array.isArray(res.data)) return { active: [], history: [], rateLimited: false };
 
-    const active = [];
-    const history = [];
-    for (const o of res.data) {
+    const active: Array<Record<string, unknown>> = [];
+    const history: Array<Record<string, unknown>> = [];
+    for (const o of res.data as Array<Record<string, unknown>>) {
       if (!o || !o.uid) continue;
       if (String(o.status || '').toLowerCase() === 'open') active.push(o);
       else history.push(o);
@@ -411,12 +573,20 @@ export function createEvmLimitOrders(deps = {}) {
     return { active, history, rateLimited: false };
   }
 
-  async function cancelEvmCowOrder({ wallet, chainKey, orderUid }) {
+  async function cancelEvmCowOrder({
+    wallet,
+    chainKey,
+    orderUid
+  }: { wallet?: unknown; chainKey?: string | null; orderUid?: string | null } = {}): Promise<{ ok: true; orderUid: string }> {
     const contracts = getContracts();
     const key = String(chainKey || '').toLowerCase();
     const cfg = COW_CHAINS[key];
     if (!cfg) throw fail('EVM_NETWORK_UNSUPPORTED', { chain: chainKey });
     if (!orderUid) throw fail('COW_INVALID_ORDER_UID');
+    if (!contracts || typeof contracts.ensureWalletSigningKeysAsync !== 'function'
+      || typeof contracts.signEvmTypedDataUnified !== 'function') {
+      throw new Error('EVM signing engine unavailable');
+    }
     const resolvedWallet = await contracts.ensureWalletSigningKeysAsync(wallet);
     const domain = buildCowDomain(cfg.chainId);
     const signed = await contracts.signEvmTypedDataUnified({
@@ -434,17 +604,18 @@ export function createEvmLimitOrders(deps = {}) {
     }, COW_DEFAULT_TIMEOUT_MS);
 
     if (!res.ok) {
-      const desc = String((res.data && (res.data.description || res.data.error)) || res.rawText || `HTTP ${res.status}`);
+      const data = res.data as Record<string, unknown> | null | undefined;
+      const desc = String((data && (data.description || data.error)) || res.rawText || `HTTP ${res.status}`);
       if (res.status === 429 || res.status === 402 || /x402/i.test(desc)) {
         if (res.status === 402 || /x402/i.test(desc)) throw cowServiceBusyError(key, cfg);
         throw fail('COW_RATE_LIMITED');
       }
-      const friendly = typeof contracts.toUserFriendlyError === 'function'
+      const friendly = contracts.toUserFriendlyError
         ? contracts.toUserFriendlyError(desc, text('COW_CANCEL_FAILED'))
         : desc;
       throw new Error(friendly);
     }
-    return { ok: true, orderUid };
+    return { ok: true, orderUid: String(orderUid) };
   }
 
   return {

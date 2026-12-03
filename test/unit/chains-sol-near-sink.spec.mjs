@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
 import * as pearlChains from '../../src/chains/pearl/index.mjs';
-import * as chainsShared from '../../src/chains/shared/index.mjs';
+import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createBitcoinContractsHost } from '../../src/chains/bitcoin/contracts-host.mjs';
 import { createPearlContractsHost } from '../../src/chains/pearl/contracts-host.mjs';
 import { createSolanaContractsHost } from '../../src/chains/solana/contracts-host.mjs';

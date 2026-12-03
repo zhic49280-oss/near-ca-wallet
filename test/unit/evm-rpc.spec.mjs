@@ -8,14 +8,14 @@ import {
   isDeterministicEvmBatchError,
   isDeterministicEvmRpcError,
   isReadOnlyEvmPayload
-} from '../../src/chains/evm/rpc.mjs';
+} from '../../src/chains/evm/rpc.ts';
 import {
   createEvmRpcPoolForChain,
   findEvmChainKeyByChainId,
   normalizeEvmChainId,
   resolveEvmChainConfig,
   resolveEvmRpcEndpoints
-} from '../../src/chains/evm/chain-config.mjs';
+} from '../../src/chains/evm/chain-config.ts';
 
 const NODE_A = 'https://node-a.example/rpc';
 const NODE_B = 'https://node-b.example/rpc';

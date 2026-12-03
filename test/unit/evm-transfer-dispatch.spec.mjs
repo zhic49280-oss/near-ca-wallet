@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { executeEvmTransferOnChain } from '../../src/domain/send/evm-transfer.ts';
-import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
-import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
+import { createEvmSignerCapability } from '../../src/chains/evm/signer.ts';
+import { createEvmCallAdapter } from '../../src/chains/evm/adapter.ts';
 import { createLegacyContractsAdapters } from '../../src/chains/legacy/contracts-adapter.mjs';
 
 const require = createRequire(import.meta.url);

@@ -1,42 +1,141 @@
 // Chains 层 · 钱包派生密钥自愈与 MPC EVM 地址派生（私钥/助记词派生只允许留在 Chains）。
 // 依赖规则：不 import UI / Domain / 旧全局；cryptoEngine 与语言函数由调用方注入。
 
-export const MPC_EVM_DERIVE_METHODS = Object.freeze([
+export const MPC_EVM_DERIVE_METHODS: ReadonlyArray<string> = Object.freeze([
   'deriveNearMpcEvmAddress',
   'deriveMpcEvmAddressAsync',
   'deriveMpcAddressAsync',
   'deriveChainSignatureEvmAddressAsync'
 ]);
 
-export function requireMpcEvmDeriveFn(cryptoEngine, translate) {
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
-  for (const name of MPC_EVM_DERIVE_METHODS) {
-    const fn = cryptoEngine && cryptoEngine[name];
-    if (typeof fn === 'function') return fn;
-  }
-  const err = new Error(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'));
-  err.code = 'MPC_DERIVE_UNAVAILABLE';
-  throw err;
+/** 注入的双语翻译函数。 */
+export type WalletKeysTranslate = (zh: string, en?: string) => string;
+
+/** MPC 派生结果（不同引擎返回不同字段，统一在这里读）。 */
+export interface MpcDerivedAddressLike {
+  mpcEvmAddress?: string;
+  address?: string;
+  evmAddress?: string;
 }
 
-export async function deriveMpcEvmAddress({ nearAccountId, path = 'ethereum-1', cryptoEngine, translate } = {}) {
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
+/** MPC 全地址派生结果。 */
+export interface MpcAllAddressesLike {
+  evmAddress?: string;
+  solAddress?: string;
+  [field: string]: unknown;
+}
+
+/** 注入的加密引擎（只声明本模块调用的方法；其余成员保持未知）。 */
+export interface WalletCryptoEngineLike {
+  deriveNearFromSeedAsync?: (mnemonic: string, index: number) => Promise<{
+    nearAddress?: string;
+    nearPrivateSeedHex?: string;
+    nearPublicKey?: string;
+    nearPrivateKey?: string;
+  } | null | undefined>;
+  derivePearlFromSeedAsync?: (seed: string, path: string, tweak: boolean) => Promise<{
+    address?: string;
+    privateKeyHex?: string;
+    tweakedPrivateKeyHex?: string;
+  } | null | undefined>;
+  deriveBitcoinFromSeedAsync?: (seed: string, path: string, tweak: boolean) => Promise<{
+    address?: string;
+    privateKeyHex?: string;
+    tweakedPrivateKeyHex?: string;
+  } | null | undefined>;
+  deriveEvmFromSeedAsync?: (mnemonic: string) => Promise<{ privateKeyHex?: string; address?: string } | null | undefined>;
+  deriveSolanaFromSeedAsync?: (mnemonic: string, index: number) => Promise<{
+    solPrivateSeedHex?: string;
+    solAddress?: string;
+    solPublicKey?: string;
+  } | null | undefined>;
+  deriveNearMpcAllAddresses?: (nearAccountId: string) => MpcAllAddressesLike;
+  [method: string]: unknown;
+}
+
+/** 钱包对象（自愈会补齐这些字段；其余字段保持未知）。 */
+export interface WalletKeysWallet {
+  mnemonic?: string;
+  nearAddress?: string;
+  nearPrivateKey?: string;
+  nearPublicKey?: string;
+  nearPrivateSeedHex?: string;
+  nearNamedAccount?: string;
+  prlMnemonic?: string;
+  address?: string;
+  privateKeyHex?: string;
+  tweakedPrivateKeyHex?: string;
+  btcMnemonic?: string;
+  btcAddress?: string;
+  btcPrivateKeyHex?: string;
+  btcTweakedPrivateKeyHex?: string;
+  legacyEvmMnemonic?: string;
+  evmPrivateKey?: string;
+  evmAddress?: string;
+  legacySolMnemonic?: string;
+  solPrivateSeedHex?: string;
+  solAddress?: string;
+  solPublicKey?: string;
+  mpcEvmAddress?: string;
+  _mpcDerivedForNearId?: string;
+  [field: string]: unknown;
+}
+
+/** MPC EVM 地址派生函数签名。 */
+export type MpcEvmDeriveFn = (nearAccountId: string, path: string) => Promise<unknown>;
+
+/** 带 code 的确定性错误。 */
+function codedError(message: string, code: string): Error & { code?: string } {
+  const err: Error & { code?: string } = new Error(message);
+  err.code = code;
+  return err;
+}
+
+export function requireMpcEvmDeriveFn(cryptoEngine: WalletCryptoEngineLike | null | undefined, translate?: unknown): MpcEvmDeriveFn {
+  const t: WalletKeysTranslate = typeof translate === 'function' ? (translate as WalletKeysTranslate) : (zh: string) => zh;
+  for (const name of MPC_EVM_DERIVE_METHODS) {
+    const fn = cryptoEngine && cryptoEngine[name];
+    if (typeof fn === 'function') return fn as MpcEvmDeriveFn;
+  }
+  throw codedError(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'), 'MPC_DERIVE_UNAVAILABLE');
+}
+
+export async function deriveMpcEvmAddress({
+  nearAccountId,
+  path = 'ethereum-1',
+  cryptoEngine,
+  translate
+}: {
+  nearAccountId?: string | null;
+  path?: string;
+  cryptoEngine?: WalletCryptoEngineLike | null;
+  translate?: unknown;
+} = {}): Promise<string> {
+  const t: WalletKeysTranslate = typeof translate === 'function' ? (translate as WalletKeysTranslate) : (zh: string) => zh;
   const acct = String(nearAccountId || '').trim();
   if (!acct) return '';
   const derive = requireMpcEvmDeriveFn(cryptoEngine, t);
   const res = await derive(acct, path || 'ethereum-1');
-  const addr = typeof res === 'string' ? res : (res && (res.mpcEvmAddress || res.address || res.evmAddress));
+  const addr = typeof res === 'string'
+    ? res
+    : ((res as MpcDerivedAddressLike | null) && ((res as MpcDerivedAddressLike).mpcEvmAddress || (res as MpcDerivedAddressLike).address || (res as MpcDerivedAddressLike).evmAddress));
   if (!addr) {
-    const err = new Error(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'));
-    err.code = 'MPC_DERIVE_UNAVAILABLE';
-    throw err;
+    throw codedError(t('MPC 地址派生模块不可用，请更新应用后重试', 'MPC address derivation module unavailable; please update the app'), 'MPC_DERIVE_UNAVAILABLE');
   }
   return addr;
 }
 
-export async function ensureWalletSigningKeys({ wallet, cryptoEngine, translate } = {}) {
+export async function ensureWalletSigningKeys({
+  wallet,
+  cryptoEngine,
+  translate
+}: {
+  wallet?: WalletKeysWallet | null;
+  cryptoEngine?: WalletCryptoEngineLike | null;
+  translate?: unknown;
+} = {}): Promise<WalletKeysWallet | null | undefined> {
   if (!wallet) return wallet;
-  const t = typeof translate === 'function' ? translate : (zh) => zh;
+  const t: WalletKeysTranslate = typeof translate === 'function' ? (translate as WalletKeysTranslate) : (zh: string) => zh;
 
   if (wallet.mnemonic) {
     const needsNear = !wallet.nearAddress || !wallet.nearPrivateKey || !wallet.nearPublicKey || !wallet.nearPrivateSeedHex;
