@@ -10,8 +10,10 @@ function loadJsxModule(relPath, cache = new Map()) {
   const esbuild = require('esbuild');
   const preact = require('preact');
   const src = fs.readFileSync(absPath, 'utf8');
+  // 目录内 Domain 模块已迁 TypeScript：按扩展名选 loader，断言与行为不变（只解决解析器兼容）。
+  const loader = absPath.endsWith('.tsx') ? 'tsx' : absPath.endsWith('.ts') ? 'ts' : 'jsx';
   const out = esbuild.transformSync(src, {
-    loader: 'jsx',
+    loader,
     jsxFactory: 'h',
     jsxFragment: 'Fragment',
     format: 'cjs'

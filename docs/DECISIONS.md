@@ -2385,3 +2385,18 @@
 - **故障 2（合并方式）**：多路分支的 import 冲突按「行」去重，把多行 `import {` 的开头当重复行删掉，得到孤儿语句，vite 报 `Failed to parse source ... invalid JS syntax`，`npm run build` 直接失败（而 `vitest` 通过的恰好是不含该文件的用例集，差点漏过）。**规则**：import 冲突按「语句」整体合并；或对冲突文件 `git show <branch>:<file>` 取一侧再统一改写 `.mjs → .ts`；合并后必须跑 `npm run build`，不能只看 vitest。
 - **故障 3（类型交叉）**：`chains/shared/dapp-router.ts` 与 `chains/solana/dapp-request.ts` 合并后 tsc 报 13 处 `SolanaDappContext/SolanaDappRequest` 与 shared `DappRequestCtx/DappRequest` 不兼容。解法：在 solana 侧用交叉类型收口（`SolanaDappRequest & DappRequest`），不改任何运行时字段。
 - **验证**：`tsc` 0 error、`npm run build` 通过、`vitest` 261/3495、`node --test` 357/357、`check:deps` 626 模块 0 违规、`check:file-size` 无硬超限（22 条 600 行告警）。
+
+## 2026-12-03：迁移第四波（6 路并行）——Domain/Chains 收口，合并冲突与同名类型歧义的真实处理方式
+
+- **背景**：前三波把 Domain 金额/发送/闪兑控制面、Chains EVM/Solana/BTC/PRL/Hyperliquid 与 Infra 底层搬到 `.ts` 后，剩余 35.5k 行集中在 swap 余量、wallet 余量、chains/near、perps/mining/tools/dapp 与 infra。这一波按 HANDOFF §4 顺序一次推 6 路（168 模块），把 Domain 推到 98.9%、Chains 96.1%，总覆盖 52.7% → 76.2%。
+- **决定**：
+  1. **6 路切分按目录而不是按文件**：swap 22（执行器/报价/计划）+ swap 42（intents/机密/订单状态）、wallet 19（WC/DApp/安全/代币详情）+ wallet 18（引导/会话/余额/交易流）、chains/near 27（整目录归零）、perps 22 + mining 9 + tools 6 + dapp 3。每路 3.4–6.1k 行，避免同一目录被两人交叉改实现。
+  2. **只让子代理跑四条轻量门禁**（tsc / build / vitest / check:deps，约 40s），全量 `npm run check`（含 Chrome E2E，约 4 分钟）由派单方在 6 路合并后跑一次；子代理不改 `docs/`。
+  3. **合并冲突一律按「specifier 语义」解，不按行解**：两路都会把同一批共享文件的 import 改成 `.ts`，逐行合并必然冲突。做法是冲突文件先取一侧（本路迁移的实现取 `--ours`，另一路迁移的实现取 `--theirs`），再跑一次性全仓归一脚本：只有当 specifier 以 `.mjs` 结尾**且同名 `.ts` 真实存在**时才改写。这样既保住两条分支的意图，又不会误改仍为 `.mjs` 的文件或错误文案里的路径字符串。本波归一共 165 处 / 62 文件，改完解析级残留 0。
+  4. **改名 + 改 specifier 的冲突按「删除旧文件、内容以新 `.ts` 为准」处理**（`orders.mjs`）：另一边对旧文件只做了 specifier 替换，没有信息需要保留。
+  5. **同名类型歧义（TS2308）用显式 `export type` 收敛，不动模块划分**：JS 时代类型不参与导出，所以 `SwapGasPlan` / `SwapImpactLike` / `SwapOrderLike` / `ConnectedOriginView` / `TrustedDappOrigin` / `WalletRef` / `WalletRefInput` / `WcSessionLike` 在两个模块各有一份声明是合法的；迁 TS 后 `export *` 聚合出口必然报歧义。只在三个 `index.ts` 加一行显式再导出（纯编译期，运行期导出名不变，已用导入比对验证 405/355/231/61/37 等键数与键名逐一相同）。
+  6. **测试 harness 的解析器兼容问题按 harness 修，不碰断言**：`test/21` 的 `loadJsxModule` 固定 `loader:'jsx'`，递归加载被迁成 `.ts` 的 Domain 模块时 esbuild 报 `Unexpected "interface"`。改成按扩展名选 loader（`.ts`/`.tsx`/`jsx`），FW-3.3 用例与断言完全未动，单跑 5/5 通过。
+  7. **验证分两层**：子代理侧做「导出名集合 dump diff（168/168）+ token/AST 字面量多重集对拍」，派单方在合并后对 11 个聚合出口重做「基线 `.mjs` vs 现在 `.ts`」导出键比对（含 `domain/index.mjs` 1,447 键），再跑 build + 全量 check。
+- **结果**：6 个 merge 提交（`bccd50f` / `77b4040` / `54030a8` / `0a3534f` / `f70cb7e` / `be8f296`）。`npm run build` exit 0（615 模块、`app-bundle.js` 2,726.9 kB）；`npm run check` exit 0：check:deps 627 模块 0 违规、file-size OK（24 条 >600 目标告警，无硬超限）、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例（含 Chrome E2E）。`domain/swap`、`domain/wallet`、`chains/near`、`domain/{perps,mining,tools,dapp}` 的 `.mjs` 全部归零。
+- **风险**：① `checkJs:false` 意味着 `src/app/**`（25k 行）与 `src/infra/**` 里的 `.mjs` 调用方对已迁 `.ts` 的形状漂移不会被 tsc 拦，只能靠聚合出口的歧义报错与测试兜底；② 合并期的 specifier 归一脚本是一次性工具，未入库，后续每波都要重跑同口径检查；③ `intents` 宿主簇注入面用 `Record<string, HostFn>` 建模，类型收益有限；④ `mining/miner.ts`(647) / `telemetry.ts`(605) 已过 600 目标线，下一波动它们前先拆类型。
+- **下一步**：`src/infra` 56 文件 6,879 行（root/crypto/dapp/vault/walletconnect/storage/hyperliquid/qr/security）+ `domain` 12 文件 767 行 + `chains` 19 文件 1,177 行（多为 1–3 行垫片）先收口，最后才动 `src/app` 25k（每批必须跑全量 check）。
