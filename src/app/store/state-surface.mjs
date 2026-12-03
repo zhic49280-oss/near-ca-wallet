@@ -186,8 +186,7 @@ const root = globalThis;
     normalizeWalletRecord, recomputeWalletMpcAddresses, syncWalletCompatBalances, setWalletErc20Balance,
     getWalletErc20Balance, createEmptyNativeBalances, initState });
   for (const host of [root, typeof globalThis !== 'undefined' ? globalThis : null, typeof window !== 'undefined' ? window : null].filter(Boolean)) {
-    host.NearCAState = host.state = state;
-    host.NearCA = host.NearCA || {}; host.NearCA.state = state;
+    host.state = state;
   }
 
 export { WALLETS_STORAGE_KEY, LEGACY_WALLETS_STORAGE_KEY, CONTACTS_STORAGE_KEY, LEGACY_CONTACTS_STORAGE_KEY, LANG_STORAGE_KEY, FAV_TOKENS_STORAGE_KEY, LIVE_TOKENS_STORAGE_KEY, STAKING_METRICS_STORAGE_KEY, PERP_SNAPSHOT_STORAGE_KEY, PERP_CANDLES_STORAGE_KEY, SWAP_PAIR_STORAGE_KEY, ACTIVE_SWAP_ORDER_STORAGE_KEY, WC_PROJECT_ID_STORAGE_KEY, LEGACY_WC_PROJECT_ID_KEY, DEFAULT_WC_PROJECT_ID, DEFAULT_FAVORITE_TOKEN_IDS, getCryptoEngine, _stateCore, getStateCore, storageTopicOf, _coreBridgeWarned, emitStateTopic, safeStorageGet, safeStorageRemove, safeStorageSet, coreFns, requireI18nBridge, i18nDict, savedLang, _langListeners, state, globalOf, _infraDown, storage, localStore, persistJsonKey, walletSessionFn, _shell, stateShell, _statePublish, statePublish, publishFn, t, getActiveWallet, applyLanguage, setLanguage, onLanguageChange, initState };

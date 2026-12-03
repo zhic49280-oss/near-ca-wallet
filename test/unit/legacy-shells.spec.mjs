@@ -71,8 +71,8 @@ function restoreShape(api) {
 describe('表面出口形状：收口后与基线逐字一致', () => {
   it('contracts 表面键集合 + typeof 与基线一致（107 项）', () => {
     const shape = restoreShape(contracts);
-    expect(shape.keys).toEqual([...baseline.NearCAContracts.keys].sort());
-    expect(shape.types).toEqual(baseline.NearCAContracts.types);
+    expect(shape.keys).toEqual([...baseline.contracts.keys].sort());
+    expect(shape.types).toEqual(baseline.contracts.types);
     expect(shape.keys.length).toBe(107);
 
     const esmShape = restoreShape(esmContractsApi);
@@ -82,8 +82,8 @@ describe('表面出口形状：收口后与基线逐字一致', () => {
 
   it('intents 表面键集合 + typeof 与基线一致（53 项）', () => {
     const shape = restoreShape(intents);
-    expect(shape.keys).toEqual([...baseline.NearCAIntents.keys].sort());
-    expect(shape.types).toEqual(baseline.NearCAIntents.types);
+    expect(shape.keys).toEqual([...baseline.intents.keys].sort());
+    expect(shape.types).toEqual(baseline.intents.types);
     expect(shape.keys.length).toBe(53);
 
     const esmIntents = createIntentsApi({ root: {}, getInfra: () => infraMod });
@@ -94,8 +94,8 @@ describe('表面出口形状：收口后与基线逐字一致', () => {
 
   it('键的顺序也与迁移前逐字一致（比较 Object.keys 插入序，不是排好序的集合）', () => {
     // 迁移前两个出口的对象字面量本就按 key 升序插入，fixture 的 keys 数组即当时的 Object.keys 顺序。
-    expect(Object.keys(contracts)).toEqual(baseline.NearCAContracts.keys);
-    expect(Object.keys(intents)).toEqual(baseline.NearCAIntents.keys);
+    expect(Object.keys(contracts)).toEqual(baseline.contracts.keys);
+    expect(Object.keys(intents)).toEqual(baseline.intents.keys);
   });
 
   it('bundle.contracts / bundle.intents 与顶层 CommonJS 转发指向同一对象', () => {

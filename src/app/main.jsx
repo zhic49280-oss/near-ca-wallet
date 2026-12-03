@@ -494,13 +494,6 @@ const NearCAFramework = {
   mountTokenPickerPills
 };
 
-if (typeof globalThis !== 'undefined') {
-  globalThis.NearCAFramework = NearCAFramework;
-}
-if (typeof window !== 'undefined') {
-  window.NearCAFramework = NearCAFramework;
-}
-
 // 只在**真实浏览器 DOM** 下自动挂载：Node 单测会 require 本 bundle 并注入最小 document 桩，
 // 桩里没有 createElementNS/addEventListener，若仍在此处挂载会让 Preact 直接抛错。
 const __canAutoMount = typeof document !== 'undefined'

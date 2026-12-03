@@ -231,10 +231,11 @@ describe('Domain 限价单错误映射（中英双份文案）', () => {
 });
 
 describe('构建产物表面（src/limit-orders.js 删除后的唯一出口）', () => {
-  it('publishes the aggregated API on the bundle node surface and the legacy global', () => {
+  it('publishes the aggregated API on the bundle node surface without legacy globals', () => {
     const surface = require('../../src/app-bundle.js');
-    const published = globalThis['Near' + 'CALimitOrders'];
-    expect(surface.limitOrders).toBe(published);
+    expect(globalThis['Near' + 'CALimitOrders']).toBeUndefined();
+    const published = surface.limitOrders;
+    expect(published && typeof published).toBe('object');
     for (const key of [
       'placeNearDclLimitOrder', 'placeSolanaLimitOrder', 'placeEvmCowLimitOrder',
       'claimNearDclOrder', 'cancelNearDclOrder', 'cancelSolanaLimitOrder', 'cancelEvmCowOrder',

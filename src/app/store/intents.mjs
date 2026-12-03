@@ -9,7 +9,7 @@ const root = globalThis;
 
 
   // ESM 直连（L3-B4）：唯一实现在 src/domain/swap/intents-api.mjs（常量装配 + 转发）与
-  // 同目录 intents-*.mjs（报价/订单/桥接宿主）；不再经 globalThis.NearCAIntentsMjs 取桥。
+  // 同目录 intents-*.mjs（报价/订单/桥接宿主）。
   // 本片只做两件事：宿主依赖注入（root / Infra）+ 惰性单例。
   // 常量由下方出口以安全 getter 转发（Infra 常量在首次调用时才解析），函数由各片同名转发。
   let _intentsCore = null;
@@ -76,16 +76,5 @@ const root = globalThis;
     requestCrossChainDepositAddress, requestNearcomConfidentialDeposit, resolveOneClickAssetId, searchJupiterTokensV2, seedLivePricesCache, signAndPublishNep413Intent,
     submitExternalDepositTxHash, toBaseUnits
   });
-
-  if (root) {
-    root.NearCAIntents = NearCAIntents;
-    root.NearCA = root.NearCA || {};
-    root.NearCA.intents = NearCAIntents;
-  }
-  if (typeof window !== 'undefined') {
-    window.NearCAIntents = NearCAIntents;
-    window.NearCA = window.NearCA || {};
-    window.NearCA.intents = NearCAIntents;
-  }
 
 export { _intentsCore, __intentsCore, toBaseUnits, fromBaseUnits, fetchNearNativeBalance, fetchLiveDefuseTokenPrices, seedLivePricesCache, getCachedDefuseTokens, fetchNearNep141Balances, fetchIntentsUnifiedBalances, searchJupiterTokensV2, quoteNearDclPoolSwap, requestCrossChainDepositAddress, resolveOneClickAssetId, quoteCompositePrlSwap, quoteIntentSwapOrWithdraw, authenticateNearcomConfidentialSession, fetchNearcomConfidentialBalances, quoteNearcomConfidentialSwap, requestNearcomConfidentialDeposit, fetchNearcomConfidentialDepositStatus, executeNearcomConfidentialSwapAndWithdraw, quoteBestNearPairSwap, quoteRelayBridge, quoteLifiBridge, quoteSmartHubRoute, quoteCrossChainWithDexRelay, signAndPublishNep413Intent, fetchSwapOrderStatus, submitExternalDepositTxHash, __CONST_EXPORT_KEYS, NearCAIntents, createFtWithdrawIntent, createNativeWithdrawIntent, createTokenDiffIntent, createTransferIntent };

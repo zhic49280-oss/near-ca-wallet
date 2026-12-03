@@ -1,6 +1,6 @@
 {
-  "note": "迁移前（基线 6d9dd73）src/chain-contracts.js 与 src/near-intents.js 的全局出口快照：键集合 + typeof。收口后必须逐字一致。",
-  "NearCAContracts": {
+  "note": "迁移前（基线 6d9dd73）src/chain-contracts.js 与 src/near-intents.js 的出口快照：键集合 + typeof。收口后必须逐字一致。",
+  "contracts": {
     "keys": [
       "DCL_CONTRACT_ID",
       "DEFAULT_GAS_BUFFERS",
@@ -220,7 +220,7 @@
       "withdrawSolanaStakeAccount": "function"
     }
   },
-  "NearCAIntents": {
+  "intents": {
     "keys": [
       "APP_FEE_CONFIG",
       "ARC_USDC_CONTRACT",

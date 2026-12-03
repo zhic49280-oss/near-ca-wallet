@@ -14,7 +14,7 @@ export default defineConfig({
     sourcemap: false,
     lib: {
       entry: path.resolve(__dirname, 'src/app/main.jsx'),
-      name: 'NearCAFramework',
+      name: 'NexusAppBundle',
       formats: ['iife'],
       fileName: () => 'app-bundle.js'
     },

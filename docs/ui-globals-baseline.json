@@ -1,10 +1,5 @@
 {
-  "generatedAt": "2026-12-02T15:25:50.401Z",
+  "generatedAt": "2026-12-03T03:16:25.068Z",
   "rule": "src/app 对 window/globalThis.NearCA* 的引用只减不增",
-  "files": {
-    "src/app/composition/nearca-ui.mjs": 8,
-    "src/app/main.jsx": 2,
-    "src/app/store/intents.mjs": 5,
-    "src/app/store/legacy-globals.mjs": 6
-  }
+  "files": {}
 }

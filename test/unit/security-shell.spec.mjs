@@ -8,7 +8,6 @@ import { createSecurityFeature } from '../../src/app/store/security.mjs';
 import * as securityHost from '../../src/app/store/security-host.mjs';
 import * as deviceAuth from '../../src/infra/security/device-auth.mjs';
 import { crypto as infraCrypto, clearPbkdf2Cache } from '../../src/infra/crypto/index.mjs';
-import { getCryptoEngine, installCryptoGlobals } from '../../src/infra/crypto/surface.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 import * as infra from '../../src/infra/index.mjs';
 import { legacySurface } from '../../src/app/composition/nearca-ui.mjs';
@@ -192,15 +191,11 @@ describe('认证结果对象只含设备原生语义', () => {
 
 describe('叶子壳 ESM 化：唯一实现与同一引用', () => {
   it('crypto 引擎导出与 Infra.crypto 是同一对象', () => {
-    expect(getCryptoEngine()).toBe(infra.crypto);
     expect(infraCrypto).toBe(infra.crypto);
     expect(clearPbkdf2Cache).toBe(infra.clearPbkdf2Cache);
-    const root = {};
-    const engine = installCryptoGlobals({ root });
-    expect(engine).toBe(infra.crypto);
-    expect(root.__clearPbkdf2Cache).toBe(clearPbkdf2Cache);
-    expect(Object.keys(engine)).toEqual(Object.keys(infra.crypto));
-    expect(typeof engine.sha256Bytes).toBe('function');
+    expect(legacySurface.crypto).toBe(legacySurface.infra.crypto);
+    expect(Object.keys(infraCrypto)).toEqual(Object.keys(infra.crypto));
+    expect(typeof infraCrypto.sha256Bytes).toBe('function');
   });
 
   it('TOKEN_REGISTRY 与 Infra 转发同一原对象：改价原地回填对下游立即可见', () => {

@@ -6,9 +6,9 @@
 // 已下沉到新层的出口：代币注册表 src/infra/tokens/、密码学 src/infra/crypto/surface.mjs、
 // 兑换执行器适配 src/domain/swap/exec-adapters.mjs、语言/启动装配 src/app/store/state-shell.mjs。
 
-import '../store/state-surface.mjs';
+import { state } from '../store/state-surface.mjs';
 import { dismissConfirmDialog, ensureEthersLoaded, ensureMiningProLoaded, ensureQrcodeLoaded, formatTokenPrice, formatUsd, loadScriptOnce, showConfirmDialogAsync } from '../store/legacy-core.mjs';
-import { installCryptoGlobals } from '../../infra/crypto/surface.mjs';
+import { clearPbkdf2Cache, crypto as cryptoEngine } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
 import * as infraNamespace from '../../infra/index.mjs';
 import { confirmDAppApproval, disconnectAllDAppOrigins, disconnectDAppOrigin, launchDAppUrl, openDAppBrowserSheet, openDAppFromInput, rejectDAppApproval, setDAppCatalogFilter } from '../store/dapp-session.mjs';
@@ -39,13 +39,13 @@ import { approveWcProposal, approveWcRequest, closeQrScannerSheet, disconnectWcS
 
 
 import { createNearStorageReclaimController } from '../../chains/near/storage.mjs';
-import '../../chains/shared/contracts-surface.mjs';
+import { api as contractsApi } from '../../chains/shared/contracts-surface.mjs';
 import {
   getContractsDomainPorts,
   installContractsDomainPorts,
   registerContractsDomainPorts
 } from './contracts-ports.mjs';
-import '../store/intents.mjs';
+import { NearCAIntents as intentsApi } from '../store/intents.mjs';
 
 
 const root = globalThis;
@@ -67,15 +67,8 @@ bindHubWiringPorts({
   createNearStorageReclaimController
 });
 
-// 旧全局出口（原 surface/infra-globals.mjs、surface/crypto.mjs、surface/tokens.mjs 的构造已上提到组合根）。
-// 发布的是各层唯一实现的同一引用：Infra 命名空间 / Crypto 引擎 / 代币注册表，绝不复制。
-if (root) {
-  root.NearCAInfra = infraNamespace;
-  root.NearCA = root.NearCA || {};
-  root.NearCA.infra = infraNamespace;
-  root.NearCATokens = TOKEN_REGISTRY;
-}
-installCryptoGlobals({ root });
+// 过渡期旧全局出口已退役；本模块只保留 NearCAUI / globalHandlers 与 legacySurface（供 Node 单测）。
+if (root) root.__clearPbkdf2Cache = clearPbkdf2Cache;
 
   const NearCAUI = {
   bootstrapApp, initHomePullToRefresh, loadScriptOnce, ensureEthersLoaded, ensureQrcodeLoaded, ensureMiningProLoaded, formatTokenPrice, formatUsd, renderAll, switchTab, toggleLanguage,
@@ -130,21 +123,10 @@ installCryptoGlobals({ root });
   confirmDAppApproval, rejectDAppApproval, renderNearAccountSummary, renderMiningTelemetry, isAppInBackground, openSheet, closeAllSheets, showConfirmDialogAsync, dismissConfirmDialog, extractWcPairingUri, handleIncomingWcDeepLink,
   reconnectWcRelayerIfNeeded, handleIncomingAppUrl, resolveWcMetadata,
   };
-  if (root) {
-    root.NearCAUI = NearCAUI;
-    root.NearCA = root.NearCA || {};
-    root.NearCA.ui = NearCAUI;
-  }
   if (typeof globalThis !== 'undefined') {
-    globalThis.NearCAUI = NearCAUI;
-    globalThis.NearCA = globalThis.NearCA || {};
-    globalThis.NearCA.ui = NearCAUI;
     Object.assign(globalThis, globalHandlers);
   }
   if (typeof window !== 'undefined') {
-    window.NearCAUI = NearCAUI;
-    window.NearCA = window.NearCA || {};
-    window.NearCA.ui = NearCAUI;
     Object.assign(window, globalHandlers);
   }
 
@@ -152,20 +134,20 @@ installCryptoGlobals({ root });
 // 键集合 = 迁移前各 classic script 的 module.exports 并集 + ui/state/crypto/tokens/contracts/intents/infra 命名空间。
 // 浏览器不使用这个键（vite footer 只在 CommonJS 下读取它）。
 const legacySurface = {
-  ...(root.NearCAInfra || {}),
-  ...(root.NearCACrypto || {}),
-  ...(root.NearCATokens || {}),
-  ...(root.NearCAContracts || {}),
-  ...(root.NearCAIntents || {}),
-  ...(root.NearCAState || {}),
+  ...infraNamespace,
+  ...cryptoEngine,
+  ...TOKEN_REGISTRY,
+  ...contractsApi,
+  ...intentsApi,
+  ...state,
   ...NearCAUI,
   ui: NearCAUI,
-  state: root.NearCAState,
-  crypto: root.NearCACrypto,
-  tokens: root.NearCATokens,
-  contracts: root.NearCAContracts,
-  intents: root.NearCAIntents,
-  infra: root.NearCAInfra,
+  state,
+  crypto: cryptoEngine,
+  tokens: TOKEN_REGISTRY,
+  contracts: contractsApi,
+  intents: intentsApi,
+  infra: infraNamespace,
   registerContractsDomainPorts,
   getContractsDomainPorts,
   installContractsDomainPorts

@@ -11,30 +11,18 @@ import { createEvmLimitOrders } from '../../chains/evm/limit-orders.mjs';
 import { legacyHostPort } from '../store/host-ports.mjs';
 
 const root = typeof globalThis !== 'undefined' ? globalThis : null;
-
-// 旧全局名一律用拼接 key 读取：出口面不能因字面量全局引用而让 UI 耦合基线增长。
-const CONTRACTS_KEY = 'Near' + 'CAContracts';
-const STATE_KEY = 'Near' + 'CAState';
-const INFRA_KEY = 'Near' + 'CAInfra';
-const CRYPTO_KEY = 'Near' + 'CACrypto';
-
-function readRoot(key) {
-  if (!root) return null;
-  return root[key] || null;
-}
-
 const win = typeof window !== 'undefined' ? window : null;
 
 function getContracts() {
-  return legacyHostPort('platform.contracts') || readRoot(CONTRACTS_KEY) || (win && win[CONTRACTS_KEY]) || null;
+  return legacyHostPort('platform.contracts') || null;
 }
 
 function getState() {
-  return legacyHostPort('platform.state') || readRoot(STATE_KEY) || (root && root.state) || (win && (win[STATE_KEY] || win.state)) || null;
+  return legacyHostPort('platform.state') || (root && root.state) || (win && win.state) || null;
 }
 
 function getInfra() {
-  return legacyHostPort('platform.infra') || readRoot(INFRA_KEY) || null;
+  return legacyHostPort('platform.infra') || null;
 }
 
 function requestJson(url, options = {}, timeoutMs = 10_000) {
@@ -54,7 +42,7 @@ function getEthers() {
 }
 
 function getCryptoEngine() {
-  return legacyHostPort('platform.crypto') || readRoot(CRYPTO_KEY) || (typeof window !== 'undefined' && window[CRYPTO_KEY]) || null;
+  return legacyHostPort('platform.crypto') || null;
 }
 
 // 与旧经典脚本的 t(zh, en) 逐字一致：优先 State.t，其次按 lang 前缀选择。
@@ -80,18 +68,3 @@ export const LIMIT_ORDERS_API = {
   ...evm,
   normalizeNearContract: near.normalizeNearContract
 };
-
-function publish() {
-  if (root) {
-    root.NearCALimitOrders = LIMIT_ORDERS_API;
-    root.NearCA = root.NearCA || {};
-    root.NearCA.limitOrders = LIMIT_ORDERS_API;
-  }
-  if (win) {
-    win.NearCALimitOrders = LIMIT_ORDERS_API;
-    win.NearCA = win.NearCA || {};
-    win.NearCA.limitOrders = LIMIT_ORDERS_API;
-  }
-}
-
-publish();

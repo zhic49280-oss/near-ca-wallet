@@ -99,6 +99,6 @@
 - `src/parts/` **已删除**；`scripts/build-parts.js`、`scripts/build-infra.js` 已删除。**禁止再新建 `.part.js`**。
 - 构建 = `node scripts/build-jsqr.js && npx vite build && node scripts/sync-assets.js`；唯一 app 产物是 `src/app-bundle.js`（IIFE），`index.html` 只引用它与 `bip39-wordlist.js`。
 - **`src/app/legacy/` 已整体删除**（2026-12-02）：业务逻辑已全部下沉 `src/domain`、`src/chains`、`src/infra`、`src/app/store`；唯一组合根在 `src/app/composition/`（`index.mjs` 装配 + `nearca-ui.mjs` 发布旧 UI 面）。
-- 旧全局（`NearCAUI` / `NearCAExecution` / `NearCAFramework` / `NearCAInfra` 等）仍由组合根发布，**仅**供旧单测注入与 E2E 使用；读取已收敛到唯一过渡边界 `src/app/store/legacy-globals.mjs`（21 处，只减不增）：**新增代码禁止**读这些全局，必须走 ESM import。
+- 旧全局（`NearCA*`）已彻底退役（`legacy-globals.mjs` 与写端发布已删除）；组合根 `src/app/composition/index.mjs` 通过 ESM import 与 `host-ports.mjs` 装配各层，**新增代码禁止**使用旧全局。
 - Node 单测通过 `require('../../src/app-bundle.js')` 取得同一个产物表面（`__NEARCA_NODE_SURFACE__`）；**改源码后必须先 `npm run build` 再跑 node 测试**。
 - 无 DOM 环境（Node / 最小桩）**不得触发 Preact 渲染**：挂载入口必须检查真实 DOM（`createElementNS` 等），这是 `main.jsx` 的 `__hasRealDom` 约定。
