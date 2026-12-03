@@ -2,8 +2,8 @@
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
 
-import * as nearAccountModule from './account.mjs';
-import * as nearTxExecModule from './tx-exec.mjs';
+import * as nearAccountModule from './account.ts';
+import * as nearTxExecModule from './tx-exec.ts';
 import * as nearKeysModule from './keys.mjs';
 import * as nearKeysExecModule from './keys-exec.mjs';
 import * as nearMpcModule from './mpc.mjs';
@@ -12,7 +12,7 @@ export function createNearContractsHost(opts, peers) {
   const { rt } = opts || {};
   const { getInfra, V1_SIGNER_CONTRACT, NEAR_EXPLORER_TX, getNearRpcPool, translateInfraRequestError, getCryptoEngine, t, toBaseUnits, fromBaseUnits, base64ToBytes, fetchJsonWithTimeout, fetchFastNearAccountFt, ensureWalletSigningKeysAsync, resolveWalletChainBalance, validateSufficientChainBalance } = rt;
     // ==================== NEAR Native & MPC v1.signer Execution ====================
-    // 唯一实现：src/chains/near/account.mjs + src/chains/near/tx-exec.mjs。
+    // 唯一实现：src/chains/near/account.ts + src/chains/near/tx-exec.ts。
     function _resolveNearChainMod(_bridgeKey, mod, warnFlag, warnMsg, errCode, errPair, feature) {
       const resolved = mod;
       if (resolved) return resolved;
@@ -31,7 +31,7 @@ export function createNearContractsHost(opts, peers) {
     function requireNearAccountChains(feature) {
       return _resolveNearChainMod(
         'nearAccount', nearAccountModule, _nearAccountWarn,
-        '[chains] NEAR account Chains module unavailable (src/chains/near/account.mjs); NEAR account ops will fail explicitly',
+        '[chains] NEAR account Chains module unavailable (src/chains/near/account.ts); NEAR account ops will fail explicitly',
         'NEAR_ACCOUNT_CHAINS_UNAVAILABLE',
         ['NEAR 账户模块不可用，请更新应用后重试', 'NEAR account module unavailable; please update the app'],
         feature
@@ -41,7 +41,7 @@ export function createNearContractsHost(opts, peers) {
     function requireNearTxExec(feature) {
       return _resolveNearChainMod(
         'nearTxExec', nearTxExecModule, _nearTxExecWarn,
-        '[chains] NEAR tx exec Chains module unavailable (src/chains/near/tx-exec.mjs); NEAR tx ops will fail explicitly',
+        '[chains] NEAR tx exec Chains module unavailable (src/chains/near/tx-exec.ts); NEAR tx ops will fail explicitly',
         'NEAR_TX_EXEC_UNAVAILABLE',
         ['NEAR 交易执行模块不可用，请更新应用后重试', 'NEAR tx execution module unavailable; please update the app'],
         feature

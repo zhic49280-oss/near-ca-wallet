@@ -144,7 +144,7 @@ test('Phase 3.3: Earn builds real Solana Stake Deactivate/Withdraw instructions,
   assert.ok(peak <= 6, `Metrics fetch must bound concurrency (peak=${peak})`);
   assert.ok(peak > 1, `Metrics fetch must still run in parallel (peak=${peak})`);
 
-  // Burrow combined wNEAR + NEAR balance behavioral check (migrated from 110-staking-execute -> chains/near/staking-exec.mjs)
+  // Burrow combined wNEAR + NEAR balance behavioral check (migrated from 110-staking-execute -> chains/near/staking-exec.ts)
   const { cryptoEngine } = require('./helpers.js');
   const burrowKeys = await cryptoEngine.deriveNearFromSeedAsync(TEST_MNEMONIC, 0);
   const origNearSign = chainContracts.signAndSendNearFunctionCall;

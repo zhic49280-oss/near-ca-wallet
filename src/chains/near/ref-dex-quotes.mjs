@@ -1,6 +1,6 @@
 // Chains 层 · Ref Finance / Rhea DCL 池表、单池报价与路径常量。
 
-import { viewNearContractCall } from './account.mjs';
+import { viewNearContractCall } from './account.ts';
 
 export class NearRefDexError extends Error {
   constructor(code, message) {

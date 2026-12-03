@@ -2,7 +2,7 @@
 // 依赖方向：Domain -> Chains，符合分层规则。
 //
 // 类型口径：rpcPost 与签名凭据由调用方注入（外部边界）；Chains 适配器按真实契约收窄。
-import { createNearTransferAdapter, NEAR_EXPLORER_TX } from '../../chains/near/transfer.mjs';
+import { createNearTransferAdapter, NEAR_EXPLORER_TX } from '../../chains/near/transfer.ts';
 
 /** NEAR RPC 端口（jsonrpc 请求 → 响应）。 */
 export type NearRpcPost = (body: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;

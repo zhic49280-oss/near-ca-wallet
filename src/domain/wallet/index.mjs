@@ -18,7 +18,7 @@ import * as tokenList from './token-list.mjs';
 import * as tokenPicker from './token-picker.mjs';
 import * as nearKeysChains from '../../chains/near/keys.mjs';
 import * as nearKeysOpsChains from '../../chains/near/keys-ops.mjs';
-import * as nearAccountChains from '../../chains/near/account.mjs';
+import * as nearAccountChains from '../../chains/near/account.ts';
 // WalletConnect：Domain 只做「请求→计划→交链层签名」编排，签名能力全部在 Chains 的 wc-signer 内，
 // 私钥不经过 Domain。这里按 nearKeys/nearAccount 的既有做法由组合根转发，Domain 用例模块本身不 import src/chains。
 import * as wcPairing from './wc-pairing.mjs';

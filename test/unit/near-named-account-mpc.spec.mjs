@@ -9,9 +9,9 @@ import {
   hasLocalFtBalance,
   confirmRemoteFtZero,
   NEAR_NAMED_ACCOUNT_DEPOSIT_YOCTO
-} from '../../src/chains/near/account.mjs';
+} from '../../src/chains/near/account.ts';
 import { buildDeleteAccountAction } from '../../src/chains/near/keys.mjs';
-import { base58Encode } from '../../src/chains/near/transfer.mjs';
+import { base58Encode } from '../../src/chains/near/transfer.ts';
 import {
   buildMpcSignRequest,
   decodeMpcSuccessValueJson,

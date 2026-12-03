@@ -2,10 +2,10 @@
 // ESM 模块导出（无私钥泄漏）、本地前置校验、交易构造与错误映射（零源码字符串断言）。
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import * as txExecMod from '../../src/chains/near/tx-exec.mjs';
+import * as txExecMod from '../../src/chains/near/tx-exec.ts';
 import * as keysExecMod from '../../src/chains/near/keys-exec.mjs';
 import * as stakingMetricsMod from '../../src/chains/near/staking-metrics.mjs';
-import * as stakingExecMod from '../../src/chains/near/staking-exec.mjs';
+import * as stakingExecMod from '../../src/chains/near/staking-exec.ts';
 import * as refDexExecMod from '../../src/chains/near/ref-dex-exec.mjs';
 import * as storageMiscMod from '../../src/chains/near/storage-misc.mjs';
 import * as earnMultichainExitMod from '../../src/chains/near/earn-multichain-exit.mjs';
@@ -15,7 +15,7 @@ import {
   executeNearNep141TransferFlow,
   postNearRpc,
   sendNearActionsWithOutcome
-} from '../../src/chains/near/tx-exec.mjs';
+} from '../../src/chains/near/tx-exec.ts';
 import {
   executeRegisterNearNamedAccount,
   executeRequestNearMpcSignature,
@@ -30,7 +30,7 @@ import {
 import {
   executeLegacyMultiChainStaking,
   resolveWalletPoolTokenBalance
-} from '../../src/chains/near/staking-exec.mjs';
+} from '../../src/chains/near/staking-exec.ts';
 import {
   localizeLimitSwapError,
   quoteNearDclWithFallback,
