@@ -8,7 +8,7 @@ import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
 import * as sendDispatch from '../../src/domain/send/dispatch.ts';
 import { buildAllOnChainAssetGroups, DEFAULT_VISIBLE_SYMBOLS } from '../../src/domain/wallet/token-list.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
-import { formatBal, shortenAddr } from '../../src/domain/shared/format.mjs';
+import { formatBal, shortenAddr } from '../../src/domain/shared/format.ts';
 import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.ts';
 import { resolveWalletChainBalance, validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import * as evmRegistry from '../../src/chains/evm/registry.ts';

@@ -1,7 +1,7 @@
 // Chains 层 · Solana Program Derived Address（PDA）派生与 Ed25519 曲线判定（纯函数 + 注入 SHA-256）。
 // 依赖规则：不依赖 UI / Domain；不触网。
 
-import { base58Encode, concatBytes, sha256BytesAsync } from '../utils/bytes.mjs';
+import { base58Encode, concatBytes, sha256BytesAsync } from '../utils/bytes.ts';
 
 export const SOLANA_PDA_MARKER = 'ProgramDerivedAddress';
 const ED25519_P = (1n << 255n) - 19n;

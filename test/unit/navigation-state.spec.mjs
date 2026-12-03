@@ -3,7 +3,7 @@
 // 2) 通过端口注入装配 src/app/store/navigation.mjs，把 Domain 模块以 spy 形式注入
 //    getExecution().uiNav，断言 UI 导航宿主确实执行 Domain 计划而不是另一套逻辑。
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import * as nav from '../../src/domain/ui/navigation.mjs';
+import * as nav from '../../src/domain/ui/navigation.ts';
 import * as navStore from '../../src/app/store/navigation.mjs';
 import * as stateCore from '../../src/app/store/state-core.mjs';
 import { resetFormFields } from '../../src/app/store/dom.mjs';

@@ -16,7 +16,7 @@ const ROOT = path.resolve(HERE, '../..');
 // 与旧分片同一解析基准：拼接产物 src/<name>.js 所在目录。
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
 const navigationFlow = safeRequire('./domain/wallet/navigation-flow.ts');
-const uiNav = safeRequire('./domain/ui/navigation.mjs');
+const uiNav = safeRequire('./domain/ui/navigation.ts');
 
 function makeClassList() {
   const classes = new Set();

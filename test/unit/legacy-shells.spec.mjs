@@ -18,7 +18,7 @@ import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts'
 import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
 import * as infraMod from '../../src/infra/index.mjs';
-import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.ts';
 import * as limitExecute from '../../src/domain/limit/execute.ts';
 import * as earnMetrics from '../../src/domain/earn/metrics.ts';
 import * as earnRedeem from '../../src/domain/earn/redeem.ts';

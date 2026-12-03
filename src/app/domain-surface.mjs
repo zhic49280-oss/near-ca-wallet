@@ -22,7 +22,7 @@ export {
   isDuplicateContact,
   removeContactById,
   isContactCompatibleWithNetwork
-} from '../domain/contacts/index.mjs';
+} from '../domain/contacts/index.ts';
 export {
   SEND_LIVE_GAS_TTL_MS,
   isNativeSendAsset,
@@ -49,10 +49,10 @@ export {
   buildBitcoinTaprootTx,
   executeSolanaNativeTransferOnChain,
   executeSolanaSplTransferOnChain
-} from '../domain/send/index.mjs';
+} from '../domain/send/index.ts';
 export {
   floorToDecimals,
   formatMaxDecimalString,
   computeExactMaxSpendable,
   resolveNativeFeeDeductPlan
-} from '../domain/amounts/index.mjs';
+} from '../domain/amounts/index.ts';

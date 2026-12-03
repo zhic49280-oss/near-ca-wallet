@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.ts';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.ts';
-import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));

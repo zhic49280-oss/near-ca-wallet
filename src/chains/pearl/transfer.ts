@@ -6,7 +6,7 @@ import {
   planUtxoTransferFees,
   sortUtxosByValueDesc,
   utxoValue
-} from '../utxo/fee-plan.mjs';
+} from '../utxo/fee-plan.ts';
 import {
   bytesToHex,
   concatBytes,
@@ -14,7 +14,7 @@ import {
   encodeU64LE,
   encodeVarInt,
   reverseHexBytes
-} from '../utxo/bytes.mjs';
+} from '../utxo/bytes.ts';
 
 export {
   bytesToHex,
@@ -23,7 +23,7 @@ export {
   encodeU64LE,
   encodeVarInt,
   reverseHexBytes
-} from '../utxo/bytes.mjs';
+} from '../utxo/bytes.ts';
 
 export const PEARL_DUST_GRAINS = 546n;
 export const PEARL_MIN_FEE_GRAINS = 10000n;

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
-} from '../../src/domain/shared/format.mjs';
+} from '../../src/domain/shared/format.ts';
 import {
   getContracts, getInfra, getState, loadScriptOnce, resetCoreHostState, setCoreHostPorts, t, toUserFriendlyError
 } from '../../src/app/store/core-host.mjs';

@@ -8,7 +8,7 @@
 
 import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
-} from '../../domain/shared/format.mjs';
+} from '../../domain/shared/format.ts';
 import {
   $, dismissConfirmDialog, renderConfirmDialogSheet, renderQrInto, resetFormFields, setHtmlIfChanged,
   showConfirmDialogAsync, unmountPreactContainer

@@ -4,7 +4,7 @@
 // MPC 分支只把消息字节 + path + domainId 交给注入回调。返回值只含 base58 签名 / base64 交易，
 // 绝不携带 seed、seed hex 或助记词。
 // 依赖规则：不 import UI / Domain / 旧分片；RPC 广播与 MPC 回调由调用方注入。
-import { decodeBase58, encodeBase58 } from '../utils/bytes.mjs';
+import { decodeBase58, encodeBase58 } from '../utils/bytes.ts';
 import {
   createLocalSolanaSigner,
   createMpcSolanaSigner,

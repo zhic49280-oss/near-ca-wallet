@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { compileSolanaMessage, base58Encode } from '../../src/chains/solana/transfer.ts';
 import { signSolanaTransactionBase64 } from '../../src/chains/solana/sign-raw.ts';
-import { base64ToBytes, bytesToBase64, decodeCompactU16 } from '../../src/chains/utils/bytes.mjs';
+import { base64ToBytes, bytesToBase64, decodeCompactU16 } from '../../src/chains/utils/bytes.ts';
 
 const OWNER = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';
 const OTHER = '4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T';

@@ -420,7 +420,7 @@ test('C2-SOL-01: dispatchSendOnChain 走 Domain+Chains（旧 executeSolana* 不�
     try {
       let sentRawTx = null;
       await withMockedFetch(makeSolanaRpcHandler({ onRawTx: (raw) => { sentRawTx = raw; } }), async () => {
-        const { dispatchSendOnChain } = require('../src/domain/send/index.mjs');
+        const { dispatchSendOnChain } = require('../src/domain/send/index.ts');
         const res = await dispatchSendOnChain({
           contracts: chainContracts,
           asset: { blockchain: 'sol', symbol: 'SOL' },

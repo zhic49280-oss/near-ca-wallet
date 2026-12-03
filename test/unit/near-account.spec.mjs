@@ -7,7 +7,7 @@ import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.ts';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
-import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.ts';
 
 vi.mock('../../src/chains/near/account.ts', { spy: true });
 import {

@@ -11,7 +11,7 @@ import {
   encodeU32LE,
   encodeU64LE,
   sha256BytesAsync
-} from '../utils/bytes.mjs';
+} from '../utils/bytes.ts';
 import { findProgramDerivedAddress, isOnEd25519Curve } from './pda.ts';
 import type { SolanaSha256 } from './pda.ts';
 import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
@@ -37,7 +37,7 @@ export {
   encodeCompactU16,
   encodeU32LE,
   encodeU64LE
-} from '../utils/bytes.mjs';
+} from '../utils/bytes.ts';
 export { isOnEd25519Curve } from './pda.ts';
 
 /** Solana 指令账户元数据。 */

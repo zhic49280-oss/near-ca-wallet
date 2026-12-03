@@ -4,7 +4,7 @@ import {
   isDuplicateContact,
   removeContactById,
   isContactCompatibleWithNetwork
-} from '../../src/domain/contacts/contact-record.mjs';
+} from '../../src/domain/contacts/contact-record.ts';
 
 describe('contact-record', () => {
   it('creates a trimmed contact record with normalized network', () => {

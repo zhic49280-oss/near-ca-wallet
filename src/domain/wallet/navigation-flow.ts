@@ -2,7 +2,7 @@
 // 依赖规则：只依赖同层 ../ui/navigation.mjs（或注入的 uiNav 端口），严禁 import UI / Chains / Infra。
 //
 // 类型口径：本模块只搬运视图状态与手势位移数字，不参与金额计算；所有 DOM 副作用经 ports 注入。
-import * as defaultUiNav from '../ui/navigation.mjs';
+import * as defaultUiNav from '../ui/navigation.ts';
 
 export const SHEET_SCROLL_RESET_TARGETS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'sheet-token-detail': ['#sheet-token-detail .sheet-body'],

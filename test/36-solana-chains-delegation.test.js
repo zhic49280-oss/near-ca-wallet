@@ -18,7 +18,7 @@ const {
 
 const bundle = require('../src/app-bundle.js');
 const chains = require('../src/chains/solana/index.ts');
-const { encodeU64LE } = require('../src/chains/utils/bytes.mjs');
+const { encodeU64LE } = require('../src/chains/utils/bytes.ts');
 
 const SOL_ADDR = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';

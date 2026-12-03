@@ -12,8 +12,8 @@
 // 类型口径：报价/轮询的返回形状就是调用方实际消费的形状；金额一律走 amounts 的精确路径，
 // 类型只做编译期收窄，不改任何数值换算。
 
-import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/index.mjs';
-import type { AmountsContractsPort } from '../amounts/index.mjs';
+import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/index.ts';
+import type { AmountsContractsPort } from '../amounts/index.ts';
 import {
   classifyPerpDepositStatus as classifyPerpDepositStatusRaw,
   parsePerpAmountInput as parsePerpAmountInputRaw

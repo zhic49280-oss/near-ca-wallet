@@ -4,7 +4,7 @@
 // 类型口径：adapters 由 Chains 层组合（legacy contracts / Solana handlers），
 // 这里只声明 Domain 真正调用的 chain + sendTransfer；其余字段原样透传。
 
-import { assertChainAdapter, createLegacyContractsAdapters, EVM_CHAIN_KEYS } from '../../chains/index.mjs';
+import { assertChainAdapter, createLegacyContractsAdapters, EVM_CHAIN_KEYS } from '../../chains/index.ts';
 import { createSolanaTransferHandlers } from './solana-transfer.ts';
 import type { SolanaContractsPort } from './solana-transfer.ts';
 import type { SendAssetLike } from './preflight.ts';

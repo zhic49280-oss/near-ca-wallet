@@ -17,8 +17,8 @@ import {
   encodeU128LE,
   hexToBytes,
   sha256BytesAsync
-} from '../../src/chains/utils/bytes.mjs';
-import { encodeVarInt } from '../../src/chains/utxo/bytes.mjs';
+} from '../../src/chains/utils/bytes.ts';
+import { encodeVarInt } from '../../src/chains/utxo/bytes.ts';
 
 const hex = (bytes) => Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
 

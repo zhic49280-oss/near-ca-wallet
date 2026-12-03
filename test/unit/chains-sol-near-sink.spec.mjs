@@ -10,7 +10,7 @@ import { createSolanaContractsHost } from '../../src/chains/solana/contracts-hos
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
-import * as amountsDomain from '../../src/domain/amounts/index.mjs';
+import * as amountsDomain from '../../src/domain/amounts/index.ts';
 
 vi.mock('../../src/chains/bitcoin/index.ts', { spy: true });
 vi.mock('../../src/chains/pearl/index.ts', { spy: true });
@@ -29,7 +29,7 @@ import {
   planNearFtTransferStorage
 } from '../../src/chains/near/ft-transfer.ts';
 import { shapeNearBatchOutcome } from '../../src/chains/near/actions.ts';
-import { encodeBase58 } from '../../src/chains/utils/bytes.mjs';
+import { encodeBase58 } from '../../src/chains/utils/bytes.ts';
 
 const engine = cryptoMod.crypto;
 

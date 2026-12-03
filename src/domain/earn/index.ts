@@ -12,8 +12,8 @@ import * as earnRedeem from './redeem.ts';
 import * as earnExit from './exit.ts';
 import * as earnPositions from './positions.ts';
 import * as earnErrors from './errors.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
-import '../bridge/chains-near-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
+import '../bridge/chains-near-bridge.ts';
 
 export * from './pools.ts';
 export * from './available.ts';

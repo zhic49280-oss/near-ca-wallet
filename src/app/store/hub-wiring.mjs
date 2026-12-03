@@ -10,7 +10,7 @@ import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';
 import * as toolsUiController from '../../domain/tools/tools-ui-controller.ts';
-import * as contactsDomainModule from '../../domain/contacts/index.mjs';
+import * as contactsDomainModule from '../../domain/contacts/index.ts';
 import { MiningTelemetryPanel, MiningWorkersPanel } from '../components/MiningProPanel.jsx';
 import { NearStoragePanel, SolRentPanel } from '../components/HubToolsPanels.jsx';
 import { ContactsPanel } from '../components/ContactsPanel.jsx';

@@ -3,7 +3,7 @@
 // 在浏览器里最终是命名导出集合，挂在 index 上的新导出不会出现在 globalThis.NearCAFramework。
 // 因此这里把唯一实现发布到 globalThis.NearCAExecution.nearIntents。
 // 只发布函数与常量，不发布钱包、私钥、状态；删除 src/parts 后随 legacy-bridge 一起删除。
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
 import * as relay from './relay.ts';
 import * as relayExec from './relay-exec.ts';
 import * as amounts from './amounts.ts';

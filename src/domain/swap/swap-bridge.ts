@@ -1,7 +1,7 @@
 // Domain 层 · Swap 出口的过渡期桥接（删除 src/parts 后随 legacy-bridge 一起删除）。
 // 旧分片（src/parts/ui-controller/100-110）是拼接出来的经典脚本、无法 import ESM，
 // 只能从 globalThis.NearCAExecution.swap 读取同一份 Domain 实现；只发布函数/常量引用。
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
 import * as catalog from './catalog.ts';
 import * as formState from './form-state.ts';
 import * as buttonState from './button-state.ts';

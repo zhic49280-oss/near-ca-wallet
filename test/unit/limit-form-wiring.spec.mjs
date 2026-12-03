@@ -16,7 +16,7 @@ import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';
 import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.ts';
 import { buildSwapTokenCatalog } from '../../src/domain/swap/catalog.ts';
 import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.ts';
-import { formatBal, formatTokenPrice, formatUsd, shortenAddr } from '../../src/domain/shared/format.mjs';
+import { formatBal, formatTokenPrice, formatUsd, shortenAddr } from '../../src/domain/shared/format.ts';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
 import { resetFormFields } from '../../src/app/store/dom.mjs';
 import { LIMIT_ADAPTER_PORTS, LIMIT_CONTRACT_PORTS } from '../../src/app/store/limit-ui.mjs';

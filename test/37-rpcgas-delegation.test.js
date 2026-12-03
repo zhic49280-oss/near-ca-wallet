@@ -19,7 +19,7 @@ const {
 const bundle = require('../src/app-bundle.js');
 const gasPlan = require('../src/domain/amounts/gas-plan.ts');
 const gasService = require('../src/domain/amounts/gas-estimate-service.ts');
-const gasChains = require('../src/chains/gas/index.mjs');
+const gasChains = require('../src/chains/gas/index.ts');
 const balanceGuard = require('../src/domain/amounts/balance-guard.ts');
 const baseUnits = require('../src/domain/amounts/base-units.ts');
 

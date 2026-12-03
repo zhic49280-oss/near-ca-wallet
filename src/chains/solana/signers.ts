@@ -2,7 +2,7 @@
 // 旧分片（040-solana）只注入钱包引擎与 MPC 回调，不再自己从 seed 推导地址、也不持有 seed 分支。
 // 依赖规则：Chains 不依赖 UI / Domain；不做国际化（错误只带 code，由旧层映射文案）。
 
-import { base58Encode } from '../utils/bytes.mjs';
+import { base58Encode } from '../utils/bytes.ts';
 import {
   SolanaTransferError,
   createLocalSolanaSigner,

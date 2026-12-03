@@ -26,7 +26,7 @@ export function createWcModuleBridge({
         if (mod) Object.assign(mergedDomain, mod);
       });
     }
-    const evm = req ? req('./chains/evm/wc-signer.mjs') : null;
+    const evm = req ? req('./chains/evm/wc-signer.ts') : null;
     const solana = req ? req('./chains/solana/wc-signer.ts') : null;
     const near = req ? req('./chains/near/wc-signer.ts') : null;
     return {

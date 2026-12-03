@@ -5,8 +5,8 @@ import * as toolsNearStorage from './near-storage.ts';
 import * as toolsMining from './mining.ts';
 import * as toolsSolanaRent from './solana-rent.ts';
 import * as toolsUiController from './tools-ui-controller.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
-import '../bridge/chains-near-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
+import '../bridge/chains-near-bridge.ts';
 
 export * from './near-storage.ts';
 export * from './near-storage-contracts.ts';
