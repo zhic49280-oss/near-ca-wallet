@@ -16,6 +16,7 @@ import { createPerpsOrderbookFeature } from './perps-orderbook.mjs';
 import { createPerpsTradeFeature } from './perps-trade.mjs';
 import { createPerpsFundingFeature } from './perps-funding.mjs';
 import { mountPanel } from './mount-panel.mjs';
+import { hasRealDocument } from '../components/realDom.js';
 import { PerpChartHudPanel } from '../components/PerpDetailPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';
 const root = globalThis;
@@ -151,7 +152,8 @@ const root = globalThis;
   function __perpChartHudMounter() {
     const custom = legacyHostPort('testHooks.perpFramework')?.mountPerpChartHudPanel
       || legacyHostPort('testHooks.framework')?.mountPerpChartHudPanel;
-    return typeof custom === 'function' ? custom : __defaultChartHudMounter;
+    if (typeof custom === 'function') return custom;
+    return hasRealDocument() ? __defaultChartHudMounter : null;
   }
 
   const __perpsChartFeature = createPerpsChartFeature({
