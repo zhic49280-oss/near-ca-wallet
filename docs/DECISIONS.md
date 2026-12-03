@@ -2400,3 +2400,9 @@
 - **结果**：6 个 merge 提交（`bccd50f` / `77b4040` / `54030a8` / `0a3534f` / `f70cb7e` / `be8f296`）。`npm run build` exit 0（615 模块、`app-bundle.js` 2,726.9 kB）；`npm run check` exit 0：check:deps 627 模块 0 违规、file-size OK（24 条 >600 目标告警，无硬超限）、tsc 0 error、vitest 261 文件 3,495 例、node --test 357 例（含 Chrome E2E）。`domain/swap`、`domain/wallet`、`chains/near`、`domain/{perps,mining,tools,dapp}` 的 `.mjs` 全部归零。
 - **风险**：① `checkJs:false` 意味着 `src/app/**`（25k 行）与 `src/infra/**` 里的 `.mjs` 调用方对已迁 `.ts` 的形状漂移不会被 tsc 拦，只能靠聚合出口的歧义报错与测试兜底；② 合并期的 specifier 归一脚本是一次性工具，未入库，后续每波都要重跑同口径检查；③ `intents` 宿主簇注入面用 `Record<string, HostFn>` 建模，类型收益有限；④ `mining/miner.ts`(647) / `telemetry.ts`(605) 已过 600 目标线，下一波动它们前先拆类型。
 - **下一步**：`src/infra` 56 文件 6,879 行（root/crypto/dapp/vault/walletconnect/storage/hyperliquid/qr/security）+ `domain` 12 文件 767 行 + `chains` 19 文件 1,177 行（多为 1–3 行垫片）先收口，最后才动 `src/app` 25k（每批必须跑全量 check）。
+
+## 2026-12-03：后续迁移波次的并行度上限改为 2 路
+
+- **决定**：第四波（6 路）之后，再派迁移子代理时**一次最多 2 路并行**（用户明确指示）。已在跑的批次不打断，跑完即按 2 路上限派下一批。
+- **原因**：6 路并行时每路都跑 `tsc + vite build + vitest(261 文件)`，叠加 `typescript-language-server`，单机内存 6–7 GB、磁盘与 E2E Chrome profile 增长过快，且合并期冲突面随路数放大（第四波 50 处 specifier 冲突）。2 路可以把合并冲突与资源占用压到可控范围，代价是波次变长。
+- **附带规则**：切分仍按「一个目录 / 一组目录、3–5k 行」；每路只跑四条轻量门禁，全量 `npm run check` 仍由派单方在合并后跑一次。
