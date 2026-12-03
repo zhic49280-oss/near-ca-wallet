@@ -3,7 +3,7 @@ import { buildSwapActivityRecord } from './execution.mjs';
 import { isOneClickRoute } from './route-plan.mjs';
 import { buildPearlCrossChainFollowUp } from './recovery.mjs';
 import { computeSolBridgeAmount, describeStageBalanceError } from './stage-amount.mjs';
-import { classifyPearlOriginFollowUp } from './exec-sequence.mjs';
+import { classifyPearlOriginFollowUp } from './exec-sequence.ts';
 import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.mjs';
 import {
   commitInTransitSwapOrder,

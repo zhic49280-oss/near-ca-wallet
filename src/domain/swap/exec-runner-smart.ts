@@ -1,22 +1,70 @@
 // Domain 层 · Swap 同链 DEX / near.com 机密兑换 / Smart Hub 组合路由执行器。
-import { buildSwapActivityRecord } from './execution.mjs';
-import { planSameChainSwapExecution } from './route-plan.mjs';
-import { planBridgeStageAmount, describeStageBalanceError } from './stage-amount.mjs';
-import { planStageSweep } from './exec-sequence.mjs';
-import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.mjs';
+//
+// 类型口径：ctx/ports 形状见 ./exec-runner-types.ts；阶段金额一律经 planStageSweep 守恒核对，
+// 任何分支都不在这里改金额精度或补偿默认值（缺数据即 fail-closed）。
+import { buildSwapActivityRecord as buildSwapActivityRecordRaw } from './execution.mjs';
+import { planSameChainSwapExecution as planSameChainSwapExecutionRaw } from './route-plan.mjs';
+import { planBridgeStageAmount as planBridgeStageAmountRaw, describeStageBalanceError } from './stage-amount.mjs';
+import { planStageSweep } from './exec-sequence.ts';
+import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.mjs';
 import {
-  commitInTransitSwapOrder,
-  finishSameChainSwapSuccess,
-  recordSwapStageFailureAndThrow,
-  buildDestDexFollowUpPayload
+  commitInTransitSwapOrder as commitInTransitSwapOrderRaw,
+  finishSameChainSwapSuccess as finishSameChainSwapSuccessRaw,
+  recordSwapStageFailureAndThrow as recordSwapStageFailureAndThrowRaw,
+  buildDestDexFollowUpPayload as buildDestDexFollowUpPayloadRaw
 } from './exec-runner-shared.mjs';
+import type {
+  SwapExecContext,
+  SwapExecPorts,
+  SwapIntentQuote,
+  SwapQuote,
+  SwapQuoteStage,
+  SwapRefQuote,
+  SwapRouteResult,
+  SwapSolBalances,
+  SwapEvmBalances,
+  SwapToken,
+  SwapTxResult
+} from './exec-runner-types.ts';
 
-const DEFAULT_T = (zh, en) => String(zh || en || '');
+type TrFn = (zh: string, en: string) => string;
+
+const DEFAULT_T: TrFn = (zh, en) => String(zh || en || '');
+
+/** 同链分支计划（route-plan.planSameChainSwapExecution 的真实字段集）。 */
+interface SameChainSwapPlan {
+  branch: string;
+  blockedCode?: string | null;
+  useRefPath?: boolean;
+  useProvidedQuote?: boolean;
+  nearDexQuote?: SwapRefQuote | null;
+}
+
+/** 桥接阶段金额计划（stage-amount.planBridgeStageAmount 的真实字段集）。 */
+interface BridgeStagePlan {
+  ok: boolean;
+  code?: string | null;
+  bridgeAmtRaw: string;
+  quoteAmtRaw: string;
+  reserveRaw?: string;
+}
+
+// 同层 .mjs 的 1:1 调用契约：默认值会让 tsc 把参数推成 null 窄类型，这里按真实调用形状重新声明；
+// 运行期仍是同一个函数对象，调用点与迁移前逐字一致。
+const buildSwapActivityRecord = buildSwapActivityRecordRaw as unknown as (args: { fromSymbol?: string; toSymbol?: string; chain?: string; amount?: number | null; txHash?: string; stageLabel?: string }) => unknown;
+const planSameChainSwapExecution = planSameChainSwapExecutionRaw as unknown as (args: { quote: SwapQuote; fromToken: SwapToken; toToken: SwapToken; isThirdParty?: boolean }) => SameChainSwapPlan;
+const planBridgeStageAmount = planBridgeStageAmountRaw as unknown as (args: { stageAmtRaw: string; reserveRaw: string; isPostOriginDex: boolean; amountIn: number }) => BridgeStagePlan;
+const requireSwapTxHash = requireSwapTxHashRaw as unknown as (result: SwapTxResult | undefined, opts: { t: TrFn; stageKey?: string; operation?: string }) => void;
+const requireBridgeDeposit = requireBridgeDepositRaw as unknown as (result: SwapIntentQuote | undefined, opts: { t: TrFn; stageKey?: string; zhMessage?: string; enMessage?: string }) => void;
+const commitInTransitSwapOrder = commitInTransitSwapOrderRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: Record<string, unknown>) => Promise<unknown>;
+const finishSameChainSwapSuccess = finishSameChainSwapSuccessRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: { txHash: string; chain?: string; stepIdx?: number }) => void;
+const recordSwapStageFailureAndThrow = recordSwapStageFailureAndThrowRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: Record<string, unknown>) => never;
+const buildDestDexFollowUpPayload = buildDestDexFollowUpPayloadRaw as unknown as (ctx: SwapExecContext, ports: SwapExecPorts, opts: { chain?: string; expectedInRaw?: string }) => Promise<Record<string, unknown>>;
 const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
 const EVM_NATIVE_SENTINEL = '0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE';
 
 /** 同链 DEX 执行分支（NEAR Ref/DCL、Solana Jupiter、EVM 聚合器）。 */
-export async function runSameChainSwapRoute(ctx, ports) {
+export async function runSameChainSwapRoute(ctx: SwapExecContext, ports: SwapExecPorts): Promise<SwapRouteResult> {
   const tr = ports.t || DEFAULT_T;
   const { fromToken, toToken, quoteData, isThirdParty, amountRaw, avail, effectiveAvail, isNative, gasBuf, slippageBps } = ctx;
   const plan = planSameChainSwapExecution({ quote: quoteData, fromToken, toToken, isThirdParty });
@@ -110,7 +158,7 @@ export async function runSameChainSwapRoute(ctx, ports) {
 }
 
 /** near.com 机密兑换执行分支。 */
-export async function runConfidentialSwapRoute(ctx, ports) {
+export async function runConfidentialSwapRoute(ctx: SwapExecContext, ports: SwapExecPorts): Promise<SwapRouteResult> {
   const tr = ports.t || DEFAULT_T;
   const { activeQuote, fromToken, toToken, amountRaw, amtStr, avail, originGasOverride, slippageBps, recipient } = ctx;
   ctx.advanceStep(0, 'active');
@@ -156,20 +204,19 @@ export async function runConfidentialSwapRoute(ctx, ports) {
   return { handled: true };
 }
 
-async function runSmartHubOriginDexLeg(ctx, ports, origStage, smartStep) {
+async function runSmartHubOriginDexLeg(ctx: SwapExecContext, ports: SwapExecPorts, origStage: SwapQuoteStage, smartStep: number): Promise<string> {
   const tr = ports.t || DEFAULT_T;
   const { fromToken, amountRaw, amt, avail, slippageBps, wallet } = ctx;
   const isSol = origStage.chain === 'sol';
   ctx.advanceStep(smartStep, 'active');
   if (!isSol) await ports.ensureEthersLoaded();
 
-  const addr = isSol ? wallet.solAddress : wallet.evmAddress;
+  const addr = (isSol ? wallet.solAddress : wallet.evmAddress)!;
   const preRes = isSol
     ? await ports.fetchSolanaBalances(addr, []).catch(() => null)
-    : await ports.fetchEvmBalances(origStage.chain, addr).catch(() => null);
-  const preRaw = (isSol ? preRes?.nativeLamports : preRes?.nativeRaw) != null
-    ? BigInt(isSol ? preRes.nativeLamports : preRes.nativeRaw)
-    : null;
+    : await ports.fetchEvmBalances(origStage.chain!, addr).catch(() => null);
+  const preNative = isSol ? (preRes as SwapSolBalances | null)?.nativeLamports : (preRes as SwapEvmBalances | null)?.nativeRaw;
+  const preRaw = preNative != null ? BigInt(preNative) : null;
 
   const s0Quote = origStage.quote || (isSol
     ? await ports.quoteSolanaJupiterSwap({ inputMint: fromToken.contractAddress, outputMint: SOL_NATIVE_MINT, amountRaw, slippageBps })
@@ -187,7 +234,7 @@ async function runSmartHubOriginDexLeg(ctx, ports, origStage, smartStep) {
   if (origTx?.txHash && (isSol ? ports.hasWaitForSolanaTxConfirmation : ports.hasWaitForEvmTxConfirmation)) {
     const confirmed = isSol
       ? await ports.waitForSolanaTxConfirmation(origTx.txHash, 45_000)
-      : await ports.waitForEvmTxConfirmation(origStage.chain, origTx.txHash, 45_000);
+      : await ports.waitForEvmTxConfirmation(origStage.chain!, origTx.txHash, 45_000);
     if (!confirmed) {
       throw new Error(tr(
         `第一阶段交易尚未确认，已暂停第二阶段以保护既有余额 (Tx: ${origTx.txHash})`,
@@ -198,14 +245,14 @@ async function runSmartHubOriginDexLeg(ctx, ports, origStage, smartStep) {
 
   const postRes = isSol
     ? await ports.fetchSolanaBalances(addr, []).catch(() => null)
-    : await ports.fetchEvmBalances(origStage.chain, addr).catch(() => null);
-  const formatted = isSol ? postRes?.nativeSol : postRes?.nativeFormatted;
+    : await ports.fetchEvmBalances(origStage.chain!, addr).catch(() => null);
+  const formatted = isSol ? (postRes as SwapSolBalances | null)?.nativeSol : (postRes as SwapEvmBalances | null)?.nativeFormatted;
   if (postRes && typeof formatted === 'number') {
-    ports.syncWalletNativeBalance(origStage.chain, formatted);
+    ports.syncWalletNativeBalance(origStage.chain!, formatted);
   }
   const stageOut = planStageSweep({
     preRaw,
-    postRaw: isSol ? postRes?.nativeLamports : postRes?.nativeRaw,
+    postRaw: isSol ? (postRes as SwapSolBalances | null)?.nativeLamports : (postRes as SwapEvmBalances | null)?.nativeRaw,
     expectedRaw: (isSol ? s0Quote.outAmount : s0Quote.amountOut) || '0'
   });
   if (!stageOut.ok) throw new Error(describeStageBalanceError({ subject: stageSymbol, txHash: origTx?.txHash }, tr));
@@ -214,34 +261,34 @@ async function runSmartHubOriginDexLeg(ctx, ports, origStage, smartStep) {
 }
 
 /** Smart Hub 多段组合路由执行（ORIGIN_DEX / BRIDGE_IN / BRIDGE_OUT / NEAR_SWAP）。 */
-export async function runSmartHubSwapRoute(ctx, ports) {
+export async function runSmartHubSwapRoute(ctx: SwapExecContext, ports: SwapExecPorts): Promise<SwapRouteResult> {
   const tr = ports.t || DEFAULT_T;
   const { activeQuote, fromToken, toToken, amountRaw, amt, amtStr, avail, effectiveAvail, isNative, gasBuf, originGasOverride, slippageBps, recipient, refundTo, nearId, wallet } = ctx;
-  const stages = activeQuote.stages.slice();
+  const stages = activeQuote.stages!.slice();
   let stageAmtRaw = amountRaw;
   let smartStep = 0;
 
   if (stages[0] && stages[0].type === 'ORIGIN_DEX') {
-    stageAmtRaw = await runSmartHubOriginDexLeg(ctx, ports, stages.shift(), smartStep);
+    stageAmtRaw = await runSmartHubOriginDexLeg(ctx, ports, stages.shift()!, smartStep);
     smartStep += 1;
   }
   const first = stages[0];
   if (!first) return { handled: true, aborted: true };
 
   const destDexLeg = stages.find((s) => s.type === 'DEST_DEX') || null;
-  const resolveBridgeOutRecipient = (leg) => {
+  const resolveBridgeOutRecipient = (leg: SwapQuoteStage): string => {
     if (destDexLeg) return destDexLeg.chain === 'sol' ? (wallet.solAddress || recipient) : (wallet.evmAddress || recipient);
     return (leg && leg.recipient) || recipient;
   };
-  const buildDestFollow = (expectedInRaw) => (
+  const buildDestFollow = (expectedInRaw?: string): Promise<Record<string, unknown>> => (
     destDexLeg ? buildDestDexFollowUpPayload(ctx, ports, { chain: destDexLeg.chain, expectedInRaw }) : Promise.resolve({})
   );
 
   if (first.type === 'BRIDGE_IN') {
     const swapLeg = stages.find((s) => s.type === 'NEAR_SWAP') || null;
     const outLeg = stages.find((s) => s.type === 'BRIDGE_OUT') || null;
-    const isPostOriginDex = stages.length < activeQuote.stages.length;
-    const bridgeToken = isPostOriginDex
+    const isPostOriginDex = stages.length < activeQuote.stages!.length;
+    const bridgeToken: SwapToken = isPostOriginDex
       ? { blockchain: fromToken.blockchain, symbol: fromToken.blockchain === 'sol' ? 'SOL' : fromToken.blockchain.toUpperCase(), contractAddress: '', decimals: fromToken.blockchain === 'sol' ? 9 : 18 }
       : fromToken;
     const reserveRaw = BigInt(ports.toBaseUnits(String(ports.getNativeGasReserve(bridgeToken.blockchain)), bridgeToken.decimals));
@@ -304,7 +351,7 @@ export async function runSmartHubSwapRoute(ctx, ports) {
   }
 
   if (first.type === 'BRIDGE_OUT') {
-    const isPostOriginDex = stages.length < activeQuote.stages.length;
+    const isPostOriginDex = stages.length < activeQuote.stages!.length;
     const bridgeRecip = resolveBridgeOutRecipient(first);
     const liveOut = await ports.quoteIntentSwapOrWithdraw({
       originAsset: first.originAsset || fromToken.assetId, destinationAsset: first.destinationAsset,
@@ -332,8 +379,9 @@ export async function runSmartHubSwapRoute(ctx, ports) {
 
   if (first.type === 'NEAR_SWAP') {
     const outLeg = stages.find((s) => s.type === 'BRIDGE_OUT') || null;
-    const preOutBal = outLeg ? await ports.fetchNearNep141Balances(nearId, { [first.tokenOut]: first.outDecimals || 8 }).catch(() => null) : null;
-    const preOutRaw = preOutBal?.[first.tokenOut]?.raw != null ? BigInt(preOutBal[first.tokenOut].raw) : null;
+    const preOutBal = outLeg ? await ports.fetchNearNep141Balances(nearId, { [first.tokenOut!]: first.outDecimals || 8 }).catch(() => null) : null;
+    const preOutEntry = preOutBal ? preOutBal[first.tokenOut!] : null;
+    const preOutRaw = preOutEntry && preOutEntry.raw != null ? BigInt(preOutEntry.raw) : null;
     ctx.advanceStep(smartStep, 'active');
     const swapRes = await ports.executeNearRefFinanceSwap({
       tokenIn: first.tokenIn, tokenOut: first.tokenOut, amountRaw: stageAmtRaw, slippageBps,
@@ -349,13 +397,13 @@ export async function runSmartHubSwapRoute(ctx, ports) {
     ports.recordActivity(buildSwapActivityRecord({
       fromSymbol: fromToken.symbol, toSymbol: first.outSymbol || toToken.symbol, chain: 'near', amount: amt, txHash: swapRes.txHash, stageLabel: 'Stage 1'
     }));
-    const postOutBal = await ports.fetchNearNep141Balances(nearId, { [first.tokenOut]: first.outDecimals || 8 }).catch(() => null);
-    const stageOut = planStageSweep({ preRaw: preOutRaw, postRaw: postOutBal?.[first.tokenOut]?.raw, expectedRaw: swapRes.amountOut || first.expectedOut || '0' });
+    const postOutBal = await ports.fetchNearNep141Balances(nearId, { [first.tokenOut!]: first.outDecimals || 8 }).catch(() => null);
+    const stageOut = planStageSweep({ preRaw: preOutRaw, postRaw: postOutBal?.[first.tokenOut!]?.raw, expectedRaw: swapRes.amountOut || first.expectedOut || '0' });
     if (!stageOut.ok) throw new Error(describeStageBalanceError({ subject: '', txHash: swapRes?.txHash }, tr));
     const bridgeInRaw = stageOut.sendRaw;
     const destFollow = await buildDestFollow(outLeg.expectedOut);
-    let liveOut;
-    let sendBridge = null;
+    let liveOut!: SwapIntentQuote;
+    let sendBridge!: SwapTxResult;
     if (smartStep + 1 < ctx.stepsCount) ctx.advanceStep(smartStep + 1, 'active');
     try {
       liveOut = await ports.quoteIntentSwapOrWithdraw({
@@ -365,7 +413,7 @@ export async function runSmartHubSwapRoute(ctx, ports) {
       requireBridgeDeposit(liveOut, { t: tr, stageKey: 'near_swap', zhMessage: '获取第二阶段跨链桥路由失败', enMessage: 'Failed to get Stage 2 bridge route' });
       const bridgeDec = outLeg.hubDecimals || first.outDecimals || 8;
       const bridgeSym = outLeg.hubSymbol || first.outSymbol || 'PRL';
-      const targetContract = outLeg.hubContract === 'wrap.near' ? 'wrap.near' : outLeg.hubContract;
+      const targetContract = outLeg.hubContract === 'wrap.near' ? 'wrap.near' : outLeg.hubContract!;
       const realHubBal = await ports.readNearNep141Balance(targetContract, targetContract === 'wrap.near' ? 24 : bridgeDec);
       sendBridge = await ports.executeNearNep141Transfer({
         tokenContract: targetContract, receiverId: liveOut.depositAddress, amount: ports.fromBaseUnits(bridgeInRaw, bridgeDec),
@@ -375,7 +423,7 @@ export async function runSmartHubSwapRoute(ctx, ports) {
       recordSwapStageFailureAndThrow(ctx, ports, {
         originTxHash: swapRes.txHash,
         fallbackPrefix: 'near_hub_bridge',
-        errorText: ports.toUserFriendlyError(s2Err, '第一阶段已成交，第二步跨链失败，请点击继续重试', 'Stage 1 swapped; tap Resume for Stage 2 bridge'),
+        errorText: ports.toUserFriendlyError!(s2Err, '第一阶段已成交，第二步跨链失败，请点击继续重试', 'Stage 1 swapped; tap Resume for Stage 2 bridge'),
         followUp: {
           followUpBridgeOut: {
             originAsset: outLeg.originAsset, destinationAsset: outLeg.destinationAsset, hubContract: outLeg.hubContract,

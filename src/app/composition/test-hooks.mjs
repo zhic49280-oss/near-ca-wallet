@@ -50,7 +50,7 @@ import {
   createSwapExecJournal,
   planStageSweep,
   planSwapExecSequence
-} from '../../domain/swap/exec-sequence.mjs';
+} from '../../domain/swap/exec-sequence.ts';
 import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
 
 function lazyHookMount(featureName, panelKey) {

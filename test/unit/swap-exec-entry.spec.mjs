@@ -10,7 +10,7 @@ import {
   planSwapEntryGas
 } from '../../src/domain/swap/exec-guard.mjs';
 import { buildSwapExecBasePorts } from '../../src/domain/swap/exec-ports.mjs';
-import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/swap/exec-sequence.mjs';
+import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/swap/exec-sequence.ts';
 import { scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
 import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.mjs';
