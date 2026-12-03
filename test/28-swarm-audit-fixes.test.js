@@ -248,11 +248,15 @@ test('Wave-5: single funding rate without #perp-funding-rate & desktop mouse dra
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
   const perpsViewSrc = [
     fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8'),
-    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8')
+    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpOrderTicketColumn.jsx'), 'utf8')
   ].join('\n');
   assert.equal(perpsViewSrc.includes('perp-funding-rate'), false, 'PerpsView.jsx must not render duplicate #perp-funding-rate');
 
-  const obPartSrc = fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook.mjs'), 'utf8');
+  const obPartSrc =
+    fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook.mjs'), 'utf8') +
+    '\n' +
+    fs.readFileSync(path.join(root, 'src/app/store/perps-orderbook-render.mjs'), 'utf8');
   assert.equal(obPartSrc.includes('perp-funding-rate'), false, 'perps-orderbook must not reference removed #perp-funding-rate');
 
 
@@ -369,7 +373,8 @@ test('Wave-6: togglePerpInputUnit, evaluatePerpOrderState coin mode, and PerpsVi
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
   const perpsViewSrc = [
     fs.readFileSync(path.join(root, 'src/app/views/PerpsView.jsx'), 'utf8'),
-    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8')
+    fs.readFileSync(path.join(root, 'src/app/components/PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(root, 'src/app/components/PerpOrderTicketColumn.jsx'), 'utf8')
   ].join('\n');
   assert.ok(
     perpsViewSrc.includes("inputUnit === 'coin'"),
