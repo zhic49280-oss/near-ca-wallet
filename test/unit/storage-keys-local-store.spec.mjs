@@ -18,7 +18,7 @@ import {
   isPlainObject,
   hasWalletConnectSessions,
   WC_SESSION_KEY_PREFIX
-} from '../../src/infra/storage/local-store.mjs';
+} from '../../src/infra/storage/local-store.ts';
 
 describe('存储键：与历史版本逐字一致', () => {
   it('STORAGE_KEYS 全量已知答案', () => {

@@ -5,7 +5,7 @@ import * as chainsShared from '../../src/chains/shared/index.mjs';
 import * as evmChains from '../../src/chains/evm/index.mjs';
 import * as solanaChains from '../../src/chains/solana/index.mjs';
 import * as sendDomain from '../../src/domain/send/index.mjs';
-import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
+import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
 import { deriveNearMpcAllAddresses } from '../../src/infra/crypto/near-mpc.mjs';
 
 const require = createRequire(import.meta.url);

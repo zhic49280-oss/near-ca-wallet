@@ -2,7 +2,7 @@
 // 所有断言基于已知答案（键名、JSON 形状、分支结果），不做源码字符串匹配。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STORAGE_KEYS } from '../../src/infra/storage/keys.mjs';
-import { createMemoryStore } from '../../src/infra/storage/local-store.mjs';
+import { createMemoryStore } from '../../src/infra/storage/local-store.ts';
 import * as infraStorage from '../../src/infra/storage/index.mjs';
 import * as walletRecordDomain from '../../src/domain/wallet/wallet-record.mjs';
 import * as secretScanDomain from '../../src/domain/wallet/secret-scan.mjs';

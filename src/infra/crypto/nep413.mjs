@@ -3,8 +3,8 @@
 // 私钥（seed hex）只作为入参出现，不回传、不落盘、不写日志。
 
 import { concatUint8Arrays, encodeBorshString, encodeU32LE, getRandomBytes, base64ToBytes, bytesToBase64, toUint8Array, bytesToHex } from './bytes.mjs';
-import { sha256BytesAsync } from './hash.mjs';
-import { base58Encode } from './encoding.mjs';
+import { sha256BytesAsync } from './hash.ts';
+import { base58Encode } from './encoding.ts';
 import { ed25519SignAsync, ed25519PublicKeyFromSeedAsync } from './ed25519.mjs';
 
 const NEP413_TAG_PREFIX = encodeU32LE(2 ** 31 + 413); // [0x9d, 0x01, 0x00, 0x80]

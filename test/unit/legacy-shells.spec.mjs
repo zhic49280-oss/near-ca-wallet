@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import * as solanaChains from '../../src/chains/solana/index.mjs';
 import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
 import * as evmRegistry from '../../src/chains/evm/registry.mjs';
-import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
+import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.ts';
 import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';

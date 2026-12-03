@@ -1,11 +1,61 @@
 // Infra 层 · BIP-39：词库装载、助记词生成/校验、PBKDF2-HMAC-SHA512 种子派生。
-// 依赖规则：只依赖 ./hash.mjs / ./bytes.mjs / ./env.mjs；不触网、不依赖上层。
+// 依赖规则：只依赖 ./hash.ts / ./bytes.mjs / ./env.mjs；不触网、不依赖上层。
 // 实现与迁移前逐字一致（含 250 词兜底与 2048 词全量词库自动装载），只是从旧分片搬到 Infra。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 助记词入参用 MnemonicInput（字符串 / 词数组 / 空值），与 normalizeMnemonicInput 的运行期容忍范围一致。
+// - 校验结果是判别联合：valid:true 才有 words/checksumValid，失败分支按旧结构带 error 与可选字段。
+// - 种子一律 Uint8Array(64)，同步 / 异步两条路径保持原有签名区分。
 
-import { nodeRequire, nodeCrypto, nodeDirname } from './env.mjs';
-import { sha256Bytes, cryptoHmacSha512Sync } from './hash.mjs';
+import { nodeRequire, nodeCrypto as rawNodeCrypto, nodeDirname } from './env.mjs';
+import { sha256Bytes, cryptoHmacSha512Sync } from './hash.ts';
 import { getRandomBytes } from './bytes.mjs';
 import { msg } from './i18n.mjs';
+
+/** 助记词输入：字符串（可含分隔符）、词数组，或空值。 */
+export type MnemonicInput = string | readonly string[] | null | undefined;
+
+/** 无效单词定位（index 从 1 开始）。 */
+export interface InvalidMnemonicWord {
+  index: number;
+  word: string;
+}
+
+/** 助记词校验结果（失败分支的可选字段与迁移前返回结构逐字对应）。 */
+export type MnemonicValidation =
+  | { valid: true; words: string[]; checksumValid: true }
+  | {
+      valid: false;
+      error: string;
+      invalidWords?: InvalidMnemonicWord[];
+      words?: string[];
+      checksumValid?: false;
+    };
+
+/** Node 内置模块的最小端口（浏览器里 nodeRequire 返回 null，这些端口全部不可用）。 */
+interface NodeFsLike {
+  existsSync(filePath: string): boolean;
+  readFileSync(filePath: string, encoding: string): string;
+}
+interface NodePathLike {
+  resolve(...parts: string[]): string;
+}
+interface NodeVmLike {
+  createContext(sandbox: object): object;
+  runInContext(code: string, context: object): unknown;
+}
+interface NodeCryptoPbkdf2Port {
+  pbkdf2Sync?(password: string, salt: string, iterations: number, keylen: number, digest: string): Uint8Array;
+}
+
+interface WordlistHost {
+  BIP39_WORDLIST?: string[];
+}
+
+const nodeCrypto = rawNodeCrypto as unknown as NodeCryptoPbkdf2Port | null;
+
+/** WebCrypto 边界：只收窄类型，不复制字节（视图语义由 WebCrypto 原生处理）。 */
+const asBufferSource = (bytes: Uint8Array): BufferSource => bytes as unknown as BufferSource;
 
 // 兜底 250 词子集（仅当 2048 词全量词库未加载时使用）
 const BIP39_WORDS_FALLBACK = [
@@ -36,16 +86,16 @@ const BIP39_WORDS_FALLBACK = [
   'bulk', 'bullet', 'bundle', 'bunker', 'burden', 'burger', 'burst', 'bus', 'business', 'busy'
 ];
 
-let _loadedNodeWordlist = null;
-let _cachedWordlistRef = null;
-let _cachedWordSet = null;
-let _cachedWordIndexMap = null;
+let _loadedNodeWordlist: string[] | null = null;
+let _cachedWordlistRef: string[] | null = null;
+let _cachedWordSet: Set<string> = new Set();
+let _cachedWordIndexMap: Map<string, number> = new Map();
 
 /** 从仓库根部读取 2048 词全量词库（Node/CommonJS 环境；浏览器由 bip39-wordlist.js 预先挂到 window）。 */
-function loadNodeWordlist() {
-  const fs = nodeRequire('fs');
-  const path = nodeRequire('path');
-  const vm = nodeRequire('vm');
+function loadNodeWordlist(): string[] | null {
+  const fs = nodeRequire('fs') as NodeFsLike | null;
+  const path = nodeRequire('path') as NodePathLike | null;
+  const vm = nodeRequire('vm') as NodeVmLike | null;
   if (!fs || !path || !vm) return null;
   const dir = nodeDirname();
   if (!dir) return null;
@@ -58,7 +108,7 @@ function loadNodeWordlist() {
     try {
       if (!fs.existsSync(wlPath)) continue;
       const code = fs.readFileSync(wlPath, 'utf8');
-      const sandbox = { window: {} };
+      const sandbox: { window: { BIP39_WORDLIST?: string[] } } = { window: {} };
       vm.createContext(sandbox);
       vm.runInContext(code, sandbox);
       if (Array.isArray(sandbox.window.BIP39_WORDLIST) && sandbox.window.BIP39_WORDLIST.length >= 2048) {
@@ -69,9 +119,9 @@ function loadNodeWordlist() {
   return null;
 }
 
-export function getBip39Wordlist() {
-  const winObj = typeof window !== 'undefined' ? window : null;
-  const gObj = typeof globalThis !== 'undefined' ? globalThis : null;
+export function getBip39Wordlist(): string[] {
+  const winObj = typeof window !== 'undefined' ? (window as unknown as WordlistHost) : null;
+  const gObj = typeof globalThis !== 'undefined' ? (globalThis as unknown as WordlistHost) : null;
   if (winObj && Array.isArray(winObj.BIP39_WORDLIST) && winObj.BIP39_WORDLIST.length >= 2048) {
     return winObj.BIP39_WORDLIST;
   }
@@ -84,13 +134,19 @@ export function getBip39Wordlist() {
   const loaded = loadNodeWordlist();
   if (loaded) {
     _loadedNodeWordlist = loaded;
-    if (gObj && !gObj.BIP39_WORDLIST) gObj.BIP39_WORDLIST = _loadedNodeWordlist;
-    return _loadedNodeWordlist;
+    if (gObj && !gObj.BIP39_WORDLIST) gObj.BIP39_WORDLIST = loaded;
+    return loaded;
   }
   return BIP39_WORDS_FALLBACK;
 }
 
-function ensureWordCaches() {
+interface WordCaches {
+  list: string[];
+  wordSet: Set<string>;
+  indexMap: Map<string, number>;
+}
+
+function ensureWordCaches(): WordCaches {
   const list = getBip39Wordlist();
   if (_cachedWordlistRef !== list) {
     _cachedWordlistRef = list;
@@ -103,11 +159,11 @@ function ensureWordCaches() {
   return { list, wordSet: _cachedWordSet, indexMap: _cachedWordIndexMap };
 }
 
-export function getBip39WordSet() {
+export function getBip39WordSet(): Set<string> {
   return ensureWordCaches().wordSet;
 }
 
-function verifyBip39Checksum(words) {
+function verifyBip39Checksum(words: string[]): boolean {
   const { list, indexMap } = ensureWordCaches();
   if (list.length !== 2048 || ![12, 15, 18, 21, 24].includes(words.length)) {
     return false;
@@ -146,7 +202,7 @@ function verifyBip39Checksum(words) {
   return checksumExtracted === expectedCs;
 }
 
-export function generateMnemonic(length = 12) {
+export function generateMnemonic(length: number | string = 12): string[] {
   const wordlist = getBip39Wordlist();
   if (wordlist.length !== 2048) {
     throw new Error(msg('助记词词库未加载，无法安全生成助记词', 'Full recovery wordlist unavailable'));
@@ -162,7 +218,7 @@ export function generateMnemonic(length = 12) {
   const hash = sha256Bytes(entropy);
   const csVal = hash[0] >> (8 - csBits);
 
-  const bits = [];
+  const bits: number[] = [];
   for (let i = 0; i < entropy.length; i++) {
     for (let b = 7; b >= 0; b--) bits.push((entropy[i] >> b) & 1);
   }
@@ -170,7 +226,7 @@ export function generateMnemonic(length = 12) {
     bits.push((csVal >> b) & 1);
   }
 
-  const words = [];
+  const words: string[] = [];
   for (let i = 0; i < len; i++) {
     let idx = 0;
     for (let b = 0; b < 11; b++) {
@@ -181,7 +237,7 @@ export function generateMnemonic(length = 12) {
   return words;
 }
 
-export function validateMnemonic(phrase) {
+export function validateMnemonic(phrase: MnemonicInput): MnemonicValidation {
   if (!phrase) {
     return {
       valid: false,
@@ -190,7 +246,7 @@ export function validateMnemonic(phrase) {
     };
   }
 
-  let words = [];
+  let words: string[] = [];
   if (Array.isArray(phrase)) {
     words = phrase.map((w) => String(w || '').trim()).filter(Boolean);
   } else if (typeof phrase === 'string') {
@@ -223,7 +279,7 @@ export function validateMnemonic(phrase) {
   }
 
   const wordSet = getBip39WordSet();
-  const invalidWords = [];
+  const invalidWords: InvalidMnemonicWord[] = [];
   for (let i = 0; i < words.length; i++) {
     const raw = words[i];
     const lower = raw.normalize('NFKD').toLowerCase();
@@ -263,7 +319,7 @@ export function validateMnemonic(phrase) {
 
 // ======================== PBKDF2-HMAC-SHA512（BIP-39 种子） ========================
 
-export function normalizeMnemonicInput(mnemonic) {
+export function normalizeMnemonicInput(mnemonic: MnemonicInput): string {
   return (Array.isArray(mnemonic) ? mnemonic.join(' ') : String(mnemonic || ''))
     .replace(/[,，.。;；\s]+/g, ' ')
     .trim()
@@ -271,29 +327,29 @@ export function normalizeMnemonicInput(mnemonic) {
     .toLowerCase();
 }
 
-const _pbkdf2Cache = new Map();
+const _pbkdf2Cache = new Map<string, Uint8Array>();
 
-export function clearPbkdf2Cache() {
+export function clearPbkdf2Cache(): void {
   _pbkdf2Cache.clear();
 }
 
-function pbkdf2CacheGet(cacheKey) {
-  return _pbkdf2Cache.has(cacheKey) ? new Uint8Array(_pbkdf2Cache.get(cacheKey)) : null;
+function pbkdf2CacheGet(cacheKey: string): Uint8Array | null {
+  return _pbkdf2Cache.has(cacheKey) ? new Uint8Array(_pbkdf2Cache.get(cacheKey) as Uint8Array) : null;
 }
 
-function pbkdf2CacheSet(cacheKey, out) {
+function pbkdf2CacheSet(cacheKey: string, out: Uint8Array): void {
   if (_pbkdf2Cache.size >= 64) _pbkdf2Cache.clear();
   _pbkdf2Cache.set(cacheKey, out);
 }
 
-export function cryptoPbkdf2Sync(mnemonic, passphrase = '') {
+export function cryptoPbkdf2Sync(mnemonic: MnemonicInput, passphrase: string = ''): Uint8Array {
   const passStr = normalizeMnemonicInput(mnemonic);
   const saltSuffix = String(passphrase || '').normalize('NFKD');
   const cacheKey = `${passStr}\u0000${saltSuffix}`;
   const cached = pbkdf2CacheGet(cacheKey);
   if (cached) return cached;
   const saltStr = 'mnemonic' + saltSuffix;
-  let out;
+  let out: Uint8Array;
   if (nodeCrypto && nodeCrypto.pbkdf2Sync) {
     out = new Uint8Array(nodeCrypto.pbkdf2Sync(passStr, saltStr, 2048, 64, 'sha512'));
   } else {
@@ -316,7 +372,7 @@ export function cryptoPbkdf2Sync(mnemonic, passphrase = '') {
   return new Uint8Array(out);
 }
 
-export async function cryptoPbkdf2Async(mnemonic, passphrase = '') {
+export async function cryptoPbkdf2Async(mnemonic: MnemonicInput, passphrase: string = ''): Promise<Uint8Array> {
   const passStr = normalizeMnemonicInput(mnemonic);
   const saltSuffix = String(passphrase || '').normalize('NFKD');
   const cacheKey = `${passStr}\u0000${saltSuffix}`;
@@ -328,9 +384,9 @@ export async function cryptoPbkdf2Async(mnemonic, passphrase = '') {
       const enc = new TextEncoder();
       const pass = enc.encode(passStr);
       const salt = enc.encode(saltStr);
-      const key = await globalThis.crypto.subtle.importKey('raw', pass, 'PBKDF2', false, ['deriveBits']);
+      const key = await globalThis.crypto.subtle.importKey('raw', asBufferSource(pass), 'PBKDF2', false, ['deriveBits']);
       const bits = await globalThis.crypto.subtle.deriveBits(
-        { name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 2048 },
+        { name: 'PBKDF2', hash: 'SHA-512', salt: asBufferSource(salt), iterations: 2048 },
         key,
         512
       );

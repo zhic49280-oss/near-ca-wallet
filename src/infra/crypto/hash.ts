@@ -1,9 +1,40 @@
 // Infra 层 · 哈希与 MAC 原语（SHA-256 / SHA-512 / Keccak-256 / SHA3-256 / HMAC-SHA512）。
 // 依赖规则：只依赖 ./bytes.mjs 与运行环境探测；不触网、不依赖任何上层。
 // Node 下优先用原生 crypto（结果与纯 JS 逐位一致），浏览器下走纯 JS / WebCrypto。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 字节输入统一用 ByteInput（Uint8Array / ArrayBuffer / 视图 / 字节数组 / 字符串），与
+//   bytes.mjs 的 toUint8Array 运行期归一化范围一一对应，不新增也不放宽。
+// - Node 原生 crypto 是 JS 边界：用最小端口接口 + `as unknown as` 收窄，不写 any。
+// - 同步 / 异步签名保持原样：*Bytes 同步、*BytesAsync 返回 Promise，绝不把同步实现包成异步。
 
-import { nodeCrypto } from './env.mjs';
+import { nodeCrypto as rawNodeCrypto } from './env.mjs';
 import { toUint8Array } from './bytes.mjs';
+
+/** 字节输入：与 toUint8Array 运行期可接受的形状一一对应。 */
+export type ByteInput = Uint8Array | ArrayBuffer | ArrayBufferView | number[] | string;
+
+/** Node 原生 crypto 的最小端口（只声明本模块实际调用的方法，不假装完整 Node API）。 */
+interface NodeHasher {
+  update(data: Uint8Array | ArrayBufferView): NodeHasher;
+  digest(): Uint8Array;
+}
+interface NodeHmac {
+  update(data: Uint8Array | ArrayBufferView): NodeHasher;
+}
+interface NodeCryptoHashPort {
+  createHash?(algorithm: string): NodeHasher;
+  createHmac?(algorithm: string, key: Uint8Array): NodeHmac;
+}
+
+const nodeCrypto = rawNodeCrypto as unknown as NodeCryptoHashPort | null;
+
+/**
+ * WebCrypto 边界：DOM lib 把 BufferSource 收窄成 Uint8Array<ArrayBuffer>，而 bytes.mjs 的
+ * toUint8Array 可能返回共享视图（Uint8Array<ArrayBufferLike>）。这里只做类型收窄，不复制字节——
+ * 视图的 byteOffset/byteLength 语义由 WebCrypto 原生处理，与迁移前完全一致。
+ */
+const asBufferSource = (bytes: Uint8Array): BufferSource => bytes as unknown as BufferSource;
 
 // ======================== SHA-256 ========================
 
@@ -18,12 +49,12 @@ const SHA256_K = [
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
 ];
 
-export function sha256Bytes(data) {
+export function sha256Bytes(data: ByteInput): Uint8Array {
   const bytes = toUint8Array(data);
   if (nodeCrypto && nodeCrypto.createHash) {
     return new Uint8Array(nodeCrypto.createHash('sha256').update(bytes).digest());
   }
-  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
   const bitLen = bytes.length * 8;
   const totalLen = Math.ceil((bytes.length + 9) / 64) * 64;
   const padded = new Uint8Array(totalLen);
@@ -64,10 +95,10 @@ export function sha256Bytes(data) {
   return out;
 }
 
-export async function sha256BytesAsync(data) {
+export async function sha256BytesAsync(data: ByteInput): Promise<Uint8Array> {
   const buf = toUint8Array(data);
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
-    return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', buf));
+    return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', asBufferSource(buf)));
   }
   return sha256Bytes(buf);
 }
@@ -100,7 +131,7 @@ const SHA512_K_LO = [
   0x23047d84, 0x40c72493, 0x15c9bebc, 0x9c100d4c, 0xcb3e42b6, 0xfc657e2a, 0x3ad6faec, 0x4a475817
 ];
 
-export function sha512BytesPure(bytes) {
+export function sha512BytesPure(bytes: Uint8Array): Uint8Array {
   const len = bytes.length;
   const totalLen = Math.ceil((len + 17) / 128) * 128;
   const padded = new Uint8Array(totalLen);
@@ -216,7 +247,7 @@ export function sha512BytesPure(bytes) {
   return out;
 }
 
-export function sha512Bytes(data) {
+export function sha512Bytes(data: ByteInput): Uint8Array {
   const bytes = toUint8Array(data);
   if (nodeCrypto && nodeCrypto.createHash) {
     return new Uint8Array(nodeCrypto.createHash('sha512').update(bytes).digest());
@@ -224,10 +255,10 @@ export function sha512Bytes(data) {
   return sha512BytesPure(bytes);
 }
 
-export async function sha512BytesAsync(data) {
+export async function sha512BytesAsync(data: ByteInput): Promise<Uint8Array> {
   const buf = toUint8Array(data);
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
-    const hash = await globalThis.crypto.subtle.digest('SHA-512', buf);
+    const hash = await globalThis.crypto.subtle.digest('SHA-512', asBufferSource(buf));
     return new Uint8Array(hash);
   }
   return sha512Bytes(buf);
@@ -248,12 +279,12 @@ const KECCAK_ROTC = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 
 const KECCAK_PILN = [10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1];
 const MASK64 = 0xffffffffffffffffn;
 
-function rotl64(x, n) {
+function rotl64(x: bigint, n: number): bigint {
   const k = BigInt(n);
   return ((x << k) | (x >> (64n - k))) & MASK64;
 }
 
-function keccakSponge256(input, domainSuffix) {
+function keccakSponge256(input: ByteInput, domainSuffix: number): Uint8Array {
   const data = toUint8Array(input);
   const rate = 136; // 1088 bits
   const blockCount = Math.floor(data.length / rate) + 1;
@@ -262,7 +293,7 @@ function keccakSponge256(input, domainSuffix) {
   padded[data.length] ^= domainSuffix;
   padded[padded.length - 1] ^= 0x80;
 
-  const st = new Array(25).fill(0n);
+  const st = new Array<bigint>(25).fill(0n);
   for (let off = 0; off < padded.length; off += rate) {
     for (let i = 0; i < 17; i++) {
       let lane = 0n;
@@ -272,7 +303,7 @@ function keccakSponge256(input, domainSuffix) {
       st[i] ^= lane;
     }
     for (let r = 0; r < 24; r++) {
-      const bc = new Array(5);
+      const bc = new Array<bigint>(5);
       for (let i = 0; i < 5; i++) {
         bc[i] = st[i] ^ st[i + 5] ^ st[i + 10] ^ st[i + 15] ^ st[i + 20];
       }
@@ -308,11 +339,11 @@ function keccakSponge256(input, domainSuffix) {
   return out;
 }
 
-export function keccak256Bytes(input) {
+export function keccak256Bytes(input: ByteInput): Uint8Array {
   return keccakSponge256(input, 0x01);
 }
 
-export function sha3_256Bytes(input) {
+export function sha3_256Bytes(input: ByteInput): Uint8Array {
   if (nodeCrypto && nodeCrypto.createHash) {
     try {
       return new Uint8Array(nodeCrypto.createHash('sha3-256').update(toUint8Array(input)).digest());
@@ -323,7 +354,7 @@ export function sha3_256Bytes(input) {
 
 // ======================== HMAC-SHA512 ========================
 
-export function cryptoHmacSha512Sync(key, data) {
+export function cryptoHmacSha512Sync(key: ByteInput, data: ByteInput): Uint8Array {
   const keyBuf = toUint8Array(key);
   const dataBuf = toUint8Array(data);
   if (nodeCrypto && nodeCrypto.createHmac) {
@@ -344,19 +375,19 @@ export function cryptoHmacSha512Sync(key, data) {
   return sha512BytesPure(opad);
 }
 
-export async function cryptoHmacSha512Async(key, data) {
+export async function cryptoHmacSha512Async(key: ByteInput, data: ByteInput): Promise<Uint8Array> {
   const keyBuf = toUint8Array(key);
   const dataBuf = toUint8Array(data);
   if (typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle) {
     try {
       const cryptoKey = await globalThis.crypto.subtle.importKey(
         'raw',
-        keyBuf,
+        asBufferSource(keyBuf),
         { name: 'HMAC', hash: 'SHA-512' },
         false,
         ['sign']
       );
-      const sig = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, dataBuf);
+      const sig = await globalThis.crypto.subtle.sign('HMAC', cryptoKey, asBufferSource(dataBuf));
       return new Uint8Array(sig);
     } catch (_) {}
   }
@@ -364,7 +395,7 @@ export async function cryptoHmacSha512Async(key, data) {
 }
 
 /** BIP-340/BIP-341 的 tagged hash：sha256(tag) || sha256(tag) || msg。 */
-export function taggedHash(tag, msgBytes) {
+export function taggedHash(tag: ByteInput, msgBytes: ArrayLike<number>): Uint8Array {
   const tagHash = sha256Bytes(tag);
   const combined = new Uint8Array(64 + msgBytes.length);
   combined.set(tagHash, 0);

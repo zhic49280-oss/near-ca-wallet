@@ -1,10 +1,29 @@
 // Infra 层 · 地址编码与校验：Base58 / Base58Check / Bech32(m) / EIP-55 / 各链地址格式判定。
-// 依赖规则：只依赖 ./bytes.mjs / ./hash.mjs / ./i18n.mjs；不触网、不依赖上层。
+// 依赖规则：只依赖 ./bytes.mjs / ./hash.ts / ./i18n.mjs；不触网、不依赖上层。
 // 说明：这里只做「字符集与校验和」的编码层，不含任何 RPC 或链上状态查询。
+//
+// 类型口径（运行期行为与迁移前逐字一致，类型只在编译期收窄）：
+// - 字节入参沿用 hash.ts 的 ByteInput；hex / base58 / bech32 一律用别名标明语义。
+// - 校验结果用判别联合（valid: true | valid: false），调用方仍按 `valid` 分支读取。
+// - witness program 是 convertBits 产出的 5→8 位字数组（number[]），不是 Uint8Array —— 保持原样。
 
 import { toUint8Array, bytesToHex } from './bytes.mjs';
-import { sha256Bytes, keccak256Bytes } from './hash.mjs';
+import { sha256Bytes, keccak256Bytes } from './hash.ts';
+import type { ByteInput } from './hash.ts';
 import { msg } from './i18n.mjs';
+
+/** 小写 hex 字符串（不带 0x）。 */
+export type HexString = string;
+/** Base58 / Base58Check 文本。 */
+export type Base58String = string;
+/** Bech32 / Bech32m 地址文本。 */
+export type Bech32Address = string;
+/** 地址校验结论：失败一律带用户可读文案（中英由 msg() 选择）。 */
+export type AddressCheck = { valid: true } | { valid: false; error: string };
+/** Bech32 编码种类。 */
+export type Bech32Encoding = 'bech32' | 'bech32m';
+/** detectAddressNetwork 的返回集合。 */
+export type AddressNetwork = 'prl' | 'qtc' | 'evm' | 'near' | 'btc' | 'tron' | 'sol';
 
 // ======================== Base58 ========================
 
@@ -17,7 +36,7 @@ const BASE58_MAP = (() => {
   return m;
 })();
 
-export function base58Encode(bytes) {
+export function base58Encode(bytes: ByteInput): Base58String {
   const arr = toUint8Array(bytes);
   if (arr.length === 0) return '';
   let zeros = 0;
@@ -35,7 +54,7 @@ export function base58Encode(bytes) {
   return '1'.repeat(zeros) + str;
 }
 
-export function base58Decode(str) {
+export function base58Decode(str: Base58String): Uint8Array {
   if (typeof str !== 'string') {
     throw new TypeError('Base58 input must be a string');
   }
@@ -51,7 +70,7 @@ export function base58Decode(str) {
     }
     num = num * 58n + BigInt(digit);
   }
-  const bytes = [];
+  const bytes: number[] = [];
   while (num > 0n) {
     bytes.unshift(Number(num & 0xffn));
     num >>= 8n;
@@ -63,7 +82,7 @@ export function base58Decode(str) {
   return out;
 }
 
-export function base58CheckDecode(str) {
+export function base58CheckDecode(str: Base58String): Uint8Array {
   const raw = base58Decode(str);
   if (raw.length < 5) throw new Error('Invalid Base58Check length');
   const payload = raw.slice(0, raw.length - 4);
@@ -80,7 +99,7 @@ export function base58CheckDecode(str) {
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 export const BECH32M_CONST = 0x2bc830a3;
 
-function bech32Polymod(values) {
+function bech32Polymod(values: number[]): number {
   let chk = 1;
   const GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
   for (let p = 0; p < values.length; ++p) {
@@ -93,18 +112,23 @@ function bech32Polymod(values) {
   return chk;
 }
 
-function bech32HrpExpand(hrp) {
-  const ret = [];
+function bech32HrpExpand(hrp: string): number[] {
+  const ret: number[] = [];
   for (let p = 0; p < hrp.length; ++p) ret.push(hrp.charCodeAt(p) >> 5);
   ret.push(0);
   for (let p = 0; p < hrp.length; ++p) ret.push(hrp.charCodeAt(p) & 31);
   return ret;
 }
 
-export function convertBits(data, frombits, tobits, pad = true) {
+export function convertBits(
+  data: ArrayLike<number>,
+  frombits: number,
+  tobits: number,
+  pad = true
+): number[] | null {
   let acc = 0;
   let bits = 0;
-  const ret = [];
+  const ret: number[] = [];
   const maxv = (1 << tobits) - 1;
   for (let p = 0; p < data.length; ++p) {
     const value = data[p];
@@ -124,8 +148,15 @@ export function convertBits(data, frombits, tobits, pad = true) {
   return ret;
 }
 
-export function encodeBech32m(hrp, witnessVersion, programBytes) {
-  const words = [witnessVersion].concat(convertBits(programBytes, 8, 5, true));
+export function encodeBech32m(
+  hrp: string,
+  witnessVersion: number,
+  programBytes: ArrayLike<number>
+): Bech32Address {
+  // convertBits(..., pad=true) 对合法的 8 位字节串永远返回数组；null 分支只在 tobits/frombits 非法时出现，
+  // 与本函数既有前置条件一致（迁移前也会在 null 上抛 TypeError）。
+  const converted = convertBits(programBytes, 8, 5, true) as number[];
+  const words = [witnessVersion].concat(converted);
   const values = bech32HrpExpand(hrp).concat(words).concat([0, 0, 0, 0, 0, 0]);
   const mod = bech32Polymod(values) ^ BECH32M_CONST;
   let ret = hrp + '1';
@@ -138,7 +169,21 @@ export function encodeBech32m(hrp, witnessVersion, programBytes) {
   return ret;
 }
 
-export function decodeBech32Any(address, expectedConst = null) {
+/** Bech32 成功解码结果（programBytes 是 5→8 位还原后的字节值数组）。 */
+export interface Bech32DecodedValid {
+  valid: true;
+  encoding: Bech32Encoding;
+  hrp: string;
+  witnessVersion: number;
+  programBytes: number[];
+  programHex: HexString;
+}
+export type Bech32Decoded = Bech32DecodedValid | { valid: false; error: string };
+
+export function decodeBech32Any(
+  address: Bech32Address | null | undefined,
+  expectedConst: number | null = null
+): Bech32Decoded {
   if (typeof address !== 'string') {
     return { valid: false, error: msg('地址格式无效', 'Invalid address format') };
   }
@@ -160,7 +205,7 @@ export function decodeBech32Any(address, expectedConst = null) {
   }
   const hrp = addr.slice(0, sep);
   const dataChars = addr.slice(sep + 1);
-  const data = [];
+  const data: number[] = [];
   for (let i = 0; i < dataChars.length; i++) {
     const idx = BECH32_CHARSET.indexOf(dataChars[i]);
     if (idx === -1) {
@@ -204,17 +249,17 @@ export function decodeBech32Any(address, expectedConst = null) {
   };
 }
 
-export function decodeBech32(address) {
+export function decodeBech32(address: Bech32Address | null | undefined): Bech32Decoded {
   return decodeBech32Any(address, 1);
 }
 
-export function decodeBech32m(address) {
+export function decodeBech32m(address: Bech32Address | null | undefined): Bech32Decoded {
   return decodeBech32Any(address, BECH32M_CONST);
 }
 
 // ======================== EIP-55 ========================
 
-export function eip55ChecksumAddress(rawHex20) {
+export function eip55ChecksumAddress(rawHex20: HexString): string {
   const clean = String(rawHex20 || '')
     .toLowerCase()
     .replace(/^0x/i, '');
@@ -237,12 +282,12 @@ const EVM_NETWORKS = new Set([
   'hype', 'hyperevm', 'hood', 'robinhood', 'arc', 'arcnetwork', 'op', 'optimism', 'pol', 'polygon', 'avax', 'gnosis'
 ]);
 
-function isNearNamedAccount(addr) {
+function isNearNamedAccount(addr: string): boolean {
   if (addr.length < 2 || addr.length > 64) return false;
   return /^(([a-z\d]+[-_])*[a-z\d]+\.)+([a-z\d]+[-_])*[a-z\d]+$/.test(addr) && /\.(near|tg|testnet)$/i.test(addr);
 }
 
-function isValidSolanaAddressFormat(clean) {
+function isValidSolanaAddressFormat(clean: string): boolean {
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(clean)) return false;
   try {
     return base58Decode(clean).length === 32;
@@ -251,7 +296,7 @@ function isValidSolanaAddressFormat(clean) {
   }
 }
 
-function isValidBitcoinAddressFormat(clean) {
+function isValidBitcoinAddressFormat(clean: string): boolean {
   if (!clean) return false;
   if (/^bc1/i.test(clean)) {
     const dec = decodeBech32Any(clean);
@@ -275,7 +320,7 @@ function isValidBitcoinAddressFormat(clean) {
   return false;
 }
 
-function isValidTronAddressFormat(clean) {
+function isValidTronAddressFormat(clean: string): boolean {
   if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(clean)) return false;
   try {
     const payload = base58CheckDecode(clean);
@@ -285,7 +330,12 @@ function isValidTronAddressFormat(clean) {
   }
 }
 
-export function validatePearlAddress(address) {
+/** Pearl 地址校验成功时附带完整解码结果。 */
+export type PearlAddressValidation =
+  | { valid: true; decoded: Bech32DecodedValid }
+  | { valid: false; error: string };
+
+export function validatePearlAddress(address: string | null | undefined): PearlAddressValidation {
   if (!address || typeof address !== 'string') {
     return { valid: false, error: msg('请输入有效的 Pearl 地址', 'Enter a valid Pearl address') };
   }
@@ -306,7 +356,10 @@ export function validatePearlAddress(address) {
   return { valid: true, decoded };
 }
 
-export function validateChainAddress(network, address) {
+export function validateChainAddress(
+  network: string | null | undefined,
+  address: string | null | undefined
+): AddressCheck {
   const clean = String(address || '').trim();
   if (!clean) {
     return { valid: false, error: msg('地址不能为空', 'Address cannot be empty') };
@@ -376,7 +429,7 @@ export function validateChainAddress(network, address) {
   };
 }
 
-export function detectAddressNetwork(address) {
+export function detectAddressNetwork(address: string | null | undefined): AddressNetwork | null {
   const clean = String(address || '').trim();
   if (!clean) return null;
   if (/^prl1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{10,}$/i.test(clean)) return 'prl';

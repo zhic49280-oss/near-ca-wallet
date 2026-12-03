@@ -8,8 +8,8 @@
 // 依赖规则：只依赖 ./bytes.mjs / ./hash.mjs / ./encoding.mjs / ./secp256k1.mjs / ./ed25519.mjs。
 
 import { bytesToHex, hexToBytes } from './bytes.mjs';
-import { sha256Bytes, sha3_256Bytes, keccak256Bytes } from './hash.mjs';
-import { base58Encode, base58Decode, eip55ChecksumAddress, encodeBech32m } from './encoding.mjs';
+import { sha256Bytes, sha3_256Bytes, keccak256Bytes } from './hash.ts';
+import { base58Encode, base58Decode, eip55ChecksumAddress, encodeBech32m } from './encoding.ts';
 import { SECP256K1_N, secpPointAdd, secpPointMultiply } from './secp256k1.mjs';
 import {
   ED_L,

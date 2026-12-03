@@ -3,7 +3,7 @@
 // 所有状态赋值与主题广播仍由旧分片完成，保证行为与渲染时序不变。
 
 import { STORAGE_KEYS } from './keys.mjs';
-import { toStore, readJson, writeJson, isPlainObject } from './local-store.mjs';
+import { toStore, readJson, writeJson, isPlainObject } from './local-store.ts';
 
 /** 缓存 TTL（旧实现内联的 24h，逐字保留）。 */
 export const LIVE_TOKENS_TTL_MS = 24 * 3600_000;
