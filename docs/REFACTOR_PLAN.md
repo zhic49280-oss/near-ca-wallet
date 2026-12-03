@@ -104,6 +104,21 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P2 · near-intents 宿主工厂改首帧后动态分包（2026-12-03，`c44ab4e`）**：先测后改 —— 用 esbuild metafile 定量拆解 886 KB 的 `intents` chunk，结论是它并非 intents 专属代码，而是「钱包首屏共享核心」（wallet/chains/crypto/token 目录/icon 表），intents 专属部分只有 59 KB。据此只做能真实减首屏的部分：
+  - `store/intents.mjs` 去掉对 `intents-api-boot` / `intents-hosts-boot` 的静态 import，改单飞 `import()`；未预热时同步降级壳：纯换算走 `domain/amounts/base-units.mjs` 唯一实现，`getCachedDefuseTokens()` 返回 `[]` 并触发加载，常量 getter 返回 `undefined`，其余方法返回同一个 Promise。
+  - Node 表面同步等价：新增 `composition/node-intents-prime.mjs`（Node 入口链第一个 import）调用 `__primeBootIntents()`；浏览器侧 `startAppBootstrap()` 在首帧渲染后 `ensureBootIntents()` 并行预热，不阻塞首屏。
+  - 结果（vite 产物实测）：首屏 1,284.68 KB / gzip 420.26 KB → **1,230.3 KB / gzip 403.3 KB**；886 KB 共享块拆为 `fee-plan` 711.5 KB + `ref-dex-quotes` 102.1 KB，intents 三个模块变成懒加载分包（`intents-api-boot` / `intents-hosts-boot` / `intents`）。
+  - 取舍记录：`contracts.mjs` 仍保留 `getDomainPort('intents')` 常量读取（回退 ref-dex）—— 去掉会让 `contracts.NEAR_DCL_POOLS` 与 `intents.NEAR_DCL_POOLS` 不再是同一引用，违反「数据表只传引用」红线（`test/unit/legacy-shells.spec.mjs` 会红），该读路径不拉入重型模块，无收益，故回滚。
+  - 验证：`npm run build`；`npm run check` 全绿（check:deps 613 模块 0 违规 / check:file-size OK / vitest 260 文件 3,490 例 / node 357 例）。
+
+- **P1 · 首屏与 5 个延迟分包拆分（2026-12-03，`1044cd3` + `d2e0e3a`）**：Antigravity 第 4 步（按需懒加载）由本机接手收尾并提交。
+  - 浏览器入口 `src/app/boot.jsx`（只 `import('./main.jsx')`，消除 `<script src=app-main.js>` 与动态 import 的双实例求值）；Node CJS 入口 `src/app/main.node.jsx` + `node-features.mjs`（同步注册 5 个 feature，`require('src/app-bundle.js')` 表面不变）。
+  - 新增 `src/app/store/feature-loader.mjs`（单飞加载、tab/sheet→分包映射、懒面板/视图/弹层注册表、`lazyFeatureMethod` 保持同步函数契约、DOM 提交同步钩子）；新增 `composition/features/{swap,perps,earn,limit,hub-tools}.mjs` 与 boot 变体（contracts-ports-boot / contracts-host-boot / index-boot / intents-api-boot / intents-hosts-boot / infra/boot / tx-flow-host）。
+  - 组合根只装首屏（钱包/发送/收款/安全/引导），`nearca-ui.mjs` 的 swap/perps/earn/limit/hub 全局键改为懒委托，键顺序与 `typeof === 'function'` 契约不变。
+  - 结果：首屏 2.6 MB → 1,284.68 KB / gzip 420.26 KB（−51%）；延迟分包 hub-tools 369 KB、perps 324 KB、swap-ui 287 KB、earn 131 KB、limit 76.6+72.9 KB、swap 47.7 KB。
+  - 测试：`test/34`、`test/92`、`test/96×2` 断言前先 `__TEST_HOOKS__.ensureFeature(...)` 并等待节点挂载；`test/12` 行数门禁改递归 `composition/features/`。
+  - 验证：`npm run build`；`npm run check` 全绿（vitest 260/3,490、node 357/357）。已知偶发：perps 系 E2E（`test/91`、`test/96-perps-trade`）全量串跑时出现过 8~12 s 等行超时，单跑与重跑全量均通过，属既有 E2E 时序抖动，未改断言。
+
 - **L4 · 运行时胶水清零：`safeRequire` 122→0（2026-12-02，`hermes-subagent/subagent-sa-0-01071194`）**：全部 48 处调用点按目标层改用顶部静态 `import * as`（`bridge || mod` 语义、失败文案逐字不变），跨层无法静态 import 的边收敛到两个薄加载入口：
   - 静态 import（约 34 处）：chains→chains（`bitcoin/evm/solana/pearl` 的 `index.mjs`、near 的 `{account,tx-exec,keys,keys-exec,mpc,ref-dex,ref-dex-exec,swap-funding,staking-metrics,staking-exec,storage-misc,earn-multichain-exit}`、`evm/registry`、`chains/utils/bytes`、`chains/gas/index`、`chains/shared/index`）、domain→domain（`amounts`、`confidential`、`relay`、`relay-exec`、`smart-hub`、`tools-ui-controller`、`contacts/address`、intents 的 11 个 client 模块经解析表）、domain→chains（`near/confidential`、`near/ref-dex`）、UI→Domain。
   - 仍须运行期加载（约 14 处，均在注释里写明原因）：① Chains→Domain 6 处（depcruise `chains-no-ui-or-domain` 禁止静态依赖）；② UI→Chains 3 处（`ui-no-chains-or-infra`，keys-ops / solana/rent，端口优先）；③ `ethers.umd.min.js` 4 处（经典 UMD 脚本，静态 import 会二次求值并膨胀 bundle）。统一走 `src/infra/src-loader.mjs`（Chains 与组合根）与 `src/app/store/src-module-loader.mjs`（UI，因同一条规则不能 import Infra），两份各 6 行、语义与旧 `safeRequire` 逐字一致；`swap/quote.mjs` 的模块解析钩子保留端口契约（首选 `resolveDomainModule`，旧端口名按「以 Require 结尾」兼容匹配，单测零改动）。

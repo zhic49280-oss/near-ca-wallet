@@ -2227,3 +2227,17 @@
   3. **Node DOM 守卫修复**：`src/app/store/perps-ui.mjs` 的 `__perpChartHudMounter` 使用 `hasRealDocument()` 守卫默认 `PerpChartHudPanel` 挂载器，避免 Node mock DOM 误入 Preact 图表舞台。
   4. **测试与基线迁移**：将剩余 Chrome E2E 迁至 `window.__TEST_HOOKS__`，迁移 Group 2 Node 测试与 `test/helpers.js`（直接读取 `app-bundle.js` `__NEARCA_NODE_SURFACE__`），更新 `test/fixtures/legacy-exports-baseline.json`（键名由 `NearCAContracts`/`NearCAIntents` 改为 `contracts`/`intents`），并通过 `node scripts/check-ui-globals.js --write-baseline` 将 `docs/ui-globals-baseline.json` 清零。
 - **结果**：`src/app/store/legacy-globals.mjs` 与 `src/infra/crypto/surface.mjs` 已删除，`docs/ui-globals-baseline.json` 已清零，`wip/chains-ports-wire` 与 `wip/store-ports-wire` 已在合入后清理；以全量 `npm run build`、`npm run check` 及源码/测试 grep 验收为准。
+
+---
+
+## 2026-12-03：首屏懒加载分包落地 + near-intents 宿主工厂改为首帧后加载
+
+- **背景**：Antigravity 跑第 4 步「on-demand lazy code splitting」时额度耗尽，代码已写完但未提交、未跑完 `npm run check`、未写交接文档；本机接手验证（`npm run build` + `npm run check` 全绿：check:deps 613 模块 0 违规、file-size OK、vitest 260 文件 3,490 例、node 357 例）后拆成两个本地提交 `1044cd3`（首屏/分包）与 `d2e0e3a`（E2E 适配）。
+- **决定性测量**：用 esbuild metafile 拆解 886 KB 的 `intents` chunk 后确认其 92% 不是 intents 代码，而是钱包首屏共享核心（token-icon-map 53 KB、token-catalog-dex 31 KB、i18n 26 KB、chains/evm 72 KB、chains/near 79 KB、chains/solana 58 KB、domain/wallet 69 KB、domain/swap 82 KB …）；只从首屏移除 intents 静态边，理论收益仅 59 KB。
+- **决定**：
+  1. **保留懒加载骨架**，不改 `feature-loader` 的单飞契约；首屏只装钱包/发送/收款/安全/引导，swap/perps/earn/limit/hub-tools 走动态分包。
+  2. **只做有真实字节收益的部分**：把 `store/intents.mjs` 的两个宿主工厂静态 import 改成单飞 `import()`；未预热时提供同步降级壳（纯换算复用 `domain/amounts/base-units.mjs`，缓存读取返回 `[]`，其余返回同一 Promise），浏览器首帧后 `ensureBootIntents()` 并行预热，Node 入口用 `node-intents-prime.mjs` + `__primeBootIntents()` 同步预热，保证 `app-bundle.js` 表面 100% 同步等价。
+  3. **回滚 `contracts.mjs` 的去 intents 端口读取**：测试红线要求 `contracts.NEAR_DCL_POOLS === intents.NEAR_DCL_POOLS`（数据表只传引用），且该读取不拉入重型模块，去它无收益。
+  4. **不为「压首屏」牺牲产品行为**：token-icon-map / token-catalog-dex / i18n 字典属于首帧渲染必需数据，不做异步加载（会产生图标/文案闪烁，违反零 CLS 红线）。
+- **结果**：首屏 1,284.68 KB / gzip 420.26 KB → **1,230.3 KB / gzip 403.3 KB**（vite 产物实测，七块 eager chunk 求和）；产物 chunk 数 17 → 21，`sw-chunks.json` 与 `?v=7.30` 六处版本号一致。
+- **风险**：① 首帧到预热完成之间，`platform.intents` 的同步读取（`getCachedDefuseTokens`）返回空、常量 getter 返回 `undefined`（已由 `contracts.mjs` 的 ref-dex 回退兜底）；② perps 系 E2E 在全量串跑时出现过 1 次 8~12 s 等行超时，单跑与重跑均通过，属既有 E2E 时序抖动。
