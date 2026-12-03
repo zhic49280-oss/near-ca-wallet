@@ -14,7 +14,7 @@ import {
   parseLifiArcCatalog,
   mergeArcDexPrices,
   resolveLocalBundledLogo
-} from './prices-catalog.mjs';
+} from './prices-catalog.ts';
 import { ARC_KYBER_PRICE_TTL_MS } from './prices-arc.mjs';
 
 export const PRICE_CACHE_TTL_MS = 90_000;

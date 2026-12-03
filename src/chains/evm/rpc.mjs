@@ -6,7 +6,7 @@
 // - 传输层错误（超时/CORS/5xx/429）→ retry：冷却当前节点并换下一个节点；
 // - 确定性业务错误（revert / 参数错 / 余额不足 / nonce）→ 不冷却节点、不再换节点，返回 null；
 // - 空响应 → retry(0)，交给节点池继续尝试。
-import { fatal, retry, success } from '../../infra/rpc-pool.mjs';
+import { fatal, retry, success } from '../../infra/rpc-pool.ts';
 
 /** 旧层把单次 RPC 超时封顶在 5s（节点再慢也没意义），这里保持同一上限。 */
 export const EVM_RPC_TIMEOUT_CAP_MS = 5000;

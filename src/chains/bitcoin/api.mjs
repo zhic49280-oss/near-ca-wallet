@@ -9,7 +9,7 @@ import {
   retry,
   shouldCooldownHttpError,
   success
-} from '../../infra/rpc-pool.mjs';
+} from '../../infra/rpc-pool.ts';
 
 export const BTC_API_ENDPOINTS = Object.freeze([
   'https://mempool.space/api',

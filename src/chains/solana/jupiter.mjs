@@ -4,7 +4,7 @@
 // 余额前置校验（上层）、签名与广播（transfer.mjs / 旧层signer capability）。
 // 依赖规则：只依赖 Chains 自身（pda/transfer/utils）与 Infra（竞速工具），不依赖 UI / Domain。
 
-import { raceWithGraceWindow } from '../../infra/rpc-pool.mjs';
+import { raceWithGraceWindow } from '../../infra/rpc-pool.ts';
 import { base58Decode, sha256BytesAsync } from '../utils/bytes.mjs';
 import { findProgramDerivedAddress } from './pda.mjs';
 import {

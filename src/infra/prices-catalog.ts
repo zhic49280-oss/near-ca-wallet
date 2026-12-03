@@ -1,9 +1,108 @@
 // 基础设施层 · 价格来源解析（纯函数）：外部行情响应 → 目录索引 / 价格回退链 / 图标。
-// 依赖规则：不得依赖 UI / Domain / Chains；不做国际化；不在本文件发起任何请求（由 prices.mjs 注入）。
+// 依赖规则：不得依赖 UI / Domain / Chains；不做国际化；不在本文件发起任何请求（由 prices.ts 注入）。
 // 红线：任何缺失/非正数的价格一律返回 null，绝不生成默认价格或 0 兜底。
+//
+// 类型口径：入参是外部 JSON（形状不可控），一律先按 `unknown` + 结构守卫收窄；价格保持 number|null，
+// 回退链顺序、键构造（assetId/链:合约/符号）与旧实现逐字一致。
+
+/** 外部 JSON 对象（只读记录）。 */
+type JsonRecord = Record<string, unknown>;
+
+/** 目录/注册表代币的最小可读形状（其余字段原样透传）。 */
+export interface CatalogToken {
+  assetId?: string | null;
+  symbol?: string | null;
+  name?: string | null;
+  blockchain?: string | null;
+  contractAddress?: string | null;
+  decimals?: number | null;
+  /** 现价：缺失/失败一律 null（UI 显示 `--`），绝不写 0。 */
+  price?: number | null;
+  priceUpdatedAt?: string | number | null;
+  logoURI?: string | null;
+  coingeckoId?: string | null;
+  networkName?: string | null;
+  [field: string]: unknown;
+}
+
+/** 代币注册表的最小可读面（真实对象由 UI 层注入，字段可缺省）。 */
+export interface TokenRegistry {
+  LOCAL_TOKEN_ICON_MAP?: Record<string, string> | null;
+  TOKEN_ICON_MAP?: Record<string, string> | null;
+  UNIFIED_CORE_TOKENS?: CatalogToken[] | null;
+  DEX_CHAIN_TOKENS?: Record<string, CatalogToken[]> | null;
+  PEARL_DEFUSE_TOKEN?: CatalogToken | null;
+  LIVE_DEFUSE_TOKENS?: CatalogToken[] | null;
+  sanitizeImageUrl?: ((url: unknown) => string) | null;
+  setLiveDefuseTokens?: ((list: CatalogToken[]) => void) | null;
+  registerDynamicTokenIcons?: ((bySymbol: Record<string, string>, byContract: Record<string, string>) => void) | null;
+  [field: string]: unknown;
+}
+
+/** 目录三索引（顺序即优先级，首次出现为准）。 */
+export interface CatalogIndex {
+  byAssetId: Map<string, CatalogToken>;
+  byChainContract: Map<string, CatalogToken>;
+  byCanonicalSymbol: Map<string, CatalogToken>;
+}
+
+/** 图标表（合约/符号 → http(s) 图标）。 */
+export interface IconTables {
+  byContract: Record<string, string>;
+  bySymbol: Record<string, string>;
+}
+
+/** CoinGecko 图标/价格整形结果。 */
+export interface CoinGeckoMarkets {
+  imageById: Record<string, string>;
+  imageBySymbol: Record<string, string>;
+  priceBySymbol: Record<string, number>;
+}
+
+/** Jupiter xStock 整形结果。 */
+export interface XStockCatalog {
+  byMint: Record<string, number>;
+  bySymbol: Record<string, number>;
+  icons: Record<string, string>;
+}
+
+/** KyberSwap 目录整形结果。 */
+export interface KyberCatalog {
+  iconBySymbol: Record<string, string>;
+  iconByContract: Record<string, string>;
+  arcLogoByContract: Record<string, string>;
+  discoveryTokens: CatalogToken[];
+}
+
+/** Li.Fi Arc 目录整形结果。 */
+export interface LifiArcCatalog {
+  priceByContract: Record<string, number>;
+  logoByContract: Record<string, string>;
+  discoveryTokens: CatalogToken[];
+}
+
+/** 行情辅助结果（hydrateRegistryPrices 只读用到的回退源）。 */
+export interface PriceAuxResults {
+  refPriceByContract?: Record<string, number> | null;
+  dexPriceByMint?: Map<string, number> | null;
+  jup?: { byMint: Record<string, number>; bySymbol: Record<string, number>; icons: Record<string, string> } | null;
+  prlPrice?: number | null;
+  hypePrice?: number | null;
+  cg?: { priceBySymbol: Record<string, number> } | null;
+  arcPrices?: Record<string, number> | null;
+  arcLogos?: Record<string, string> | null;
+}
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null;
+}
+
+function isPositivePrice(value: number | null | undefined): value is number {
+  return typeof value === 'number' && value > 0;
+}
 
 /** 1Click 目录里可跨链直接命中的主流符号（用于按符号回退）。 */
-export const CANONICAL_PRICE_SYMBOLS = new Set([
+export const CANONICAL_PRICE_SYMBOLS: ReadonlySet<string> = new Set([
   'NEAR', 'WNEAR', 'ETH', 'WETH', 'BTC', 'WBTC', 'BTCB', 'CBBTC', 'CIRBTC',
   'SOL', 'WSOL', 'BNB', 'WBNB', 'USDC', 'USDT', 'USDBC', 'WUSDC', 'EURC',
   'DAI', 'USYC', 'PRL', 'HYPE', 'WHYPE', 'TRX', 'XRP', 'DOGE', 'SUI',
@@ -11,16 +110,23 @@ export const CANONICAL_PRICE_SYMBOLS = new Set([
 ]);
 
 /** KyberSwap chainId → 钱包内部链键（仅用于发现新代币，不参与价格计算）。 */
-export const KYBER_CHAIN_MAP = { 5042: 'arc', 1: 'eth', 8453: 'base', 42161: 'arb', 56: 'bsc', 999: 'hype' };
+export const KYBER_CHAIN_MAP: Readonly<Record<number, string>> = Object.freeze({
+  5042: 'arc',
+  1: 'eth',
+  8453: 'base',
+  42161: 'arb',
+  56: 'bsc',
+  999: 'hype'
+});
 
 /** 仅放行 http(s) 图片地址，拒绝 data:/javascript: 等可疑来源。 */
-export function sanitizeHttpImageUrl(url) {
+export function sanitizeHttpImageUrl(url: unknown): string {
   const text = String(url === undefined || url === null ? '' : url).trim();
   return /^https?:\/\/[^\s"'<>]+$/i.test(text) ? text : '';
 }
 
 /** 丢弃下架/测试网/黑名单符号（1Click 目录与 Kyber 发现列表共用）。 */
-export function shouldSkipCatalogItem(item, deadSymbolRegex) {
+export function shouldSkipCatalogItem(item: CatalogToken | null | undefined, deadSymbolRegex?: RegExp | null): boolean {
   if (!item || !item.assetId) return true;
   const rawSymbol = String(item.symbol || '').trim();
   if (/DEPRECATED|TESTNEBULA/i.test(`${rawSymbol} ${item.assetId || ''} ${item.name || ''}`)) return true;
@@ -28,11 +134,11 @@ export function shouldSkipCatalogItem(item, deadSymbolRegex) {
   return false;
 }
 
-function canonicalSymbolOf(token) {
+function canonicalSymbolOf(token: CatalogToken | null | undefined): string {
   return String(token && token.symbol || '').trim().replace(/^\$/, '').toUpperCase();
 }
 
-function chainContractKey(token, sentinelLower) {
+function chainContractKey(token: CatalogToken | null | undefined, sentinelLower: string): string {
   const chain = String(token && token.blockchain || '').trim().toLowerCase();
   const contract = String(token && token.contractAddress || '').trim().toLowerCase();
   if (!chain || !contract || contract === sentinelLower) return '';
@@ -43,17 +149,20 @@ function chainContractKey(token, sentinelLower) {
  * 把目录建立成三个查找表：assetId / 链:合约 / 主流符号。
  * 同一键只保留第一次出现（调用方传入顺序即优先级）。
  */
-export function buildCatalogIndex(list, { canonicalSymbols = CANONICAL_PRICE_SYMBOLS, sentinelLower = '' } = {}) {
-  const byAssetId = new Map();
-  const byChainContract = new Map();
-  const byCanonicalSymbol = new Map();
+export function buildCatalogIndex(
+  list: readonly CatalogToken[] | null | undefined,
+  { canonicalSymbols = CANONICAL_PRICE_SYMBOLS, sentinelLower = '' }: { canonicalSymbols?: ReadonlySet<string>; sentinelLower?: string } = {}
+): CatalogIndex {
+  const byAssetId = new Map<string, CatalogToken>();
+  const byChainContract = new Map<string, CatalogToken>();
+  const byCanonicalSymbol = new Map<string, CatalogToken>();
   for (const token of Array.isArray(list) ? list : []) {
     if (!token || !token.assetId) continue;
     byAssetId.set(String(token.assetId).toLowerCase(), token);
     const ccKey = chainContractKey(token, sentinelLower);
     if (ccKey && !byChainContract.has(ccKey)) byChainContract.set(ccKey, token);
     const symbol = canonicalSymbolOf(token);
-    if (canonicalSymbols.has(symbol) && token.price !== null && token.price > 0 && !byCanonicalSymbol.has(symbol)) {
+    if (canonicalSymbols.has(symbol) && isPositivePrice(token.price) && !byCanonicalSymbol.has(symbol)) {
       byCanonicalSymbol.set(symbol, token);
     }
   }
@@ -61,14 +170,17 @@ export function buildCatalogIndex(list, { canonicalSymbols = CANONICAL_PRICE_SYM
 }
 
 /** DexScreener pairs → 地址(小写) → 最高流动性交易对的价格。 */
-export function pickBestPairPrices(pairs) {
-  const priceByAddress = new Map();
+export function pickBestPairPrices(pairs: unknown): Map<string, number> {
+  const priceByAddress = new Map<string, number>();
   if (!Array.isArray(pairs)) return priceByAddress;
-  const bestLiquidity = new Map();
-  for (const pair of pairs) {
-    const address = String(pair && pair.baseToken && pair.baseToken.address || '').trim().toLowerCase();
+  const bestLiquidity = new Map<string, number>();
+  for (const rawPair of pairs) {
+    const pair = asRecord(rawPair);
+    const baseToken = pair ? asRecord(pair.baseToken) : null;
+    const address = String(baseToken && baseToken.address || '').trim().toLowerCase();
     const priceUsd = Number(pair && pair.priceUsd);
-    const liquidityUsd = Number(pair && pair.liquidity && pair.liquidity.usd || 0);
+    const liquidity = pair ? asRecord(pair.liquidity) : null;
+    const liquidityUsd = Number(liquidity && liquidity.usd || 0);
     if (!address || !Number.isFinite(priceUsd) || priceUsd <= 0) continue;
     if (liquidityUsd >= (bestLiquidity.get(address) ?? -1)) {
       bestLiquidity.set(address, liquidityUsd);
@@ -79,26 +191,29 @@ export function pickBestPairPrices(pairs) {
 }
 
 /** Prlscan 行情 → PRL 现价（缺失即 null）。 */
-export function parsePrlscanPrice(data) {
-  if (!data || data.price_usd === undefined) return null;
-  const price = Number(data.price_usd);
+export function parsePrlscanPrice(data: unknown): number | null {
+  const record = asRecord(data);
+  if (!record || record.price_usd === undefined) return null;
+  const price = Number(record.price_usd);
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
 /** Hyperliquid allMids → HYPE 现价（缺失即 null）。 */
-export function parseHyperliquidMidPrice(data, symbol = 'HYPE') {
-  if (!data || data[symbol] === undefined) return null;
-  const price = Number(data[symbol]);
+export function parseHyperliquidMidPrice(data: unknown, symbol = 'HYPE'): number | null {
+  const record = asRecord(data);
+  if (!record || record[symbol] === undefined) return null;
+  const price = Number(record[symbol]);
   return Number.isFinite(price) && price > 0 ? price : null;
 }
 
 /** Jupiter V2 xStock → mint/符号价格表与图标表。 */
-export function parseXStockCatalog(list) {
-  const byMint = Object.create(null);
-  const bySymbol = Object.create(null);
-  const icons = Object.create(null);
+export function parseXStockCatalog(list: unknown): XStockCatalog {
+  const byMint: Record<string, number> = Object.create(null);
+  const bySymbol: Record<string, number> = Object.create(null);
+  const icons: Record<string, string> = Object.create(null);
   if (!Array.isArray(list)) return { byMint, bySymbol, icons };
-  for (const item of list) {
+  for (const rawItem of list) {
+    const item = asRecord(rawItem);
     if (!item || !item.id) continue;
     const mint = String(item.id).trim().toLowerCase();
     const symbol = String(item.symbol || '').trim().toUpperCase();
@@ -113,27 +228,32 @@ export function parseXStockCatalog(list) {
 }
 
 /** Ref Finance token 列表 → 合约/符号图标表（跳过其自有 CDN 的失效图）。 */
-export function parseRefIconCatalog(data, sanitize = sanitizeHttpImageUrl) {
-  const byContract = Object.create(null);
-  const bySymbol = Object.create(null);
+export function parseRefIconCatalog(
+  data: unknown,
+  sanitize: (url: unknown) => string = sanitizeHttpImageUrl
+): IconTables {
+  const byContract: Record<string, string> = Object.create(null);
+  const bySymbol: Record<string, string> = Object.create(null);
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { byContract, bySymbol };
-  for (const [contractId, info] of Object.entries(data)) {
-    if (!info || typeof info !== 'object') continue;
+  for (const [contractId, rawInfo] of Object.entries(data as JsonRecord)) {
+    const info = asRecord(rawInfo);
+    if (!info) continue;
     const icon = sanitize(info.icon);
     if (!icon || /ref-new-1\.s3\.amazonaws\.com/i.test(icon)) continue;
     const id = String(contractId).trim().toLowerCase();
     if (id && !byContract[id]) byContract[id] = icon;
-    const symbol = canonicalSymbolOf(info);
+    const symbol = canonicalSymbolOf(info as CatalogToken);
     if (symbol && !bySymbol[symbol]) bySymbol[symbol] = icon;
   }
   return { byContract, bySymbol };
 }
 
 /** Ref Finance list-token-price → 合约价格表。 */
-export function parseRefPriceCatalog(data) {
-  const byContract = Object.create(null);
+export function parseRefPriceCatalog(data: unknown): Record<string, number> {
+  const byContract: Record<string, number> = Object.create(null);
   if (!data || typeof data !== 'object') return byContract;
-  for (const [contractId, info] of Object.entries(data)) {
+  for (const [contractId, rawInfo] of Object.entries(data as JsonRecord)) {
+    const info = asRecord(rawInfo);
     const price = Number(info && info.price);
     if (contractId && Number.isFinite(price) && price > 0) {
       byContract[String(contractId).trim().toLowerCase()] = price;
@@ -143,14 +263,18 @@ export function parseRefPriceCatalog(data) {
 }
 
 /** CoinGecko markets → 图标表与符号价格表（仅保留正数价格）。 */
-export function parseCoinGeckoMarkets(list, sanitize = sanitizeHttpImageUrl) {
-  const imageById = Object.create(null);
-  const imageBySymbol = Object.create(null);
-  const priceBySymbol = Object.create(null);
+export function parseCoinGeckoMarkets(
+  list: unknown,
+  sanitize: (url: unknown) => string = sanitizeHttpImageUrl
+): CoinGeckoMarkets {
+  const imageById: Record<string, string> = Object.create(null);
+  const imageBySymbol: Record<string, string> = Object.create(null);
+  const priceBySymbol: Record<string, number> = Object.create(null);
   if (!Array.isArray(list)) return { imageById, imageBySymbol, priceBySymbol };
-  for (const coin of list) {
-    if (!coin || typeof coin !== 'object') continue;
-    const symbol = canonicalSymbolOf(coin);
+  for (const rawCoin of list) {
+    const coin = asRecord(rawCoin);
+    if (!coin) continue;
+    const symbol = canonicalSymbolOf(coin as CatalogToken);
     const price = Number(coin.current_price);
     if (symbol && Number.isFinite(price) && price > 0 && !priceBySymbol[symbol]) priceBySymbol[symbol] = price;
     const image = sanitize(coin.image);
@@ -162,11 +286,22 @@ export function parseCoinGeckoMarkets(list, sanitize = sanitizeHttpImageUrl) {
   return { imageById, imageBySymbol, priceBySymbol };
 }
 
+/** parseKyberCatalog 选项。 */
+export interface ParseKyberCatalogOptions {
+  chainMap?: Readonly<Record<number, string>>;
+  sanitize?: (url: unknown) => string;
+  sentinelLower?: string;
+  deadSymbolRegex?: RegExp | null;
+  networkLabels?: Record<string, string>;
+  resolveLocalLogo?: ((token: { symbol: string }, registry?: TokenRegistry | null) => string) | null;
+  registry?: TokenRegistry | null;
+}
+
 /**
  * KyberSwap 代币列表 → 图标表 + Arc 图标表 + 发现代币（仅元数据，价格留空由回退链补）。
  * 只做整形，不臆造价格：`price` 一律 null，由 hydrate 阶段用真实行情填充。
  */
-export function parseKyberCatalog(rawTokens, {
+export function parseKyberCatalog(rawTokens: unknown, {
   chainMap = KYBER_CHAIN_MAP,
   sanitize = sanitizeHttpImageUrl,
   sentinelLower = '',
@@ -174,13 +309,14 @@ export function parseKyberCatalog(rawTokens, {
   networkLabels = {},
   resolveLocalLogo = null,
   registry = null
-} = {}) {
-  const iconBySymbol = Object.create(null);
-  const iconByContract = Object.create(null);
-  const arcLogoByContract = Object.create(null);
-  const discoveryTokens = [];
+}: ParseKyberCatalogOptions = {}): KyberCatalog {
+  const iconBySymbol: Record<string, string> = Object.create(null);
+  const iconByContract: Record<string, string> = Object.create(null);
+  const arcLogoByContract: Record<string, string> = Object.create(null);
+  const discoveryTokens: CatalogToken[] = [];
   if (!Array.isArray(rawTokens)) return { iconBySymbol, iconByContract, arcLogoByContract, discoveryTokens };
-  for (const raw of rawTokens) {
+  for (const rawToken of rawTokens) {
+    const raw = asRecord(rawToken);
     if (!raw || !raw.address || !raw.symbol) continue;
     const chain = chainMap[Number(raw.chainId)];
     if (!chain) continue;
@@ -213,18 +349,27 @@ export function parseKyberCatalog(rawTokens, {
   return { iconBySymbol, iconByContract, arcLogoByContract, discoveryTokens };
 }
 
+/** parseLifiArcCatalog 选项。 */
+export interface ParseLifiArcCatalogOptions {
+  sanitize?: (url: unknown) => string;
+  sentinelLower?: string;
+  resolveLocalLogo?: ((token: { symbol: string }, registry?: TokenRegistry | null) => string) | null;
+  registry?: TokenRegistry | null;
+}
+
 /** Li.Fi Arc 代币列表 → 合约价格表 / 图标表 / 发现代币。 */
-export function parseLifiArcCatalog(list, {
+export function parseLifiArcCatalog(list: unknown, {
   sanitize = sanitizeHttpImageUrl,
   sentinelLower = '',
   resolveLocalLogo = null,
   registry = null
-} = {}) {
-  const priceByContract = Object.create(null);
-  const logoByContract = Object.create(null);
-  const discoveryTokens = [];
+}: ParseLifiArcCatalogOptions = {}): LifiArcCatalog {
+  const priceByContract: Record<string, number> = Object.create(null);
+  const logoByContract: Record<string, string> = Object.create(null);
+  const discoveryTokens: CatalogToken[] = [];
   if (!Array.isArray(list)) return { priceByContract, logoByContract, discoveryTokens };
-  for (const raw of list) {
+  for (const rawItem of list) {
+    const raw = asRecord(rawItem);
     if (!raw || !raw.address || !raw.symbol) continue;
     const address = String(raw.address).trim();
     const addressLower = address.toLowerCase();
@@ -255,13 +400,16 @@ export function parseLifiArcCatalog(list, {
 }
 
 /** Arc 主网 DexScreener 交易对 → 合约价格表（按流动性最高者覆盖）。 */
-export function mergeArcDexPrices(priceByContract, pairs) {
+export function mergeArcDexPrices(priceByContract: Record<string, number>, pairs: unknown): Record<string, number> {
   if (!Array.isArray(pairs)) return priceByContract;
-  const bestLiquidity = Object.create(null);
-  for (const pair of pairs) {
-    const address = String(pair && pair.baseToken && pair.baseToken.address || '').trim().toLowerCase();
+  const bestLiquidity: Record<string, number> = Object.create(null);
+  for (const rawPair of pairs) {
+    const pair = asRecord(rawPair);
+    const baseToken = pair ? asRecord(pair.baseToken) : null;
+    const address = String(baseToken && baseToken.address || '').trim().toLowerCase();
     const priceUsd = Number(pair && pair.priceUsd);
-    const liquidityUsd = Number(pair && pair.liquidity && pair.liquidity.usd || 0);
+    const liquidity = pair ? asRecord(pair.liquidity) : null;
+    const liquidityUsd = Number(liquidity && liquidity.usd || 0);
     if (!address || !Number.isFinite(priceUsd) || priceUsd <= 0) continue;
     if (liquidityUsd >= (bestLiquidity[address] ?? -1)) {
       bestLiquidity[address] = liquidityUsd;
@@ -272,7 +420,7 @@ export function mergeArcDexPrices(priceByContract, pairs) {
 }
 
 /** 本地打包图标（优先级：符号精确内联图 → 前缀:符号 → 基符号 → 基符号X）。 */
-export function resolveLocalBundledLogo(token, registry) {
+export function resolveLocalBundledLogo(token: CatalogToken | null | undefined, registry: TokenRegistry | null | undefined): string {
   const localMap = registry && registry.LOCAL_TOKEN_ICON_MAP;
   if (!token || !localMap) return '';
   const rawTrim = String(token.symbol || '').trim().replace(/^\$/, '');
@@ -286,8 +434,8 @@ export function resolveLocalBundledLogo(token, registry) {
   else if (/^1000000[A-Z0-9]{2,}$/.test(base)) base = base.slice(7);
   else if (/^1000[A-Z0-9]{2,}$/.test(base)) base = base.slice(4);
   else if (/^K[A-Z0-9]{3,}$/.test(base)) base = base.slice(1);
-  const exactMap = registry.TOKEN_ICON_MAP && registry.TOKEN_ICON_MAP[symbolUpper];
-  if (Boolean(typeof exactMap === 'string' && exactMap.startsWith('data:image/'))) return exactMap;
+  const exactMap = registry && registry.TOKEN_ICON_MAP && registry.TOKEN_ICON_MAP[symbolUpper];
+  if (Boolean(typeof exactMap === 'string' && exactMap.startsWith('data:image/'))) return exactMap as string;
   const dexKey = dexPrefix && base ? `${dexPrefix}:${base}` : '';
   return (
     localMap[symbolUpper]
@@ -298,14 +446,23 @@ export function resolveLocalBundledLogo(token, registry) {
   );
 }
 
+/** resolveTokenLogo 上下文。 */
+export interface ResolveTokenLogoContext {
+  registry?: TokenRegistry | null;
+  nearFtIcons?: IconTables;
+  refIcons?: IconTables;
+  cgImages?: { imageById: Record<string, string>; imageBySymbol: Record<string, string> };
+  sanitize?: (url: unknown) => string;
+}
+
 /** 代币图标回退链：内置图 → 本地打包图 → 目录自带图 → NEAR FT 元数据 → Ref → CoinGecko。 */
-export function resolveTokenLogo(token, {
+export function resolveTokenLogo(token: CatalogToken | null | undefined, {
   registry = null,
   nearFtIcons = { byContract: {}, bySymbol: {} },
   refIcons = { byContract: {}, bySymbol: {} },
   cgImages = { imageById: {}, imageBySymbol: {} },
   sanitize = sanitizeHttpImageUrl
-} = {}) {
+}: ResolveTokenLogoContext = {}): string {
   if (!token) return '';
   const symbolRaw = String(token.symbol || '').trim().toUpperCase();
   const symbol = symbolRaw.replace(/^\$/, '');
@@ -332,7 +489,7 @@ export function resolveTokenLogo(token, {
 }
 
 /** Arc 原生币/包装币的别名符号（价格按基础资产比较）。 */
-export function priceLookupSymbol(token) {
+export function priceLookupSymbol(token: CatalogToken | null | undefined): string {
   const chain = String(token && token.blockchain || '').trim().toLowerCase();
   const symbol = canonicalSymbolOf(token);
   if (chain === 'arc' && symbol === 'WUSDC') return 'USDC';
@@ -344,14 +501,29 @@ export function priceLookupSymbol(token) {
   return symbol;
 }
 
+/** hydrateRegistryPrices 选项。 */
+export interface HydrateRegistryPricesOptions {
+  indexes: CatalogIndex;
+  aux?: PriceAuxResults | null;
+  sentinelLower?: string;
+  canonicalSymbols?: ReadonlySet<string>;
+  resolveLogo?: ((token: CatalogToken) => string) | null;
+}
+
 /**
  * 把真实行情填进注册表代币（回退链顺序固定，缺失保持 null）：
  * 1Click(assetId→链合约→主流符号) → NEAR Ref 合约价 → Solana DexScreener → Jupiter xStock
  * → Prlscan(PRL) → Hyperliquid(HYPE) → 1Click 别名/CoinGecko → Arc Li.Fi/DexScreener/Kyber。
  */
-export function hydrateRegistryPrices(tokens, { indexes, aux, sentinelLower = '', canonicalSymbols = CANONICAL_PRICE_SYMBOLS, resolveLogo = null } = {}) {
-  const updated = new Set();
-  const auxSafe = aux || {};
+export function hydrateRegistryPrices(tokens: readonly CatalogToken[] | null | undefined, {
+  indexes,
+  aux = null,
+  sentinelLower = '',
+  canonicalSymbols = CANONICAL_PRICE_SYMBOLS,
+  resolveLogo = null
+}: HydrateRegistryPricesOptions): { updated: Set<CatalogToken> } {
+  const updated = new Set<CatalogToken>();
+  const auxSafe: PriceAuxResults = aux || {};
   for (const token of Array.isArray(tokens) ? tokens : []) {
     if (!token || !token.assetId) continue;
     const assetLower = String(token.assetId).toLowerCase();
@@ -365,13 +537,13 @@ export function hydrateRegistryPrices(tokens, { indexes, aux, sentinelLower = ''
       || (ccKey ? indexes.byChainContract.get(ccKey) : null)
       || (canonicalSymbols.has(lookupSymbol) ? indexes.byCanonicalSymbol.get(lookupSymbol) : null)
       || null;
-    if (live && (live.price === null || !(live.price > 0)) && canonicalSymbols.has(lookupSymbol)) {
+    if (live && !isPositivePrice(live.price) && canonicalSymbols.has(lookupSymbol)) {
       const symbolFallback = indexes.byCanonicalSymbol.get(lookupSymbol);
-      if (symbolFallback && symbolFallback.price > 0) live = symbolFallback;
+      if (symbolFallback && isPositivePrice(symbolFallback.price)) live = symbolFallback;
     }
 
     if (live) {
-      if (live.price !== null && live.price > 0) {
+      if (isPositivePrice(live.price)) {
         token.price = live.price;
         token.priceUpdatedAt = live.priceUpdatedAt || null;
         updated.add(token);
@@ -395,7 +567,7 @@ export function hydrateRegistryPrices(tokens, { indexes, aux, sentinelLower = ''
 
     const dexPriceByMint = auxSafe.dexPriceByMint;
     if (chain === 'sol' && dexPriceByMint) {
-      const dsPrice = dexPriceByMint.get(contractLower) || dexPriceByMint.get(assetLower);
+      const dsPrice = dexPriceByMint.get(contractLower) || dexPriceByMint.get(assetLower) || 0;
       if (dsPrice > 0 && !updated.has(token)) {
         token.price = dsPrice;
         updated.add(token);
@@ -404,7 +576,7 @@ export function hydrateRegistryPrices(tokens, { indexes, aux, sentinelLower = ''
 
     const jup = auxSafe.jup || { byMint: {}, bySymbol: {}, icons: {} };
     if (chain === 'sol') {
-      const xStockPrice = jup.byMint[contractLower] || jup.byMint[assetLower] || jup.bySymbol[symbolUpper];
+      const xStockPrice = jup.byMint[contractLower] || jup.byMint[assetLower] || jup.bySymbol[symbolUpper] || 0;
       if (xStockPrice > 0 && !updated.has(token)) {
         token.price = xStockPrice;
         updated.add(token);
@@ -412,34 +584,34 @@ export function hydrateRegistryPrices(tokens, { indexes, aux, sentinelLower = ''
     }
     if (!token.logoURI && jup.icons[symbolUpper]) token.logoURI = sanitizeHttpImageUrl(jup.icons[symbolUpper]);
 
-    if (symbolUpper === 'PRL' && auxSafe.prlPrice > 0 && !updated.has(token)) {
-      token.price = auxSafe.prlPrice;
+    if (symbolUpper === 'PRL' && (auxSafe.prlPrice || 0) > 0 && !updated.has(token)) {
+      token.price = auxSafe.prlPrice as number;
       updated.add(token);
     }
-    if ((symbolUpper === 'HYPE' || symbolUpper === 'WHYPE') && auxSafe.hypePrice > 0 && !updated.has(token)) {
-      token.price = auxSafe.hypePrice;
+    if ((symbolUpper === 'HYPE' || symbolUpper === 'WHYPE') && (auxSafe.hypePrice || 0) > 0 && !updated.has(token)) {
+      token.price = auxSafe.hypePrice as number;
       updated.add(token);
     }
 
     if (!updated.has(token) && canonicalSymbols.has(lookupSymbol)) {
       const aliasLive = indexes.byCanonicalSymbol.get(lookupSymbol);
       const cgHit = (auxSafe.cg && (auxSafe.cg.priceBySymbol[symbolUpper] || auxSafe.cg.priceBySymbol[lookupSymbol])) || null;
-      if (aliasLive && aliasLive.price > 0) {
+      if (aliasLive && isPositivePrice(aliasLive.price)) {
         token.price = aliasLive.price;
         updated.add(token);
-      } else if (cgHit > 0) {
-        token.price = cgHit;
+      } else if ((cgHit || 0) > 0) {
+        token.price = cgHit as number;
         updated.add(token);
       }
     }
 
     if (chain === 'arc') {
       const arcPrice = (auxSafe.arcPrices || {})[contractLower];
-      if (arcPrice > 0 && !updated.has(token)) {
+      if ((arcPrice || 0) > 0 && !updated.has(token)) {
         token.price = arcPrice;
         updated.add(token);
       }
-      if (!token.logoURI && (auxSafe.arcLogos || {})[contractLower]) token.logoURI = auxSafe.arcLogos[contractLower];
+      if (!token.logoURI && (auxSafe.arcLogos || {})[contractLower]) token.logoURI = (auxSafe.arcLogos || {})[contractLower];
     }
 
     // 缺失就是 null：绝不写 0 或任何默认价。

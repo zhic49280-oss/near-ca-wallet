@@ -2,7 +2,7 @@
 // 依赖规则：ethers 与节点池（infra.createRpcPool）由调用方注入；本模块不 import UI / Domain / 旧全局。
 // 失败语义：确定性执行错误（revert / 余额不足 / nonce）→ fatal（不冷却节点、不换节点）；
 // 其余（超时/CORS/5xx）→ retry（冷却该节点并换下一个）。
-import { fatal, retry, success } from '../../infra/rpc-pool.mjs';
+import { fatal, retry, success } from '../../infra/rpc-pool.ts';
 import { EvmTransferError } from './transfer.ts';
 import { callEvmRpcMethod } from './rpc.mjs';
 

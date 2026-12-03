@@ -2,7 +2,7 @@
 // 统一复用 rpc-pool 的 `mapWithConcurrency`（并发上限、结果按输入顺序）与
 // `createSingleFlight`（同一 key 的在途请求只发一次），不再手写信号量或 `_xxxInFlight` 表。
 
-import { createSingleFlight, mapWithConcurrency } from './rpc-pool.mjs';
+import { createSingleFlight, mapWithConcurrency } from './rpc-pool.ts';
 
 /** 首屏并发上限：14 条链读全并发会挤满移动端连接池，4 条足够让首屏在 1 个往返组内完成。 */
 export const BALANCE_FANOUT_CONCURRENCY = 4;

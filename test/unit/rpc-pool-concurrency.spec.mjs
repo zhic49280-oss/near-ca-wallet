@@ -7,7 +7,7 @@ import {
   success,
   retry,
   fatal
-} from '../../src/infra/rpc-pool.mjs';
+} from '../../src/infra/rpc-pool.ts';
 
 describe('mapWithConcurrency：只读扇出的并发阀', () => {
   it('并发上限生效、结果顺序与输入一致、worker 收到下标', async () => {

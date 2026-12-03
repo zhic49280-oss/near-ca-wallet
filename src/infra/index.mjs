@@ -1,11 +1,11 @@
 // 基础设施层统一出口。旧脚本通过 scripts/build-infra.js 打成 src/infra.js（全局 NearCAInfra）后使用。
 export * from './http.mjs';
-export * from './rpc-pool.mjs';
+export * from './rpc-pool.ts';
 export * from './balance-fanout.mjs';
-export * from './prices.mjs';
-export * from './prices-catalog.mjs';
+export * from './prices.ts';
+export * from './prices-catalog.ts';
 export * from './prices-arc.mjs';
-export * from './oneclick.mjs';
+export * from './oneclick.ts';
 export * from './token-catalog.mjs';
 // 代币注册表（原 src/parts/token-registry/ 六片的唯一实现）：图标数据 / 本地图标 / 图标工具 /
 // 链元信息 / 图标解析渲染 / 代币表 / 索引。旧分片只保留 window.NearCATokens 引用转发的兼容 shim。

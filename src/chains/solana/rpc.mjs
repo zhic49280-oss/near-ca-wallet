@@ -2,7 +2,7 @@
 // 依赖规则：Chains 可以依赖 Infra（rpc-pool）；不依赖 UI / Domain；不做国际化（错误只带 code/消息，由旧层映射文案）。
 // 不产生假数据：RPC 没返回 result 一律按失败处理，绝不用默认值兜底成 "成功"。
 
-import { createJsonRpcCaller } from '../../infra/rpc-pool.mjs';
+import { createJsonRpcCaller } from '../../infra/rpc-pool.ts';
 
 /** 读方法默认 90s 冷却（与旧 020 节点池一致）。 */
 export const SOLANA_RPC_COOLDOWN_MS = 90_000;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createRpcPool, shouldCooldownHttpError } from '../../src/infra/rpc-pool.mjs';
+import { createRpcPool, shouldCooldownHttpError } from '../../src/infra/rpc-pool.ts';
 import {
   EVM_RPC_COOLDOWN_MS,
   callEvmJsonRpc,

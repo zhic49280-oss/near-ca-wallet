@@ -3,7 +3,7 @@
 //
 // 依赖规则：可以依赖 Infra（rpc-pool 的并发阀）；不依赖 UI / Domain；不读钱包、不碰私钥。
 // 所有读取失败一律返回 null（旧层据此标记 isLive:false 并回退默认 buffer，绝不返回 0 冒充实时值）。
-import { mapWithConcurrency } from '../../infra/rpc-pool.mjs';
+import { mapWithConcurrency } from '../../infra/rpc-pool.ts';
 import { bytesToBase64 } from '../utils/bytes.mjs';
 
 const DEFAULT_TIMEOUT_MS = 3500;
