@@ -9,8 +9,8 @@ import {
   INTENTS_FASTNEAR_API_URL,
   INTENTS_NEAR_RPC_ENDPOINTS,
   utf8ToBase64
-} from './intents-constants.mjs';
-import { fetchNearTokenMetadataOnChainClient } from './intents-tokens-meta.mjs';
+} from './intents-constants.ts';
+import { fetchNearTokenMetadataOnChainClient } from './intents-tokens-meta.ts';
 import type { NearRpcResponse } from './client-types.ts';
 
 // 同层 .mjs 的 1:1 调用契约：默认值会让 tsc 把可选参数推成 null 窄类型，这里按真实调用形状重新声明；

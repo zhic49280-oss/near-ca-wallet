@@ -151,7 +151,7 @@ test('v6.38-v6.40 UX Audit Fixes: Swap flip & origin change clear swap-amount-in
     // 多段路由守卫的字段口径由 Domain 唯一实现（shouldBlockNewSwap → hasPendingSwapFollowUp）；
     // 这里断言真实判定结果，而不是读 120 分片源码文本。
     const swapExecution = require('../src/domain/swap/execution.ts');
-    const swapRecovery = require('../src/domain/swap/recovery.mjs');
+    const swapRecovery = require('../src/domain/swap/recovery.ts');
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolDexSwap: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpEvmDexSwap: {} }), true);
     assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: {} }), true);
@@ -239,7 +239,7 @@ test('v6.39 UX Audit Fixes: Confidential Intents refresh does not fall through t
     uiController.renderSwapOrderCard();
     // 闪兑历史与订单卡都由 Preact 面板独占渲染（SwapHistoryPanel / SwapOrdersPanel）：
     // 旧层不再写 innerHTML，这里断言 Domain 行模型给出同样的内容。
-    const historyRow = require('../src/domain/swap/order-view.mjs').buildSwapHistoryRow(
+    const historyRow = require('../src/domain/swap/order-view.ts').buildSwapHistoryRow(
       { item: state.getActiveWallet().activityHistory[0], activeOrder: state.swap.activeOrder, t: (zh) => zh },
       { shortNameOf: (bc) => String(bc).toUpperCase(), formatAmount: (n) => String(n), shorten: (h) => String(h), relTime: '刚刚' }
     );

@@ -1,7 +1,7 @@
 // Domain 纯函数 · 换币（选择器）状态补丁：swap 与 limit 两条链路
 // 红线（AGENTS §4）：切币必须清空金额与旧报价，禁止跨币种残留。
 import { describe, it, expect } from 'vitest';
-import { planSwapTokenSelect, buildSwapQuoteClearedPatch } from '../../src/domain/swap/form-state.mjs';
+import { planSwapTokenSelect, buildSwapQuoteClearedPatch } from '../../src/domain/swap/form-state.ts';
 import { planLimitTokenSelect, buildLimitTokenSelectClearedPatch } from '../../src/domain/limit/token-select.ts';
 
 const NEAR_ID = 'nep141:wrap.near';

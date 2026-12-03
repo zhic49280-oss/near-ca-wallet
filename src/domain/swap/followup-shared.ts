@@ -1,7 +1,7 @@
 // Domain 层 · Swap 后续交付（Stage 2/3）描述符表的共享纯工具：
 // 常量、base-unit 解析、能力探测、到账增量取额、Gas 档位、Arc 目标判定与双语失败入口。
 // 不读 DOM / 不发请求 / 不碰钱包私钥；调用方注入 `deps.{t,contracts,intents,fromBaseUnits,toBaseUnits}`。
-import { resolveFollowUpGasReserveMode as resolveFollowUpGasReserveModeRaw } from './order-followup.mjs';
+import { resolveFollowUpGasReserveMode as resolveFollowUpGasReserveModeRaw } from './order-followup.ts';
 
 /** 双语翻译函数（UI 注入）。 */
 type TrFn = (zh: string, en: string) => string;

@@ -27,7 +27,7 @@ import { legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { SwapRouteInfoPanel } from '../components/SwapQuoteStatusPanel.jsx';
 import * as amountsDomain from '../../domain/amounts/index.mjs';
-import * as swapPlanDomain from '../../domain/swap/index.mjs';
+import * as swapPlanDomain from '../../domain/swap/index.ts';
 const root = globalThis;
 
   // 迁移期端口：仍是 surface 的实现（send 的余额读法 / limit 的视图刷新 / swap-exec 的订单 API）按名取用。

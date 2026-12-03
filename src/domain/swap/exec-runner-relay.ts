@@ -1,7 +1,7 @@
 // Domain 层 · Swap 超级聚合中继路由（SOL/EVM DEX ↔ Cross-Chain / Arc 委托）与直连 1Click 执行器。
 import { buildSwapActivityRecord } from './execution.ts';
 import { isOneClickRoute } from './route-plan.ts';
-import { buildPearlCrossChainFollowUp as buildPearlCrossChainFollowUpRaw } from './recovery.mjs';
+import { buildPearlCrossChainFollowUp as buildPearlCrossChainFollowUpRaw } from './recovery.ts';
 import { computeSolBridgeAmount, describeStageBalanceError } from './stage-amount.ts';
 import { classifyPearlOriginFollowUp } from './exec-sequence.ts';
 import { requireSwapTxHash, requireBridgeDeposit } from './exec-guard.ts';

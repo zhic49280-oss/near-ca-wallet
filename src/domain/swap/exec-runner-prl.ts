@@ -4,7 +4,7 @@
 // 失败一律走 recordSwapStageFailureAndThrow 落 follow-up（可续接），不在这里吞错或补默认金额。
 import { buildSwapActivityRecord as buildSwapActivityRecordRaw, planNep141DepositAmount as planNep141DepositAmountRaw } from './execution.ts';
 import { isOneClickRoute as isOneClickRouteRaw } from './route-plan.ts';
-import { buildDestDexFollowUp as buildDestDexFollowUpRaw, buildPearlBridgeFollowUp as buildPearlBridgeFollowUpRaw } from './recovery.mjs';
+import { buildDestDexFollowUp as buildDestDexFollowUpRaw, buildPearlBridgeFollowUp as buildPearlBridgeFollowUpRaw } from './recovery.ts';
 import { describeStageBalanceError } from './stage-amount.ts';
 import { planStageSweep } from './exec-sequence.ts';
 import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.ts';

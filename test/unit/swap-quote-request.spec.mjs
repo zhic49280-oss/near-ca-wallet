@@ -9,7 +9,7 @@ import {
   SWAP_IMPACT_HIGH_PCT,
   computeSwapPriceImpact,
   evaluateSwapImpactGate
-} from '../../src/domain/swap/price-impact.mjs';
+} from '../../src/domain/swap/price-impact.ts';
 
 const nearNative = { assetId: 'near:NEAR', blockchain: 'near', symbol: 'NEAR', decimals: 24 };
 const nearUsdc = { assetId: 'near:USDC', blockchain: 'near', symbol: 'USDC', contractAddress: 'usdc.near', decimals: 6 };

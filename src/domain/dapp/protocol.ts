@@ -15,9 +15,9 @@ import {
   decodeEvmApprovalCalldata,
   pruneEip712Types,
   resolveEvmChainByIdOrKey
-} from '../../chains/evm/dapp-request.mjs';
-import { handleDAppRpcRequest } from '../../chains/shared/dapp-router.mjs';
-import { serializeRpcError } from '../../chains/shared/dapp-request-core.mjs';
+} from '../../chains/evm/dapp-request.ts';
+import { handleDAppRpcRequest } from '../../chains/shared/dapp-router.ts';
+import { serializeRpcError } from '../../chains/shared/dapp-request-core.ts';
 
 /** 兼容旧入口：内置 DApp 浏览器允许 http 回环地址（本地开发服务器），其余规则与 Domain 策略完全一致。 */
 export function sanitizeDAppUrlWithLocalhost(rawInput: unknown): unknown {

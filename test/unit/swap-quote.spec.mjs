@@ -15,7 +15,7 @@ import {
   resolveSwapRouteBadgeText,
   validateSwapQuoteInput
 } from '../../src/domain/swap/quote-select.ts';
-import { buildSwapQuoteView, formatSwapFeePercent } from '../../src/domain/swap/quote-view.mjs';
+import { buildSwapQuoteView, formatSwapFeePercent } from '../../src/domain/swap/quote-view.ts';
 
 const zhT = (zh) => zh;
 const SOL_MINT = 'So11111111111111111111111111111111111111112';

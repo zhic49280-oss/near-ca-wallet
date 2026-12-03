@@ -21,8 +21,8 @@ import * as sendSheetFlow from './sheet-flow.ts';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 // 旧分片（070-evm / 071-evm-transfers）的薄 delegate 在浏览器通过 globalThis.NearCAExecution.evm
 // 取到 EVM Chains 唯一实现（链配置/RPC 选择、gas、回执与 revert 解码、余额/allowance 整形、Arc 归一）。
-import * as evmChains from '../../chains/evm/index.mjs';
-import * as chainsShared from '../../chains/shared/index-boot.mjs';
+import * as evmChains from '../../chains/evm/index.ts';
+import * as chainsShared from '../../chains/shared/index-boot.ts';
 
 export * from './send-asset.ts';
 export * from './dispatch.ts';
@@ -31,8 +31,8 @@ export * from './evm-transfer.ts';
 export * from './evm-call.ts';
 // 旧层（070-evm / DApp / WalletConnect 桥接）在 Chains 边界解析不透明签名能力、创建发送适配器后再调用 Domain；
 // 这里是给 UI 组合根（src/app/main.jsx）的受控转发出口，Domain 用例模块本身不 import src/chains。
-export { createEvmSignerCapability } from '../../chains/evm/signer.mjs';
-export { createEvmCallAdapter } from '../../chains/evm/adapter.mjs';
+export { createEvmSignerCapability } from '../../chains/evm/signer.ts';
+export { createEvmCallAdapter } from '../../chains/evm/adapter.ts';
 export { createLegacyEvmSender } from '../../chains/legacy/evm-send.mjs';
 export * from './pearl-transfer.ts';
 export * from './bitcoin-transfer.ts';

@@ -10,7 +10,7 @@ import {
   isSwapMaxSweepActive,
   normalizeSwapAmountText,
   planSwapAmountInput
-} from '../../src/domain/swap/form-state.mjs';
+} from '../../src/domain/swap/form-state.ts';
 
 const fullSwapState = () => ({
   fromAssetId: 'nep141:wrap.near',

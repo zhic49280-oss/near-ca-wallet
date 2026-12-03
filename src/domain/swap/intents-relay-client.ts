@@ -11,7 +11,7 @@ import {
   SOL_1CLICK_ASSET_ID,
   SOL_NATIVE_WSOL,
   isPrlAssetId
-} from './intents-constants.mjs';
+} from './intents-constants.ts';
 import { quoteRelayFromArcClient, quoteRelayToArcClient } from './intents-bridge-client.ts';
 import type {
   DexContractsPort,

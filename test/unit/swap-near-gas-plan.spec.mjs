@@ -6,7 +6,7 @@ import {
   resolveSwapNearGasRequirementPlan,
   resolveSwapNearRouteNeeds
 } from '../../src/domain/swap/execution.ts';
-import { resolveEffectiveAvailableBalance, scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
+import { resolveEffectiveAvailableBalance, scaleLiveGasUnits } from '../../src/domain/swap/amounts.ts';
 
 const fromBaseUnits = (raw, decimals) => {
   const s = String(raw);

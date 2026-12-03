@@ -5,7 +5,7 @@ import { createEvmCallAdapter } from '../../src/chains/evm/adapter.ts';
 import { executeEvmContractCallOnChain } from '../../src/domain/send/evm-call.ts';
 import { planSameChainSwapExecution } from '../../src/domain/swap/route-plan.ts';
 import { assessSwapRisk, isSwapHighSlippage } from '../../src/domain/swap/preflight.ts';
-import { buildSwapQuoteView } from '../../src/domain/swap/quote-view.mjs';
+import { buildSwapQuoteView } from '../../src/domain/swap/quote-view.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

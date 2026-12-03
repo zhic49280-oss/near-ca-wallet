@@ -14,7 +14,7 @@ vi.mock('../../src/app/store/useWalletStore.js', async (importOriginal) => {
 
 const { isPanelSlotRegistered, setPanelProps } = await import('../../src/app/store/useWalletStore.js');
 const { createSwapOrders } = await import('../../src/app/store/swap-orders.mjs');
-const orderViewDomain = await import('../../src/domain/swap/order-view.mjs');
+const orderViewDomain = await import('../../src/domain/swap/order-view.ts');
 
 const WALLET = {
   id: 'w1',

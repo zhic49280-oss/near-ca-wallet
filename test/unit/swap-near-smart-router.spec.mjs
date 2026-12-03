@@ -6,7 +6,7 @@ import {
   collectNearSmartRouterActions,
   parseNearSmartRouterData,
   quoteNearSmartRouterPath
-} from '../../src/domain/swap/near-smart-router.mjs';
+} from '../../src/domain/swap/near-smart-router.ts';
 
 const BASE_URL = 'https://smartrouter.ref.finance/findPath';
 const PRL = 'prl.omft.near';

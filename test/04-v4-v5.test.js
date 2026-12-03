@@ -406,7 +406,7 @@ test('v5.4 True Net Swap Output & Source Gating & Active Order Persistence / UX'
 
     // 卡片渲染已迁 Preact（src/app/components/SwapOrdersPanel.jsx）；旧层只推 State。
     // 这里断言 Domain 视图模型给出同样的可见性判定（autoBroadcasted 隐藏手动充值盒/二维码，失败时显示继续按钮）。
-    const orderViewModule = require('../src/domain/swap/order-view.mjs');
+    const orderViewModule = require('../src/domain/swap/order-view.ts');
     const cardView = orderViewModule.buildSwapActiveOrderView({
       order: state.swap.activeOrder,
       t: (zh) => zh

@@ -2,8 +2,8 @@
 // 只做三件事：广播结果是否真的拿到 txHash、桥订单是否拿到充值地址、失败码到双语文案的映射。
 // 不发网络、不签名、不碰私钥、不写存储；文案 `t` 由旧层注入，错误一律带稳定 code。
 
-import { shouldBlockNewSwap as shouldBlockNewSwapRaw } from './recovery.mjs';
-import { resolveEffectiveAvailableBalance as resolveEffectiveAvailableBalanceRaw } from './amounts.mjs';
+import { shouldBlockNewSwap as shouldBlockNewSwapRaw } from './recovery.ts';
+import { resolveEffectiveAvailableBalance as resolveEffectiveAvailableBalanceRaw } from './amounts.ts';
 
 type TrFn = (zh: string, en: string) => string;
 

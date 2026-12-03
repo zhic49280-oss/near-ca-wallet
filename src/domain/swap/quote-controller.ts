@@ -8,7 +8,7 @@ import {
   buildSwapFlipPatch,
   buildSwapFormResetPatch,
   buildSwapQuoteCancelPatch
-} from './form-state.mjs';
+} from './form-state.ts';
 import {
   createSwapQuoteRequestSnapshot as createSwapQuoteRequestSnapshotRaw,
   describeSwapQuoteFailure as describeSwapQuoteFailureRaw,
@@ -20,7 +20,7 @@ import {
   resolveCompositeRouteLabel as resolveCompositeRouteLabelRaw,
   resolveSwapRouteBadgeText as resolveSwapRouteBadgeTextRaw
 } from './quote-select.ts';
-import { buildSwapQuoteView as buildSwapQuoteViewRaw } from './quote-view.mjs';
+import { buildSwapQuoteView as buildSwapQuoteViewRaw } from './quote-view.ts';
 import { planSwapLiveGasPrefetch as planSwapLiveGasPrefetchRaw, resolveCrossChainRecipients as resolveCrossChainRecipientsRaw } from './route-plan.ts';
 import type {
   TokenMeta,

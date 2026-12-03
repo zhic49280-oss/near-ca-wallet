@@ -13,10 +13,10 @@ import {
   RELAY_PREFER_SIMPLE_TOLERANCE_BPS,
   ONE_CLICK_DIRECT_PREFIX_RE,
   resolveServiceFeeBps
-} from './relay-quotes.mjs';
+} from './relay-quotes.ts';
 import type { MaybeQuote, SwapQuotePayload, SwapTokenLike } from './client-types.ts';
 
-export * from './relay-quotes.mjs';
+export * from './relay-quotes.ts';
 
 /** 跨链组合路由分支（判定顺序即旧 080 的 if 顺序）。 */
 export const RELAY_EXEC_BRANCH = Object.freeze({

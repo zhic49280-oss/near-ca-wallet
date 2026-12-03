@@ -20,8 +20,8 @@ const root = globalThis;
     if (_boot) return Promise.resolve(_boot);
     if (_bootPromise) return _bootPromise;
     _bootPromise = Promise.all([
-      import('../../domain/swap/intents-api-boot.mjs'),
-      import('../../domain/swap/intents-hosts-boot.mjs')
+      import('../../domain/swap/intents-api-boot.ts'),
+      import('../../domain/swap/intents-hosts-boot.ts')
     ]).then(([apiMod, hostsMod]) => {
       _boot = {
         createIntentsApiWithHostFactory: apiMod.createIntentsApiWithHostFactory,

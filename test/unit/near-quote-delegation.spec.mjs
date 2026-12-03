@@ -3,12 +3,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as refDexChains from '../../src/chains/near/ref-dex.ts';
 import * as realInfra from '../../src/infra/index.mjs';
-import * as swapIndex from '../../src/domain/swap/index.mjs';
-import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';
-import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.mjs';
-import { resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';
-import { parseNearSmartRouterData, buildNearSmartRouterUrl, quoteNearSmartRouterPath } from '../../src/domain/swap/near-smart-router.mjs';
-import { pickBestNearPairQuote } from '../../src/domain/swap/near-pair.mjs';
+import * as swapIndex from '../../src/domain/swap/index.ts';
+import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
+import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.ts';
+import { resolveAssetDecimals } from '../../src/domain/swap/amounts.ts';
+import { parseNearSmartRouterData, buildNearSmartRouterUrl, quoteNearSmartRouterPath } from '../../src/domain/swap/near-smart-router.ts';
+import { pickBestNearPairQuote } from '../../src/domain/swap/near-pair.ts';
 
 const intents = createIntentsApi({
   root: {},

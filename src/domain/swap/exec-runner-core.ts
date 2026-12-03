@@ -9,7 +9,7 @@ import {
 } from './preflight.ts';
 import type { SwapImpactLike } from './preflight.ts';
 import { shouldBlockThirdPartySwap } from './route-plan.ts';
-import { shouldBlockNewSwap } from './recovery.mjs';
+import { shouldBlockNewSwap } from './recovery.ts';
 import { resolveExecStageKeys, createSwapExecJournal } from './exec-sequence.ts';
 import type { StageKeyLike } from './exec-sequence.ts';
 import {

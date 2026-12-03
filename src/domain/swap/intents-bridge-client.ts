@@ -5,7 +5,7 @@
 // 金额（amount / amountOut）在所有阶段原样传递，不在这里做单位换算。
 
 import * as relayExecDefault from './relay-exec.ts';
-import { INTENTS_DEFAULT_TIMEOUT_MS, INTENTS_EVM_NATIVE_SENTINEL } from './intents-constants.mjs';
+import { INTENTS_DEFAULT_TIMEOUT_MS, INTENTS_EVM_NATIVE_SENTINEL } from './intents-constants.ts';
 import type {
   BridgeInfraPort,
   DexContractsPort,

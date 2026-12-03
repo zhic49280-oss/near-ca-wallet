@@ -12,8 +12,8 @@ import {
   SOL_1CLICK_ASSET_ID,
   SOL_NATIVE_WSOL,
   extractNearTokenContract
-} from './intents-constants.mjs';
-import { mergeAbortSignal } from './intents-near-pair-client.mjs';
+} from './intents-constants.ts';
+import { mergeAbortSignal } from './intents-near-pair-client.ts';
 import type {
   DexContractsPort,
   MaybeQuote,

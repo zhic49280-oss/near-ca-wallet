@@ -3,7 +3,7 @@
 import {
   getContractsLib, getCryptoLib, buildRpcError,
   normalizeOriginLabel, ensureApproval, ensureDAppWalletReadyAsync, ensureBiometricAuth
-} from '../shared/dapp-request-core.mjs';
+} from '../shared/dapp-request-core.ts';
 import type { DappRequest, DappRequestCtx } from '../shared/dapp-request-core.ts';
 
 /** DApp 请求体（method + params 来自页面，其余字段原样透传）。 */

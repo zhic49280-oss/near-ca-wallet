@@ -1,6 +1,6 @@
 // Domain 层 · Swap 执行路由共用收口与目标链 Follow-up 构建器（纯编排，无私钥/DOM/直接 RPC）。
 import { buildSwapActivityRecord } from './execution.ts';
-import { buildSwapOrder as buildSwapOrderRaw, buildSwapFollowUpFailure as buildSwapFollowUpFailureRaw, buildDestDexFollowUp as buildDestDexFollowUpRaw } from './recovery.mjs';
+import { buildSwapOrder as buildSwapOrderRaw, buildSwapFollowUpFailure as buildSwapFollowUpFailureRaw, buildDestDexFollowUp as buildDestDexFollowUpRaw } from './recovery.ts';
 import type { SwapExecContext, SwapExecPorts, SwapQuote, SwapSourcedQuote, SwapTxResult } from './exec-runner-types.ts';
 
 type TrFn = (zh: string, en: string) => string;

@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useEffect } from 'preact/hooks';
 import { useI18n, useLang, useWalletState } from '../store/useWalletStore.js';
-import { buildSwapActiveOrderView } from '../../domain/swap/order-view.mjs';
+import { buildSwapActiveOrderView } from '../../domain/swap/order-view.ts';
 import { StatusBadge } from './ui/StatusBadge.jsx';
 
 /**

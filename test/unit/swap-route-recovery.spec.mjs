@@ -16,7 +16,7 @@ import {
   buildSwapOrder,
   isSwapStatusTerminal,
   shouldBlockNewSwap
-} from '../../src/domain/swap/recovery.mjs';
+} from '../../src/domain/swap/recovery.ts';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const nearNative = { assetId: 'near:NEAR', blockchain: 'near', symbol: 'NEAR', decimals: 24 };

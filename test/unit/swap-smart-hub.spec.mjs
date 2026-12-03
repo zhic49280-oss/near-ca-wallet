@@ -2,9 +2,9 @@
 // + 客户端端到端接线（注入的 1Click 与 Ref 报价端口，已知答案金额）。
 import { describe, expect, it, vi } from 'vitest';
 import { quoteSmartHubRouteClient } from '../../src/domain/swap/intents-smarthub-client.ts';
-import { quoteRawOneClickClient } from '../../src/domain/swap/intents-oneclick-client.mjs';
-import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.mjs';
-import { fromBaseUnits, resolveAssetDecimals } from '../../src/domain/swap/amounts.mjs';
+import { quoteRawOneClickClient } from '../../src/domain/swap/intents-oneclick-client.ts';
+import { resolveOneClickAssetId } from '../../src/domain/swap/intents-constants.ts';
+import { fromBaseUnits, resolveAssetDecimals } from '../../src/domain/swap/amounts.ts';
 import {
   SMART_HUB_POOLS,
   SMART_HUB_USDC_CONTRACT,

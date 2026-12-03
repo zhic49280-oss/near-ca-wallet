@@ -25,12 +25,12 @@ import * as wcPairing from './wc-pairing.mjs';
 import * as wcSession from './wc-session.mjs';
 import * as wcRequest from './wc-request.ts';
 import * as wcRequestFlow from './wc-request-flow.mjs';
-import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
+import * as wcEvmSigner from '../../chains/evm/wc-signer.ts';
 import * as wcSolanaSigner from '../../chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../chains/near/wc-signer.ts';
 // WalletConnect 端口工厂（Domain↔Chains 组合根的唯一实现）：由本出口转发给旧分片 230，
 // 与 wcChains 同一模式，Domain 用例模块本身不 import src/chains。
-import * as wcEvmPorts from '../../chains/evm/wc-ports.mjs';
+import * as wcEvmPorts from '../../chains/evm/wc-ports.ts';
 import * as wcSolanaPorts from '../../chains/solana/wc-ports.ts';
 import * as wcNearPorts from '../../chains/near/wc-ports.ts';
 import * as onboarding from './onboarding.mjs';

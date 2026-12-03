@@ -8,7 +8,7 @@ import {
   hexToBytes,
   isDeterministicEstimateError
 } from '../evm/transfer.ts';
-import { EVM_ALLOWANCE_ABI, EVM_APPROVE_ABI, EVM_ZERO_RESET_APPROVE_TOKENS } from '../evm/call.mjs';
+import { EVM_ALLOWANCE_ABI, EVM_APPROVE_ABI, EVM_ZERO_RESET_APPROVE_TOKENS } from '../evm/call.ts';
 
 export function createLegacyEvmSender({
   ethers,

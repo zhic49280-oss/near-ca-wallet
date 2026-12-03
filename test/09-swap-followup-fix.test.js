@@ -271,7 +271,7 @@ test('P1-5 startOrderStatusPolling timeout preserves SwapActiveOrderPanel VDOM a
           'Legacy must NOT write #swap-order-status textContent (SwapOrdersPanel owns the card DOM)'
         );
         // 超时文案由 Domain 视图模型给出、Preact 面板渲染：断言 Domain 输出与订单状态一致。
-        const timedOutView = require('../src/domain/swap/order-view.mjs').buildSwapActiveOrderView({
+        const timedOutView = require('../src/domain/swap/order-view.ts').buildSwapActiveOrderView({
           order: state.swap.activeOrder,
           t: (zh, en) => en || zh
         });
