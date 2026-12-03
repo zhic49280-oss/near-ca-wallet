@@ -210,6 +210,8 @@ test.describe('Perps 资金 sheet 渲染 Preact 独占（真实浏览器）', { 
     await cdp.evalJs(`localStorage.setItem('near_ca_vault_dev', '1')`);
 
     await cdp.send('Page.navigate', { url: baseUrl });
+    await waitForEval(cdp, `Boolean(window.__TEST_HOOKS__?.ready)`, 12000, 'app boot hooks');
+    await cdp.evalJs(`window.__TEST_HOOKS__.ensureFeature('perps').then(() => true)`);
     await waitForEval(
       cdp,
       `Boolean(window.__TEST_HOOKS__?.ready) && Boolean(window.__TEST_HOOKS__.state)

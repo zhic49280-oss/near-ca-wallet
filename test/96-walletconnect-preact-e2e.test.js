@@ -299,7 +299,9 @@ test.describe('E2E 96 · WalletConnect 配对/审批弹窗 Preact 独占渲染�
     await cdp.clickReal('#btn-confirm-import-wallet');
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
-    // 2. 注入假 WalletConnect 会话 + 打开弹窗 + 监视签名端口
+    // 2. 按需加载 hub-tools（WalletConnect），再注入会话 + 打开弹窗 + 监视签名端口
+    await cdp.evalJs(`window.__TEST_HOOKS__.ensureFeature('hub-tools').then(() => true)`);
+    await cdp.waitFor(`Boolean(document.getElementById('sheet-walletconnect'))`, 5000, 'wc sheet mounted');
     await cdp.evalJs(`(() => {
       const hooks = window.__TEST_HOOKS__;
       const st = hooks.state;

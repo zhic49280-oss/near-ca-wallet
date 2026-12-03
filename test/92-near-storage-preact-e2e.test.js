@@ -339,7 +339,9 @@ test.describe('E2E 33 · NEAR 存储押金面板 Preact 独占渲染', { skip: !
     await cdp.clickReal('#btn-confirm-import-wallet');
     await cdp.waitFor(`!document.getElementById('view-wallet')?.classList.contains('hidden')`, 8000, 'home view visible');
 
-    // 2. 记录 #near-storage-list 上的 innerHTML 写入：旧分片自建列表必然先写 innerHTML，一次都不出现即证明只有 Preact 写 DOM。
+    // 2. 加载 Hub 工具分包并等待 #near-storage-list 挂载后记录 innerHTML 写入
+    await cdp.evalJs(`window.__TEST_HOOKS__.ensureFeature('hub-tools').then(() => true)`);
+    await cdp.waitFor(`Boolean(document.getElementById('near-storage-list'))`, 5000, 'near-storage-list mounted');
     await cdp.evalJs(`(() => {
       const host = document.getElementById('near-storage-list');
       window.__e2e33HtmlWrites = [];

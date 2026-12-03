@@ -347,7 +347,9 @@ test.describe('E2E 34 · NEAR 密钥面板 Preact 独占渲染', { skip: !browse
     walletNearAccount = walletInfo.account;
     walletNearKey = walletInfo.pub;
 
-    // 2. 记录 #near-keys-list 的 innerHTML 写入：旧分片若自建列表必然先写 innerHTML，0 次即证明只有 Preact 写 DOM
+    // 2. 加载 Hub 工具分包并等待 #near-keys-list 挂载后记录 innerHTML 写入：0 次即证明只有 Preact 写 DOM
+    await cdp.evalJs(`window.__TEST_HOOKS__.ensureFeature('hub-tools').then(() => true)`);
+    await cdp.waitFor(`Boolean(document.getElementById('near-keys-list'))`, 5000, 'near-keys-list mounted');
     await cdp.evalJs(`(() => {
       const host = document.getElementById('near-keys-list');
       window.__e2e34HtmlWrites = [];

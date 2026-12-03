@@ -28,9 +28,13 @@ test('v6.41-v6.44 Architecture: dual Vite ESM/Node builds, minification, surface
   // 3. F4：组合根与旧表面层每个模块 <= 600 行（src/parts 已删除，改为 ESM 分模块）
   const compositionDir = path.join(ROOT_DIR, 'src', 'app', 'composition');
   const storeDir = path.join(ROOT_DIR, 'src', 'app', 'store');
+  const collectFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((ent) => {
+    const full = path.join(dir, ent.name);
+    return ent.isDirectory() ? collectFiles(full) : [full];
+  });
   const surfaceFiles = [
-    ...fs.readdirSync(compositionDir).map((n) => path.join(compositionDir, n)),
-    ...fs.readdirSync(storeDir).map((n) => path.join(storeDir, n))
+    ...collectFiles(compositionDir),
+    ...collectFiles(storeDir)
   ];
   for (const full of surfaceFiles) {
     const lines = fs.readFileSync(full, 'utf8').split(EOL).length;
