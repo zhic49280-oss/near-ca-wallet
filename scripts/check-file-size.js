@@ -4,7 +4,9 @@
  * B5 文件体积门禁（单文件职责的机械底线）。
  *
  * 规则：
- * - 新分层 src/{app,domain,chains,infra} 源码：硬上限 600 行（超过直接失败），目标 300 行（超过只警告）。
+ * - 新分层 src/{app,domain,chains,infra} 源码：硬上限 1200 行（超过直接失败），目标 600 行（超过只警告）。
+ *   历史：原硬上限 600 是「出现 1MB 单文件」后的止血阈值；TS 类型注解会让同逻辑文件涨 45~60%，
+ *   600 行会把「为类型而拆文件」变成强制约束，故 2026-12-03 经用户确认放宽到 1200/600。
  * - src/parts legacy 分片：单文件硬上限 60KB（61440 bytes），超过直接失败。
  * - 生成文件不参与检查（index.html、拼接产物 src/*.js、src/framework-ui.js、src/jsqr-lazy.js）。
  * - 存量豁免（grandfather）锁死在 APPROVED_GRANDFATHERED 常量里：只有门禁落地时已存在的两条，
@@ -22,17 +24,17 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const BASELINE_PATH = path.join(ROOT_DIR, 'docs', 'file-size-baseline.json');
 
 const LAYER_DIRS = ['src/app', 'src/domain', 'src/chains', 'src/infra'];
-// 新代码会逐步加 TypeScript（docs/ARCHITECTURE.md），.ts/.tsx/.mts/.cts 同样受 600 行硬上限约束。
+// 新代码会逐步加 TypeScript（docs/ARCHITECTURE.md），.ts/.tsx/.mts/.cts 同样受 1200 行硬上限约束。
 const LAYER_SOURCE_RE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PARTS_DIR = 'src/parts';
-const LAYER_HARD_LIMIT_LINES = 600;
-const LAYER_WARN_LINES = 300;
+const LAYER_HARD_LIMIT_LINES = 1200;
+const LAYER_WARN_LINES = 600;
 const PARTS_HARD_LIMIT_BYTES = 60 * 1024;
 
 /**
- * 已审批的存量超大文件（frozen 常量）：门禁落地时只有这两个文件超 600 行。
+ * 已审批的存量超大文件（frozen 常量）：门禁落地时只有这两个文件超当时阈值。
  * - 允许减少行数上限、允许删除条目（拆分完成后）；
- * - 禁止新增路径（新文件必须 <= 600 行）、禁止提高行数（不能靠改基线放松门禁）。
+ * - 禁止新增路径（新文件必须 <= 1200 行）、禁止提高行数（不能靠改基线放松门禁）。
  */
 const APPROVED_GRANDFATHERED = Object.freeze(
   new Map([

@@ -73,6 +73,7 @@
 
 ### 10.2 工作方式
 - **一次只改一层、一个需求**；开工前先给出方案并等待用户确认，**未经确认不得选择或更换框架、新增依赖、调整目录结构**。
+- **文件体积门禁（2026-12-03 放宽）**：`src/{app,domain,chains,infra}` 单文件硬上限 **1200 行**、600 行只警告（原 600 行硬上限是「出现 1MB 单文件」后的止血值；TS 类型注解会让同逻辑文件涨 45~60%，过紧的阈值会逼出「为类型而拆文件」）。`src/parts` legacy 分片 60 KB 硬上限不变。门禁脚本：`scripts/check-file-size.js`。
 - **修 bug 必须先写一个能复现的失败测试**，再修复，修复后测试变绿并运行 `npm test`；没有复现测试的 bug 修复不算完成。
 - **测试质量红线**：新增测试必须调用真实函数并断言运行结果，关键逻辑（地址派生、签名、金额与手续费）使用公开测试向量或已知答案对照；**严禁**新增“读取源码文件再检查是否包含某段文字”的测试来冒充行为验证；严禁为了让测试通过而修改断言。
 - 完成后用通俗中文说明：改了哪些文件、为什么、如何验证；发现需要跨层改动或超出范围时先停下来询问。
@@ -91,6 +92,22 @@
 - **E2E 的 Chrome profile 是最大磁盘占用源**：每个 E2E 测试文件每次运行都会在 `%TEMP%` 建 `nexus-e2e*` 用户数据目录（单次约 10–15 MB，长跑累积可达数 GB）。测试 `after` 钩子里的删除在 Windows 上常因 Chrome 未完全退出而失败（文件被锁），因此：
   - 测试侧 `fs.rmSync(..., { maxRetries: 8, retryDelay: 150 })`（已全量加上）；
   - 兜底靠 `npm run clean:dev` 清扫 10 分钟前的残留（已内置）。
+
+### 11.1 每轮收尾必做（AI 助手硬性清单，2026-12-03 因反复忘记而固化）
+
+> 背景：多次出现「跑完一批就忘记清，C 盘从 20G 掉到 16G」以及「`clean:dev` 把我正在用的子代理 worktree 一起删」。以下步骤不是建议，是每轮结束的完成定义。
+
+1. **跑 E2E 超过 2 次 → 必须清 Chrome profile**（单个 10–35 MB，250 个就是 3.4 GB）：
+   `cd "$LOCALAPPDATA/Temp" && find . -maxdepth 1 -name 'nexus-e2e*' -type d -mmin +3 -print0 | xargs -0 rm -rf`
+   （用 `-mmin +3` 而不是 `clean:dev`，避免误删正在运行的测试。）
+2. **有子代理在跑时禁止执行 `npm run clean:dev`**：它会把**所有** worktree 一起删（含正在使用的），必须等子代理全部结束后再跑；无子代理时它是首选（会先解 `node_modules` 链接）。
+3. **子代理 worktree 建在主仓外**（如 `E:\vscode\near-ca-wallet-wt-<topic>`），不要堆在 `.worktrees/`；结束顺序固定：`node -e "fs.unlinkSync(worktree/node_modules)"` 解链接 → `rm -rf` 目录 → `git worktree prune`。
+4. **临时文件只写 `$TMPDIR` 或 `.hermes/`**（已被 gitignore），收尾 `rm -f .hermes/*.log .hermes/*.bak`。
+5. **派单必带清理**：给子代理的指令里必须写明「结束前删自己的临时文件 + 不要删 worktree（由派单方清理）」，否则它会把 build 产物留在 worktree 里。
+6. **每轮结束自检三条**（都要看到输出）：
+   - `ls -d "$LOCALAPPDATA/Temp"/nexus-e2e* 2>/dev/null | wc -l`（应 < 20）
+   - `du -sh .hermes`（应 < 5 MB）
+   - `df -h /c | tail -1`（可用空间不应比本轮开始时少 1 GB 以上）
 
 ## 12. 四层架构最终形态（2026-12-02 迁移完成）
 
