@@ -9,7 +9,7 @@ import {
 } from '../../src/infra/staking-pools.mjs';
 import * as infra from '../../src/infra/index.mjs';
 import * as chainsShared from '../../src/chains/shared/index.mjs';
-import { CONTRACTS_BRIDGE } from '../../src/chains/shared/contracts.mjs';
+import { CONTRACTS_BRIDGE } from '../../src/chains/shared/contracts.ts';
 import { createNearStakingContractsHost } from '../../src/chains/near/staking-contracts-host.mjs';
 
 CONTRACTS_BRIDGE.bindContractsHost({

@@ -110,7 +110,7 @@ import {
   toggleHomeDustAssets,
   tokenDetailAction
 } from '../store/wallet-host.mjs';
-import { api as contractsApi } from '../../chains/shared/contracts-surface.mjs';
+import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
 import {
   getContractsDomainPorts,
   installBootContractsDomainPorts as installContractsDomainPorts,

@@ -7,4 +7,4 @@ export * from './wallet-keys.mjs';
 export * from './staking-positions.mjs';
 export * from './gas-bridge.mjs';
 // 旧分片 chain-contracts 的宿主编排（C-SHELL 收口，删除 src/parts 后随之收敛）。
-export * from './contracts-host.mjs';
+export * from './contracts-host.ts';

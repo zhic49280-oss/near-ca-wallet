@@ -51,7 +51,7 @@ import {
   planStageSweep,
   planSwapExecSequence
 } from '../../domain/swap/exec-sequence.mjs';
-import { api as contractsApi } from '../../chains/shared/contracts-surface.mjs';
+import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
 
 function lazyHookMount(featureName, panelKey) {
   return (containerEl, props = {}) => {

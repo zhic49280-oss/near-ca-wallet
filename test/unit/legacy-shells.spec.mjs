@@ -14,8 +14,8 @@ import * as bitcoinChains from '../../src/chains/bitcoin/index.mjs';
 import * as evmRegistry from '../../src/chains/evm/registry.mjs';
 import { deriveAllChainKeysAsync } from '../../src/infra/crypto/derive.mjs';
 import * as nearRefDex from '../../src/chains/near/ref-dex.mjs';
-import { createContractsHosts } from '../../src/chains/shared/contracts-host.mjs';
-import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.mjs';
+import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
+import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';
 import * as chainsShared from '../../src/chains/shared/index.mjs';
 import * as infraMod from '../../src/infra/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
@@ -245,7 +245,7 @@ describe('已下沉函数的已知答案（经旧出口调用真实宿主）', (
 });
 
 describe('结构红线（F4）：旧分片已删除，chain-contracts / near-intents 只剩表面层模块', () => {
-  const SURFACE = ['src/chains/shared/contracts-surface.mjs', 'src/app/store/intents.mjs'];
+  const SURFACE = ['src/chains/shared/contracts-surface.ts', 'src/app/store/intents.mjs'];
 
   it('src/parts 已整体删除，拼接构建不再是唯一实现入口', () => {
     expect(fs.existsSync(path.join(ROOT, 'src', 'parts'))).toBe(false);

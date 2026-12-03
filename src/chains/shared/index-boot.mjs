@@ -5,4 +5,4 @@ export * from './rpc-pools.mjs';
 export * from './wallet-keys.mjs';
 export * from './staking-positions.mjs';
 export * from './gas-bridge.mjs';
-export * from './contracts-host-boot.mjs';
+export * from './contracts-host-boot.ts';

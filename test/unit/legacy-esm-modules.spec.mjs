@@ -7,8 +7,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.mjs';
-import { createContractsHosts } from '../../src/chains/shared/contracts-host.mjs';
+import { CONTRACTS_BRIDGE, bindContractsHost } from '../../src/chains/shared/contracts.ts';
+import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { getEthersLib as getDappEthersLib } from '../../src/chains/shared/dapp-request-core.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.mjs';

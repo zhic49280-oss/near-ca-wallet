@@ -9,7 +9,7 @@ import {
   HL_SIGNATURE_CHAIN_ID
 } from './constants.mjs';
 import { writeU64BE, msgpackEncode } from './msgpack.mjs';
-import { api as contractsApi } from '../shared/contracts-surface.mjs';
+import { api as contractsApi } from '../shared/contracts-surface.ts';
 
 function readGlobal(name) {
   try {

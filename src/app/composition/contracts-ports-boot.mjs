@@ -4,7 +4,7 @@ import {
   attachContractsSubHosts,
   getContractsDomainPorts,
   registerContractsDomainPorts
-} from '../../chains/shared/contracts-surface.mjs';
+} from '../../chains/shared/contracts-surface.ts';
 import * as amountsBalanceGuard from '../../domain/amounts/balance-guard.mjs';
 import * as amountsBaseUnits from '../../domain/amounts/base-units.mjs';
 import * as amountsGasPlan from '../../domain/amounts/gas-plan.mjs';

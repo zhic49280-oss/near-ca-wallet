@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowJs": true,
+    "checkJs": false,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "types": []
+  },
+  "include": ["src/chains/shared/contracts.ts", "src/chains/shared/contracts-runtime.ts", "src/chains/shared/contracts-host.ts", "src/chains/shared/contracts-host-boot.ts", "src/chains/shared/contracts-surface.ts"]
+}
