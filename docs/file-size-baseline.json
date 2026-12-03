@@ -16,11 +16,5 @@
       "maxLines": 604
     }
   ],
-  "entries": [
-    {
-      "file": "src/app/sheets/ToolsAndChainSheets.jsx",
-      "lines": 665,
-      "reason": "门禁落地时的存量单体 sheet（钱包管理 + 链工具 + 部分工具面板）；冻结在 665 行，拆分后必须删除此条。"
-    }
-  ]
+  "entries": []
 }

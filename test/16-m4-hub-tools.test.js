@@ -51,7 +51,13 @@ test('M4.2: Developer jargon sanitized across NEAR Keys, SOL Rent, NEAR Storage,
     'src/app/store/hub-wiring.mjs',
     'src/domain/wallet/wc-core.mjs',
     'src/domain/wallet/wc-flow.mjs',
-    'src/app/sheets/ToolsAndChainSheets.jsx'
+    'src/app/sheets/ToolsAndChainSheets.jsx',
+    'src/app/sheets/MiningProSheet.jsx',
+    'src/app/sheets/WalletAccountSheets.jsx',
+    'src/app/sheets/ChainUtilitySheets.jsx',
+    'src/app/sheets/DAppAndWcSheets.jsx',
+    'src/app/sheets/PerpToolsSheets.jsx',
+    'src/app/sheets/EarnStakeSheet.jsx'
   ];
 
   for (const rel of filesToCheck) {

@@ -507,7 +507,10 @@ test('Arbitrum ERC-20 gasLimit no longer inflated to 600k, zero priority fee pre
         globalThis.__NEARCA_PERP_FUNDING_PANEL__ = prevPanelBridge;
       }
 
-      const sheetsSrc = fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/ToolsAndChainSheets.jsx'), 'utf8');
+      const sheetsSrc =
+        fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/ToolsAndChainSheets.jsx'), 'utf8') +
+        '\n' +
+        fs.readFileSync(path.join(ROOT_DIR, 'src/app/sheets/PerpToolsSheets.jsx'), 'utf8');
 // INVARIANT(B)：亡灵代码回潮门禁——已删的冗余 ETH 行/桥接提示不得回归。
       assert.equal(sheetsSrc.includes('perp-arb-eth-avail'), false);
       assert.equal(sheetsSrc.includes('perp.arbBridgeNotice'), false);

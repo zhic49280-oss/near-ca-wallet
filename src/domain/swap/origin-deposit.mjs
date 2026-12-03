@@ -2,7 +2,7 @@
 // 真实构建/签名/广播由上层注入的 Chains 端口执行（NEAR/EVM/Solana/Pearl/Bitcoin transfer.mjs），
 // 这里只决定“哪条路径 + 需要哪些参数”，并在不支持时给出稳定错误码。
 
-export const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
+import { SOL_NATIVE_MINT } from './execution.mjs';
 
 const EVM_LIKE_CHAINS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 
