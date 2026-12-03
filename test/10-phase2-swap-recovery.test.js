@@ -147,8 +147,8 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpDclSwap: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({}), false);
-  // 订单轮询并发锁与 Stage 3 续接已迁入 Domain（src/domain/swap/order-controller.mjs）；断言并发锁真实阻止重入。
-  const { createSwapOrderController } = require('../src/domain/swap/order-controller.mjs');
+  // 订单轮询并发锁与 Stage 3 续接已迁入 Domain（src/domain/swap/order-controller.ts）；断言并发锁真实阻止重入。
+  const { createSwapOrderController } = require('../src/domain/swap/order-controller.ts');
   let fetchCalls = 0;
   let resolveFetch = null;
   const orderState = { activeOrder: { depositAddress: '0xdep_lock', status: 'PENDING_DEPOSIT', walletId: 'w1' } };
@@ -168,7 +168,7 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
 });
 
 test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework activity notification', async () => {
-  // 报价序号防竞态已迁入 Domain（src/domain/swap/quote-select.mjs + quote-controller.mjs）；断言真实防竞态行为。
+  // 报价序号防竞态已迁入 Domain（src/domain/swap/quote-select.mjs + quote-controller.ts）；断言真实防竞态行为。
   const quoteSelect = require('../src/domain/swap/quote-select.mjs');
   assert.equal(
     quoteSelect.isSwapQuoteRequestStale(

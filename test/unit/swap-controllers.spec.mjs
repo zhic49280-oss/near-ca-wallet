@@ -11,13 +11,13 @@ import {
   buildSwapButtonRenderPlan,
   planSwapMaxSpendableFix,
   reconcileSwapLiveGasBeforeSign
-} from '../../src/domain/swap/catalog-controller.mjs';
+} from '../../src/domain/swap/catalog-controller.ts';
 import {
   buildSwapRenderModel,
   executeSetSwapMaxAmount,
   createSwapQuoteController
-} from '../../src/domain/swap/quote-controller.mjs';
-import { createSwapOrderController } from '../../src/domain/swap/order-controller.mjs';
+} from '../../src/domain/swap/quote-controller.ts';
+import { createSwapOrderController } from '../../src/domain/swap/order-controller.ts';
 
 const zh = (z) => z;
 const NEAR_TOK = { assetId: 'nep141:wrap.near', blockchain: 'near', symbol: 'NEAR', contractAddress: 'wrap.near', decimals: 24, networkName: 'NEAR' };

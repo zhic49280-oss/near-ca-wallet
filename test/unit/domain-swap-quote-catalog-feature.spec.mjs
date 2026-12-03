@@ -4,12 +4,12 @@
 // 滑点规范化已知值、汇率展示与翻转已知值、按钮态真实 Domain 决策。
 
 import { describe, it, expect, vi } from 'vitest';
-import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.mjs';
+import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
 import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
 import {
   buildSwapButtonRenderPlan,
   buildSwapRateDisplayState
-} from '../../src/domain/swap/catalog-controller.mjs';
+} from '../../src/domain/swap/catalog-controller.ts';
 import { normalizeSwapSlippageBps } from '../../src/domain/swap/quote-select.mjs';
 
 const USDC = { assetId: 'usdc', symbol: 'USDC', blockchain: 'near', decimals: 6, contractAddress: 'usdc.near' };

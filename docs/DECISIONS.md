@@ -2320,3 +2320,16 @@
   7. **顺带修既有红灯**：`test/unit/guard-baselines.spec.mjs` 仍写死 600 硬限 / 300 告警（`c17c75b` 放宽到 1200/600 时漏改），改为引用 `check-file-size.js` 的导出常量造样本 —— 断言的行为（超限报错、超目标仅告警、扩展名覆盖）不变，只是不再随阈值漂移而假红。
 - **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK / 2 条超 600 目标告警、vitest 261 文件 3,495 例、node 357 例）；四模块导出名集合与迁移前逐一一致（18 / 3 / 2 / 1）；行数 552 / 619 / 583 / 776。
 - **风险**：① `contracts-host.ts` 776 行、`dex-quote.ts` 619 行已超 600 目标线，再加聚合器/发送分支前应先把类型抽到独立 `.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间没有双向校验，宿主注入面形状漂移仍靠运行期守卫与测试兜底；③ 断言集中在 `.mjs` 边界，若上游 `.mjs` 默认值/返回形状改变，tsc 不会报。
+
+## 2026-12-03：Domain swap 四个控制器迁移 TypeScript（`src/domain/swap/`）
+
+- **背景**：闪兑的目录/按钮态、报价调度、订单轮询是 UI 与链之间最容易被误改的一层（币对去重、路由分发、防抖/取消、轮询并发锁、二段续接），此前全是无类型 `.mjs`，任何字段拼错都只能在运行时暴露。
+- **决定**：
+  1. **只迁 4 个控制器**：`catalog` / `catalog-controller` / `quote-controller` / `order-controller` 改 `.ts`；同目录其余 `.mjs`（含 `quote.mjs`、`swap-bridge.mjs` 等聚合/桥接层）不动，只改 specifier —— 一次一层、一个需求。
+  2. **类型来自真实字段集，不铺 `any`**：`TokenMeta`（目录/报价/执行共用）、`SwapQuoteData`（`amountInUsd`/`amountOutUsd`/`stages`/`compositeType`）、`SwapStateView`（把 `_liveGas`、`_destDexLiveGas`、`_quoteReqSeq`、`_quoteAbortCtrl`、`_quoteRateOutPerIn` 等运行期字段显式声明）、`OrderRecord`（订单持久化全量字段，未知扩展键靠索引签名透传）、`SwapQuoteRequest`/`SwapQuoteCacheEntry`/`SwapQuoteView`。金额口径保持「人性化 number + 最小单位整数字符串」，不引入浮点改动或舍入。
+  3. **`.mjs` 边界用 1:1 的 `as unknown as` 收窄别名，而不是改调用点**：`planSwapQuoteSchedule` / `planSwapOrderPollTick` 等同层 JS 纯函数在 `.ts` 侧按真实调用契约重新声明（`import { x as xRaw }` + `const x = xRaw as unknown as Sig`），调用点逐字不变，运行期仍是同一个函数对象。
+  4. **保留原有 null/undefined 语义**：`wallet`/`fromToken` 未传时仍是 `undefined` 而非 `null`（不补默认值），`fromToken.blockchain` 在「无报价」分支仍按真实解引用（用 `!` 收窄，不加 `?.` 掩盖可能的运行时差异）；`cached!.quoteSource` 等非空断言只服务类型，运行期不变。
+  5. **保留 `src/domain/swap/package.json`（`{"type":"module"}`）**：根 package.json 是 commonjs，Node 24 原生加载 `.ts` 需目录级 type:module；实测加文件后 `require('./src/domain/swap/order-controller.ts')` 与 `import('./src/domain/swap/catalog.ts')` 均成功（不加会报 `Cannot use import statement outside a module`）。
+  6. **等价性用 token 级对拍证明**：`tsc` 单文件去类型后与 HEAD 的 `.mjs` 去注释/去空白比较，四模块 token 流完全相同（13,193 / 19,825 / 15,937 / 12,970 tokens），差异仅 `.mjs→.ts` specifier 与别名块；导出名集合逐一一致（8 / 18 / 3 / 1）。
+- **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK（3 条 600 目标告警）、tsc 0 error、vitest 261 文件 3,495 例、node 357 例含 Chrome E2E；app-bundle 2,711.56 kB / 606 模块）。行数 804 / 641 / 673 / 550。specifier 残留 0。
+- **风险**：① 四个文件均已超 600 行目标线（`catalog.ts` 804 行最接近硬限），下批迁移前应先把共享类型抽到 `src/domain/swap/types.ts`；② `checkJs:false`，`.mjs` 调用方与 `.ts` 实现之间无双向校验，`SwapStateView` 未列出的状态键仍走索引签名；③ 非空断言（`!`）依赖「调用前已判空」的不变量，改写分支时容易失效。

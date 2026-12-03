@@ -3,7 +3,7 @@
 // 顺序红线（先本地校验再发请求）：执行中 → 源链支持 → 空金额 → 余额/Gas → 报价中 → 报价错误 → 价差确认。
 
 import { SWAP_EVM_CHAIN_KEYS, resolveChainGasSymbol } from './execution.mjs';
-import { isSwapOriginSupported, isSwapTokenNative } from './catalog.mjs';
+import { isSwapOriginSupported, isSwapTokenNative } from './catalog.ts';
 import { describeInsufficientTokenBalance } from './form-state.mjs';
 
 function requireFn(deps, name) {

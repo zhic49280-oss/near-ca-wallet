@@ -1,7 +1,7 @@
 // UI 层 · Swap 活动订单卡 / 历史面板装配 + 订单生命周期端口（迁移自 legacy/modules/swap-orders.mjs）。
 //
 // 分层落点：
-// - 订单轮询 / 状态机 / 凭证提交 / 关闭确认 → src/domain/swap/order-controller.mjs；
+// - 订单轮询 / 状态机 / 凭证提交 / 关闭确认 → src/domain/swap/order-controller.ts；
 // - 后续交付（Stage 2/3）「读链 → 调子 → 落盘 → 轮询」→ src/domain/swap/orders.mjs；
 // - 视图模型（状态文案 / 阶段进度 / 历史条目）→ src/domain/swap/{order-view,execution}.mjs。
 // 本模块只剩 DOM 面板挂载（SwapHistoryPanel 由本层渲染或写成 PanelSlot props）、State 端口与控制器装配，
@@ -13,7 +13,7 @@ import { isPanelSlotRegistered, setPanelProps } from './useWalletStore.js';
 import { legacyHostPort } from './host-ports.mjs';
 import * as orderViewDomain from '../../domain/swap/order-view.mjs';
 import { getSwapOrderStatusLabel as domainGetOrderStatusLabel, hasPendingSwapFollowUp as domainHasPendingFollowUp } from '../../domain/swap/execution.mjs';
-import { createSwapOrderController } from '../../domain/swap/order-controller.mjs';
+import { createSwapOrderController } from '../../domain/swap/order-controller.ts';
 import { createSwapFollowUpRunner, SWAP_FOLLOWUP_DOMAIN } from '../../domain/swap/orders.mjs';
 
 const SWAP_HISTORY_SLOT_ID = 'swap-history-list';

@@ -3,7 +3,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
 import { createSwapState } from '../../src/app/store/swap-state.mjs';
-import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.mjs';
+import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
 import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
 import { normalizeWalletRecord, setCryptoEngineResolver } from '../../src/app/store/state-core.mjs';

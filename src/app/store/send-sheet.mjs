@@ -22,7 +22,7 @@ import * as sendSheet from '../../domain/send/sheet.ts';
 import * as sendFlowDomain from '../../domain/send/flow.ts';
 import * as sendAvailability from '../../domain/send/availability.ts';
 import * as sendSheetFlow from '../../domain/send/sheet-flow.ts';
-import { buildSwapTokenCatalog } from '../../domain/swap/catalog.mjs';
+import { buildSwapTokenCatalog } from '../../domain/swap/catalog.ts';
 
 // 与 src/domain/send/index.mjs 发布到 NearCAExecution.send 的顺序一致（后加载同名键覆盖前者）。
 const SEND_DOMAIN = Object.assign({},

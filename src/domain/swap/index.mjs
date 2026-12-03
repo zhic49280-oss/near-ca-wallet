@@ -1,7 +1,7 @@
 // Domain 层 · Swap 模块出口。
 export * from './price-impact.mjs';
 export * from './execution.mjs';
-export * from './catalog.mjs';
+export * from './catalog.ts';
 export * from './form-state.mjs';
 export * from './button-state.mjs';
 export * from './quote-select.mjs';
@@ -44,9 +44,9 @@ export * from './exec-runner-core.mjs';
 export * from './exec-runner-prl.mjs';
 export * from './exec-runner-arc.mjs';
 export * from './exec-runner-relay.mjs';
-export * from './catalog-controller.mjs';
-export * from './quote-controller.mjs';
-export * from './order-controller.mjs';
+export * from './catalog-controller.ts';
+export * from './quote-controller.ts';
+export * from './order-controller.ts';
 export * from './intents-constants.mjs';
 export * from './intents-tokens-utils.mjs';
 export * from './intents-tokens-meta.mjs';

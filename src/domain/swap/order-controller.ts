@@ -1,25 +1,169 @@
 // Domain 层 · Swap 活动订单轮询、状态刷新、凭证提交、二阶段续接与关闭控制器。
 // 依赖规则：只依赖同层纯模块；网络/链上/存储/定时器/Toast 与面板通知均由调用方注入。
+//
+// 类型口径：OrderRecord 是持久化订单的真实字段集（未知扩展字段原样透传，不丢字段）；
+// 轮询/续接端口只声明本层读取的结果字段，金额依旧以「最小单位字符串 + 人性化 number」两套口径传递。
 
 import {
   SWAP_ORDER_POLL_BASE_MS,
-  describeSwapOrderNoUpdateToast,
-  describeSwapOrderStatusToast,
-  planSwapOrderDismiss,
-  planSwapOrderPollTick,
-  planSwapOrderPollingStart
+  describeSwapOrderNoUpdateToast as describeSwapOrderNoUpdateToastRaw,
+  describeSwapOrderStatusToast as describeSwapOrderStatusToastRaw,
+  planSwapOrderDismiss as planSwapOrderDismissRaw,
+  planSwapOrderPollTick as planSwapOrderPollTickRaw,
+  planSwapOrderPollingStart as planSwapOrderPollingStartRaw
 } from './order-view.mjs';
+import type { SwapStateView, WalletView } from './catalog.ts';
+
+// 同层纯函数的真实调用契约（.mjs 导出在本层按实际参数形状收窄；运行期实现与签名不变）。
+const describeSwapOrderStatusToast = describeSwapOrderStatusToastRaw as unknown as (args: { status: string | undefined; t: (zh: string, en: string) => string }) => string;
+const describeSwapOrderNoUpdateToast = describeSwapOrderNoUpdateToastRaw as unknown as (args: { status: string | undefined; error: unknown; t: (zh: string, en: string) => string; toUserFriendlyError?: (error: unknown, zh: string, en: string) => string; showCurrent: boolean }) => string;
+const planSwapOrderDismiss = planSwapOrderDismissRaw as unknown as (args: { order: OrderRecord | null | undefined; nowMs: number; warnedAt: number }) => { block: boolean; code: string; warnedAt: number };
+const planSwapOrderPollingStart = planSwapOrderPollingStartRaw as unknown as (args: { order: OrderRecord | null | undefined; appInBackground: boolean; immediate: boolean }) => { start: boolean; immediateRefresh: boolean; clearTimedOut: boolean; resetCount: boolean; reason: string };
+const planSwapOrderPollTick = planSwapOrderPollTickRaw as unknown as (args: { pollCount: number; lastPolledAt: number; nowMs: number }) => { pollCount: number; intervalMs: number; due: boolean; stop: boolean; timedOut: boolean; tier: string };
 
 const TERMINAL_ORDER_STATUSES = ['SUCCESS', 'COMPLETED', 'REFUNDED', 'FAILED'];
 const CONFIDENTIAL_TERMINAL_STATUSES = ['SUCCESS', 'COMPLETED', 'REFUNDED', 'FAILED', 'FAILED_EXECUTION'];
 const STAGE1_DONE_STATUSES = ['SUCCESS', 'COMPLETED'];
 
+/** 订单上的二阶段（follow-up）子计划：字段按真实使用声明，其余透传。 */
+export interface SwapOrderFollowUpPlan {
+  preBaseRaw?: string;
+  preArcUsdcRaw?: string;
+  depositProof?: string;
+  slippageBps?: number;
+  originAsset?: string;
+  destinationAsset?: string;
+  recipient?: string;
+  hubDecimals?: number;
+  hubSymbol?: string;
+  hubContract?: string;
+  followUpSolDexSwap?: unknown;
+  followUpEvmDexSwap?: unknown;
+  [field: string]: unknown;
+}
+
+/** 跨链订单记录（localStorage 持久化形状；状态字段保持大写原样）。 */
+export interface OrderRecord {
+  walletId?: string;
+  depositAddress?: string;
+  memo?: string | null;
+  status?: string;
+  fromSymbol?: string;
+  toSymbol?: string;
+  originTxHash?: string;
+  autoBroadcasted?: boolean;
+  createdAt?: number;
+  pollTimedOut?: boolean;
+  followUpExecuted?: boolean;
+  followUpFailed?: boolean;
+  _followUpInFlight?: boolean;
+  followUpBaseOneClick?: SwapOrderFollowUpPlan | null;
+  followUpArcDexSwap?: SwapOrderFollowUpPlan | null;
+  followUpConfidentialSwap?: SwapOrderFollowUpPlan | null;
+  followUpRefSwap?: SwapOrderFollowUpPlan | null;
+  followUpSolDexSwap?: unknown;
+  followUpEvmDexSwap?: unknown;
+  [field: string]: unknown;
+}
+
+/** 代币余额读取结果（Base USDC / Arc 原生）。 */
+export interface SwapOrderChainBalance {
+  tokenRaw?: string;
+  nativeRaw?: string;
+  [field: string]: unknown;
+}
+
+/** 加密存款状态查询结果。 */
+export interface ConfidentialDepositResult {
+  ok?: boolean;
+  status?: string;
+  error?: unknown;
+  [field: string]: unknown;
+}
+
+/** 订单状态轮询结果（1Click/Relay 状态接口）。 */
+export interface SwapOrderStatusResult {
+  ok?: boolean;
+  status?: string;
+  error?: unknown;
+  [field: string]: unknown;
+}
+
+/** follow-up 桥出报价（1Click intent swap/withdraw）。 */
+export interface IntentBridgeQuote {
+  ok?: boolean;
+  error?: string;
+  depositAddress?: string;
+  memo?: string | null;
+  [field: string]: unknown;
+}
+
+/** NEAR NEP-141 转账结果。 */
+export interface NearNep141TransferResult {
+  txHash: string;
+  [field: string]: unknown;
+}
+
+/** NEP-141 余额表（key 是合约地址）。 */
+export type NearNep141BalanceMap = Record<string, { formatted?: number | string | null; raw?: string } | null | undefined>;
+
+/** 定时器句柄（浏览器是 number，Node 是带 unref 的 Timeout）。 */
+export type SwapTimerHandle = ReturnType<typeof setInterval> & { unref?: () => void };
+
+/** 订单控制器依赖（全部端口由 UI 组合根注入；核心读端口必选）。 */
+export interface SwapOrderControllerDeps {
+  getSwapState?: () => (SwapStateView & { activeOrder?: OrderRecord | null }) | null;
+  getActiveWallet?: () => WalletView | null;
+  findWalletById?: (walletId: string) => WalletView | null;
+  saveActiveOrder?: (order: OrderRecord, walletId?: string) => void;
+  clearSavedOrder?: (walletId: string | null | undefined) => void;
+  runActiveFollowUp?: (order: OrderRecord) => Promise<unknown> | unknown;
+  refreshBalances?: (silent: boolean) => void;
+  renderOrderCard?: () => void;
+  showToast?: (message: string) => void;
+  t?: (zh: string, en: string) => string;
+  toUserFriendlyError?: (error: unknown, zh: string, en: string) => string;
+  resolveEvmAddress?: (wallet: WalletView | null) => string;
+  fetchBaseUsdcBalance?: (address: string) => Promise<SwapOrderChainBalance | null>;
+  fetchArcNativeBalance?: (address: string) => Promise<SwapOrderChainBalance | null>;
+  fetchConfidentialDepositStatus?: (args: { wallet: WalletView; proof: string }) => Promise<ConfidentialDepositResult>;
+  fetchSwapOrderStatus?: (depositAddress: string) => Promise<SwapOrderStatusResult>;
+  submitExternalDepositTxHash?: (args: { depositAddress: string; txHash: string; nearSenderAccount?: string }) => Promise<{ ok?: boolean; error?: unknown }>;
+  quoteIntentSwapOrWithdraw?: (args: Record<string, unknown>) => Promise<IntentBridgeQuote>;
+  fromBaseUnits: (raw: string | number, decimals?: number) => string;
+  toBaseUnits: (amount: string | number, decimals?: number) => string;
+  fetchNearNep141Balances?: (nearId: string | undefined, contracts: Record<string, number>) => Promise<NearNep141BalanceMap | null>;
+  executeNearNep141Transfer?: (args: Record<string, unknown>) => Promise<NearNep141TransferResult>;
+  isAppInBackground?: () => boolean;
+  now?: () => number;
+  setInterval?: (fn: () => void, ms: number) => SwapTimerHandle;
+  clearInterval?: (id: SwapTimerHandle) => void;
+  [field: string]: unknown;
+}
+
+/** 订单控制器对外 API（与迁移前 createSwapOrderController 同形）。 */
+export interface SwapOrderControllerApi {
+  stopPolling: () => void;
+  startPolling: (immediate?: boolean) => unknown;
+  refreshStatus: (manual?: boolean) => Promise<unknown>;
+  submitTxHash: (rawHash?: string) => Promise<{ ok: boolean; error?: unknown }>;
+  dismissOrder: (force?: boolean) => { dismissed: boolean; blocked: boolean; code?: string };
+  resumeFollowUp: () => Promise<boolean>;
+  executeFollowUpBridgeOut: (
+    wallet: WalletView,
+    order: OrderRecord,
+    outFollow: SwapOrderFollowUpPlan,
+    bridgeInRaw: string | number | bigint,
+    fallbackContract?: string
+  ) => Promise<OrderRecord>;
+}
+
 /**
  * 创建 Swap 活动订单控制器：收口轮询定时器、并发锁、过期守卫、
  * 多段状态刷新、手动凭证提交、Follow-up 续接与二段关闭确认。
  */
-export function createSwapOrderController(deps = {}) {
-  let pollTimer = null;
+export function createSwapOrderController(deps: SwapOrderControllerDeps = {} as SwapOrderControllerDeps): SwapOrderControllerApi {
+  let pollTimer: SwapTimerHandle | null = null;
   let pollCount = 0;
   let pollInFlight = false;
   let manualPollInFlight = false;
@@ -27,29 +171,29 @@ export function createSwapOrderController(deps = {}) {
   let pollLastAt = 0;
   let clearWarnedAt = 0;
 
-  const setInt = (fn, ms) => (typeof deps.setInterval === 'function' ? deps.setInterval(fn, ms) : globalThis.setInterval(fn, ms));
-  const clrInt = (id) => (typeof deps.clearInterval === 'function' ? deps.clearInterval(id) : globalThis.clearInterval(id));
+  const setInt = (fn: () => void, ms: number) => (typeof deps.setInterval === 'function' ? deps.setInterval(fn, ms) : globalThis.setInterval(fn, ms));
+  const clrInt = (id: SwapTimerHandle) => (typeof deps.clearInterval === 'function' ? deps.clearInterval(id) : globalThis.clearInterval(id));
   const nowFn = () => (typeof deps.now === 'function' ? deps.now() : Date.now());
-  const tr = () => (typeof deps.t === 'function' ? deps.t : (zh) => zh);
-  const getSwapState = () => (typeof deps.getSwapState === 'function' ? deps.getSwapState() : null);
+  const tr = () => (typeof deps.t === 'function' ? deps.t : (zh: string) => zh);
+  const getSwapState = (): (SwapStateView & { activeOrder?: OrderRecord | null }) | null => (typeof deps.getSwapState === 'function' ? deps.getSwapState() : null);
   const getActiveOrder = () => {
     const swap = getSwapState();
     return swap ? swap.activeOrder : null;
   };
   const renderCard = () => { if (typeof deps.renderOrderCard === 'function') deps.renderOrderCard(); };
-  const toast = (msg) => { if (msg && typeof deps.showToast === 'function') deps.showToast(msg); };
-  const friendlyErr = (err, zh, en) => (
+  const toast = (msg: string | undefined) => { if (msg && typeof deps.showToast === 'function') deps.showToast(msg); };
+  const friendlyErr = (err: unknown, zh: string, en: string) => (
     typeof deps.toUserFriendlyError === 'function' ? deps.toUserFriendlyError(err, zh, en) : tr()(zh, en)
   );
 
-  function stopPolling() {
+  function stopPolling(): void {
     if (pollTimer) {
       clrInt(pollTimer);
       pollTimer = null;
     }
   }
 
-  async function refreshStatus(manual = false) {
+  async function refreshStatus(manual = false): Promise<unknown> {
     if (pollInFlight && !manual) return;
     if (manual && manualPollInFlight) return;
     const tFn = tr();
@@ -61,13 +205,13 @@ export function createSwapOrderController(deps = {}) {
       return;
     }
     const statusToast = () => toast(describeSwapOrderStatusToast({ status: order.status, t: tFn }));
-    const noUpdateToast = (err, showCurrent) => toast(describeSwapOrderNoUpdateToast({
+    const noUpdateToast = (err: unknown, showCurrent: boolean) => toast(describeSwapOrderNoUpdateToast({
       status: order.status, error: err || null, t: tFn, toUserFriendlyError: deps.toUserFriendlyError, showCurrent
     }));
     const persistOrder = () => {
       if (typeof deps.saveActiveOrder === 'function') deps.saveActiveOrder(order, order.walletId || '');
     };
-    const continueFollowUp = async (toastMsg) => {
+    const continueFollowUp = async (toastMsg?: string) => {
       stopPolling();
       order.status = 'SUCCESS';
       order.pollTimedOut = false;
@@ -82,13 +226,13 @@ export function createSwapOrderController(deps = {}) {
     pollInFlight = true;
     if (manual) {
       manualPollInFlight = true;
-      swap.orderRefreshing = true;
+      swap!.orderRefreshing = true;
       renderCard();
     }
     const isStalePoll = () => {
       const curActive = typeof deps.getActiveWallet === 'function' ? deps.getActiveWallet() : null;
       return mySeq !== pollSeq ||
-        (getSwapState() && getSwapState().activeOrder) !== order ||
+        (getSwapState() && getSwapState()!.activeOrder) !== order ||
         Boolean(order.walletId && curActive && curActive.id !== order.walletId);
     };
     const resolveOwnerWallet = () => (
@@ -98,7 +242,7 @@ export function createSwapOrderController(deps = {}) {
     );
 
     try {
-      if (order.followUpBaseOneClick && !order.followUpExecuted && !order.followUpFailed && ['PENDING_BASE_BRIDGE', 'SUCCESS'].includes(order.status)) {
+      if (order.followUpBaseOneClick && !order.followUpExecuted && !order.followUpFailed && ['PENDING_BASE_BRIDGE', 'SUCCESS'].includes(order.status as string)) {
         if (order.status === 'SUCCESS') {
           stopPolling();
           if (typeof deps.runActiveFollowUp === 'function') await deps.runActiveFollowUp(order);
@@ -118,7 +262,7 @@ export function createSwapOrderController(deps = {}) {
         return;
       }
 
-      if (order.followUpArcDexSwap && !order.followUpExecuted && !order.followUpFailed && ['PENDING_ARC_BRIDGE', 'SUCCESS'].includes(order.status)) {
+      if (order.followUpArcDexSwap && !order.followUpExecuted && !order.followUpFailed && ['PENDING_ARC_BRIDGE', 'SUCCESS'].includes(order.status as string)) {
         if (order.status === 'SUCCESS') {
           stopPolling();
           if (typeof deps.runActiveFollowUp === 'function') await deps.runActiveFollowUp(order);
@@ -151,7 +295,7 @@ export function createSwapOrderController(deps = {}) {
             const depRes = await deps.fetchConfidentialDepositStatus({
               wallet: ownerWallet,
               proof: order.followUpConfidentialSwap.depositProof
-            }).catch((e) => ({ ok: false, error: e }));
+            }).catch((e) => ({ ok: false, error: e })) as ConfidentialDepositResult;
             if (isStalePoll()) return;
             if (depRes && depRes.ok && depRes.status) {
               order.status = depRes.status;
@@ -177,7 +321,7 @@ export function createSwapOrderController(deps = {}) {
         return;
       }
 
-      const res = await deps.fetchSwapOrderStatus(order.depositAddress).catch((e) => ({ ok: false, error: e }));
+      const res = await deps.fetchSwapOrderStatus!(order.depositAddress).catch((e) => ({ ok: false, error: e })) as SwapOrderStatusResult;
       if (isStalePoll()) return;
       if (res && res.ok && res.status) {
         order.status = res.status;
@@ -211,7 +355,7 @@ export function createSwapOrderController(deps = {}) {
     }
   }
 
-  function startPolling(immediate = true) {
+  function startPolling(immediate = true): unknown {
     stopPolling();
     const order = getActiveOrder();
     const appInBackground = typeof deps.isAppInBackground === 'function' ? deps.isAppInBackground() : false;
@@ -251,7 +395,7 @@ export function createSwapOrderController(deps = {}) {
     return plan;
   }
 
-  async function submitTxHash(rawHash = '') {
+  async function submitTxHash(rawHash = ''): Promise<{ ok: boolean; error?: unknown }> {
     const tFn = tr();
     const swap = getSwapState();
     const wallet = typeof deps.getActiveWallet === 'function' ? deps.getActiveWallet() : null;
@@ -261,10 +405,10 @@ export function createSwapOrderController(deps = {}) {
       toast(tFn('请输入有效的交易哈希', 'Enter a valid Transaction ID'));
       return { ok: false };
     }
-    swap.orderTxSubmitPending = true;
+    swap!.orderTxSubmitPending = true;
     renderCard();
     try {
-      const res = await deps.submitExternalDepositTxHash({
+      const res = await deps.submitExternalDepositTxHash!({
         depositAddress: order.depositAddress,
         txHash: hash,
         nearSenderAccount: wallet ? (wallet.nearNamedAccount || wallet.nearAddress) : undefined
@@ -282,7 +426,7 @@ export function createSwapOrderController(deps = {}) {
     }
   }
 
-  function dismissOrder(force = false) {
+  function dismissOrder(force = false): { dismissed: boolean; blocked: boolean; code?: string } {
     const tFn = tr();
     const swap = getSwapState();
     const order = swap && swap.activeOrder;
@@ -312,7 +456,7 @@ export function createSwapOrderController(deps = {}) {
     return { dismissed: true, blocked: false };
   }
 
-  async function resumeFollowUp() {
+  async function resumeFollowUp(): Promise<boolean> {
     const swap = getSwapState();
     const order = swap && swap.activeOrder;
     const activeWallet = typeof deps.getActiveWallet === 'function' ? deps.getActiveWallet() : null;
@@ -329,14 +473,14 @@ export function createSwapOrderController(deps = {}) {
     return true;
   }
 
-  async function executeFollowUpBridgeOut(wallet, order, outFollow, bridgeInRaw, fallbackContract = '') {
+  async function executeFollowUpBridgeOut(wallet: WalletView, order: OrderRecord, outFollow: SwapOrderFollowUpPlan, bridgeInRaw: string | number | bigint, fallbackContract = ''): Promise<OrderRecord> {
     const tFn = tr();
     const swap = getSwapState();
     const nearId = wallet.nearNamedAccount || wallet.nearAddress;
     if (BigInt(bridgeInRaw) <= 0n) {
       throw new Error(tFn('兑换后余额不足以发起后续跨链', 'Insufficient balance after swap for follow-up bridge'));
     }
-    const liveOut = await deps.quoteIntentSwapOrWithdraw({
+    const liveOut = await deps.quoteIntentSwapOrWithdraw!({
       originAsset: outFollow.originAsset,
       destinationAsset: outFollow.destinationAsset,
       amountRaw: String(bridgeInRaw),
@@ -355,13 +499,13 @@ export function createSwapOrderController(deps = {}) {
     const bSym = outFollow.hubSymbol || 'PRL';
     const bHuman = deps.fromBaseUnits(String(bridgeInRaw), bDec);
     const bContract = outFollow.hubContract || fallbackContract;
-    const bBalMap = await deps.fetchNearNep141Balances(nearId, { [bContract]: bDec }).catch(() => null);
+    const bBalMap = await deps.fetchNearNep141Balances!(nearId, { [bContract]: bDec }).catch(() => null);
     const realBBal = (bBalMap && bBalMap[bContract] && bBalMap[bContract].formatted !== undefined)
       ? Number(bBalMap[bContract].formatted)
       : (wallet.nearNep141Balances && wallet.nearNep141Balances[bContract]
           ? Number(wallet.nearNep141Balances[bContract].formatted)
           : null);
-    const sendB = await deps.executeNearNep141Transfer({
+    const sendB = await deps.executeNearNep141Transfer!({
       wallet,
       tokenContract: bContract,
       receiverId: liveOut.depositAddress,
@@ -370,13 +514,13 @@ export function createSwapOrderController(deps = {}) {
       tokenSymbol: bSym,
       tokenBalance: realBBal
     });
-    await deps.submitExternalDepositTxHash({
+    await deps.submitExternalDepositTxHash!({
       depositAddress: liveOut.depositAddress,
       txHash: sendB.txHash,
       nearSenderAccount: nearId
     }).catch(() => {});
     const ownerId = order.walletId || wallet.id;
-    const nextOrder = {
+    const nextOrder: OrderRecord = {
       walletId: ownerId, depositAddress: liveOut.depositAddress, memo: liveOut.memo || null,
       status: 'PENDING_DEPOSIT', fromSymbol: order.fromSymbol, toSymbol: order.toSymbol,
       originTxHash: sendB.txHash, autoBroadcasted: true, createdAt: nowFn(),

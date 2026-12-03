@@ -1,13 +1,41 @@
 // Domain 层 · Swap 目录、Gas 预留、主按钮视图与签名前 Gas 对账控制器。
 // 依赖规则：只依赖同层纯模块；链上估值/钱包余额/DOM 回调与 i18n 由调用方注入。
+//
+// 类型口径：TokenMeta / QuoteData / GasPlan / 钱包视图沿用 catalog.ts 的真实形状；deps 是外部
+// 注入边界（按名调用，允许携带本模块不消费的成员）；金额仍是「人性化 number + 最小单位字符串」两套口径，
+// 不做任何数值重算或舍入改动。
 
-import { buildSwapTokenCatalog, createPrlCatalogToken, isSameChainContractSwap, isSwapTokenNative } from './catalog.mjs';
+import { buildSwapTokenCatalog, createPrlCatalogToken, isSameChainContractSwap, isSwapTokenNative } from './catalog.ts';
+import type {
+  TokenMeta,
+  WalletView,
+  SwapQuoteData,
+  SwapQuoteStage,
+  SwapStateView,
+  SwapGasPlan,
+  SwapGasReserveInfo,
+  SwapNativeFeePlan,
+  SwapScaledGasUnits,
+  SwapButtonView,
+  SwapButtonRenderPlan,
+  SwapMaxSpendableFixPlan,
+  SwapRateDisplayState,
+  SwapLiveGasEstimate,
+  SwapDestDexGasEstimate,
+  SwapGasReserveNetUpdate
+} from './catalog.ts';
 import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT, resolveChainGasSymbol } from './execution.mjs';
 import { scaleLiveGasUnits, resolveEffectiveAvailableBalance } from './amounts.mjs';
 import { isOneClickBestQuote } from './quote-select.mjs';
 import { computeSwapPriceImpact, evaluateSwapImpactGate, describeSwapImpactMessage } from './price-impact.mjs';
 import { isSwapMaxSweepActive } from './form-state.mjs';
 import { evaluateSwapButtonState } from './button-state.mjs';
+
+/** 注入几何：格式化/i18n/单价端口在缺失时的本地回退签名（调用点形状不变）。 */
+type SwapFormatBal = (value: unknown, decimals?: number) => string;
+type SwapFormatUsd = (value: number) => string;
+type SwapTranslateFn = (zh: string, en: string) => string;
+type SwapTokenPriceFn = (token: TokenMeta | null) => number | null;
 
 const ARC_USDC_LOWER = '0x3600000000000000000000000000000000000000';
 const EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
@@ -20,12 +48,30 @@ export const SWAP_STABLECOIN_SYMBOLS = new Set([
   'USDC', 'USDT', 'DAI', 'USDG', 'USDE', 'EURC', 'FDUSD', 'TUSD', 'USDS', 'PYUSD', 'FRAX', 'USD1', 'USDC.E', 'USDT.E'
 ]);
 
-export function isStablecoinSymbol(sym) {
+export function isStablecoinSymbol(sym: unknown): boolean {
   return SWAP_STABLECOIN_SYMBOLS.has(String(sym || '').trim().replace(/^\$/, '').toUpperCase());
 }
 
+/** 目录记忆化缓存（引用相等 + 长度/价格判定是否重建）。 */
+export interface SwapCatalogCacheState {
+  list: TokenMeta[] | null;
+  liveRef: TokenMeta[] | null;
+  dynRef: TokenMeta[] | null;
+  prlPrice: number | null;
+  coreLen: number;
+}
+
+/** resolveCachedSwapCatalog 入参。 */
+export interface ResolveCachedSwapCatalogArgs {
+  coreTokens?: TokenMeta[];
+  prlPrice?: number | null;
+  dexTokens?: TokenMeta[];
+  dynamicTokens?: TokenMeta[];
+  liveTokens?: TokenMeta[];
+}
+
 /** 目录记忆化缓存解析：只在核心列表/实时列表/PRL 价格变化时重建。 */
-export function resolveCachedSwapCatalog(cache = null, { coreTokens = [], prlPrice = null, dexTokens = [], dynamicTokens = [], liveTokens = [] } = {}) {
+export function resolveCachedSwapCatalog(cache: SwapCatalogCacheState | null = null, { coreTokens = [], prlPrice = null, dexTokens = [], dynamicTokens = [], liveTokens = [] }: ResolveCachedSwapCatalogArgs = {}): TokenMeta[] {
   const c = cache || { list: null, liveRef: null, dynRef: null, prlPrice: null, coreLen: -1 };
   if (c.list && liveTokens === c.liveRef && dynamicTokens === c.dynRef && prlPrice === c.prlPrice && coreTokens.length === c.coreLen) {
     return c.list;
@@ -39,7 +85,7 @@ export function resolveCachedSwapCatalog(cache = null, { coreTokens = [], prlPri
   return list;
 }
 
-export function getWalletTokenRawBaseUnits(wallet, chain, contractAddress) {
+export function getWalletTokenRawBaseUnits(wallet: WalletView | null, chain: string | null | undefined, contractAddress: string | null | undefined): string | null {
   if (!wallet || !chain || !contractAddress) return null;
   if (String(chain).toLowerCase() === 'near' && wallet.nearNep141Balances) {
     const entry = wallet.nearNep141Balances[String(contractAddress)];
@@ -48,16 +94,24 @@ export function getWalletTokenRawBaseUnits(wallet, chain, contractAddress) {
   return null;
 }
 
-export function isCustomThirdPartySwapRecipient(wallet, toToken, recipientAddress = '', deps = {}) {
+/** 收款地址/链集合相关的注入端口（缺失即回落到默认行为）。 */
+export interface SwapRecipientDeps {
+  getDefaultRecipient?: (wallet: WalletView | null, blockchain?: string) => string;
+  evmChainKeys?: string[];
+  resolveOneClickAssetId?: (token: TokenMeta, blockchain: string) => string;
+  [field: string]: unknown;
+}
+
+export function isCustomThirdPartySwapRecipient(wallet: WalletView | null, toToken: TokenMeta | null, recipientAddress = '', deps: SwapRecipientDeps = {}): boolean {
   if (!wallet || !toToken) return false;
   const custom = String(recipientAddress || '').trim();
   if (!custom) return false;
-  const getDefault = typeof deps.getDefaultRecipient === 'function' ? deps.getDefaultRecipient : () => '';
+  const getDefault: (wallet: WalletView | null, blockchain?: string) => string = typeof deps.getDefaultRecipient === 'function' ? deps.getDefaultRecipient : () => '';
   const selfAddr = String(getDefault(wallet, toToken.blockchain) || '').trim();
   return Boolean(selfAddr && custom.toLowerCase() !== selfAddr.toLowerCase());
 }
 
-export function doesSwapRouteRequireSelfRecipient(fromToken, toToken, quoteData = null, deps = {}) {
+export function doesSwapRouteRequireSelfRecipient(fromToken: TokenMeta | null, toToken: TokenMeta | null, quoteData: SwapQuoteData | null = null, deps: SwapRecipientDeps = {}): boolean {
   if (!fromToken || !toToken) return false;
   const evmKeys = Array.isArray(deps.evmChainKeys) ? deps.evmChainKeys : SWAP_EVM_CHAIN_KEYS;
   if (isSameChainContractSwap(fromToken, toToken, evmKeys)) {
@@ -67,7 +121,7 @@ export function doesSwapRouteRequireSelfRecipient(fromToken, toToken, quoteData 
   if (quoteData) {
     const compType = String(quoteData.compositeType || '');
     if (compType === 'NEARCOM_CONFIDENTIAL_SWAP') return false;
-    const stages = Array.isArray(quoteData.stages) ? quoteData.stages : [];
+    const stages: SwapQuoteStage[] = Array.isArray(quoteData.stages) ? quoteData.stages : [];
     if (compType === 'SMART_HUB_ROUTE' && stages.length > 0) {
       const lastType = stages[stages.length - 1]?.type;
       return lastType === 'DEST_DEX' || lastType === 'NEAR_SWAP';
@@ -90,8 +144,25 @@ export function doesSwapRouteRequireSelfRecipient(fromToken, toToken, quoteData 
   return Boolean(EVM_SELF_CHECK_CHAINS.has(toBc) && toToken.contractAddress && toToken.contractAddress.toLowerCase() !== EVM_NATIVE_SENTINEL && !isOneClickDirect);
 }
 
-export function planSwapRecipientInputState({ wallet = null, fromToken = null, toToken = null, quoteData = null, recipientAddress = '', opts = {} } = {}, deps = {}) {
-  const getDefault = typeof deps.getDefaultRecipient === 'function' ? deps.getDefaultRecipient : () => '';
+/** 收款地址输入框状态计划。 */
+export interface SwapRecipientInputPlan {
+  locked: boolean;
+  autoFill: boolean;
+  nextRecipientAddress: string;
+  displayValue: string;
+}
+
+export interface PlanSwapRecipientInputStateArgs {
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  quoteData?: SwapQuoteData | null;
+  recipientAddress?: string;
+  opts?: { autoFillDefault?: boolean; [field: string]: unknown };
+}
+
+export function planSwapRecipientInputState({ wallet = null, fromToken = null, toToken = null, quoteData = null, recipientAddress = '', opts = {} }: PlanSwapRecipientInputStateArgs = {}, deps: SwapRecipientDeps = {}): SwapRecipientInputPlan {
+  const getDefault: (wallet: WalletView | null, blockchain?: string) => string = typeof deps.getDefaultRecipient === 'function' ? deps.getDefaultRecipient : () => '';
   const keepNearThirdPartyEditable = Boolean(
     !quoteData && fromToken && toToken &&
     String(fromToken.blockchain || '').toLowerCase() === 'near' &&
@@ -105,27 +176,58 @@ export function planSwapRecipientInputState({ wallet = null, fromToken = null, t
   return { locked, autoFill, nextRecipientAddress, displayValue: locked ? defaultRecipient : (nextRecipientAddress || '') };
 }
 
-export function buildSwapPriceImpactView({ hasQuote = false, usdInVal = null, usdOutVal = null } = {}, deps = {}) {
+/** 价差视图计划（无报价时 pct 为 null，不伪造百分比）。 */
+export interface SwapPriceImpactView {
+  impact: { pct: number | null; level: string; usdIn: number | null; usdOut: number | null; [field: string]: unknown };
+  warn: boolean;
+  isCritical: boolean;
+  message: string;
+}
+
+export interface SwapPriceImpactDeps {
+  t?: (zh: string, en: string) => string;
+  formatUsd?: (value: number) => string;
+  [field: string]: unknown;
+}
+
+export function buildSwapPriceImpactView({ hasQuote = false, usdInVal = null, usdOutVal = null }: { hasQuote?: boolean; usdInVal?: number | null; usdOutVal?: number | null } = {}, deps: SwapPriceImpactDeps = {}): SwapPriceImpactView {
   const impact = hasQuote ? computeSwapPriceImpact(usdInVal, usdOutVal) : { pct: null, level: 'none', usdIn: null, usdOut: null };
   const gate = evaluateSwapImpactGate(impact);
   if (!hasQuote || !gate.warn) return { impact, warn: false, isCritical: false, message: '' };
   return { impact, warn: true, isCritical: gate.level === 'critical', message: describeSwapImpactMessage(impact, { t: deps.t, formatUsd: deps.formatUsd }) };
 }
 
-export function computeSwapUsdEstimatesPlan({ swapState = {}, wallet = null, fromToken = null, toToken = null } = {}, deps = {}) {
+/** USD 估算计划（缺失价格时保持 null / '--'）。 */
+export interface SwapUsdEstimatesPlan {
+  usdInVal: number | null;
+  usdInText: string;
+  updateUsdOut: boolean;
+  usdOutVal: number | null | undefined;
+  usdOutText: string | null;
+}
+
+export interface SwapUsdEstimatesDeps {
+  formatUsd?: (value: number) => string;
+  getTokenUnitPrice?: (token: TokenMeta | null) => number | null;
+  getGasReserveInfo?: (wallet: WalletView | null, fromToken: TokenMeta | null, toToken: TokenMeta | null, mode?: string, quoteData?: SwapQuoteData | null) => SwapGasReserveInfo;
+  computeNetOut?: (quote: SwapQuoteData | null, toToken: TokenMeta | null, info: SwapGasReserveInfo | null, override?: unknown) => { ratio: number; netOutNum: number };
+  [field: string]: unknown;
+}
+
+export function computeSwapUsdEstimatesPlan({ swapState = {}, wallet = null, fromToken = null, toToken = null }: { swapState?: SwapStateView; wallet?: WalletView | null; fromToken?: TokenMeta | null; toToken?: TokenMeta | null } = {}, deps: SwapUsdEstimatesDeps = {}): SwapUsdEstimatesPlan {
   const st = swapState || {};
-  const formatUsd = typeof deps.formatUsd === 'function' ? deps.formatUsd : (n) => String(n);
-  const getPrice = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
+  const formatUsd: SwapFormatUsd = typeof deps.formatUsd === 'function' ? deps.formatUsd : (n) => String(n);
+  const getPrice: SwapTokenPriceFn = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
   const amt = Number(st.amountIn);
   const q = st.quoteData || null;
-  let usdInVal = null;
+  let usdInVal: number | null = null;
   if (Number.isFinite(amt) && amt > 0 && fromToken) {
     const qUsdIn = q && Number(q.amountInUsd) > 0 ? Number(q.amountInUsd) : null;
     const unitIn = getPrice(fromToken);
     usdInVal = qUsdIn !== null ? qUsdIn : (unitIn !== null ? amt * unitIn : null);
   }
   const outAmt = Number(st.amountOut);
-  let numOut = null;
+  let numOut: number | null = null;
   if (Number.isFinite(outAmt) && outAmt > 0 && toToken && q && typeof deps.getGasReserveInfo === 'function' && typeof deps.computeNetOut === 'function') {
     const gInfo = deps.getGasReserveInfo(wallet, fromToken, toToken, st.gasReserveMode || 'auto', q);
     const { ratio } = deps.computeNetOut(q, toToken, gInfo);
@@ -144,8 +246,25 @@ export function computeSwapUsdEstimatesPlan({ swapState = {}, wallet = null, fro
   };
 }
 
-export function buildSwapGasReserveView({ wallet = null, fromToken = null, toToken = null, swapState = {} } = {}, deps = {}) {
-  const tr = typeof deps.t === 'function' ? deps.t : (zh) => zh;
+/** 目标链 Gas 预留视图。 */
+export interface SwapGasReserveView {
+  info: SwapGasReserveInfo;
+  summaryText: string;
+  showSelector: boolean;
+  activeMode: 'auto' | 'extra';
+  labelText: string;
+  autoText: string;
+  extraText: string;
+}
+
+export interface SwapGasReserveDeps {
+  t?: (zh: string, en: string) => string;
+  getGasReserveInfo?: (wallet: WalletView | null, fromToken: TokenMeta | null, toToken: TokenMeta | null, mode?: string, quoteData?: SwapQuoteData | null) => SwapGasReserveInfo;
+  [field: string]: unknown;
+}
+
+export function buildSwapGasReserveView({ wallet = null, fromToken = null, toToken = null, swapState = {} }: { wallet?: WalletView | null; fromToken?: TokenMeta | null; toToken?: TokenMeta | null; swapState?: SwapStateView } = {}, deps: SwapGasReserveDeps = {}): SwapGasReserveView {
+  const tr: SwapTranslateFn = typeof deps.t === 'function' ? deps.t : (zh) => zh;
   const st = swapState || {};
   const bps = Number(st.slippageBps || 100);
   const summaryText = `${tr('滑点', 'Slippage')} ${(bps / 100).toString()}%`;
@@ -165,11 +284,28 @@ export function buildSwapGasReserveView({ wallet = null, fromToken = null, toTok
   };
 }
 
-export function computeGasReserveNetUpdate({ wallet = null, fromToken = null, toToken = null, gasReserveMode = 'auto', quoteData = null } = {}, deps = {}) {
+export interface ComputeGasReserveNetUpdateArgs {
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  gasReserveMode?: string;
+  quoteData?: SwapQuoteData | null;
+}
+
+export interface SwapGasReserveNetDeps {
+  formatBal?: (value: unknown, decimals?: number) => string;
+  formatUsd?: (value: number) => string;
+  getTokenUnitPrice?: (token: TokenMeta | null) => number | null;
+  getGasReserveInfo: (wallet: WalletView | null | undefined, fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined, mode?: string, quoteData?: SwapQuoteData | null) => SwapGasReserveInfo;
+  computeNetOut: (quote: SwapQuoteData | null, toToken: TokenMeta | null | undefined, info: SwapGasReserveInfo | null, override?: unknown) => { ratio: number; netOutNum: number };
+  [field: string]: unknown;
+}
+
+export function computeGasReserveNetUpdate({ wallet = null, fromToken = null, toToken = null, gasReserveMode = 'auto', quoteData = null }: ComputeGasReserveNetUpdateArgs = {}, deps: SwapGasReserveNetDeps = {} as SwapGasReserveNetDeps): SwapGasReserveNetUpdate | null {
   if (!quoteData || !fromToken || !toToken) return null;
-  const formatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
-  const formatUsd = typeof deps.formatUsd === 'function' ? deps.formatUsd : (n) => String(n);
-  const getPrice = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
+  const formatBal: SwapFormatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
+  const formatUsd: SwapFormatUsd = typeof deps.formatUsd === 'function' ? deps.formatUsd : (n) => String(n);
+  const getPrice: SwapTokenPriceFn = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
   const info = deps.getGasReserveInfo(wallet, fromToken, toToken, gasReserveMode, quoteData);
   const { netOutNum, ratio } = deps.computeNetOut(quoteData, toToken, info);
   const amountOut = formatBal(netOutNum, 6);
@@ -180,7 +316,28 @@ export function computeGasReserveNetUpdate({ wallet = null, fromToken = null, to
   return { amountOut, usdOutVal, usdOutText: usdOutVal !== null ? formatUsd(usdOutVal) : '--' };
 }
 
-export function resolveSwapLiveBalance({ wallet = null, fromToken = null, gasPlan = null, isNative = false, avail = null } = {}, deps = {}) {
+/** 实时余额解析结果（available 是人性化单位，rawBaseUnits 是最小单位字符串）。 */
+export interface SwapLiveBalanceResult {
+  available: number | null | undefined;
+  rawBaseUnits: string | null;
+  feeBaseUnits?: string | null;
+  [field: string]: unknown;
+}
+
+export interface ResolveSwapLiveBalanceArgs {
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  gasPlan?: SwapGasPlan | null;
+  isNative?: boolean;
+  avail?: number | null;
+}
+
+export interface ResolveSwapLiveBalanceDeps {
+  fromBaseUnits?: ((raw: string, decimals: number) => string) | null;
+  [field: string]: unknown;
+}
+
+export function resolveSwapLiveBalance({ wallet = null, fromToken = null, gasPlan = null, isNative = false, avail = null }: ResolveSwapLiveBalanceArgs = {}, deps: ResolveSwapLiveBalanceDeps = {}): SwapLiveBalanceResult {
   if (!isNative) {
     return { available: avail, rawBaseUnits: getWalletTokenRawBaseUnits(wallet, fromToken?.blockchain, fromToken?.contractAddress) || null };
   }
@@ -195,18 +352,32 @@ export function resolveSwapLiveBalance({ wallet = null, fromToken = null, gasPla
     rawBaseUnits: rawUnits,
     decimals: (fromToken && fromToken.decimals) || 18,
     fromBaseUnits: typeof deps.fromBaseUnits === 'function' ? deps.fromBaseUnits : null
-  });
-  return Object.assign(clamped, { feeBaseUnits: arcScaled ? arcScaled.feeUnits : (gasPlan ? gasPlan.exactFeeBaseUnits : null) });
+  } as unknown as Parameters<typeof resolveEffectiveAvailableBalance>[0]);
+  return Object.assign(clamped, { feeBaseUnits: arcScaled ? arcScaled.feeUnits : (gasPlan ? gasPlan.exactFeeBaseUnits : null) }) as SwapLiveBalanceResult;
 }
 
-export function buildSwapRateDisplayState({ fromToken = null, toToken = null, rawOutPerIn = null, storedRate = null, rateInverted = false } = {}, deps = {}) {
+export interface BuildSwapRateDisplayArgs {
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  rawOutPerIn?: number | null;
+  storedRate?: number | null;
+  rateInverted?: boolean;
+}
+
+export interface SwapRateDisplayDeps {
+  formatBal?: (value: unknown, decimals?: number) => string;
+  getTokenUnitPrice?: (token: TokenMeta | null) => number | null;
+  [field: string]: unknown;
+}
+
+export function buildSwapRateDisplayState({ fromToken = null, toToken = null, rawOutPerIn = null, storedRate = null, rateInverted = false }: BuildSwapRateDisplayArgs = {}, deps: SwapRateDisplayDeps = {}): SwapRateDisplayState {
   if (!fromToken || !toToken) return { text: '--', rateOutPerIn: null };
-  const formatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
-  const getPrice = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
+  const formatBal: SwapFormatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
+  const getPrice: SwapTokenPriceFn = typeof deps.getTokenUnitPrice === 'function' ? deps.getTokenUnitPrice : () => null;
   let rateOutPerIn = Number(rawOutPerIn);
   if (!Number.isFinite(rateOutPerIn) || rateOutPerIn <= 0) rateOutPerIn = Number(storedRate);
   if (!Number.isFinite(rateOutPerIn) || rateOutPerIn <= 0) {
-    const pIn = getPrice(fromToken), pOut = getPrice(toToken);
+    const pIn = getPrice(fromToken) as number, pOut = getPrice(toToken) as number;
     if (pIn > 0 && pOut > 0) rateOutPerIn = pIn / pOut;
   }
   if (!Number.isFinite(rateOutPerIn) || rateOutPerIn <= 0) return { text: '--', rateOutPerIn: null };
@@ -216,29 +387,65 @@ export function buildSwapRateDisplayState({ fromToken = null, toToken = null, ra
   return { text, rateOutPerIn };
 }
 
-export function buildSwapButtonRenderPlan({ wallet = null, fromToken = null, toToken = null, swapState = {}, impact = null } = {}, deps = {}) {
-  const tr = typeof deps.t === 'function' ? deps.t : (zh) => zh;
-  const formatAmount = typeof deps.formatAmount === 'function' ? deps.formatAmount : (n) => String(n);
+/** 按钮态评估结果（button-state.mjs 的真实输出；Domain 只读这些字段）。 */
+export interface SwapButtonStateView {
+  text: string;
+  disabled?: boolean;
+  isError?: boolean;
+  isWarning?: boolean;
+  reason?: string;
+  maxSpendable?: number;
+  maxSpendableStr?: string;
+  gasReserve?: number;
+  gasSymbol?: string;
+  tokenSymbol?: string;
+  [field: string]: unknown;
+}
+
+export interface BuildSwapButtonRenderPlanArgs {
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  swapState?: SwapStateView;
+  impact?: unknown;
+}
+
+export interface SwapButtonDeps {
+  t?: (zh: string, en: string) => string;
+  formatAmount?: (value: unknown, decimals?: number) => string;
+  [field: string]: unknown;
+}
+
+export function buildSwapButtonRenderPlan({ wallet = null, fromToken = null, toToken = null, swapState = {}, impact = null }: BuildSwapButtonRenderPlanArgs = {}, deps: SwapButtonDeps = {}): SwapButtonRenderPlan {
+  const tr: SwapTranslateFn = typeof deps.t === 'function' ? deps.t : (zh) => zh;
+  const formatAmount: SwapFormatBal = typeof deps.formatAmount === 'function' ? deps.formatAmount : (n) => String(n);
   const st = swapState || {};
   const view = evaluateSwapButtonState({
     wallet, fromToken, toToken, amountIn: st.amountIn, quoteData: st.quoteData || null,
     quoteError: st._lastError || '', isQuoting: Boolean(st._quoting || st._quotePending),
     isExecuting: Boolean(st._executing), gasReserveMode: st.gasReserveMode || 'auto', priceImpact: impact
-  }, deps);
-  const showFixBanner = Boolean(view && view.reason === 'insufficient_gas' && view.maxSpendable > 0 && view.maxSpendableStr && view.maxSpendableStr !== '0');
+  }, deps) as SwapButtonStateView;
+  const showFixBanner = Boolean(view && view.reason === 'insufficient_gas' && (view.maxSpendable as number) > 0 && view.maxSpendableStr && view.maxSpendableStr !== '0');
   const fixText = showFixBanner
     ? tr(`需预留约 ${formatAmount(view.gasReserve, 6)} ${view.gasSymbol} Gas，最大可换 ${view.maxSpendableStr} ${view.tokenSymbol}`, `Reserve ~${formatAmount(view.gasReserve, 6)} ${view.gasSymbol} for gas. Max: ${view.maxSpendableStr} ${view.tokenSymbol}`)
     : '';
   return { view, showFixBanner, fixText };
 }
 
-export function planSwapMaxSpendableFix({ wallet = null, fromToken = null, toToken = null, swapState = {} } = {}, deps = {}) {
+export interface PlanSwapMaxSpendableFixArgs {
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  swapState?: SwapStateView;
+}
+
+export function planSwapMaxSpendableFix({ wallet = null, fromToken = null, toToken = null, swapState = {} }: PlanSwapMaxSpendableFixArgs = {}, deps: SwapButtonDeps = {}): SwapMaxSpendableFixPlan {
   if (!wallet || !fromToken) return { apply: false };
   const view = evaluateSwapButtonState({
     wallet, fromToken, toToken, amountIn: (swapState && swapState.amountIn) || '',
     quoteData: (swapState && swapState.quoteData) || null, quoteError: '',
     isQuoting: false, isExecuting: false, gasReserveMode: (swapState && swapState.gasReserveMode) || 'auto', priceImpact: null
-  }, deps);
+  }, deps) as SwapButtonStateView;
   if (view && view.maxSpendableStr && view.maxSpendableStr !== '0') {
     return {
       apply: true, amountIn: view.maxSpendableStr,
@@ -248,7 +455,27 @@ export function planSwapMaxSpendableFix({ wallet = null, fromToken = null, toTok
   return { apply: false };
 }
 
-export async function prefetchSwapLiveGas({ swapState, wallet, fromToken, toToken, force = false, ttlMs = 15_000 } = {}, deps = {}) {
+/** 实时 Gas 预取入参（swapState 是 swap 片，用于读写 _liveGas 缓存）。 */
+export interface SwapLiveGasPrefetchArgs {
+  swapState?: SwapStateView | null;
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  force?: boolean;
+  ttlMs?: number;
+}
+
+export interface SwapLiveGasPrefetchDeps {
+  estimateLiveNativeGasAsync?: ((args: { wallet: WalletView; chain: string; kind: 'dex_swap' | 'transfer'; fromToken: TokenMeta; toToken: TokenMeta | null | undefined; quoteData: SwapQuoteData | null }) => Promise<SwapLiveGasEstimate | null>) | null;
+  isSameChainContractSwap: (fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined) => boolean;
+  buildLiveGasCacheKey: (wallet: WalletView | null | undefined, chain: string, kind: string, fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined, quoteData: SwapQuoteData | null) => string;
+  now?: () => number;
+  resolveCurrentTokens?: () => { fromToken: TokenMeta | null; toToken: TokenMeta | null };
+  onButtonRefresh?: () => void;
+  [field: string]: unknown;
+}
+
+export async function prefetchSwapLiveGas({ swapState, wallet, fromToken, toToken, force = false, ttlMs = 15_000 }: SwapLiveGasPrefetchArgs = {}, deps: SwapLiveGasPrefetchDeps = {} as SwapLiveGasPrefetchDeps): Promise<SwapLiveGasEstimate | null> {
   if (!wallet || !fromToken || typeof deps.estimateLiveNativeGasAsync !== 'function' || !isSwapTokenNative(fromToken)) return null;
   const chain = String(fromToken.blockchain || '').toLowerCase();
   const kind = deps.isSameChainContractSwap(fromToken, toToken) ? 'dex_swap' : 'transfer';
@@ -256,7 +483,7 @@ export async function prefetchSwapLiveGas({ swapState, wallet, fromToken, toToke
   const cacheKey = deps.buildLiveGasCacheKey(wallet, chain, kind, fromToken, toToken, quoteData);
   const nowMs = typeof deps.now === 'function' ? deps.now() : Date.now();
   const cached = swapState && swapState._liveGas;
-  if (!force && cached && cached.key === cacheKey && (nowMs - cached.ts) < ttlMs && cached.data) return cached.data;
+  if (!force && cached && cached.key === cacheKey && (nowMs - cached.ts) < ttlMs && cached.data) return cached.data as SwapLiveGasEstimate;
   const res = await deps.estimateLiveNativeGasAsync({ wallet, chain, kind, fromToken, toToken, quoteData }).catch(() => null);
   if (res && swapState) {
     const cur = typeof deps.resolveCurrentTokens === 'function' ? deps.resolveCurrentTokens() : { fromToken, toToken };
@@ -270,14 +497,23 @@ export async function prefetchSwapLiveGas({ swapState, wallet, fromToken, toToke
   return res;
 }
 
-export async function prefetchDestDexLiveGas({ swapState, wallet, fromToken, toToken, force = false, ttlMs = 15_000 } = {}, deps = {}) {
+export interface SwapDestDexGasPrefetchDeps {
+  estimateDestDexGasAsync?: ((args: { chainKey: string; wallet: WalletView; isNewSolAta?: boolean }) => Promise<SwapDestDexGasEstimate | null>) | null;
+  getGasReserveInfo: (wallet: WalletView | null | undefined, fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined, mode?: string, quoteData?: SwapQuoteData | null) => SwapGasReserveInfo;
+  now?: () => number;
+  resolveCurrentTokens?: () => { fromToken: TokenMeta | null; toToken: TokenMeta | null };
+  onDestGasUpdated?: (wallet: WalletView, fromToken: TokenMeta | null, toToken: TokenMeta | null) => void;
+  [field: string]: unknown;
+}
+
+export async function prefetchDestDexLiveGas({ swapState, wallet, fromToken, toToken, force = false, ttlMs = 15_000 }: SwapLiveGasPrefetchArgs = {}, deps: SwapDestDexGasPrefetchDeps = {} as SwapDestDexGasPrefetchDeps): Promise<SwapDestDexGasEstimate | null> {
   if (!wallet || !fromToken || !toToken || typeof deps.estimateDestDexGasAsync !== 'function') return null;
   const info = deps.getGasReserveInfo(wallet, fromToken, toToken, (swapState && swapState.gasReserveMode) || 'auto', (swapState && swapState.quoteData) || null);
   if (!info || !info.showSelector || !info.chainKey) return null;
   const destKey = `${info.chainKey}:${info.chainKey === 'sol' ? (info.isNewSolAta ? 1 : 0) : 0}`;
   const nowMs = typeof deps.now === 'function' ? deps.now() : Date.now();
   const cached = swapState && swapState._destDexLiveGas;
-  if (!force && cached && cached.key === destKey && (nowMs - cached.ts) < ttlMs && cached.data) return cached.data;
+  if (!force && cached && cached.key === destKey && (nowMs - cached.ts) < ttlMs && cached.data) return cached.data as SwapDestDexGasEstimate;
   const res = await deps.estimateDestDexGasAsync({ chainKey: info.chainKey, wallet, isNewSolAta: info.isNewSolAta }).catch(() => null);
   if (res && res.isLive && swapState) {
     const cur = typeof deps.resolveCurrentTokens === 'function' ? deps.resolveCurrentTokens() : { fromToken, toToken };
@@ -291,9 +527,52 @@ export async function prefetchDestDexLiveGas({ swapState, wallet, fromToken, toT
   return res;
 }
 
-export async function reconcileSwapLiveGasBeforeSign({ swapState, wallet, fromToken, toToken, amtStr, quoteData = null, forceRefresh = false, ttlMs = 15_000 } = {}, deps = {}) {
-  const tr = typeof deps.t === 'function' ? deps.t : (zh) => zh;
-  const formatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
+/** 签名前对账入参。 */
+export interface SwapGasReconcileArgs {
+  swapState?: SwapStateView | null;
+  wallet?: WalletView | null;
+  fromToken?: TokenMeta | null;
+  toToken?: TokenMeta | null;
+  amtStr?: string;
+  quoteData?: SwapQuoteData | null;
+  forceRefresh?: boolean;
+  ttlMs?: number;
+}
+
+/** 签名前对账结果（reason 决定 UI 分支；错误文案保持迁移前逐字）。 */
+export interface SwapGasReconcileOutcome {
+  ok: boolean;
+  trimmed: boolean;
+  amtStr?: string;
+  amt?: number;
+  gasPlan?: SwapGasPlan;
+  effectiveAvail?: number;
+  reason?: string;
+  error?: string;
+  toastMsg?: string;
+  [field: string]: unknown;
+}
+
+export interface SwapGasReconcileDeps {
+  t?: (zh: string, en: string) => string;
+  formatBal?: (value: unknown, decimals?: number) => string;
+  isSameChainContractSwap: (fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined) => boolean;
+  resolveEffectiveGasPlan: (wallet: WalletView | null | undefined, fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined, gasReserveMode?: string, quoteData?: SwapQuoteData | null) => SwapGasPlan;
+  buildLiveGasCacheKey: (wallet: WalletView | null | undefined, chain: string, kind: string, fromToken: TokenMeta | null | undefined, toToken: TokenMeta | null | undefined, quoteData: SwapQuoteData | null) => string;
+  getAvailable: (fromToken: TokenMeta, wallet: WalletView) => number;
+  prefetchLiveGas?: (force?: boolean) => Promise<unknown>;
+  fromBaseUnits?: ((raw: string, decimals: number) => string) | null;
+  resolveFeePlan: (args: Record<string, unknown>) => SwapNativeFeePlan;
+  resolveNearGasPlan?: (args: Record<string, unknown>) => { requiredNear: number; availNearForGas: number };
+  onButtonRefresh?: () => void;
+  onTrimmedAmount?: (amount: string) => void;
+  now?: () => number;
+  [field: string]: unknown;
+}
+
+export async function reconcileSwapLiveGasBeforeSign({ swapState, wallet, fromToken, toToken, amtStr, quoteData = null, forceRefresh = false, ttlMs = 15_000 }: SwapGasReconcileArgs = {}, deps: SwapGasReconcileDeps = {} as SwapGasReconcileDeps): Promise<SwapGasReconcileOutcome> {
+  const tr: SwapTranslateFn = typeof deps.t === 'function' ? deps.t : (zh) => zh;
+  const formatBal: SwapFormatBal = typeof deps.formatBal === 'function' ? deps.formatBal : (n) => String(n);
   const isNative = Boolean(fromToken && isSwapTokenNative(fromToken));
   const gasMode = (swapState && swapState.gasReserveMode) || 'auto';
   const prePlan = deps.resolveEffectiveGasPlan(wallet, fromToken, toToken, gasMode, quoteData);
@@ -304,7 +583,7 @@ export async function reconcileSwapLiveGasBeforeSign({ swapState, wallet, fromTo
   const cached = swapState && swapState._liveGas;
   const hadSameKeyCache = Boolean(cached && cached.key === cacheKey && cached.data);
   const nowMs = typeof deps.now === 'function' ? deps.now() : Date.now();
-  const isFresh = Boolean(hadSameKeyCache && (nowMs - cached.ts) < ttlMs);
+  const isFresh = Boolean(hadSameKeyCache && (nowMs - cached!.ts) < ttlMs);
   const isMax = isSwapMaxSweepActive(swapState, fromToken, amtStr);
   const availBase = deps.getAvailable(fromToken, wallet) ?? 0;
   const amt = Number(amtStr || 0), prevGas = Number(prePlan.gasBuffer || 0);

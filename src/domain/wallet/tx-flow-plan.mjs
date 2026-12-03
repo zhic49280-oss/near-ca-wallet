@@ -5,7 +5,7 @@
 // i18n（t）、短地址（shortenAddr）、收款地址解析与 1Click 直换判定全部由调用方注入。
 
 import { computeSwapPriceImpact } from '../swap/price-impact.mjs';
-import { isPrlSwapToken } from '../swap/catalog.mjs';
+import { isPrlSwapToken } from '../swap/catalog.ts';
 import { formatTxFlowNum, formatTxFlowUsd, resolveTxFlowChainName } from './tx-flow.mjs';
 
 /**
