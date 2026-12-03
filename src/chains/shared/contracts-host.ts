@@ -4,7 +4,7 @@ import { createBootContractsHosts, attachContractsSubHosts } from './contracts-h
 import { createNearRefDexContractsHost } from '../near/refdex-contracts-host.ts';
 import { createNearStakingContractsHost } from '../near/staking-contracts-host.ts';
 import { createNearStorageContractsHost } from '../near/storage-contracts-host.ts';
-import * as stakingPoolsModule from '../../infra/staking-pools.mjs';
+import * as stakingPoolsModule from '../../infra/staking-pools.ts';
 import type { ContractsHostFactory, ContractsHostOptions, ContractsHosts, StakingPool } from './contracts.ts';
 
 /** stakingPoolsModule 的唯一实现在 Infra（只读同一数组，禁止复制表）。 */

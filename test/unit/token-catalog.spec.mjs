@@ -3,7 +3,7 @@
 // 断言全部是已知答案（公开合约地址与链上 decimals），不做源码字符串断言。
 import { describe, it, expect } from 'vitest';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
-import * as infraIndex from '../../src/infra/index.mjs';
+import * as infraIndex from '../../src/infra/index.ts';
 
 import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.ts';
 import { DEX_CHAIN_TOKENS } from '../../src/infra/token-catalog-dex.ts';

@@ -5,7 +5,7 @@ import {
   createSheetRegistry,
   planSheetOpen,
   shouldLockSheetScroll
-} from '../../src/infra/sheet-registry.mjs';
+} from '../../src/infra/sheet-registry.ts';
 
 describe('Infra · createSheetRegistry', () => {
   it('打开/关闭：每层面板持一把滚动锁，全部关闭后归零', () => {

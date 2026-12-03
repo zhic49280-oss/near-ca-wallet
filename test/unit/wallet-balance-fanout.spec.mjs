@@ -5,7 +5,7 @@ import {
   createBalanceFanout,
   createBalanceTimeoutError,
   settleFetch
-} from '../../src/infra/balance-fanout.mjs';
+} from '../../src/infra/balance-fanout.ts';
 
 const tick = (ms = 1) => new Promise((resolve) => setTimeout(resolve, ms));
 

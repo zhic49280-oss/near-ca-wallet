@@ -2,7 +2,7 @@
 // 全部真实调用（假 RPC / 假 HTTP 只替换网络，不替换算法），不读源码文本。
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as refDexChains from '../../src/chains/near/ref-dex.ts';
-import * as realInfra from '../../src/infra/index.mjs';
+import * as realInfra from '../../src/infra/index.ts';
 import * as swapIndex from '../../src/domain/swap/index.ts';
 import { createIntentsApi } from '../../src/domain/swap/intents-api.ts';
 import { quoteBestNearPairSwapClient } from '../../src/domain/swap/intents-near-pair-client.ts';

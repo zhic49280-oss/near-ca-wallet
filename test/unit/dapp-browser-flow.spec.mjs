@@ -3,9 +3,9 @@
 // 只读 RPC 分发、签名闸门（未授权 4100 + 审批/盲签二次确认/设备鉴权 + 真实结果整形）。
 import { describe, it, expect, vi } from 'vitest';
 import { createDappBrowserFlow, createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
-import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';
-import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.mjs';
-import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.mjs';
+import { createDappOriginStore } from '../../src/infra/dapp-storage.ts';
+import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.ts';
+import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.ts';
 import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 
 const CODECS = {

@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bindBalanceSyncHost, refreshAllBalancesAsync } from '../../src/app/store/balance-sync.mjs';
 import * as balanceSyncFlow from '../../src/domain/wallet/balance-sync-flow.ts';
-import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.mjs';
+import { createBalanceFanout, settleFetch } from '../../src/infra/balance-fanout.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { syncWalletCompatBalances, setWalletErc20Balance } from '../../src/app/store/state-core.mjs';
 

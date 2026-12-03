@@ -6,7 +6,7 @@
 // 类型口径：冷却表/超时/退避与迁移前逐字一致；类型只做编译期收窄，不改任何缓存键、时长与竞速时序。
 
 // NEAR JSON-RPC 错误归类（确定性错误不换节点/不重试）独立成文件；从本模块转出，避免改动 infra/index.mjs。
-export { isUnknownNearAccountError, isDeterministicNearRpcError, classifyNearRpcResponse } from './near-rpc-errors.mjs';
+export { isUnknownNearAccountError, isDeterministicNearRpcError, classifyNearRpcResponse } from './near-rpc-errors.ts';
 
 /** 节点地址（裸 URL 字符串）。 */
 export type RpcEndpoint = string;

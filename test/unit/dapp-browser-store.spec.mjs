@@ -15,9 +15,9 @@ import { registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
 import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
 import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.ts';
 import { toDappWalletView } from '../../src/domain/dapp/view.ts';
-import { createDappOriginStore } from '../../src/infra/dapp-storage.mjs';
-import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.mjs';
-import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.mjs';
+import { createDappOriginStore } from '../../src/infra/dapp-storage.ts';
+import { createNativeDappBridge } from '../../src/infra/dapp-native-bridge.ts';
+import { createDappAccountDiscovery } from '../../src/infra/dapp-account-discovery.ts';
 import { crypto as infraCrypto } from '../../src/infra/crypto/index.mjs';
 
 const EVM_ADDRESS = '0x1111111111111111111111111111111111111111';

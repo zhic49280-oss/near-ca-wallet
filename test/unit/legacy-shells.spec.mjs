@@ -17,7 +17,7 @@ import * as nearRefDex from '../../src/chains/near/ref-dex.ts';
 import { createContractsHosts } from '../../src/chains/shared/contracts-host.ts';
 import { api as esmContractsApi, registerContractsDomainPorts } from '../../src/chains/shared/contracts-surface.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
-import * as infraMod from '../../src/infra/index.mjs';
+import * as infraMod from '../../src/infra/index.ts';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 import * as limitExecute from '../../src/domain/limit/execute.ts';
 import * as earnMetrics from '../../src/domain/earn/metrics.ts';

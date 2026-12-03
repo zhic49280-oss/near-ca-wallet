@@ -25,7 +25,7 @@ import { registerLegacyPeers } from '../store/legacy-peers.mjs';
 import { registerTxDetailOpener } from '../store/tx-detail-actions.mjs';
 import { installBootContractsDomainPorts } from './contracts-ports-boot.mjs';
 import { installTestHooks } from './test-hooks.mjs';
-import { createBalanceFanout, settleFetch } from '../../infra/balance-fanout.mjs';
+import { createBalanceFanout, settleFetch } from '../../infra/balance-fanout.ts';
 import {
   hasCryptoRandomValues,
   hasWebAuthnCredentials,
@@ -34,7 +34,7 @@ import {
   resolveNavigator,
   resolvePublicKeyCredentialCtor,
   resolveRpId
-} from '../../infra/security/device-auth.mjs';
+} from '../../infra/security/device-auth.ts';
 
 // 5 个按需功能分包：首次切页、开弹窗或触发功能入口时单飞异步加载并自注册。
 registerFeatureLoader('perps', () => import('./features/perps.mjs'));

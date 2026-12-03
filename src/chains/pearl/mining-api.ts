@@ -2,7 +2,7 @@
 // 只做「发真实请求 + 原样返回上游 payload」，不做任何文案整形/收益计算（Domain 负责）。
 // HTTP 统一走 Infra 的 requestJson（唯一超时/取消实现），禁止再手写 fetch + AbortController。
 
-import { requestJson } from '../../infra/http.mjs';
+import { requestJson } from '../../infra/http.ts';
 
 export const DEFAULT_RPC_GATEWAY = 'https://api.prlscan.com/v1';
 export const HEROMINERS_API_BASE = 'https://pearl.herominers.com/api';

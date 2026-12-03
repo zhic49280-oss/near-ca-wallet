@@ -1,6 +1,6 @@
 // 真实行为测试：src/infra/cache.mjs（单飞去重 / 取消引用计数 / 结算后释放键位）。
 import { describe, expect, it, vi } from 'vitest';
-import { createInFlightDeduper } from '../../src/infra/cache.mjs';
+import { createInFlightDeduper } from '../../src/infra/cache.ts';
 
 const abortError = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as realInfra from '../../src/infra/index.mjs';
+import * as realInfra from '../../src/infra/index.ts';
 import * as swapIndex from '../../src/domain/swap/index.ts';
 import {
   EVM_NATIVE_1CLICK_MAP,

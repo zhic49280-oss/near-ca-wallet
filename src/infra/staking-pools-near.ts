@@ -9,7 +9,7 @@ import {
   POOL_ICON_STNEAR,
   POOL_ICON_USDT,
   POOL_ICON_XRHEA
-} from './staking-pool-icons.mjs';
+} from './staking-pool-icons.ts';
 
 export const NEAR_STAKING_POOLS = [
   {

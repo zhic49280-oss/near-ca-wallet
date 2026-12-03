@@ -21,7 +21,7 @@ import type {
   TokenRegistry,
   ResolveTokenLogoContext
 } from './prices-catalog.ts';
-import { createArcKyberPriceSource, ARC_KYBER_PRICE_TTL_MS } from './prices-arc.mjs';
+import { createArcKyberPriceSource, ARC_KYBER_PRICE_TTL_MS } from './prices-arc.ts';
 import {
   AUX_SOFT_CAP_MS,
   AUX_SOURCE_COOLDOWN_MS,
@@ -36,7 +36,7 @@ import {
   selectCatalogBase,
   settleWithSoftCap,
   tokenCcKey
-} from './prices-helpers.mjs';
+} from './prices-helpers.ts';
 
 export {
   PRICE_CACHE_TTL_MS,

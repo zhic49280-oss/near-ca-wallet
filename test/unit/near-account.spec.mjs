@@ -5,7 +5,7 @@ import * as accountMod from '../../src/chains/near/account.ts';
 import * as chainsShared from '../../src/chains/shared/index.ts';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.ts';
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.ts';
-import * as infraMod from '../../src/infra/index.mjs';
+import * as infraMod from '../../src/infra/index.ts';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 

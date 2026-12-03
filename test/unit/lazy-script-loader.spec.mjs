@@ -12,8 +12,8 @@ import {
   hasScriptGlobalSentinel,
   resolveScriptTimeoutMs,
   scriptSrcBase
-} from '../../src/infra/lazy-script-loader.mjs';
-import * as infra from '../../src/infra/index.mjs';
+} from '../../src/infra/lazy-script-loader.ts';
+import * as infra from '../../src/infra/index.ts';
 
 function createHarness({ existingScript = null, scope = {}, autoTimer = false } = {}) {
   const appended = [];

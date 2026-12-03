@@ -10,12 +10,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import * as nearKeys from '../../src/app/store/near-keys.mjs';
 import { createDappBrowserFeature } from '../../src/app/store/dapp-browser.mjs';
 import { createDappBrowserSession } from '../../src/domain/wallet/dapp-browser-flow.ts';
-import { createQrHardware } from '../../src/infra/qr/scanner.mjs';
+import { createQrHardware } from '../../src/infra/qr/scanner.ts';
 import { createQrScannerController } from '../../src/domain/wallet/picker-qr-controller.ts';
 import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.ts';
 import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.ts';
@@ -24,7 +24,7 @@ import { createSecurityFeature } from '../../src/app/store/security.mjs';
 const require = createRequire(import.meta.url);
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../src');
 // F4：不要 require 整包（会重新求值模块并覆盖桥对象）；直接取 Infra ESM 源。
-const infra = require(path.join(SRC, 'infra', 'index.mjs'));
+const infra = await import(pathToFileURL(path.join(SRC, 'infra', 'index.ts')).href);
 const safeRequire = (rel) => {
   try { return require(path.join(SRC, rel)); } catch (_) { return null; }
 };

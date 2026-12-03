@@ -4,7 +4,7 @@ import {
   isUnknownNearAccountError,
   isDeterministicNearRpcError,
   classifyNearRpcResponse
-} from '../../src/infra/near-rpc-errors.mjs';
+} from '../../src/infra/near-rpc-errors.ts';
 
 describe('NEAR RPC 错误归类（已知答案表）', () => {
   it.each([

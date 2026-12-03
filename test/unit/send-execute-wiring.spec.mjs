@@ -13,7 +13,7 @@ import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.
 import { resolveWalletChainBalance, validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import * as evmRegistry from '../../src/chains/evm/registry.ts';
 import { readMergedGasBuffers } from '../../src/chains/shared/config.ts';
-import * as infra from '../../src/infra/index.mjs';
+import * as infra from '../../src/infra/index.ts';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
 

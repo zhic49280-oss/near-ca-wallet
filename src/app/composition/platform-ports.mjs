@@ -2,7 +2,7 @@
 // 把 Infra / Crypto / Tokens / Contracts 登记到 host-ports，避免首次求值拿到空表。
 import { registerLegacyHostPorts } from '../store/host-ports.mjs';
 import { state } from '../store/state-surface.mjs';
-import * as infraNamespace from '../../infra/boot.mjs';
+import * as infraNamespace from '../../infra/boot.ts';
 import { crypto } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import { api as contractsApi } from '../../chains/shared/contracts-surface.ts';
