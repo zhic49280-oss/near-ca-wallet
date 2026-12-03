@@ -39,9 +39,8 @@ const root = globalThis;
   // ==================== Perpetual Futures (Hyperliquid) Controller（UI 装配） ====================
   // 纯编排（周期偏好/自选/杠杆边界/单位切换/下单校验/TP-SL 预估）在 src/domain/perps/core-controller.ts，
   // 装配壳在 src/app/store/perps-core.mjs；本分片只做旧 IIFE 端口注入与同名转发。
-  // 过渡期 Domain 覆盖口：旧层测试/调试通过替换 NearCAExecution.perps（或挂到框架命名空间的同名函数）
-  // 注入 Domain 门面；解析顺序与迁移前 getPerpsDomain 完全一致：命中覆盖对象即整体使用，
-  // 符号缺失时 fail-closed 并告警一次。生产环境两条分支都指向同一份 Domain 模块。
+  // Domain 覆盖口：测试/调试通过 setPerpsDomainPort 注入门面对象；命中即整体使用，
+  // 符号缺失时 fail-closed 并告警一次。生产环境始终指向同一份 Domain 模块。
   let _perpsDomainPort = null;
   function setPerpsDomainPort(override) {
     _perpsDomainPort = override && typeof override === 'object' ? override : null;

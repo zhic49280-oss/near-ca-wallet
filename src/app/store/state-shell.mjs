@@ -5,8 +5,7 @@
  * - 语言：归一化、`<html lang>`、`data-i18n*` 扫描与动态视图清单的实现在 `src/app/i18n/apply.mjs`，
  *   本模块只按迁移前的时序串起来（状态赋值 → 持久化 → DOM 扫描 → lang topic + 监听器）。
  * - 启动：钱包/联系人/自选/行情缓存逐项加载，钱包加载失败按 Domain 会话分类落地（不吞错）。
- * - 钱包会话判定：直接 import `src/domain/wallet/session.ts`（与浏览器 `NearCAExecution.walletSession`
- *   是同一份实现），不再经宿主全局兜底。
+ * - 钱包会话判定：直接 import `src/domain/wallet/session.ts`（唯一实现），不经宿主全局兜底。
  *
  * 宿主能力（state / safeStorageSet / 存储键 / 广播 / 词典 / 监听器数组）由调用方注入；本模块不读
  * localStorage、不碰 DOM 之外的状态存储。
@@ -36,9 +35,8 @@ function host() {
 /**
  * 钱包会话 Domain 能力；缺成员返回 null（调用方 fail-closed，不静默降级成假结果）。
  *
- * 迁移期端口：宿主（`src/app/legacy/surface/state.mjs`）可注入 `getWalletSession()`，每次调用实时取浏览器
- * Domain 门面（`NearCAExecution.walletSession`，与 `session.mjs` 是同一份实现）；取不到时用本模块 import 的 ESM。
- * 本模块自身不读宿主上的 NearCA* 全局（门禁脚本按字面量统计，注释里也不要写点号形式）。
+ * 迁移期端口：宿主可注入 `getWalletSession()`，每次调用实时取宿主侧的 Domain 门面（与 session.ts 同一份实现）；
+ * 取不到时用本模块 import 的 ESM。本模块自身不读宿主上的旧 NearCA 全局。
  */
 function resolveWalletSession() {
   const getter = _host && _host.getWalletSession;

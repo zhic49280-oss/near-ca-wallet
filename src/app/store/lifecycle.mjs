@@ -5,8 +5,8 @@
 // 因此本模块只保留编排，跨 surface 的能力改为「组合根注入端口」（installLifecyclePorts）：
 //   - 组合根（src/app/composition/nearca-ui.mjs）在求值末尾把各 surface / store 的真实函数一次性注入；
 //   - 未注入时端口为 no-op（fail-closed），绝不伪造状态或远端结果。
-// 具体编排仍依赖 Domain：Domain 的判定（lifecycle / boot-plan / app-bootstrap）经 NearCAExecution 桥
-// 或 Node require 解析，缺桥时不恢复、不轮询、不重载并留痕一次（与原实现一致）。
+// 具体编排仍依赖 Domain：Domain 的判定（lifecycle / boot-plan / app-bootstrap）经静态 ESM import 解析；
+// 缺失时不恢复、不轮询、不重载，并留痕一次（与原实现一致）。
 
 import { ensureFeatureLoaded, ensureTabFeatureLoaded, isFeatureLoaded } from './feature-loader.mjs';
 import { shared } from './legacy-shared-state.mjs';

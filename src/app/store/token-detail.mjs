@@ -1,8 +1,8 @@
 // UI 层 · 代币详情 / 交易记录 / 交易详情三个弹窗的取数编排与视图模型装配
 // （迁移自 legacy/modules/token-detail.mjs）。
 //
-// 业务规则唯一实现在 src/domain/wallet/token-detail-{flow,history,format}.mjs（静态 import，不再经
-// `NearCAExecution` 全局桥或 运行期 require 取第二份）；格式化函数来自 src/domain/shared/format.mjs。
+// 业务规则唯一实现在 src/domain/wallet/token-detail-{flow,history,format}.ts（静态 import，只有这一份）；
+// 格式化函数来自 src/domain/shared/format.ts。
 // 本模块只做「取数编排 + 视图模型装配 + 状态写回」，不新增任何 DOM 写入路径：三个弹窗的 DOM 由 Preact 面板独占
 // （`__NEARCA_TOKEN_DETAIL_SHEET__`），历史遗留的 innerHTML 兜底只在没有 Preact 宿主时原样保留。
 //

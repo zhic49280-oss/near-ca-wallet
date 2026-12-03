@@ -24,7 +24,7 @@ import * as sendAvailability from '../../domain/send/availability.ts';
 import * as sendSheetFlow from '../../domain/send/sheet-flow.ts';
 import { buildSwapTokenCatalog } from '../../domain/swap/catalog.ts';
 
-// 与 src/domain/send/index.mjs 发布到 NearCAExecution.send 的顺序一致（后加载同名键覆盖前者）。
+// 键序与 src/domain/send/index.ts 的导出集合一致（后展开的同名键覆盖前者）。
 const SEND_DOMAIN = Object.assign({},
   sendInput, sendAsset, sendPreflight, sendGasReconcile, sendExecute, sendPreview, sendRoute, sendCrossQuote,
   sendReceipt, sendSubmission, sendErrors, sendActivity, sendRoutePreview, sendSheet, sendFlowDomain, sendAvailability,

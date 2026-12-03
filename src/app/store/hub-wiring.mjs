@@ -338,7 +338,7 @@ const __hubFramework = {
     try { return await __nearStorage().executeNearStorageReclaimUI(); }
     finally { _nearStorageReclaimInFlight = false; }
   }
-  // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（浏览器 NearCAExecution.contacts，Node 旧测试 require 同一模块）；其余链编码校验由 crypto 引擎作 fallback 注入。
+  // 联系人地址校验（EVM EIP-55 / Solana base58）与记录归一/去重在 src/domain/contacts/（静态 ESM import，与 Node 测试同一份实现）；其余链编码校验由 crypto 引擎作 fallback 注入。
   let _contactsDomain;
   const contactsDomain = () => (_contactsDomain === undefined
     ? (_contactsDomain = contactsDomainModule || null)
