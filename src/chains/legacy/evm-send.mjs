@@ -7,7 +7,7 @@ import {
   getEvmFallbackGasLimit,
   hexToBytes,
   isDeterministicEstimateError
-} from '../evm/transfer.mjs';
+} from '../evm/transfer.ts';
 import { EVM_ALLOWANCE_ABI, EVM_APPROVE_ABI, EVM_ZERO_RESET_APPROVE_TOKENS } from '../evm/call.mjs';
 
 export function createLegacyEvmSender({

@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Domain / 旧全局；Domain 用例通过注入的 framework 端口调用。
 import { findEvmChainKeyById } from './registry.mjs';
 import { assertPositiveBaseUnits, encodeErc20TransferCalldata, isNativeEvmToken } from './erc20.mjs';
-import { isValidEvmAddress } from './transfer.mjs';
+import { isValidEvmAddress } from './transfer.ts';
 import { mapEvmTransferInputError } from './errors.mjs';
 
 export function createEvmSendDeps({ chainKey, ethersLib, createReceiptGetter, withProviderFailover, callEvmRpc } = {}) {

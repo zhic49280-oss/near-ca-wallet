@@ -1,7 +1,7 @@
 // Chains 层 · Arc 链 USDC 参数归一（原生 18 位精度 vs 预编译 ERC-20 6 位精度）。
 // 依赖规则：纯函数，不触网、不 import UI / Domain / 旧全局。
 // 旧分片只保留 routeData 里的 _arcNorm* 标记读写与聚合器调用，精度换算是唯一实现。
-import { ARC_USDC_PRECOMPILE, EVM_NATIVE_TOKEN_SENTINEL } from './transfer.mjs';
+import { ARC_USDC_PRECOMPILE, EVM_NATIVE_TOKEN_SENTINEL } from './transfer.ts';
 
 /** Arc 主网 native USDC 18 位与预编译 ERC-20 USDC 6 位的换算倍数。 */
 export const ARC_USDC_DECIMAL_SHIFT = 1000000000000n;

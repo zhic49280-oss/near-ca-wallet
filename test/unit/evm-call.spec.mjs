@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import {
   EvmTransferError
-} from '../../src/chains/evm/transfer.mjs';
+} from '../../src/chains/evm/transfer.ts';
 import {
   EVM_ZERO_RESET_APPROVE_TOKENS,
   encodeErc20ApproveData,

@@ -3,7 +3,7 @@
 // 失败语义：确定性执行错误（revert / 余额不足 / nonce）→ fatal（不冷却节点、不换节点）；
 // 其余（超时/CORS/5xx）→ retry（冷却该节点并换下一个）。
 import { fatal, retry, success } from '../../infra/rpc-pool.mjs';
-import { EvmTransferError } from './transfer.mjs';
+import { EvmTransferError } from './transfer.ts';
 import { callEvmRpcMethod } from './rpc.mjs';
 
 export const EVM_PROVIDER_COOLDOWN_MS = 90_000;

@@ -3,7 +3,7 @@
 // 依赖规则：本目录只依赖 Infra（src/infra/*），不 import UI / Domain / 旧全局。
 export * from './erc20.mjs';
 export * from './registry.mjs';
-export * from './transfer.mjs';
+export * from './transfer.ts';
 export * from './call.mjs';
 export * from './signer.mjs';
 export * from './adapter.mjs';
@@ -18,5 +18,5 @@ export * from './typed-data.mjs';
 export * from './arc-usdc.mjs';
 export * from './errors.mjs';
 export * from './send-bridge.mjs';
-export * from './dex-quote.mjs';
-export * from './dex-exec.mjs';
+export * from './dex-quote.ts';
+export * from './dex-exec.ts';

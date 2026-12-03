@@ -13,7 +13,7 @@ import {
   resolveEvmGasLimit,
   sendEvmTransfer,
   waitForEvmReceipt
-} from '../../src/chains/evm/transfer.mjs';
+} from '../../src/chains/evm/transfer.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

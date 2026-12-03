@@ -120,9 +120,16 @@ describe('file size scanner covers real sources', () => {
     return Array.from({ length: n }, () => 'const x = 1;').join('\n');
   }
 
-  write('src/app/Huge.ts', lines(700));
-  write('src/app/Huge.tsx', lines(640));
-  write('src/domain/Warn.ts', lines(320));
+  // 门禁阈值只在 scripts/check-file-size.js 里定义；测试按导出常量造样本，避免阈值调整后断言过期。
+  const HARD_LIMIT = fileSize.LAYER_HARD_LIMIT_LINES;
+  const WARN_LIMIT = fileSize.LAYER_WARN_LINES;
+  const OVER_HARD_A = HARD_LIMIT + 100;
+  const OVER_HARD_B = HARD_LIMIT + 40;
+  const OVER_WARN = WARN_LIMIT + 20;
+
+  write('src/app/Huge.ts', lines(OVER_HARD_A));
+  write('src/app/Huge.tsx', lines(OVER_HARD_B));
+  write('src/domain/Warn.ts', lines(OVER_WARN));
   write('src/domain/small.mts', lines(20));
   write('src/chains/small.cts', lines(20));
   write('src/parts/big.part.js', 'x'.repeat(61 * 1024));
@@ -148,14 +155,14 @@ describe('file size scanner covers real sources', () => {
   it('fails over-limit .ts and .tsx files', () => {
     const { errors } = fileSize.scanLayers({ rootDir: tmpRoot });
     const errs = errors.join('\n');
-    expect(errs).toMatch(/src\/app\/Huge\.ts: 700 lines exceeds the 600-line hard limit/);
-    expect(errs).toMatch(/src\/app\/Huge\.tsx: 640 lines exceeds the 600-line hard limit/);
+    expect(errs).toMatch(new RegExp(`src/app/Huge\\.ts: ${OVER_HARD_A} lines exceeds the ${HARD_LIMIT}-line hard limit`));
+    expect(errs).toMatch(new RegExp(`src/app/Huge\\.tsx: ${OVER_HARD_B} lines exceeds the ${HARD_LIMIT}-line hard limit`));
     expect(errors).toHaveLength(2);
   });
 
-  it('only warns for TypeScript files above the 300-line target', () => {
+  it('only warns for TypeScript files above the warn target', () => {
     const { warnings } = fileSize.scanLayers({ rootDir: tmpRoot });
-    expect(warnings.join('\n')).toMatch(/src\/domain\/Warn\.ts: 320 lines/);
+    expect(warnings.join('\n')).toMatch(new RegExp(`src/domain/Warn\\.ts: ${OVER_WARN} lines \\(target ${WARN_LIMIT} lines, hard ${HARD_LIMIT}\\)`));
   });
 
   it('fails legacy shards over 60KB and keeps smaller ones', () => {

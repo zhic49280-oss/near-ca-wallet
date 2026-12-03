@@ -3,7 +3,7 @@
 // { signature, address, mode }；MPC 分支只把 32 字节摘要 + path + domainId 交给注入回调，
 // 且必须能复原出钱包地址才返回签名（复原失败 = 报错，绝不回退成假签名）。
 // 依赖规则：不 import UI / Domain / 旧分片；ethers 与 MPC 回调全部由调用方注入。
-import { EvmTransferError, hexToBytes, isValidEvmAddress } from './transfer.mjs';
+import { EvmTransferError, hexToBytes, isValidEvmAddress } from './transfer.ts';
 import { EVM_MPC_SIGN_PATH, normalizeMpcSignature } from './signer.mjs';
 import { signEvmTypedData } from './typed-data.mjs';
 

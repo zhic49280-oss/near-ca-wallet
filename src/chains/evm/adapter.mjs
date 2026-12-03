@@ -22,7 +22,7 @@ import {
   isNativeEvmToken,
   isValidEvmAddress,
   sendEvmTransfer
-} from './transfer.mjs';
+} from './transfer.ts';
 
 /**
  * 创建 EVM 发送适配器（ChainAdapter 的发送扩展）。

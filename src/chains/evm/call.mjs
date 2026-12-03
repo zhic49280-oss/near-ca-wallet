@@ -6,7 +6,7 @@ import {
   EvmTransferError,
   isValidEvmAddress,
   sendEvmTransfer
-} from './transfer.mjs';
+} from './transfer.ts';
 import { encodeErc20ApproveCalldata } from './erc20.mjs';
 
 export { EVM_APPROVE_ABI } from './erc20.mjs';

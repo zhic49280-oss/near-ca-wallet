@@ -84,7 +84,7 @@ test('Phase 1.2: Security lock uses device-native auth without PIN/Vault fallbac
 test('Phase 1.3: EVM MPC 签名在故障切换之外，且支持 yParity ^ 1 复原与 USDT 归零授权', async () => {
   // 实现已迁入 Chains/Domain：用真实签名与真实 approve 计划钉住这两条安全语义（不读源码找文字）。
   const ethers = require('../ethers.umd.min.js');
-  const { createMpcEvmSigner, sendEvmTransfer } = require('../src/chains/evm/transfer.mjs');
+  const { createMpcEvmSigner, sendEvmTransfer } = require('../src/chains/evm/transfer.ts');
   const { planEvmApproval } = require('../src/chains/evm/call.mjs');
   const pk = '0x4646464646464646464646464646464646464646464646464646464646464646';
   const signerAddress = '0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F';

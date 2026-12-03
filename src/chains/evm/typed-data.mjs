@@ -1,7 +1,7 @@
 // Chains 层 · EVM EIP-712 类型化数据签名（WalletConnect / DApp / Hyperliquid 共用）。
 // 依赖规则：私钥只在本模块内读取并交给 ethers.Wallet；MPC 回调只收到 32 字节摘要、path、domainId。
 // 返回的签名对象只含签名与地址，不携带私钥；不产生假签名：MPC 必须能复原出发送地址。
-import { EvmTransferError, hexToBytes, isValidEvmAddress } from './transfer.mjs';
+import { EvmTransferError, hexToBytes, isValidEvmAddress } from './transfer.ts';
 import { EVM_MPC_SIGN_PATH, normalizeMpcSignature } from './signer.mjs';
 
 /** 去掉 EIP712Domain：ethers 从 domain 参数自行推导该类型，重复声明会报 ambiguous。 */

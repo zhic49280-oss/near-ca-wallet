@@ -104,6 +104,15 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P8 · Chains EVM 四模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-1-f51f6722`，子代理 worktree 产出）**：EVM 出手链路（交易字段/签名/广播/回执、聚合器报价、兑换构建、宿主编排）迁到 `.ts`，运行期行为零变化。
+  - 迁移文件：`transfer.mjs→transfer.ts`（360→552 行）、`dex-quote.mjs→dex-quote.ts`（331→619）、`dex-exec.mjs→dex-exec.ts`（301→583）、`contracts-host.mjs→contracts-host.ts`（288→776）；新增 `src/chains/evm/package.json {"type":"module"}`（Node 24 原生加载 `.ts` 所需，与 `chains/shared`、`domain/amounts`、`domain/send` 同因同解）。
+  - 类型面（真实边界，非 `any` 铺满）：`EvmTxRequest`（type 0 legacy / type 2 EIP-1559 判别联合）、`EvmFeeData` / `EvmReceiptLike` / `EvmProviderLike` / `EvmProviderRunner` / `EvmTxSignerLike` / `EvmDigestSignature`、`EvmDexQuoteResult`（ok 判别联合）/ `EvmDexQuoteCandidate` / `EvmAggCooldownStore` / `EvmChainConfig`、`EvmRouteTransaction` / `EvmCallStep` / `EvmTxResponse`、`EvmContractsHost` / `EvmSendBaseDeps` / `EvmContractsHostRt`；金额与 Gas 一律 bigint，计算逻辑逐字未改。
+  - specifier 改造（21 个文件）：`src/chains/evm/*.mjs` 13 处 `./transfer.mjs`→`.ts`、`index.mjs` 的 `dex-quote`/`dex-exec` 两条、`src/chains/legacy/evm-send.mjs`、`src/chains/shared/contracts-host-boot.ts`，以及 `test/09` + 4 个 `test/unit`。
+  - 门禁：`.dependency-cruiser.cjs` 未改；用临时探针 `src/chains/evm/__dep_probe.ts`（import `src/domain/amounts/base-units.ts`）实测 `check:deps` 报 `[chains-no-ui-or-domain]` 失败，证明规则对 `.ts` 仍生效（探针验证后已删）。
+  - 顺带修复既有红灯：`test/unit/guard-baselines.spec.mjs` 的行数门禁用例仍写死 600 硬限 / 300 告警（HEAD `c17c75b` 已放宽到 1200/600 但未同步测试），改为引用 `check-file-size.js` 导出常量造样本，行为断言（超限报错 / 超目标仅告警 / 扩展名覆盖）不变。
+  - 验证：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK、vitest 261 文件 3,495 例、node 357 例）；四模块导出名集合与迁移前逐一一致（18 / 3 / 2 / 1）。
+  - 风险：`contracts-host.ts` 776 行、`dex-quote.ts` 619 行（超 600 目标、未到 1200 硬限），继续加聚合器/发送分支前应先拆类型到独立文件。
+
 - **P7 · Domain send 执行路径六模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-fae931ff`，子代理 worktree 产出 + 主仓复核）**：`execute`(154→285)、`submission`(171→316)、`send-asset`(164→268)、`gas-reconcile`(302→488)、`evm-call`(311→530)、`solana-transfer`(336→569)，`index.mjs`/`sheet.mjs`/`input.mjs` 等保持 .mjs。
   - 复用 send 目录的 `package.json {"type":"module"}`；specifier 全仓残留 0；tsconfig include 扩到 20 个 .ts。
   - **门禁修复（重要）**：`.dependency-cruiser.cjs` 的 `domain-evm-use-cases-no-concrete-chains` 从 `\.mjs$` 扩为 `\.(mjs|ts)$` —— 否则 `evm-call` 改名后该规则静默失效（Domain 可绕过端口直接 import 具体链实现）。

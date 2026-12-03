@@ -6,7 +6,7 @@ import {
   buildEvmTxRequest,
   createLocalEvmSigner,
   sendEvmTransfer
-} from '../../src/chains/evm/transfer.mjs';
+} from '../../src/chains/evm/transfer.ts';
 import { normalizeEvmChainId } from '../../src/chains/evm/chain-config.mjs';
 
 const require = createRequire(import.meta.url);
