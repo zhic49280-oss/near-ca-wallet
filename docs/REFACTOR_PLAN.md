@@ -104,6 +104,12 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P7 · Domain send 执行路径六模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-fae931ff`，子代理 worktree 产出 + 主仓复核）**：`execute`(154→285)、`submission`(171→316)、`send-asset`(164→268)、`gas-reconcile`(302→488)、`evm-call`(311→530)、`solana-transfer`(336→569)，`index.mjs`/`sheet.mjs`/`input.mjs` 等保持 .mjs。
+  - 复用 send 目录的 `package.json {"type":"module"}`；specifier 全仓残留 0；tsconfig include 扩到 20 个 .ts。
+  - **门禁修复（重要）**：`.dependency-cruiser.cjs` 的 `domain-evm-use-cases-no-concrete-chains` 从 `\.mjs$` 扩为 `\.(mjs|ts)$` —— 否则 `evm-call` 改名后该规则静默失效（Domain 可绕过端口直接 import 具体链实现）。
+  - 主仓复核（合入 `8d156a8` 后实测）：`tsc` / `build` / `check` 均 exit 0（deps 613 模块 0 违规、vitest 261 文件 3,495 例、node 357 例）；六模块导出名集合 md5 与迁移前一致；零 `any` / `@ts-ignore` / `@ts-nocheck`。
+  - 风险：`solana-transfer.ts` 569 行、`evm-call.ts` 530、`gas-reconcile.ts` 488 —— 再加逻辑前先拆；`send/index.mjs` 仍是 JS 聚合出口（未纳入类型检查）。
+
 - **P6 · Domain send 四模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-563a30f0`，子代理 worktree 产出）**：Domain 层发送核心链路（执行编排 / sheet 表单流程 / 前置校验 / 可用性计算）迁到 `.ts`，运行期行为零变化，类型检查覆盖面从「金额面」扩到「发送编排面」。
   - 迁移文件：`preflight.mjs→preflight.ts`（207→308 行）、`availability.mjs→availability.ts`（204→419）、`flow.mjs→flow.ts`（487→595）、`sheet-flow.mjs→sheet-flow.ts`（475→585）；目录内其余 23 个 `.mjs` 不动。
   - 类型面（真实边界，非 `any` 铺满）：`SendAssetLike` / `SendPreflightResult`（ok/failure 判别联合）/ `SendRentCheckResult` / `SendGasFixHint` / `SendAmountHint` / `SendWalletLike` / `SendGasPlan` / `SendLiveGasEstimate` / `SendLiveGasCacheRecord` / `SendEffectiveBalance` / `SendAvailabilityView` / `SendAmountHintView` / `SendMaxAmountPlan` / `SendLiveGasPrefetchPlan` / `SendContractsPort` / `SendMaxAmountDeps` / `SendLiveGasPrefetchDeps` / `SendFlowInput` / `SendFlowPorts` / `SendGasPorts` / `SendFlowDeps` / `SendSubmissionPlan`（ok/failure 判别联合）/ `SendCrossQuote` / `SendActivityItem` / `SendCrossOrder` / `SendStepper` / `SendIntentGuard` / `SendSheetHost` / `SendSheetDomain` / `SendSheetHostState` / `SendSourceEntry` / `SendSheetPlan` 等；金额形状不变（人性化单位 number/字符串、最小单位整数字符串）。
