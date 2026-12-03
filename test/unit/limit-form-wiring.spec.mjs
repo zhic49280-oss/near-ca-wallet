@@ -9,7 +9,7 @@ import { createNearLimitOrders } from '../../src/chains/near/limit-orders.mjs';
 import { createSolanaLimitOrders } from '../../src/chains/solana/limit-orders.mjs';
 import { createEvmLimitOrders } from '../../src/chains/evm/limit-orders.mjs';
 import { EVM_CHAINS } from '../../src/chains/evm/registry.mjs';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.ts';
 import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';

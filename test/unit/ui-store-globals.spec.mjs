@@ -22,7 +22,7 @@ import {
 } from '../../src/app/store/tx-detail-actions.mjs';
 import { getTokens, setCoreHostPorts } from '../../src/app/store/core-host.mjs';
 import { clearLegacyHostPorts, registerLegacyHostPorts } from '../../src/app/store/host-ports.mjs';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 
 const GLOBAL_KEYS = ['state', 'window'];
 

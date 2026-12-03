@@ -5,7 +5,7 @@ import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
 import { createSwapState } from '../../src/app/store/swap-state.mjs';
 import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
 import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { normalizeWalletRecord, setCryptoEngineResolver } from '../../src/app/store/state-core.mjs';
 import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
 import { showToast, resetToastState } from '../../src/app/store/toast.mjs';

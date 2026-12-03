@@ -1,10 +1,18 @@
 // Infra 层 · 图标基础工具：HTML 转义 / 图标 URL 消毒 / 本地兜底圆形图标 / 动态图标缓存。
 // 唯一实现：原 src/parts/token-registry/{000-core-icon-data,010-icon-map-resolvers}.part.js 的纯函数部分。
 // 纯函数：不发网络请求，动态图标只做 localStorage 读写与内存登记。
-import { TOKEN_ICON_MAP } from './token-icon-map.mjs';
-import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.mjs';
+//
+// 类型口径：入参一律 unknown（旧调用方传字符串/对象都有），出参收窄成 string；
+// 浏览器/Node 双端的 Buffer、localStorage、atob 只在运行期探测，不做编译期前提。
+import { TOKEN_ICON_MAP } from './token-icon-map.ts';
+import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.ts';
 
-export function escapeHtml(str) {
+/** Node 侧 base64 编解码（浏览器/无 Node 环境为 undefined；tsconfig 未引入 @types/node）。 */
+declare const Buffer:
+  | { from(data: string, encoding?: string): { toString(encoding?: string): string } }
+  | undefined;
+
+export function escapeHtml(str: unknown): string {
   return String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -13,7 +21,8 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-export function sanitizeImageUrl(url) {
+/** 图标 URL 消毒：只放行 https / 仓库内 assets 图 / 安全的 data:image；其余返回空串。 */
+export function sanitizeImageUrl(url: unknown): string {
   const clean = String(url || '').trim();
   if (!clean) return '';
   if (/^https?:\/\/(?:[^/]*\.)?mitte\.gg(?:[/:?#]|$)/i.test(clean)) return '';
@@ -72,17 +81,21 @@ export function sanitizeImageUrl(url) {
 // ======================== 动态图标（localStorage 缓存） ========================
 
 export const DYNAMIC_ICON_STORAGE_KEY = 'near_ca_dynamic_icons_v1';
-export const DYNAMIC_ICON_BY_SYMBOL = Object.create(null);
-export const DYNAMIC_ICON_BY_CONTRACT = Object.create(null);
+/** 动态图标（按符号）内存表；键为大写符号。 */
+export const DYNAMIC_ICON_BY_SYMBOL: Record<string, string> = Object.create(null);
+/** 动态图标（按合约）内存表；键为小写合约地址。 */
+export const DYNAMIC_ICON_BY_CONTRACT: Record<string, string> = Object.create(null);
 
-function hydrateDynamicTokenIconsFromStorage() {
+function hydrateDynamicTokenIconsFromStorage(): void {
   try {
     if (typeof localStorage === 'undefined' || !localStorage || typeof localStorage.getItem !== 'function') return;
     const raw = localStorage.getItem(DYNAMIC_ICON_STORAGE_KEY);
     if (!raw) return;
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(raw) as
+      | null
+      | { bySymbol?: Record<string, unknown>; byContract?: Record<string, unknown> };
     if (parsed && typeof parsed.bySymbol === 'object') {
-      for (const [sym, url] of Object.entries(parsed.bySymbol)) {
+      for (const [sym, url] of Object.entries(parsed.bySymbol || {})) {
         const cleanSym = String(sym || '').trim().replace(/^\$/, '').toUpperCase();
         const safe = sanitizeImageUrl(url);
         if (cleanSym && safe && safe.length <= 32768) {
@@ -91,7 +104,7 @@ function hydrateDynamicTokenIconsFromStorage() {
       }
     }
     if (parsed && typeof parsed.byContract === 'object') {
-      for (const [cid, url] of Object.entries(parsed.byContract)) {
+      for (const [cid, url] of Object.entries(parsed.byContract || {})) {
         const cleanCid = String(cid || '').trim().toLowerCase();
         const safe = sanitizeImageUrl(url);
         if (cleanCid && safe && safe.length <= 32768) {
@@ -102,12 +115,13 @@ function hydrateDynamicTokenIconsFromStorage() {
   } catch (_) {}
 }
 
-function persistDynamicTokenIconsToStorage() {
+function persistDynamicTokenIconsToStorage(): void {
   try {
     if (typeof localStorage === 'undefined' || !localStorage || typeof localStorage.setItem !== 'function') return;
     const localMap = LOCAL_TOKEN_ICON_MAP;
-    const pickCapped = (src, prioritizeUnbundled = false) => {
-      const out = {};
+    /** 最多持久化 120 条、单条 ≤32KB；prioritizeUnbundled 时先收未打包（远端/动态）图标。 */
+    const pickCapped = (src: Record<string, string>, prioritizeUnbundled = false): Record<string, string> => {
+      const out: Record<string, string> = {};
       let count = 0;
       const entries = Object.entries(src);
       if (prioritizeUnbundled) {
@@ -140,10 +154,14 @@ function persistDynamicTokenIconsToStorage() {
 
 hydrateDynamicTokenIconsFromStorage();
 
-export function registerDynamicTokenIcons(symbolMap = {}, contractMap = {}) {
+/**
+ * 登记动态图标（上游 ft_metadata / 行情接口取回）。
+ * 静态表已有内联 data URI 时以静态为准（不覆盖）；有变更才写 localStorage。
+ */
+export function registerDynamicTokenIcons(symbolMap: unknown = {}, contractMap: unknown = {}): void {
   let changed = false;
   if (symbolMap && typeof symbolMap === 'object') {
-    for (const [sym, url] of Object.entries(symbolMap)) {
+    for (const [sym, url] of Object.entries(symbolMap as Record<string, unknown>)) {
       const cleanSym = String(sym || '').trim().replace(/^\$/, '').toUpperCase();
       const staticUrl = TOKEN_ICON_MAP[cleanSym];
       if (typeof staticUrl === 'string' && staticUrl.startsWith('data:image/')) continue;
@@ -155,7 +173,7 @@ export function registerDynamicTokenIcons(symbolMap = {}, contractMap = {}) {
     }
   }
   if (contractMap && typeof contractMap === 'object') {
-    for (const [cid, url] of Object.entries(contractMap)) {
+    for (const [cid, url] of Object.entries(contractMap as Record<string, unknown>)) {
       const cleanCid = String(cid || '').trim().toLowerCase();
       const safe = sanitizeImageUrl(url);
       if (cleanCid && safe && DYNAMIC_ICON_BY_CONTRACT[cleanCid] !== safe) {
@@ -171,7 +189,7 @@ export function registerDynamicTokenIcons(symbolMap = {}, contractMap = {}) {
 
 // ======================== 本地兜底圆形图标（内联 SVG → data URI） ========================
 
-function encodeUtf8Base64(str) {
+function encodeUtf8Base64(str: string): string {
   try {
     if (typeof Buffer !== 'undefined' && typeof Buffer.from === 'function') {
       return Buffer.from(str, 'utf8').toString('base64');
@@ -191,14 +209,15 @@ function encodeUtf8Base64(str) {
   return '';
 }
 
-function makeCircleIconDataUri(bg, contentHtml, ringColor) {
+function makeCircleIconDataUri(bg: string, contentHtml: string, ringColor?: string): string {
   const ring = ringColor ? `<circle cx="16" cy="16" r="15" stroke="${ringColor}" stroke-width="1.5" fill="none"/>` : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><circle cx="16" cy="16" r="16" fill="${bg}"/>${ring}${contentHtml}</svg>`;
   const b64 = encodeUtf8Base64(svg);
   return b64 ? `data:image/svg+xml;base64,${b64}` : '';
 }
 
-const LOCAL_ICON_SPECS = {
+/** 本地兜底图标规格：[背景色, 图形 HTML, 可选描边色]。 */
+const LOCAL_ICON_SPECS: Record<string, readonly string[]> = {
   near: ['#00EC97', '<path d="M21.4 9.2l-3.8 5.6c-.3.4.3.9.7.6l3.6-3v7.2c0 .2-.3.3-.4.1L12 8.2a2 2 0 00-1.6-.6H10a2 2 0 00-2 2v12.8a2 2 0 002 2c.7 0 1.4-.4 1.8-1l3.8-5.6c.3-.4-.3-.9-.7-.6l-3.6 3V13c0-.2.3-.3.4-.1l9.5 11.5c.4.5 1 .8 1.6.8h.4a2 2 0 002-2V10.4a2 2 0 00-2-2c-.7 0-1.4.4-1.8.8z" fill="#000"/>'],
   eth: ['#627EEA', '<path d="M16 5.5L9.5 16l6.5 3.9 6.5-3.9L16 5.5zm0 16.4l-6.5-3.9L16 26.5l6.5-8.5-6.5 3.9z" fill="#FFF"/>'],
   weth: ['#1E293B', '<path d="M16 5.5L9.5 16l6.5 3.9 6.5-3.9L16 5.5zm0 16.4l-6.5-3.9L16 26.5l6.5-8.5-6.5 3.9z" fill="#A5B4FC"/>', '#627EEA'],
@@ -235,7 +254,8 @@ const LOCAL_ICON_SPECS = {
   purr: ['#0F172A', '<text x="16" y="20" text-anchor="middle" fill="#97FCE4" font-size="9.5" font-weight="800" font-family="system-ui,sans-serif">PURR</text>', '#97FCE4']
 };
 
-const LOCAL_ICON_ALIASES = {
+/** 本地图标别名：包装币/变体 → 已有本地规格键（找不到别名时按原键回落到空串）。 */
+const LOCAL_ICON_ALIASES: Record<string, string> = {
   wnear: 'near',
   wsol: 'sol',
   wbnb: 'bnb',
@@ -245,8 +265,11 @@ const LOCAL_ICON_ALIASES = {
   gno: 'gnosis'
 };
 
-var _localIconCache;
-export function makeLocalIcon(key) {
+/** 本地图标缓存（键 = 小写规格键，值 = data URI）。 */
+let _localIconCache: Record<string, string> | undefined;
+
+/** 取本地圆形兜底图标（内联 SVG → base64 data URI）；未知键用通用深灰占位。 */
+export function makeLocalIcon(key: unknown): string {
   _localIconCache = _localIconCache || {};
   const k = String(key || '').toLowerCase();
   if (_localIconCache[k]) return _localIconCache[k];
@@ -256,20 +279,23 @@ export function makeLocalIcon(key) {
   return uri;
 }
 
-export function getLocalFallbackIconUrl(symOrKey) {
+/** 已有本地规格的符号才给 URL；没有规格返回空串（不伪造图标）。 */
+export function getLocalFallbackIconUrl(symOrKey: unknown): string {
   const raw = String(symOrKey || '').trim().toLowerCase();
   if (!raw) return '';
   const canonical = LOCAL_ICON_ALIASES[raw] || raw;
   return LOCAL_ICON_SPECS[canonical] ? makeLocalIcon(canonical) : '';
 }
 
-export function makeChainBadgeSvg(bg, fg, glyphHtml) {
+/** 14px 链角标（链色圆底 + 图形 HTML）。 */
+export function makeChainBadgeSvg(bg: string, fg: string, glyphHtml: string): string {
   return `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="8" fill="${bg}"/>${glyphHtml}</svg>`;
 }
 
 // ======================== 合约/符号归一 ========================
 
-export function normalizePerpBaseSymbol(symUpper) {
+/** 永续/现货符号归一：去 `DEX:` 前缀、去 USDC/PERP 后缀、展开 1000/1000000 倍币前缀。 */
+export function normalizePerpBaseSymbol(symUpper: unknown): string {
   let clean = String(symUpper || '').trim().toUpperCase().replace(/^\$/, '');
   if (!clean) return '';
   if (clean.includes(':')) clean = clean.split(':').slice(1).join(':');

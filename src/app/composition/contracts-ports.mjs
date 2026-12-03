@@ -20,7 +20,7 @@ import * as sendDomain from '../../domain/send/index.mjs';
 import * as nearStorageTools from '../../domain/tools/index.mjs';
 import * as infraNamespace from '../../infra/index.mjs';
 import { crypto } from '../../infra/crypto/index.mjs';
-import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';
 import { NearCAIntents as intents } from '../store/intents.mjs';
 import { state } from '../store/state-surface.mjs';
 

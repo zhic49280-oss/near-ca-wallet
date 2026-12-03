@@ -1,8 +1,28 @@
 // Infra 层 · 各链 DEX 代币表（xStocks 等；price 恒为 null，运行时由价格同步回填）。
 // 唯一实现：原 src/parts/token-registry/040-dex-tokens-indexes.part.js 的代币表部分。
-import { TOKEN_ICON_MAP } from './token-icon-map.mjs';
+//
+// 类型口径：price / logoURI / priceUpdatedAt 由 token-catalog-index 原地回填，故 price 可写；
+// category / contractAddressChecksum 只有部分行带，保持可选，不改任何行内数据。
+import { TOKEN_ICON_MAP } from './token-icon-map.ts';
 
-export const DEX_CHAIN_TOKENS = {
+/** 各链 DEX 代币（静态表一行）。 */
+export interface DexChainToken {
+  symbol: string;
+  name: string;
+  blockchain: string;
+  assetId: string;
+  contractAddress: string;
+  decimals: number;
+  networkName: string;
+  /** 恒为 null 直到实时价格回填；禁止写入假价格。 */
+  price: number | null;
+  priceUpdatedAt?: string | null;
+  category?: string;
+  logoURI?: string;
+  contractAddressChecksum?: string;
+}
+
+export const DEX_CHAIN_TOKENS: Record<string, DexChainToken[]> = {
   near: [
     { symbol: 'PRL', name: 'Pearl Network (NEAR)', blockchain: 'near', assetId: '1cs_v1:near:nep141:prl.omft.near', contractAddress: 'prl.omft.near', decimals: 8, networkName: 'NEAR Protocol', price: null },
     { symbol: 'QTC', name: 'Quantus (NEAR)', blockchain: 'near', assetId: '1cs_v1:near:nep141:qtc.omft.near', contractAddress: 'qtc.omft.near', decimals: 12, networkName: 'NEAR Protocol', price: null },

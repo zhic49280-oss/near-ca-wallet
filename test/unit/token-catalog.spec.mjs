@@ -2,32 +2,32 @@
 // 覆盖：已知代币精度/合约地址、同一地址不同链不混淆、图标回退顺序、索引与价格回填、兼容层引用转发。
 // 断言全部是已知答案（公开合约地址与链上 decimals），不做源码字符串断言。
 import { describe, it, expect } from 'vitest';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import * as infraIndex from '../../src/infra/index.mjs';
 
-import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.mjs';
-import { DEX_CHAIN_TOKENS } from '../../src/infra/token-catalog-dex.mjs';
+import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.ts';
+import { DEX_CHAIN_TOKENS } from '../../src/infra/token-catalog-dex.ts';
 import {
   setLiveDefuseTokens,
   getAllCoreTokens,
   getDexTokensForChain,
   findTokenByAssetId
-} from '../../src/infra/token-catalog-index.mjs';
-import { TOKEN_ICON_MAP } from '../../src/infra/token-icon-map.mjs';
-import { LOCAL_TOKEN_ICON_MAP } from '../../src/infra/token-icon-local-map.mjs';
-import { sanitizeImageUrl, normalizePerpBaseSymbol } from '../../src/infra/token-icon-utils.mjs';
-import { getChainMeta, getSupportedChains, CHAIN_META } from '../../src/infra/token-chains.mjs';
+} from '../../src/infra/token-catalog-index.ts';
+import { TOKEN_ICON_MAP } from '../../src/infra/token-icon-map.ts';
+import { LOCAL_TOKEN_ICON_MAP } from '../../src/infra/token-icon-local-map.ts';
+import { sanitizeImageUrl, normalizePerpBaseSymbol } from '../../src/infra/token-icon-utils.ts';
+import { getChainMeta, getSupportedChains, CHAIN_META } from '../../src/infra/token-chains.ts';
 import {
   resolveTokenIcon,
   renderTokenIconWithBadge,
   getPearlIconSvg,
   getFallbackTokenIconSvg
-} from '../../src/infra/token-icons.mjs';
+} from '../../src/infra/token-icons.ts';
 import {
   DEFAULT_NEAR_NEP141_CONTRACTS,
   NEAR_ASSET_DECIMALS,
   isRejectedNearFtIcon
-} from '../../src/infra/token-catalog.mjs';
+} from '../../src/infra/token-catalog.ts';
 
 const core = (blockchain, symbol) =>
   UNIFIED_CORE_TOKENS.find((t) => t.blockchain === blockchain && t.symbol === symbol);

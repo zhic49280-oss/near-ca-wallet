@@ -1,11 +1,28 @@
 // Infra 层 · 链元信息（名称 / 主题色 / 14px 角标 SVG / 别名归一）唯一实现。
 // 原 src/parts/token-registry/020-chain-meta-render.part.js 的链元信息部分。
-import { escapeHtml, makeLocalIcon, makeChainBadgeSvg } from './token-icon-utils.mjs';
-import { QTC_OFFICIAL_ICON_URL } from './token-icon-map.mjs';
+//
+// 类型口径：CHAIN_META 的键 = 归一后的链键；徽标 SVG 与 logo URL 都是纯字符串。
+// prl 无 fallbackLogoUrl（旧行为：回落到通用占位），故该字段可选，不得补默认值。
+import { escapeHtml, makeLocalIcon, makeChainBadgeSvg } from './token-icon-utils.ts';
+import { QTC_OFFICIAL_ICON_URL } from './token-icon-map.ts';
+
+/** 单条链元信息（网络徽标 / 主题色 / 角标 SVG）。 */
+export interface ChainMetaEntry {
+  key: string;
+  name: string;
+  shortName: string;
+  color: string;
+  textColor: string;
+  logoUrl: string;
+  /** 本地圆形兜底图标；缺省时由调用方回落到通用占位。 */
+  fallbackLogoUrl?: string;
+  /** 14px 链角标（内联 SVG 字符串）。 */
+  badgeSvg: string;
+}
 
 // ======================== 链别名与 TrustWallet slug ========================
 
-export const TRUSTWALLET_CHAIN_SLUGS = {
+export const TRUSTWALLET_CHAIN_SLUGS: Record<string, string> = {
   eth: 'ethereum',
   ethereum: 'ethereum',
   bsc: 'smartchain',
@@ -21,7 +38,7 @@ export const TRUSTWALLET_CHAIN_SLUGS = {
   polygon: 'polygon'
 };
 
-export const CHAIN_ALIAS_MAP = {
+export const CHAIN_ALIAS_MAP: Record<string, string> = {
   near: 'near',
   eth: 'eth',
   ethereum: 'eth',
@@ -66,7 +83,7 @@ export const CHAIN_ALIAS_MAP = {
 
 // ======================== 链徽标与网络元信息 ========================
 
-export const CHAIN_META = {
+export const CHAIN_META: Record<string, ChainMetaEntry> = {
   near: {
     key: 'near',
     name: 'NEAR Protocol',
@@ -376,7 +393,11 @@ export const CHAIN_META = {
   }
 };
 
-export function getChainMeta(chainKey) {
+/**
+ * 链键 → 链元信息（大小写/别名归一）。
+ * 未知链返回通用占位（key='unknown' 的兜底由 label 决定），不得抛错——旧行为。
+ */
+export function getChainMeta(chainKey?: unknown): ChainMetaEntry {
   const raw = String(chainKey || '').trim().toLowerCase();
   const canonical = CHAIN_ALIAS_MAP[raw] || raw;
   if (CHAIN_META[canonical]) {
@@ -398,7 +419,8 @@ export function getChainMeta(chainKey) {
   };
 }
 
-export function getSupportedChains() {
+/** 首页/选择器展示的受支持链顺序（与迁移前一致，不得重排）。 */
+export function getSupportedChains(): ChainMetaEntry[] {
   return ['near', 'eth', 'sol', 'base', 'arb', 'bsc', 'btc', 'tron', 'hype', 'hood', 'arc', 'prl', 'qtc']
     .map(k => CHAIN_META[k]);
 }

@@ -14,7 +14,7 @@ import { resolveWalletChainBalance, validateSufficientChainBalance } from '../..
 import * as evmRegistry from '../../src/chains/evm/registry.mjs';
 import { readMergedGasBuffers } from '../../src/chains/shared/config.mjs';
 import * as infra from '../../src/infra/index.mjs';
-import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.mjs';
+import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import { crypto as cryptoEngine } from '../../src/infra/crypto/index.mjs';
 
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

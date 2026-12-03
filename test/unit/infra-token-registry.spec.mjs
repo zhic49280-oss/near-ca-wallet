@@ -1,4 +1,4 @@
-// 真实行为测试：代币注册表出口下沉到 Infra 层（src/infra/tokens/index.mjs）后的契约。
+// 真实行为测试：代币注册表出口下沉到 Infra 层（src/infra/tokens/index.ts）后的契约。
 //
 // 覆盖：
 // 1) 键集合与顺序 = 迁移前旧代币表（18 键，逐字同序）；
@@ -10,10 +10,10 @@ import {
   TOKEN_REGISTRY,
   TOKEN_REGISTRY_KEYS,
   getTokenRegistry
-} from '../../src/infra/tokens/index.mjs';
-import { findTokenByAssetId as infraFindTokenByAssetId, setLiveDefuseTokens as infraSetLiveDefuseTokens } from '../../src/infra/token-catalog-index.mjs';
-import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.mjs';
-import { CHAIN_META } from '../../src/infra/token-chains.mjs';
+} from '../../src/infra/tokens/index.ts';
+import { findTokenByAssetId as infraFindTokenByAssetId, setLiveDefuseTokens as infraSetLiveDefuseTokens } from '../../src/infra/token-catalog-index.ts';
+import { UNIFIED_CORE_TOKENS } from '../../src/infra/token-catalog-core.ts';
+import { CHAIN_META } from '../../src/infra/token-chains.ts';
 
 const EXPECTED_KEYS = [
   'TOKEN_ICON_MAP', 'LOCAL_TOKEN_ICON_MAP', 'CHAIN_META', 'UNIFIED_CORE_TOKENS', 'DEX_CHAIN_TOKENS',

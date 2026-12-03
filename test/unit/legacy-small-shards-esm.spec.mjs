@@ -54,7 +54,7 @@ describe('legacy 模块下沉契约', () => {
 
   it('迁移目标文件可被真实 ESM 导入且导出非空', async () => {
     const targets = [
-      '../../src/infra/tokens/index.mjs',
+      '../../src/infra/tokens/index.ts',
       '../../src/infra/crypto/index.mjs',
       '../../src/domain/swap/exec-adapters.mjs',
       '../../src/app/store/state-shell.mjs',

@@ -4,9 +4,12 @@
 // - 代币精度表与 NEP-141 合约清单（含别名表归一）；
 // - ft_metadata 图标的回退规则（占位图/死链剔除）与去重规划；
 // - 代币记录（Defuse/1Click）字段与精度归一。
+//
+// 类型口径：静态表给确定形状；入参一律 unknown（旧调用方传数组/映射/对象都有），
+// 归一函数仍按旧规则容忍缺字段，禁止把「缺字段」变成抛错。
 
 /** 默认查询的 NEP-141 合约 → 精度（未知合约交给注入的 decimals 解析器）。 */
-export const DEFAULT_NEAR_NEP141_CONTRACTS = Object.freeze({
+export const DEFAULT_NEAR_NEP141_CONTRACTS: Record<string, number> = Object.freeze({
   'prl.omft.near': 8,
   'qtc.omft.near': 12,
   'usdt.tether-token.near': 6,
@@ -24,7 +27,7 @@ export const DEFAULT_NEAR_NEP141_CONTRACTS = Object.freeze({
 });
 
 /** 1Click / Intents 资产 ID（大小写不敏感）→ 精度。键与旧层 NEAR_ASSET_DECIMALS 完全一致。 */
-export const NEAR_ASSET_DECIMALS = Object.freeze({
+export const NEAR_ASSET_DECIMALS: Record<string, number> = Object.freeze({
   'nep141:wrap.near': 24,
   'nep141:usdt.tether-token.near': 6,
   'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1': 6,
@@ -35,7 +38,7 @@ export const NEAR_ASSET_DECIMALS = Object.freeze({
 });
 
 /** 已知钱包/桥合约不需要再拉 ft_metadata 图标（官方钱包里已有静态图标）。 */
-export const NEAR_FT_ICON_SKIP_CONTRACTS = Object.freeze([
+export const NEAR_FT_ICON_SKIP_CONTRACTS: readonly string[] = Object.freeze([
   'wrap.near',
   'eth.bridge.near',
   '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
@@ -49,7 +52,7 @@ export const NEAR_FT_ICON_PLACEHOLDER_PREFIX = 'R0lGODlhAQABAIAAAAAAAP';
 export const NEAR_FT_ICON_DEAD_HOST_RE = /ref-new-1\.s3\.amazonaws\.com/i;
 
 /** Solana 代币在 DexScreener 上的已知 mint（价格兜底来源）。 */
-export const SOL_DEXSCREENER_MINTS = Object.freeze([
+export const SOL_DEXSCREENER_MINTS: readonly string[] = Object.freeze([
   'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
   'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn',
   'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
@@ -82,10 +85,10 @@ const NEAR_AUTO_EXCLUDED_CONTRACT_RE = /^(shadow|receipt|lp-|farm-|lockup)/i;
 const NEAR_AUTO_EXCLUDED_NAME_RE = /DEPRECATED|TESTNEBULA/i;
 const NEAR_AUTO_EXCLUDED_EXACT = Object.freeze(['aa-harvest-moon.near']);
 
-const defaultResolveDecimals = () => 18;
+const defaultResolveDecimals = (): number => 18;
 
 /** 自动发现的 NEP-141 合约是否应跳过（空/旧/测试网/LP/质押凭证）。 */
-export function isExcludedAutoNearContract(contractId) {
+export function isExcludedAutoNearContract(contractId: unknown): boolean {
   const cid = String(contractId || '').trim().toLowerCase();
   if (!cid) return true;
   if (NEAR_AUTO_EXCLUDED_EXACT.includes(cid)) return true;
@@ -101,26 +104,30 @@ export function isExcludedAutoNearContract(contractId) {
  * - 对象 → `{ alias: contractId }` 视为别名（键是别名），`{ contractId: decimals }` 视为直表。
  * 精度必须是有限数字，否则按旧行为落到 18。
  */
-export function normalizeNep141ContractsInput(contractsMap, resolveDecimals = defaultResolveDecimals) {
+export function normalizeNep141ContractsInput(
+  contractsMap?: unknown,
+  resolveDecimals: (assetId: string) => number = defaultResolveDecimals
+): Record<string, number> {
   const resolve = typeof resolveDecimals === 'function' ? resolveDecimals : defaultResolveDecimals;
   if (!contractsMap) return { ...DEFAULT_NEAR_NEP141_CONTRACTS };
   if (Array.isArray(contractsMap)) {
-    const out = {};
-    for (const item of contractsMap) {
+    const out: Record<string, number> = {};
+    for (const item of contractsMap as unknown[]) {
       if (typeof item === 'string' && item.trim()) {
         const cid = item.trim();
         out[cid] = DEFAULT_NEAR_NEP141_CONTRACTS[cid] !== undefined
           ? DEFAULT_NEAR_NEP141_CONTRACTS[cid]
           : resolve(`nep141:${cid}`);
-      } else if (item && item.contractId) {
-        out[String(item.contractId).trim()] = typeof item.decimals === 'number' ? item.decimals : 18;
+      } else if (item && typeof item === 'object' && 'contractId' in item) {
+        const rec = item as { contractId?: unknown; decimals?: unknown };
+        out[String(rec.contractId).trim()] = typeof rec.decimals === 'number' ? rec.decimals : 18;
       }
     }
     return out;
   }
   if (typeof contractsMap === 'object') {
-    const out = {};
-    for (const [k, v] of Object.entries(contractsMap)) {
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(contractsMap as Record<string, unknown>)) {
       if (!k) continue;
       if (typeof v === 'string' && v.trim()) {
         const cid = v.trim();
@@ -138,7 +145,7 @@ export function normalizeNep141ContractsInput(contractsMap, resolveDecimals = de
 }
 
 /** ft_metadata 的 icon 是否不可用（空 / 1x1 占位 gif / 已知死链）。 */
-export function isRejectedNearFtIcon(rawIcon) {
+export function isRejectedNearFtIcon(rawIcon: unknown): boolean {
   const icon = String(rawIcon === undefined || rawIcon === null ? '' : rawIcon).trim();
   if (!icon) return true;
   if (icon.includes(NEAR_FT_ICON_PLACEHOLDER_PREFIX)) return true;
@@ -146,10 +153,37 @@ export function isRejectedNearFtIcon(rawIcon) {
   return false;
 }
 
-function toCachedIconGetter(cachedIcons) {
+/** 缓存读取器：支持 Map 与普通对象两种缓存；缺失返回 undefined。 */
+function toCachedIconGetter(cachedIcons?: unknown): (cidLower: string) => string | undefined {
   if (!cachedIcons) return () => undefined;
-  if (typeof cachedIcons.get === 'function') return (cidLower) => cachedIcons.get(cidLower);
-  return (cidLower) => (Object.prototype.hasOwnProperty.call(cachedIcons, cidLower) ? cachedIcons[cidLower] : undefined);
+  if (typeof (cachedIcons as { get?: unknown }).get === 'function') {
+    const store = cachedIcons as { get(key: string): unknown };
+    return (cidLower: string) => store.get(cidLower) as string | undefined;
+  }
+  const store = cachedIcons as Record<string, unknown>;
+  return (cidLower: string) =>
+    (Object.prototype.hasOwnProperty.call(store, cidLower) ? (store[cidLower] as string | undefined) : undefined);
+}
+
+/** 待查图标项（顺序稳定，供批量 RPC 拉取）。 */
+export interface NearFtIconPending {
+  cid: string;
+  cidLower: string;
+  symUpper: string;
+}
+
+/** ft_metadata 图标回退计划。 */
+export interface NearFtIconPlan {
+  byContract: Record<string, string>;
+  bySymbol: Record<string, string>;
+  pending: NearFtIconPending[];
+}
+
+/** planNearFtIconLookups 可选项（缓存可注入，便于测试与跨会话复用）。 */
+export interface NearFtIconLookupOptions {
+  skipContracts?: unknown;
+  cachedIcons?: unknown;
+  maxPending?: number;
 }
 
 /**
@@ -157,21 +191,24 @@ function toCachedIconGetter(cachedIcons) {
  * 命中缓存的图标直接填进 byContract/bySymbol，其余进入待查列表（默认最多 24 个）。
  * 返回 `{ byContract, bySymbol, pending }`：pending 项形如 `{ cid, cidLower, symUpper }`，顺序稳定。
  */
-export function planNearFtIconLookups(nearTokens, options = {}) {
+export function planNearFtIconLookups(nearTokens: unknown, options: NearFtIconLookupOptions = {}): NearFtIconPlan {
   const skipList = Array.isArray(options.skipContracts)
-    ? options.skipContracts
+    ? options.skipContracts as unknown[]
     : NEAR_FT_ICON_SKIP_CONTRACTS;
   const skip = new Set(skipList.map((c) => String(c).toLowerCase()));
   const getCached = toCachedIconGetter(options.cachedIcons);
-  const maxPending = Number.isInteger(options.maxPending) && options.maxPending >= 0 ? options.maxPending : 24;
+  const requestedMax = options.maxPending;
+  const maxPending = typeof requestedMax === 'number' && Number.isInteger(requestedMax) && requestedMax >= 0 ? requestedMax : 24;
 
-  const byContract = Object.create(null);
-  const bySymbol = Object.create(null);
-  const pending = [];
-  const seenCids = new Set();
+  const byContract: Record<string, string> = Object.create(null);
+  const bySymbol: Record<string, string> = Object.create(null);
+  const pending: NearFtIconPending[] = [];
+  const seenCids = new Set<string>();
 
-  for (const tok of Array.isArray(nearTokens) ? nearTokens : []) {
-    if (!tok || !tok.contractAddress) continue;
+  for (const raw of Array.isArray(nearTokens) ? nearTokens as unknown[] : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const tok = raw as { contractAddress?: unknown; symbol?: unknown };
+    if (!tok.contractAddress) continue;
     const cid = String(tok.contractAddress).trim();
     const cidLower = cid.toLowerCase();
     const symUpper = String(tok.symbol || '').trim().replace(/^\$/, '').toUpperCase();
@@ -189,11 +226,29 @@ export function planNearFtIconLookups(nearTokens, options = {}) {
   return { byContract, bySymbol, pending };
 }
 
+/** 已解析图标项（`{ cidLower, symUpper, icon }`）。 */
+export interface NearFtIconResolved {
+  cidLower?: string;
+  symUpper?: string;
+  icon?: string;
+}
+
 /** 把已解析出的图标（`{ cidLower, symUpper, icon }`）并入 plan；同符号只保留第一个。 */
-export function mergeNearFtIconResults(plan, resolvedIcons) {
-  const target = plan && plan.byContract ? plan : { byContract: Object.create(null), bySymbol: Object.create(null) };
-  for (const item of Array.isArray(resolvedIcons) ? resolvedIcons : []) {
-    if (!item || !item.cidLower || !item.icon) continue;
+export function mergeNearFtIconResults(
+  plan: unknown,
+  resolvedIcons: unknown
+): { byContract: Record<string, string>; bySymbol: Record<string, string> } {
+  const candidate = plan as Partial<NearFtIconPlan> | null | undefined;
+  const fallback: NearFtIconPlan = {
+    byContract: Object.create(null),
+    bySymbol: Object.create(null),
+    pending: []
+  };
+  const target: NearFtIconPlan = candidate && candidate.byContract ? (candidate as NearFtIconPlan) : fallback;
+  for (const raw of Array.isArray(resolvedIcons) ? resolvedIcons as unknown[] : []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as NearFtIconResolved;
+    if (!item.cidLower || !item.icon) continue;
     target.byContract[item.cidLower] = item.icon;
     const symUpper = String(item.symUpper || '');
     if (symUpper && !target.bySymbol[symUpper]) target.bySymbol[symUpper] = item.icon;
@@ -201,15 +256,37 @@ export function mergeNearFtIconResults(plan, resolvedIcons) {
   return { byContract: target.byContract, bySymbol: target.bySymbol };
 }
 
+/** Defuse/1Click 代币记录归一后的固定形状。 */
+export interface NormalizedTokenRecord {
+  symbol: string;
+  name: string;
+  blockchain: string;
+  /** 上游未给 assetId 时保持 undefined（与迁移前一致，不补 null）。 */
+  assetId?: string;
+  decimals: number;
+  contractAddress: string | null;
+  coingeckoId: string | null;
+  price: number | null;
+  priceUpdatedAt: string | null;
+  networkName: string;
+}
+
+/** normalizeTokenRecord 可选项：网络名映射表由调用方注入（不在此层固化文案）。 */
+export interface NormalizeTokenRecordOptions {
+  networkLabels?: unknown;
+}
+
 /**
  * Defuse/1Click 代币记录归一：符号/名称兜底、精度兜底 18、价格必须是有限正数否则 null。
  * `networkLabels` 由调用方注入（旧层 NETWORK_LABELS），Hyperliquid 的 spot/EVM 后缀在这里区分。
  */
-export function normalizeTokenRecord(item, options = {}) {
-  const src = item && typeof item === 'object' ? item : {};
-  const labels = options.networkLabels && typeof options.networkLabels === 'object' ? options.networkLabels : {};
+export function normalizeTokenRecord(item: unknown, options: NormalizeTokenRecordOptions = {}): NormalizedTokenRecord {
+  const src = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+  const labels = (options.networkLabels && typeof options.networkLabels === 'object'
+    ? options.networkLabels
+    : {}) as Record<string, unknown>;
   const bc = String(src.blockchain || '').toLowerCase();
-  let netLabel = labels[bc] || bc.toUpperCase();
+  let netLabel = (labels[bc] as string) || bc.toUpperCase();
   if (bc === 'hypercore') {
     if (String(src.assetId || '').includes(':hip1:')) netLabel = 'Hyperliquid (Spot)';
     else if (String(src.assetId || '').includes(':erc20:')) netLabel = 'Hyperliquid (HyperEVM)';
@@ -218,15 +295,15 @@ export function normalizeTokenRecord(item, options = {}) {
   const price = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null;
 
   return {
-    symbol: src.symbol || 'TOKEN',
-    name: src.name || src.symbol || 'Token',
+    symbol: (src.symbol as string) || 'TOKEN',
+    name: (src.name as string) || (src.symbol as string) || 'Token',
     blockchain: bc,
-    assetId: src.assetId,
+    assetId: src.assetId as string | undefined,
     decimals: typeof src.decimals === 'number' ? src.decimals : (Number(src.decimals) || 18),
-    contractAddress: src.contractAddress || null,
-    coingeckoId: src.coingeckoId || null,
+    contractAddress: (src.contractAddress as string) || null,
+    coingeckoId: (src.coingeckoId as string) || null,
     price,
-    priceUpdatedAt: src.priceUpdatedAt || null,
+    priceUpdatedAt: (src.priceUpdatedAt as string) || null,
     networkName: netLabel
   };
 }
