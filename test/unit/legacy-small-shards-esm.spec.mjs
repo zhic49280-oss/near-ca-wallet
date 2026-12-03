@@ -62,7 +62,7 @@ describe('legacy 模块下沉契约', () => {
       '../../src/domain/send/receipt.ts',
       '../../src/domain/earn/ui-helpers.ts',
       '../../src/domain/wallet/tx-flow/ui-controller.ts',
-      '../../src/domain/tokens/picker.mjs',
+      '../../src/domain/tokens/picker.ts',
       '../../src/chains/near/storage.ts',
       '../../src/infra/qr/scanner.ts',
       '../../src/app/store/swap-state.mjs',

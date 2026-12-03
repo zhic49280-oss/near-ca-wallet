@@ -81,7 +81,7 @@ describe('精度换算（旧分片导出面保留，已知答案）', () => {
 
 describe('唯一实现取自 Chains / Domain + 组合根端口（而非旧分片副本）', () => {
   it('bytes 编码助手由 src/chains/utils/bytes.mjs 唯一提供并与 Crypto Engine 一致', async () => {
-    const bytesMod = await import('../../src/chains/utils/bytes.mjs');
+    const bytesMod = await import('../../src/chains/utils/bytes.ts');
     const sample = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
     expect(bytesMod.bytesToHex(sample)).toBe(cryptoEngine.bytesToHex(sample));
     expect(Array.from(bytesMod.hexToBytes('deadbeef'))).toEqual([0xde, 0xad, 0xbe, 0xef]);

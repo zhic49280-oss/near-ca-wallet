@@ -13,7 +13,7 @@ import {
   planPearlTransferFees,
   waitForPearlTransaction
 } from '../../chains/pearl/transfer.ts';
-import { sortUtxosByValueDesc } from '../../chains/utxo/fee-plan.mjs';
+import { sortUtxosByValueDesc } from '../../chains/utxo/fee-plan.ts';
 import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.ts';
 
 // 旧层兼容：旧分片的 buildSignedPearlTaprootTx / pearlOutputScriptPubKey 通过 NearCAFramework 拿这些纯函数。

@@ -3,7 +3,7 @@
 // 不负责：预算/余额前置校验、签名广播（transfer.ts）、双语文案、池子展示字段。
 // 依赖规则：只依赖 Chains 自身（pda/transfer/accounts/utils），不做任何网络写入。
 
-import { base58Decode, encodeU64LE, sha256BytesAsync } from '../utils/bytes.mjs';
+import { base58Decode, encodeU64LE, sha256BytesAsync } from '../utils/bytes.ts';
 import { findProgramDerivedAddress } from './pda.ts';
 import {
   SOLANA_ATA_PROGRAM_ID,

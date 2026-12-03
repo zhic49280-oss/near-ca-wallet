@@ -5,7 +5,7 @@ import {
   planUtxoTransferFees,
   sortUtxosByValueDesc,
   utxoValue
-} from '../utxo/fee-plan.mjs';
+} from '../utxo/fee-plan.ts';
 import {
   bytesToHex,
   concatBytes,
@@ -13,7 +13,7 @@ import {
   encodeU64LE,
   encodeVarInt,
   reverseHexBytes
-} from '../utxo/bytes.mjs';
+} from '../utxo/bytes.ts';
 
 export const BTC_DUST_SATS = 546n;
 export const BTC_MIN_FEE_SATS = 150n;

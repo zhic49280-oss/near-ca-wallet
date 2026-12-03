@@ -7,7 +7,7 @@
 // 内部命名空间统一按 InjectedBag（InjectedBag[key] -> unknown）读取并在调用点显式收窄。
 
 import * as evmRegistryModule from '../evm/registry.ts';
-import * as chainsBytesModule from '../utils/bytes.mjs';
+import * as chainsBytesModule from '../utils/bytes.ts';
 import * as infraNamespace from '../../infra/boot.ts';
 import { crypto as infraCrypto } from '../../infra/crypto/index.ts';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.ts';

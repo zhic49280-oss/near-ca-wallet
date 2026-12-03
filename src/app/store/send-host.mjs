@@ -11,7 +11,7 @@ import { DEFAULT_VISIBLE_SYMBOLS, applyOptimisticChainSpend, buildAllOnChainAsse
 import { verifySecurityAuthAsync } from './security-host.mjs';
 import { hostDeps, legacyHostPort } from './host-ports.mjs';
 import { setPanelProps } from './useWalletStore.js';
-import * as sendDomain from '../../domain/send/index.mjs';
+import * as sendDomain from '../../domain/send/index.ts';
 import { createSendReceipt } from './send-receipt.mjs';
 import { createSendSheet } from './send-sheet.mjs';
 

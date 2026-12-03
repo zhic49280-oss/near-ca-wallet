@@ -1,7 +1,7 @@
 // Chains 层 · Solana 外部构建交易（Jupiter / Raydium 返回的 base64 交易）的签名位填充。
 // 依赖规则：不依赖 UI / Domain；签名器由调用方注入（本地 seed 或 NEAR MPC），绝不伪造签名。
 
-import { base64ToBytes, bytesToBase64 } from '../utils/bytes.mjs';
+import { base64ToBytes, bytesToBase64 } from '../utils/bytes.ts';
 import { parseSolanaTxSignerKeys } from './accounts.ts';
 import type { SolanaMessageSigner } from './transfer.ts';
 

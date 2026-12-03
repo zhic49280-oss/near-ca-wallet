@@ -16,7 +16,7 @@ import * as earnRedeem from '../../domain/earn/redeem.ts';
 import * as earnExit from '../../domain/earn/exit.ts';
 import * as earnPositions from '../../domain/earn/positions.ts';
 import * as earnErrors from '../../domain/earn/errors.ts';
-import * as sendDomain from '../../domain/send/index.mjs';
+import * as sendDomain from '../../domain/send/index.ts';
 import * as nearStorageTools from '../../domain/tools/index.ts';
 import * as infraNamespace from '../../infra/index.ts';
 import { crypto } from '../../infra/crypto/index.ts';

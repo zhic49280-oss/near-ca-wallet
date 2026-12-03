@@ -26,7 +26,7 @@ import { createSwapQuoteFeature } from '../../domain/swap/quote.ts';
 import { legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { SwapRouteInfoPanel } from '../components/SwapQuoteStatusPanel.jsx';
-import * as amountsDomain from '../../domain/amounts/index.mjs';
+import * as amountsDomain from '../../domain/amounts/index.ts';
 import * as swapPlanDomain from '../../domain/swap/index.ts';
 const root = globalThis;
 

@@ -24,7 +24,7 @@ import {
 import { getState } from '../store/core-host.mjs';
 import { fetchSwapOrderStatus as defaultFetchSwapOrderStatus } from '../store/intents.mjs';
 import { I18N_DICT, setI18nLang, t as i18nT } from '../i18n/dict.mjs';
-import { formatBal } from '../../domain/shared/format.mjs';
+import { formatBal } from '../../domain/shared/format.ts';
 import {
   bitcoinScriptPubKey,
   buildBitcoinTaprootTx,
@@ -43,7 +43,7 @@ import {
   mapEvmSendError,
   pearlScriptPubKey,
   sendNearNativeTransfer
-} from '../../domain/send/index.mjs';
+} from '../../domain/send/index.ts';
 import { buildSwapActiveOrderView } from '../../domain/swap/order-view.ts';
 import { advanceSwapOrderStatus, decideSwapOrderPolling } from '../../domain/swap/exec-order.ts';
 import {

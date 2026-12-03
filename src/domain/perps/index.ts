@@ -30,7 +30,7 @@ import * as viewModel from './view-model.ts';
 import * as liveController from './live-controller.ts';
 import * as tradeActions from './trade-actions.ts';
 import * as coreController from './core-controller.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
 
 export * from './format.ts';
 export * from './orders.ts';

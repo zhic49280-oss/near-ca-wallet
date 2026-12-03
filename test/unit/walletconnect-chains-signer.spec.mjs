@@ -10,7 +10,7 @@ import {
   sendWcSolanaTransaction
 } from '../../src/chains/solana/wc-signer.ts';
 import { signWcNearMessage } from '../../src/chains/near/wc-signer.ts';
-import { decodeBase58 } from '../../src/chains/utils/bytes.mjs';
+import { decodeBase58 } from '../../src/chains/utils/bytes.ts';
 
 const require = createRequire(import.meta.url);
 const ethers = require('../../ethers.umd.min.js');

@@ -8,7 +8,7 @@ import {
   resolveStakeWithdrawLamports,
   jupiterDaoEscrowExists
 } from '../../src/chains/solana/staking.ts';
-import { encodeU64LE } from '../../src/chains/utils/bytes.mjs';
+import { encodeU64LE } from '../../src/chains/utils/bytes.ts';
 
 const OWNER = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';
 const ENC = new TextEncoder();

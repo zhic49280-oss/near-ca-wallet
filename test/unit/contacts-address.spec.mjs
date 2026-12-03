@@ -1,7 +1,7 @@
 // 联系人：地址格式/校验和（EVM EIP-55、Solana base58 32 字节）+ 归一/去重 真实行为测试。
 import { describe, expect, it } from 'vitest';
 import { keccak256Bytes } from '../../src/infra/crypto/hash.ts';
-import { decodeBase58 } from '../../src/chains/utils/bytes.mjs';
+import { decodeBase58 } from '../../src/chains/utils/bytes.ts';
 import {
   CONTACT_ADDRESS_CODE,
   describeContactAddressError,
@@ -11,13 +11,13 @@ import {
   validateContactAddress,
   validateEvmAddress,
   validateSolanaAddress
-} from '../../src/domain/contacts/address.mjs';
+} from '../../src/domain/contacts/address.ts';
 import {
   createContactRecord,
   isContactCompatibleWithNetwork,
   isDuplicateContact,
   removeContactById
-} from '../../src/domain/contacts/contact-record.mjs';
+} from '../../src/domain/contacts/contact-record.ts';
 
 const zh = (zhText) => zhText;
 const en = (_zhText, enText) => enText;

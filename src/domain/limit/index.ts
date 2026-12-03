@@ -13,7 +13,7 @@ import * as limitActionRunner from './action-runner.ts';
 import * as limitSubmitView from './submit-view.ts';
 import * as limitPanelModel from './panel-model.ts';
 import * as limitErrors from './errors.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
 
 export * from './price.ts';
 export * from './eligibility.ts';

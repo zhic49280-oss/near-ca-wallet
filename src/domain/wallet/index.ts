@@ -52,7 +52,7 @@ import * as pickerQrController from './picker-qr-controller.ts';
 // 应用解锁闸门 / 敏感操作二次验证 / 设备能力整形（010-security 的薄 delegate 用）。
 // 只发布纯函数引用：Vault 载荷与私钥始终留在旧分片与 src/infra/vault 之间，不经过这里。
 import * as walletSecurity from './security.ts';
-import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
+import { publishExecutionBridge } from '../bridge/legacy-bridge.ts';
 
 export * from './wallet-record.ts';
 export * from './secret-scan.ts';

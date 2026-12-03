@@ -14,7 +14,7 @@ import * as tdFlow from '../../domain/wallet/token-detail-flow.ts';
 import * as tdFormat from '../../domain/wallet/token-detail-format.ts';
 import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
-} from '../../domain/shared/format.mjs';
+} from '../../domain/shared/format.ts';
 import { getInfra } from './core-host.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { TxDetailPanel, TxHistorySheetPanel } from '../components/TokenDetailPanels.jsx';

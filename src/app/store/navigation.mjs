@@ -5,7 +5,7 @@
 // 与 modules/earn.mjs 约定一致：宿主依赖注入幂等，模块不再向 globalThis 发布桥。
 
 import * as navigationFlow from '../../domain/wallet/navigation-flow.ts';
-import * as defaultUiNav from '../../domain/ui/navigation.mjs';
+import * as defaultUiNav from '../../domain/ui/navigation.ts';
 
 let _host = null;
 let _navCtrl = null;

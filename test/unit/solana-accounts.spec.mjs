@@ -23,7 +23,7 @@ import {
   summarizeReclaimableAccounts
 } from '../../src/chains/solana/accounts.ts';
 import { compileSolanaMessage, base58Encode, encodeU64LE } from '../../src/chains/solana/transfer.ts';
-import { decodeCompactU16, decodeU64LE, hexToBytes } from '../../src/chains/utils/bytes.mjs';
+import { decodeCompactU16, decodeU64LE, hexToBytes } from '../../src/chains/utils/bytes.ts';
 
 const OWNER = 'CDKfRrFcfgiMsNeyzUjGr9hEtnzWeSy2Gz5WmJj5xBK';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';

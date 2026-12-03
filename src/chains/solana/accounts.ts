@@ -9,7 +9,7 @@ import {
   decodeCompactU16,
   decodeU64LE,
   encodeU64LE
-} from '../utils/bytes.mjs';
+} from '../utils/bytes.ts';
 import {
   SOLANA_SOLSCAN_TX,
   SOLANA_TOKEN_2022_PROGRAM_ID,
