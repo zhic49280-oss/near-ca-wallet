@@ -27,7 +27,7 @@ import {
   rankHubCandidates,
   buildHubStages,
   isDirectHubBridge
-} from '../../src/domain/swap/smart-hub.mjs';
+} from '../../src/domain/swap/smart-hub.ts';
 
 const SOL_MINT = 'So11111111111111111111111111111111111111112';
 const EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';

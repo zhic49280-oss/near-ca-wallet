@@ -8,13 +8,13 @@ import {
   describeSwapEntryError,
   resolveSwapEntryAvailability,
   planSwapEntryGas
-} from '../../src/domain/swap/exec-guard.mjs';
-import { buildSwapExecBasePorts } from '../../src/domain/swap/exec-ports.mjs';
+} from '../../src/domain/swap/exec-guard.ts';
+import { buildSwapExecBasePorts } from '../../src/domain/swap/exec-ports.ts';
 import { planSwapExecSequence, createSwapExecJournal } from '../../src/domain/swap/exec-sequence.ts';
 import { scaleLiveGasUnits } from '../../src/domain/swap/amounts.mjs';
 import { validateSufficientChainBalance } from '../../src/domain/amounts/balance-guard.ts';
-import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.mjs';
-import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
+import { runSwapExecutionCore } from '../../src/domain/swap/exec-runner-core.ts';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.ts';
 import * as swapIndex from '../../src/domain/swap/index.mjs';
 
 const tEn = (zh, en) => en || zh;

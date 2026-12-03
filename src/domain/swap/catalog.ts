@@ -8,7 +8,7 @@
 // 类型口径：TokenMeta / QuoteData / 钱包视图是外部注入边界的真实形状（运行期字段一个不多一个不少，
 // 类型只做编译期收窄）；端口对象是「按名调用」的能力面，允许出现本层不消费的成员。
 
-import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT } from './execution.mjs';
+import { SWAP_EVM_CHAIN_KEYS, SOL_NATIVE_MINT } from './execution.ts';
 
 const EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_NATIVE_USDC = '0x3600000000000000000000000000000000000000';

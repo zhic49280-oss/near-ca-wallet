@@ -22,7 +22,7 @@ import {
 } from './tx-flow-host.mjs';
 import { createSwapState } from './swap-state.mjs';
 import { createSwapCatalogFeature } from '../../domain/swap/catalog.ts';
-import { createSwapQuoteFeature } from '../../domain/swap/quote.mjs';
+import { createSwapQuoteFeature } from '../../domain/swap/quote.ts';
 import { legacyHostPort } from './host-ports.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { SwapRouteInfoPanel } from '../components/SwapQuoteStatusPanel.jsx';

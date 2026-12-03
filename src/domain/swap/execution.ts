@@ -1,21 +1,70 @@
 // Domain 层 · Swap 执行计划与订单视图（纯函数）
 // 依赖规则：不得依赖 UI / Chains / Infra。
 // 外部能力（状态缓存、合约常量、i18n、base-unit 换算）一律通过 deps 注入，便于单测与后续替换。
-import { SWAP_EVM_CHAIN_KEYS, GAS_SYMBOL_BY_CHAIN } from './execution-relay.mjs';
-export * from './execution-relay.mjs';
+import { SWAP_EVM_CHAIN_KEYS, GAS_SYMBOL_BY_CHAIN } from './execution-relay.ts';
+import type { RelayLiveGasLike, RelayQuoteLike, RelayTokenLike, RelayWalletLike } from './execution-relay.ts';
+export * from './execution-relay.ts';
+
+/** 双语翻译函数（UI 注入）。 */
+type TrFn = (zh: string, en: string) => string;
+
+/** 目标链 Gas/ATA 预留信息（getTargetChainGasReserveInfo 的真实输出）。 */
+export interface TargetChainGasInfo {
+  showSelector: boolean;
+  chainKey: string;
+  gasSymbol: string;
+  isNewSolAta: boolean;
+  currentGasBal: number;
+  recommendedReserve: number;
+  extraReserve: number;
+  selectedReserve: number;
+}
+
+/** 报价里净值计算读取的字段。 */
+export interface ExecutionQuoteLike extends RelayQuoteLike {
+  amountOut?: string;
+  amountOutFormatted?: string | number;
+  intermediaryRaw?: string | null;
+}
+
+/** 目标链实时 Gas 缓存条目。 */
+export interface DestDexGasCacheLike {
+  key?: string;
+  ts: number;
+  data?: { isLive?: boolean; gasReserve?: string | number; [field: string]: unknown } | null;
+  [field: string]: unknown;
+}
+
+/** NEAR 路由 Gas 计划（resolveNearPlan 的真实输出）。 */
+export interface NearGasPlanLike {
+  requiredNear: number;
+  availNearForGas: number;
+  needsNearHub: boolean;
+  needsMpcSign: boolean;
+  exactFeeBaseUnits?: string | null;
+}
+
+/** 单笔 Swap 的 Gas 缓冲计划。 */
+export interface SwapGasPlan {
+  kind: string;
+  gasBuffer: number | null;
+  exactFeeBaseUnits: string | null;
+  liveGas: RelayLiveGasLike | null;
+  gasReserveInfo: TargetChainGasInfo;
+}
 
 export const SWAP_DEST_GAS_TTL_MS = 15_000;
 export const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
-const EVM_MIN_GAS_DEFAULT = {
+const EVM_MIN_GAS_DEFAULT: Readonly<Record<string, number>> = {
   eth: 0.0015, base: 0.0003, arb: 0.0003, op: 0.0003, hood: 0.0003,
   bsc: 0.0005, pol: 0.05, avax: 0.005, hype: 0.0005, arc: 0.02
 };
-const EVM_EXTRA_GAS_RESERVE = {
+const EVM_EXTRA_GAS_RESERVE: Readonly<Record<string, number>> = {
   eth: 0.005, base: 0.002, arb: 0.002, op: 0.002, hood: 0.002,
   bsc: 0.002, pol: 0.2, avax: 0.02, hype: 0.005, arc: 0.05
 };
 
-function emptyTargetGasInfo() {
+function emptyTargetGasInfo(): TargetChainGasInfo {
   return {
     showSelector: false,
     chainKey: '',
@@ -28,7 +77,7 @@ function emptyTargetGasInfo() {
   };
 }
 
-function resolveBaseUnitsFn(deps) {
+function resolveBaseUnitsFn(deps: { fromBaseUnits?: (raw: string | number, decimals?: number) => string }): ((raw: string | number, decimals?: number) => string) | null {
   return deps && typeof deps.fromBaseUnits === 'function' ? deps.fromBaseUnits : null;
 }
 
@@ -36,7 +85,13 @@ function resolveBaseUnitsFn(deps) {
  * 目标链 Gas / ATA 预留信息（跨链 DEST_DEX 或同链 SOL 新 ATA 才需要预留）。
  * deps: { evmChainKeys?, getDestDexLiveGas?: () => cacheEntry|null, now?: () => ms, destGasTtlMs? }
  */
-export function getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode = 'auto', quoteData = null, deps = {}) {
+export function getTargetChainGasReserveInfo(wallet: RelayWalletLike | null | undefined, fromToken: RelayTokenLike | null | undefined, toToken: RelayTokenLike | null | undefined, mode = 'auto', quoteData: ExecutionQuoteLike | null = null, deps: {
+  evmChainKeys?: string[];
+  getDestDexLiveGas?: () => DestDexGasCacheLike | null;
+  now?: () => number;
+  destGasTtlMs?: string | number;
+  fromBaseUnits?: (raw: string | number, decimals?: number) => string;
+} = {}): TargetChainGasInfo {
   const empty = emptyTargetGasInfo();
   if (!wallet || !fromToken || !toToken) return empty;
 
@@ -59,8 +114,8 @@ export function getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode = 
   const isNewSolAta = Boolean(
     isBuyingSolToken && (
       hasTrackedSolAtas
-        ? !wallet.solAtaMints[toToken.contractAddress]
-        : !(wallet.splBalances && Object.prototype.hasOwnProperty.call(wallet.splBalances, toToken.contractAddress))
+        ? !wallet.solAtaMints![toToken.contractAddress!]
+        : !(wallet.splBalances && Object.prototype.hasOwnProperty.call(wallet.splBalances, toToken.contractAddress!))
     )
   );
 
@@ -128,7 +183,7 @@ export function getTargetChainGasReserveInfo(wallet, fromToken, toToken, mode = 
  * 扣除目标链 Gas 预留后的净到账数量与比例（按 DEST_DEX 前一跳的桥接本金折算）。
  * deps: { fromBaseUnits?: (raw, decimals) => string|number }
  */
-export function computeNetSwapOutput(quoteData, toToken, gasReserveInfo, grossOutNumOverride = null, deps = {}) {
+export function computeNetSwapOutput(quoteData: ExecutionQuoteLike | null, toToken: RelayTokenLike | null | undefined, gasReserveInfo: TargetChainGasInfo | null | undefined, grossOutNumOverride: string | number | null = null, deps: { fromBaseUnits?: (raw: string | number, decimals?: number) => string } = {}): { netOutNum: number; ratio: number } {
   const fromBaseUnits = resolveBaseUnitsFn(deps);
   const toDec = toToken && typeof toToken.decimals === 'number' ? toToken.decimals : 18;
   const overrideNum = grossOutNumOverride !== null && Number.isFinite(Number(grossOutNumOverride))
@@ -170,7 +225,10 @@ export function computeNetSwapOutput(quoteData, toToken, gasReserveInfo, grossOu
  * NEAR Hub / MPC Gas 前置校验：余额不足直接抛出用户可读错误（文案由 deps.t 提供）。
  * deps: { resolveNearPlan: ({wallet,fromToken,toToken,quoteData,amountIn}) => plan, t: (zh,en)=>string }
  */
-export function validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData = null, amountIn = 0 } = {}, deps = {}) {
+export function validateSwapNearGasRequirement({ wallet, fromToken, toToken, quoteData = null, amountIn = 0 }: { wallet?: RelayWalletLike | null; fromToken?: RelayTokenLike | null; toToken?: RelayTokenLike | null; quoteData?: ExecutionQuoteLike | null; amountIn?: string | number } = {}, deps: {
+  resolveNearPlan?: (args: { wallet: RelayWalletLike | null | undefined; fromToken: RelayTokenLike | null | undefined; toToken: RelayTokenLike | null | undefined; quoteData: ExecutionQuoteLike | null; amountIn: string | number }) => NearGasPlanLike;
+  t?: TrFn;
+} = {}): { ok: boolean; requiredNear: number; availNearForGas: number; needsNearHub: boolean; needsMpcSign: boolean } {
   if (!wallet || !fromToken || !toToken) {
     return { ok: true, requiredNear: 0, availNearForGas: 0, needsNearHub: false, needsMpcSign: false };
   }
@@ -179,7 +237,7 @@ export function validateSwapNearGasRequirement({ wallet, fromToken, toToken, quo
   }
   const plan = deps.resolveNearPlan({ wallet, fromToken, toToken, quoteData, amountIn });
   if (plan.requiredNear > 0 && plan.availNearForGas + 1e-12 < plan.requiredNear) {
-    const tr = typeof deps.t === 'function' ? deps.t : (zh) => zh;
+    const tr = typeof deps.t === 'function' ? deps.t : (zh: string) => zh;
     throw new Error(
       tr(
         `NEAR 余额不足以支付中转/MPC Gas (需至少 ${plan.requiredNear} NEAR，当前可用: ${plan.availNearForGas.toFixed(4)} NEAR)`,
@@ -204,7 +262,19 @@ export function validateSwapNearGasRequirement({ wallet, fromToken, toToken, quo
  *   以及 getTargetChainGasReserveInfo 所需的 evmChainKeys/getDestDexLiveGas/now/destGasTtlMs
  * }
  */
-export function resolveEffectiveSwapGasPlan(wallet, fromToken, toToken, gasReserveMode = 'auto', quoteData = null, deps = {}) {
+export function resolveEffectiveSwapGasPlan(wallet: RelayWalletLike | null | undefined, fromToken: RelayTokenLike | null | undefined, toToken: RelayTokenLike | null | undefined, gasReserveMode = 'auto', quoteData: ExecutionQuoteLike | null = null, deps: {
+  isNativeSwapToken?: (token: RelayTokenLike | null | undefined) => boolean;
+  isSameChainContractSwap?: (fromToken: RelayTokenLike | null | undefined, toToken: RelayTokenLike | null | undefined) => boolean;
+  gasBuffers?: Record<string, number>;
+  buildLiveGasCacheKey?: (wallet: RelayWalletLike | null | undefined, chain: string, kind: string, fromToken: RelayTokenLike | null | undefined, toToken: RelayTokenLike | null | undefined, quoteData: ExecutionQuoteLike | null) => string;
+  getFreshLiveGas?: (cacheKey: string) => RelayLiveGasLike | null;
+  resolveNearPlan?: (args: { wallet: RelayWalletLike | null | undefined; fromToken: RelayTokenLike | null | undefined; toToken: RelayTokenLike | null | undefined; quoteData: ExecutionQuoteLike | null }) => NearGasPlanLike;
+  evmChainKeys?: string[];
+  getDestDexLiveGas?: () => DestDexGasCacheLike | null;
+  now?: () => number;
+  destGasTtlMs?: string | number;
+  fromBaseUnits?: (raw: string | number, decimals?: number) => string;
+} = {}): SwapGasPlan {
   const chain = String((fromToken && fromToken.blockchain) || '').toLowerCase();
   const isNative = typeof deps.isNativeSwapToken === 'function' ? Boolean(deps.isNativeSwapToken(fromToken)) : false;
   const kind = (typeof deps.isSameChainContractSwap === 'function' && deps.isSameChainContractSwap(fromToken, toToken))

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import * as swapIndex from '../../src/domain/swap/index.mjs';
-import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.mjs';
+import { SWAP_EXEC_DOMAIN } from '../../src/domain/swap/exec-bridge.ts';
 import {
   SWAP_EXEC_CODES,
   requireSwapTxHash,
   requireBridgeDeposit
-} from '../../src/domain/swap/exec-guard.mjs';
+} from '../../src/domain/swap/exec-guard.ts';
 import {
   resolveRelayRecipient,
   planArcDestSwap,
   planNep141DepositAmount,
   buildSwapActivityRecord
-} from '../../src/domain/swap/execution.mjs';
+} from '../../src/domain/swap/execution.ts';
 import {
   classifyPearlOriginFollowUp,
   createSwapExecJournal,
@@ -27,7 +27,7 @@ import {
   classifySwapOrderState,
   isSwapOrderTerminal,
   decideSwapOrderPolling
-} from '../../src/domain/swap/exec-order.mjs';
+} from '../../src/domain/swap/exec-order.ts';
 
 // 真实行为测试：121/122（PRL 与中继执行两片）下沉到 Domain 的判定与载荷。
 // 断言的是运行结果与已知答案，不读源码文本。

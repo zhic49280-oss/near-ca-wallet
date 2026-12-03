@@ -6,7 +6,7 @@ import {
   describeSwapQuoteFailure,
   planSwapQuoteSchedule,
   resolveSwapQuoteRouteKind
-} from '../../src/domain/swap/quote-select.mjs';
+} from '../../src/domain/swap/quote-select.ts';
 import {
   computeSwapPriceImpact,
   describeSwapImpactMessage,

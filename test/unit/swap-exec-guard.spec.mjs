@@ -4,7 +4,7 @@ import {
   describeSwapExecError,
   requireSwapTxHash,
   requireBridgeDeposit
-} from '../../src/domain/swap/exec-guard.mjs';
+} from '../../src/domain/swap/exec-guard.ts';
 import {
   planSwapExecSequence,
   resolveExecStageKeys,
@@ -13,9 +13,9 @@ import {
 import {
   planOriginDeposit,
   planOriginDepositDispatch
-} from '../../src/domain/swap/origin-deposit.mjs';
-import { planBridgeStageAmount } from '../../src/domain/swap/stage-amount.mjs';
-import { buildSwapActivityRecord } from '../../src/domain/swap/execution.mjs';
+} from '../../src/domain/swap/origin-deposit.ts';
+import { planBridgeStageAmount } from '../../src/domain/swap/stage-amount.ts';
+import { buildSwapActivityRecord } from '../../src/domain/swap/execution.ts';
 
 // 真实行为测试：120 分片下沉到 Domain 的执行阶段准入（txHash 终态 / 桥订单准入 / 阶段 key 口径 /
 // 转出端口可用性 / 阶段金额预留 / 活动记录载荷）。断言的都是运行结果，不读源码文本。

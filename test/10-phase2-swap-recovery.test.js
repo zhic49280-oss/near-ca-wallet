@@ -143,7 +143,7 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
   assert.equal(subBOrder.followUpDclSwap.tokenIn, 'usdc.near', 'Sub-route B DCL failure must persist followUpDclSwap recovery');
 
   // hasPendingSwapFollowUp 的行为已迁入 Domain（src/domain/swap/execution.mjs）；此处断言真实行为。
-  const swapExecution = require('../src/domain/swap/execution.mjs');
+  const swapExecution = require('../src/domain/swap/execution.ts');
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpDclSwap: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({ followUpSolBridgeOut: true }), true);
   assert.equal(swapExecution.hasPendingSwapFollowUp({}), false);
@@ -169,7 +169,7 @@ test('Phase 2.2: PRL recovery, followUpDclSwap, and Arc->Base->PRL Stage 3 param
 
 test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework activity notification', async () => {
   // 报价序号防竞态已迁入 Domain（src/domain/swap/quote-select.mjs + quote-controller.ts）；断言真实防竞态行为。
-  const quoteSelect = require('../src/domain/swap/quote-select.mjs');
+  const quoteSelect = require('../src/domain/swap/quote-select.ts');
   assert.equal(
     quoteSelect.isSwapQuoteRequestStale(
       { reqSeq: 1, fromAssetId: 'a', toAssetId: 'b', amtStr: '1', slippageBps: 100 },
@@ -179,9 +179,9 @@ test('Phase 2.3: Quote TTL, race guard, Stage 2 recovery cards, and framework ac
     'Older quote sequence must be rejected as stale'
   );
 
-  const { runSwapExecutionCore } = require('../src/domain/swap/exec-runner-core.mjs');
+  const { runSwapExecutionCore } = require('../src/domain/swap/exec-runner-core.ts');
   const { runSmartHubSwapRoute } = require('../src/domain/swap/exec-runner-smart.ts');
-  const { runRelaySwapRoutes } = require('../src/domain/swap/exec-runner-relay.mjs');
+  const { runRelaySwapRoutes } = require('../src/domain/swap/exec-runner-relay.ts');
 
   // 1) 30s quote TTL enforcement in runSwapExecutionCore
   let refreshedOnExpiry = 0;

@@ -8,7 +8,7 @@ import {
   planSwapFollowUpStep,
   resolveSwapFollowUpAction,
   resolveSwapFollowUpArrivalDelta
-} from '../../src/domain/swap/followup-actions.mjs';
+} from '../../src/domain/swap/followup-actions.ts';
 import { SWAP_FOLLOWUP_STEP_ORDER } from '../../src/domain/swap/order-followup.mjs';
 import { fromBaseUnits, toBaseUnits } from '../../src/domain/amounts/base-units.ts';
 

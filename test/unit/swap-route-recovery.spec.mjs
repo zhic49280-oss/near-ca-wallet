@@ -6,7 +6,7 @@ import {
   planSwapLiveGasPrefetch,
   resolveCrossChainRecipients,
   shouldBlockThirdPartySwap
-} from '../../src/domain/swap/route-plan.mjs';
+} from '../../src/domain/swap/route-plan.ts';
 import {
   SWAP_TERMINAL_STATUSES,
   buildDestDexFollowUp,

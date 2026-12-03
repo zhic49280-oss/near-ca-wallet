@@ -5,12 +5,12 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { createSwapCatalogFeature } from '../../src/domain/swap/catalog.ts';
-import { createSwapQuoteFeature } from '../../src/domain/swap/quote.mjs';
+import { createSwapQuoteFeature } from '../../src/domain/swap/quote.ts';
 import {
   buildSwapButtonRenderPlan,
   buildSwapRateDisplayState
 } from '../../src/domain/swap/catalog-controller.ts';
-import { normalizeSwapSlippageBps } from '../../src/domain/swap/quote-select.mjs';
+import { normalizeSwapSlippageBps } from '../../src/domain/swap/quote-select.ts';
 
 const USDC = { assetId: 'usdc', symbol: 'USDC', blockchain: 'near', decimals: 6, contractAddress: 'usdc.near' };
 const NEAR = { assetId: 'near', symbol: 'NEAR', blockchain: 'near', decimals: 24 };

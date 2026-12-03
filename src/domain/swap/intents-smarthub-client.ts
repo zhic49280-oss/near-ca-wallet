@@ -4,7 +4,7 @@
 // 类型口径：Smart Hub 的 Domain 决策面用 SmartHubDomain 显式声明（真实实现是 smart-hub.mjs）；
 // 组合候选一律带 outBig（BigInt）参与排序，金额字符串原样透传给报价结果。
 
-import * as smartHubDefault from './smart-hub.mjs';
+import * as smartHubDefault from './smart-hub.ts';
 import {
   EVM_NATIVE_1CLICK_MAP,
   INTENTS_EVM_NATIVE_SENTINEL,

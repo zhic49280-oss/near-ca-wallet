@@ -19,9 +19,9 @@ import {
   planSwapQuoteSchedule as planSwapQuoteScheduleRaw,
   resolveCompositeRouteLabel as resolveCompositeRouteLabelRaw,
   resolveSwapRouteBadgeText as resolveSwapRouteBadgeTextRaw
-} from './quote-select.mjs';
+} from './quote-select.ts';
 import { buildSwapQuoteView as buildSwapQuoteViewRaw } from './quote-view.mjs';
-import { planSwapLiveGasPrefetch as planSwapLiveGasPrefetchRaw, resolveCrossChainRecipients as resolveCrossChainRecipientsRaw } from './route-plan.mjs';
+import { planSwapLiveGasPrefetch as planSwapLiveGasPrefetchRaw, resolveCrossChainRecipients as resolveCrossChainRecipientsRaw } from './route-plan.ts';
 import type {
   TokenMeta,
   WalletView,

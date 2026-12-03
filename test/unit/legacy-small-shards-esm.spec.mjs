@@ -56,7 +56,7 @@ describe('legacy 模块下沉契约', () => {
     const targets = [
       '../../src/infra/tokens/index.ts',
       '../../src/infra/crypto/index.mjs',
-      '../../src/domain/swap/exec-adapters.mjs',
+      '../../src/domain/swap/exec-adapters.ts',
       '../../src/app/store/state-shell.mjs',
       '../../src/app/store/home-shell.mjs',
       '../../src/domain/send/receipt.ts',

@@ -1,7 +1,7 @@
 // Domain 层 · Swap 订单列表与活动订单面板的纯视图模型：
 // 列表选取/排序、状态文案、面板状态、关闭确认与轮询节奏（定时器本体留在旧层）。
 // 依赖规则：不得依赖 UI / Chains / Infra；i18n 与数值/地址格式化一律由调用方注入。
-import { getSwapOrderStatusLabel, hasPendingSwapFollowUp } from './execution.mjs';
+import { getSwapOrderStatusLabel, hasPendingSwapFollowUp } from './execution.ts';
 
 export const SWAP_HISTORY_LIMIT = 15;
 /** 第一阶段（源链成交）已完成的状态；第二阶段（后续交付）仍可继续。 */

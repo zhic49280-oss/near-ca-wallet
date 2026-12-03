@@ -2,15 +2,75 @@
 // 只做三件事：广播结果是否真的拿到 txHash、桥订单是否拿到充值地址、失败码到双语文案的映射。
 // 不发网络、不签名、不碰私钥、不写存储；文案 `t` 由旧层注入，错误一律带稳定 code。
 
-import { shouldBlockNewSwap } from './recovery.mjs';
-import { resolveEffectiveAvailableBalance } from './amounts.mjs';
+import { shouldBlockNewSwap as shouldBlockNewSwapRaw } from './recovery.mjs';
+import { resolveEffectiveAvailableBalance as resolveEffectiveAvailableBalanceRaw } from './amounts.mjs';
 
+type TrFn = (zh: string, en: string) => string;
+
+/** 带稳定 code 的执行错误（Error + 附加字段，行为与迁移前一致）。 */
+export interface SwapGuardError extends Error {
+  code?: string;
+  stageKey?: string;
+  operation?: string;
+  depositAddress?: string;
+  txHash?: string;
+}
+
+/** 广播结果（只要求 txHash）。 */
+export interface SwapGuardTxResult {
+  txHash?: string;
+  [field: string]: unknown;
+}
+
+/** 桥订单结果（充值地址/备注/上游错误）。 */
+export interface SwapGuardDepositResult {
+  ok?: boolean;
+  error?: string;
+  depositAddress?: string;
+  memo?: string | null;
+  [field: string]: unknown;
+}
+
+/** 入口准入判定结果。 */
+export interface SwapEntryPlan {
+  blocked: boolean;
+  code: string;
+  params: Record<string, string | number>;
+}
+
+/** 可用余额口径结果。 */
+export interface SwapEntryAvailability {
+  available: number;
+  liveApplied: boolean;
+  rawBaseUnits: string | number | null;
+}
+
+const shouldBlockNewSwap = shouldBlockNewSwapRaw as unknown as (args: { activeOrder: SwapEntryOrderLike | null; walletId: string }) => boolean;
+const resolveEffectiveAvailableBalance = resolveEffectiveAvailableBalanceRaw as unknown as (args: { available: number; rawBaseUnits: unknown; decimals: number; fromBaseUnits: (raw: string | number, decimals?: number) => string }) => { available: number; rawBaseUnits: string | number | null };
+
+/** 多段在途订单（只读 admission 需要的字段）。 */
+export interface SwapEntryOrderLike {
+  depositAddress?: string;
+  followUpExecuted?: boolean;
+  followUpFailed?: boolean;
+  [field: string]: unknown;
+}
+
+/** 执行阶段错误码（广播/桥订单）。 */
 export const SWAP_EXEC_CODES = Object.freeze({
   TX_HASH_MISSING: 'SWAP_TX_HASH_MISSING',
   BRIDGE_DEPOSIT_MISSING: 'SWAP_BRIDGE_DEPOSIT_MISSING'
 });
 
-/** 执行入口（点「闪兑」当刻）判定码：任一命中都必须本地中止，零网络。 */
+/** 入口准入读取的代币字段。 */
+export interface SwapEntryTokenLike {
+  assetId?: string;
+  blockchain?: string;
+  decimals?: number;
+  [field: string]: unknown;
+}
+
+/** 入口准入判定码（任一命中都必须本地中止，零网络）。 */
 export const SWAP_ENTRY_CODES = Object.freeze({
   PENDING_MULTI_STAGE: 'SWAP_ENTRY_PENDING_MULTI_STAGE',
   AMOUNT_EMPTY: 'SWAP_ENTRY_AMOUNT_EMPTY',
@@ -18,16 +78,16 @@ export const SWAP_ENTRY_CODES = Object.freeze({
   ORIGIN_UNSUPPORTED: 'SWAP_ENTRY_ORIGIN_UNSUPPORTED'
 });
 
-function execError(code, message, extra = {}) {
-  const err = new Error(message);
+function execError(code: string, message: string, extra: Record<string, unknown> = {}): SwapGuardError {
+  const err = new Error(message) as SwapGuardError;
   err.code = code;
   Object.assign(err, extra);
   return err;
 }
 
 /** 执行阶段错误码 → 用户文案（中英双语，与旧分片逐字一致，避免行为漂移）。 */
-export function describeSwapExecError(error, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeSwapExecError(error: { code?: string | number; message?: string } | null | undefined, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const code = error && error.code ? String(error.code) : '';
   if (code === SWAP_EXEC_CODES.TX_HASH_MISSING) {
     return tr('转出失败，请检查余额与网络后重试', 'Transfer failed. Please check balance and network.');
@@ -42,7 +102,7 @@ export function describeSwapExecError(error, t) {
  * 广播结果终态判定：没有 txHash 就不算“已广播”，绝不当成功继续下一段。
  * 返回 txHash 字符串；缺失时抛 SWAP_TX_HASH_MISSING（带 stageKey，便于定位失败段）。
  */
-export function requireSwapTxHash(result, { t = null, stageKey = '', operation = '' } = {}) {
+export function requireSwapTxHash(result: SwapGuardTxResult | null | undefined, { t = null, stageKey = '', operation = '' }: { t?: TrFn | null; stageKey?: string; operation?: string } = {}): string {
   const txHash = result && result.txHash ? String(result.txHash).trim() : '';
   if (!txHash) {
     throw execError(SWAP_EXEC_CODES.TX_HASH_MISSING, describeSwapExecError({ code: SWAP_EXEC_CODES.TX_HASH_MISSING }, t), {
@@ -58,12 +118,12 @@ export function requireSwapTxHash(result, { t = null, stageKey = '', operation =
  * 桥订单创建结果校验：必须拿到充值地址、且报价没被判失败，才能发源链交易。
  * 返回 { depositAddress, memo }；缺失/上游 ok:false 时抛 SWAP_BRIDGE_DEPOSIT_MISSING（优先透出上游 error 文案）。
  */
-export function requireBridgeDeposit(result, { t = null, stageKey = '', zhMessage = '', enMessage = '' } = {}) {
+export function requireBridgeDeposit(result: SwapGuardDepositResult | null | undefined, { t = null, stageKey = '', zhMessage = '', enMessage = '' }: { t?: TrFn | null; stageKey?: string; zhMessage?: string; enMessage?: string } = {}): { depositAddress: string; memo: string | null } {
   const depositAddress = result && result.depositAddress ? String(result.depositAddress).trim() : '';
   // 上游明确失败（ok:false）时即使带了地址也不放行：宁可停下，也不把失败的报价当成可充值订单。
   const upstreamFailed = Boolean(result && result.ok === false);
   if (depositAddress && !upstreamFailed) return { depositAddress, memo: (result && result.memo) || null };
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const fallback = zhMessage || enMessage
     ? tr(zhMessage || '创建第一阶段跨链订单失败', enMessage || 'Failed to create Stage 1 cross-chain order')
     : describeSwapExecError({ code: SWAP_EXEC_CODES.BRIDGE_DEPOSIT_MISSING }, t);
@@ -83,7 +143,15 @@ export function planSwapExecutionEntry({
   toToken = null,
   isOriginSupported = true,
   blockNewSwap = null
-} = {}) {
+}: {
+  activeOrder?: SwapEntryOrderLike | null;
+  walletId?: string;
+  amountIn?: string | number;
+  fromToken?: SwapEntryTokenLike | null;
+  toToken?: SwapEntryTokenLike | null;
+  isOriginSupported?: boolean;
+  blockNewSwap?: ((args: { activeOrder: SwapEntryOrderLike | null; walletId: string }) => boolean) | null;
+} = {}): SwapEntryPlan {
   // 多段在途判定优先用注入的 Domain 实现（旧层注入同一桥接对象，便于接线断言），缺省用本层实现。
   const blockedByPending = typeof blockNewSwap === 'function'
     ? Boolean(blockNewSwap({ activeOrder, walletId }))
@@ -109,8 +177,8 @@ export function planSwapExecutionEntry({
 }
 
 /** 入口判定 → 双语文案（与旧分片逐字一致）。 */
-export function describeSwapEntryError(entry, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeSwapEntryError(entry: SwapEntryPlan | null | undefined, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const code = entry && entry.code ? entry.code : '';
   const params = (entry && entry.params) || {};
   if (code === SWAP_ENTRY_CODES.PENDING_MULTI_STAGE) {
@@ -134,7 +202,14 @@ export function resolveSwapEntryAvailability({
   token = null,
   fromBaseUnits = null,
   scaleLiveGasUnits = null
-} = {}) {
+}: {
+  avail?: string | number | null;
+  isNative?: boolean;
+  liveGas?: { liveBalanceBaseUnits?: unknown; [field: string]: unknown } | null;
+  token?: SwapEntryTokenLike | null;
+  fromBaseUnits?: ((raw: string | number, decimals?: number) => string) | null;
+  scaleLiveGasUnits?: ((token: SwapEntryTokenLike | null, raw: unknown, extra: unknown) => { balanceUnits?: unknown } | null) | null;
+} = {}): SwapEntryAvailability {
   const cached = avail === null || avail === undefined || !Number.isFinite(Number(avail)) ? 0 : Number(avail);
   const raw = liveGas && liveGas.liveBalanceBaseUnits;
   if (!isNative || !raw || typeof fromBaseUnits !== 'function' || typeof scaleLiveGasUnits !== 'function') {
@@ -162,7 +237,15 @@ export function planSwapEntryGas({
   chain = '',
   getNativeGasReserve = null,
   defaultGasBuffers = null
-} = {}) {
+}: {
+  isNative?: boolean;
+  isMaxSweep?: boolean;
+  liveGas?: { data?: unknown; key?: string; [field: string]: unknown } | null;
+  expectedLiveGasKey?: string;
+  chain?: string;
+  getNativeGasReserve?: ((chain: string) => string | number) | null;
+  defaultGasBuffers?: Record<string, string | number> | null;
+} = {}): { deferExpiredLiveGasCheck: boolean; minNativeGas: number; sameKeyCache: boolean } {
   const sameKeyCache = Boolean(liveGas && liveGas.data && expectedLiveGasKey && liveGas.key === expectedLiveGasKey);
   const deferExpiredLiveGasCheck = Boolean(isNative && (isMaxSweep || sameKeyCache));
   let minNativeGas = 0;

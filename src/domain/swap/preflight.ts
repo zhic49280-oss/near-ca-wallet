@@ -1,6 +1,54 @@
 // Domain 层 · Swap 交易前置校验：余额/Gas 预留、Base 中继 Gas、风险二次确认边界（纯函数）。
 // 规则：只做判定，不发起任何 RPC；错误以稳定 code + 参数返回，文案由调用方注入 t 生成。
 
+type TrFn = (zh: string, en: string) => string;
+
+/** 余额校验计划（交给调用方 validateSufficientChainBalance 的入参）。 */
+export interface SwapPreflightBalanceCheck {
+  required: boolean;
+  isNative: boolean;
+  gasBuffer: number | null;
+}
+
+/** 前置校验错误（稳定 code + 文案参数）。 */
+export interface SwapPreflightErrorInfo {
+  code: string;
+  params: Record<string, string | number>;
+  message?: string;
+}
+
+/** 前置校验计划（余额/Gas/中继三项）。 */
+export interface SwapPreflightPlan {
+  balanceCheck: SwapPreflightBalanceCheck;
+  requireNativeGasCheck: boolean;
+  nativeGasError: SwapPreflightErrorInfo | null;
+  relayError: SwapPreflightErrorInfo | null;
+  needsBaseRelayGas: boolean;
+}
+
+/** 报价里本模块读取的字段（其余透传）。 */
+export interface SwapPreflightQuoteLike {
+  compositeType?: string;
+  stage3Quote?: unknown;
+  [field: string]: unknown;
+}
+
+/** 价格影响对象（computeSwapPriceImpact 的返回值）。 */
+export interface SwapImpactLike {
+  level?: string;
+  pct?: string | number;
+  [field: string]: unknown;
+}
+
+/** 风险判定结果。 */
+export interface SwapRiskAssessment {
+  needsConfirm: boolean;
+  criticalImpact: boolean;
+  highSlippage: boolean;
+  thirdParty: boolean;
+  danger: boolean;
+}
+
 export const SWAP_BASE_RELAY_MIN_ETH = 0.00005;
 export const SWAP_HIGH_SLIPPAGE_BPS = 300;
 
@@ -23,12 +71,23 @@ export function planSwapPreflight({
   chain = '',
   quoteData = null,
   baseEthBal = null
-} = {}) {
+}: {
+  amountIn?: string | number;
+  effectiveAvail?: string | number;
+  isNative?: boolean;
+  deferExpiredLiveGasCheck?: boolean;
+  gasBuffer?: number | null;
+  minNativeGas?: string | number;
+  nativeGasBal?: string | number;
+  chain?: string;
+  quoteData?: SwapPreflightQuoteLike | null;
+  baseEthBal?: string | number | null;
+} = {}): SwapPreflightPlan {
   const amt = Number(amountIn);
   const avail = Number(effectiveAvail);
   const chainLabel = String(chain || '').toUpperCase();
 
-  let balanceCheck;
+  let balanceCheck: SwapPreflightBalanceCheck;
   if (deferExpiredLiveGasCheck) {
     // 推迟期只校验“金额不超过余额”，Gas 由签名前的 reconcile 重新校准。
     balanceCheck = {
@@ -40,7 +99,7 @@ export function planSwapPreflight({
     balanceCheck = { required: true, isNative: Boolean(isNative), gasBuffer: isNative ? gasBuffer : null };
   }
 
-  let nativeGasError = null;
+  let nativeGasError: SwapPreflightErrorInfo | null = null;
   const minGas = Number(minNativeGas);
   const nativeBal = Number(nativeGasBal);
   if (!isNative && Number.isFinite(minGas) && minGas > 0 && Number.isFinite(nativeBal) && nativeBal + 1e-12 < minGas) {
@@ -52,7 +111,7 @@ export function planSwapPreflight({
     compType === 'CROSS_CHAIN_TO_ARC_MAINNET' ||
     (compType === 'ARC_MAINNET_TO_CROSS_CHAIN' && Boolean(quoteData && quoteData.stage3Quote));
 
-  let relayError = null;
+  let relayError: SwapPreflightErrorInfo | null = null;
   if (needsBaseRelayGas) {
     const baseBal = Number(baseEthBal);
     if (!Number.isFinite(baseBal) || baseBal < SWAP_BASE_RELAY_MIN_ETH) {
@@ -73,8 +132,8 @@ export function planSwapPreflight({
 }
 
 /** 前置校验错误的用户文案（与旧层文案逐字一致，避免行为漂移）。 */
-export function describeSwapPreflightError(error, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeSwapPreflightError(error: SwapPreflightErrorInfo | null | undefined, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   if (!error) return '';
   const params = error.params || {};
   if (error.code === 'SWAP_NATIVE_GAS_INSUFFICIENT') {
@@ -94,7 +153,7 @@ export function describeSwapPreflightError(error, t) {
 }
 
 /** 滑点是否进入高风险档（>= 3%）。 */
-export function isSwapHighSlippage(slippageBps) {
+export function isSwapHighSlippage(slippageBps: string | number | null | undefined): boolean {
   const bps = Number(slippageBps);
   return Number.isFinite(bps) && bps >= SWAP_HIGH_SLIPPAGE_BPS;
 }
@@ -103,7 +162,7 @@ export function isSwapHighSlippage(slippageBps) {
  * 高风险二次确认判定：价格影响 critical、滑点过高、第三方收款地址任一命中都要确认。
  * impact 为 computeSwapPriceImpact 的返回值。
  */
-export function assessSwapRisk({ impact = null, slippageBps = 100, isThirdParty = false } = {}) {
+export function assessSwapRisk({ impact = null, slippageBps = 100, isThirdParty = false }: { impact?: SwapImpactLike | null; slippageBps?: string | number; isThirdParty?: boolean } = {}): SwapRiskAssessment {
   const criticalImpact = Boolean(impact && impact.level === 'critical');
   const highSlippage = isSwapHighSlippage(slippageBps);
   return {
@@ -116,9 +175,9 @@ export function assessSwapRisk({ impact = null, slippageBps = 100, isThirdParty 
 }
 
 /** 二次确认弹窗里的风险明细行（每行均已翻译）。 */
-export function describeSwapRiskLines(risk, { t, recipient = '', impact = null, slippageBps = 100 } = {}) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
-  const lines = [];
+export function describeSwapRiskLines(risk: SwapRiskAssessment | null | undefined, { t, recipient = '', impact = null, slippageBps = 100 }: { t?: TrFn | null; recipient?: string; impact?: SwapImpactLike | null; slippageBps?: string | number } = {}): string[] {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
+  const lines: string[] = [];
   if (!risk) return lines;
   if (risk.criticalImpact) {
     const pct = impact && Number.isFinite(Number(impact.pct)) ? Number(impact.pct) : 0;
@@ -135,8 +194,8 @@ export function describeSwapRiskLines(risk, { t, recipient = '', impact = null, 
 }
 
 /** 授权弹窗后缀：只有 high/critical 价格影响才追加。 */
-export function buildSwapImpactPromptSuffix(impact, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function buildSwapImpactPromptSuffix(impact: SwapImpactLike | null | undefined, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   if (!impact || (impact.level !== 'high' && impact.level !== 'critical')) return '';
   const pct = Number(impact.pct);
   if (!Number.isFinite(pct)) return '';

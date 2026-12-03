@@ -7,13 +7,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSwapExecCore } from '../../src/domain/swap/exec-core.mjs';
+import { createSwapExecCore } from '../../src/domain/swap/exec-core.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
-const execGuard = safeRequire('./domain/swap/exec-guard.mjs');
-const originDeposit = safeRequire('./domain/swap/origin-deposit.mjs');
+const execGuard = safeRequire('./domain/swap/exec-guard.ts');
+const originDeposit = safeRequire('./domain/swap/origin-deposit.ts');
 
 // 兼容原测试调用形态：工厂实例。
 let _feature = null;

@@ -14,7 +14,7 @@ import {
   resolveCompositeRouteLabel,
   resolveSwapRouteBadgeText,
   validateSwapQuoteInput
-} from '../../src/domain/swap/quote-select.mjs';
+} from '../../src/domain/swap/quote-select.ts';
 import { buildSwapQuoteView, formatSwapFeePercent } from '../../src/domain/swap/quote-view.mjs';
 
 const zhT = (zh) => zh;

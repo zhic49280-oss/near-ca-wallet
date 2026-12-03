@@ -2,12 +2,42 @@
 // 真实构建/签名/广播由上层注入的 Chains 端口执行（NEAR/EVM/Solana/Pearl/Bitcoin transfer.mjs），
 // 这里只决定“哪条路径 + 需要哪些参数”，并在不支持时给出稳定错误码。
 
-import { SOL_NATIVE_MINT } from './execution.mjs';
+import { SOL_NATIVE_MINT } from './execution.ts';
+
+type TrFn = (zh: string, en: string) => string;
+
+/** 源链代币（本模块只读这些字段）。 */
+export interface OriginDepositTokenLike {
+  blockchain?: string;
+  contractAddress?: string;
+  symbol?: string;
+  decimals?: number;
+  [field: string]: unknown;
+}
+
+/** 源链转出计划（按 kind 取字段；不支持时带稳定 code）。 */
+export interface OriginDepositPlan {
+  kind: string;
+  code?: string;
+  chain: string;
+  tokenContract?: string;
+  tokenSymbol?: string;
+  decimals?: number;
+}
+
+/** 转出端口可用性判定结果。 */
+export interface OriginDepositDispatchPlan {
+  kind: string;
+  chain: string;
+  available: boolean;
+  code: string | null;
+  reason: string | null;
+}
 
 const EVM_LIKE_CHAINS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 
 /** 是否原生 SOL（无合约地址 / wrapped SOL mint / 符号 SOL）。 */
-export function isNativeSolToken(token) {
+export function isNativeSolToken(token: OriginDepositTokenLike | null | undefined): boolean {
   if (!token) return false;
   const contract = String(token.contractAddress || '');
   if (!contract) return true;
@@ -25,7 +55,7 @@ export function isNativeSolToken(token) {
  * - evm（原生或 ERC-20）
  * - unsupported（带 code，上层抛错，绝不伪造成功）
  */
-export function planOriginDeposit({ fromToken = null, evmChainKeys = EVM_LIKE_CHAINS } = {}) {
+export function planOriginDeposit({ fromToken = null, evmChainKeys = EVM_LIKE_CHAINS }: { fromToken?: OriginDepositTokenLike | null; evmChainKeys?: string[] } = {}): OriginDepositPlan {
   if (!fromToken) return { kind: 'unsupported', code: 'SWAP_ORIGIN_DEPOSIT_UNSUPPORTED', chain: '' };
   const bc = String(fromToken.blockchain || '').toLowerCase();
   const tokenContract = fromToken.contractAddress || '';
@@ -49,8 +79,8 @@ export function planOriginDeposit({ fromToken = null, evmChainKeys = EVM_LIKE_CH
 }
 
 /** 不支持的源链转出文案（与旧层一致）。 */
-export function describeUnsupportedOriginDeposit({ chain } = {}, t) {
-  const tr = typeof t === 'function' ? t : (zh) => zh;
+export function describeUnsupportedOriginDeposit({ chain }: { chain?: string } = {}, t?: TrFn | null): string {
+  const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const bc = String(chain || '').toUpperCase();
   return tr(
     `暂不支持从 ${bc} 自动发送源链交易`,
@@ -75,7 +105,13 @@ export function planOriginDepositDispatch({
   hasRunner = null,
   evmChainKeys = EVM_LIKE_CHAINS,
   hasNearNep141Transfer = null
-} = {}) {
+}: {
+  kind?: string;
+  chain?: string;
+  hasRunner?: boolean | null;
+  evmChainKeys?: string[];
+  hasNearNep141Transfer?: boolean | null;
+} = {}): OriginDepositDispatchPlan {
   const key = String(kind || '');
   const bc = String(chain || '').toLowerCase();
   if (!DISPATCHABLE_KINDS.includes(key)) {
