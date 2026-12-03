@@ -4,112 +4,47 @@
 
 import {
   CANONICAL_PRICE_SYMBOLS,
-  KYBER_CHAIN_MAP,
   sanitizeHttpImageUrl,
   shouldSkipCatalogItem,
   buildCatalogIndex,
   pickBestPairPrices,
-  parsePrlscanPrice,
-  parseHyperliquidMidPrice,
-  parseXStockCatalog,
-  parseRefIconCatalog,
-  parseRefPriceCatalog,
-  parseCoinGeckoMarkets,
-  parseKyberCatalog,
-  parseLifiArcCatalog,
-  mergeArcDexPrices,
   resolveLocalBundledLogo,
   resolveTokenLogo,
   priceLookupSymbol,
   hydrateRegistryPrices
 } from './prices-catalog.mjs';
 import { createArcKyberPriceSource, ARC_KYBER_PRICE_TTL_MS } from './prices-arc.mjs';
+import {
+  AUX_SOFT_CAP_MS,
+  AUX_SOURCE_COOLDOWN_MS,
+  NEAR_FT_ICON_CACHE_TTL_MS,
+  PRICE_CACHE_TTL_MS,
+  buildAuxFactories,
+  emptyIcons,
+  isAuxSourceCooling,
+  isPriceCacheFresh,
+  markAuxSourceCool,
+  parseAuxResults,
+  selectCatalogBase,
+  settleWithSoftCap,
+  tokenCcKey
+} from './prices-helpers.mjs';
 
-export const PRICE_CACHE_TTL_MS = 90_000;
-export const AUX_SOFT_CAP_MS = 4500;
-export const AUX_SOURCE_COOLDOWN_MS = 180_000;
-export const NEAR_FT_ICON_CACHE_TTL_MS = 6 * 3600 * 1000;
-export { ARC_KYBER_PRICE_TTL_MS };
-
-/** 缓存是否仍新鲜（TTL + 同一 fetch 实现）。 */
-export function isPriceCacheFresh(cache, { fetchRef = null, now = Date.now(), ttlMs = PRICE_CACHE_TTL_MS } = {}) {
-  if (!cache || !Array.isArray(cache.list) || cache.list.length === 0) return false;
-  if (cache.fetchRef !== fetchRef) return false;
-  const age = now - Number(cache.ts || 0);
-  return age >= 0 && age < ttlMs;
-}
-
-/** 某个行情源是否处于冷却期（冷却表按源名 + fetch 实现隔离）。 */
-export function isAuxSourceCooling(cooldown, name, { fetchRef = null, now = Date.now() } = {}) {
-  const entry = cooldown && cooldown[name];
-  return Boolean(entry && entry.fetchRef === fetchRef && entry.until > now);
-}
-
-/** 标记行情源冷却（确定性 4xx 与网络错误用不同时长，由调用方给出）。 */
-export function markAuxSourceCool(cooldown, name, ms = AUX_SOURCE_COOLDOWN_MS, { fetchRef = null, now = Date.now() } = {}) {
-  if (!cooldown || !name) return cooldown;
-  cooldown[name] = { until: now + ms, fetchRef };
-  return cooldown;
-}
-
-/**
- * 给一组行情请求加软性上限：超过 capMs 的源直接返回 null，绝不让慢源拖住整页价格。
- * 返回 Promise<Array<{status,value,reason?}>>，顺序与 factories 一致。
- */
-export function settleWithSoftCap(factories, capMs = AUX_SOFT_CAP_MS, { AbortControllerImpl = globalThis.AbortController, setTimeoutImpl = setTimeout, clearTimeoutImpl = clearTimeout } = {}) {
-  const controller = AbortControllerImpl ? new AbortControllerImpl() : null;
-  const signal = controller ? controller.signal : undefined;
-  let timer = null;
-  const capPromise = new Promise((resolve) => {
-    timer = setTimeoutImpl(() => {
-      if (controller && !signal.aborted) {
-        try { controller.abort(); } catch (_) { /* ignore */ }
-      }
-      resolve('CAP_TIMEOUT');
-    }, capMs);
-  });
-  const wrapped = (Array.isArray(factories) ? factories : []).map((make) =>
-    Promise.race([
-      Promise.resolve()
-        .then(() => make(signal))
-        .then((value) => ({ status: 'fulfilled', value }))
-        .catch((reason) => ({ status: 'rejected', reason })),
-      capPromise.then(() => ({ status: 'fulfilled', value: null }))
-    ])
-  );
-  return Promise.all(wrapped).finally(() => {
-    if (timer) clearTimeoutImpl(timer);
-    if (controller && !signal.aborted) {
-      try { controller.abort(); } catch (_) { /* ignore */ }
-    }
-  });
-}
-
-/** 目录基础列表选择：1Click 成功用实时目录，否则用上次目录，最后退回注册表核心代币。 */
-export function selectCatalogBase({ oneClickOk = false, oneClickData = null, lastCatalog = [], coreTokens = [] } = {}) {
-  if (oneClickOk && Array.isArray(oneClickData)) return oneClickData;
-  if (Array.isArray(lastCatalog) && lastCatalog.length > 0) return lastCatalog;
-  return Array.isArray(coreTokens) ? coreTokens : [];
-}
-
-function emptyIcons() {
-  return { byContract: Object.create(null), bySymbol: Object.create(null) };
-}
+export {
+  PRICE_CACHE_TTL_MS,
+  AUX_SOFT_CAP_MS,
+  AUX_SOURCE_COOLDOWN_MS,
+  NEAR_FT_ICON_CACHE_TTL_MS,
+  ARC_KYBER_PRICE_TTL_MS,
+  isPriceCacheFresh,
+  isAuxSourceCooling,
+  markAuxSourceCool,
+  settleWithSoftCap,
+  selectCatalogBase
+};
 
 /**
  * 创建价格服务。所有外部能力注入，便于单测与后续替换。
- *
- * deps:
- *  - requestJson(url, options, timeoutMs) -> Promise<{ok,status,data}>   （必需，来自 src/infra/http.mjs）
- *  - getRegistry() -> NearCATokens                                       （必需）
- *  - normalizeDefuseToken(item) -> token                                （必需）
- *  - fetchNearFtMetadataIcons(nearTokens, sanitize) -> {byContract,bySymbol}
- *  - fromBaseUnits(raw, decimals) -> string
- *  - constants: { oneClickApiUrl, jupiterBaseUrl, solDexscreenMints, arcUsdcContract,
- *                 evmNativeSentinelLower, deadSymbolRegex, networkLabels }
- *  - storage: { getItem, setItem } | null（NEAR FT 图标缓存；缺省则不缓存）
- *  - fetchRef() -> any（缓存隔离键，通常是 globalThis.fetch）
- *  - now() -> ms
  */
 export function createPriceService(deps = {}) {
   if (typeof deps.requestJson !== 'function') throw new Error('PRICES_REQUEST_JSON_REQUIRED');
@@ -199,54 +134,6 @@ export function createPriceService(deps = {}) {
     } catch (_) { /* ignore */ }
   }
 
-  function auxFetcher(name, url, reqOpts, sig, timeoutMs, coolFailMs, coolErrMs) {
-    const ref = fetchRef();
-    if (!url || isAuxSourceCooling(state.cooldown, name, { fetchRef: ref, now: now() })) return Promise.resolve(null);
-    return requestJson(url, { ...reqOpts, signal: sig }, timeoutMs)
-      .then((res) => {
-        if ((!res || !res.ok) && !(sig && sig.aborted)) markAuxSourceCool(state.cooldown, name, coolFailMs, { fetchRef: ref, now: now() });
-        return res;
-      })
-      .catch(() => {
-        if (!(sig && sig.aborted)) markAuxSourceCool(state.cooldown, name, coolErrMs, { fetchRef: ref, now: now() });
-        return null;
-      });
-  }
-
-  function buildAuxFactories(ctx) {
-    const { sig, arcAddrsForDex } = ctx;
-    const ref = fetchRef();
-    const cool = (name) => isAuxSourceCooling(state.cooldown, name, { fetchRef: ref, now: now() });
-    const arcDexUrl = arcAddrsForDex.length > 0
-      ? `https://api.dexscreener.com/latest/dex/tokens/${arcAddrsForDex.join(',')}`
-      : null;
-    return [
-      (s) => auxFetcher('dex_sol', `https://api.dexscreener.com/latest/dex/tokens/${(constants.solDexscreenMints || []).join(',')}`, {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('prlscan', 'https://api.prlscan.com/v1/market/prl', {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('hyperliquid', 'https://api.hyperliquid.xyz/info', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'allMids' }) }, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('ref_list', 'https://indexer.ref.finance/list-token', {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('coingecko', 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&per_page=250&page=1', {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('jup_xstock', `${constants.jupiterBaseUrl}/tokens/v2/search?query=xStock`, {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('kyber_tokens', 'https://ks-setting.kyberswap.com/api/v1/tokens?chainIds=5042,1,8453,42161,56,999&page=1&pageSize=100&isWhitelisted=true', {}, s, 4200, 45_000, 60_000),
-      (s) => auxFetcher('lifi_arc', 'https://li.quest/v1/tokens?chains=5042', {}, s, 4200, 45_000, 60_000),
-      async (s) => {
-        if (!cool('ref_price_idx')) {
-          const a = await requestJson('https://indexer.ref.finance/list-token-price', { signal: s }, 4200).catch(() => null);
-          if (a && a.ok && a.data) return a;
-          if (!(s && s.aborted)) markAuxSourceCool(state.cooldown, 'ref_price_idx', 20_000, { fetchRef: ref, now: now() });
-        }
-        if (s && s.aborted) return null;
-        if (!cool('ref_price_api')) {
-          const b = await requestJson('https://api.ref.finance/list-token-price', { signal: s }, 4200).catch(() => null);
-          if (b && b.ok && b.data) return b;
-          if (!(s && s.aborted)) markAuxSourceCool(state.cooldown, 'ref_price_api', 20_000, { fetchRef: ref, now: now() });
-        }
-        return null;
-      },
-      arcDexUrl ? (s) => auxFetcher('dex_arc', arcDexUrl, {}, s, 4200, 45_000, 60_000) : () => Promise.resolve(null)
-    ];
-  }
-
   function applyFastUpdate(resp, opts, ctx) {
     const { registry, curFetch } = ctx;
     if (!(resp && resp.ok && Array.isArray(resp.data)) || !opts || typeof opts.onFastUpdate !== 'function') return;
@@ -279,63 +166,6 @@ export function createPriceService(deps = {}) {
     try { opts.onFastUpdate(fastList); } catch (_) { /* ignore */ }
   }
 
-  function tokenCcKey(token, sentinel) {
-    const chain = String(token && token.blockchain || '').trim().toLowerCase();
-    const contract = String(token && token.contractAddress || '').trim().toLowerCase();
-    if (!chain || !contract || contract === sentinel) return '';
-    return `${chain}:${contract}`;
-  }
-
-  function parseAuxResults(auxResults, sanitize, registry) {
-    const [dexRes, prlRes, hlRes, refListRes, cgRes, xStockRes, kyberTokRes, arcscanTokRes, refPriceRes, arcDexRes] = auxResults || [];
-    const fulfilled = (r) => (r && r.status === 'fulfilled' && r.value && r.value.ok ? r.value.data : null);
-
-    const dexPriceByMint = pickBestPairPrices(fulfilled(dexRes) && fulfilled(dexRes).pairs);
-    const prlPrice = parsePrlscanPrice(fulfilled(prlRes));
-    const hypePrice = parseHyperliquidMidPrice(fulfilled(hlRes));
-    const refIcons = parseRefIconCatalog(fulfilled(refListRes), sanitize);
-    const cg = parseCoinGeckoMarkets(fulfilled(cgRes), sanitize);
-    const jup = parseXStockCatalog(fulfilled(xStockRes));
-    const refPriceByContract = parseRefPriceCatalog(fulfilled(refPriceRes));
-
-    const kyberData = okPayload(kyberTokRes);
-    const kyberRaw = kyberData && kyberData.data ? kyberData.data.tokens : null;
-    const kyber = parseKyberCatalog(kyberRaw, {
-      chainMap: KYBER_CHAIN_MAP,
-      sanitize,
-      sentinelLower,
-      deadSymbolRegex,
-      networkLabels,
-      resolveLocalLogo: resolveLocalBundledLogo,
-      registry
-    });
-    const lifiData = fulfilled(arcscanTokRes);
-    const lifiRaw = lifiData && lifiData.tokens ? lifiData.tokens['5042'] : null;
-    const lifi = parseLifiArcCatalog(lifiRaw, { sanitize, sentinelLower, resolveLocalLogo: resolveLocalBundledLogo, registry });
-    const arcPrices = lifi.priceByContract;
-    const arcDexData = fulfilled(arcDexRes);
-    mergeArcDexPrices(arcPrices, arcDexData && arcDexData.pairs);
-
-    return {
-      dexPriceByMint,
-      prlPrice,
-      hypePrice,
-      refIcons,
-      cg,
-      jup,
-      refPriceByContract,
-      kyber,
-      lifi,
-      arcPrices,
-      arcLogos: kyber.arcLogoByContract,
-      auxOk: (auxResults || []).some((r) => r && r.status === 'fulfilled' && r.value && r.value.ok)
-    };
-  }
-
-  function okPayload(res) {
-    return res && res.status === 'fulfilled' && res.value && res.value.ok ? res.value.data : null;
-  }
-
   async function runFetch(opts) {
     const registry = getRegistry();
     const curFetch = fetchRef();
@@ -346,7 +176,14 @@ export function createPriceService(deps = {}) {
       .filter((a) => a && a.toLowerCase() !== arcUsdcContract && a.toLowerCase() !== sentinelLower);
 
     const oneClickPromise = requestJson(`${constants.oneClickApiUrl}/tokens`, {}, 5000).catch(() => null);
-    const auxFactories = buildAuxFactories({ sig: undefined, arcAddrsForDex });
+    const auxFactories = buildAuxFactories({
+      arcAddrsForDex,
+      constants,
+      cooldown: state.cooldown,
+      requestJson,
+      fetchRef,
+      now
+    });
     const auxPromise = settleWithSoftCap(auxFactories, AUX_SOFT_CAP_MS);
     const resp = await oneClickPromise;
     const oneClickOk = Boolean(resp && resp.ok && Array.isArray(resp.data));
@@ -354,7 +191,13 @@ export function createPriceService(deps = {}) {
     applyFastUpdate(resp, opts, { registry: registryEarly, curFetch });
 
     const auxResults = await auxPromise;
-    const aux = parseAuxResults(auxResults, sanitize, registryEarly);
+    const aux = parseAuxResults(auxResults, {
+      sanitize,
+      registry: registryEarly,
+      sentinelLower,
+      deadSymbolRegex,
+      networkLabels
+    });
     if (!oneClickOk && !aux.auxOk && state.lastCatalog.length === 0) return null;
 
     const coreTokens = registryEarly && Array.isArray(registryEarly.UNIFIED_CORE_TOKENS) ? registryEarly.UNIFIED_CORE_TOKENS : [];
@@ -497,7 +340,6 @@ export function createPriceService(deps = {}) {
     state.cache = { ts: now(), list: normalizedList, fetchRef: curFetch };
     return normalizedList;
   }
-
 
   async function resolveNearFtIcons(registry, normalizedList, sanitize) {
     const cached = readFtIconCache();
