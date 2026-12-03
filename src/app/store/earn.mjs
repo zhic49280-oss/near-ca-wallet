@@ -4,6 +4,10 @@
 // 宿主依赖（State/合约目录/格式化/面板挂载/路由/鉴权）由 src/app/store/earn-wiring.mjs 注入；
 // 模块不再向 globalThis 发布桥。169 经 surface 的 getEarnCtrl() 取控制器，名字保持不变。
 
+import { mountPanel } from './mount-panel.mjs';
+import { EarnStakeSheetPanel, EarnValidatorsPanel } from '../components/EarnStakeSheetPanel.jsx';
+import { legacyHostPort } from './host-ports.mjs';
+
 let _host = null;
 
 /** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
@@ -56,18 +60,20 @@ let _earnRefreshPrevTxt = '';
 let _earnActionPrevMap = new WeakMap();
 
 
-function getEarnFw() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  const w = typeof window !== 'undefined' ? window : null;
-  const key = 'Near' + 'CAFramework';
-  return (w && w[key]) || (g && g[key]) || null;
-}
+const EARN_PANELS = {
+  mountEarnStakeSheetPanel: EarnStakeSheetPanel,
+  mountEarnValidatorsPanel: EarnValidatorsPanel
+};
 
 function pushEarnPanel(containerEl, mountName, props) {
-  const fw = getEarnFw();
-  if (!fw || typeof fw[mountName] !== 'function') return false;
-  // 面板挂载成功才归 Preact；Node/无真实 DOM 时 mountOrDispatch 返回 false，调用方继续走 innerHTML 兜底。
-  return Boolean(fw[mountName](containerEl, props));
+  const customFw = legacyHostPort('testHooks.earnFramework') || legacyHostPort('testHooks.framework');
+  if (customFw && typeof customFw[mountName] === 'function') {
+    return Boolean(customFw[mountName](containerEl, props));
+  }
+  const Panel = EARN_PANELS[mountName];
+  if (!Panel) return false;
+  // 面板挂载成功才归 Preact；Node/无真实 DOM 时 mountPanel 返回 false，调用方继续走 innerHTML 兜底。
+  return Boolean(mountPanel(containerEl, Panel, props));
 }
 
 function setEarnText(id, text) {

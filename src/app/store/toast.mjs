@@ -6,6 +6,9 @@
 
 import { $ } from './dom.mjs';
 import { t } from './core-host.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { ToastBanner } from '../components/ui/ToastBanner.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 
 let _toastTimer = null;
 let _toastRaf = 0;
@@ -22,16 +25,14 @@ export function resetToastState() {
   }
 }
 
-function framework() {
-  const key = 'Near' + 'CAFramework';
-  const w = typeof window !== 'undefined' ? window : null;
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  return (w && w[key]) || (g && g[key]) || null;
+function mountToast(hostEl, props) {
+  const customMount = legacyHostPort('testHooks.framework')?.mountToastBanner;
+  if (typeof customMount === 'function') return Boolean(customMount(hostEl, props));
+  return mountPanel(hostEl, ToastBanner, props);
 }
 
 export function showToast(msg, tone = 'neutral') {
   const text = String(msg || '');
-  const fw = framework();
   let hostEl = $('toast-host');
   if (_toastTimer) {
     clearTimeout(_toastTimer);
@@ -45,7 +46,7 @@ export function showToast(msg, tone = 'neutral') {
   const canMountToast = typeof document !== 'undefined' && document
     && typeof document.createElement === 'function'
     && document.body && typeof document.body.appendChild === 'function';
-  if (fw && typeof fw.mountToastBanner === 'function' && canMountToast) {
+  if (canMountToast) {
     if (!hostEl && document.body) {
       hostEl = document.createElement('div');
       hostEl.id = 'toast-host';
@@ -61,20 +62,21 @@ export function showToast(msg, tone = 'neutral') {
           cancelAnimationFrame(_toastRaf);
           _toastRaf = 0;
         }
-        fw.mountToastBanner(hostEl, { id: 'toast', message: text, visible: false, tone });
+        mountToast(hostEl, { id: 'toast', message: text, visible: false, tone });
       };
-      fw.mountToastBanner(hostEl, { id: 'toast', message: text, visible: false, tone, onDismiss: dismiss });
-      if (typeof requestAnimationFrame === 'function') {
-        void hostEl.offsetWidth;
-        _toastRaf = requestAnimationFrame(() => {
-          _toastRaf = 0;
-          fw.mountToastBanner(hostEl, { id: 'toast', message: text, visible: true, tone, onDismiss: dismiss });
-        });
-      } else {
-        fw.mountToastBanner(hostEl, { id: 'toast', message: text, visible: true, tone, onDismiss: dismiss });
+      if (mountToast(hostEl, { id: 'toast', message: text, visible: false, tone, onDismiss: dismiss })) {
+        if (typeof requestAnimationFrame === 'function') {
+          void hostEl.offsetWidth;
+          _toastRaf = requestAnimationFrame(() => {
+            _toastRaf = 0;
+            mountToast(hostEl, { id: 'toast', message: text, visible: true, tone, onDismiss: dismiss });
+          });
+        } else {
+          mountToast(hostEl, { id: 'toast', message: text, visible: true, tone, onDismiss: dismiss });
+        }
+        _toastTimer = setTimeout(dismiss, 3200);
+        return;
       }
-      _toastTimer = setTimeout(dismiss, 3200);
-      return;
     }
   }
   const toastEl = $('toast');

@@ -8,6 +8,8 @@
 // 落笔仍由 Preact（LimitOrder*.jsx）独占。
 
 import { shared } from './legacy-shared-state.mjs';
+import { legacyHostPort } from './host-ports.mjs';
+import { setPanelProps } from './useWalletStore.js';
 import { $, ensureEthersLoaded, formatBal, formatTokenPrice, formatUsd, getContracts, getLimitOrders, getState, getTokens, resetFormFields, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { legacyPeerFn, registerLegacyPeers } from './legacy-peers.mjs';
 import { formatMaxDecimalString, getSwapTokenCatalog, getWalletTokenRawBaseUnits, isStablecoinSymbol, renderSwapView } from './swap-ui.mjs';
@@ -60,8 +62,11 @@ const root = globalThis;
   function __limitCore() { return __limitCoreApi; }
 
   let _limitPanelBridgeWarned = false;
-  const limitFrameworkBridge = () => (typeof window !== 'undefined' && window['Near' + 'CAFramework'])
-    || (typeof globalThis !== 'undefined' && globalThis['Near' + 'CAFramework']) || null;
+  const limitFrameworkBridge = () => ({
+    setPanelProps: legacyHostPort('testHooks.setPanelProps')
+      || legacyHostPort('testHooks.framework')?.setPanelProps
+      || setPanelProps
+  });
   // 对同簇消费方（swap 报价 / swap-exec 选币）登记端口：与迁移前静态 import 的可见性一致。
   registerLegacyPeers({ renderLimitOrderView, getLimitPickerCatalog, getLimitTokenBalance, refreshLimitMarketContextAsync });
 
@@ -69,15 +74,17 @@ const root = globalThis;
   // 挂单列表 + 表单读面一次性推给 Preact 岛（#limit-orders-list 的 PanelSlot）；缺框架只留痕，不另绘 DOM。
   function pushLimitPanelProps(formVm = null) {
     const props = __limitCore().buildLimitPanelProps(formVm);
-    const fw = limitFrameworkBridge();
-    if (!props || !fw || typeof fw.setPanelProps !== 'function') {
+    const setProps = legacyHostPort('testHooks.setPanelProps')
+      || legacyHostPort('testHooks.framework')?.setPanelProps
+      || setPanelProps;
+    if (!props || typeof setProps !== 'function') {
       if (!_limitPanelBridgeWarned) {
         _limitPanelBridgeWarned = true;
         console.warn('[limit] Preact panel bridge unavailable; order list/form readouts are not rendered');
       }
       return false;
     }
-    fw.setPanelProps('limit-orders-list', props);
+    setProps('limit-orders-list', props);
     return true;
   }
 

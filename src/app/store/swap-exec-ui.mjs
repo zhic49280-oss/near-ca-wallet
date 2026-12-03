@@ -12,6 +12,14 @@ import { __swapCatalog, __swapState, buildSwapLiveGasCacheKey, buildSwapTxFlowPl
 import { createTokenPickerFeature } from '../../domain/tokens/picker.mjs';
 import { createSwapOrders } from './swap-orders.mjs';
 import { createSwapExecCore } from '../../domain/swap/exec-core.mjs';
+import { render } from 'preact';
+import { isRealDomNode } from '../components/realDom.js';
+import { clearPanelProps, isPanelSlotRegistered } from './useWalletStore.js';
+import { mountPanel } from './mount-panel.mjs';
+import { TokenPickerPanel } from '../components/TokenPickerPanel.jsx';
+import { TokenPickerPillsPanel } from '../components/RemainingIslandsPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
+import * as swapDomain from '../../domain/swap/index.mjs';
 const root = globalThis;
 
   // 迁移期端口：仍是 surface 的实现与 limit 簇的选币/视图刷新，按名取用（登记见组合根与 limit-ui）。
@@ -34,14 +42,18 @@ const root = globalThis;
   // ==================== Swap Execute Core（ESM 直连） ====================
   // 唯一实现 src/domain/swap/exec-core.mjs（执行编排在 exec-*.mjs）；本分片只做宿主注入与同名转发。
   // 121/122 与本分片共享同一作用域：getSwapExecDomain 必须以 `function` 声明暴露（本分片先求值，声明可提升）。
+  const __defaultSwapExecFramework = {
+    shouldBlockNewSwap: swapDomain.shouldBlockNewSwap
+  };
   let __swapExecApi = null;
   function __swapExec() {
     if (__swapExecApi) return __swapExecApi;
     const fn = (n) => (typeof n === 'function' ? n : null);
     __swapExecApi = createSwapExecCore({
         $, getState, getContracts, getIntents, t, showToast, shortenAddr, toUserFriendlyError,
-        // 计算属性访问：check:ui-globals 只统计宿主全局点号访问的字面量引用。
-        getFramework: () => (typeof window !== 'undefined' && window['Near' + 'CAFramework']) || (typeof globalThis !== 'undefined' && globalThis['Near' + 'CAFramework']) || null,
+        getFramework: () => legacyHostPort('testHooks.swapFramework')
+          || legacyHostPort('testHooks.framework')
+          || __defaultSwapExecFramework,
         warnSwapDomainFallback: fn(typeof warnSwapDomainFallback === 'function' ? warnSwapDomainFallback : null),
         startOrderStatusPolling: fn(typeof startOrderStatusPolling === 'function' ? startOrderStatusPolling : null),
         applyOptimisticChainSpend: fn(typeof applyOptimisticChainSpend === 'function' ? applyOptimisticChainSpend : null),
@@ -157,10 +169,8 @@ const root = globalThis;
   let __tokenPickerBound = false;
   let __tokenPickerApi = null;
 
-  const PICKER_FW_KEY = 'Near' + 'CAFramework';
-  // 计算属性访问：check:ui-globals 只统计宿主全局点号访问的字面量引用。
-  const getPickerFw = () => (typeof window !== 'undefined' && window[PICKER_FW_KEY])
-    || (typeof globalThis !== 'undefined' && globalThis[PICKER_FW_KEY])
+  const getPickerFw = () => legacyHostPort('testHooks.pickerFramework')
+    || legacyHostPort('testHooks.framework')
     || null;
 
   function hidePickerSlot(el) {
@@ -169,16 +179,24 @@ const root = globalThis;
     const fw = getPickerFw();
     if (fw && typeof fw.render === 'function') {
       try { fw.render(null, el); } catch (_) {}
+      return;
     }
+    if (!isRealDomNode(el)) return;
+    try {
+      if (el.id && isPanelSlotRegistered(el.id)) clearPanelProps(el.id);
+      else render(null, el);
+    } catch (_) {}
   }
 
   function mountPickerPillsSlot(el, props, show = false) {
     if (!el) return false;
     if (show) el.classList.remove('hidden');
     const fw = getPickerFw();
-    if (!fw || typeof fw.mountTokenPickerPills !== 'function') return false;
-    fw.mountTokenPickerPills(el, props);
-    return true;
+    if (fw && typeof fw.mountTokenPickerPills === 'function') {
+      fw.mountTokenPickerPills(el, props);
+      return true;
+    }
+    return Boolean(mountPanel(el, TokenPickerPillsPanel, props));
   }
 
   function __tokenPicker() {
@@ -196,12 +214,13 @@ const root = globalThis;
       mountPickerPills: (kind, props, opts) => mountPickerPillsSlot(slotEl(kind), props, Boolean(opts && opts.show)),
       mountPickerList: (props) => {
         const listEl = $('token-picker-list');
+        if (!listEl) return false;
         const fw = getPickerFw();
-        if (listEl && fw && typeof fw.mountTokenPicker === 'function') {
+        if (fw && typeof fw.mountTokenPicker === 'function') {
           fw.mountTokenPicker(listEl, props);
           return true;
         }
-        return false;
+        return Boolean(mountPanel(listEl, TokenPickerPanel, props));
       },
       readChainSig: () => $('token-picker-chains')?.dataset?.renderedSig || '',
       writeChainSig: (sig) => { const el = $('token-picker-chains'); if (el && el.dataset) el.dataset.renderedSig = sig; },

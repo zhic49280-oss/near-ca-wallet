@@ -5,6 +5,14 @@
 // - 本模块只做「state → Domain 视图 → Preact 插槽/DOM 属性」的落笔与刷新编排；
 // - 宿主能力（DOM 查询、状态、网络、Preact 挂载桥）全部由调用方注入，模块自身不读旧全局桥。
 
+import { render } from 'preact';
+import { isRealDomNode } from '../components/realDom.js';
+import { clearPanelProps, isPanelSlotRegistered } from './useWalletStore.js';
+import { mountPanel } from './mount-panel.mjs';
+import { PerpBottomListPanel, PerpOrderbookSidePanel, PerpOverviewPositionsPanel } from '../components/PerpOrderbookAndPositions.jsx';
+import { PerpFundingCountdownPanel, PerpOrderbookMidPanel, PerpOrderbookPowerPanel, PerpOrderbookSizeLabelPanel } from '../components/PerpOrderbookPanels.jsx';
+import { PerpOverviewPanel } from '../components/PerpOverviewPanel.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 import * as perpsDomain from '../../domain/perps/index.mjs';
 
 let _perpLegacyOrderbookWarned = false;
@@ -14,10 +22,35 @@ function setInputValIfIdle(el, val) {
   if (el.value !== val) el.value = val;
 }
 
+function mountPerpOverviewPositions(containerEl, props = {}) {
+  if (!containerEl) return false;
+  const positions = props && Array.isArray(props.positions) ? props.positions : [];
+  if (!positions.length) {
+    if (containerEl.id && isPanelSlotRegistered(containerEl.id)) {
+      clearPanelProps(containerEl.id);
+    } else if (isRealDomNode(containerEl)) {
+      render(null, containerEl);
+    }
+    return true;
+  }
+  return mountPanel(containerEl, PerpOverviewPositionsPanel, props);
+}
+
+const __defaultPerpFramework = {
+  mountPerpOrderbookSide: (el, props = {}) => mountPanel(el, PerpOrderbookSidePanel, props),
+  mountPerpOrderbookSizeLabel: (el, props = {}) => mountPanel(el, PerpOrderbookSizeLabelPanel, props),
+  mountPerpOrderbookMid: (el, props = {}) => mountPanel(el, PerpOrderbookMidPanel, props),
+  mountPerpOrderbookPower: (el, props = {}) => mountPanel(el, PerpOrderbookPowerPanel, props),
+  mountPerpFundingCountdown: (el, props = {}) => mountPanel(el, PerpFundingCountdownPanel, props),
+  mountPerpBottomList: (el, props = {}) => mountPanel(el, PerpBottomListPanel, props),
+  mountPerpOverviewPositionsPanel: mountPerpOverviewPositions,
+  mountPerpOverview: (el, props = {}) => mountPanel(el, PerpOverviewPanel, props)
+};
+
 function framework() {
-  const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
-  const key = 'Near' + 'CAFramework';
-  return (scope && scope[key]) || null;
+  return legacyHostPort('testHooks.perpFramework')
+    || legacyHostPort('testHooks.framework')
+    || __defaultPerpFramework;
 }
 
 function applyPerpDomOps(h, ops) {

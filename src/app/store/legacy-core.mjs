@@ -47,9 +47,8 @@ const root = globalThis;
   }
   if (typeof Promise !== 'undefined') {
     Promise.resolve().then(() => {
-      // 计算属性读取：check:ui-globals 只统计字面量点号访问；语义仍是同一份 NearCAUI 旧出口。
-      const uiKey = 'Near' + 'CAUI';
-      const uiObj = (typeof globalThis !== 'undefined' && globalThis[uiKey]) || (typeof window !== 'undefined' && window[uiKey]);
+      const uiObj = legacyHostPort('uiSurface')
+        || (typeof globalThis !== 'undefined' && globalThis.__NEARCA_NODE_SURFACE__ ? globalThis.__NEARCA_NODE_SURFACE__.ui : null);
       if (uiObj && typeof uiObj === 'object' && !uiObj.toUserFriendlyError) {
         uiObj.toUserFriendlyError = toUserFriendlyError;
       }

@@ -16,6 +16,9 @@ import {
   escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr
 } from '../../domain/shared/format.mjs';
 import { getInfra } from './core-host.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { TxDetailPanel, TxHistorySheetPanel } from '../components/TokenDetailPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 
 const TD_DOMAIN = Object.assign({}, tdHistory, tdFlow, tdFormat);
 
@@ -72,11 +75,10 @@ export function createTokenDetailFeature(deps) {
   const clearSheetScrollPositions = (ids) => host().clearSheetScrollPositions(ids);
   const saveSheetScrollPosition = (id) => host().saveSheetScrollPosition(id);
 
-  function framework() {
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const w = typeof window !== 'undefined' ? window : null;
-    const key = 'Near' + 'CAFramework';
-    return (w && w[key]) || (g && g[key]) || null;
+  function mountTokenDetailPanel(el, mountName, Component, props) {
+    const customMount = legacyHostPort('testHooks.framework')?.[mountName];
+    if (typeof customMount === 'function') return Boolean(customMount(el, props));
+    return Boolean(mountPanel(el, Component, props));
   }
 
   // ==================== Domain 出口（src/domain/wallet/token-detail-*） ====================
@@ -157,8 +159,7 @@ export function createTokenDetailFeature(deps) {
     if (titleEl) titleEl.textContent = modal.listTitle || t('交易记录', 'Transactions');
     if (!listEl) return;
     const items = Array.isArray(modal.items) ? modal.items : [], tokens = getTokens();
-    const fw = framework();
-    const txHistoryMounted = fw && typeof fw.mountTxHistorySheetPanel === 'function' && fw.mountTxHistorySheetPanel(listEl, {
+    const txHistoryMounted = mountTokenDetailPanel(listEl, 'mountTxHistorySheetPanel', TxHistorySheetPanel, {
       items, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
       resolveTxDisplayParts, formatActivityTime, formatTxConfirmBadgeText,
       getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),
@@ -185,8 +186,7 @@ export function createTokenDetailFeature(deps) {
     const body = $('tx-detail-body');
     if (!body) return;
     const st = getState(), tokens = getTokens(), it = (st.txModal || {}).currentItem;
-    const fw = framework();
-    const detailMounted = fw && typeof fw.mountTxDetailPanel === 'function' && fw.mountTxDetailPanel(body, {
+    const detailMounted = mountTokenDetailPanel(body, 'mountTxDetailPanel', TxDetailPanel, {
       item: it || null, fallbackSym: detailState().symbolKey || '', isEn: st.lang === 'en',
       resolveTxDisplayParts, formatFullActivityTime,
       getChainMeta: (bc) => (tokens && typeof tokens.getChainMeta === 'function' ? tokens.getChainMeta(bc) : null),

@@ -15,6 +15,9 @@ import { createPerpsChartCanvasFeature } from './perps-canvas.mjs';
 import { createPerpsOrderbookFeature } from './perps-orderbook.mjs';
 import { createPerpsTradeFeature } from './perps-trade.mjs';
 import { createPerpsFundingFeature } from './perps-funding.mjs';
+import { mountPanel } from './mount-panel.mjs';
+import { PerpChartHudPanel } from '../components/PerpDetailPanels.jsx';
+import { legacyHostPort } from './host-ports.mjs';
 const root = globalThis;
 
   // 迁移期端口：由组合根（legacy/ui-surface.mjs）从仍是 surface 的模块登记；按名转发、调用期解析，
@@ -38,12 +41,15 @@ const root = globalThis;
   // 过渡期 Domain 覆盖口：旧层测试/调试通过替换 NearCAExecution.perps（或挂到框架命名空间的同名函数）
   // 注入 Domain 门面；解析顺序与迁移前 getPerpsDomain 完全一致：命中覆盖对象即整体使用，
   // 符号缺失时 fail-closed 并告警一次。生产环境两条分支都指向同一份 Domain 模块。
+  let _perpsDomainPort = null;
+  function setPerpsDomainPort(override) {
+    _perpsDomainPort = override && typeof override === 'object' ? override : null;
+  }
+
   function __perpsLegacyDomainOverride() {
-    const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
-    const fw = scope && scope['Near' + 'CAFramework'];
+    const fw = legacyHostPort('testHooks.perpFramework') || legacyHostPort('testHooks.framework');
     if (fw && typeof fw.computePerpOrderQuote === 'function') return fw;
-    const g = typeof globalThis !== 'undefined' ? globalThis : null;
-    const bridge = g && g['Near' + 'CAExecution'] && g['Near' + 'CAExecution'].perps;
+    const bridge = _perpsDomainPort || legacyHostPort('testHooks.perpsDomain') || legacyHostPort('domain.perps');
     return bridge && typeof bridge.computePerpOrderQuote === 'function' ? bridge : null;
   }
 
@@ -140,11 +146,12 @@ const root = globalThis;
     return null;
   }
 
-  // Preact 图表 HUD 挂载函数由框架命名空间晚绑定（bundle 未加载时回落 Domain HUD HTML）。
+  // Preact 图表 HUD 挂载函数直接经 mountPanel 装配（testHooks 可覆盖）。
+  const __defaultChartHudMounter = (containerEl, props = {}) => mountPanel(containerEl, PerpChartHudPanel, props);
   function __perpChartHudMounter() {
-    const scope = typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : null);
-    const fw = scope && scope['Near' + 'CAFramework'];
-    return fw && typeof fw.mountPerpChartHudPanel === 'function' ? fw.mountPerpChartHudPanel : null;
+    const custom = legacyHostPort('testHooks.perpFramework')?.mountPerpChartHudPanel
+      || legacyHostPort('testHooks.framework')?.mountPerpChartHudPanel;
+    return typeof custom === 'function' ? custom : __defaultChartHudMounter;
   }
 
   const __perpsChartFeature = createPerpsChartFeature({
@@ -400,4 +407,4 @@ const root = globalThis;
   function setPerpFundingTab(tab) { return __perpFunding().setPerpFundingTab(tab); }
   function schedulePerpOneClickQuote(isOriginChange = false) { return __perpFunding().schedulePerpOneClickQuote(isOriginChange); }
 
-export { getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_LOCAL_PEERS, __perpsPeer, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };
+export { setPerpsDomainPort, getPerpsDomain, perpDomainFn, sanitizePinnedIntervals, loadPerpIntervalPrefs, savePerpIntervalPrefs, getPerpIntervalLabel, openPerpIntervalSheet, togglePerpIntervalEditMode, handlePerpIntervalPick, getPerpFavoriteCoins, savePerpFavoriteCoins, togglePerpFavorite, toggleCurrentPerpFavorite, formatPerpDisplayPair, getSelectedPerpMarket, resolvePerpMarginBounds, formatPerpPx, getPerpBaseCoinSymbol, syncPerpInputUnitUI, togglePerpInputUnit, evaluatePerpOrderState, computePerpTpSlSideEstimate, formatCompactUsd, updatePerpTpSlEstimateTooltip, __PERPS_LOCAL_PEERS, __perpsPeer, getPerpChartWindow, getVisiblePerpCandles, formatPerpCandleTime, formatPerpAxisTime, perpDomainConst, canUsePreactChartStage, onPerpChartStageReady, renderPerpCandleDetailBar, serializePerpCandleSvg, renderPerpCandleSvg, getPerpChartController, updatePerpCrosshairOverlay, inspectPerpCandle, clearPerpCandleInspection, bindPerpChartOutsideDismiss, stopPerpChartMotion, bindPerpChartGestures, canUsePerpChartCanvas, ensurePerpChartCanvasState, drawPerpCandleCanvas, renderPerpChartHost, __perpOrderbook, renderPerpView, openPerpTradeScreen, backToPerpOverview, handlePerpMarginInput, renderPerpOrderbook, renderPerpBottomList, evaluatePerpOrderUI, renderPerpOverviewPanel, updatePerpFundingCountdown, refreshPerpDataAsync, clearPerpPctDots, readPerpViewportScrollY, scrollPerpViewportTo, resetPerpOrderForm, setPerpSide, setPerpMarginMode, setPerpOrderType, handlePerpOverviewSearch, clearPerpOverviewSearch, clearPerpMarketSearch, setPerpOverviewCategory, togglePerpOverviewSort, fillPerpBboPrice, togglePerpReduceOnly, setPerpLeverage, handlePerpLimitPriceInput, setPerpMarginPercent, fillPerpLimitPrice, setPerpBottomTab, setPerpMarketFilter, __perpTrade, refreshPerpOrderbookAndCandlesAsync, loadOlderPerpCandlesAsync, startPerpLiveFeed, stopPerpLiveFeed, pausePerpRealtime, setPerpChartInterval, renderPerpMarketsSheet, openPerpMarketsSheet, selectPerpMarket, executePerpOrderUI, submitPerpOrderWithSide, closePerpPositionUI, reversePerpPositionUI, cancelPerpOrderUI, openPerpPositionTpSlSheet, submitPerpPositionTpSlUI, executePerpBatchAction, quickTransferSpotToPerpUI, formatPerpError, tpslToastText, _perpFundingBusy, _perpDepositPoller, _perpOneClickVisBoundDoc, __perpFunding, isPerpOneClickPollBackgrounded, isPerpPollPaused, perpDepositPoller, startPerpOneClickDepositPolling, stopPerpOneClickDepositPolling, pausePerpOneClickDepositPolling, resumePerpOneClickDepositPolling, executePerpOneClickDepositUI, executePerpArbBridgeDepositUI, executePerpWithdrawUI, evaluatePerpOneClickState, evaluatePerpArbDepositState, evaluatePerpWithdrawState, evaluatePerpArbDepositUI, evaluatePerpWithdrawUI, setPerpOneClickMax, setPerpArbMax, setPerpWithdrawMax, jumpFromPerpToSwap, renderPerpFundingSheet, openPerpFundingSheet, setPerpFundingTab, schedulePerpOneClickQuote };

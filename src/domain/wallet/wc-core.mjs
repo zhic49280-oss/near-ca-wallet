@@ -18,10 +18,11 @@ export const WC_DOMAIN = Object.freeze({ ...wcPairing, ...wcSession, ...wcReques
 /** 审批在途标志（wc-flow 写、本模块视图模型读，保证按钮禁用与文案同源；全进程一份）。 */
 export const wcApproval = { proposal: false, request: false };
 
-/** 过渡期 Domain 覆盖口：旧层接线测试通过 globalThis.NearCAExecution.wcDomain 注入同名能力。 */
-function executionBridge() {
-  const g = typeof globalThis !== 'undefined' ? globalThis : null;
-  return (g && g['Near' + 'CAExecution']) || null;
+let _wcDomainOverride = null;
+
+/** 过渡期 Domain 覆盖口：测试经 ports.getWcDomain 或 setWcDomainPort 注入同名能力。 */
+export function setWcDomainPort(override) {
+  _wcDomainOverride = override && typeof override === 'object' ? override : null;
 }
 
 /**
@@ -65,10 +66,10 @@ export function createWcCoreFeature(ports = {}) {
     return getWcInfra().wcWithTimeout(promise, ms, message);
   }
 
-  /** 同层域能力解析：过渡期允许旧层测试用 NearCAExecution.wcDomain 整体覆盖。 */
+  /** 同层域能力解析：允许测试经 ports.getWcDomain 或 setWcDomainPort 整体覆盖。 */
   function requireWcDomain(feature) {
-    const bridge = executionBridge();
-    const override = bridge && bridge.wcDomain;
+    const portOverride = typeof p.getWcDomain === 'function' ? p.getWcDomain() : null;
+    const override = portOverride || _wcDomainOverride;
     const ns = override && typeof override === 'object' ? override : WC_DOMAIN;
     if (typeof ns !== 'object' || ns === null) {
       const err = new Error(t('WalletConnect 模块不可用，请更新应用后重试', 'WalletConnect module unavailable; please update the app'));
