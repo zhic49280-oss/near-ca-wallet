@@ -17,7 +17,7 @@ import {
   sessionNamespaceChains,
   sessionNamespaceMethods,
   toWalletRef
-} from './wc-session.mjs';
+} from './wc-session.ts';
 
 export const WC_ERROR_CODES = Object.freeze({
   USER_REJECTED: 4001,

@@ -1,6 +1,6 @@
 // Domain 层 · 代币详情区块浏览器 URL、本地活动记录与时间/动作显示格式化（零 DOM / 零 Infra）。
 
-const EXPLORER_ADDRESS_BASES = Object.freeze({
+const EXPLORER_ADDRESS_BASES: Record<string, string> = Object.freeze({
   near: 'https://nearblocks.io/address/',
   prl: 'https://prlscan.com/address/',
   sol: 'https://solscan.io/account/',
@@ -17,7 +17,7 @@ const EXPLORER_ADDRESS_BASES = Object.freeze({
   btc: 'https://mempool.space/address/'
 });
 
-const EXPLORER_TX_BASES = Object.freeze({
+const EXPLORER_TX_BASES: Record<string, string> = Object.freeze({
   near: 'https://nearblocks.io/txns/',
   prl: 'https://prlscan.com/tx/',
   sol: 'https://solscan.io/tx/',
@@ -34,29 +34,72 @@ const EXPLORER_TX_BASES = Object.freeze({
   btc: 'https://mempool.space/tx/'
 });
 
-export function defaultT(zh) {
+/** 本地活动记录条目（金额字段为 null 表示未取到，不兜底）。 */
+export interface ActivityEntry {
+  id: string;
+  type: string;
+  symbol: string;
+  toSymbol: string;
+  chain: string;
+  amount: number | null;
+  fee: number | null;
+  netAmount: number | null;
+  txHash: string;
+  counterparty: string;
+  title: string;
+  timestamp: number | null;
+  [key: string]: unknown;
+}
+
+/** 活动记录写入端口（落盘与通知框架由调用方注入）。 */
+export interface ActivityRecordPorts {
+  now?: () => number;
+  saveWallets?: () => void;
+  onRecorded?: (kind: string, entry: ActivityEntry) => void;
+  [key: string]: unknown;
+}
+
+/** 携带本地活动记录的钱包（其它字段不参与本模块逻辑）。 */
+export interface ActivityWalletLike {
+  activityHistory?: ActivityEntry[];
+  [key: string]: unknown;
+}
+
+/** 交易展示片段（标题/方向/色值/带符号金额）。 */
+export interface TxDisplayParts {
+  label: string;
+  actionTitle: string;
+  sign: string;
+  amtColor: string;
+  dirClass: string;
+  dirGlyph: string;
+  amtText: string;
+  pairLabel: string;
+}
+
+export function defaultT(zh: string): string {
   return zh;
 }
 
-export function defaultFormatBal(val, dp = 6) {
+export function defaultFormatBal(val: unknown, dp = 6): string {
   const n = Number(val);
   if (!Number.isFinite(n)) return '--';
   return Number(n.toFixed(dp)).toString();
 }
 
-export function defaultShortenAddr(addr, head = 6, tail = 4) {
+export function defaultShortenAddr(addr: unknown, head = 6, tail = 4): string {
   const s = String(addr || '').trim();
   if (!s) return '';
   if (s.length <= head + tail + 3) return s;
   return `${s.slice(0, head)}...${s.slice(-tail)}`;
 }
 
-function finiteOrNull(val) {
+function finiteOrNull(val: unknown): number | null {
   return val !== undefined && val !== null && Number.isFinite(Number(val)) ? Number(val) : null;
 }
 
 /** 生成指定链地址的区块浏览器 URL；未知链或空地址返回空串。 */
-export function getExplorerAddressUrl(chainKey, addr) {
+export function getExplorerAddressUrl(chainKey: unknown, addr: unknown): string {
   const a = String(addr || '').trim();
   if (!a) return '';
   const base = EXPLORER_ADDRESS_BASES[String(chainKey || '').toLowerCase()];
@@ -64,7 +107,7 @@ export function getExplorerAddressUrl(chainKey, addr) {
 }
 
 /** 生成指定链交易哈希的区块浏览器 URL；未知链或空哈希返回空串。 */
-export function getExplorerTxUrl(chainKey, txHash) {
+export function getExplorerTxUrl(chainKey: unknown, txHash: unknown): string {
   const h = String(txHash || '').trim();
   if (!h) return '';
   const base = EXPLORER_TX_BASES[String(chainKey || '').toLowerCase()];
@@ -72,11 +115,11 @@ export function getExplorerTxUrl(chainKey, txHash) {
 }
 
 /** 记录本地钱包活动：去重同 hash 同类型、上限 100 条，并经端口落盘与通知框架。 */
-export function recordWalletActivity(wallet, activity = {}, ports = {}) {
+export function recordWalletActivity(wallet: ActivityWalletLike | null | undefined, activity: Record<string, unknown> = {}, ports: ActivityRecordPorts = {}): ActivityEntry | null {
   if (!wallet || typeof wallet !== 'object') return null;
   if (!Array.isArray(wallet.activityHistory)) wallet.activityHistory = [];
   const nowMs = typeof ports.now === 'function' ? ports.now() : Date.now();
-  const entry = {
+  const entry: ActivityEntry = {
     id: `act_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
     type: String(activity.type || 'tx').toLowerCase(),
     symbol: String(activity.symbol || '').toUpperCase(),
@@ -103,7 +146,7 @@ export function recordWalletActivity(wallet, activity = {}, ports = {}) {
 }
 
 /** 格式化短时间（MM/DD HH:mm）。 */
-export function formatActivityTime(tsSec) {
+export function formatActivityTime(tsSec: unknown): string {
   if (!tsSec || !Number.isFinite(Number(tsSec))) return '';
   try {
     const d = new Date(Number(tsSec) * 1000);
@@ -115,7 +158,7 @@ export function formatActivityTime(tsSec) {
 }
 
 /** 格式化完整时间（YYYY/MM/DD HH:mm:ss）。 */
-export function formatFullActivityTime(tsSec) {
+export function formatFullActivityTime(tsSec: unknown): string {
   if (!tsSec || !Number.isFinite(Number(tsSec))) return '--';
   try {
     const d = new Date(Number(tsSec) * 1000);
@@ -129,7 +172,10 @@ export function formatFullActivityTime(tsSec) {
 }
 
 /** 格式化相对时间（刚刚 / X分钟前 / X小时前，超 24 小时回落短时间）。 */
-export function formatRelativeActivityTime(tsSec, { t = defaultT, nowSec } = {}) {
+export function formatRelativeActivityTime(tsSec: unknown, { t = defaultT, nowSec }: {
+  t?: (zh: string, en?: string) => string;
+  nowSec?: unknown;
+} = {}): string {
   if (!tsSec || !Number.isFinite(Number(tsSec))) return '';
   const curSec = Number.isFinite(Number(nowSec)) ? Number(nowSec) : Math.floor(Date.now() / 1000);
   const diffSec = curSec - Number(tsSec);
@@ -140,7 +186,9 @@ export function formatRelativeActivityTime(tsSec, { t = defaultT, nowSec } = {})
 }
 
 /** 格式化交易确认状态徽章文案。 */
-export function formatTxConfirmBadgeText(it, { t = defaultT } = {}) {
+export function formatTxConfirmBadgeText(it: { status?: unknown; type?: unknown } | null | undefined, { t = defaultT }: {
+  t?: (zh: string, en?: string) => string;
+} = {}): string {
   if (!it) return '';
   const statusLow = String(it.status || '').toLowerCase();
   if (statusLow === 'pending' || statusLow === 'unconfirmed') return t('确认中', 'Pending');
@@ -149,11 +197,15 @@ export function formatTxConfirmBadgeText(it, { t = defaultT } = {}) {
 }
 
 /** 计算单条活动在列表/详情中的标题、方向图标、色值与带符号金额文案。 */
-export function resolveTxDisplayParts(it, fallbackSym = '', { t = defaultT, formatBal = defaultFormatBal } = {}) {
-  const symKey = String(fallbackSym || (it && it.symbol) || '').toUpperCase();
-  const fromSymUpper = String((it && it.symbol) || symKey).toUpperCase();
-  const toSymUpper = String((it && it.toSymbol) || '').toUpperCase();
-  const type = (it && it.type) || 'tx';
+export function resolveTxDisplayParts(it: unknown, fallbackSym = '', { t = defaultT, formatBal = defaultFormatBal }: {
+  t?: (zh: string, en?: string) => string;
+  formatBal?: (val: unknown, dp?: number) => string;
+} = {}): TxDisplayParts {
+  const item = (it || {}) as Record<string, unknown>;
+  const symKey = String(fallbackSym || item.symbol || '').toUpperCase();
+  const fromSymUpper = String(item.symbol || symKey).toUpperCase();
+  const toSymUpper = String(item.toSymbol || '').toUpperCase();
+  const type = (item.type as string) || 'tx';
   const isSwapIn = type === 'swap' && symKey && toSymUpper === symKey && fromSymUpper !== symKey;
   const isSwapOut = type === 'swap' && !isSwapIn;
   const sign = (type === 'send' || type === 'stake' || isSwapOut)
@@ -162,7 +214,7 @@ export function resolveTxDisplayParts(it, fallbackSym = '', { t = defaultT, form
   const amtColor = sign === '+' ? 'var(--near-emerald)' : (sign === '-' ? '#f8fafc' : 'var(--text-secondary)');
   const dirClass = type === 'failed' ? 'failed' : (sign === '-' ? (type === 'swap' ? 'swap' : 'send') : (sign === '+' ? 'receive' : 'swap'));
   const dirGlyph = type === 'failed' ? '✕' : (type === 'swap' ? '⇄' : (sign === '-' ? '↑' : (sign === '+' ? '↓' : '⇄')));
-  const labelMap = {
+  const labelMap: Record<string, string> = {
     receive: t('接收', 'Receive'),
     send: t('发送', 'Send'),
     swap: t('闪兑', 'Swap'),
@@ -175,8 +227,8 @@ export function resolveTxDisplayParts(it, fallbackSym = '', { t = defaultT, form
   const label = labelMap[type] || labelMap.tx;
   const pairLabel = type === 'swap' && toSymUpper ? `${fromSymUpper} ➔ ${toSymUpper}` : '';
   const actionTitle = pairLabel ? `${label} ${pairLabel}` : (symKey ? `${label} ${symKey}` : label);
-  const hasToAmt = typeof (it && it.toAmount) === 'number' && Number.isFinite(it.toAmount);
-  const displayAmt = isSwapIn && hasToAmt ? it.toAmount : (it ? it.amount : null);
+  const hasToAmt = typeof item.toAmount === 'number' && Number.isFinite(item.toAmount);
+  const displayAmt: unknown = isSwapIn && hasToAmt ? item.toAmount : item.amount;
   const displaySym = isSwapIn && !hasToAmt ? fromSymUpper : (symKey || fromSymUpper);
   const amtText = (typeof displayAmt === 'number' && Number.isFinite(displayAmt) && displayAmt > 0)
     ? (isSwapIn && displaySym !== symKey && symKey

@@ -8,7 +8,7 @@ import { shared } from './legacy-shared-state.mjs';
 import { $, escapeHtml, formatBal, formatTokenPrice, formatUsd, getContracts, getIntents, getState, getTokens, resetFormFields, shortenAddr, t, toUserFriendlyError } from './legacy-core.mjs';
 import { legacyPeerFn } from './legacy-peers.mjs';
 import { DEFAULT_EVM_CHAIN_KEYS as EVM_CHAIN_KEYS } from '../../domain/wallet/balance-sync-flow.ts';
-import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.mjs';
+import { getExplorerTxUrl } from '../../domain/wallet/token-detail-format.ts';
 import {
   __txFlowUi,
   buildSwapTxFlowPlan,

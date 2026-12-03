@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import * as tdFormatModule from '../../src/domain/wallet/token-detail-format.mjs';
-import * as tdFlowModule from '../../src/domain/wallet/token-detail-flow.mjs';
+import * as tdFormatModule from '../../src/domain/wallet/token-detail-format.ts';
+import * as tdFlowModule from '../../src/domain/wallet/token-detail-flow.ts';
 import * as tokenListModule from '../../src/domain/wallet/token-list.mjs';
 import { TOKEN_REGISTRY } from '../../src/infra/tokens/index.ts';
 import {
@@ -12,13 +12,13 @@ import {
   formatRelativeActivityTime,
   formatTxConfirmBadgeText,
   resolveTxDisplayParts
-} from '../../src/domain/wallet/token-detail-format.mjs';
+} from '../../src/domain/wallet/token-detail-format.ts';
 import {
   getMergedTokenHistoryItems,
   fetchEvmTransferLogsFallback,
   fetchTokenDetailOnChainHistory,
   BLOCKSCOUT_COOLDOWN_MS
-} from '../../src/domain/wallet/token-detail-history.mjs';
+} from '../../src/domain/wallet/token-detail-history.ts';
 import {
   createTokenDetailState,
   resolveTokenDetailGroup,
@@ -30,7 +30,7 @@ import {
   runTokenDetailHistoryFetch,
   createTokenDetailController,
   createAutoPriceAndBalanceSyncController
-} from '../../src/domain/wallet/token-detail-flow.mjs';
+} from '../../src/domain/wallet/token-detail-flow.ts';
 
 const zh = (z) => z;
 const en = (_z, e) => e;

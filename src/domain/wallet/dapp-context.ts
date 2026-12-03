@@ -9,6 +9,27 @@
 //   于是「签名方法误入只读通道」的后果是报错，而不是真的签名（0 次签名）。
 // - 需要签名的方法永远不进这条通道：由 dapp-policy.buildDappWcInvocation 判成 sign 后走 WalletConnect 路径。
 
+/** 地址级钱包视图（授权裁决输入；不含密钥）。 */
+export interface DappWalletRefView {
+  walletId: string;
+  evmAddress: string;
+  solAddress: string;
+  nearAccountId: string;
+}
+
+/** 审批明细（展示形状；chainLabel 可能来自计划对象的任意字段）。 */
+export interface DappApprovalDetailsView {
+  origin?: unknown;
+  method?: unknown;
+  account?: unknown;
+  kind?: string;
+  chainLabel?: unknown;
+  summary?: string;
+  isHighRisk?: boolean;
+  riskWarning?: string;
+  requireSecondConfirm?: boolean;
+}
+
 /** 允许透传给旧 dapp-browser 的 contracts 只读方法。 */
 export const DAPP_READ_ONLY_CONTRACT_METHODS = Object.freeze([
   'callEvmRpc',
@@ -39,9 +60,14 @@ export function buildAccountsChangedEvents({
   solAddress = '',
   nearAccountId = '',
   connectedNamespaces = []
-} = {}) {
-  const yes = (ns) => connectedNamespaces.includes(ns);
-  const events = [
+}: {
+  evmAddress?: string;
+  solAddress?: string;
+  nearAccountId?: string;
+  connectedNamespaces?: readonly string[];
+} = {}): Array<[string, string, string]> {
+  const yes = (ns: string): boolean => connectedNamespaces.includes(ns);
+  const events: Array<[string, string, string]> = [
     ['evm', 'accountsChanged', JSON.stringify(yes('evm') && evmAddress ? [evmAddress] : [])],
     ['solana', yes('solana') && solAddress ? 'accountChanged' : 'disconnect', yes('solana') && solAddress ? JSON.stringify({ publicKey: solAddress }) : 'null'],
     ['near', 'accountsChanged', JSON.stringify(yes('near') && nearAccountId ? [nearAccountId] : [])]
@@ -50,7 +76,7 @@ export function buildAccountsChangedEvents({
 }
 
 /** 全部断开的统一事件载荷。 */
-export function buildDisconnectEvents() {
+export function buildDisconnectEvents(): Array<[string, string, string]> {
   return [
     ['evm', 'accountsChanged', '[]'],
     ['solana', 'disconnect', 'null'],
@@ -59,21 +85,22 @@ export function buildDisconnectEvents() {
 }
 
 /** 钱包视图：只保留地址与展示字段，任何 *PrivateKey* / mnemonic / seed 字段都不会出现在返回值里。 */
-export function toDappWalletView(wallet) {
-  const view = {};
+export function toDappWalletView(wallet: unknown): Record<string, unknown> {
+  const view: Record<string, unknown> = {};
   if (!wallet || typeof wallet !== 'object') return view;
+  const source = wallet as Record<string, unknown>;
   for (const field of WALLET_VIEW_FIELDS) {
-    if (wallet[field] !== undefined) view[field] = wallet[field];
+    if (source[field] !== undefined) view[field] = source[field];
   }
-  if (Array.isArray(wallet.discoveredNearAccounts)) {
-    view.discoveredNearAccounts = wallet.discoveredNearAccounts.slice();
+  if (Array.isArray(source.discoveredNearAccounts)) {
+    view.discoveredNearAccounts = source.discoveredNearAccounts.slice();
   }
   return view;
 }
 
 /** 钱包视图（授权裁决用）：地址级，不含任何展示字段之外的信息。 */
-export function toDappWalletRef(wallet) {
-  const w = wallet || {};
+export function toDappWalletRef(wallet: unknown): DappWalletRefView {
+  const w = (wallet || {}) as Record<string, unknown>;
   return {
     walletId: String(w.id || ''),
     evmAddress: String(w.evmAddress || w.mpcEvmAddress || '').trim().toLowerCase(),
@@ -82,35 +109,38 @@ export function toDappWalletRef(wallet) {
   };
 }
 
-function readOnlyContracts(contracts, wallet) {
-  const facade = {};
+function readOnlyContracts(contracts: unknown, wallet: unknown): Record<string, unknown> {
+  const facade: Record<string, unknown> = {};
   if (!contracts || typeof contracts !== 'object') return facade;
+  const source = contracts as Record<string, unknown>;
+  const w = (wallet || {}) as Record<string, unknown>;
   for (const name of DAPP_READ_ONLY_CONTRACT_METHODS) {
-    if (typeof contracts[name] === 'function') facade[name] = contracts[name].bind(contracts);
+    const fn = source[name];
+    if (typeof fn === 'function') facade[name] = fn.bind(contracts);
   }
-  if (contracts.EVM_CHAINS && typeof contracts.EVM_CHAINS === 'object') facade.EVM_CHAINS = contracts.EVM_CHAINS;
+  if (source.EVM_CHAINS && typeof source.EVM_CHAINS === 'object') facade.EVM_CHAINS = source.EVM_CHAINS;
 
   // 地址查询固定绑定真实 wallet（内部闭包），绝不把 wallet 记录交给调用方。
   facade.resolveWalletEvmSender = () => {
-    if (typeof contracts.resolveWalletEvmSender === 'function') return contracts.resolveWalletEvmSender(wallet);
-    return String((wallet && (wallet.mpcEvmAddress || wallet.evmAddress)) || '');
+    const resolve = source.resolveWalletEvmSender;
+    if (typeof resolve === 'function') return (resolve as (w: unknown) => unknown)(wallet);
+    return String(w.mpcEvmAddress || w.evmAddress || '');
   };
   // NEAR 凭证降权：只回 accountId / publicKeyStr，privateKeyStr 永不出现在这里。
   facade.getWalletNearSignerCredentials = () => {
-    const creds = typeof contracts.getWalletNearSignerCredentials === 'function'
-      ? (contracts.getWalletNearSignerCredentials(wallet) || {})
-      : {};
+    const getCreds = source.getWalletNearSignerCredentials;
+    const creds = (typeof getCreds === 'function' ? (getCreds as (w: unknown) => Record<string, unknown>)(wallet) || {} : {}) as Record<string, unknown>;
     return {
-      accountId: String(creds.accountId || (wallet && (wallet.nearNamedAccount || wallet.nearAddress)) || ''),
-      publicKeyStr: String(creds.publicKeyStr || (wallet && wallet.nearPublicKey) || '')
+      accountId: String(creds.accountId || w.nearNamedAccount || w.nearAddress || ''),
+      publicKeyStr: String(creds.publicKeyStr || w.nearPublicKey || '')
     };
   };
   return facade;
 }
 
-function codecCrypto(codecs) {
-  const source = codecs || {};
-  const facade = {};
+function codecCrypto(codecs: unknown): Record<string, unknown> {
+  const source = (codecs || {}) as Record<string, unknown>;
+  const facade: Record<string, unknown> = {};
   if (typeof source.base64ToBytes === 'function') facade.base64ToBytes = source.base64ToBytes;
   if (typeof source.bytesToBase64 === 'function') facade.bytesToBase64 = source.bytesToBase64;
   return facade;
@@ -129,9 +159,18 @@ export function buildReadOnlyDappContext({
   title = '',
   activeEvmChainKey = 'eth',
   hooks = {}
-} = {}) {
-  const hook = (name) => (typeof hooks[name] === 'function' ? hooks[name] : undefined);
-  const ctx = {
+}: {
+  contracts?: unknown;
+  codecs?: unknown;
+  wallet?: unknown;
+  origin?: unknown;
+  url?: unknown;
+  title?: unknown;
+  activeEvmChainKey?: unknown;
+  hooks?: Record<string, unknown>;
+} = {}): Record<string, unknown> {
+  const hook = (name: string): unknown => (typeof hooks[name] === 'function' ? hooks[name] : undefined);
+  const ctx: Record<string, unknown> = {
     wallet: toDappWalletView(wallet),
     contracts: readOnlyContracts(contracts, wallet),
     crypto: codecCrypto(codecs),
@@ -162,7 +201,7 @@ export function buildReadOnlyDappContext({
 
 const BLIND_SIGN_WARNING = '⚠️ High-risk blind sign (eth_sign): signing raw hashes can drain your wallet assets. Only continue if you fully trust this DApp. (高危盲签：eth_sign 对原始摘要签名可能导致资产被盗，仅在完全信任该应用时继续。)';
 
-function shortHex(value, limit = 64) {
+function shortHex(value: unknown, limit = 64): string {
   const str = String(value || '');
   return str.length > limit ? `${str.slice(0, limit)}...` : str;
 }
@@ -171,7 +210,19 @@ function shortHex(value, limit = 64) {
  * WC 计划对象 → 旧审批弹窗明细（保持 235 的 DAppApprovePanel 字段与文案口径不变）。
  * 这里只做展示映射：不读密钥，不做签名。
  */
-export function buildApprovalDetails({ plan = {}, origin = '', method = '', account = '', approval = null } = {}) {
+export function buildApprovalDetails({
+  plan = {},
+  origin = '',
+  method = '',
+  account = '',
+  approval = null
+}: {
+  plan?: Record<string, unknown>;
+  origin?: unknown;
+  method?: unknown;
+  account?: unknown;
+  approval?: Record<string, unknown> | null;
+} = {}): DappApprovalDetailsView {
   const kind = String(plan.kind || '');
   const base = { origin: String(origin || '--'), method: String(method || plan.method || '--'), account: String(account || '--') };
   if (kind === 'evm_message_sign' || kind === 'evm_digest_sign') {

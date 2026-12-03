@@ -1,7 +1,7 @@
 // UI 层 · 应用锁 / 设备原生验证外壳（原 src/app/legacy/surface/security.mjs，装配上提到 store）。
 //
 // 分层归属（与迁移前一致）：
-// - 判定与状态机：src/domain/wallet/security.mjs（纯函数）
+// - 判定与状态机：src/domain/wallet/security.ts（纯函数）
 // - 锁屏 DOM 铬件 / Vault 解锁 / 前后台生命周期外壳：src/app/store/security.mjs（createSecurityFeature）
 // - 原生插件 / WebAuthn / location 探测：src/infra/security/device-auth.mjs（Infra，由本文件注入）
 // 本文件只剩宿主端口注入与同名转发；跨表面宿主动作（前台恢复、余额/质押刷新、永续实时流暂停、

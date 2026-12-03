@@ -2,15 +2,15 @@
 //
 // 分层归属：
 // - 判定与状态机（解锁闸门、可见性决策、敏感操作授权、设备能力整形、WebAuthn 仪式编排、CSPRNG）
-//   全在 src/domain/wallet/security.mjs（纯函数，不碰 DOM/Infra，不持私钥助记词）；
+//   全在 src/domain/wallet/security.ts（纯函数，不碰 DOM/Infra，不持私钥助记词）；
 // - 环境探测（Capacitor 原生插件 / navigator / PublicKeyCredential / location）在
 //   src/infra/security/device-auth.mjs，由组合根作为 deviceAuth 端口注入（UI 层不直接 import Infra）；
 // - 本模块只做「锁屏 DOM 铬件 + Vault 解锁 + 前后台生命周期 + toast」的装配。
 //
 // 红线（AGENTS §9）：验证方式只有设备原生生物识别 / 系统锁屏凭据；设备无锁屏时提示开启后优雅放行，
 // 本模块不存在、也不允许新增任何应用内 PIN、独立密码弹窗或非设备原生验证分支。
-import * as securityDomain from '../../domain/wallet/security.mjs';
-import { APP_LOCK_TIMEOUT_MS } from '../../domain/wallet/security.mjs';
+import * as securityDomain from '../../domain/wallet/security.ts';
+import { APP_LOCK_TIMEOUT_MS } from '../../domain/wallet/security.ts';
 
 export { APP_LOCK_TIMEOUT_MS };
 

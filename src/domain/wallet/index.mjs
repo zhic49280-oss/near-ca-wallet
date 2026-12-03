@@ -21,10 +21,10 @@ import * as nearKeysOpsChains from '../../chains/near/keys-ops.mjs';
 import * as nearAccountChains from '../../chains/near/account.ts';
 // WalletConnect：Domain 只做「请求→计划→交链层签名」编排，签名能力全部在 Chains 的 wc-signer 内，
 // 私钥不经过 Domain。这里按 nearKeys/nearAccount 的既有做法由组合根转发，Domain 用例模块本身不 import src/chains。
-import * as wcPairing from './wc-pairing.mjs';
-import * as wcSession from './wc-session.mjs';
+import * as wcPairing from './wc-pairing.ts';
+import * as wcSession from './wc-session.ts';
 import * as wcRequest from './wc-request.ts';
-import * as wcRequestFlow from './wc-request-flow.mjs';
+import * as wcRequestFlow from './wc-request-flow.ts';
 import * as wcEvmSigner from '../../chains/evm/wc-signer.mjs';
 import * as wcSolanaSigner from '../../chains/solana/wc-signer.ts';
 import * as wcNearSigner from '../../chains/near/wc-signer.mjs';
@@ -38,24 +38,24 @@ import * as txFlow from './tx-flow.mjs';
 import * as txFlowPlan from './tx-flow-plan.mjs';
 // 内置 DApp 浏览器（235 的薄 delegate）：URL 策略 / 方法分类 / 授权裁决 / 书签连接 / 降权上下文 / 结果整形。
 // 全部是纯函数，不 import chains 与 infra；签名仍由 230 的 WC 端口交给 chains/*/wc-signer。
-import * as dappPolicy from './dapp-policy.mjs';
-import * as dappConnections from './dapp-connections.mjs';
-import * as dappContext from './dapp-context.mjs';
-import * as dappResults from './dapp-results.mjs';
-import * as dappAccounts from './dapp-accounts.mjs';
+import * as dappPolicy from './dapp-policy.ts';
+import * as dappConnections from './dapp-connections.ts';
+import * as dappContext from './dapp-context.ts';
+import * as dappResults from './dapp-results.ts';
+import * as dappAccounts from './dapp-accounts.ts';
 import * as dappBrowserFlow from './dapp-browser-flow.ts';
-import * as tokenDetailHistory from './token-detail-history.mjs';
-import * as tokenDetailFlow from './token-detail-flow.mjs';
+import * as tokenDetailHistory from './token-detail-history.ts';
+import * as tokenDetailFlow from './token-detail-flow.ts';
 import * as onboardingFlow from './onboarding-flow.ts';
 import * as navigationFlow from './navigation-flow.ts';
 import * as pickerQrController from './picker-qr-controller.ts';
 // 应用解锁闸门 / 敏感操作二次验证 / 设备能力整形（010-security 的薄 delegate 用）。
 // 只发布纯函数引用：Vault 载荷与私钥始终留在旧分片与 src/infra/vault 之间，不经过这里。
-import * as walletSecurity from './security.mjs';
+import * as walletSecurity from './security.ts';
 import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 
 export * from './wallet-record.mjs';
-export * from './secret-scan.mjs';
+export * from './secret-scan.ts';
 export * from './receive-addresses.mjs';
 export * from './session.mjs';
 export * from './lifecycle.mjs';
@@ -67,20 +67,20 @@ export * from './balance-sync-flow.ts';
 export * from './balances.ts';
 export * from './token-list.mjs';
 export * from './token-picker.mjs';
-export * from './wc-pairing.mjs';
-export * from './wc-session.mjs';
+export * from './wc-pairing.ts';
+export * from './wc-session.ts';
 export * from './wc-request.ts';
 export * from './onboarding.mjs';
 export * from './tx-flow.mjs';
 export * from './tx-flow-plan.mjs';
-export * from './dapp-policy.mjs';
-export * from './dapp-connections.mjs';
-export * from './dapp-context.mjs';
-export * from './dapp-results.mjs';
-export * from './dapp-accounts.mjs';
+export * from './dapp-policy.ts';
+export * from './dapp-connections.ts';
+export * from './dapp-context.ts';
+export * from './dapp-results.ts';
+export * from './dapp-accounts.ts';
 export * from './dapp-browser-flow.ts';
-export * from './token-detail-history.mjs';
-export * from './token-detail-flow.mjs';
+export * from './token-detail-history.ts';
+export * from './token-detail-flow.ts';
 export * from './onboarding-flow.ts';
 export * from './navigation-flow.ts';
 export * from './picker-qr-controller.ts';

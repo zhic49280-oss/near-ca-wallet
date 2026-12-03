@@ -2,14 +2,71 @@
 // 只接收调用方探测到的 UA / 原生插件能力快照，不访问 DOM、navigator、infra，也不产生任何提示 UI。
 // 安全红线：输出只描述「设备原生生物识别 / 系统锁屏凭据」这一条路径，永远不产生应用内 PIN 或密码输入。
 
-const defaultT = (zh, en) => String(zh || en || '');
+/** Node 侧 base64 编解码（浏览器/无 Node 环境为 undefined；tsconfig 未引入 @types/node）。 */
+declare const Buffer:
+  | { from(data: string | Uint8Array, encoding?: string): Uint8Array & { toString(encoding?: string): string } }
+  | undefined;
+
+const defaultT = (zh: string, en?: string): string => String(zh || en || '');
 
 const AUTH_CANCELLED_RE = /AUTH_CANCELLED|cancel|abort|dismiss|取消/i;
 const AUTH_UNAVAILABLE_RE =
   /AUTH_UNAVAILABLE|VAULT_NOT_INITIALIZED|VAULT_KEY_NOT_FOUND|unavailable|not enrolled|passcode not set|not configured|not supported/i;
 
+/** 原生插件探测到的设备能力快照（字段全部按需存在）。 */
+export interface NativeSecurityInfo {
+  platform?: unknown;
+  brandFamily?: unknown;
+  brand?: unknown;
+  manufacturer?: unknown;
+  model?: unknown;
+  deviceModel?: unknown;
+  biometryType?: unknown;
+  methods?: unknown;
+  hasFingerprint?: unknown;
+  hasFace?: unknown;
+  hasIris?: unknown;
+  supportsPasscode?: unknown;
+  hasDeviceCredential?: unknown;
+  supportsBiometrics?: unknown;
+  biometricAvailable?: unknown;
+  devicePasscodeAvailable?: unknown;
+  [key: string]: unknown;
+}
+
+/** Android 机型/品牌归类结果。 */
+export interface AndroidDeviceClass {
+  brand: string;
+  rawModel: string;
+  deviceModel: string;
+}
+
+/** UI 可直接消费的设备能力 profile。 */
+export interface BiometricProfile {
+  platform: string;
+  brand: string;
+  rawModel: string;
+  deviceModel: string;
+  biometryType: string;
+  methods: string[];
+  methodsText: string;
+  nativeAvailable: boolean;
+  biometricAvailable: boolean;
+  devicePasscodeAvailable: boolean;
+  hasWebAuthnPlatform: boolean;
+  supported: boolean;
+}
+
+/** 认证失败归类结果（三类互斥）。 */
+export interface AuthOutcomeClass {
+  cancelled: boolean;
+  unavailable: boolean;
+  code: string;
+  reason: string;
+}
+
 /** Android 机型/品牌归类：只做字符串归类，输入为空时返回通用 Android。 */
-export function classifyAndroidDevice(ua, uaModel) {
+export function classifyAndroidDevice(ua: string | null | undefined, uaModel: string | null | undefined): AndroidDeviceClass {
   let rawModel = String(uaModel || '').trim();
   if (!rawModel && ua) {
     const m = ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\s+Build\/|\))/i);
@@ -67,7 +124,14 @@ export function buildBiometricProfile({
   hasWebAuthnPlatform = false,
   nativeAuthAvailable = false,
   t = defaultT
-} = {}) {
+}: {
+  userAgent?: string;
+  userAgentDataModel?: string;
+  nativeInfo?: NativeSecurityInfo | null;
+  hasWebAuthnPlatform?: boolean;
+  nativeAuthAvailable?: boolean;
+  t?: ((zh: string, en?: string) => string) | undefined;
+} = {}): BiometricProfile {
   const tr = typeof t === 'function' ? t : defaultT;
   const ua = String(userAgent || '');
   const uaModel = String(userAgentDataModel || '');
@@ -78,7 +142,7 @@ export function buildBiometricProfile({
   let rawModel = (nativeInfo && nativeInfo.model) ? String(nativeInfo.model) : '';
   let deviceModel = (nativeInfo && nativeInfo.deviceModel) ? String(nativeInfo.deviceModel) : '';
   let biometryType = (nativeInfo && nativeInfo.biometryType) ? String(nativeInfo.biometryType) : 'none';
-  let methods = Array.isArray(nativeInfo && nativeInfo.methods) ? nativeInfo.methods.slice() : [];
+  let methods: string[] = nativeInfo && Array.isArray(nativeInfo.methods) ? (nativeInfo.methods as unknown[]).slice() as string[] : [];
 
   if (platform === 'ios' || /iPhone|iPad|iPod|Apple Vision/i.test(ua)) {
     platform = 'ios';
@@ -106,7 +170,7 @@ export function buildBiometricProfile({
     rawModel = rawModel || classified.rawModel;
     if (!deviceModel) {
       deviceModel = (nativeInfo && nativeInfo.brandFamily && rawModel)
-        ? (new RegExp(nativeInfo.brandFamily.split('/')[0], 'i').test(rawModel) ? rawModel : `${nativeInfo.brandFamily} ${rawModel}`)
+        ? (new RegExp((nativeInfo.brandFamily as string).split('/')[0], 'i').test(rawModel) ? rawModel : `${nativeInfo.brandFamily} ${rawModel}`)
         : classified.deviceModel;
     }
     if (biometryType === 'none') biometryType = 'biometric';
@@ -170,7 +234,12 @@ export function buildBiometricProfile({
 }
 
 /** 认证失败归类：取消 / 设备能力不可用 / 普通失败。三类互斥，不可用优先（对应旧实现的降级分支）。 */
-export function classifyAuthOutcome({ code = '', name = '', message = '', hasRegisteredCredential = false } = {}) {
+export function classifyAuthOutcome({ code = '', name = '', message = '', hasRegisteredCredential = false }: {
+  code?: unknown;
+  name?: unknown;
+  message?: unknown;
+  hasRegisteredCredential?: boolean;
+} = {}): AuthOutcomeClass {
   const c = String(code || '');
   const n = String(name || '');
   const m = String(message || '');
@@ -183,7 +252,7 @@ export function classifyAuthOutcome({ code = '', name = '', message = '', hasReg
 }
 
 /** 平台 CSPRNG：只做随机数，失败时抛错（绝不退化成 Math.random）。 */
-export function randomBytes(len) {
+export function randomBytes(len: number): Uint8Array {
   const out = new Uint8Array(len);
   const api = (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.getRandomValues === 'function')
     ? globalThis.crypto
@@ -193,23 +262,47 @@ export function randomBytes(len) {
   return out;
 }
 
+/** 原生插件端口（Capacitor BiometricPrompt 由调用方注入）。 */
+export interface NativeAuthPluginLike {
+  authenticateWithBiometrics?: (args: Record<string, unknown>) => Promise<unknown>;
+  [key: string]: unknown;
+}
+
+/** 原生验证结果面（supported=false 表示本环境无原生插件）。 */
+export interface NativeAuthOutcome {
+  supported: boolean;
+  ok?: boolean;
+  method?: string;
+  biometryType?: unknown;
+  code?: string;
+  unavailable?: boolean;
+  cancelled?: boolean;
+  rawMessage?: string;
+  threw?: boolean;
+}
+
 /**
  * 设备原生验证一次性尝试（原生插件由调用方作为端口注入）。
  * supported=false 表示本环境没有原生插件，调用方继续走 WebAuthn；任何失败都不产生应用内密码分支。
  */
-export async function attemptNativeDeviceAuth({ plugin = null, promptReason = '', t = defaultT } = {}) {
+export async function attemptNativeDeviceAuth({ plugin = null, promptReason = '', t = defaultT }: {
+  plugin?: NativeAuthPluginLike | null;
+  promptReason?: string;
+  t?: ((zh: string, en?: string) => string) | undefined;
+} = {}): Promise<NativeAuthOutcome> {
   const tr = typeof t === 'function' ? t : defaultT;
   if (!plugin || typeof plugin.authenticateWithBiometrics !== 'function') return { supported: false };
-  const classify = (errLike) => {
-    const code = errLike && errLike.code ? String(errLike.code) : '';
-    const message = errLike && (errLike.error || errLike.message) ? String(errLike.error || errLike.message) : '';
+  const classify = (errLike: unknown): NativeAuthOutcome => {
+    const like = (errLike || {}) as Record<string, unknown>;
+    const code = like.code ? String(like.code) : '';
+    const message = (like.error || like.message) ? String(like.error || like.message) : '';
     const info = classifyAuthOutcome({ code, message });
     return {
       supported: true,
       ok: false,
       code,
       unavailable: info.unavailable,
-      cancelled: Boolean((errLike && errLike.cancelled) || info.cancelled),
+      cancelled: Boolean(like.cancelled || info.cancelled),
       rawMessage: message
     };
   };
@@ -220,8 +313,9 @@ export async function attemptNativeDeviceAuth({ plugin = null, promptReason = ''
       subtitle: promptReason,
       allowDeviceCredential: true
     });
-    if (res && (res.verified === true || res.authenticated === true || res.success === true)) {
-      return { supported: true, ok: true, method: 'native', biometryType: res.type || res.biometryType || res.method || 'biometric' };
+    const r = (res || {}) as Record<string, unknown>;
+    if (res && (r.verified === true || r.authenticated === true || r.success === true)) {
+      return { supported: true, ok: true, method: 'native', biometryType: r.type || r.biometryType || r.method || 'biometric' };
     }
     return classify(res || {});
   } catch (err) {
@@ -229,9 +323,9 @@ export async function attemptNativeDeviceAuth({ plugin = null, promptReason = ''
   }
 }
 
-export function bytesToBase64Url(input) {
+export function bytesToBase64Url(input: unknown): string {
   if (!input) return '';
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input as ArrayLike<number>);
   let bin = '';
   for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
   const b64 = typeof btoa === 'function'
@@ -240,7 +334,7 @@ export function bytesToBase64Url(input) {
   return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-export function base64UrlToBytes(b64u) {
+export function base64UrlToBytes(b64u: unknown): Uint8Array {
   const padded = String(b64u || '').replace(/-/g, '+').replace(/_/g, '/');
   const padLen = (4 - (padded.length % 4)) % 4;
   const b64 = padded + '='.repeat(padLen);
@@ -255,7 +349,11 @@ export function base64UrlToBytes(b64u) {
 }
 
 /** WebAuthn 断言（验证已有通行密钥）：平台验证器 + 强制用户验证，杜绝回落到密码输入。 */
-export function buildWebAuthnAssertionOptions({ challenge, rpId, credentialIdBytes = null } = {}) {
+export function buildWebAuthnAssertionOptions({ challenge, rpId, credentialIdBytes = null }: {
+  challenge?: unknown;
+  rpId?: string;
+  credentialIdBytes?: Uint8Array | null;
+} = {}): unknown {
   const allowId = credentialIdBytes && credentialIdBytes.length ? credentialIdBytes : null;
   return {
     publicKey: {
@@ -269,7 +367,12 @@ export function buildWebAuthnAssertionOptions({ challenge, rpId, credentialIdByt
 }
 
 /** WebAuthn 注册（首次启用通行密钥）：只允许平台内置验证器。 */
-export function buildWebAuthnRegistrationOptions({ challenge, rpId, userId, userLabel = 'Nexus Wallet' } = {}) {
+export function buildWebAuthnRegistrationOptions({ challenge, rpId, userId, userLabel = 'Nexus Wallet' }: {
+  challenge?: unknown;
+  rpId?: string;
+  userId?: unknown;
+  userLabel?: string;
+} = {}): unknown {
   const label = String(userLabel || 'Nexus Wallet');
   return {
     publicKey: {

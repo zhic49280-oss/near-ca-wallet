@@ -1089,7 +1089,7 @@ test('Module 5: prepareSweepMinerToNearIntent blocks insufficient prl1p... balan
 // ==================== Modules 6 & 7: state.js, ui-controller.js, index.html, build ====================
 
 test('Module 6: legacy plaintext wallet with secret fields is blocked before entering state (B4)', async () => {
-  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.mjs');
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.ts');
   const legacyPayload = {
     wallets: [
       {
@@ -1133,7 +1133,7 @@ test('Module 6: legacy plaintext wallet with secret fields is blocked before ent
 });
 
 test('Module 6: public-only pearl_user_wallets_v4 record still migrates to near_ca_wallets_v1', async () => {
-  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.mjs');
+  const { findSecretLeaks } = require('../src/domain/wallet/secret-scan.ts');
   const legacyPayload = {
     wallets: [
       {

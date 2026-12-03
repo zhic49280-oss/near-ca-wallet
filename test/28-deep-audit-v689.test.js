@@ -178,7 +178,7 @@ test('v6.89 Regression 2: OS-native security only (no in-app PIN/Vault modal), C
   assert.equal(state.hasConfiguredWalletPin, undefined, 'must NOT expose in-app PIN helper');
   assert.equal(state.isWalletVaultLocked, undefined, 'must NOT expose vault lock helper');
 
-  const { randomBytes } = require(path.join(ROOT_DIR, 'src/domain/wallet/security.mjs'));
+  const { randomBytes } = require(path.join(ROOT_DIR, 'src/domain/wallet/security.ts'));
   assert.equal(typeof randomBytes, 'function', 'CSPRNG must be provided by Domain randomBytes');
   const cryptoDesc = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
   const prevRandom = Math.random;

@@ -1,5 +1,5 @@
 // Domain 层 · 应用解锁闸门状态机与敏感操作二次验证判定（全部纯函数）。
-// 依赖边界：只依赖同层 ./security-device.mjs；不碰 DOM、不碰 infra、不持任何私钥或助记词。
+// 依赖边界：只依赖同层 ./security-device.ts；不碰 DOM、不碰 infra、不持任何私钥或助记词。
 // Vault 解锁后的凭据载荷始终留在调用方（旧分片）与 src/infra/vault 适配器之间，Domain 只处理
 // 「是否已解锁」这类 opaque 布尔结论。
 //
@@ -16,7 +16,8 @@ import {
   classifyAndroidDevice,
   classifyAuthOutcome,
   randomBytes
-} from './security-device.mjs';
+} from './security-device.ts';
+import type { AuthOutcomeClass, BiometricProfile, NativeAuthPluginLike, NativeSecurityInfo } from './security-device.ts';
 
 export {
   attemptNativeDeviceAuth,
@@ -31,7 +32,7 @@ export {
 };
 
 /** 后台停留达到该时长后回到前台需重新解锁（与旧实现一致）。 */
-const defaultT = (zh, en) => String(zh || en || '');
+const defaultT = (zh: string, en?: string): string => String(zh || en || '');
 
 export const APP_LOCK_TIMEOUT_MS = 60_000;
 
@@ -61,8 +62,47 @@ export const SENSITIVE_ACTION_CODES = Object.freeze({
   AUTH_DENIED: 'SECURITY_AUTH_DENIED'
 });
 
-export function isWalletBiometricAllowed(wallet) {
-  return Boolean(wallet && wallet.biometricEnabled !== false);
+/** 应用锁闸门状态。 */
+export interface LockState {
+  locked: boolean;
+  authenticating: boolean;
+  inBackground: boolean;
+  backgroundedAt: number;
+}
+
+/** 前后台切换要执行的副作用清单（由调用方执行）。 */
+export interface LockEffects {
+  pauseStreams: boolean;
+  setBlur: boolean | null;
+  clearLock: boolean;
+  reLock: boolean;
+  autoPrompt: boolean;
+  resumeForeground: boolean;
+}
+
+/** 前后台切换判定结果。 */
+export interface VisibilityDecision {
+  state: LockState;
+  effects: LockEffects;
+}
+
+/** 解锁判定终态。 */
+export interface UnlockDecision {
+  action: string;
+  status: string;
+  hint: boolean;
+  reason: string;
+}
+
+/** 敏感操作授权计划。 */
+export interface SensitiveAuthPlan {
+  requiresAuth: boolean;
+  blocked: boolean;
+  reason: string;
+}
+
+export function isWalletBiometricAllowed(wallet: unknown): boolean {
+  return Boolean(wallet && (wallet as { biometricEnabled?: unknown }).biometricEnabled !== false);
 }
 
 /** 是否应为该钱包启用应用锁：Vault 已初始化 → 必须锁；否则看设备原生能力或已注册的通行密钥。 */
@@ -71,14 +111,19 @@ export function shouldEnableAppLock({
   vaultActive = false,
   nativePluginAvailable = false,
   hasWebAuthnCredential = false
-} = {}) {
+}: {
+  wallet?: unknown;
+  vaultActive?: boolean;
+  nativePluginAvailable?: boolean;
+  hasWebAuthnCredential?: boolean;
+} = {}): boolean {
   if (!wallet) return false;
   if (vaultActive) return true;
   if (!isWalletBiometricAllowed(wallet)) return false;
-  return Boolean(nativePluginAvailable || hasWebAuthnCredential || wallet.webauthnCredentialId);
+  return Boolean(nativePluginAvailable || hasWebAuthnCredential || (wallet as { webauthnCredentialId?: unknown }).webauthnCredentialId);
 }
 
-export function normalizeLockState(state = {}) {
+export function normalizeLockState(state: Record<string, unknown> = {}): LockState {
   return {
     locked: Boolean(state.locked),
     authenticating: Boolean(state.authenticating),
@@ -100,10 +145,18 @@ export function decideVisibilityChange({
   appInBackground = false,
   shouldLock = false,
   timeoutMs = APP_LOCK_TIMEOUT_MS
-} = {}) {
+}: {
+  isHidden?: boolean;
+  nowMs?: unknown;
+  state?: Record<string, unknown>;
+  walletPresent?: boolean;
+  appInBackground?: boolean;
+  shouldLock?: boolean;
+  timeoutMs?: number;
+} = {}): VisibilityDecision {
   const s = normalizeLockState(state);
   const now = Number(nowMs) || 0;
-  const idleEffects = {
+  const idleEffects: LockEffects = {
     pauseStreams: false,
     setBlur: null,
     clearLock: false,
@@ -147,9 +200,10 @@ export function decideVisibilityChange({
  * Vault 解锁失败 → 保持锁定（Vault 已初始化时没有「无锁屏直接放行」的余地），
  * 只有设备能力不可用才额外提示开启系统锁屏，绝不退化成应用内密码输入。
  */
-export function evaluateVaultUnlockOutcome({ ok = false, error = null } = {}) {
+export function evaluateVaultUnlockOutcome({ ok = false, error = null }: { ok?: boolean; error?: unknown } = {}): UnlockDecision {
   if (ok) return { action: APP_LOCK_ACTIONS.UNLOCK, status: APP_LOCK_STATUS.UNLOCKED, hint: false, reason: 'UNLOCKED' };
-  const info = classifyAuthOutcome({ code: error && error.code, message: error && error.message });
+  const e = (error || {}) as { code?: unknown; message?: unknown };
+  const info = classifyAuthOutcome({ code: e.code, message: e.message });
   return {
     action: APP_LOCK_ACTIONS.STAY_LOCKED,
     status: info.unavailable
@@ -164,14 +218,18 @@ export function evaluateVaultUnlockOutcome({ ok = false, error = null } = {}) {
  * 生物识别 / 通行密钥解锁结果 → 终态。
  * 取消、失败保持锁定；设备无锁屏或验证器不可用时提示开启系统锁屏后优雅放行（红线）。
  */
-export function evaluateBiometricUnlockOutcome({ walletPresent = true, profileSupported = true, authResult = null } = {}) {
+export function evaluateBiometricUnlockOutcome({ walletPresent = true, profileSupported = true, authResult = null }: {
+  walletPresent?: boolean;
+  profileSupported?: boolean;
+  authResult?: unknown;
+} = {}): UnlockDecision {
   if (!walletPresent) {
     return { action: APP_LOCK_ACTIONS.UNLOCK, status: APP_LOCK_STATUS.NO_WALLET, hint: false, reason: 'NO_WALLET' };
   }
   if (!profileSupported) {
     return { action: APP_LOCK_ACTIONS.GRACEFUL_PASS, status: APP_LOCK_STATUS.AUTH_UNAVAILABLE, hint: false, reason: 'NO_DEVICE_LOCK' };
   }
-  const res = authResult || {};
+  const res = (authResult || {}) as Record<string, unknown>;
   if (res.ok) return { action: APP_LOCK_ACTIONS.UNLOCK, status: APP_LOCK_STATUS.UNLOCKED, hint: false, reason: 'UNLOCKED' };
   if (res.unavailable) {
     return { action: APP_LOCK_ACTIONS.GRACEFUL_PASS, status: APP_LOCK_STATUS.AUTH_UNAVAILABLE, hint: true, reason: 'UNAVAILABLE' };
@@ -188,6 +246,19 @@ export function evaluateBiometricUnlockOutcome({ walletPresent = true, profileSu
   };
 }
 
+/** 原生插件安全能力探测端口。 */
+export interface SecurityCapabilityPlugin {
+  getSecurityCapabilities?: () => Promise<NativeSecurityInfo | null>;
+  authenticateWithBiometrics?: (args: Record<string, unknown>) => Promise<unknown>;
+  [key: string]: unknown;
+}
+
+/** WebAuthn 平台验证器探测端口。 */
+export interface PlatformAuthenticatorLike {
+  isUserVerifyingPlatformAuthenticatorAvailable?: () => Promise<boolean>;
+  [key: string]: unknown;
+}
+
 /**
  * 采集设备能力快照（原生插件 / WebAuthn 平台验证器由调用方作为端口注入）→ profile。
  * 端口只暴露能力探测，不返回任何密钥材料。
@@ -199,8 +270,15 @@ export async function collectBiometricProfile({
   userAgentDataModel = '',
   hasWebAuthnPlatform = undefined,
   t = undefined
-} = {}) {
-  let nativeInfo = null;
+}: {
+  nativePlugin?: SecurityCapabilityPlugin | null;
+  platformAuthenticator?: PlatformAuthenticatorLike | null;
+  userAgent?: string;
+  userAgentDataModel?: string;
+  hasWebAuthnPlatform?: boolean | undefined;
+  t?: ((zh: string, en?: string) => string) | undefined;
+} = {}): Promise<BiometricProfile> {
+  let nativeInfo: NativeSecurityInfo | null = null;
   if (nativePlugin && typeof nativePlugin.getSecurityCapabilities === 'function') {
     try { nativeInfo = await nativePlugin.getSecurityCapabilities(); } catch (_) {}
   }
@@ -220,6 +298,16 @@ export async function collectBiometricProfile({
   });
 }
 
+/** 解锁闸门编排结果。 */
+export interface UnlockFlowResult {
+  action: string;
+  status: string;
+  hint: boolean;
+  reason?: string;
+  viaVault: boolean;
+  error: string;
+}
+
 /**
  * 解锁闸门编排：Vault 优先（Vault 已初始化时必须走 Vault），否则走设备原生验证。
  * unlockVault / verify 都是调用方注入的端口：Vault 解出的密钥载荷绝不进入 Domain，
@@ -231,7 +319,13 @@ export async function runUnlockFlow({
   unlockVault = null,
   profileSupported = false,
   verify = null
-} = {}) {
+}: {
+  walletPresent?: boolean;
+  useVault?: boolean;
+  unlockVault?: (() => Promise<unknown> | unknown) | null;
+  profileSupported?: boolean;
+  verify?: (() => Promise<unknown> | unknown) | null;
+} = {}): Promise<UnlockFlowResult> {
   if (!walletPresent) {
     return { action: APP_LOCK_ACTIONS.UNLOCK, status: APP_LOCK_STATUS.NO_WALLET, hint: false, viaVault: false, error: '' };
   }
@@ -240,15 +334,36 @@ export async function runUnlockFlow({
       if (typeof unlockVault === 'function') await unlockVault();
       return { action: APP_LOCK_ACTIONS.UNLOCK, status: APP_LOCK_STATUS.UNLOCKED, hint: false, viaVault: true, error: '' };
     } catch (err) {
-      return { ...evaluateVaultUnlockOutcome({ ok: false, error: err }), viaVault: true, error: (err && err.message) || '' };
+      const e = (err || {}) as { message?: unknown };
+      return { ...evaluateVaultUnlockOutcome({ ok: false, error: err }), viaVault: true, error: (e.message as string) || '' };
     }
   }
   const authResult = profileSupported && typeof verify === 'function' ? await verify() : null;
+  const auth = (authResult || {}) as { error?: unknown };
   return {
     ...evaluateBiometricUnlockOutcome({ walletPresent: true, profileSupported, authResult }),
     viaVault: false,
-    error: (authResult && authResult.error) || ''
+    error: (auth.error as string) || ''
   };
+}
+
+/** WebAuthn 仪式结果。 */
+export interface WebAuthnCeremonyResult {
+  ok: boolean;
+  cancelled?: boolean;
+  unavailable?: boolean;
+  error?: string;
+  method?: string;
+  registered?: boolean;
+  credentialId?: string;
+  rawMessage?: string;
+}
+
+/** 凭证对象端口（navigator.credentials 由调用方注入）。 */
+export interface WebAuthnCredentialsLike {
+  get?: (options: unknown) => Promise<{ rawId?: unknown; id?: unknown } | null>;
+  create?: (options: unknown) => Promise<{ rawId?: unknown; id?: unknown } | null>;
+  [key: string]: unknown;
 }
 
 /**
@@ -263,7 +378,15 @@ export async function runWebAuthnCeremony({
   userLabel = 'Nexus Wallet',
   userId = null,
   t = undefined
-} = {}) {
+}: {
+  credentials?: WebAuthnCredentialsLike | null;
+  challenge?: unknown;
+  rpId?: string;
+  existingCredentialId?: string;
+  userLabel?: string;
+  userId?: unknown;
+  t?: ((zh: string, en?: string) => string) | undefined;
+} = {}): Promise<WebAuthnCeremonyResult> {
   const tr = typeof t === 'function' ? t : defaultT;
   const hasExisting = Boolean(existingCredentialId);
   try {
@@ -281,13 +404,14 @@ export async function runWebAuthnCeremony({
     if (!cred) return { ok: false, cancelled: true, unavailable: false, error: tr('未创建验证凭据', 'No credential created') };
     return { ok: true, method: 'webauthn', registered: true, credentialId: bytesToBase64Url(cred.rawId || cred.id) };
   } catch (err) {
-    const info = classifyAuthOutcome({ name: err && err.name, message: err && err.message, hasRegisteredCredential: hasExisting });
+    const e = (err || {}) as { name?: unknown; message?: unknown };
+    const info: AuthOutcomeClass = classifyAuthOutcome({ name: e.name, message: e.message, hasRegisteredCredential: hasExisting });
     return {
       ok: false,
       cancelled: info.cancelled,
       unavailable: info.unavailable,
       error: info.cancelled ? tr('已取消生物识别验证', 'Biometric verification cancelled') : '',
-      rawMessage: (err && err.message) || ''
+      rawMessage: (e.message as string) || ''
     };
   }
 }
@@ -301,7 +425,12 @@ export function planSensitiveAuth({
   locked = true,
   biometricAllowed = true,
   profileSupported = false
-} = {}) {
+}: {
+  walletPresent?: boolean;
+  locked?: boolean;
+  biometricAllowed?: boolean;
+  profileSupported?: boolean;
+} = {}): SensitiveAuthPlan {
   if (!walletPresent) return { requiresAuth: false, blocked: true, reason: 'NO_WALLET' };
   if (locked) return { requiresAuth: true, blocked: true, reason: 'APP_LOCKED' };
   if (!biometricAllowed) return { requiresAuth: false, blocked: false, reason: 'BIOMETRIC_DISABLED' };
@@ -309,10 +438,27 @@ export function planSensitiveAuth({
   return { requiresAuth: true, blocked: false, reason: 'DEVICE_AUTH_REQUIRED' };
 }
 
+/** 敏感操作执行结果（executed=false 表示一次签名/广播都没发生）。 */
+export interface SensitiveActionResult {
+  ok: boolean;
+  executed: boolean;
+  authorized: boolean;
+  code: string;
+  result?: unknown;
+}
+
 /**
  * 执行敏感操作：判定为 blocked 或验证未通过时，execute 一次都不会被调用（0 次签名/广播）。
  */
-export async function runSensitiveAction({ plan = null, authorize = null, execute = null } = {}) {
+export async function runSensitiveAction({
+  plan = null,
+  authorize = null,
+  execute = null
+}: {
+  plan?: { requiresAuth?: boolean; blocked?: boolean; reason?: string } | null;
+  authorize?: (() => Promise<unknown> | unknown) | null;
+  execute?: (() => Promise<unknown> | unknown) | null;
+} = {}): Promise<SensitiveActionResult> {
   const p = plan || {};
   if (p.blocked) {
     return {

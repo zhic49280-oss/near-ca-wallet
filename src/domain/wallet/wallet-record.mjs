@@ -5,7 +5,7 @@
 // 未知字段默认放在 public；但名字像秘密的字段（Mnemonic/PrivateKey/SeedHex/Secret）一律进 secret，
 // 避免以后新增字段时忘记登记而泄漏。
 
-import { findSecretLeaks, isSecretKey } from './secret-scan.mjs';
+import { findSecretLeaks, isSecretKey } from './secret-scan.ts';
 
 export const SECRET_FIELDS = Object.freeze([
   'mnemonic',

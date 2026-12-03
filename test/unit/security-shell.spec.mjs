@@ -180,7 +180,7 @@ describe('认证结果对象只含设备原生语义', () => {
     expect(Object.keys(uiSurface).filter((key) => /^(pin|password)/i.test(key))).toEqual([]);
     const layers = [
       await import('../../src/app/store/security.mjs'),
-      await import('../../src/domain/wallet/security.mjs'),
+      await import('../../src/domain/wallet/security.ts'),
       await import('../../src/infra/security/device-auth.mjs')
     ];
     for (const mod of layers) {

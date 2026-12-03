@@ -1,7 +1,7 @@
 // Domain 层 · DApp 协议能力聚合（业务服务 src/domain/dapp 的链侧出口）。
 //
 // 这里只把既有实现按旧调用方需要的方式组合成一份命名空间，**不重复实现**：
-// - URL 策略 / 目录：Domain（wallet/dapp-policy.mjs、wallet/dapp-catalog.mjs）
+// - URL 策略 / 目录：Domain（wallet/dapp-policy.ts、wallet/dapp-catalog.ts）
 // - EVM 请求解码与链解析：Chains（chains/evm/dapp-request.mjs）
 // - 跨链 JSON-RPC 路由与错误整形：Chains（shared/dapp-router.mjs、shared/dapp-request-core.mjs）
 // 注入脚本与钱包图标属于 Infra，仍由 UI 组合根（app/store/dapp-session.mjs）静态 import，
@@ -9,8 +9,8 @@
 //
 // DAPP_PROTOCOL 用可变对象承载方法引用：UI 组合根按属性调用而不是解构成固定引用，
 // 保留旧测试/宿主在运行时替换协议方法的语义（签名闸门计数等）。
-import { sanitizeDappUrl as sanitizeDappUrlPolicy } from '../wallet/dapp-policy.mjs';
-import { DAPP_CATALOG } from '../wallet/dapp-catalog.mjs';
+import { sanitizeDappUrl as sanitizeDappUrlPolicy } from '../wallet/dapp-policy.ts';
+import { DAPP_CATALOG } from '../wallet/dapp-catalog.ts';
 import {
   decodeEvmApprovalCalldata,
   pruneEip712Types,

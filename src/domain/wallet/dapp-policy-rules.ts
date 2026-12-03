@@ -1,4 +1,40 @@
 // Domain 层 · 内置 DApp 浏览器：URL、来源可信与方法分类策略规则。
+/** EVM 链配置的宽松视图（调用方可能传 contracts.EVM_CHAINS 的任意字段）。 */
+export interface EvmChainLike {
+  key?: unknown;
+  chainId?: unknown;
+  symbol?: unknown;
+  [key: string]: unknown;
+}
+
+/** 归一后的 EVM 链条目（chainId 必为有限正数）。 */
+export interface NormalizedEvmChain {
+  key: string;
+  chainId: number;
+  symbol: string;
+}
+
+/** 可信来源（URL + origin）。 */
+export interface TrustedDappOrigin {
+  origin: string;
+  url: string;
+}
+
+/** 方法分类结果（kind 决定走只读通道还是签名通道）。 */
+export interface DappMethodClassification {
+  namespace: string;
+  method: string;
+  wcMethod: string;
+  kind: 'sign' | 'read' | 'unsupported';
+}
+
+/** 序列化后的 DApp 错误载荷。 */
+export interface DappRpcErrorPayload {
+  code: number;
+  message: string;
+  data?: unknown;
+}
+
 export const DAPP_ALLOWED_NAMESPACES = Object.freeze(['evm', 'solana', 'near']);
 
 export const DAPP_DEFAULT_SOLANA_CHAIN = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -109,17 +145,17 @@ export const DAPP_WC_METHODS = Object.freeze({
   })
 });
 
-export function isLoopbackHostname(hostname) {
+export function isLoopbackHostname(hostname: unknown): boolean {
   const h = String(hostname || '').trim().toLowerCase();
   return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
 }
 
-function hasForbiddenScheme(value) {
+function hasForbiddenScheme(value: unknown): boolean {
   const lower = String(value || '').trim().toLowerCase();
   return DAPP_FORBIDDEN_SCHEMES.some((scheme) => lower.startsWith(scheme));
 }
 
-export function sanitizeDappUrl(rawInput, { allowHttpLocalhost = false } = {}) {
+export function sanitizeDappUrl(rawInput: unknown, { allowHttpLocalhost = false }: { allowHttpLocalhost?: boolean } = {}): string | null {
   if (typeof rawInput !== 'string') return null;
   const trimmed = rawInput.trim();
   if (!trimmed || /[\s\u0000-\u001f\u007f<>]/.test(trimmed)) return null;
@@ -136,7 +172,7 @@ export function sanitizeDappUrl(rawInput, { allowHttpLocalhost = false } = {}) {
     return null;
   }
 
-  let parsed;
+  let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch (_) {
@@ -161,7 +197,14 @@ export function resolveTrustedDappOrigin({
   currentUrl = '',
   nativeOpen = false,
   sanitize = sanitizeDappUrl
-} = {}) {
+}: {
+  nativeOrigin?: unknown;
+  nativeUrl?: unknown;
+  currentOrigin?: string;
+  currentUrl?: string;
+  nativeOpen?: boolean;
+  sanitize?: (raw: unknown) => string | null;
+} = {}): TrustedDappOrigin | null {
   const rawOrigin = String(nativeOrigin || '').trim();
   const rawUrl = String(nativeUrl || '').trim();
   if (rawOrigin || rawUrl) {
@@ -186,28 +229,33 @@ export function resolveTrustedDappOrigin({
   return null;
 }
 
-export function resolveActiveEvmChain(evmChainsRecord, chainKey) {
-  const chains = evmChainsRecord && typeof evmChainsRecord === 'object' ? evmChainsRecord : {};
+export function resolveActiveEvmChain(evmChainsRecord: unknown, chainKey: unknown): EvmChainLike {
+  const chains: Record<string, EvmChainLike> = evmChainsRecord && typeof evmChainsRecord === 'object'
+    ? evmChainsRecord as Record<string, EvmChainLike>
+    : {};
   const key = String(chainKey || 'eth');
   return chains[key] || chains.eth || { chainId: 1 };
 }
 
-export function normalizeDappEvmChains(evmChains) {
-  const list = Array.isArray(evmChains) ? evmChains : Object.values(evmChains || {});
-  const out = [];
-  const seen = new Set();
+export function normalizeDappEvmChains(evmChains: unknown): NormalizedEvmChain[] {
+  const list: unknown[] = Array.isArray(evmChains) ? evmChains : Object.values((evmChains || {}) as Record<string, unknown>);
+  const out: NormalizedEvmChain[] = [];
+  const seen = new Set<number>();
   for (const chain of list) {
     if (!chain) continue;
-    const chainId = Number(chain.chainId);
+    const entry = chain as EvmChainLike;
+    const chainId = Number(entry.chainId);
     if (!Number.isFinite(chainId) || chainId <= 0 || seen.has(chainId)) continue;
     seen.add(chainId);
-    out.push({ key: String(chain.key || ''), chainId, symbol: String(chain.symbol || '') });
+    out.push({ key: String(entry.key || ''), chainId, symbol: String(entry.symbol || '') });
   }
   return out.sort((a, b) => a.chainId - b.chainId);
 }
 
-export function toEvmChainList(evmChainsRecord) {
-  const chains = evmChainsRecord && typeof evmChainsRecord === 'object' ? evmChainsRecord : {};
+export function toEvmChainList(evmChainsRecord: unknown): NormalizedEvmChain[] {
+  const chains: Record<string, EvmChainLike> = evmChainsRecord && typeof evmChainsRecord === 'object'
+    ? evmChainsRecord as Record<string, EvmChainLike>
+    : {};
   return normalizeDappEvmChains(Object.entries(chains).map(([key, cfg]) => ({
     key,
     chainId: cfg && cfg.chainId,
@@ -215,7 +263,10 @@ export function toEvmChainList(evmChainsRecord) {
   })));
 }
 
-export function resolvePageChangedState({ url = '', sanitize = sanitizeDappUrl } = {}) {
+export function resolvePageChangedState({ url = '', sanitize = sanitizeDappUrl }: {
+  url?: string;
+  sanitize?: (raw: unknown) => string | null;
+} = {}): { currentUrl: string; currentOrigin: string } {
   const safe = sanitize(String(url || ''));
   if (!safe) return { currentUrl: '', currentOrigin: '' };
   let currentOrigin = '';
@@ -223,16 +274,16 @@ export function resolvePageChangedState({ url = '', sanitize = sanitizeDappUrl }
   return { currentUrl: safe, currentOrigin };
 }
 
-export function classifyDappMethod(namespace, method) {
+export function classifyDappMethod(namespace: unknown, method: unknown): DappMethodClassification {
   const ns = String(namespace || '').trim().toLowerCase();
   const name = String(method || '').trim();
   const base = { namespace: ns, method: name, wcMethod: '' };
   if (!DAPP_ALLOWED_NAMESPACES.includes(ns) || !name) return { ...base, kind: 'unsupported' };
-  const wcMap = DAPP_WC_METHODS[ns] || {};
-  if (DAPP_SIGN_METHODS[ns].includes(name)) {
+  const wcMap = (DAPP_WC_METHODS as Record<string, Record<string, string>>)[ns] || {};
+  if (((DAPP_SIGN_METHODS as Record<string, readonly string[]>)[ns] || []).includes(name)) {
     return { ...base, kind: 'sign', wcMethod: wcMap[name] || '' };
   }
-  if (DAPP_READ_METHODS[ns].includes(name)) return { ...base, kind: 'read' };
+  if (((DAPP_READ_METHODS as Record<string, readonly string[]>)[ns] || []).includes(name)) return { ...base, kind: 'read' };
   return { ...base, kind: 'unsupported' };
 }
 
@@ -241,7 +292,12 @@ export function dappChainIdForNamespace({
   evmChainId = 1,
   solanaChain = DAPP_DEFAULT_SOLANA_CHAIN,
   nearChain = DAPP_DEFAULT_NEAR_CHAIN
-} = {}) {
+}: {
+  namespace?: unknown;
+  evmChainId?: unknown;
+  solanaChain?: unknown;
+  nearChain?: unknown;
+} = {}): string {
   const ns = String(namespace || '').toLowerCase();
   if (ns === 'evm') {
     const id = Number(evmChainId);
@@ -252,19 +308,20 @@ export function dappChainIdForNamespace({
   return '';
 }
 
-export function dappRpcError(code, message, data) {
-  const err = new Error(message || 'DApp request failed');
+export function dappRpcError(code: unknown, message?: unknown, data?: unknown): Error & { code: number; data?: unknown } {
+  const err = new Error(((message as string) || 'DApp request failed')) as Error & { code: number; data?: unknown };
   err.code = Number.isFinite(Number(code)) ? Number(code) : -32603;
   if (data !== undefined) err.data = data;
   return err;
 }
 
-export function serializeDappError(err) {
+export function serializeDappError(err: unknown): DappRpcErrorPayload {
   if (!err) return { code: -32603, message: 'Unknown error' };
-  const numeric = Number(err.code);
+  const info = err as { code?: unknown; message?: unknown; data?: unknown };
+  const numeric = Number(info.code);
   return {
     code: Number.isFinite(numeric) && numeric !== 0 ? numeric : -32603,
-    message: err.message ? String(err.message) : 'Request failed',
-    ...(err.data !== undefined ? { data: err.data } : {})
+    message: info.message ? String(info.message) : 'Request failed',
+    ...(info.data !== undefined ? { data: info.data } : {})
   };
 }

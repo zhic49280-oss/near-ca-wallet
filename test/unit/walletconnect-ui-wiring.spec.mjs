@@ -2,12 +2,12 @@
 // 断言：授权通过时 DApp 只收到签名（已知答案）；未授权会话/链/方法时本地拒绝且签名器 0 次调用。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.mjs';
-import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.mjs';
-import * as wcPairing from '../../src/domain/wallet/wc-pairing.mjs';
-import * as wcSession from '../../src/domain/wallet/wc-session.mjs';
+import { createWcCoreFeature } from '../../src/domain/wallet/wc-core.ts';
+import { createWcFlowFeature } from '../../src/domain/wallet/wc-flow.ts';
+import * as wcPairing from '../../src/domain/wallet/wc-pairing.ts';
+import * as wcSession from '../../src/domain/wallet/wc-session.ts';
 import * as wcRequest from '../../src/domain/wallet/wc-request.ts';
-import * as wcRequestFlow from '../../src/domain/wallet/wc-request-flow.mjs';
+import * as wcRequestFlow from '../../src/domain/wallet/wc-request-flow.ts';
 import * as wcInfra from '../../src/infra/walletconnect/index.mjs';
 import * as evmSigner from '../../src/chains/evm/wc-signer.ts';
 import * as solanaSigner from '../../src/chains/solana/wc-signer.ts';
