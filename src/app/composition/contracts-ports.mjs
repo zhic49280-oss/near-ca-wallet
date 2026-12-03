@@ -25,6 +25,7 @@ import { NearCAIntents as intents } from '../store/intents.mjs';
 import { state } from '../store/state-surface.mjs';
 
 export function buildDefaultContractsDomainPorts(overrides = null) {
+  const prev = getContractsDomainPorts();
   return {
     amounts: { ...amountsBalanceGuard, ...amountsBaseUnits },
     gas: { ...amountsGasPlan, ...amountsGasService },
@@ -42,7 +43,7 @@ export function buildDefaultContractsDomainPorts(overrides = null) {
     tokens: TOKEN_REGISTRY,
     intents,
     state,
-    ui: (overrides && overrides.ui) || {}
+    ui: (overrides && overrides.ui) || (prev && prev.ui) || {}
   };
 }
 

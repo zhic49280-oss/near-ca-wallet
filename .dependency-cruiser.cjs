@@ -82,9 +82,9 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    // 只排除 build 拼接产物；src/parts 现在必须参与巡航，否则 legacy 区的进出边不可见。
+    // 排除 build 生成产物，只巡航真实源码与历史分片。
     exclude: {
-      path: '^src/(chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$'
+      path: '^(src/(app-main|app-bundle|chain-contracts|crypto-engine|framework-ui|infra|jsqr-lazy|near-intents|state|token-registry|ui-controller)\\.js$|src/chunks/)'
     },
     tsPreCompilationDeps: false,
     moduleSystems: ['es6', 'cjs']

@@ -373,7 +373,7 @@ export function createSendSheetFlow({ host = {}, getDomain = null, evmChainKeys 
       const plan = await domain.resolveSendMaxAmount({
         asset,
         bal: getSourceAvailable(),
-        deps: buildDeps(wallet, asset),
+        deps: execHandlers.buildDeps(wallet, asset),
         isStale: () => seq !== maxSeq || (getSelectedAsset() || {}).key !== asset.key
       });
       if (plan.code === 'SEND_BALANCE_SYNCING') {

@@ -71,6 +71,12 @@ export function createNearContractsHost(opts, peers) {
       });
     }
 
+    function viewNearContractCall(contractId, methodName, argsObj, signal = null) {
+      return requireNearAccountChains('viewNearContractCall').viewNearContractCall({
+        rpcPost: nearRpcPostAsync, contractId, methodName, args: argsObj, timeoutMs: 5000, signal
+      });
+    }
+
     async function buildSignAndBroadcastNearActionsWithOutcome(params = {}) {
       return requireNearTxExec('sendNearActionsWithOutcome').sendNearActionsWithOutcome({
         accountChains: requireNearAccountChains('signAndBroadcast'),
@@ -273,5 +279,5 @@ export function createNearContractsHost(opts, peers) {
         ...params
       });
     }
-  return { _resolveNearChainMod, _nearAccountWarn, _nearTxExecWarn, requireNearAccountChains, requireNearTxExec, getWalletNearSignerCredentials, encodeNearPublicKeyBorsh, nearRpcPostAsync, buildSignAndBroadcastNearActionsWithOutcome, _signAndSendNearFunctionCallWithOutcome, signAndSendNearFunctionCall, signAndSendNearActionsBatch, signAndSendNearTransfer, executeNearNep141Transfer, _nearChainsWarned, requireNearChainsModule, requireNearKeysChains, requireNearKeysExec, getNearMpcChains, fetchNearAccessKeysAsync, buildAddKeyActionBytes, buildDeleteKeyActionBytes, buildDeleteAccountActionBytes, checkNearAccountAvailability, nearKeyExecBasePorts, addNearAccessKeyAsync, deleteNearAccessKeyAsync, rotateNearAccountKeyAsync, registerNearNamedAccountOnChain, normalizePayload32Bytes, normalizeMpcEddsaBytes, decodeSuccessValueJson, requestNearMpcChainSignature };
+  return { _resolveNearChainMod, _nearAccountWarn, _nearTxExecWarn, requireNearAccountChains, requireNearTxExec, getWalletNearSignerCredentials, encodeNearPublicKeyBorsh, nearRpcPostAsync, viewNearContractCall, buildSignAndBroadcastNearActionsWithOutcome, _signAndSendNearFunctionCallWithOutcome, signAndSendNearFunctionCall, signAndSendNearActionsBatch, signAndSendNearTransfer, executeNearNep141Transfer, _nearChainsWarned, requireNearChainsModule, requireNearKeysChains, requireNearKeysExec, getNearMpcChains, fetchNearAccessKeysAsync, buildAddKeyActionBytes, buildDeleteKeyActionBytes, buildDeleteAccountActionBytes, checkNearAccountAvailability, nearKeyExecBasePorts, addNearAccessKeyAsync, deleteNearAccessKeyAsync, rotateNearAccountKeyAsync, registerNearNamedAccountOnChain, normalizePayload32Bytes, normalizeMpcEddsaBytes, decodeSuccessValueJson, requestNearMpcChainSignature };
 }

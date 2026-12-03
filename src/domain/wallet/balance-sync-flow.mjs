@@ -161,13 +161,13 @@ function dispatchStakingPositionFetches({ wallet, nearAccountId, contracts, isSt
     if (typeof onStakingUpdated === 'function') onStakingUpdated();
   };
   if (nearAccountId && typeof contracts.fetchNearAccountStakingPositionsAsync === 'function') {
-    contracts.fetchNearAccountStakingPositionsAsync(nearAccountId).then((list) => applyPositions('nearStakingPositions', list)).catch(() => {});
+    Promise.resolve().then(() => contracts.fetchNearAccountStakingPositionsAsync(nearAccountId)).then((list) => applyPositions('nearStakingPositions', list)).catch(() => {});
   }
   if (wallet.solAddress && typeof contracts.fetchSolanaAccountStakingPositionsAsync === 'function') {
-    contracts.fetchSolanaAccountStakingPositionsAsync(wallet.solAddress).then((list) => applyPositions('solStakingPositions', list)).catch(() => {});
+    Promise.resolve().then(() => contracts.fetchSolanaAccountStakingPositionsAsync(wallet.solAddress)).then((list) => applyPositions('solStakingPositions', list)).catch(() => {});
   }
   if (wallet.evmAddress && typeof contracts.fetchEvmAccountStakingPositionsAsync === 'function') {
-    contracts.fetchEvmAccountStakingPositionsAsync(wallet).then((list) => applyPositions('evmStakingPositions', list)).catch(() => {});
+    Promise.resolve().then(() => contracts.fetchEvmAccountStakingPositionsAsync(wallet)).then((list) => applyPositions('evmStakingPositions', list)).catch(() => {});
   }
 }
 

@@ -4,25 +4,23 @@
 
 import { legacyHostPort } from './host-ports.mjs';
 import { shared } from './legacy-shared-state.mjs';
-import { createIntentsApi } from '../../domain/swap/intents-api.mjs';
+import { createIntentsApiWithHostFactory } from '../../domain/swap/intents-api-boot.mjs';
+import { createBootIntentsHosts } from '../../domain/swap/intents-hosts-boot.mjs';
 const root = globalThis;
 
 
-  // ESM 直连（L3-B4）：唯一实现在 src/domain/swap/intents-api.mjs（常量装配 + 转发）与
-  // 同目录 intents-*.mjs（报价/订单/桥接宿主）。
-  // 本片只做两件事：宿主依赖注入（root / Infra）+ 惰性单例。
-  // 常量由下方出口以安全 getter 转发（Infra 常量在首次调用时才解析），函数由各片同名转发。
+  // 首屏仅组装 tokens / refdex 存款 / oneclick 宿主；Swap 其余 5 个重型宿主随 feature-swap 并入。
   let _intentsCore = null;
   function __intentsCore() {
     if (_intentsCore) return _intentsCore;
-    _intentsCore = createIntentsApi({
+    _intentsCore = createIntentsApiWithHostFactory({
       root,
       getInfra: () => legacyHostPort('platform.infra'),
       getCrypto: () => legacyHostPort('platform.crypto'),
       getTokens: () => legacyHostPort('platform.tokens'),
       getContracts: () => legacyHostPort('platform.contracts'),
       getState: () => legacyHostPort('platform.state') || (typeof globalThis !== 'undefined' ? globalThis.state : null)
-    });
+    }, createBootIntentsHosts);
     return _intentsCore;
   }
   // 迁移前本片末五行的同名转发（精度换算 / NEAR 余额 / 价格缓存），保留在 000 以维持分片职责。

@@ -130,7 +130,15 @@ export function getNavCtrl() {
           if (hasDep('stopPerpLiveFeed')) call('stopPerpLiveFeed');
         }
         if (plan.scrollToTop) { try { win()?.scrollTo?.(0, 0); } catch (_) {} }
-        ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => $(`view-${v}`)?.classList?.toggle('hidden', !(plan.visibility ? plan.visibility[v] : v === st.activeTab)));
+        ['wallet', 'swap', 'perp', 'earn', 'hub'].forEach((v) => {
+          const el = $(`view-${v}`);
+          if (!el || !el.classList) return;
+          if (el.getAttribute && el.getAttribute('data-lazy-placeholder') === '1') {
+            el.classList.add('hidden');
+            return;
+          }
+          el.classList.toggle('hidden', !(plan.visibility ? plan.visibility[v] : v === st.activeTab));
+        });
         doc()?.querySelectorAll?.('.nav-item').forEach((btn) => btn.classList.toggle('active', btn.getAttribute('data-tab') === plan.navTarget));
         if (st.activeTab === 'swap') {
           call('setSwapPanelMode', st.swap.panelMode || 'market');

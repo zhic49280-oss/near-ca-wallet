@@ -6,7 +6,7 @@
 //
 // 全局键一律用计算属性读取：check:ui-globals 只统计宿主全局点号访问的字面量引用。
 
-import { createMiningProApi } from '../../domain/mining/index.mjs';
+import { ensureFeatureLoaded } from './feature-loader.mjs';
 import { legacyHostPort } from './host-ports.mjs';
 
 function readGlobal(key) {
@@ -94,7 +94,9 @@ export async function ensureQrcodeLoaded() {
 }
 
 export async function ensureMiningProLoaded() {
-  // 挖矿 API 是 ESM 组合根，不再懒加载经典脚本；保留 async 签名以兼容旧调用点。
+  const existing = getMining();
+  if (existing) return existing;
+  await ensureFeatureLoaded('hub-tools').catch(() => null);
   return getMining();
 }
 
@@ -124,13 +126,10 @@ export function getHyperliquid() {
     : legacyHostPort('platform.hyperliquid');
 }
 
-let _miningProApi = null;
-
 /**
- * 挖矿收藏存储端口：每次读写重新探测 NearCAInfra 的动态 localStorage 句柄，
- * 与旧经典脚本 `typeof localStorage !== 'undefined'` 的逐调用语义一致（Domain 不 import Infra）。
+ * 挖矿收藏存储端口：每次读写重新探测 NearCAInfra 的动态 localStorage 句柄。
  */
-function createLazyMiningStorage() {
+export function createLazyMiningStorage() {
   const dynamicStore = () => {
     const infra = getInfra();
     return infra && typeof infra.createDynamicLocalStore === 'function' ? infra.createDynamicLocalStore() : null;
@@ -147,8 +146,7 @@ function createLazyMiningStorage() {
 }
 
 export function getMining() {
-  if (!_miningProApi) _miningProApi = createMiningProApi({ storage: createLazyMiningStorage() });
-  return _miningProApi;
+  return _coreHostPorts.mining || legacyHostPort('platform.mining') || null;
 }
 
 export function getState() {

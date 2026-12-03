@@ -22,6 +22,7 @@ import * as sendSheet from '../../domain/send/sheet.mjs';
 import * as sendFlowDomain from '../../domain/send/flow.mjs';
 import * as sendAvailability from '../../domain/send/availability.mjs';
 import * as sendSheetFlow from '../../domain/send/sheet-flow.mjs';
+import { buildSwapTokenCatalog } from '../../domain/swap/catalog.mjs';
 
 // 与 src/domain/send/index.mjs 发布到 NearCAExecution.send 的顺序一致（后加载同名键覆盖前者）。
 const SEND_DOMAIN = Object.assign({},
@@ -415,6 +416,17 @@ export function createSendSheet(deps = {}) {
     if (!domain || typeof domain.resolveDestinationSendAsset !== 'function') return null;
     const intents = h.getIntents();
     const tokens = h.getTokens();
+    const rawCatalog = typeof h.getSwapTokenCatalog === 'function' ? h.getSwapTokenCatalog() : null;
+    const swapCatalog = Array.isArray(rawCatalog)
+      ? rawCatalog
+      : buildSwapTokenCatalog({
+        coreTokens: (tokens && Array.isArray(tokens.UNIFIED_CORE_TOKENS) && tokens.UNIFIED_CORE_TOKENS) || [],
+        dexTokens: (tokens && tokens.DEX_CHAIN_TOKENS && typeof tokens.DEX_CHAIN_TOKENS === 'object')
+          ? Object.values(tokens.DEX_CHAIN_TOKENS).flat()
+          : [],
+        dynamicTokens: Array.isArray(h.getState && h.getState()?.dynamicSolTokens) ? h.getState().dynamicSolTokens : [],
+        liveTokens: Array.isArray(h.getState && h.getState()?.liveTokens) ? h.getState().liveTokens : []
+      });
     return domain.resolveDestinationSendAsset({
       symbol,
       detectedNet,
@@ -423,7 +435,7 @@ export function createSendSheet(deps = {}) {
       evmChainKeys: evmChainKeys(),
       coreTokens: (tokens && tokens.UNIFIED_CORE_TOKENS) || [],
       cachedDefuseTokens: intents && typeof intents.getCachedDefuseTokens === 'function' ? intents.getCachedDefuseTokens() : [],
-      swapCatalog: typeof h.getSwapTokenCatalog === 'function' ? h.getSwapTokenCatalog() : [],
+      swapCatalog,
       intents
     });
   }

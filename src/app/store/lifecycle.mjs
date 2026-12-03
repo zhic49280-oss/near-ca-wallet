@@ -8,12 +8,13 @@
 // 具体编排仍依赖 Domain：Domain 的判定（lifecycle / boot-plan / app-bootstrap）经 NearCAExecution 桥
 // 或 Node require 解析，缺桥时不恢复、不轮询、不重载并留痕一次（与原实现一致）。
 
+import { ensureFeatureLoaded, ensureTabFeatureLoaded, isFeatureLoaded } from './feature-loader.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, getInfra, getState, renderConfirmDialogSheet, showToast, t } from './legacy-core.mjs';
 import * as walletLifecycleDomain from '../../domain/wallet/lifecycle.mjs';
 import * as walletBootPlanDomain from '../../domain/wallet/boot-plan.mjs';
 import * as walletAppBootstrapDomain from '../../domain/wallet/app-bootstrap.mjs';
-import { splitWalletState } from '../../domain/wallet/index.mjs';
+import { splitWalletState } from '../../domain/wallet/wallet-record.mjs';
 
 const root = globalThis;
 
@@ -23,6 +24,10 @@ const root = globalThis;
  */
 export function installLifecyclePorts(next) {
   _ports = next && typeof next === 'object' ? next : Object.create(null);
+  return _ports;
+}
+export function patchLifecyclePorts(next) {
+  if (next && typeof next === 'object') Object.assign(_ports, next);
   return _ports;
 }
 
@@ -357,7 +362,7 @@ const BOOT_ACTIONS = {
     if (notice === 'legacy_secrets') showToast(t('旧版钱包数据含私钥，已阻止加载；请启用系统安全存储后重试', 'Legacy wallet data contains secrets and was blocked. Enable secure storage and retry.'));
     else if (notice === 'scan_incomplete') showToast(t('钱包数据安全检查未完成，已阻止加载；请重试', 'Wallet data failed the secret scan and was not loaded. Please retry.'));
   },
-  loadPerpIntervalPrefs: () => { if (typeof loadPerpIntervalPrefs === 'function') loadPerpIntervalPrefs(); },
+  loadPerpIntervalPrefs: () => { if (isFeatureLoaded('perps') && typeof loadPerpIntervalPrefs === 'function') loadPerpIntervalPrefs(); },
   bindDelegatedEvents: () => initDelegatedEventListeners(),
   initHomePullToRefresh: () => initHomePullToRefresh(),
   initAppSecurityLifecycle: () => initAppSecurityLifecycle(),
@@ -373,13 +378,26 @@ const BOOT_ACTIONS = {
   refreshAllBalances: () => { refreshAllBalancesAsync(false); },
   prefetchPerpData: (st) => {
     if (typeof setTimeout !== 'function' || typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (!isFeatureLoaded('perps')) return;
     const prefetchTm = setTimeout(() => { if (st.getActiveWallet()) refreshPerpDataAsync(false).catch(() => {}); }, 600);
     if (prefetchTm && typeof prefetchTm.unref === 'function') prefetchTm.unref();
   },
-  renderSwapOrderCard: () => renderSwapOrderCard(),
-  startOrderStatusPolling: () => startOrderStatusPolling(),
+  renderSwapOrderCard: () => {
+    if (isFeatureLoaded('swap')) { renderSwapOrderCard(); return; }
+    ensureFeatureLoaded('swap').then(() => Promise.resolve()).then(() => renderSwapOrderCard()).catch(() => {});
+  },
+  startOrderStatusPolling: () => {
+    if (isFeatureLoaded('swap')) { startOrderStatusPolling(); return; }
+    ensureFeatureLoaded('swap').then(() => Promise.resolve()).then(() => startOrderStatusPolling()).catch(() => {});
+  },
   startAutoPriceAndBalanceSync: () => startAutoPriceAndBalanceSync(),
-  connectWalletRelay: () => { if (typeof setTimeout === 'function') setTimeout(() => { ensureWcReady().catch(() => {}); }, 2500); },
+  connectWalletRelay: () => {
+    if (typeof setTimeout !== 'function') return;
+    setTimeout(() => {
+      if (isFeatureLoaded('hub-tools')) { ensureWcReady().catch(() => {}); return; }
+      ensureFeatureLoaded('hub-tools').then(() => ensureWcReady()).catch(() => {});
+    }, 2500);
+  },
   unregisterServiceWorker: () => { const mod = lifecycleModule('service-worker'); if (mod) mod.unregisterServiceWorker({ navigatorRef: navigator }); },
   registerServiceWorker: () => {
     const mod = lifecycleModule('service-worker');
@@ -405,6 +423,12 @@ async function bootstrapApp() {
     actions: BOOT_ACTIONS, context: st,
     flagsAfterStep: (step) => (step === 'render' ? bootFlags(st) : null)
   });
+  if (st.getActiveWallet && st.getActiveWallet() && st.activeTab && st.activeTab !== 'wallet') {
+    ensureTabFeatureLoaded(st.activeTab, { swapPanelMode: st.swap && st.swap.panelMode })
+      .then(() => Promise.resolve())
+      .then(() => renderAll())
+      .catch(() => {});
+  }
 }
 
 export { _delegatedListenersBound, _foregroundResumeBound, _deepLinkListenersBound, _pendingWcDeepLink, _lastResumeWalletId, _langRenderBound, _capAppBackgrounded, _warnedLifecycleBridge, _walletLifecycleDomain, domainModules, lifecycleFn, bootPlan, lifecycleModule, isVaultUnlockedNow, isAppInBackground, setCapAppBackgrounded, dispatchWcDeepLink, flushPendingWcDeepLink, handleIncomingAppUrl, initDeepLinkListeners, RESUME_ACTIONS, handleForegroundResume, initForegroundResumeSync, openTxDetailFromDataset, LIFECYCLE_LOCAL_HANDLERS, resolveLifecycleHandler, initDelegatedEventListeners, renderAll, ensureWalletVaultAsync, bootFlags, BOOT_ACTIONS, bootstrapApp };

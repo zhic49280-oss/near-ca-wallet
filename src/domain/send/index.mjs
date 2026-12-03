@@ -22,7 +22,7 @@ import { publishExecutionBridge } from '../bridge/legacy-bridge.mjs';
 // 旧分片（070-evm / 071-evm-transfers）的薄 delegate 在浏览器通过 globalThis.NearCAExecution.evm
 // 取到 EVM Chains 唯一实现（链配置/RPC 选择、gas、回执与 revert 解码、余额/allowance 整形、Arc 归一）。
 import * as evmChains from '../../chains/evm/index.mjs';
-import * as chainsShared from '../../chains/shared/index.mjs';
+import * as chainsShared from '../../chains/shared/index-boot.mjs';
 
 export * from './send-asset.mjs';
 export * from './dispatch.mjs';

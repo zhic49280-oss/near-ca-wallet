@@ -10,8 +10,10 @@ import * as STATE_SHELL_MODULE from './state-shell.mjs';
 import * as STATE_CORE_MODULE from './state-core.mjs';
 import { createStatePublish } from './state-publish.mjs';
 import { I18N_BRIDGE } from '../i18n/dict.mjs';
-import * as walletDomain from '../../domain/wallet/index.mjs';
+import * as walletRecordDomain from '../../domain/wallet/wallet-record.mjs';
+import * as secretScanDomain from '../../domain/wallet/secret-scan.mjs';
 import * as walletSessionDomain from '../../domain/wallet/session.mjs';
+const walletDomain = { ...walletRecordDomain, ...secretScanDomain };
 import { legacyHostPort } from './host-ports.mjs';
 const root = globalThis;
 

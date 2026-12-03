@@ -23,6 +23,10 @@ export function installOnboardingHostPorts(next) {
   __onboardApi = null;
   return _ports;
 }
+export function patchOnboardingHostPorts(next) {
+  if (next && typeof next === 'object') Object.assign(_ports, next);
+  return _ports;
+}
 const portFn = (name) => {
   const fn = _ports[name];
   return typeof fn === 'function' ? fn : null;

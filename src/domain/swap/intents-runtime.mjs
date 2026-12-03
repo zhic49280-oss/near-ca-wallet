@@ -6,38 +6,25 @@ import * as intentsAmountsModule from './amounts.mjs';
 import * as intentsConstantsModule from './intents-constants.mjs';
 import * as intentsTokensUtilsModule from './intents-tokens-utils.mjs';
 import * as intentsTokensMetaModule from './intents-tokens-meta.mjs';
-import * as intentsBridgeClientModule from './intents-bridge-client.mjs';
-import * as intentsConfidentialClientModule from './intents-confidential-client.mjs';
 import * as intentsOneClickClientModule from './intents-oneclick-client.mjs';
 import * as intentsPrlClientModule from './intents-prl-client.mjs';
-import * as intentsNearPairClientModule from './intents-near-pair-client.mjs';
-import * as intentsRelayClientModule from './intents-relay-client.mjs';
-import * as intentsRelayPublishModule from './intents-relay-publish.mjs';
-import * as intentsSmartHubClientModule from './intents-smarthub-client.mjs';
-import * as nearPairModule from './near-pair.mjs';
-import * as nearSmartRouterModule from './near-smart-router.mjs';
-import * as refDexModule from '../../chains/near/ref-dex.mjs';
+import * as refDexQuotesModule from '../../chains/near/ref-dex-quotes.mjs';
 
-// 模块解析表：迁移前按 src/ 相对路径在运行期 require，同一批模块已改为上面的静态 import；
-// 表仍以调用点原本的键名索引（调用点与告警文案逐字不变），值就是静态 import 的同一份命名空间。
-const SHARED_IMPLEMENTATIONS = Object.freeze({
-  nearPair: nearPairModule,
-  nearRefDex: refDexModule,
-  nearSmartRouter: nearSmartRouterModule
-});
-const INTENTS_CLIENT_MODULES = Object.freeze({
-  './domain/swap/intents-bridge-client.mjs': intentsBridgeClientModule,
-  './domain/swap/intents-confidential-client.mjs': intentsConfidentialClientModule,
+const SHARED_IMPLEMENTATIONS = {
+  nearRefDex: refDexQuotesModule
+};
+const INTENTS_CLIENT_MODULES = {
   './domain/swap/intents-oneclick-client.mjs': intentsOneClickClientModule,
   './domain/swap/intents-prl-client.mjs': intentsPrlClientModule,
-  './domain/swap/intents-near-pair-client.mjs': intentsNearPairClientModule,
-  './domain/swap/intents-relay-client.mjs': intentsRelayClientModule,
-  './domain/swap/intents-relay-publish.mjs': intentsRelayPublishModule,
-  './domain/swap/intents-smarthub-client.mjs': intentsSmartHubClientModule,
   './domain/swap/intents-constants.mjs': intentsConstantsModule,
   './domain/swap/intents-tokens-meta.mjs': intentsTokensMetaModule,
   './domain/swap/intents-tokens-utils.mjs': intentsTokensUtilsModule
-});
+};
+
+export function registerIntentsRuntimeModules({ shared = null, clients = null } = {}) {
+  if (shared && typeof shared === 'object') Object.assign(SHARED_IMPLEMENTATIONS, shared);
+  if (clients && typeof clients === 'object') Object.assign(INTENTS_CLIENT_MODULES, clients);
+}
 
 export function createIntentsRuntime(opts, peers) {
   const { root, getInfra, getCrypto, getTokens, getContracts, getState, getLang: getLangPort, getChainsShared, consts, requireLegacyModule } = opts || {};

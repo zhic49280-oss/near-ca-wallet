@@ -10,8 +10,7 @@
 // STAKING_POOLS 直接指向 nearCAInfra.STAKING_POOLS 同一数组。
 
 import * as evmRegistryModule from '../evm/registry.mjs';
-import * as refDexModule from '../near/ref-dex.mjs';
-import { STAKING_POOLS as STAKING_POOLS_INFRA } from '../../infra/staking-pools.mjs';
+import * as refDexModule from '../near/ref-dex-quotes.mjs';
 
 let _host = null;
 let _hosts = null;
@@ -19,6 +18,8 @@ let _consts = null;
 let _chainsShared = null;
 let _evmRegistry = null;
 let _sharedNearIntents = null;
+let _extraStakingPoolsModule = null;
+let _pendingSubHosts = Object.create(null);
 
 /** 旧分片薄桥注入宿主能力（幂等；每次覆盖，保证测试注入生效）。 */
 export function bindContractsHost(nextHost) {
@@ -28,6 +29,8 @@ export function bindContractsHost(nextHost) {
   _chainsShared = null;
   _evmRegistry = null;
   _sharedNearIntents = null;
+  _extraStakingPoolsModule = null;
+  _pendingSubHosts = Object.create(null);
   STAKING_POOLS = null;
   SOLANA_RPC_ENDPOINTS = null;
   REF_FINANCE_CONTRACT = null;
@@ -95,9 +98,10 @@ function readStakingPools() {
   const portInfra = typeof host().getDomainPort === 'function' ? host().getDomainPort('infra') : null;
   const hostInfra = getInfra() || null;
   const infra = (hostInfra && Array.isArray(hostInfra.STAKING_POOLS) ? hostInfra : null)
-    || (portInfra && Array.isArray(portInfra.STAKING_POOLS) ? portInfra : null);
+    || (portInfra && Array.isArray(portInfra.STAKING_POOLS) ? portInfra : null)
+    || (_extraStakingPoolsModule && Array.isArray(_extraStakingPoolsModule.STAKING_POOLS) ? _extraStakingPoolsModule : null);
   if (infra) return infra.STAKING_POOLS;
-  return STAKING_POOLS_INFRA;
+  return [];
 }
 
 /** Ref / DCL 常量：先在 intents 端口取（同一份字面量），再回退 Chains 的 ref-dex 唯一实现。 */
@@ -144,11 +148,14 @@ function buildConsts() {
 function contractsHosts() {
   if (_hosts) return _hosts;
   const shared = getChainsShared();
-  if (!shared || typeof shared.createContractsHosts !== 'function') {
+  const createFn = shared && (typeof shared.createContractsHosts === 'function'
+    ? shared.createContractsHosts
+    : (typeof shared.createBootContractsHosts === 'function' ? shared.createBootContractsHosts : null));
+  if (!createFn) {
     throw new Error('Chains shared bridge unavailable (src/chains/shared/index.mjs); run npm run build');
   }
   const h = host();
-  _hosts = shared.createContractsHosts({
+  _hosts = createFn({
     root: h.root,
     getInfra,
     getChainsShared,
@@ -156,10 +163,43 @@ function contractsHosts() {
     getDomainPort: typeof h.getDomainPort === 'function' ? h.getDomainPort : null,
     getEthers: typeof h.getEthers === 'function' ? h.getEthers : null,
     requireLegacyModule: h.requireLegacyModule,
+    stakingPoolsModule: _extraStakingPoolsModule,
     consts: buildConsts(),
     getApi: () => (typeof h.getApi === 'function' ? h.getApi() : null)
   });
+  if (_extraStakingPoolsModule) {
+    STAKING_POOLS = readStakingPools();
+    if (_consts) _consts.STAKING_POOLS = STAKING_POOLS;
+    if (_hosts.rt && typeof _hosts.rt.setStakingPoolsModule === 'function') {
+      _hosts.rt.setStakingPoolsModule(_extraStakingPoolsModule);
+    }
+  }
+  if (shared && typeof shared.attachContractsSubHosts === 'function' && Object.keys(_pendingSubHosts).length > 0) {
+    shared.attachContractsSubHosts(_hosts, _pendingSubHosts, { consts: _consts || buildConsts(), stakingPoolsModule: _extraStakingPoolsModule });
+  }
   return _hosts;
+}
+
+export function attachSubHosts(subFactories = {}, extra = {}) {
+  if (extra && extra.stakingPoolsModule && Array.isArray(extra.stakingPoolsModule.STAKING_POOLS)) {
+    _extraStakingPoolsModule = extra.stakingPoolsModule;
+    if (_host) {
+      STAKING_POOLS = readStakingPools();
+      if (_consts) _consts.STAKING_POOLS = STAKING_POOLS;
+    }
+    if (_hosts && _hosts.rt && typeof _hosts.rt.setStakingPoolsModule === 'function') {
+      _hosts.rt.setStakingPoolsModule(_extraStakingPoolsModule);
+    }
+  }
+  if (subFactories && typeof subFactories === 'object') {
+    Object.assign(_pendingSubHosts, subFactories);
+  }
+  if (_hosts) {
+    const shared = getChainsShared();
+    if (shared && typeof shared.attachContractsSubHosts === 'function') {
+      shared.attachContractsSubHosts(_hosts, subFactories, { consts: _consts || buildConsts(), ...(extra || {}) });
+    }
+  }
 }
 
 const rt = () => contractsHosts().rt;
@@ -216,12 +256,16 @@ export const addNearAccessKeyAsync = forward(near, 'addNearAccessKeyAsync'); exp
 export const rotateNearAccountKeyAsync = forward(near, 'rotateNearAccountKeyAsync'); export const registerNearNamedAccountOnChain = forward(near, 'registerNearNamedAccountOnChain');
 export const requestNearMpcChainSignature = forward(near, 'requestNearMpcChainSignature');
 
-export const findStakingPool = forward(staking, 'findStakingPool'); export const fetchLiveStakingMetrics = forward(staking, 'fetchLiveStakingMetrics');
+export const findStakingPool = (...args) => {
+  const host = staking();
+  return host && typeof host.findStakingPool === 'function' ? host.findStakingPool(...args) : null;
+};
+export const fetchLiveStakingMetrics = forward(staking, 'fetchLiveStakingMetrics');
 export const resolveWalletPoolTokenBalance = forward(staking, 'resolveWalletPoolTokenBalance'); export const executeOnChainStaking = forward(staking, 'executeOnChainStaking');
 // 历史别名：与迁移前一样保持同一函数对象。
 export const fetchAllStakingRates = fetchLiveStakingMetrics; export const executePoolStake = executeOnChainStaking;
 
-export const viewNearContractCall = forward(refdex, 'viewNearContractCall'); export const quoteNearDclPoolSwap = forward(refdex, 'quoteNearDclPoolSwap');
+export const viewNearContractCall = forward(near, 'viewNearContractCall'); export const quoteNearDclPoolSwap = forward(refdex, 'quoteNearDclPoolSwap');
 export const quoteNearRefFinanceSwap = forward(refdex, 'quoteNearRefFinanceSwap'); export const ensureNearNep141StorageRegistered = forward(refdex, 'ensureNearNep141StorageRegistered');
 export const unwrapNearToNativeAsync = forward(refdex, 'unwrapNearToNativeAsync'); export const executeNearDclPoolSwap = forward(refdex, 'executeNearDclPoolSwap');
 export const executeNearRefFinanceSwap = forward(refdex, 'executeNearRefFinanceSwap');
@@ -232,7 +276,12 @@ export const scanNearReclaimableStorageAsync = forward(storage, 'scanNearReclaim
 export const unstakeFromNearValidator = forward(storage, 'unstakeFromNearValidator'); export const withdrawFromNearValidator = forward(storage, 'withdrawFromNearValidator');
 export const withdrawFromBurrow = forward(storage, 'withdrawFromBurrow'); export const unstakeFromNearLst = forward(storage, 'unstakeFromNearLst');
 export const claimRheaOrheaConversion = forward(storage, 'claimRheaOrheaConversion'); export const withdrawFromAaveV3 = forward(storage, 'withdrawFromAaveV3');
-export const fetchEvmAccountStakingPositionsAsync = forward(storage, 'fetchEvmAccountStakingPositionsAsync'); export const redeemErc4626Vault = forward(storage, 'redeemErc4626Vault');
+export const fetchEvmAccountStakingPositionsAsync = (...args) => {
+  const host = storage();
+  if (!host || typeof host.fetchEvmAccountStakingPositionsAsync !== 'function') return Promise.resolve(null);
+  return host.fetchEvmAccountStakingPositionsAsync(...args);
+};
+export const redeemErc4626Vault = forward(storage, 'redeemErc4626Vault');
 export const unstakeJupiterDao = forward(storage, 'unstakeJupiterDao'); export const exitLiquidStakingToken = forward(storage, 'exitLiquidStakingToken');
 
 /**
@@ -241,6 +290,7 @@ export const unstakeJupiterDao = forward(storage, 'unstakeJupiterDao'); export c
  */
 export const CONTRACTS_BRIDGE = {
   bindContractsHost,
+  attachSubHosts,
   NEAR_RPC_URL, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, EVM_CHAINS, DEFAULT_GAS_BUFFERS,
   get SOLANA_RPC_ENDPOINTS() { return SOLANA_RPC_ENDPOINTS; },
   get STAKING_POOLS() { return STAKING_POOLS; },

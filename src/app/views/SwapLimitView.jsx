@@ -1,11 +1,24 @@
 import { h } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import { getLazyView, isFeatureLoaded, notifyFeatureDomCommitted, onFeatureLoaded } from '../store/feature-loader.mjs';
 import { useI18n } from '../store/useWalletStore.js';
 import { SwapTabPanel } from './SwapTabPanel.jsx';
-import { LimitTabPanel } from './LimitTabPanel.jsx';
 
-/** Unified Swap + Limit view container (`#view-swap`). */
+/** Unified Swap + Limit view container (`#view-swap`). Limit pane lazy-loads on first Limit switch. */
 export function SwapLimitView() {
   const { tr } = useI18n();
+  const [limitLoaded, setLimitLoaded] = useState(() => isFeatureLoaded('limit'));
+  useEffect(() => {
+    setLimitLoaded(isFeatureLoaded('limit'));
+    return onFeatureLoaded((name) => {
+      if (name === 'limit') setLimitLoaded(true);
+    });
+  }, []);
+  const LimitPane = limitLoaded ? getLazyView('limit') : null;
+  useEffect(() => {
+    if (limitLoaded && LimitPane) notifyFeatureDomCommitted('tab:limit');
+  }, [limitLoaded, Boolean(LimitPane)]);
+
   return (
     <section id="view-swap" className="view-section hidden">
       <div className="section-header" style={{ marginBottom: '4px' }}>
@@ -33,7 +46,7 @@ export function SwapLimitView() {
       </div>
 
       <SwapTabPanel />
-      <LimitTabPanel />
+      {LimitPane ? <LimitPane /> : <div id="limit-mode-pane" className="hidden" />}
     </section>
   );
 }

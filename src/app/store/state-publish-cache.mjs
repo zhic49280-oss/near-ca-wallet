@@ -79,10 +79,12 @@ export function createCachePublishHandlers({
     if (!cache) return null;
     try {
       const contracts = getContracts();
-      const pools = (contracts && Array.isArray(contracts.STAKING_POOLS)) ? contracts.STAKING_POOLS : null;
+      const pools = (contracts && Array.isArray(contracts.STAKING_POOLS) && contracts.STAKING_POOLS.length > 0)
+        ? contracts.STAKING_POOLS
+        : null;
       if (pools) {
         storage('applyStakingMetricsToPools', pools, cache.byId);
-        if (!state.staking.pools) state.staking.pools = pools;
+        if (!Array.isArray(state.staking.pools) || state.staking.pools.length === 0) state.staking.pools = pools;
       }
       if (cache.updatedAt && !state.staking.updatedAt) state.staking.updatedAt = cache.updatedAt;
       return cache.byId;

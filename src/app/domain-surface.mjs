@@ -1,18 +1,22 @@
-// Aggregated Domain exports re-exported on main.jsx / NearCAFramework surface.
+// 首屏核心 Domain 导出面（避免主包拖入 Perps / Earn / Limit / Swap 重型实现）。
 export {
   splitWalletState,
   splitWalletRecord,
   mergeWalletState,
-  planLegacyWalletMigration,
+  planLegacyWalletMigration
+} from '../domain/wallet/wallet-record.mjs';
+export {
   findSecretLeaks,
   scrubSecretLeaks,
-  assertNoSecretFieldLeaks,
+  assertNoSecretFieldLeaks
+} from '../domain/wallet/secret-scan.mjs';
+export {
   normalizeReceiveNetwork,
   isQtcDepositExpired,
   resolveReceiveNetworkOptions,
   getActiveReceiveOption,
   canCopyReceiveAddress
-} from '../domain/wallet/index.mjs';
+} from '../domain/wallet/receive-addresses.mjs';
 export {
   createContactRecord,
   isDuplicateContact,
@@ -46,30 +50,6 @@ export {
   executeSolanaNativeTransferOnChain,
   executeSolanaSplTransferOnChain
 } from '../domain/send/index.mjs';
-export {
-  computeSwapPriceImpact,
-  getTargetChainGasReserveInfo,
-  computeNetSwapOutput,
-  validateSwapNearGasRequirement,
-  resolveEffectiveSwapGasPlan,
-  getSwapOrderStatusLabel,
-  hasPendingSwapFollowUp
-} from '../domain/swap/index.mjs';
-export {
-  getFilteredStakingPools,
-  getPoolCategoryMeta,
-  getEffectivePoolRate,
-  formatLockTierLabel,
-  formatPoolApyText,
-  resolveEarnPoolAvailableBalance
-} from '../domain/earn/index.mjs';
-export {
-  sanitizePinnedIntervals,
-  formatPerpPx,
-  formatCompactUsd,
-  computePerpTpSlSideEstimate
-} from '../domain/perps/index.mjs';
-export { resolveLimitPriceOrientation, toLimitDisplayPrice } from '../domain/limit/index.mjs';
 export {
   floorToDecimals,
   formatMaxDecimalString,

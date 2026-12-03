@@ -1,5 +1,5 @@
-// 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：集中向浏览器 E2E 暴露状态、UI 动作、
-// 框架面板挂载/主题通道、双语词典、Domain 纯函数与可变端口，取代对旧全局命名空间的注入。
+// 唯一 E2E 测试钩子契约（window.__TEST_HOOKS__）：
+// 首屏仅保留核心模块 + ensureFeature/ensureAllFeatures，延迟域动作与面板通过 lazyFeatureMethod/getLoadedFeature 委托。
 import { state } from '../store/state-surface.mjs';
 import { legacyHostPort, registerLegacyHostPorts } from '../store/host-ports.mjs';
 import { mountPanel } from '../store/mount-panel.mjs';
@@ -13,26 +13,17 @@ import { perpFavoritesApi } from '../store/usePerpFavorites.js';
 import { bootstrapApp, renderAll } from '../store/lifecycle.mjs';
 import { closeAllSheets, openSheet, switchTab, toggleLanguage } from '../store/navigation-host.mjs';
 import { recordWalletActivity, renderTokenDetailSheet } from '../store/wallet-host.mjs';
-import { renderSwapOrderCard, renderTokenPickerList } from '../store/swap-exec-ui.mjs';
-import { refreshLimitOrdersAsync, renderLimitOrderView } from '../store/limit-ui.mjs';
 import {
-  evaluatePerpWithdrawUI,
-  openPerpFundingSheet,
-  openPerpPositionTpSlSheet,
-  refreshPerpDataAsync,
-  renderPerpOrderbook,
-  selectPerpMarket,
-  setPerpBottomTab,
-  setPerpFundingTab
-} from '../store/perps-ui.mjs';
-import { deleteNearAccessKeyFromSheet, renderNearAccountSummary } from '../store/hub-wiring.mjs';
+  ensureAllFeaturesLoaded,
+  ensureFeatureLoaded,
+  getLazyPanel,
+  getLoadedFeature,
+  isFeatureLoaded,
+  lazyFeatureMethod
+} from '../store/feature-loader.mjs';
 import { getState } from '../store/core-host.mjs';
 import { fetchSwapOrderStatus as defaultFetchSwapOrderStatus } from '../store/intents.mjs';
-import hyperliquidApi from '../store/hyperliquid.mjs';
 import { I18N_DICT, setI18nLang, t as i18nT } from '../i18n/dict.mjs';
-import { PerpOrderbookSidePanel } from '../components/PerpOrderbookAndPositions.jsx';
-import { LimitOrdersPanel } from '../components/LimitOrdersPanel.jsx';
-import { NearStoragePanel } from '../components/HubToolsPanels.jsx';
 import { formatBal } from '../../domain/shared/format.mjs';
 import {
   bitcoinScriptPubKey,
@@ -53,20 +44,26 @@ import {
   pearlScriptPubKey,
   sendNearNativeTransfer
 } from '../../domain/send/index.mjs';
+import { buildSwapActiveOrderView } from '../../domain/swap/order-view.mjs';
+import { advanceSwapOrderStatus, decideSwapOrderPolling } from '../../domain/swap/exec-order.mjs';
 import {
-  advanceSwapOrderStatus,
-  buildSwapActiveOrderView,
   createSwapExecJournal,
-  decideSwapOrderPolling,
   planStageSweep,
   planSwapExecSequence
-} from '../../domain/swap/index.mjs';
-import { resolvePerpFundingSheetView } from '../../domain/perps/index.mjs';
+} from '../../domain/swap/exec-sequence.mjs';
 import { api as contractsApi } from '../../chains/shared/contracts-surface.mjs';
 
-const mountPerpOrderbookSide = (containerEl, props = {}) => mountPanel(containerEl, PerpOrderbookSidePanel, props);
-const mountLimitOrdersPanel = (containerEl, props = {}) => mountPanel(containerEl, LimitOrdersPanel, props);
-const mountNearStoragePanel = (containerEl, props = {}) => mountPanel(containerEl, NearStoragePanel, props);
+function lazyHookMount(featureName, panelKey) {
+  return (containerEl, props = {}) => {
+    if (!containerEl) return false;
+    const Panel = getLazyPanel(panelKey);
+    if (Panel) return mountPanel(containerEl, Panel, props);
+    return ensureFeatureLoaded(featureName).then(() => {
+      const Loaded = getLazyPanel(panelKey);
+      return Loaded ? mountPanel(containerEl, Loaded, props) : false;
+    });
+  };
+}
 
 export function createTestHooks() {
   let _notifyFrameworkState = defaultNotifyFrameworkState;
@@ -81,9 +78,9 @@ export function createTestHooks() {
     setPanelProps,
     isPanelSlotRegistered,
     perpFavorites: perpFavoritesApi,
-    mountPerpOrderbookSide,
-    mountLimitOrdersPanel,
-    mountNearStoragePanel,
+    mountPerpOrderbookSide: lazyHookMount('perps', 'perpOrderbookSide'),
+    mountLimitOrdersPanel: lazyHookMount('limit', 'limitOrders'),
+    mountNearStoragePanel: lazyHookMount('hub-tools', 'nearStorage'),
     get topics() {
       return _topicsBridge;
     },
@@ -113,6 +110,9 @@ export function createTestHooks() {
   return {
     version: 1,
     ready: true,
+    ensureFeature: ensureFeatureLoaded,
+    ensureAllFeatures: ensureAllFeaturesLoaded,
+    isFeatureLoaded,
     state,
     ui: {
       bootstrapApp,
@@ -123,20 +123,20 @@ export function createTestHooks() {
       toggleLanguage,
       renderTokenDetailSheet,
       recordWalletActivity,
-      renderTokenPickerList,
-      renderSwapOrderCard,
-      refreshLimitOrdersAsync,
-      renderLimitOrderView,
-      openPerpFundingSheet,
-      setPerpFundingTab,
-      setPerpBottomTab,
-      evaluatePerpWithdrawUI,
-      renderPerpOrderbook,
-      openPerpPositionTpSlSheet,
-      refreshPerpDataAsync,
-      selectPerpMarket,
-      deleteNearAccessKeyFromSheet,
-      renderNearAccountSummary,
+      renderTokenPickerList: lazyFeatureMethod('swap', 'renderTokenPickerList'),
+      renderSwapOrderCard: lazyFeatureMethod('swap', 'renderSwapOrderCard'),
+      refreshLimitOrdersAsync: lazyFeatureMethod('limit', 'refreshLimitOrdersAsync'),
+      renderLimitOrderView: lazyFeatureMethod('limit', 'renderLimitOrderView'),
+      openPerpFundingSheet: lazyFeatureMethod('perps', 'openPerpFundingSheet'),
+      setPerpFundingTab: lazyFeatureMethod('perps', 'setPerpFundingTab'),
+      setPerpBottomTab: lazyFeatureMethod('perps', 'setPerpBottomTab'),
+      evaluatePerpWithdrawUI: lazyFeatureMethod('perps', 'evaluatePerpWithdrawUI'),
+      renderPerpOrderbook: lazyFeatureMethod('perps', 'renderPerpOrderbook'),
+      openPerpPositionTpSlSheet: lazyFeatureMethod('perps', 'openPerpPositionTpSlSheet'),
+      refreshPerpDataAsync: lazyFeatureMethod('perps', 'refreshPerpDataAsync'),
+      selectPerpMarket: lazyFeatureMethod('perps', 'selectPerpMarket'),
+      deleteNearAccessKeyFromSheet: lazyFeatureMethod('hub-tools', 'deleteNearAccessKeyFromSheet'),
+      renderNearAccountSummary: lazyFeatureMethod('hub-tools', 'renderNearAccountSummary'),
       getState,
       formatBal
     },
@@ -178,7 +178,10 @@ export function createTestHooks() {
         advanceSwapOrderStatus
       },
       perps: {
-        resolvePerpFundingSheetView
+        get resolvePerpFundingSheetView() {
+          const perpsMod = getLoadedFeature('perps');
+          return perpsMod ? perpsMod.resolvePerpFundingSheetView : undefined;
+        }
       }
     },
     ports: {
@@ -202,12 +205,14 @@ export function createTestHooks() {
         _wcInfraOverride = next && typeof next === 'object' ? next : null;
       },
       contracts: contractsApi,
-      hyperliquid: hyperliquidApi
+      get hyperliquid() {
+        const perpsMod = getLoadedFeature('perps');
+        return (perpsMod && perpsMod.hyperliquid) || legacyHostPort('platform.hyperliquid') || null;
+      }
     }
   };
 }
 
-/** 安装唯一全局 E2E 测试钩子，并把可变 spy 端口登记到 host-ports 以便后续去全局后仍可拦截。 */
 export function installTestHooks() {
   const hooks = createTestHooks();
   registerLegacyHostPorts({

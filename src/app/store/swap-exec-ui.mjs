@@ -229,7 +229,7 @@ const root = globalThis;
       getSwapTokenCatalog,
       isSwapOriginSupported,
       getSwapTokenAvailableBalance,
-      refreshLimitContext: () => { if (typeof refreshLimitMarketContextAsync === 'function') refreshLimitMarketContextAsync().catch(() => {}); },
+      refreshLimitContext: () => { if (typeof refreshLimitMarketContextAsync === 'function') Promise.resolve(refreshLimitMarketContextAsync()).catch(() => {}); },
       cancelPendingSwapQuote: () => { if (typeof cancelPendingSwapQuote === 'function') cancelPendingSwapQuote(); },
       resetSwapQuoteDisplay,
       setSwapError,

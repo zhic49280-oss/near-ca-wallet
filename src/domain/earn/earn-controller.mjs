@@ -96,23 +96,25 @@ export function createEarnController(runtime = {}) {
   let _stakeInFlight = false;
   let _actionInFlight = false;
 
+  const hasPools = (arr) => Array.isArray(arr) && arr.length > 0;
+
   const getActivePool = (st, contracts) => {
-    const pools = st?.staking?.pools || contracts?.STAKING_POOLS || [];
+    const pools = hasPools(st?.staking?.pools) ? st.staking.pools : (contracts?.STAKING_POOLS || []);
     return (contracts?.findStakingPool && contracts.findStakingPool(st?.staking?.selectedPoolId))
       || pools.find((p) => p.id === st?.staking?.selectedPoolId) || pools[0] || null;
   };
 
   function syncPoolsSwr(st = getState(), contracts = getContracts()) {
     if (!st || !st.staking) return;
-    if (!st.staking.pools && typeof st.loadCachedStakingMetrics === 'function') {
+    if (!hasPools(st.staking.pools) && typeof st.loadCachedStakingMetrics === 'function') {
       try { st.loadCachedStakingMetrics(); } catch (_) {}
     }
-    if (!st.staking.pools) {
+    if (!hasPools(st.staking.pools)) {
       try {
-        const merged = Array.isArray(contracts?.STAKING_POOLS)
+        const merged = hasPools(contracts?.STAKING_POOLS)
           ? mergeStakingPoolSnapshot({ pools: contracts.STAKING_POOLS, snapshot: readSwrSnapshot(), now })
           : null;
-        if (merged) st.staking.pools = merged;
+        if (hasPools(merged)) st.staking.pools = merged;
       } catch (_) {}
     }
     if (Array.isArray(st.staking.pools) && st.staking.pools.length > 0 && st.staking.pools !== _lastSwrRef) {
@@ -131,7 +133,7 @@ export function createEarnController(runtime = {}) {
     const wallet = st?.getActiveWallet?.();
     if (!wallet || !contracts) return null;
     syncPoolsSwr(st, contracts);
-    const allPools = st.staking.pools || contracts.STAKING_POOLS || [];
+    const allPools = hasPools(st.staking.pools) ? st.staking.pools : (contracts.STAKING_POOLS || []);
     const activeFilter = st.staking.filter || 'featured';
     const searchQuery = st.staking.search || '';
     const filteredPools = getFilteredStakingPools(allPools, activeFilter, searchQuery);

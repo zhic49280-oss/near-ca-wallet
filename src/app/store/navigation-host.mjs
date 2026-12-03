@@ -4,6 +4,16 @@
 // （src/app/composition/nearca-ui.mjs）通过 installNavigationHostPorts 注入，避免 store ↔ surface 成环。
 // shared.contactsPickerTarget / _sheetScrollPositions 留在本模块作用域，供其它 surface 直接读写。
 
+import {
+  ensureFeatureLoaded,
+  ensureSheetFeatureLoaded,
+  ensureTabFeatureLoaded,
+  FEATURE_BY_SHEET,
+  FEATURE_BY_TAB,
+  isFeatureDomCommitted,
+  isFeatureLoaded,
+  whenFeatureDomCommitted
+} from './feature-loader.mjs';
 import { mountPanel } from './mount-panel.mjs';
 import { clearPanelProps } from './useWalletStore.js';
 import { SendFeeSummaryPanel } from '../components/SendReceivePanels.jsx';
@@ -16,6 +26,10 @@ const root = globalThis;
 let _ports = Object.create(null);
 export function installNavigationHostPorts(next) {
   _ports = next && typeof next === 'object' ? next : Object.create(null);
+  return _ports;
+}
+export function patchNavigationHostPorts(next) {
+  if (next && typeof next === 'object') Object.assign(_ports, next);
   return _ports;
 }
 const portFn = (name) => {
@@ -32,6 +46,8 @@ const portValue = (name, fallback = null) => {
 };
 
 const renderAll = port('renderAll');
+const renderSwapView = port('renderSwapView');
+const renderLimitOrderView = port('renderLimitOrderView');
 const rejectDAppApproval = port('rejectDAppApproval');
 const stopQrScannerStream = port('stopQrScannerStream');
 const clearBackupAutoHideTimer = port('clearBackupAutoHideTimer');
@@ -107,9 +123,61 @@ if (root) root.__NEARCA_SYNC_SHEET_SCROLL__ = syncSheetScrollLock;
 function saveSheetScrollPosition(sheetId) { return __nav().saveSheetScrollPosition(sheetId); }
 function applySheetScrollPosition(sheetId, top = 0) { return __nav().applySheetScrollPosition(sheetId, top); }
 function ensureSheetInteractionGuards() { return __nav().ensureSheetInteractionGuards(); }
-function openSheet(sheetId, opts = {}) { return __nav().openSheet(sheetId, opts); }
+const SHEET_GROUP_FEATURES = new Set(['perps', 'earn', 'hub-tools']);
+
+function openSheet(sheetId, opts = {}) {
+  const feature = FEATURE_BY_SHEET[sheetId];
+  const sheetDomReady = !SHEET_GROUP_FEATURES.has(feature)
+    || isFeatureDomCommitted(`sheet:${feature}`)
+    || Boolean(typeof $ === 'function' && $(sheetId));
+  if (feature && (!isFeatureLoaded(feature) || !sheetDomReady)) {
+    return ensureSheetFeatureLoaded(sheetId)
+      .then(() => (SHEET_GROUP_FEATURES.has(feature) ? whenFeatureDomCommitted(`sheet:${feature}`) : Promise.resolve()))
+      .then(() => __nav().openSheet(sheetId, opts));
+  }
+  return __nav().openSheet(sheetId, opts);
+}
 function closeAllSheets() { return __nav().closeAllSheets(); }
-function switchTab(tab) { return __nav().switchTab(tab); }
+function switchTab(tab) {
+  const res = __nav().switchTab(tab);
+  const st = typeof getState === 'function' ? getState() : null;
+  const swapMode = st && st.swap ? String(st.swap.panelMode || 'market') : 'market';
+  const tabFeature = FEATURE_BY_TAB[tab];
+  const needSwap = tab === 'swap' && (!isFeatureLoaded('swap') || !isFeatureDomCommitted('tab:swap') || (swapMode === 'limit' && (!isFeatureLoaded('limit') || !isFeatureDomCommitted('tab:limit'))));
+  const needPerp = tab === 'perp' && (!isFeatureLoaded('perps') || !isFeatureDomCommitted('tab:perps'));
+  const needEarn = tab === 'earn' && (!isFeatureLoaded('earn') || !isFeatureDomCommitted('tab:earn'));
+  const needHub = tab === 'hub' && (!isFeatureLoaded('hub-tools') || !isFeatureDomCommitted('tab:hub-tools'));
+  if (needSwap || needPerp || needEarn || needHub) {
+    ensureTabFeatureLoaded(tab, { swapPanelMode: swapMode })
+      .then(() => whenFeatureDomCommitted(`tab:${tabFeature}`))
+      .then(() => (tab === 'swap' && swapMode === 'limit' ? whenFeatureDomCommitted('tab:limit') : Promise.resolve()))
+      .then(() => {
+        const cur = typeof getState === 'function' ? getState() : null;
+        if (!cur || cur.activeTab !== tab) return;
+        const viewEl = typeof $ === 'function' ? $(`view-${tab}`) : null;
+        if (viewEl && viewEl.classList) viewEl.classList.remove('hidden');
+        if (tab === 'swap') {
+          if (cur.swap && cur.swap.panelMode === 'limit') {
+            setSwapPanelMode('limit');
+            renderLimitOrderView();
+          } else {
+            renderSwapView();
+            scheduleSwapQuote();
+          }
+        } else if (tab === 'perp') {
+          renderPerpView();
+          refreshPerpDataAsync(false);
+        } else if (tab === 'earn') {
+          renderEarnView();
+          ensureStakingMetricsFresh(false);
+        } else if (tab === 'hub') {
+          renderHubView();
+        }
+      })
+      .catch(() => {});
+  }
+  return res;
+}
 function goBackTab() { return __nav().goBackTab(); }
 if (typeof window !== 'undefined') window.goBackTab = goBackTab;
 function toggleLanguage() { return __nav().toggleLanguage(); }

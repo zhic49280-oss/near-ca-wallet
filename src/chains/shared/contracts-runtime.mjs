@@ -4,8 +4,7 @@
 
 import * as evmRegistryModule from '../evm/registry.mjs';
 import * as chainsBytesModule from '../utils/bytes.mjs';
-import * as infraNamespace from '../../infra/index.mjs';
-import * as stakingPoolsModule from '../../infra/staking-pools.mjs';
+import * as infraNamespace from '../../infra/boot.mjs';
 import { crypto as infraCrypto } from '../../infra/crypto/index.mjs';
 import { TOKEN_REGISTRY } from '../../infra/tokens/index.mjs';
 
@@ -122,14 +121,39 @@ export function createContractsRuntime(opts, peers) {
     function getNativeGasReserve(chainKey) {
       return getChainsShared().resolveNativeGasReserve(chainKey, DEFAULT_GAS_BUFFERS, GAS_CHAIN_ALIASES);
     }
-    // 质押/理财池静态表（21 个池 + 图标）的唯一实现在 Infra：`src/infra/staking-pools.mjs`。
-    const _stakingPoolsInfra = (() => {
+    let _stakingPoolsOverride = (opts && opts.stakingPoolsModule) || null;
+    function setStakingPoolsModule(mod) {
+      if (mod && Array.isArray(mod.STAKING_POOLS)) {
+        _stakingPoolsOverride = mod;
+        const alreadySet = consts && Array.isArray(consts.STAKING_POOLS) && consts.STAKING_POOLS.length > 0;
+        if (!alreadySet) {
+          if (consts && typeof consts === 'object') consts.STAKING_POOLS = mod.STAKING_POOLS;
+          if (_rtExports) _rtExports.STAKING_POOLS = mod.STAKING_POOLS;
+        }
+      }
+    }
+    function resolveStakingPoolsInfra() {
       const infra = getInfra();
       if (infra && Array.isArray(infra.STAKING_POOLS) && typeof infra.findStakingPool === 'function') {
         return infra;
       }
-      return stakingPoolsModule;
-    })();
+      if (_stakingPoolsOverride && Array.isArray(_stakingPoolsOverride.STAKING_POOLS)) {
+        return _stakingPoolsOverride;
+      }
+      if (opts && typeof opts.getStakingPoolsInfra === 'function') {
+        const provided = opts.getStakingPoolsInfra();
+        if (provided && Array.isArray(provided.STAKING_POOLS)) return provided;
+      }
+      return { STAKING_POOLS: [], findStakingPool: () => null };
+    }
+    // 质押/理财池静态表（21 个池 + 图标）的唯一实现在 Infra：`src/infra/staking-pools.mjs`（Earn 加载时合入）。
+    const _stakingPoolsInfra = {
+      get STAKING_POOLS() { return resolveStakingPoolsInfra().STAKING_POOLS; },
+      findStakingPool: (poolId) => {
+        const src = resolveStakingPoolsInfra();
+        return typeof src.findStakingPool === 'function' ? src.findStakingPool(poolId) : null;
+      }
+    };
     const _solFeeAtaCache = {};
 
     let _rpcPoolRegistry = null;
@@ -352,5 +376,6 @@ export function createContractsRuntime(opts, peers) {
         lang: getConfiguredLang()
       });
     }
-  return { root, getInfra, getChainsShared, getDomainPort, requireLegacyModule, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS, NEXUS_ENDPOINTS, _nearRpc429Until, _solRpcCooldownUntil, _aggCooldownUntil, _evmRpcCooldownUntil, shouldCooldownRpcError, _quoteRunner, withQuoteCacheAndDedup, resolveWalletEvmSender, NEAR_EXPLORER_TX, _sharedInit, SOLSCAN_TX, JUPITER_BASE_URL, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, OPENOCEAN_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_EVM_FEE_RECEIVER, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, V1_SIGNER_ROOT_PK_BASE58, DEFAULT_TIMEOUT_MS, _evmRegistry, _evmRegistryWarned, getEvmRegistry, createConfigLazyTable, _gasBuffersCache, GAS_CHAIN_ALIASES, getNativeGasReserve, _stakingPoolsInfra, _solFeeAtaCache, _rpcPoolRegistry, getRpcPoolRegistry, getSolanaRpcPool, getNearRpcPool, getEvmRpcPool, translateInfraRequestError, getCryptoEngine, getTokenRegistry, getEthersLib, getConfiguredLang, t, toUserFriendlyError, createBridgeDispatcher, amountsMathCall, toBaseUnits, fromBaseUnits, chainsBytesCall, base58Encode, base58Decode, bytesToBase64, base64ToBytes, bytesToHex, hexToBytes, concatUint8Arrays, decodeCompactU16, encodeCompactU16, encodeU32LE, encodeU64LE, encodeU128LE, encodeBorshString, sha256BytesAsync, deriveMpcEvmAddressAsync, fetchJsonWithTimeout, _fastNearFtFetcher, fetchFastNearAccountFt, runWithConcurrency, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, _amountsBridge, _amountsWarned, getAmountsBridge, resolveWalletChainBalance, validateSufficientChainBalance };
+  const _rtExports = { root, getInfra, getChainsShared, getDomainPort, requireLegacyModule, NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, SOLANA_RPC_ENDPOINTS, EVM_CHAINS, DEFAULT_GAS_BUFFERS, MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT, STAKING_POOLS, NEXUS_ENDPOINTS, _nearRpc429Until, _solRpcCooldownUntil, _aggCooldownUntil, _evmRpcCooldownUntil, shouldCooldownRpcError, _quoteRunner, withQuoteCacheAndDedup, resolveWalletEvmSender, NEAR_EXPLORER_TX, _sharedInit, SOLSCAN_TX, JUPITER_BASE_URL, JUPITER_API_URL, JUPITER_API_FALLBACK_URLS, RAYDIUM_API_URL, OPENOCEAN_API_URL, SPL_TOKEN_PROGRAM_ID, SPL_TOKEN_2022_PROGRAM_ID, WSOL_MINT, DEFAULT_SOL_FEE_RECIPIENT, DEFAULT_EVM_FEE_RECEIVER, NATIVE_EVM_SENTINEL, ZERO_ADDRESS, V1_SIGNER_ROOT_PK_BASE58, DEFAULT_TIMEOUT_MS, _evmRegistry, _evmRegistryWarned, getEvmRegistry, createConfigLazyTable, _gasBuffersCache, GAS_CHAIN_ALIASES, getNativeGasReserve, _stakingPoolsInfra, setStakingPoolsModule, _solFeeAtaCache, _rpcPoolRegistry, getRpcPoolRegistry, getSolanaRpcPool, getNearRpcPool, getEvmRpcPool, translateInfraRequestError, getCryptoEngine, getTokenRegistry, getEthersLib, getConfiguredLang, t, toUserFriendlyError, createBridgeDispatcher, amountsMathCall, toBaseUnits, fromBaseUnits, chainsBytesCall, base58Encode, base58Decode, bytesToBase64, base64ToBytes, bytesToHex, hexToBytes, concatUint8Arrays, decodeCompactU16, encodeCompactU16, encodeU32LE, encodeU64LE, encodeU128LE, encodeBorshString, sha256BytesAsync, deriveMpcEvmAddressAsync, fetchJsonWithTimeout, _fastNearFtFetcher, fetchFastNearAccountFt, runWithConcurrency, discoverNearAccountsByPublicKeyAsync, fetchNearAccountStakingPositionsAsync, fetchSolanaAccountStakingPositionsAsync, ensureWalletSigningKeysAsync, _amountsBridge, _amountsWarned, getAmountsBridge, resolveWalletChainBalance, validateSufficientChainBalance };
+  return _rtExports;
 }

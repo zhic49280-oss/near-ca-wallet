@@ -26,7 +26,7 @@ export default defineConfig({
     minify: 'esbuild',
     sourcemap: false,
     rollupOptions: {
-      input: path.resolve(__dirname, 'src/app/main.jsx'),
+      input: path.resolve(__dirname, 'src/app/boot.jsx'),
       output: {
         format: 'es',
         entryFileNames: 'app-main.js',

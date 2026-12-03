@@ -14,7 +14,7 @@ export default defineConfig({
     minify: 'esbuild',
     sourcemap: false,
     lib: {
-      entry: path.resolve(__dirname, 'src/app/main.jsx'),
+      entry: path.resolve(__dirname, 'src/app/main.node.jsx'),
       name: 'NexusAppBundle',
       formats: ['iife'],
       fileName: () => 'app-bundle.js'

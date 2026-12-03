@@ -1,10 +1,8 @@
-// 唯一组合根：旧全局出口 + 端口注入 + DOMContentLoaded 启动编排（不再有 legacy 入口文件）。
-import './composition/index.mjs';
+// 唯一组合根：首屏核心装配 + 延迟特征按需分包 + Preact 单根挂载。
+import { startAppBootstrap } from './composition/index.mjs';
 import { h, render } from 'preact';
 import { App } from './App.jsx';
 import { perpFavoritesApi } from './store/usePerpFavorites.js';
-import * as nearStorageTools from '../domain/tools/index.mjs';
-import * as swapPlanDomain from '../domain/swap/index.mjs';
 import * as walletStore from './store/useWalletStore.js';
 import * as panelMounters from './panel-mounters.jsx';
 import * as domainSurface from './domain-surface.mjs';
@@ -45,8 +43,6 @@ export function mountAppRoot(rootEl) {
 globalThis.__NEARCA_PREACT_PERP_TICKET__ = true;
 
 const NearCAFramework = {
-  nearStorageTools,
-  ...swapPlanDomain,
   h,
   render: frameworkRender,
   App,
@@ -72,7 +68,11 @@ const __canAutoMount = typeof document !== 'undefined'
 if (__canAutoMount) {
   const __startApp = () => {
     const appRoot = document.getElementById('app-root');
-    if (appRoot) mountAppRoot(appRoot);
+    if (appRoot && !appRoot.__nearcaMounted) {
+      appRoot.__nearcaMounted = true;
+      mountAppRoot(appRoot);
+      startAppBootstrap();
+    }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', __startApp);
   else __startApp();
