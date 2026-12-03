@@ -4,7 +4,7 @@
 // Perps / Earn / Limit / Hub-Tools / Swap 均注册为 Vite 动态 import() 分包，首屏零拉入。
 import './platform-ports.mjs';
 import { state } from '../store/state-surface.mjs';
-import { NearCAIntents as intentsPort } from '../store/intents.mjs';
+import { NearCAIntents as intentsPort, ensureBootIntents } from '../store/intents.mjs';
 import * as lifecycle from '../store/lifecycle.mjs';
 import * as navigationHost from '../store/navigation-host.mjs';
 import * as onboardingHost from '../store/onboarding-host.mjs';
@@ -206,5 +206,8 @@ if (nodeSurface) {
 }
 
 export function startAppBootstrap() {
-  return lifecycle.bootstrapApp();
+  // 首帧后再预热 near-intents 宿主工厂分包（不阻塞首屏渲染；余额/兑换等异步 API 会等待同一次加载）。
+  const loaded = lifecycle.bootstrapApp();
+  ensureBootIntents().catch(() => null);
+  return loaded;
 }

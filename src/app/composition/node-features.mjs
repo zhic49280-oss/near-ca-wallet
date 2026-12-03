@@ -1,5 +1,6 @@
 // Node 测试组合根扩展：在构建 `src/app-bundle.js` 时同步装配 5 个懒加载功能，
 // 确保现有 Node 集成测试与 legacySurface 契约无需修改即 100% 同步就绪。
+import './node-intents-prime.mjs';
 import './index.mjs';
 import { registerLoadedFeature } from '../store/feature-loader.mjs';
 import { registerLegacyHostPorts } from '../store/host-ports.mjs';

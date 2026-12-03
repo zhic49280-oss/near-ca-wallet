@@ -4,23 +4,81 @@
 
 import { legacyHostPort } from './host-ports.mjs';
 import { shared } from './legacy-shared-state.mjs';
-import { createIntentsApiWithHostFactory } from '../../domain/swap/intents-api-boot.mjs';
-import { createBootIntentsHosts } from '../../domain/swap/intents-hosts-boot.mjs';
+import { fromBaseUnits as __amountsFromBaseUnits, toBaseUnits as __amountsToBaseUnits } from '../../domain/amounts/base-units.mjs';
 const root = globalThis;
 
 
   // 首屏仅组装 tokens / refdex 存款 / oneclick 宿主；Swap 其余 5 个重型宿主随 feature-swap 并入。
+  // 首屏只保留「纯换算」与常量外壳：宿主工厂模块改为按需动态加载（首帧后再拉，不阻塞首屏），
+  // Node 测试入口经 __primeBootIntents 同步预热，保持 app-bundle 表面 100% 同步等价。
   let _intentsCore = null;
+  let _boot = null;
+  let _bootPromise = null;
+  let _deferredCore = null;
+
+  function __loadBoot() {
+    if (_boot) return Promise.resolve(_boot);
+    if (_bootPromise) return _bootPromise;
+    _bootPromise = Promise.all([
+      import('../../domain/swap/intents-api-boot.mjs'),
+      import('../../domain/swap/intents-hosts-boot.mjs')
+    ]).then(([apiMod, hostsMod]) => {
+      _boot = {
+        createIntentsApiWithHostFactory: apiMod.createIntentsApiWithHostFactory,
+        createBootIntentsHosts: hostsMod.createBootIntentsHosts
+      };
+      return _boot;
+    }).catch((err) => {
+      _bootPromise = null;
+      throw err;
+    });
+    return _bootPromise;
+  }
+
+  /** Node / 预热入口：同步注入宿主工厂模块，避免测试与打包表面出现异步窗口。 */
+  export function __primeBootIntents(mods) {
+    if (mods && typeof mods.createIntentsApiWithHostFactory === 'function' && typeof mods.createBootIntentsHosts === 'function') {
+      _boot = mods;
+      _bootPromise = Promise.resolve(mods);
+    }
+    return _intentsCore;
+  }
+
+  /** 首帧后预热：宿主工厂模块在后台并行拉取，任何异步 API 都会等待同一次加载。 */
+  export function ensureBootIntents() {
+    return __loadBoot().then(() => __intentsCore());
+  }
+
+  /** 未预热时的同步降级壳：纯换算走唯一实现，缓存读取返回空，其余方法返回同一单飞 Promise。 */
+  function __deferredCore() {
+    if (_deferredCore) return _deferredCore;
+    _deferredCore = new Proxy({}, {
+      get(_t, key) {
+        if (typeof key === 'symbol' || key === 'then') return undefined;
+        if (__CONST_EXPORT_KEYS.includes(key)) return undefined;
+        if (key === 'toBaseUnits') return (amountInput, decimals) => __amountsToBaseUnits(amountInput, decimals);
+        if (key === 'fromBaseUnits') return (baseStr, decimals) => __amountsFromBaseUnits(baseStr, decimals);
+        if (key === 'getCachedDefuseTokens') { void __loadBoot(); return () => []; }
+        return (...args) => __loadBoot().then(() => __intentsCore()[key](...args));
+      }
+    });
+    return _deferredCore;
+  }
+
   function __intentsCore() {
     if (_intentsCore) return _intentsCore;
-    _intentsCore = createIntentsApiWithHostFactory({
+    if (!_boot) {
+      void __loadBoot();
+      return __deferredCore();
+    }
+    _intentsCore = _boot.createIntentsApiWithHostFactory({
       root,
       getInfra: () => legacyHostPort('platform.infra'),
       getCrypto: () => legacyHostPort('platform.crypto'),
       getTokens: () => legacyHostPort('platform.tokens'),
       getContracts: () => legacyHostPort('platform.contracts'),
       getState: () => legacyHostPort('platform.state') || (typeof globalThis !== 'undefined' ? globalThis.state : null)
-    }, createBootIntentsHosts);
+    }, _boot.createBootIntentsHosts);
     return _intentsCore;
   }
   // 迁移前本片末五行的同名转发（精度换算 / NEAR 余额 / 价格缓存），保留在 000 以维持分片职责。
