@@ -16,7 +16,7 @@ import { toBaseUnits, fromBaseUnits } from '../../src/domain/amounts/base-units.
 import { resolveWalletChainBalance } from '../../src/domain/amounts/balance-guard.ts';
 import { formatMaxDecimalString } from '../../src/domain/amounts/fee-plan.ts';
 import { isStablecoinSymbol } from '../../src/domain/swap/catalog-controller.mjs';
-import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.mjs';
+import { resolveWalletNativeBalanceForToken } from '../../src/domain/send/send-asset.ts';
 import { escapeHtml, formatBal, formatTokenPrice, formatUsd, isValidHttpsUrl, shortenAddr } from '../../src/domain/shared/format.mjs';
 import { normalizeWalletRecord } from '../../src/app/store/state-core.mjs';
 import { resetFormFields, setHtmlIfChanged } from '../../src/app/store/dom.mjs';

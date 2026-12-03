@@ -10,12 +10,12 @@
 // 类型口径：金额沿用迁移前形状（human 单位 number / 十进制字符串，最小单位整数字符串），
 // .mjs 边界（报价/活动/提交计划/Gas 校准）用 `as unknown as` 收窄，不改任何判定与顺序。
 
-import { planSendSubmission } from './submission.mjs';
+import { planSendSubmission } from './submission.ts';
 import { resolveSendAvailableBalance } from './availability.ts';
-import { resolveSendLiveGasForSign } from './gas-reconcile.mjs';
-import { shouldDeferStaleNativeGasCheck, classifySendFailure } from './execute.mjs';
+import { resolveSendLiveGasForSign } from './gas-reconcile.ts';
+import { shouldDeferStaleNativeGasCheck, classifySendFailure } from './execute.ts';
 import { buildSendActivityItem, buildCrossChainSendActivityItem, buildCrossChainSendOrder, buildSendAuthReason } from './activity.mjs';
-import { resolveSendDecimals } from './send-asset.mjs';
+import { resolveSendDecimals } from './send-asset.ts';
 import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { NativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 import type { SendAssetLike } from './preflight.ts';
@@ -45,7 +45,7 @@ export interface SendCrossOrder { walletId?: string | null; depositAddress?: str
 export interface SendDispatchResult { txHash?: string; fee?: number | string | null; netSent?: number | null }
 /** UI 步骤条控制器。 */
 export interface SendStepper { setStep: (index: number, state: string, payload?: Record<string, unknown>) => void; finish: (ok: boolean, detail?: string | Record<string, unknown>) => void; }
-/** 单飞/重复提交守卫（Domain execute.mjs 的实现）。 */
+/** 单飞/重复提交守卫（Domain execute.ts 的实现）。 */
 export interface SendIntentGuard { begin: (intent: { walletId: string; chain: string; assetId?: string | null; recipient: string; amount: string }) => { ok: boolean; code?: string; params?: Record<string, unknown> }; finish?: (result: { ok: boolean }) => void; }
 /** 确认弹窗计划（UI 生成，Domain 只透传）。 */
 export interface SendPreviewPlan { previewConfig: unknown; steps: unknown[] }
@@ -141,7 +141,7 @@ export interface SendFlowResult { ok: boolean; code: string; kind?: 'same_chain'
 
 /** .mjs 边界：默认参数（=null）会让 TS 把入参推成 null，这里按真实契约收窄。 */
 const planSubmission = planSendSubmission as unknown as (args: Record<string, unknown>) => SendSubmissionPlan;
-const resolveForSign = resolveSendLiveGasForSign as unknown as (args: { asset: SendAssetLike | null; avail: number | string | null; rawAmtStr: string; isNative: boolean; isMaxSweep: boolean; gasPlan: SendGasPlan | null; liveDecimals: number; ports: Record<string, unknown> }) => Promise<SendGasForSignResult>;
+const resolveForSign = resolveSendLiveGasForSign as unknown as (args: { asset: SendAssetLike | null; avail: number | string | null; rawAmtStr: string; isNative: boolean; isMaxSweep: boolean; gasPlan: SendGasPlan | null; liveDecimals: number | string; ports: Record<string, unknown> }) => Promise<SendGasForSignResult>;
 const shouldDeferGas = shouldDeferStaleNativeGasCheck as unknown as (args: { isNative: boolean; isMaxSweep: boolean; liveGas: SendLiveGasCacheRecord | null; cacheKey: string }) => boolean;
 const classifyFailure = classifySendFailure as unknown as (args: { error: unknown }) => { closeTxFlow?: boolean };
 const buildActivity = buildSendActivityItem as unknown as (args: { asset: SendAssetLike | null; recipient: string; txHash: string; amount: number; fee?: number | string | null; netSent?: number | null; t: (zh: string, en?: string) => string; shortenAddress: (value: unknown) => string }) => SendActivityItem;

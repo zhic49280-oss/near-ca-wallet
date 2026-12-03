@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
 import { createEvmSignerCapability } from '../../src/chains/evm/signer.mjs';
 import { createEvmCallAdapter } from '../../src/chains/evm/adapter.mjs';
-import { executeEvmContractCallOnChain } from '../../src/domain/send/evm-call.mjs';
+import { executeEvmContractCallOnChain } from '../../src/domain/send/evm-call.ts';
 import { planSameChainSwapExecution } from '../../src/domain/swap/route-plan.mjs';
 import { assessSwapRisk, isSwapHighSlippage } from '../../src/domain/swap/preflight.mjs';
 import { buildSwapQuoteView } from '../../src/domain/swap/quote-view.mjs';

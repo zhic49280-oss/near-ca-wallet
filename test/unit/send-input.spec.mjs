@@ -12,7 +12,7 @@ import {
   buildSendMaxSweepRecord,
   buildSendSymbolOptions,
   selectSendSourceEntry
-} from '../../src/domain/send/send-asset.mjs';
+} from '../../src/domain/send/send-asset.ts';
 
 const EVM_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
 

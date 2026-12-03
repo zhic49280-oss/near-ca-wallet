@@ -17,8 +17,8 @@ import {
 } from '../../src/domain/send/flow.ts';
 import { checkSendRecipientAddress } from '../../src/domain/send/input.mjs';
 import { resolveSendRecipientUi } from '../../src/domain/send/sheet.mjs';
-import { resolveSendLiveGasForSign } from '../../src/domain/send/gas-reconcile.mjs';
-import { getSendExecutionGuard, resetSendExecutionGuard } from '../../src/domain/send/execute.mjs';
+import { resolveSendLiveGasForSign } from '../../src/domain/send/gas-reconcile.ts';
+import { getSendExecutionGuard, resetSendExecutionGuard } from '../../src/domain/send/execute.ts';
 
 const NEAR_ASSET = {
   key: 'near|nep141:wrap.near|',

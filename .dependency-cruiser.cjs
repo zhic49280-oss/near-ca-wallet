@@ -29,7 +29,7 @@ module.exports = {
       name: 'domain-evm-use-cases-no-concrete-chains',
       comment: 'EVM 发送用例必须通过注入的适配器端口使用链（createEvmCallAdapter），不得 import src/chains 具体实现；只有 UI 组合根的转发出口 domain/send/index.mjs 可 re-export Chains 能力。',
       severity: 'error',
-      from: { path: '^src/domain/send/(evm-call|evm-transfer)\\.mjs$' },
+      from: { path: '^src/domain/send/(evm-call|evm-transfer)\\.(mjs|ts)$' },
       to: { path: '^src/chains/' }
     },
     {

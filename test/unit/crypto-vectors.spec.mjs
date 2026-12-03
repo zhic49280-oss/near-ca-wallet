@@ -369,7 +369,7 @@ describe('新分层直接使用 Infra Ed25519 引擎与端口注入', () => {
   });
 
   it('Domain 的 Solana 处理器只依赖 contracts RPC 能力（无全局依赖）', () => {
-    const { createSolanaTransferHandlers } = require('../../src/domain/send/solana-transfer.mjs');
+    const { createSolanaTransferHandlers } = require('../../src/domain/send/solana-transfer.ts');
     const handlers = createSolanaTransferHandlers({ contracts: { callSolanaRpc: async () => ({}) } });
     expect(typeof handlers.executeNativeTransfer).toBe('function');
     expect(createSolanaTransferHandlers({ contracts: {} })).toBe(null);

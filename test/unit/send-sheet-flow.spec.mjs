@@ -1,12 +1,12 @@
 // 真实行为测试：Send Sheet 编排下沉后的两个 Domain 决策 ——
-// ① 何时重算实时 Gas（链变 / 金额变 / TTL / 强制）必须只由 domain/send/gas-reconcile.mjs 判定，
+// ① 何时重算实时 Gas（链变 / 金额变 / TTL / 强制）必须只由 domain/send/gas-reconcile.ts 判定，
 //    并用 spy 断言真实估算（contracts.estimateLiveNativeGasAsync）的调用次数与 chain 参数；
 // ② 「设为最大可花」的落值不得超过可用余额（最大可花取小）。
 import { describe, expect, it, vi } from 'vitest';
 import { createSendSheetFlow } from '../../src/domain/send/sheet-flow.ts';
-import * as gasReconcile from '../../src/domain/send/gas-reconcile.mjs';
+import * as gasReconcile from '../../src/domain/send/gas-reconcile.ts';
 import * as availability from '../../src/domain/send/availability.ts';
-import * as sendAsset from '../../src/domain/send/send-asset.mjs';
+import * as sendAsset from '../../src/domain/send/send-asset.ts';
 import * as sheet from '../../src/domain/send/sheet.mjs';
 import * as input from '../../src/domain/send/input.mjs';
 import * as errors from '../../src/domain/send/errors.mjs';
@@ -16,8 +16,8 @@ import * as route from '../../src/domain/send/route.mjs';
 import * as routePreview from '../../src/domain/send/route-preview.mjs';
 import * as preview from '../../src/domain/send/preview.mjs';
 import * as receipt from '../../src/domain/send/receipt.mjs';
-import * as submission from '../../src/domain/send/submission.mjs';
-import * as execute from '../../src/domain/send/execute.mjs';
+import * as submission from '../../src/domain/send/submission.ts';
+import * as execute from '../../src/domain/send/execute.ts';
 import * as activity from '../../src/domain/send/activity.mjs';
 import * as crossQuote from '../../src/domain/send/cross-quote.mjs';
 

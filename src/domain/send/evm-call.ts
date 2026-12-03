@@ -2,6 +2,10 @@
 // 依赖规则：只通过注入的 ChainAdapter（发送扩展 createEvmCallAdapter）使用链能力，
 // 本模块不 import src/chains，也不接触 ethers / RPC / signer / wallet / 私钥；
 // 适配器由旧层在 Chains 边界创建，签名能力与私钥始终留在 Chains 内部。
+//
+// 类型口径：适配器是实现方（Chains）注入的端口，这里声明真实调用的成员契约；
+// 其余成员（sendTransfer / validateAddress / isNativeToken / encodeTransferData）只在
+// requireEvmAdapter 里做存在性校验，按 Record 读取，不伪造签名。
 import { createEvmSendError } from './evm-send-error.mjs';
 
 const EVM_ADAPTER_METHODS = [
@@ -16,15 +20,217 @@ const EVM_ADAPTER_METHODS = [
   'encodeTransferData'
 ];
 
+/** 签名方式（适配器 mode；其余取值一律拒绝）。 */
+export type EvmSignMode = 'local' | 'mpc';
+
+/** 适配器缓冲 bps（四项都必须给出有限数字，缺一视为适配器无效）。 */
+export interface EvmCallBuffers {
+  localEstimateBps: number;
+  mpcEstimateBps: number;
+  approvalLocalBps: number;
+  approvalMpcBps: number;
+}
+
+/** 单笔发送入参（sendCall）。 */
+export interface EvmCallSendArgs {
+  to: string | null | undefined;
+  data: string | undefined;
+  value: string | number;
+  gasPriceWei: string | number | null;
+  gasLimit: string | number | null;
+  bufferBps?: number;
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => unknown;
+}
+
+/** 广播结果（sendCall 的返回；txHash 为真实哈希）。 */
+export interface EvmCallTxResult {
+  txHash: string;
+  explorerUrl?: string;
+  receipt?: unknown;
+  [field: string]: unknown;
+}
+
+/** 授权计划步骤（purpose=approve 时发送后必须复核 allowance）。 */
+export interface EvmApprovalStep {
+  to: string;
+  data: string;
+  purpose?: string;
+  [field: string]: unknown;
+}
+
+/** 授权计划（required 是本次主调用所需最小额度，最小单位 bigint）。 */
+export interface EvmApprovalPlan {
+  steps: EvmApprovalStep[];
+  required: bigint;
+}
+
+/** needsApproval 入参。 */
+export interface EvmApprovalQuery {
+  approvalToken: string | null;
+  spender: string | null;
+  approvalAmount: string | number | null;
+}
+
+/** allowance 查询入参。 */
+export interface EvmAllowanceQuery {
+  tokenAddress: string | null;
+  spender: string | null;
+}
+
+/** planApproval 入参（currentAllowance 为链上读到的真实额度）。 */
+export interface EvmApprovalPlanArgs {
+  tokenAddress: string | null;
+  spender: string | null;
+  amountRaw: string | number | null;
+  currentAllowance: bigint;
+}
+
+/** 批量步骤（已绑定链与 RPC 执行器）。 */
+export interface EvmPreparedStep {
+  to?: string;
+  data?: string;
+  value: string | number;
+  gasLimit: string | number | null;
+  chainKey: string;
+  chainId: number | string | null | undefined;
+  explorerBase: string | null | undefined;
+  runWithProvider?: unknown;
+  getReceipt?: unknown;
+  [field: string]: unknown;
+}
+
+/** 批量步骤原始入参（Swap 聚合器 / 多步 DApp 交易）。 */
+export interface EvmBatchStepInput {
+  to?: string;
+  data?: string;
+  value?: string | number | null;
+  gasLimit?: string | number | null;
+  gas?: string | number | null;
+  chainId?: number | string | null;
+  [field: string]: unknown;
+}
+
+/** sendSteps 入参。 */
+export interface EvmStepsArgs {
+  steps: EvmPreparedStep[];
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => unknown;
+}
+
+/** sendSteps 返回（last 用于对外返回，results 保留每步哈希）。 */
+export interface EvmBatchResult {
+  last: EvmCallTxResult;
+  results: EvmCallTxResult[];
+}
+
+/** 链解析结果（resolveChain 注入；EVM_CHAINS 配置属于调用方）。 */
+export interface EvmChainResolution {
+  chainKey?: string | null;
+  chainId?: number | string | null;
+  explorerBase?: string | null;
+}
+
+/** 每步绑定的 RPC 依赖（createChainDeps 注入）。 */
+export interface EvmChainStepDeps {
+  runWithProvider?: unknown;
+  getReceipt?: unknown;
+}
+
+/**
+ * EVM 发送适配器（Chains 在边界创建；Domain 只调端口方法）。
+ * 除下列成员外，sendTransfer / validateAddress / isNativeToken / encodeTransferData
+ * 也由 requireEvmAdapter 在运行时校验存在性（本层不调用，故不声明签名）。
+ */
+export interface EvmCallAdapter {
+  mode: string;
+  chain?: string | null;
+  chainId?: number | string | null;
+  explorerBase?: string | null;
+  bufferBps?: number;
+  buffers?: Partial<EvmCallBuffers> | null;
+  sendCall(args: EvmCallSendArgs): Promise<EvmCallTxResult>;
+  sendSteps(args: EvmStepsArgs): Promise<EvmBatchResult>;
+  needsApproval(args: EvmApprovalQuery): boolean;
+  readAllowance(args: EvmAllowanceQuery): Promise<bigint>;
+  planApproval(args: EvmApprovalPlanArgs): EvmApprovalPlan;
+}
+
+/** 合约调用用例入参。 */
+export interface EvmContractCallParams {
+  adapter: EvmCallAdapter;
+  to?: string | null;
+  data?: string;
+  value?: string | number;
+  approvalToken?: string | null;
+  spender?: string | null;
+  approvalAmount?: string | number | null;
+  gasPriceWei?: string | number | null;
+  gasLimit?: string | number | null;
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => unknown;
+}
+
+/** 批量步骤用例入参。 */
+export interface EvmStepsExecutionParams {
+  adapter: EvmCallAdapter;
+  steps?: EvmBatchStepInput[];
+  chainKey?: string;
+  chainId?: number | string | null;
+  resolveChain?: ((chainId: number | string) => EvmChainResolution | null) | null;
+  createChainDeps?: ((step: EvmPreparedStep) => EvmChainStepDeps | null) | null;
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => unknown;
+}
+
+/** 合约调用结果（与旧 sendEvm*SignedTransaction 形状一致）。 */
+export interface EvmContractCallResult extends EvmCallTxResult {
+  mode: EvmSignMode;
+  approvalTxHashes: string[];
+}
+
+/** 批量执行结果。 */
+export interface EvmStepsExecutionResult extends EvmCallTxResult {
+  mode: EvmSignMode;
+  steps: EvmCallTxResult[];
+}
+
+/** 可映射错误：真实 code/stage/txHash 由 Chains 或本层工厂写入。 */
+export interface EvmMappedSendError extends Error {
+  code?: unknown;
+  stage?: unknown;
+  txHash?: unknown;
+  approvalTxHash?: unknown;
+  requiredAllowance?: unknown;
+  actualAllowance?: unknown;
+  stepIndex?: unknown;
+  cause?: unknown;
+}
+
+/** 双语文案端口（t(zh, en)）。 */
+export type EvmTranslate = (zh: string, en?: string) => string;
+
+/** 超时/轮询/休眠覆盖（未给时不覆盖适配器默认值）。 */
+interface EvmTimeoutOverrides {
+  timeoutMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => unknown;
+}
+
 /** 只接受注入的适配器端口；缺适配器/签名能力必须显式拒绝，绝不伪造。 */
-function requireEvmAdapter(adapter) {
+function requireEvmAdapter(adapter: EvmCallAdapter): EvmSignMode {
   if (!adapter || typeof adapter.sendCall !== 'function') {
     throw createEvmSendError('EVM_SIGNER_REQUIRED', 'A real EVM signer capability is required');
   }
-  const missing = EVM_ADAPTER_METHODS.filter((name) => typeof adapter[name] !== 'function');
-  const buffers = adapter.buffers || {};
+  const portBag = adapter as unknown as Record<string, unknown>;
+  const missing = EVM_ADAPTER_METHODS.filter((name) => typeof portBag[name] !== 'function');
+  const buffers: Partial<EvmCallBuffers> = adapter.buffers || {};
   const bufferValues = [buffers.localEstimateBps, buffers.mpcEstimateBps, buffers.approvalLocalBps, buffers.approvalMpcBps];
-  const hasBuffers = bufferValues.every((value) => Number.isFinite(value));
+  const hasBuffers = bufferValues.every((value) => typeof value === 'number' && Number.isFinite(value));
   if (missing.length > 0 || !hasBuffers) {
     throw createEvmSendError('EVM_ADAPTER_INVALID', 'EVM send adapter is missing required ports', {
       missing,
@@ -34,16 +240,24 @@ function requireEvmAdapter(adapter) {
   if (adapter.mode !== 'local' && adapter.mode !== 'mpc') {
     throw createEvmSendError('EVM_SIGN_MODE_INVALID', `Unsupported EVM sign mode: ${adapter.mode}`);
   }
-  return adapter.mode;
+  return adapter.mode === 'local' ? 'local' : 'mpc';
 }
 
 /** 调用方可选覆盖超时/轮询/休眠；未给时不覆盖适配器默认值。 */
-function timeoutOverrides({ timeoutMs, pollMs, sleep } = {}) {
-  const out = {};
+function timeoutOverrides({ timeoutMs, pollMs, sleep }: EvmTimeoutOverrides = {}): EvmTimeoutOverrides {
+  const out: EvmTimeoutOverrides = {};
   if (timeoutMs !== undefined) out.timeoutMs = timeoutMs;
   if (pollMs !== undefined) out.pollMs = pollMs;
   if (sleep !== undefined) out.sleep = sleep;
   return out;
+}
+
+/** 给错误对象补 stage（保持原错误实例与所有既有字段）。 */
+function tagStage(err: unknown, stage: 'approval' | 'main'): void {
+  if (err && typeof err === 'object') {
+    const bag = err as Record<string, unknown>;
+    if (!bag.stage) bag.stage = stage;
+  }
 }
 
 /**
@@ -66,10 +280,12 @@ export async function executeEvmContractCallOnChain({
   timeoutMs,
   pollMs,
   sleep
-} = {}) {
+}: EvmContractCallParams = {} as EvmContractCallParams): Promise<EvmContractCallResult> {
   const signerMode = requireEvmAdapter(adapter);
   const overrides = timeoutOverrides({ timeoutMs, pollMs, sleep });
-  const approvalTxHashes = [];
+  const approvalTxHashes: string[] = [];
+  // requireEvmAdapter 已校验四项 buffer 都是有限数字，这里按完整契约使用。
+  const buffers = adapter.buffers as EvmCallBuffers;
 
   if (adapter.needsApproval({ approvalToken, spender, approvalAmount })) {
     const currentAllowance = await adapter.readAllowance({ tokenAddress: approvalToken, spender });
@@ -80,7 +296,7 @@ export async function executeEvmContractCallOnChain({
       currentAllowance
     });
     for (const step of plan.steps) {
-      let approvalResult;
+      let approvalResult: EvmCallTxResult;
       try {
         approvalResult = await adapter.sendCall({
           to: step.to,
@@ -88,11 +304,11 @@ export async function executeEvmContractCallOnChain({
           value: '0',
           gasPriceWei: null,
           gasLimit: null,
-          bufferBps: signerMode === 'mpc' ? adapter.buffers.approvalMpcBps : adapter.buffers.approvalLocalBps,
+          bufferBps: signerMode === 'mpc' ? buffers.approvalMpcBps : buffers.approvalLocalBps,
           ...overrides
         });
       } catch (err) {
-        if (err && typeof err === 'object' && !err.stage) err.stage = 'approval';
+        tagStage(err, 'approval');
         throw err;
       }
       approvalTxHashes.push(approvalResult.txHash);
@@ -119,8 +335,8 @@ export async function executeEvmContractCallOnChain({
     ? (hasApprovalToken ? null : gasLimit)
     : ((!hasApprovalToken && mainGasPriceWei !== null && mainGasPriceWei !== undefined) ? gasLimit : null);
   const mainBufferBps = signerMode === 'local'
-    ? adapter.buffers.localEstimateBps
-    : ((!hasApprovalToken && mainGasPriceWei !== null) ? adapter.buffers.localEstimateBps : adapter.bufferBps);
+    ? buffers.localEstimateBps
+    : ((!hasApprovalToken && mainGasPriceWei !== null) ? buffers.localEstimateBps : adapter.bufferBps);
 
   try {
     const result = await adapter.sendCall({
@@ -134,7 +350,7 @@ export async function executeEvmContractCallOnChain({
     });
     return { ...result, mode: signerMode, approvalTxHashes };
   } catch (err) {
-    if (err && typeof err === 'object' && !err.stage) err.stage = 'main';
+    tagStage(err, 'main');
     throw err;
   }
 }
@@ -155,7 +371,7 @@ export async function executeEvmStepsOnChain({
   timeoutMs,
   pollMs,
   sleep
-} = {}) {
+}: EvmStepsExecutionParams = {} as EvmStepsExecutionParams): Promise<EvmStepsExecutionResult> {
   if (!Array.isArray(steps) || steps.length === 0) {
     throw createEvmSendError('EVM_STEPS_REQUIRED', 'At least one EVM call step is required');
   }
@@ -169,21 +385,21 @@ export async function executeEvmStepsOnChain({
     : ((adapter.chainId !== undefined && adapter.chainId !== null) ? Number(adapter.chainId) : null);
   const initialExplorerBase = adapter.explorerBase || '';
   const hasResolver = typeof resolveChain === 'function';
-  const unsupportedChainError = (index, chainIdValue) => createEvmSendError(
+  const unsupportedChainError = (index: number, chainIdValue: unknown): Error => createEvmSendError(
     'EVM_UNSUPPORTED_CHAIN',
-    `Unsupported EVM chainId ${chainIdValue} for batch step ${index}`,
+    `Unsupported EVM chainId ${String(chainIdValue)} for batch step ${index}`,
     { stepIndex: index, chainId: chainIdValue, initialChainKey, initialChainId }
   );
-  const prepared = steps.map((step, index) => {
+  const prepared: EvmPreparedStep[] = steps.map((step, index) => {
     const raw = step || {};
     const hasExplicitChainId = raw.chainId !== undefined && raw.chainId !== null;
     const explicitChainId = hasExplicitChainId ? Number(raw.chainId) : null;
-    if (hasExplicitChainId && !Number.isFinite(explicitChainId)) {
+    if (hasExplicitChainId && explicitChainId !== null && !Number.isFinite(explicitChainId)) {
       throw unsupportedChainError(index, raw.chainId);
     }
     const stepChainId = hasExplicitChainId ? explicitChainId : chainId;
     const resolved = hasResolver && stepChainId !== undefined && stepChainId !== null && !Number.isNaN(Number(stepChainId))
-      ? resolveChain(stepChainId)
+      ? (resolveChain as (id: number | string) => EvmChainResolution | null)(stepChainId)
       : null;
     // Fail closed：注入了解析器时，显式 chainId 必须解析到同一 id 的已知链，绝不回退初始链 RPC。
     if (hasExplicitChainId && hasResolver && (!resolved || Number(resolved.chainId) !== explicitChainId)) {
@@ -219,7 +435,7 @@ export async function executeEvmStepsOnChain({
     });
   }
   // 每一步的 RPC 执行器 / 回执查询都绑定其解析后的链；缺省沿用适配器注入的初始链能力。
-  const withDeps = prepared.map((step) => {
+  const withDeps: EvmPreparedStep[] = prepared.map((step) => {
     const deps = typeof createChainDeps === 'function' ? (createChainDeps(step) || {}) : {};
     return {
       ...step,
@@ -236,13 +452,16 @@ export async function executeEvmStepsOnChain({
  * Chains/Domain 错误码 → 用户可见双语文案（t 由旧层注入，Domain 不保存文案）。
  * 未知错误原样返回，避免把网络/节点错误伪装成已知失败。
  */
-export function mapEvmSendError(err, t) {
-  if (!err || typeof err !== 'object' || !err.code) return err;
-  const tr = typeof t === 'function' ? t : (zh, en) => en || zh;
-  const stage = err.stage === 'approval' ? 'approval' : 'main';
-  const tag = err.txHash ? ` (tx: ${err.txHash})` : '';
+export function mapEvmSendError(err: unknown, t?: EvmTranslate | null): EvmMappedSendError | unknown {
+  if (!err || typeof err !== 'object') return err;
+  const bag = err as Record<string, unknown>;
+  if (!bag.code) return err;
+  const code = String(bag.code);
+  const tr: EvmTranslate = typeof t === 'function' ? t : (zh: string, en?: string) => en || zh;
+  const stage = bag.stage === 'approval' ? 'approval' : 'main';
+  const tag = bag.txHash ? ` (tx: ${String(bag.txHash)})` : '';
   let message = '';
-  switch (err.code) {
+  switch (code) {
     case 'EVM_APPROVAL_NOT_EFFECTIVE':
       message = tr('授权额度尚未生效，请稍后重试', 'Approval allowance not yet confirmed; please retry');
       break;
@@ -298,14 +517,14 @@ export function mapEvmSendError(err, t) {
     default:
       return err;
   }
-  const mapped = new Error(message);
-  mapped.code = err.code;
-  if (err.stage) mapped.stage = err.stage;
-  if (err.txHash) mapped.txHash = err.txHash;
-  if (err.approvalTxHash) mapped.approvalTxHash = err.approvalTxHash;
-  if (err.requiredAllowance) mapped.requiredAllowance = err.requiredAllowance;
-  if (err.actualAllowance) mapped.actualAllowance = err.actualAllowance;
-  if (err.stepIndex !== undefined) mapped.stepIndex = err.stepIndex;
+  const mapped = new Error(message) as EvmMappedSendError;
+  mapped.code = bag.code;
+  if (bag.stage) mapped.stage = bag.stage;
+  if (bag.txHash) mapped.txHash = bag.txHash;
+  if (bag.approvalTxHash) mapped.approvalTxHash = bag.approvalTxHash;
+  if (bag.requiredAllowance) mapped.requiredAllowance = bag.requiredAllowance;
+  if (bag.actualAllowance) mapped.actualAllowance = bag.actualAllowance;
+  if (bag.stepIndex !== undefined) mapped.stepIndex = bag.stepIndex;
   mapped.cause = err;
   return mapped;
 }

@@ -2,7 +2,7 @@
 // 过渡期：具体链仍由 legacy contracts adapter 执行；Domain 只负责选择适配器与统一参数。
 
 import { assertChainAdapter, createLegacyContractsAdapters, EVM_CHAIN_KEYS } from '../../chains/index.mjs';
-import { createSolanaTransferHandlers } from './solana-transfer.mjs';
+import { createSolanaTransferHandlers } from './solana-transfer.ts';
 
 function adapterKeyForAsset(asset) {
   const bc = String((asset && asset.blockchain) || '').toLowerCase();
