@@ -61,7 +61,7 @@ test('P2.3: Perp chart removes preserveAspectRatio=none and locks Y-axis scroll 
   assert.equal(svg.includes('preserveAspectRatio="none"'), false, 'SVG output must not stretch with preserveAspectRatio="none"');
   assert.ok(svg.includes('preserveAspectRatio="xMidYMin meet"'));
 
-  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const { createPerpChartController } = require('../src/domain/perps/index.ts');
   const chartSt = {
     perp: {
       candles: Array.from({ length: 60 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })),

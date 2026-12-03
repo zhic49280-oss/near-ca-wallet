@@ -8,7 +8,7 @@ import {
   attachTpslOrdersToPositions,
   parseHlClearinghouseState
 } from '../../src/domain/perps/hl-market-data.ts';
-import { createHyperliquidApi } from '../../src/domain/perps/hl-service.mjs';
+import { createHyperliquidApi } from '../../src/domain/perps/hl-service.ts';
 
 const require = createRequire(import.meta.url);
 const ethersLib = require('../../ethers.umd.min.js');

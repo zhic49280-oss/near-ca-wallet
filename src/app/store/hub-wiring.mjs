@@ -9,7 +9,7 @@ import { mountPanel } from './mount-panel.mjs';
 import { shared } from './legacy-shared-state.mjs';
 import { $, ensureMiningProLoaded, escapeHtml, formatBal, getContracts, getCrypto, getIntents, getMining, getState, shortenAddr, showConfirmDialogAsync, showToast, t, toUserFriendlyError } from './legacy-core.mjs';
 import { NEAR_KEYS_API } from './near-keys.mjs';
-import * as toolsUiController from '../../domain/tools/tools-ui-controller.mjs';
+import * as toolsUiController from '../../domain/tools/tools-ui-controller.ts';
 import * as contactsDomainModule from '../../domain/contacts/index.mjs';
 import { MiningTelemetryPanel, MiningWorkersPanel } from '../components/MiningProPanel.jsx';
 import { NearStoragePanel, SolRentPanel } from '../components/HubToolsPanels.jsx';
@@ -108,7 +108,7 @@ const __hubFramework = {
   function registerNearDomainFromHub() { return __nearKeys().registerNearDomainFromHub(); }
   function bindNearDomainFromHub() { return __nearKeys().bindNearDomainFromHub(); }
   // ==================== Deep Mining Pro Sheet (Thin Adapter) ====================
-  // 矿工查询编排、代际守卫与视图模型计算已迁至 src/domain/tools/tools-ui-controller.mjs；
+  // 矿工查询编排、代际守卫与视图模型计算已迁至 src/domain/tools/tools-ui-controller.ts；
   // 本分片仅保留 DOM 读写、Preact 面板挂载与静态 Web 环境检测端口。
 
   let _miningCtrl = null;
@@ -211,7 +211,7 @@ const __hubFramework = {
   const removeSavedMiner = (addr) => getMiningCtrl().removeSavedMiner(addr);
   const runMiningDeepQuery = () => getMiningCtrl().runDeepQuery(typeof event !== 'undefined' ? event?.target : null);
   // ==================== Solana Rent Reclaim & Dust Burn (Thin Adapter) ====================
-  // 扫描/选择/防重入/预览/步进器编排已迁至 src/domain/tools/tools-ui-controller.mjs；
+  // 扫描/选择/防重入/预览/步进器编排已迁至 src/domain/tools/tools-ui-controller.ts；
   // 本分片仅保留 DOM 端口注入、按钮状态写入与 Preact 面板挂载。
 
   let _solRentCtrl = null;

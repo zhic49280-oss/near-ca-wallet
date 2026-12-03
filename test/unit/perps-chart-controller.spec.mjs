@@ -6,7 +6,7 @@ import {
   drawPerpCandleCanvas,
   renderPerpChartHost,
   buildPerpCandleHudFallbackHtml
-} from '../../src/domain/perps/index.mjs';
+} from '../../src/domain/perps/index.ts';
 
 function makeCandles(count = 80, startTs = 1_795_400_000_000, stepMs = 900_000) {
   return Array.from({ length: count }, (_, i) => {

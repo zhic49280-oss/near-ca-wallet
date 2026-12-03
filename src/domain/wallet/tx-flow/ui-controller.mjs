@@ -1,4 +1,4 @@
-// Domain 层 · 交易预览与步骤条 UI 编排控制器（从 domain/tools/tools-ui-controller.mjs 移入本目录）。
+// Domain 层 · 交易预览与步骤条 UI 编排控制器（从 domain/tools/tools-ui-controller.ts 移入本目录）。
 // 零 DOM、零私钥、零 Infra 直接依赖；DOM/挂载/格式化端口通过 runtime 注入。
 // 状态机与步骤更新唯一实现在 ../tx-flow.mjs / ../tx-flow-plan.mjs。
 

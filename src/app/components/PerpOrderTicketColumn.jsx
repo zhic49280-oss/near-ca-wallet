@@ -1,6 +1,6 @@
 import { h } from 'preact';
 import { useWalletState, notifyFrameworkState } from '../store/useWalletStore.js';
-import { formatPerpPx as domainFormatPerpPx } from '../../domain/perps/format.mjs';
+import { formatPerpPx as domainFormatPerpPx } from '../../domain/perps/format.ts';
 import { buildPerpOrderMetaView } from '../../domain/perps/view-model.ts';
 
 /** Declarative OKX-style Perpetuals order ticket column. */

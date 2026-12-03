@@ -11,21 +11,21 @@ import {
   normalizePerpFavorites as normalizePerpFavoritesRaw,
   togglePerpFavoriteCoin as togglePerpFavoriteCoinRaw,
   computePerpTpSlSideEstimate as computePerpTpSlSideEstimateRaw
-} from './format.mjs';
-import { PERP_FAVORITES_STORAGE_KEY, DEFAULT_PERP_FAVORITES } from './favorites.mjs';
+} from './format.ts';
+import { PERP_FAVORITES_STORAGE_KEY, DEFAULT_PERP_FAVORITES } from './favorites.ts';
 import {
   selectPerpMarket as selectPerpMarketRaw,
   parsePerpCoinName as parsePerpCoinNameRaw,
   resolvePerpContractParams as resolvePerpContractParamsRaw
-} from './markets.mjs';
+} from './markets.ts';
 import {
   resolvePerpLeverageBounds as resolvePerpLeverageBoundsRaw,
   clampPerpLeverage as clampPerpLeverageRaw
-} from './positions.mjs';
+} from './positions.ts';
 import {
   computePerpOrderQuote as computePerpOrderQuoteRaw,
   validatePerpOrder as validatePerpOrderRaw
-} from './orders.mjs';
+} from './orders.ts';
 import type { HlAccountState, HlPerpMarket } from './hl-market-data.ts';
 
 /** 币对解析结果（markets.mjs#parsePerpCoinName 的真实返回）。 */

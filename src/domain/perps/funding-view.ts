@@ -11,13 +11,13 @@
 // 类型口径：判定码来自 transfer.mjs 的真实返回（disabled/code/params/netReceive），
 // 文案里的金额一律沿用注入的 formatBal 口径，本模块不做任何数值换算。
 
-import { resolvePerpFundingSheetView as resolvePerpFundingSheetViewRaw } from './funding.mjs';
+import { resolvePerpFundingSheetView as resolvePerpFundingSheetViewRaw } from './funding.ts';
 import {
   computePerpDepositFeeWarning as computePerpDepositFeeWarningRaw,
   evaluatePerpArbDeposit as evaluatePerpArbDepositRaw,
   evaluatePerpOneClickDeposit as evaluatePerpOneClickDepositRaw,
   evaluatePerpWithdraw as evaluatePerpWithdrawRaw
-} from './transfer.mjs';
+} from './transfer.ts';
 
 /** 中英双语翻译端口。 */
 export type PerpTranslate = (zh: string, en: string) => string;

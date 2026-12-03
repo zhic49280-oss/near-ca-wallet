@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPerpTradeActions } from '../../src/domain/perps/trade-actions.mjs';
-import * as perpsDomain from '../../src/domain/perps/index.mjs';
+import { createPerpTradeActions } from '../../src/domain/perps/trade-actions.ts';
+import * as perpsDomain from '../../src/domain/perps/index.ts';
 
 function makeActionsHarness(overrides = {}) {
   const toasts = [];

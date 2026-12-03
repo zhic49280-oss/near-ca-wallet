@@ -7,7 +7,7 @@ import {
   buildMiningThresholdLabel,
   normalizeMiningPayout,
   resolveMiningMode
-} from '../../src/domain/tools/mining.mjs';
+} from '../../src/domain/tools/mining.ts';
 
 const zh = (zhText) => zhText;
 const en = (_zhText, enText) => enText;

@@ -17,7 +17,7 @@ import {
   DAPP_PROTOCOL,
   DAPP_CATALOG,
   toDappWalletView
-} from '../../domain/dapp/index.mjs';
+} from '../../domain/dapp/index.ts';
 import { mountPanel } from './mount-panel.mjs';
 import { DAppApprovePanel, DAppBookmarksPanel } from '../components/DAppBrowserPanels.jsx';
 import { legacyHostPort } from './host-ports.mjs';

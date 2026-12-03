@@ -261,7 +261,7 @@ test('Wave-5: single funding rate without #perp-funding-rate & desktop mouse dra
 
 
   // Desktop mouse drag pan 已下沉 Domain（createPerpChartController）：校验真实 mousedown/mousemove/mouseup 行为。
-  const { createPerpChartController } = require('../src/domain/perps/index.mjs');
+  const { createPerpChartController } = require('../src/domain/perps/index.ts');
   const panState = {
     perp: {
       candles: Array.from({ length: 80 }, (_, i) => ({ t: 1700000000000 + i * 60000, o: 100, h: 102, l: 98, c: 101, v: 10 })),

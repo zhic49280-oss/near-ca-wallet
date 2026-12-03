@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createPerpMarketDataLoader } from '../../src/domain/perps/market-data.mjs';
+import { createPerpMarketDataLoader } from '../../src/domain/perps/market-data.ts';
 
 const IV = 900_000;
 const bar = (t, c = 100) => ({ t, o: c - 1, h: c + 2, l: c - 3, c, v: 5 });

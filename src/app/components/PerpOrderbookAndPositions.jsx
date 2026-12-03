@@ -1,6 +1,6 @@
 import { h, Fragment } from 'preact';
 import { isBrowserStateActive, useLang } from '../store/useWalletStore.js';
-import { buildOrderbookView, formatOrderbookSize, orderbookDepthPercent } from '../../domain/perps/orderbook.mjs';
+import { buildOrderbookView, formatOrderbookSize, orderbookDepthPercent } from '../../domain/perps/orderbook.ts';
 
 /**
  * 盘口每侧固定槽位：沿用旧 8 槽 DOM 池的常驻高度（空档渲染为 display:none 占位），

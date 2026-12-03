@@ -73,7 +73,7 @@ describe('legacy 模块下沉契约', () => {
       '../../src/app/store/near-keys.mjs',
       '../../src/app/store/balance-sync.mjs',
       '../../src/app/store/navigation.mjs',
-      '../../src/domain/mining/index.mjs'
+      '../../src/domain/mining/index.ts'
     ];
     for (const rel of targets) {
       const mod = await import(rel);

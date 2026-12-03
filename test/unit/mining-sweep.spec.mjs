@@ -5,7 +5,7 @@ import {
   parsePrlBalanceGrains,
   prepareSweepMinerToNearIntent,
   __resetSweepCaches
-} from '../../src/domain/mining/sweep.mjs';
+} from '../../src/domain/mining/sweep.ts';
 import {
   PRL_ORIGIN_ASSET_ID,
   PRL_ON_NEAR_ASSET_ID,
@@ -13,7 +13,7 @@ import {
   NEAR_USDT_ASSET_ID,
   NEAR_USDC_ASSET_ID,
   DEFAULT_PRL_FEE_BUFFER
-} from '../../src/domain/mining/constants.mjs';
+} from '../../src/domain/mining/constants.ts';
 import { cleanMinerAddress, validatePearlAddress } from '../../src/chains/pearl/mining-address.ts';
 
 const MINER = 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74';

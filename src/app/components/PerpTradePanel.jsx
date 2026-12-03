@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useI18n, useWalletState, notifyFrameworkState } from '../store/useWalletStore.js';
-import { formatPerpPx as domainFormatPerpPx, formatCompactUsd, formatPerpChangePct } from '../../domain/perps/format.mjs';
-import { computePerpOpenInterestUsd, parsePerpCoinName } from '../../domain/perps/markets.mjs';
+import { formatPerpPx as domainFormatPerpPx, formatCompactUsd, formatPerpChangePct } from '../../domain/perps/format.ts';
+import { computePerpOpenInterestUsd, parsePerpCoinName } from '../../domain/perps/markets.ts';
 
 /**
  * 持仓卡片 TP/SL 编辑弹窗内容（Preact 单源渲染）。

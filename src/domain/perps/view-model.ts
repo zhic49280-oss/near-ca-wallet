@@ -17,21 +17,21 @@ import {
   filterAndSortPerpOverview as filterAndSortPerpOverviewRaw,
   parsePerpCoinName as parsePerpCoinNameRaw,
   selectPerpMarket as selectPerpMarketRaw
-} from './markets.mjs';
-import { summarizePerpPositions as summarizePerpPositionsRaw } from './positions.mjs';
-import { aggregatePerpFills as aggregatePerpFillsRaw } from './fills.mjs';
-import { normalizePerpOrderType as normalizePerpOrderTypeRaw } from './ui-state.mjs';
+} from './markets.ts';
+import { summarizePerpPositions as summarizePerpPositionsRaw } from './positions.ts';
+import { aggregatePerpFills as aggregatePerpFillsRaw } from './fills.ts';
+import { normalizePerpOrderType as normalizePerpOrderTypeRaw } from './ui-state.ts';
 import {
   formatFundingRate as formatFundingRateRaw,
   resolveNextFundingSettlement as resolveNextFundingSettlementRaw
-} from './funding.mjs';
+} from './funding.ts';
 import {
   formatCompactUsd as formatCompactUsdRaw,
   formatPerpChangePct as formatPerpChangePctRaw,
   formatPerpPx as formatPerpPxRaw,
   formatPerpVolumeUsd as formatPerpVolumeUsdRaw
-} from './format.mjs';
-import { buildOrderbookView as buildOrderbookViewRaw } from './orderbook.mjs';
+} from './format.ts';
+import { buildOrderbookView as buildOrderbookViewRaw } from './orderbook.ts';
 import type { HlAccountState, HlPerpMarket } from './hl-market-data.ts';
 
 /** 价格格式化端口（旧层 formatPerpPx）。 */

@@ -2,7 +2,7 @@
 // 覆盖：协议 API 形状、注入脚本逐字节确定性、EVM 风险解码、命名空间路由与签名前置闸门。
 // 全部直接调用真实模块函数并断言运行结果，不做源码字符串扫描。
 import { describe, it, expect, vi } from 'vitest';
-import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.mjs';
+import { DAPP_PROTOCOL } from '../../src/domain/dapp/protocol.ts';
 import { buildInjectedProviderScript, DEFAULT_WALLET_ICON } from '../../src/infra/dapp/injected-provider.mjs';
 import { DAPP_CATALOG } from '../../src/domain/wallet/dapp-catalog.mjs';
 import { decodeEvmApprovalCalldata, pruneEip712Types, resolveEvmChainByIdOrKey } from '../../src/chains/evm/dapp-request.ts';

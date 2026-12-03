@@ -6,7 +6,7 @@
 // - 触摸/十字线/长按交互在 ../domain/perps/chart-controller.ts。
 // 本模块只做「State → Domain → DOM / Preact 舞台」的适配，端口全部由调用方注入。
 
-import * as perpsDomain from '../../domain/perps/index.mjs';
+import * as perpsDomain from '../../domain/perps/index.ts';
 import {
   resolvePerpChartWindow,
   formatPerpCandleTime as domainFormatPerpCandleTime,

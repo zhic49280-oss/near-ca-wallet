@@ -12,7 +12,7 @@
 // 类型口径：端口返回的转账结果只读 `txHash` / `feeBtc`（缺失时 requireTxHash 在运行时抛稳定码），
 // 金额一律沿用调用方传入的 `exact` 字符串与 `Number` 口径，本模块不做任何换算或兜底假值。
 
-import { parsePerpAmountInput as parsePerpAmountInputRaw } from './funding.mjs';
+import { parsePerpAmountInput as parsePerpAmountInputRaw } from './funding.ts';
 import type { PerpFormatBal, PerpFundingEntry, PerpFundingQuote, PerpTranslate } from './funding-view.ts';
 import {
   describePerpArbDepositState,

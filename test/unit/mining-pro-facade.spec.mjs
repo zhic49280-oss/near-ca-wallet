@@ -1,9 +1,9 @@
-// 真实行为测试：Deep Mining Pro 组合根（原 legacy/modules/mining-pro.mjs）→ src/domain/mining/index.mjs。
+// 真实行为测试：Deep Mining Pro 组合根（原 legacy/modules/mining-pro.mjs）→ src/domain/mining/index.ts。
 // 只测装配契约（16 键、函数同一份实现、收藏 storage 端口注入），不重复测各 Domain/Chains 单元。
 import { describe, it, expect } from 'vitest';
-import { createMiningProApi } from '../../src/domain/mining/index.mjs';
-import { SAVED_MINERS_STORAGE_KEY, PRLSCAN_TX_EXPLORER_BASE } from '../../src/domain/mining/constants.mjs';
-import { formatHashrate, buildExplorerTxUrl } from '../../src/domain/mining/format.mjs';
+import { createMiningProApi } from '../../src/domain/mining/index.ts';
+import { SAVED_MINERS_STORAGE_KEY, PRLSCAN_TX_EXPLORER_BASE } from '../../src/domain/mining/constants.ts';
+import { formatHashrate, buildExplorerTxUrl } from '../../src/domain/mining/format.ts';
 
 const ADDR_A = 'prl1pr6yuq8u2r95wjzzgpdy8cpnncpl7l8zgy6x5q0367pnc53s2famqg7pt74';
 

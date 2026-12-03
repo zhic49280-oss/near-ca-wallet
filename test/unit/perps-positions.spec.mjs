@@ -7,7 +7,7 @@ import {
   resolvePerpLeverageBounds,
   clampPerpLeverage,
   resolvePerpPositionsPanelVisibility
-} from '../../src/domain/perps/positions.mjs';
+} from '../../src/domain/perps/positions.ts';
 
 describe('perps position metrics', () => {
   it('uses 1/(2*maxLeverage) maintenance margin and matches the 10x isolated case', () => {

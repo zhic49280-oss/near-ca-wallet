@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createEarnController, buildEarnActionAuthLabel, buildEarnPoolViewModel } from '../../src/domain/earn/index.ts';
-import { createPerpCoreController } from '../../src/domain/perps/index.mjs';
+import { createPerpCoreController } from '../../src/domain/perps/index.ts';
 import { createTokenPickerController, createQrScannerController } from '../../src/domain/wallet/index.mjs';
-import { createSolRentController, createMiningController, createTxFlowUiController } from '../../src/domain/tools/index.mjs';
+import { createSolRentController, createMiningController, createTxFlowUiController } from '../../src/domain/tools/index.ts';
 
 const t = (zh) => zh;
 const formatBal = (v, d = 4) => (Number.isFinite(Number(v)) ? Number(Number(v).toFixed(d)).toString() : '--');
@@ -273,7 +273,7 @@ describe('Token picker & QR scanner controllers (src/domain/wallet/picker-qr-con
   });
 });
 
-describe('Tools UI & TxFlow controllers (src/domain/tools/tools-ui-controller.mjs)', () => {
+describe('Tools UI & TxFlow controllers (src/domain/tools/tools-ui-controller.ts)', () => {
   it('SolRentController handles scan, burn confirmation, and executeReclaim', async () => {
     const toasts = [];
     let confirmedBurn = false;

@@ -5,15 +5,15 @@ import {
   summarizePerpBatchAction,
   resolvePerpLeverageUpdate,
   resolvePerpPositionLeveragePrefs
-} from '../../src/domain/perps/positions.mjs';
-import { resolvePerpTpSlRefPx, validatePerpPositionTpSl, validatePerpTpSlPrices } from '../../src/domain/perps/tpsl.mjs';
+} from '../../src/domain/perps/positions.ts';
+import { resolvePerpTpSlRefPx, validatePerpPositionTpSl, validatePerpTpSlPrices } from '../../src/domain/perps/tpsl.ts';
 import {
   resolvePerpFundingOpenTarget,
   resolvePerpFundingSheetView,
   classifyPerpDepositStatus,
   parsePerpAmountInput,
   floorPerpMaxAmount
-} from '../../src/domain/perps/funding.mjs';
+} from '../../src/domain/perps/funding.ts';
 
 describe('perps position exit / batch plan (163 trade slice)', () => {
   const positions = [

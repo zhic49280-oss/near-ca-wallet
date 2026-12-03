@@ -1,5 +1,5 @@
 // Domain 装配的 Hyperliquid 服务：唯一实现位于 src/chains/hyperliquid + src/domain/perps。
-import { createHyperliquidApi } from '../../domain/perps/hl-service.mjs';
+import { createHyperliquidApi } from '../../domain/perps/hl-service.ts';
 import { legacyHostPort } from './host-ports.mjs';
 
 const api = createHyperliquidApi({

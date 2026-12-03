@@ -1,5 +1,5 @@
 // UI 层 · Perps 盘口 / 概览 / 票面适配（原 src/app/legacy/modules/perps-orderbook.mjs 的最终落点）。
-import * as perpsDomain from '../../domain/perps/index.mjs';
+import * as perpsDomain from '../../domain/perps/index.ts';
 import { createPerpOrderbookRenderers, setInputValIfIdle } from './perps-orderbook-render.mjs';
 
 /** 同一份 Domain 命名空间（宿主可用 resolveDomainFn 注入过渡期覆盖门面）。 */

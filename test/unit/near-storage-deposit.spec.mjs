@@ -7,7 +7,7 @@ import {
   planStorageKeyDeposits,
   minNearGasForReclaim,
   normalizeReclaimContracts
-} from '../../src/domain/tools/near-storage.mjs';
+} from '../../src/domain/tools/near-storage.ts';
 
 describe('字节 → 存储押金（1 字节 = 1e19 yocto）', () => {
   it('单价常量与逐字节换算', () => {

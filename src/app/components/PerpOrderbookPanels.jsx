@@ -1,7 +1,7 @@
 import { h, Fragment } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { useI18n } from '../store/useWalletStore.js';
-import { buildOrderbookHeaderView, buildPerpFundingCountdownView } from '../../domain/perps/index.mjs';
+import { buildOrderbookHeaderView, buildPerpFundingCountdownView } from '../../domain/perps/index.ts';
 
 /**
  * 盘口头部/中间价/买卖占比条/资金费率倒计时：旧分片 162 只下发明细数据（原始 orderbook +

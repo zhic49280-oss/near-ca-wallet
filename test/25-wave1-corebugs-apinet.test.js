@@ -149,7 +149,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
   assert.equal(stakeCtrl.isActionBusy(), false);
   assert.ok(stakeEvents.indexOf('actionBusy:true') < stakeEvents.lastIndexOf('auth'));
 
-  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.mjs');
+  const { createSolRentController } = require('../src/domain/tools/tools-ui-controller.ts');
   const rentEvents = [];
   let releaseRentAuth;
   const rentCtrl = createSolRentController({
@@ -177,7 +177,7 @@ test('Item 6: Re-entrancy locks are acquired BEFORE verifySecurityAuthAsync in a
 
   // 163 永续交易动作的防重入忙态锁已迁入 Domain（createPerpTradeActions）：
   // 真实行为断言全部 7 个入口在 verifyAuth 之前即持有忙态锁，且结束后释放。
-  const perpsDomain = require('../src/domain/perps/index.mjs');
+  const perpsDomain = require('../src/domain/perps/index.ts');
   const perpSt = {
     perp: {
       side: 'long',

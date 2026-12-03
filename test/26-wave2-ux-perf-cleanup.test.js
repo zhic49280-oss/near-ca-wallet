@@ -52,7 +52,7 @@ test('Item 11-15: toUserFriendlyError mappings, jargon sanitization, and unified
 // INVARIANT(B)：style.css 在 Node 无渲染引擎可执行；扫描即目标（布局/触控/零 CLS 不变量）。
 test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibility poll, CSS & sheet-handle drag', () => {
   // 均线缓存/十字线布局与 SVG 十字线增量更新已下沉 Domain（src/domain/perps/chart*.mjs）：校验真实行为。
-  const chartDomain = require('../src/domain/perps/index.mjs');
+  const chartDomain = require('../src/domain/perps/index.ts');
   const rows = [
     { t: 1, o: 1, h: 2, l: 1, c: 1, v: 1 },
     { t: 2, o: 1, h: 2, l: 1, c: 2, v: 1 }
@@ -101,7 +101,7 @@ test('Item 16-19: Perp chart MA cache & overlay scrub, allMids throttle, visibil
   assert.ok(layout.vLine.x1 > 6 && layout.vLine.x1 < 354, 'crosshair X must land inside the plot area');
   assert.equal(layout.priceText, '2.0000');
 
-  const { createPerpLiveController } = require('../src/domain/perps/index.mjs');
+  const { createPerpLiveController } = require('../src/domain/perps/index.ts');
   let markPx = 60000;
   let notifies = 0;
   let evals = 0;

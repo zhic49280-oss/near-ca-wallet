@@ -5,13 +5,13 @@ import {
   formatFundingCountdown,
   formatFundingRate,
   describeFundingPayer
-} from '../../src/domain/perps/funding.mjs';
+} from '../../src/domain/perps/funding.ts';
 import {
   evaluatePerpOneClickDeposit,
   evaluatePerpArbDeposit,
   evaluatePerpWithdraw,
   computePerpDepositFeeWarning
-} from '../../src/domain/perps/transfer.mjs';
+} from '../../src/domain/perps/transfer.ts';
 
 describe('perps funding schedule', () => {
   it('settles on the next epoch-aligned boundary for hourly funding', () => {

@@ -2,8 +2,8 @@
 // 覆盖：Domain 已知答案（0.5 tick 累计）、盘口兜底 DOM 落笔、强制刷新编排、
 // 切币进入交易页、资金 sheet 视图透传、Max 取整、Domain 缺失时 fail-closed、零 DOM 倒计时兜底。
 import { afterEach, describe, expect, it } from 'vitest';
-import * as perpsDomain from '../../src/domain/perps/index.mjs';
-import { groupOrderbookLevels } from '../../src/domain/perps/orderbook.mjs';
+import * as perpsDomain from '../../src/domain/perps/index.ts';
+import { groupOrderbookLevels } from '../../src/domain/perps/orderbook.ts';
 import { isRealDomNode } from '../../src/app/components/realDom.js';
 import { createPerpsOrderbookFeature } from '../../src/app/store/perps-orderbook.mjs';
 import { createPerpsTradeFeature } from '../../src/app/store/perps-trade.mjs';

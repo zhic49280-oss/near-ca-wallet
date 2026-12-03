@@ -726,7 +726,7 @@ test('v6.25 Two-Stage Perp Overview, Search+Sort Filter Fix, Real Maker/Taker Fe
 
     // 市场 sheet 的筛选/排序/行渲染由 Domain（filterAndSortPerpMarketSheet）+ Preact（PerpMarketsSheetPanel）单源负责；
     // 旧分片只把搜索/筛选同步进 state 并下发挂载，绝不再拼行 HTML（否则双重渲染）。
-    const { filterAndSortPerpMarketSheet } = require('../src/domain/perps/markets.mjs');
+    const { filterAndSortPerpMarketSheet } = require('../src/domain/perps/markets.ts');
     const filterSheet = (query, filter) => filterAndSortPerpMarketSheet({
       markets: state.perp.markets,
       query,
