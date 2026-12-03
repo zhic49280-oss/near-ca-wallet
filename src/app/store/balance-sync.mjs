@@ -6,8 +6,8 @@
 // 宿主依赖由 store/wallet-host.mjs 装配注入；模块不再向 globalThis 发布桥。
 
 import * as balanceSyncDomain from '../../domain/wallet/balance-sync.mjs';
-import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.mjs';
-import * as balanceAggregate from '../../domain/wallet/balances.mjs';
+import * as balanceSyncFlow from '../../domain/wallet/balance-sync-flow.ts';
+import * as balanceAggregate from '../../domain/wallet/balances.ts';
 import { legacyHostPort } from './host-ports.mjs';
 
 let _host = null;

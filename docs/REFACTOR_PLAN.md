@@ -104,6 +104,13 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P10 · Domain/wallet 余额与引导四模块迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-1-d909b30b`）**：
+  - 迁移文件：`balances.mjs→balances.ts`（390→582 行）、`balance-sync-flow.mjs→balance-sync-flow.ts`（479→818）、`onboarding-flow.mjs→onboarding-flow.ts`（399→668）、`navigation-flow.mjs→navigation-flow.ts`（244→407，按卡片 <300 行一并做）。
+  - 新增 `src/domain/wallet/package.json {"type":"module"}`：仓库根是 commonjs，Node 24 原生加载 `.ts` 会按 CJS 解析。实测证据：文件缺失时 `import('./src/domain/wallet/balances.ts')` 报 `Unexpected token 'export'`（并提示需最近 package.json `type:module`），补上后 `balances.ts` / `navigation-flow.ts` 均可直接 import。
+  - 类型面：`ChainSyncStatus` / `TokenQuery` / `VaultToken` / `SyncTarget` / `NormalizedChainResult`（失败链 `native:null` / `tokens:[]` / `isLive:false`）/ `WalletBalanceHost`、`BalanceSyncState` / `PriceIndexCache` / `SyncSummary` / `BalanceRefreshPorts` / `OptimisticSpendPorts` / `BalanceSyncPriceFacade`、`WalletRecordPayload` / `OnboardingStateLike` / `OnboardingFlowPorts` / `WalletRemovalPlan` / `WalletSwitchResetPlan`、`NavigationState` / `SheetDragSession` / `NavTransitionPlan` / `NavigationFlowPorts`。零 `any` / `@ts-ignore` / `@ts-nocheck`；端口调用一律保留旧 `typeof fn === 'function'` 守卫语义（`invoke()` 助手），跨 `.mjs` 动态名字桥（`obCall` / `uiNavCall`）用 `keyof` 约束名字。
+  - specifier 改造（12 个文件）：`src/app/store/{balance-sync,swap-ui,onboarding,navigation,navigation-host}`、`src/domain/wallet/index.mjs`（import + export 双处 8 行）与 7 个 `test/unit`；三种形式（`./x.mjs`、`../../domain/wallet/x.mjs`、`safeRequire('./domain/wallet/x.mjs')`）全仓残留 0（仅 docs 历史记录保留旧名）。
+  - 行为对拍：同载 HEAD `21cae11` 的 `.mjs` 与新 `.ts`，110 组入参（EVM 查询列去重/非法地址/哨兵、SPL mint、扇出目标顺序与能力开关、六类链结果整形的信封/裸值/真实 0/字符串/`splFetchFailed`、写回与对账回调、价格索引与别名、TVL 格式化 zh/en、刷新全流程 27 条回调日志 + 7 条结果 + 汇总、并发闸门/陈旧守卫/抛错分支、乐观扣款、引导创建/导入/切换/删除/备份、导航开合/滚动锁/拖拽 7px 死区）序列化结果 **0 差异**；四模块导出名集合 18/20/7/6 与迁移前逐一一致。
+  - 自查抓到真 bug：初版 `reconcileWalletChainBalance` 里把 `liveBalance` 写成 `Number(liveBalance)`，把「抓取失败 null」变成 `0`（金额语义红线）；已改回透传原始值，`test/unit/legacy-balance-sync-esm.spec.mjs` 的 `reconcileFetchedChainBalance(wallet,'prl',null) === null` 用例转绿，对拍新增 null/undefined/缺 chainKey 三组边界仍 0 差异。
 - **P9 · Chains/EVM 四模块 + Infra 底层五模块迁移 TypeScript（2026-12-03，并行两支子代理，主仓复核合并 `84200d6`/`5bd9498`）**：
   - Infra：`crypto/{encoding,hash,bip39,derive}` 与 `storage/local-store` 迁 TS，新增 `src/infra/{crypto,storage}/package.json {"type":"module"}`；行数 encoding 390、hash 374、bip39 343、derive 212、local-store 201。
   - Chains/EVM：`transfer`(360→552)、`dex-quote`(331→619)、`dex-exec`(301→583)、`contracts-host`(288→776) 迁 TS，新增 `src/chains/evm/package.json`；两个文件已过旧 600 行线但在新的 1200 行硬限内。

@@ -1,5 +1,5 @@
 // 真实行为测试：020-navigation → src/app/store/navigation.mjs（legacy 分片只剩薄桥）。
-// 直接调用真实模块 + 真实 Domain（src/domain/wallet/navigation-flow.mjs + src/domain/ui/navigation.mjs），
+// 直接调用真实模块 + 真实 Domain（src/domain/wallet/navigation-flow.ts + src/domain/ui/navigation.mjs），
 // 断言面板开合/滚动锁/语言切换与跨分片共享状态（_sendCrossQuoteTimer / resetFormFields / 备份态 / DApp 审批）的真实接线。
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRequire } from 'node:module';
@@ -15,7 +15,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 // 与旧分片同一解析基准：拼接产物 src/<name>.js 所在目录。
 const safeRequire = createRequire(path.join(ROOT, 'src', 'ui-controller.js'));
-const navigationFlow = safeRequire('./domain/wallet/navigation-flow.mjs');
+const navigationFlow = safeRequire('./domain/wallet/navigation-flow.ts');
 const uiNav = safeRequire('./domain/ui/navigation.mjs');
 
 function makeClassList() {

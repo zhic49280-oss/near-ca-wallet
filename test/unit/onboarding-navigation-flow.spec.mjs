@@ -8,7 +8,7 @@ import {
   isBackupSecretBlocked,
   applyWalletSwitchResetToState,
   createOnboardingController
-} from '../../src/domain/wallet/onboarding-flow.mjs';
+} from '../../src/domain/wallet/onboarding-flow.ts';
 import {
   SHEET_SCROLL_RESET_TARGETS,
   createNavigationState,
@@ -16,7 +16,7 @@ import {
   computeNextLanguage,
   applySheetStateClearToState,
   createNavigationController
-} from '../../src/domain/wallet/navigation-flow.mjs';
+} from '../../src/domain/wallet/navigation-flow.ts';
 
 const require = createRequire(import.meta.url);
 const validateRealMnemonic = require('../../src/app-bundle.js').infra.crypto.validateMnemonic;

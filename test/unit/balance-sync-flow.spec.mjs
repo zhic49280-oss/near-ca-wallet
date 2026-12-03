@@ -16,7 +16,7 @@ import {
   runBalanceRefreshFlow,
   runOptimisticChainSpendFlow,
   reconcileWalletChainBalance
-} from '../../src/domain/wallet/balance-sync-flow.mjs';
+} from '../../src/domain/wallet/balance-sync-flow.ts';
 
 const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
