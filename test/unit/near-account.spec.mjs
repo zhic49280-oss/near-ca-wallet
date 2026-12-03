@@ -1,7 +1,7 @@
-// Chains 层 · NEAR 账户适配（src/chains/near/account.mjs）真实行为测试。
+// Chains 层 · NEAR 账户适配（src/chains/near/account.ts）真实行为测试。
 // 只调用模块对外导出的函数 + 模拟 RPC 节点；不读源码文本、不做字符串断言。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import * as accountMod from '../../src/chains/near/account.mjs';
+import * as accountMod from '../../src/chains/near/account.ts';
 import * as chainsShared from '../../src/chains/shared/index.mjs';
 import { createNearContractsHost } from '../../src/chains/near/contracts-host.mjs';
 import { createNearRefDexContractsHost } from '../../src/chains/near/refdex-contracts-host.mjs';
@@ -9,7 +9,7 @@ import * as infraMod from '../../src/infra/index.mjs';
 import * as cryptoMod from '../../src/infra/crypto/index.mjs';
 import * as amountsDomain from '../../src/domain/amounts/index.mjs';
 
-vi.mock('../../src/chains/near/account.mjs', { spy: true });
+vi.mock('../../src/chains/near/account.ts', { spy: true });
 import {
   NearAccountError,
   classifyNearRpcResponse,
@@ -26,7 +26,7 @@ import {
   shapeNearSignerCredentials,
   summarizeNearAccount,
   viewNearContractCall
-} from '../../src/chains/near/account.mjs';
+} from '../../src/chains/near/account.ts';
 import {
   base58Encode,
   concatBytes,
@@ -36,7 +36,7 @@ import {
   encodeU64LE,
   encodeU128LE,
   sha256Bytes
-} from '../../src/chains/near/transfer.mjs';
+} from '../../src/chains/near/transfer.ts';
 
 const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function base58(bytes) {

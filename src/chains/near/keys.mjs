@@ -14,7 +14,7 @@ import {
   extractEd25519Seed,
   sha256Bytes,
   signEd25519
-} from './transfer.mjs';
+} from './transfer.ts';
 import {
   FULL_ACCESS_SENTINEL,
   NearKeysError,

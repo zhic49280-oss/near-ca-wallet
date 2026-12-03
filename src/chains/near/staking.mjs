@@ -3,7 +3,7 @@
 // 不负责：余额/预算前置校验、签名广播（调用方注入）、池子展示字段、双语文案。
 // 说明：这里只构造 `signAndSendNearFunctionCall` 的调用参数（纯函数），不发起任何网络请求。
 
-import { NEAR_EXPLORER_TX } from './transfer.mjs';
+import { NEAR_EXPLORER_TX } from './transfer.ts';
 
 export class NearStakeError extends Error {
   constructor(code, message, details = {}) {

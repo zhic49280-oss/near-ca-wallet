@@ -3,7 +3,7 @@
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
 
 import * as stakingMetricsModule from './staking-metrics.mjs';
-import * as stakingExecModule from './staking-exec.mjs';
+import * as stakingExecModule from './staking-exec.ts';
 import * as nearKeysModule from './keys.mjs';
 
 export function createNearStakingContractsHost(opts, peers) {

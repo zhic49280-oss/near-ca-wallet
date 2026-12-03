@@ -11,7 +11,7 @@ import {
   deleteNearAccessKey,
   rotateNearAccessKey
 } from '../../src/chains/near/keys.mjs';
-import { base58Encode } from '../../src/chains/near/transfer.mjs';
+import { base58Encode } from '../../src/chains/near/transfer.ts';
 
 const PKCS8_ED25519_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 const BLOCK_HASH = base58Encode(new Uint8Array(32).fill(7));

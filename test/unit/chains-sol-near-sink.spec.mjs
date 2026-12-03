@@ -28,7 +28,7 @@ import {
   nearYoctoToNumber,
   planNearFtTransferStorage
 } from '../../src/chains/near/ft-transfer.mjs';
-import { shapeNearBatchOutcome } from '../../src/chains/near/actions.mjs';
+import { shapeNearBatchOutcome } from '../../src/chains/near/actions.ts';
 import { encodeBase58 } from '../../src/chains/utils/bytes.mjs';
 
 const engine = cryptoMod.crypto;

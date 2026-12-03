@@ -9,7 +9,7 @@ import {
   encodeU128LE,
   parseNearAmountToYocto,
   sha256Bytes
-} from '../../src/chains/near/transfer.mjs';
+} from '../../src/chains/near/transfer.ts';
 
 const ZERO_HASH = base58Encode(new Uint8Array(32).fill(7));
 

@@ -5,7 +5,7 @@ import {
   encodeBorshString,
   encodeNearPublicKey,
   encodeU64LE
-} from './transfer.mjs';
+} from './transfer.ts';
 
 export class NearKeysError extends Error {
   constructor(code, message, details = {}) {

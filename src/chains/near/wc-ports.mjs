@@ -1,5 +1,5 @@
 // Chains · WalletConnect NEAR 端口（Domain 计划对象 → 真实签名 / 广播）。
-// 安全边界：钱包记录的私钥只在 chains/near/account.mjs 的 shapeNearSignerCredentials 与本文件内
+// 安全边界：钱包记录的私钥只在 chains/near/account.ts 的 shapeNearSignerCredentials 与本文件内
 // 交给 sendNearActions（同层）消费；返回给调用方的只有签名 / FinalExecutionOutcome，不含任何密钥字段。
 // 这样旧分片 230 不再需要 getWalletNearSignerCredentials().privateKeyStr 透传给旧 contracts 层。
 import {
@@ -7,7 +7,7 @@ import {
   sendNearActions,
   shapeNearBatchOutcome,
   shapeNearSignerCredentials
-} from './account.mjs';
+} from './account.ts';
 
 /** 交给 WC 签名器的凭据视图：只含账户名与公钥（私钥由签名器直接从 wallet 取）。 */
 function publicCredentials(view) {
