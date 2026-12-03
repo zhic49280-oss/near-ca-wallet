@@ -95,7 +95,8 @@ test('v6.24 UI & UX Fixes: kPEPE/kBONK/kSHIB perp icon normalization preserves k
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
   const perpHtml = [
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
-    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
   ].join('\n');
   assert.equal(uiController.togglePerpTpSl, undefined, 'Dead togglePerpTpSl function must remain removed');
 });
@@ -851,7 +852,8 @@ test('v6.26 OKX Default-On K-Line Chart, Full HIP-3 Icon Resolution & Scrollabil
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
   const perpHtml = [
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
-    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
   ].join('\n');
   assert.equal(/id="perp-chart-wrap"[^>]*\bhidden\b/.test(perpHtml), false, '#perp-chart-wrap must not start hidden');
 
@@ -1017,7 +1019,8 @@ test('v6.28 Perp Order Ticket Cleanup: remove redundant 0 Gas row while keeping 
   // Perps 视图标记可能位于 PerpsView.jsx 或其 Preact 子组件 PerpDetailPanels.jsx（下单区），两处合并校验。
   const perpHtml = [
     fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'views', 'PerpsView.jsx'), 'utf8'),
-    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8')
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpDetailPanels.jsx'), 'utf8'),
+    fs.readFileSync(path.join(ROOT_DIR, 'src', 'app', 'components', 'PerpOrderTicketColumn.jsx'), 'utf8')
   ].join('\n');
   // 不变量（亡灵代码回潮门禁）：已删的 0 Gas 行相关文案/类名不得回归订单票。
   for (const removed of ['perp.gasLabel', 'perp.gasZeroVal', '0 Gas', 'perp-meta-cell-full']) {
