@@ -5,10 +5,10 @@ import {
   getContractsDomainPorts,
   registerContractsDomainPorts
 } from '../../chains/shared/contracts-surface.ts';
-import * as amountsBalanceGuard from '../../domain/amounts/balance-guard.mjs';
-import * as amountsBaseUnits from '../../domain/amounts/base-units.mjs';
-import * as amountsGasPlan from '../../domain/amounts/gas-plan.mjs';
-import * as amountsGasService from '../../domain/amounts/gas-estimate-service.mjs';
+import * as amountsBalanceGuard from '../../domain/amounts/balance-guard.ts';
+import * as amountsBaseUnits from '../../domain/amounts/base-units.ts';
+import * as amountsGasPlan from '../../domain/amounts/gas-plan.ts';
+import * as amountsGasService from '../../domain/amounts/gas-estimate-service.ts';
 import * as limitExecute from '../../domain/limit/execute.mjs';
 import * as earnExecute from '../../domain/earn/index.mjs';
 import * as earnMetrics from '../../domain/earn/metrics.mjs';

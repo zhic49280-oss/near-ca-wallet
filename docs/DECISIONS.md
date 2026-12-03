@@ -2269,3 +2269,14 @@
   4. **不靠调大超时掩盖**：先前的 20 s 等待已回滚，E2E 恢复原有预算；修复后连续 2 次全量 `npm test` 无超时。
 - **验证**：新增 `test/unit/perp-refresh-timeout.spec.mjs`（5 例）；去掉首屏导出→工厂用例红，去掉死线→两个「永挂」用例 20 s 超时，恢复后全绿；`npm run check` 261 文件 / 3,495 例 + node 357 例全绿。
 - **风险**：`src/infra/boot.mjs` 变大 4 KB（首屏仍在 1.23 MB 量级，可接受）；若后续新增「tab 数据通路依赖某功能包注册的端口」，按同一红线先补进 boot 出口。
+
+## 2026-12-03：Domain 层金额/手续费/Gas 五个模块迁移 TypeScript（`src/domain/amounts/`）
+
+- **背景**：Chains 层 core contracts 已用 `.ts` 收口后，Domain 层金额面（十进制↔最小单位、余额前置校验、Max/Gas 抵扣计划、链级费用计划、Gas 估值服务）仍是弱类型，是「签名金额算错也没人拦」的最大盲区；这 5 个模块被 `src/app`、`src/chains`、`src/infra`、`test` 共 20+ 处引用，是迁移收益最高的一批。
+- **决定**：
+  1. **只改类型、不改数据形状**：`base-units` / `balance-guard` / `fee-plan` / `gas-plan` / `gas-estimate-service` 改 `.ts`，最小单位仍是整数字符串或 bigint、人性化单位仍是 number，函数签名与导出名逐字不变；`index.mjs` 保留（它是聚合出口 + `publishExecutionBridge` 过渡桥，本身无逻辑），只把 specifier 改成 `.ts`。
+  2. **类型从真实边界长出来**：金额入参用 `AmountInput`/`BaseUnitsInput`/`BigIntInput` 描述「字符串/数字/bigint/空值」的真实来源（旧层既传 `'1.5'` 也传 `1.5`、decimals 可能是 token 元数据里的字符串），不用 `any`、不加 `@ts-nocheck`/`@ts-ignore`；只有两处边界用显式断言：`new Error(...) as InsufficientBalanceError`（错误对象要被下游按 `code` 读）与 `baseUnitsNumberOf()`（bigint 输入不会走 `baseUnitsToNumber` 的 null 分支）。
+  3. **保留 `src/domain/amounts/package.json`（`{"type":"module"}`）**：与 `src/chains/shared` 同因同解 —— 仓库根是 commonjs，Node 24 原生加载 `.ts` 会按 CJS 解析并报 `Unexpected token 'export'`；实测 `require('./src/domain/amounts/base-units.ts')` 在加该文件前失败、加后返回 `toBaseUnits('1.5',6)==='1500000'`，`test/37` 的 require 链路依赖它。
+  4. **不新增测试、不改断言**：等价性用一次性对拍脚本验证（HEAD 的 5 个 `.mjs` 与迁移后 `.ts` 同载，447 组入参比对序列化结果含键顺序、错误对象 6 个字段，0 差异），脚本不进仓库；既有 vitest 3,490 例与 node 357 例作为回归网。
+- **结果**：`npm run typecheck` / `npm run build` / `npm run check` 全部 exit 0（check:deps 613 模块 0 违规、check:file-size OK、vitest 260 文件 3,490 例、node 357 例）；行数 91/191/294/554/542，均在 600 行硬上限内（`gas-plan.ts`、`gas-estimate-service.ts` 超 300 行告警，接近硬上限，后续新增逻辑应先拆分）。
+- **风险**：① 类型检查只覆盖 13 个 `.ts`（`checkJs:false`），`.mjs` 调用方传入的非法形状不会被 tsc 发现，仍需「先校验余额再发请求」的既有运行期守卫兜底；② `gas-plan.ts` 554 行 / `gas-estimate-service.ts` 542 行距 600 硬上限只剩 50 行余量；③ 既有 E2E 时序抖动（`test/91` E2E 28 全量串跑偶发 8 s 等行超时）与本次改动无关，单跑与重跑全量均绿。

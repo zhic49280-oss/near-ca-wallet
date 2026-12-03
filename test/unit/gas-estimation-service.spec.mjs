@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createGasEstimationService } from '../../src/domain/amounts/gas-estimate-service.mjs';
+import { createGasEstimationService } from '../../src/domain/amounts/gas-estimate-service.ts';
 
 function fakeEstimator(overrides = {}) {
   return {

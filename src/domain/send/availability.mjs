@@ -7,7 +7,7 @@ import { SEND_LIVE_GAS_TTL_MS, isNativeSendAsset, resolveSendDecimals, resolveSe
 import { resolveEffectiveSendBalance } from './gas-reconcile.mjs';
 import { evaluateSendAmountHint } from './preflight.mjs';
 import { formatSendGasFixText } from './errors.mjs';
-import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/fee-plan.mjs';
+import { computeExactMaxSpendable, formatMaxDecimalString } from '../amounts/fee-plan.ts';
 
 /** 钱包级 Gas 计划：walletKey 派生 + 实时缓存 + 链默认 buffer（旧层不再自己拼 key）。 */
 export function resolveWalletSendGasPlan({ asset = null, wallet = null, liveGasCache = null, buffers = {}, now = Date.now() } = {}) {

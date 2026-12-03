@@ -1,7 +1,7 @@
 // Domain 层 · Earn EVM 持仓整形（Aave V3 / Ethena sUSDe / ERC-4626 / stETH / kHYPE）。
 // 依赖规则：不得依赖 UI / Chains / Infra。RPC 读取、Multicall3 编码与字槽截取在调用方（Chains 端口）；
 // 本层只把已解码的原始值整形成持仓视图对象，阈值/状态/文案由这里统一决定，绝不用默认值伪造余额。
-import { baseUnitsToNumber } from '../amounts/base-units.mjs';
+import { baseUnitsToNumber } from '../amounts/base-units.ts';
 
 /** 各头寸的展示阈值（低于该值视为尘埃，不展示）。 */
 export const EVM_POSITION_DUST = Object.freeze({

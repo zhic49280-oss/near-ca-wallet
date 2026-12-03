@@ -1,7 +1,70 @@
 // Domain 层 · 金额格式化与原生 Gas 抵扣计划（纯函数）
 // 依赖规则：不得依赖 UI / Chains / Infra；contracts 与余额查询由调用方注入。
+//
+// 类型口径：金额字符串/数字保持迁移前的传参形状不变（类型只做编译期收窄，不改数据形状）；
+// 精确路径一律走注入的 contracts（toBaseUnits/fromBaseUnits）与 BigInt，绝不引入浮点近似。
 
-export function floorToDecimals(value, decimals = 6) {
+/** 金额输入（数字或十进制字符串；null/undefined 按缺失处理）。 */
+export type AmountLike = number | string | null | undefined;
+
+/** 小数位输入（token 元数据可能给字符串）。 */
+export type DecimalsInput = number | string | null | undefined;
+
+/** 最小单位输入（整数字符串/数字/bigint；null/undefined 表示缺失）。 */
+export type BaseUnitsInput = string | number | bigint | null | undefined;
+
+/** 注入的金额合约端口（真实实现是 Chains shared contracts 的换算函数与 Gas 缓冲表）。 */
+export interface AmountsContractsPort {
+  fromBaseUnits?: (baseStr: string, decimals: number) => string;
+  toBaseUnits?: (amountText: string, decimals: number) => string;
+  DEFAULT_GAS_BUFFERS?: Record<string, number> | null;
+}
+
+/** 最大可花费量（精确路径与浮点回退共用同一返回形状）。 */
+export interface MaxSpendableResult {
+  maxAmountStr: string;
+  maxAmountNum: number;
+  gasReserve: number;
+}
+
+/** 原生 Gas 抵扣判定结果：extra=额外扣、insufficient_balance=余额不足、insufficient_gas=Gas 不足。 */
+export type NativeFeeDeductMode = 'extra' | 'insufficient_balance' | 'insufficient_gas';
+
+export interface NativeFeeDeductPlan {
+  mode: NativeFeeDeductMode;
+  effectiveAmount: number;
+  totalInputAmount: number;
+  gasReserve: number;
+  maxSpendable: number;
+  maxSpendableStr: string;
+  avail: number;
+}
+
+export interface ComputeExactMaxSpendableParams {
+  balance?: AmountLike;
+  rawBaseUnits?: BaseUnitsInput;
+  decimals?: DecimalsInput;
+  isNative?: boolean;
+  gasReserve?: number | string | null;
+  exactFeeBaseUnits?: BaseUnitsInput;
+  contracts?: AmountsContractsPort | null;
+}
+
+export interface NativeFeeDeductPlanParams {
+  wallet?: unknown;
+  chain?: string | null;
+  amount?: AmountLike;
+  avail?: number | string | null;
+  isNative?: boolean;
+  gasBuffer?: number | string | null;
+  decimals?: DecimalsInput;
+  rawBaseUnits?: BaseUnitsInput;
+  exactFeeBaseUnits?: BaseUnitsInput;
+  contracts?: AmountsContractsPort | null;
+  getWalletChainNativeBalance?: ((wallet: unknown, chain: string) => number | string | null) | null;
+}
+
+export function floorToDecimals(value: AmountLike, decimals: DecimalsInput = 6): number {
   const n = Number(value);
   if (!Number.isFinite(n) || n <= 0) return 0;
   const dp = Math.max(0, Math.min(12, Math.floor(Number(decimals) || 6)));
@@ -9,7 +72,7 @@ export function floorToDecimals(value, decimals = 6) {
   return Number((Math.floor(n * factor + 1e-9) / factor).toFixed(dp));
 }
 
-export function plainDecimalFromNumber(num) {
+export function plainDecimalFromNumber(num: number | string): string {
   const s = String(num);
   if (!/[eE]/.test(s)) return s;
   const m = s.match(/^([+-]?)(\d+)(?:\.(\d*))?[eE]([+-]?\d+)$/);
@@ -25,14 +88,19 @@ export function plainDecimalFromNumber(num) {
   return sign + digits.slice(0, pointPos) + '.' + digits.slice(pointPos);
 }
 
-export function trimPlainDecimalZeros(str) {
+export function trimPlainDecimalZeros(str: AmountLike): string {
   const s = String(str || '').trim();
   if (!s) return '0';
   const out = s.includes('.') ? s.replace(/\.?0+$/, '') : s;
   return out || '0';
 }
 
-export function formatMaxDecimalString(amountNum, decimals = 6, rawBaseUnits = null, contracts = null) {
+export function formatMaxDecimalString(
+  amountNum: AmountLike,
+  decimals: DecimalsInput = 6,
+  rawBaseUnits: BaseUnitsInput = null,
+  contracts: AmountsContractsPort | null = null
+): string {
   const rawDec = (decimals === 0 || decimals === '0') ? 0 : (Number.isFinite(Number(decimals)) ? Number(decimals) : 6);
   const dec = Math.max(0, Math.min(24, Math.floor(rawDec)));
   if (
@@ -70,7 +138,7 @@ export function computeExactMaxSpendable({
   gasReserve = 0,
   exactFeeBaseUnits = null,
   contracts = null
-} = {}) {
+}: ComputeExactMaxSpendableParams = {}): MaxSpendableResult {
   const dec = Math.max(0, Math.min(24, Math.floor(Number(decimals) || 6)));
   const balNum = Number(balance);
   if (!isNative) {
@@ -134,14 +202,14 @@ export function resolveNativeFeeDeductPlan({
   exactFeeBaseUnits = null,
   contracts = null,
   getWalletChainNativeBalance = null
-} = {}) {
+}: NativeFeeDeductPlanParams = {}): NativeFeeDeductPlan {
   const amt = Number(amount);
   const bal = avail !== null && avail !== undefined
     ? Number(avail)
     : (wallet && chain && typeof getWalletChainNativeBalance === 'function'
       ? Number(getWalletChainNativeBalance(wallet, chain) || 0)
       : 0);
-  const buffers = (contracts && contracts.DEFAULT_GAS_BUFFERS) || {};
+  const buffers: Record<string, number> = (contracts && contracts.DEFAULT_GAS_BUFFERS) || {};
   const chainLower = String(chain || '').toLowerCase();
   const buf = (gasBuffer !== null && gasBuffer !== undefined && Number.isFinite(Number(gasBuffer)) && Number(gasBuffer) >= 0)
     ? Number(gasBuffer)

@@ -11,7 +11,7 @@ import {
   waitForPearlTransaction
 } from '../../chains/pearl/transfer.mjs';
 import { sortUtxosByValueDesc } from '../../chains/utxo/fee-plan.mjs';
-import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.mjs';
+import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.ts';
 
 // 旧层兼容：旧分片的 buildSignedPearlTaprootTx / pearlOutputScriptPubKey 通过 NearCAFramework 拿这些纯函数。
 export {

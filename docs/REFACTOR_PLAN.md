@@ -104,12 +104,21 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
-- **P4 · 修 perps 冷启动永久「正在加载」+ 取数死线（2026-12-03，`13c139d`）**：E2E 偶发超时先按"抖动"处理过一次，这次用运行时 trace 定位到真因并修掉。
+- **P5 · 修 perps 冷启动永久「正在加载」+ 取数死线（2026-12-03，`13c139d`）**：E2E 偶发超时先按"抖动"处理过一次，这次用运行时 trace 定位到真因并修掉。
   - 真因：`platform.infra` 首屏注册的是 `src/infra/boot.mjs`（213 导出），`createPerpRefreshRunner` 只在完整 infra（280 导出）里，完整 infra 由 `features/hub-tools.mjs` 在 boot 后约 250 ms 才异步注册。冷启动或机器忙时先切合约 tab，`refreshPerpDataAsync` 取不到 runner 直接 return，`markets` 永远为 0 且无重试。
   - 修复 1：`src/infra/boot.mjs` 首屏导出 `hyperliquid/perp-refresh.mjs`（约 +4 KB），runner 工厂始终可用。
   - 修复 2：`createPerpRefreshRunner` 增加 12 s 取数死线（`requestTimeoutMs`），请求挂住时 settle 为 null 并解锁 in-flight 去重，避免一次黑洞请求永久锁死后续刷新。
   - 修复 3：`switchTab` 把渲染编排与「是否刚加载」解耦；功能页在其它入口加载并提交过后，切回该 tab 仍跑一次渲染。
   - 验证（红→绿均实测）：去掉首屏 runner 导出 → 新用例失败；去掉死线 → 两个「永挂」用例 20 s 超时；修复后 `npm run check` 全绿（261 文件 / 3,495 例、node 357 例），连续 2 次 `npm test` 无超时。
+
+- **P4 · Domain amounts 迁移 TypeScript（2026-12-03，分支 `hermes-subagent/subagent-sa-0-adf9126f`，子代理 worktree 产出）**：Domain 层金额/手续费/Gas 五个实现模块迁到 `.ts`，运行期行为零变化，类型检查覆盖面从 Chains 合约面扩到 Domain 金额面。
+  - 迁移文件：`base-units.mjs→base-units.ts`（76→91 行）、`balance-guard.mjs→balance-guard.ts`（138→191）、`fee-plan.mjs→fee-plan.ts`（226→294）、`gas-plan.mjs→gas-plan.ts`（370→554）、`gas-estimate-service.mjs→gas-estimate-service.ts`（398→542）；`index.mjs` 保留（聚合出口 + `publishExecutionBridge` 过渡桥），只把 import/export specifier 改为 `.ts`。
+  - 类型面（真实边界，非 `any` 铺满）：`AmountInput` / `DecimalsInput` / `BaseUnitsInput` / `BigIntInput` / `BigIntLike` / `ChainKey` / `ChainAliasMap` / `WalletBalanceSnapshot` / `BalanceGuardParams` / `BalanceGuardResult` / `InsufficientBalanceError` / `AmountsContractsPort` / `MaxSpendableResult` / `NativeFeeDeductPlan` / `PrioritizationFeeEntry` / `SolanaDexFeePlan` / `EvmFeeEstimate` / `EvmDestDexFeeEstimate` / `Utxo` / `BtcFeePlan` / `PearlFeePlan` / `TokenLike` / `QuoteLike` / `NearGasRoute` / `NearStorageCheck` / `NearGasPlan` / `GasCacheEntry` / `GasEstimatorPort` / `GasEstimateResult` / `DestDexGasEstimateResult` / `GasEstimationServiceConfig`；金额形状不变（最小单位仍为整数字符串/bigint，人性化单位仍为 number）。
+  - specifier 改造（32 个文件）：`src/app/{composition/contracts-ports,composition/contracts-ports-boot,store/intents}`、`src/domain/{earn/execute,earn/positions,limit/execute,mining/format,send/availability,send/bitcoin-transfer,send/flow,send/input,send/pearl-transfer,send/preflight,swap/execution-relay,wallet/wc-request,tools/near-storage}`、`test/37-rpcgas-delegation.test.js` 与 14 个 `test/unit/*.spec.mjs`；全仓 `amounts/{base-units,balance-guard,fee-plan,gas-plan,gas-estimate-service}.mjs` 残留 0 处。
+  - 关键坑（已实测验证）：`src/domain/amounts/package.json`（`{"type":"module"}`）**必须存在** —— 仓库根是 commonjs，Node 24 走 `require('./x.ts')`/`import('./x.ts')` 时会把 `.ts` 当 CJS 解析并报 `Unexpected token 'export'`；加上目录级 ESM 声明后 `require` 与 ESM import 均正常（`test/37` 的 require 链路依赖此）。
+  - 行为等价性对拍（临时脚本，非提交物）：把 HEAD 的 5 个 `.mjs` 与迁移后 `.ts` 同时加载，按 447 组入参逐调用比对 `JSON.stringify`（含键顺序）与错误对象字段（message/code/zhMessage/enMessage/available/required），**0 处差异**；覆盖空值/非法字符串/字符串 decimals/`__proto__` 原型键/native 与 ERC-20 路径/UTXO coinbase 确认数/NEAR 路由 8×2×4 组合/Gas 服务端口缺失与抛错回退。
+  - 验证（worktree 实测）：`npm run typecheck` exit 0；`npm run build` exit 0（客户端 606 模块、`app-bundle.js` 2,709.99 kB、同步 14 assets/21 chunks）；`npm run check` exit 0（check:deps 613 模块 0 违规、check:file-size OK、tsc 0 error、vitest 260 文件 3,490 例、node 357 例含 Chrome E2E）。
+  - 已知偶发（同 P1 记录，非本次改动引入）：`test/91` 的 E2E 28 在全量串跑时两次卡在 8 s「perp overview rows」超时，单跑与重跑全量均通过（357/357），未改断言。
 
 - **P3 · core contracts 迁移 TypeScript（2026-12-03，`00c850b`，子代理 worktree 产出 + 主仓复核）**：Chains 层唯一对外合约面迁到 `.ts`，运行期行为零变化，类型检查接入门禁。
   - 迁移文件：`contracts.mjs→contracts.ts`（583 行）、`contracts-runtime.mjs→contracts-runtime.ts`（434）、`contracts-surface.mjs→contracts-surface.ts`（156）、`contracts-host-boot.mjs→contracts-host-boot.ts`（81）、`contracts-host.mjs→contracts-host.ts`（29）；specifier 全量改为 `./xxx.ts`（`src/chains/shared/{index,index-boot}`、`src/app/composition/{contracts-ports,contracts-ports-boot,nearca-ui,platform-ports,test-hooks}`、`src/chains/hyperliquid/signing`、4 个 `test/unit` 文件）。

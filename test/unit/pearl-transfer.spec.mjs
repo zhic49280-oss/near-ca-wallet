@@ -12,7 +12,7 @@ import {
   waitForPearlTransaction
 } from '../../src/chains/pearl/transfer.mjs';
 import { executePearlTransferOnChain } from '../../src/domain/send/pearl-transfer.mjs';
-import { decimalToBaseUnits, baseUnitsToNumber } from '../../src/domain/amounts/base-units.mjs';
+import { decimalToBaseUnits, baseUnitsToNumber } from '../../src/domain/amounts/base-units.ts';
 import { parseSegwitTx, sumOutputs } from './utxo-tx-helpers.mjs';
 
 const require = createRequire(import.meta.url);

@@ -2,7 +2,7 @@
 // 依赖规则：不 import UI / Chains / Infra；链默认 Gas 预留与主链余额由调用方注入。
 // 判定结果只给稳定 code + 参数，文案在 UI 用 t(zh, en) 生成。
 
-import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.mjs';
+import { resolveNativeFeeDeductPlan } from '../amounts/fee-plan.ts';
 
 export const SEND_PREFLIGHT_ERRORS = Object.freeze({
   AMOUNT_INVALID: 'SEND_AMOUNT_INVALID',

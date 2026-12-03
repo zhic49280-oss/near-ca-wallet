@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "types": []
   },
-  "include": ["src/chains/shared/contracts.ts", "src/chains/shared/contracts-runtime.ts", "src/chains/shared/contracts-host.ts", "src/chains/shared/contracts-host-boot.ts", "src/chains/shared/contracts-surface.ts"]
+  "include": ["src/chains/shared/contracts.ts", "src/chains/shared/contracts-runtime.ts", "src/chains/shared/contracts-host.ts", "src/chains/shared/contracts-host-boot.ts", "src/chains/shared/contracts-surface.ts", "src/domain/amounts/base-units.ts", "src/domain/amounts/balance-guard.ts", "src/domain/amounts/fee-plan.ts", "src/domain/amounts/gas-plan.ts", "src/domain/amounts/gas-estimate-service.ts"]
 }

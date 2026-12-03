@@ -6,7 +6,7 @@ import {
   formatMaxDecimalString,
   computeExactMaxSpendable,
   resolveNativeFeeDeductPlan
-} from '../../src/domain/amounts/fee-plan.mjs';
+} from '../../src/domain/amounts/fee-plan.ts';
 
 function contractsFor(decimals) {
   const pow = 10n ** BigInt(decimals);

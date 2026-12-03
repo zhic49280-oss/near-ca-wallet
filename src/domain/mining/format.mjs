@@ -2,7 +2,7 @@
 // 口径与旧 src/mining-pro.js 逐字一致：上游缺值一律 null / '--'，绝不回填 0 或假收益。
 // 依赖规则：只依赖同层 constants 与 Domain 的金额换算，不依赖 UI / Chains / Infra。
 
-import { toBaseUnits as decimalToBaseUnits } from '../amounts/base-units.mjs';
+import { toBaseUnits as decimalToBaseUnits } from '../amounts/base-units.ts';
 import {
   GRAINS_PER_PRL,
   HERO_HASHRATE_SCALE,

@@ -8,7 +8,7 @@ import {
   fromBaseUnits,
   normalizeDecimalInput,
   toBaseUnits
-} from '../../src/domain/amounts/base-units.mjs';
+} from '../../src/domain/amounts/base-units.ts';
 
 const require = createRequire(import.meta.url);
 const chain = require('../../src/app-bundle.js').contracts;

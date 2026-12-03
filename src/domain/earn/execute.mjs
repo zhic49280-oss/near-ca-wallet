@@ -2,7 +2,7 @@
 // 依赖规则：不得依赖 UI / Chains / Infra，也不接收私钥；RPC、签名、广播、存储押金与余额读取
 // 全部由调用方注入的端口完成。本模块只负责：池子校验、最低质押量/Gas/存储押金前置校验、
 // 步骤计划（顺序）与执行（校验真实 txHash，绝不伪造成功）。
-import { decimalToBaseUnits } from '../amounts/base-units.mjs';
+import { decimalToBaseUnits } from '../amounts/base-units.ts';
 
 export const WRAP_NEAR_CONTRACT = 'wrap.near';
 

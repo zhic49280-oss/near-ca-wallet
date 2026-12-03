@@ -4,7 +4,7 @@
 
 import { legacyHostPort } from './host-ports.mjs';
 import { shared } from './legacy-shared-state.mjs';
-import { fromBaseUnits as __amountsFromBaseUnits, toBaseUnits as __amountsToBaseUnits } from '../../domain/amounts/base-units.mjs';
+import { fromBaseUnits as __amountsFromBaseUnits, toBaseUnits as __amountsToBaseUnits } from '../../domain/amounts/base-units.ts';
 const root = globalThis;
 
 

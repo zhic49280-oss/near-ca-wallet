@@ -9,7 +9,7 @@ import {
   planBitcoinTransferFees,
   waitForBitcoinTransaction
 } from '../../chains/bitcoin/transfer.mjs';
-import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.mjs';
+import { baseUnitsToNumber, decimalToBaseUnits } from '../amounts/base-units.ts';
 
 // 旧层兼容：旧分片的 buildSignedBitcoinTaprootTx / bitcoinOutputScriptPubKey 通过 NearCAFramework 拿这些纯函数。
 export {

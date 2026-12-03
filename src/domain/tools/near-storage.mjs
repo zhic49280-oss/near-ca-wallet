@@ -293,7 +293,7 @@ export function describeNearStorageError(err, t) {
 // ==================== NEP-145 存储押金换算（字节 → yoctoNEAR） ====================
 
 /**
- * 协议存储单价：1 字节 = 10^19 yoctoNEAR（NEAR `storage_byte_cost` 口径，与 domain/amounts/gas-plan.mjs
+ * 协议存储单价：1 字节 = 10^19 yoctoNEAR（NEAR `storage_byte_cost` 口径，与 domain/amounts/gas-plan.ts
  * 的 NEAR_STORAGE_BYTES_YOCTO 同值同义；这里再导出一份常量名以便存储模块自洽，值只有一处真实来源）。
  */
 export const NEAR_STORAGE_BYTE_COST_YOCTO = 10n ** 19n;

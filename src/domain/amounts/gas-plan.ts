@@ -9,6 +9,9 @@
 //   isLive:false 的默认 buffer，绝不伪造「实时」数据）。
 //
 // 依赖规则：不得 import UI / Chains / Infra；链读取端口由调用方（旧分片）注入。
+//
+// 类型口径：最小单位一律 bigint（内部精确计算），人性化单位保持 number（返回给旧层展示/校验），
+// 与迁移前运行期形状逐字一致；类型仅做编译期收窄。
 
 export const GAS_DECIMALS_EVM = 18;
 export const GAS_DECIMALS_SOL = 9;
@@ -65,7 +68,181 @@ export const PEARL_MIN_FEE_GRAINS = 10000n;
 export const GAS_CACHE_TTL_MS = 15000;
 export const GAS_SPIKE_MULTIPLIER = 3;
 
-function toBigIntOrNull(value) {
+/** 大整数口径入参（缺值用 null/undefined 表示，绝不把缺失当 0）。 */
+export type BigIntInput = string | number | bigint | null | undefined;
+/** 带默认值的大整数入参（不接受 null：null 会让 BigInt() 抛错，与旧实现一致）。 */
+export type BigIntLike = string | number | bigint;
+/** 小数位入参（token 元数据可能给字符串）。 */
+export type DecimalsInput = number | string | null | undefined;
+
+/** Solana prioritization fee 条目（RPC getRecentPrioritizationFees 形状）。 */
+export interface PrioritizationFeeEntry {
+  prioritizationFee?: number | string | null;
+}
+
+/** Solana DEX 执行费计划（isLive=false 时 execLamports 是兜底预留）。 */
+export interface SolanaDexFeePlan {
+  isLive: boolean;
+  execLamports: bigint;
+  medianPriorityFee: number | null;
+}
+
+/** EVM 费用计划（we i 精确值 + 锁定后的 gasPrice/gasLimit）。 */
+export interface EvmFeeEstimate {
+  exactFeeWei: bigint;
+  gasPriceWei: bigint;
+  gasLimit: bigint;
+}
+
+/** 目标链 DEX 费用计划（无锁定价格返回）。 */
+export interface EvmDestDexFeeEstimate {
+  exactFeeWei: bigint;
+  gasLimit: bigint;
+}
+
+/** 可花费 UTXO（BTC/PRL 共用形状）。 */
+export interface Utxo {
+  txid?: string | null;
+  vout?: number | string | null;
+  value?: BigIntInput;
+  coinbase?: boolean;
+  confirmations?: number | string | null;
+  status?: { coinbase?: boolean } | null;
+}
+
+export interface BtcFeePlan {
+  exactFeeSats: bigint;
+  vbytes: number;
+  feeRateSatVb: number;
+}
+
+export interface PearlFeePlan {
+  exactFeeGrains: bigint;
+  vbytes: number;
+}
+
+/** 旧层 token 形状（blockchain/symbol/contractAddress），本层不读钱包/私钥。 */
+export interface TokenLike {
+  blockchain?: string | null;
+  symbol?: string | null;
+  contractAddress?: string | null;
+}
+
+/** 报价阶段（SMART_HUB_ROUTE 等复合路由用）。 */
+export interface QuoteStageLike {
+  type?: string | null;
+  chain?: string | null;
+}
+
+/** 报价数据中本层判定的字段。 */
+export interface QuoteLike {
+  compositeType?: string | null;
+  stages?: readonly QuoteStageLike[] | null;
+  routeSource?: string | null;
+  bestSource?: string | null;
+}
+
+/** NEAR Gas 路由分析结果。 */
+export interface NearGasRoute {
+  isSameChainNear: boolean;
+  isDirect1Click: boolean;
+  needsNearHub: boolean;
+  needsMpcSign: boolean;
+  contractsToCheck: string[];
+}
+
+/** 存储押金检查条目（view_account / storage_balance_of 投影）。 */
+export interface NearStorageCheck {
+  registered?: boolean;
+  minYocto?: BigIntInput;
+}
+
+export interface NearGasPlan {
+  exactYocto: bigint;
+  storageLockYocto: bigint;
+  missingDepositsYocto: bigint;
+  execYocto: bigint;
+  mpcYocto: bigint;
+}
+
+/** 缓存条目（ts 由调用方时钟写入，data 由估值服务自定）。 */
+export interface GasCacheEntry<T = unknown> {
+  ts: number | string;
+  data: T;
+}
+
+export interface SolanaDexFeeParams {
+  fees?: readonly PrioritizationFeeEntry[] | null;
+  fallbackLamports?: BigIntLike;
+  computeUnits?: BigIntLike;
+  transferFeeLamports?: BigIntLike;
+  cushionBps?: number;
+  extraLamports?: BigIntLike;
+  minLamports?: BigIntLike;
+  maxLamports?: BigIntLike;
+}
+
+export interface EvmTransferFeeParams {
+  gasPriceWei?: BigIntInput;
+  estimateGas?: BigIntInput;
+  baseGasLimit?: BigIntLike;
+  bufferBps?: number;
+  l1PadWei?: BigIntLike;
+}
+
+export interface EvmDexFeeParams {
+  gasPriceWei?: BigIntInput;
+  gasLimit?: BigIntLike;
+  bufferBps?: number;
+  l1PadWei?: BigIntLike;
+}
+
+export interface BtcFeeParams {
+  satPerVbyte?: number | string | null;
+  utxoCount?: number | string | null;
+  overheadBytes?: number;
+  inputBytes?: number;
+  outputBytes?: number;
+  minFeeSats?: BigIntLike;
+}
+
+export interface PearlFeeParams {
+  feePerKbPrl?: number | string | null;
+  utxoCount?: number | string | null;
+  overheadBytes?: number;
+  inputBytes?: number;
+  outputBytes?: number;
+  minFeeGrains?: BigIntLike;
+}
+
+export interface NearGasRouteParams {
+  mode?: string;
+  fromToken?: TokenLike | null;
+  toToken?: TokenLike | null;
+  quoteData?: QuoteLike | null;
+  isEvmChain?: (chain: string) => boolean;
+  hasEvmKey?: boolean;
+  hasSolSeed?: boolean;
+  usdcContract?: string;
+}
+
+export interface NearGasPlanParams {
+  storageUsage?: BigIntInput;
+  storageChecks?: readonly NearStorageCheck[] | null;
+  mode?: string;
+  needsNearHub?: boolean;
+  needsMpcSign?: boolean;
+  isSameChainNear?: boolean;
+  isDirect1Click?: boolean;
+}
+
+export interface DetectGasSpikeParams {
+  reserve?: number | string | null;
+  reference?: number | string | null;
+  multiplier?: number;
+}
+
+function toBigIntOrNull(value: BigIntInput): bigint | null {
   if (value === null || value === undefined || value === '') return null;
   try {
     const big = BigInt(value);
@@ -76,7 +253,7 @@ function toBigIntOrNull(value) {
 }
 
 /** 基础单位整数 → 十进制 Number（与旧层 fromBaseUnits + Number 的结果逐位一致）。 */
-export function baseUnitsToNumber(raw, decimals = 0) {
+export function baseUnitsToNumber(raw: BigIntInput, decimals: DecimalsInput = 0): number | null {
   const str = String(raw === undefined || raw === null ? '0' : raw).trim();
   if (!/^\d+$/.test(str)) return null;
   const dec = Math.max(0, Math.min(24, Math.floor(Number(decimals) || 0)));
@@ -91,7 +268,7 @@ export function baseUnitsToNumber(raw, decimals = 0) {
 }
 
 /** 优先级费中位数（micro-lamports/CU）。空/非法输入返回 null，绝不返回 0 冒充真实数据。 */
-export function medianPriorityFeeMicro(fees) {
+export function medianPriorityFeeMicro(fees: readonly PrioritizationFeeEntry[] | null | undefined): number | null {
   const vals = (Array.isArray(fees) ? fees : [])
     .map((item) => (item && item.prioritizationFee !== undefined ? Number(item.prioritizationFee) : Number.NaN))
     .filter((n) => Number.isFinite(n) && n >= 0)
@@ -114,7 +291,7 @@ export function planSolanaDexFee({
   extraLamports = 50000n,
   minLamports = SOL_SWAP_FEE_MIN_LAMPORTS,
   maxLamports = SOL_SWAP_FEE_MAX_LAMPORTS
-} = {}) {
+}: SolanaDexFeeParams = {}): SolanaDexFeePlan {
   const median = medianPriorityFeeMicro(fees);
   if (median === null) {
     return { isLive: false, execLamports: BigInt(fallbackLamports), medianPriorityFee: null };
@@ -137,7 +314,7 @@ export function planEvmTransferFee({
   baseGasLimit = EVM_DEFAULT_GAS_LIMIT,
   bufferBps = EVM_TRANSFER_BUFFER_BPS,
   l1PadWei = 0n
-} = {}) {
+}: EvmTransferFeeParams = {}): EvmFeeEstimate | null {
   const price = toBigIntOrNull(gasPriceWei);
   if (price === null || price <= 0n) return null;
   let gasLimit = BigInt(baseGasLimit);
@@ -157,7 +334,7 @@ export function planEvmDexFee({
   gasLimit = EVM_DEX_GAS_LIMIT,
   bufferBps = EVM_DEX_BUFFER_BPS,
   l1PadWei = 0n
-} = {}) {
+}: EvmDexFeeParams = {}): EvmFeeEstimate | null {
   const price = toBigIntOrNull(gasPriceWei);
   if (price === null || price <= 0n) return null;
   const bufferedPrice = (price * BigInt(bufferBps)) / 10000n + 1n;
@@ -174,7 +351,7 @@ export function planDestDexEvmFee({
   gasLimit = EVM_DEX_GAS_LIMIT,
   bufferBps = EVM_DEST_DEX_BUFFER_BPS,
   l1PadWei = 0n
-} = {}) {
+}: EvmDexFeeParams = {}): EvmDestDexFeeEstimate | null {
   const price = toBigIntOrNull(gasPriceWei);
   if (price === null || price <= 0n) return null;
   const exactFeeWei = ((price * BigInt(gasLimit) * BigInt(bufferBps)) / 10000n) + BigInt(l1PadWei) + 1n;
@@ -182,7 +359,10 @@ export function planDestDexEvmFee({
 }
 
 /** 只保留可花费 UTXO（txid/vout 齐全、coinbase 达到确认数、金额 > 0）。 */
-export function selectSpendableUtxos(utxos, { coinbaseMinConfirmations = 100 } = {}) {
+export function selectSpendableUtxos(
+  utxos: readonly Utxo[] | null | undefined,
+  { coinbaseMinConfirmations = 100 }: { coinbaseMinConfirmations?: number } = {}
+): Utxo[] {
   return (Array.isArray(utxos) ? utxos : []).filter((u) => {
     if (!u || !u.txid || u.vout === undefined) return false;
     if (u.coinbase || (u.status && u.status.coinbase)) {
@@ -197,7 +377,7 @@ export function selectSpendableUtxos(utxos, { coinbaseMinConfirmations = 100 } =
   });
 }
 
-export function sumUtxoValue(utxos) {
+export function sumUtxoValue(utxos: readonly Utxo[] | null | undefined): bigint {
   let total = 0n;
   for (const u of Array.isArray(utxos) ? utxos : []) {
     try {
@@ -217,7 +397,7 @@ export function planBtcFee({
   inputBytes = UTXO_INPUT_BYTES,
   outputBytes = UTXO_OUTPUT_BYTES,
   minFeeSats = BTC_MIN_FEE_SATS
-} = {}) {
+}: BtcFeeParams = {}): BtcFeePlan | null {
   const rate = Number(satPerVbyte);
   if (!Number.isFinite(rate) || rate <= 0) return null;
   const satPerVbyteEffective = Math.max(1, rate);
@@ -235,7 +415,7 @@ export function planPearlFee({
   inputBytes = UTXO_INPUT_BYTES,
   outputBytes = UTXO_OUTPUT_BYTES,
   minFeeGrains = PEARL_MIN_FEE_GRAINS
-} = {}) {
+}: PearlFeeParams = {}): PearlFeePlan | null {
   if (feePerKbPrl === null || feePerKbPrl === undefined || feePerKbPrl === '') return null;
   const perKb = Number(feePerKbPrl);
   if (!Number.isFinite(perKb)) return null;
@@ -259,7 +439,7 @@ export function analyzeNearGasRoute({
   hasEvmKey = false,
   hasSolSeed = false,
   usdcContract = NEAR_USDC_CONTRACT
-} = {}) {
+}: NearGasRouteParams = {}): NearGasRoute {
   const fromBc = String((fromToken && fromToken.blockchain) || '').toLowerCase();
   const toBc = String((toToken && toToken.blockchain) || '').toLowerCase();
   const isSameChainNear = Boolean(fromToken && toToken && fromBc === 'near' && toBc === 'near');
@@ -291,9 +471,9 @@ export function analyzeNearGasRoute({
   );
   const needsMpcSign = Boolean(originNeedsMpc || destNeedsMpc);
 
-  const contractsToCheck = [];
-  const seen = new Set();
-  const addContract = (cid) => {
+  const contractsToCheck: string[] = [];
+  const seen = new Set<string>();
+  const addContract = (cid: string | null | undefined) => {
     const c = String(cid || '').trim();
     if (!c || c.toLowerCase() === 'near' || seen.has(c)) return;
     seen.add(c);
@@ -321,7 +501,7 @@ export function planNearGas({
   needsMpcSign = false,
   isSameChainNear = false,
   isDirect1Click = false
-} = {}) {
+}: NearGasPlanParams = {}): NearGasPlan {
   let storageBytes = 0n;
   try {
     storageBytes = BigInt(String(storageUsage === null || storageUsage === undefined ? '0' : storageUsage));
@@ -350,7 +530,11 @@ export function planNearGas({
 }
 
 /** 缓存条目是否新鲜（ts 有效、未超时、未使用未来时间戳）。ttlMs<=0 视为不新鲜。 */
-export function isCacheFresh(entry, nowMs, ttlMs) {
+export function isCacheFresh<T>(
+  entry: GasCacheEntry<T> | null | undefined,
+  nowMs: number,
+  ttlMs: number
+): entry is GasCacheEntry<T> {
   if (!entry || !Number.isFinite(Number(entry.ts))) return false;
   const ttl = Number(ttlMs);
   if (!Number.isFinite(ttl) || ttl <= 0) return false;
@@ -359,7 +543,7 @@ export function isCacheFresh(entry, nowMs, ttlMs) {
 }
 
 /** 暴涨判定：实时值 ≥ 参考值 × multiplier（参考值/实时值非法时恒 false）。 */
-export function detectGasSpike({ reserve, reference, multiplier = GAS_SPIKE_MULTIPLIER } = {}) {
+export function detectGasSpike({ reserve, reference, multiplier = GAS_SPIKE_MULTIPLIER }: DetectGasSpikeParams = {}): boolean {
   const current = Number(reserve);
   const ref = Number(reference);
   const factor = Number(multiplier);
