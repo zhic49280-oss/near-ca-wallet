@@ -178,7 +178,11 @@ export function createPerpsFundingFeature(ports = {}) {
     const st = h.getState();
     if (!st.getActiveWallet() || !h.getHyperliquid() || !h.$('perp-arb-amount')) return;
     const floorOf = h.perpDomainFn('floorPerpMaxAmount') || (() => ({ text: '' }));
-    h.$('perp-arb-amount').value = floorOf(perpArbBalances(st).arbUsdc).text;
+    // Arbitrum 直充是 USDC（6 位精度）转账、Gas 用 ETH，不存在需要预留的 USDC，
+    // 因此按 6 位向下取整（旧的默认 2 位会让「全部」留下最多 0.0099 USDC 的零头）。
+    const plan = floorOf(perpArbBalances(st).arbUsdc, 6);
+    const text = String(plan.text || '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    h.$('perp-arb-amount').value = text;
     evaluatePerpArbDepositUI();
   }
 
@@ -292,8 +296,12 @@ export function createPerpsFundingFeature(ports = {}) {
     const scheduler = perpQuoteScheduler();
     if (!scheduler) return;
     // 本地闸门（无资产 / 空数量 / 超余额）在 Domain：不通过就取消请求，零网络调用。
+    // selKey 必须与下拉选中项一致：缺省时 Domain 会回落到 entries[0]，导致选中 USDC 却按第一项
+    // （如 NEAR）的余额判闸门 → 静默跳过、按钮永久停在「等待跨链报价」。
+    const selKey = (sel && sel.value) || st.perp.fundingOriginAssetId || '';
     const req = h.perpDomainFn('resolvePerpOneClickQuoteRequest')?.({
-      entries: pickPerpOneClickEntry(st, (sel && sel.value) || st.perp.fundingOriginAssetId || '').entries,
+      entries: pickPerpOneClickEntry(st, selKey).entries,
+      selKey,
       amount: h.$('perp-oc-amount')?.value
     }) || { status: 'skip' };
     if (req.status !== 'ready') {

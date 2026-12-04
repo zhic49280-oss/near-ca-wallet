@@ -35,9 +35,13 @@ export function PerpFundingInfoPanel({
     const baseChain = cleanLabel(e);
     const dup = counts[`${e.symbol}::${baseChain}`] > 1;
     const chainDisplay = dup && e.chainLabel ? e.chainLabel : baseChain;
+    // 与「可用」行同精度（资产精度上限 6 位，去尾零）：4 位会把 2.287094 显示成 2.2871，看起来像少填了零头。
+    const availDecimals = Math.max(0, Math.min(6, Math.floor(Number(e.decimals) || 6)));
+    const rawAvail = String(formatBal(e.balance, availDecimals));
+    const availText = rawAvail.includes('.') ? rawAvail.replace(/0+$/, '').replace(/\.$/, '') : rawAvail;
     return (
       <option key={e.key} value={e.key} selected={selectedValue ? e.key === selectedValue : undefined}>
-        {`${e.symbol} · ${chainDisplay} (${formatBal(e.balance, 4)})`}
+        {`${e.symbol} · ${chainDisplay} (${availText})`}
       </option>
     );
   });

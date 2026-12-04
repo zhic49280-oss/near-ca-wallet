@@ -417,6 +417,15 @@ export function buildPerpFundingSheetView({
   const arbKnown = arbUsdcRaw !== null && arbUsdcRaw !== undefined && Number.isFinite(Number(arbUsdcRaw));
   const chosen = entry || list[0] || null;
   const shortOf = typeof shortenAddr === 'function' ? shortenAddr : () => '--';
+  // 可用余额按资产精度显示（上限 6 位，去掉无意义尾零）：固定 4 位会把 2.287094 四舍五入成 2.2871，
+  // 让人误以为「全部」还留了零头。Max 填的是精确余额，显示必须能对上。
+  const availTextOf = (token: PerpFundingEntry | null): string => {
+    if (!token) return '--';
+    const dec = Math.max(0, Math.min(6, Math.floor(Number(token.decimals) || 6)));
+    const raw = String(fmt(token.balance, dec));
+    const trimmed = raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') : raw;
+    return trimmed || '0';
+  };
   return {
     tab: view.tab,
     hidden: view.hidden,
@@ -424,6 +433,6 @@ export function buildPerpFundingSheetView({
     arbUsdcText: arbKnown ? `${Number(arbUsdcRaw).toFixed(2)} USDC` : '--',
     wdAvailText: acct ? `${wdAvail.toFixed(2)} USDC` : '--',
     wdSpotText: `${spotUsd.toFixed(2)} USDC`,
-    originAvailText: chosen ? `${fmt(chosen.balance, 4)} ${chosen.symbol}` : undefined
+    originAvailText: chosen ? `${availTextOf(chosen)} ${chosen.symbol}` : undefined
   };
 }

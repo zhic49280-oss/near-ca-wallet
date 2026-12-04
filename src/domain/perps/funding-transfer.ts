@@ -111,6 +111,27 @@ function unrefTimer(handle: unknown): void {
   if (handle && timer && typeof timer.unref === 'function') timer.unref();
 }
 
+/** 1Click 常见的上游拒绝原因 → 可读文案（只翻译已知原因；未知原文仍走通用兜底，不向用户抛技术细节）。 */
+function describePerpQuoteUpstream(raw: string, T: PerpTranslate): string {
+  const msg = String(raw || '').trim();
+  if (!msg) return '';
+  if (/Quoting for this pair is not available|pair is not supported|No route/i.test(msg)) {
+    return T('该币对暂无跨链路由（1Click 暂不支持），请换 USDC / SOL 等主流资产', 'No cross-chain route for this pair right now; try USDC / SOL instead');
+  }
+  if (/No liquidity available/i.test(msg)) {
+    return T('暂无跨链流动性，当前无人接单，请稍后重试', 'No liquidity available right now; please retry later');
+  }
+  if (/Amount is too low for bridge/i.test(msg)) {
+    const min = msg.match(/(\d+)/);
+    const human = min ? String(Number(min[1])) : '';
+    return T(`充值金额低于跨链最低额${human ? `（至少 ${human} 最小单位）` : ''}`, `Deposit amount is below the cross-chain minimum${human ? ` (at least ${human} base units)` : ''}`);
+  }
+  if (/recipient is not valid|refundTo is not valid/i.test(msg)) {
+    return T('收款/退款地址不被该链支持，请换其他资产或链', 'Recipient/refund address is not supported on this route');
+  }
+  return '';
+}
+
 /**
  * 一次 1Click 报价（dry 模式不落单）。
  * 返回 `{ status: 'quoted' | 'failed' | 'skipped', ... }`，永不向调用方抛错：
@@ -136,10 +157,13 @@ export async function runPerpOneClickQuote({ quoteDeposit, wallet = null, entry 
   try {
     const quote = await quoteDeposit({ wallet, originToken: entry, amount: amt, dry });
     if (quote && quote.ok) return { status: 'quoted', quote };
+    const rawError = quote && quote.error ? describePerpQuoteUpstream(String(quote.error), T) : '';
+    // 已知上游原因优先展示（通用错误映射器对它只会回吐原始英文/兜底文案）；未知原因仍走通用兜底。
+    const mapped = rawError ? '' : String((quote && quote.error ? fmt(quote.error, '暂无跨链报价', 'Quote unavailable') : '') || '');
     return {
       status: 'failed',
       code: PERP_QUOTE_FAILED,
-      error: quote && quote.error ? fmt(quote.error, '暂无跨链报价', 'Quote unavailable') : fallback
+      error: rawError || mapped || fallback
     };
   } catch (err) {
     return { status: 'failed', code: PERP_QUOTE_FAILED, error: fmt(err, '询价失败，请稍后重试', 'Quote failed. Please try again.') };

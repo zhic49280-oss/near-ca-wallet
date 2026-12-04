@@ -77,7 +77,7 @@ describe('perps funding view (Domain)', () => {
       oneclickForm: false,
       spotBanner: true
     });
-    expect(view).toMatchObject({ tab: 'arbitrum', shortAddr: '0x1111...1111', arbUsdcText: '--', wdAvailText: '12.35 USDC', wdSpotText: '0.00 USDC', originAvailText: '1.2346 NEAR' });
+    expect(view).toMatchObject({ tab: 'arbitrum', shortAddr: '0x1111...1111', arbUsdcText: '--', wdAvailText: '12.35 USDC', wdSpotText: '0.00 USDC', originAvailText: '1.23456 NEAR' });
     // 未提供 hidden 时必须自己用 resolvePerpFundingSheetView 算
     expect(buildPerpFundingSheetView({ mode: 'deposit', tab: 'oneclick', entries: [], account: null }).hidden.oneclickForm).toBe(true);
   });
