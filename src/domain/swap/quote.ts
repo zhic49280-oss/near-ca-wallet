@@ -267,7 +267,20 @@ export function createSwapQuoteFeature(ports: QuoteFeaturePorts = {} as QuoteFea
       getTokenUnitPrice: h.getTokenUnitPrice, formatBal: h.formatBal, formatUsd: h.formatUsd, t: h.t, toUserFriendlyError: h.toUserFriendlyError, getPlanDomain: getSwapPlanDomain, warnFallback: warnSwapDomainFallback,
       resolveWalletEvmAddress: st.resolveWalletEvmAddress, isCustomThirdPartySwapRecipient: st.isCustomThirdPartySwapRecipient, getDefaultRecipient: st.getWalletDefaultRecipientForChain, doesSwapRouteRequireSelfRecipient: st.doesSwapRouteRequireSelfRecipient,
       quoteSolanaJupiterSwap: (a: unknown) => (h.getContracts().quoteSolanaJupiterSwap as AnyFn)(a), quoteEvmDexSwap: (a: unknown) => (h.getContracts().quoteEvmDexSwap as AnyFn)(a),
-      quoteCrossChainWithDexRelay: (a: Record<string, unknown>) => { const w = h.getState().getActiveWallet(); return h.getIntents().quoteCrossChainWithDexRelay({ ...a, nearPrivateSeedHex: w ? w.nearPrivateSeedHex : undefined }); },
+      quoteCrossChainWithDexRelay: (a: Record<string, unknown>) => {
+        const w = h.getState().getActiveWallet();
+        // near.com(1CS) 报价需要完整签名凭据；只传 seed 会让 hasConfidentialCreds=false，
+        // 导致普通跨链永远跳过 Confidential Intents，退化成「NEAR 内兑换 + 桥」两段。
+        const creds = w ? {
+          nearPrivateSeedHex: w.nearPrivateSeedHex,
+          nearPublicKey: w.nearPublicKey,
+          nearImplicitAddress: w.nearAddress,
+          nearAddress: w.nearAddress,
+          nearNamedAccount: w.nearNamedAccount,
+          nearAccountId: w.nearNamedAccount || w.nearAddress
+        } : {};
+        return h.getIntents().quoteCrossChainWithDexRelay({ ...a, ...creds });
+      },
       onUpdateUsdEstimates: st.updateSwapUsdEstimates, onResetDisplay: resetSwapQuoteDisplay, onUpdateButton: cat.updateSwapPrimaryButtonState, onSetError: setSwapError,
       onQuotingStart: () => { renderSwapRouteDisplay('--', true, ''); cat.updateSwapPrimaryButtonState(); },
       onFallbackUsdOut: (txt: string) => { if (h.$('swap-usd-out')) h.$('swap-usd-out')!.textContent = txt; },
