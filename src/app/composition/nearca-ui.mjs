@@ -178,7 +178,9 @@ const setSwapPanelMode = (mode) => {
     .then((m) => (getLoadedFeature('limit') || m)?.setSwapPanelMode?.(mode));
 };
 const setLimitChain = lazyLimit('setLimitChain');
-const openLimitTokenPicker = lazyLimit('openLimitTokenPicker');
+// 选币器控制器属于 swap 特性（swap-exec-ui 的 tokenPicker），limit 特性只提供表单/挂单；
+// 之前绑到 lazyLimit 会得到 undefined，点击币种按钮无任何反应。
+const openLimitTokenPicker = lazySwap('openLimitTokenPicker');
 const handleLimitInput = lazyLimit('handleLimitInput');
 const handleLimitRateInput = lazyLimit('handleLimitRateInput');
 const flipLimitTokens = lazyLimit('flipLimitTokens');

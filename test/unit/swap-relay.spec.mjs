@@ -78,13 +78,25 @@ describe('自成交 / NEAR Gas 路由判定', () => {
 describe('报价上下文分析', () => {
   const base = { resolveAssetId: RESOLVE, isPrlAssetId: (id) => /prl/i.test(String(id)), solNativeMint: SOL_NATIVE };
 
-  it('直连对：两条链都在 1Click 目录内 → fastDirectPair', () => {
+  it('直连对：两条链都在 1Click 目录内 → fastDirectPair，有凭据时 near.com 也参与竞速', () => {
+    const ctx = analyzeRelayQuoteContext({
+      ...base,
+      fromToken: { blockchain: 'near', assetId: 'nep141:wrap.near' },
+      toToken: { blockchain: 'sol', assetId: 'nep141:usdc.test' },
+      hasConfidentialCreds: true
+    });
+    expect(ctx.fastDirectPair).toBe(true);
+    // 1Click 对 wrap.near 没有任何跨链报价；普通跨链也必须让 near.com 参与，
+    // 否则 1Click 失败后只能掉到「NEAR 内换 + 桥」的两段路由。
+    expect(ctx.tryConfidential).toBe(true);
+  });
+
+  it('无凭据时 near.com 不参与（不伪造报价）', () => {
     const ctx = analyzeRelayQuoteContext({
       ...base,
       fromToken: { blockchain: 'near', assetId: 'nep141:wrap.near' },
       toToken: { blockchain: 'sol', assetId: 'nep141:usdc.test' }
     });
-    expect(ctx.fastDirectPair).toBe(true);
     expect(ctx.tryConfidential).toBe(false);
   });
 

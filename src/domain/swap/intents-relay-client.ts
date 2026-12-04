@@ -140,7 +140,25 @@ export async function execQuoteCrossChainWithDexRelayClient(
   if (fanout.mode === 'fast_direct') {
     const legacyDirect = await legacyQuote(params).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, 'legacy failed') }));
     if ((signal && signal.aborted) || (legacyDirect && legacyDirect.ok && relayAmountOk(domain, legacyDirect.amountOut))) return legacyDirect;
-    const smartFallback = await quoteSmartHubRoute(params).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, 'smart route failed') }));
+    // 1Click 直连失败：near.com（1CS）与 SmartHub 并行，取可用且输出更高的那条。
+    // near.com 是一步跨链单；SmartHub 是「NEAR 内兑换 + 桥」两段，只在 near.com 不可用时才用。
+    const smartFallbackPromise = quoteSmartHubRoute(params).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, 'smart route failed') }));
+    const confFallbackPromise: Promise<SwapQuotePayload | null> = fanout.confidentialTimeoutMs > 0
+      ? Promise.race([
+          quoteNearcomConfidentialSwap({ ...params, dry: true }).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, 'confidential quote failed') })),
+          new Promise<SwapQuotePayload>((resolve) => setTimeout(() => resolve({ ok: false, error: 'confidential quote timeout' }), fanout.confidentialTimeoutMs))
+        ])
+      : Promise.resolve(null);
+    const [smartFallback, confFallback] = await Promise.all([smartFallbackPromise, confFallbackPromise]);
+    const confOk = Boolean(confFallback && confFallback.ok && relayAmountOk(domain, confFallback.amountOut));
+    const smartOk = Boolean(smartFallback && smartFallback.ok && relayAmountOk(domain, smartFallback.amountOut));
+    if (confOk && smartOk && confFallback && smartFallback) {
+      try {
+        return BigInt(String(confFallback.amountOut)) >= BigInt(String(smartFallback.amountOut)) ? confFallback : smartFallback;
+      } catch (_) { /* 金额不是整数串时退回 SmartHub */ }
+    }
+    if (confOk && confFallback) return confFallback;
+    if (smartOk && smartFallback) return smartFallback;
     return (smartFallback && smartFallback.ok) ? smartFallback : legacyDirect;
   }
 

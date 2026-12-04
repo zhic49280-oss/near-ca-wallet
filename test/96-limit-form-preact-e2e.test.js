@@ -413,6 +413,20 @@ test.describe('E2E 96 · 限价表单 Preact 独占 / 双清 / 终态拦截', { 
     assert.equal(tokenButtons.buy.children, 3, 'buy token button has icon + symbol + caret (Preact)');
     assert.ok(tokenButtons.sell.height >= 24, `sell token button keeps its 24px icon row (${tokenButtons.sell.height})`);
 
+    // 3b. 点币种按钮必须真的打开选择器并渲染可点行（回归：曾把 openLimitTokenPicker 绑到 limit 特性 → undefined，点击无任何反应）
+    await cdp.clickReal('#limit-sell-token-btn');
+    await cdp.waitFor(`(() => {
+      const list = document.getElementById('token-picker-list');
+      return Boolean(list && list.children.length > 0);
+    })()`, 6000, 'limit token picker renders rows');
+    const pickerState = await cdp.evalJs(`(() => ({
+      rows: (document.getElementById('token-picker-list') || { children: [] }).children.length,
+      side: window.__TEST_HOOKS__.state.limit.pickerSide
+    }))()`);
+    assert.ok(pickerState.rows > 0, `limit token picker must render rows (got ${pickerState.rows})`);
+    assert.equal(pickerState.side, 'from', 'limit picker must open for the sell side');
+    await cdp.evalJs(`(() => { window.closeAllSheets && window.closeAllSheets(); return true; })()`);
+
     // 4. 金额 / 委托价的值同步归 Preact：改 State 后重新渲染，输入框必须跟随（旧层已不再直写 value）
     await cdp.evalJs(`(() => {
       const st = window.__TEST_HOOKS__.state;

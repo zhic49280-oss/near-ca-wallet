@@ -204,13 +204,15 @@ export function analyzeRelayQuoteContext({
     || (evmChainKeys.includes(fromChain) && Boolean(fromToken.contractAddress)
       && String(fromToken.contractAddress).toLowerCase() !== EVM_NATIVE_SENTINEL_LOWER && !isDirectAsset(fromToken));
   const lowNearGas = availNearBalance !== undefined && Number(availNearBalance) < 0.02;
+  // near.com（1CS）支持比 1Click 更多的 NEAR 资产：wrap.near 在 1Click 没有任何跨链报价，
+  // 所以只要有签名凭据、不是「必须先本地 DEX 换回原生币」的腿，就让 near.com 参与竞速；
+  // 它输出的是一步跨链单，比 SmartHub 的「NEAR 内兑换 + 桥」少一跳。
   const tryConfidential = Boolean(
     hasConfidentialCreds
     && !isDexOnlySol
     && !isDexOnlyEvm
     && !isOriginDexOnly
     && !(prlCheck(fromToken.assetId) && prlCheck(toToken.assetId))
-    && (prlInvolved || qtcInvolved || requireThirdPartyRecipient || lowNearGas)
   );
   const fastDirectPair = !prlInvolved && !qtcInvolved && !isDexOnlySol && !isDexOnlyEvm
     && !isOriginDexOnly && isDirectAsset(fromToken) && isDirectAsset(toToken);

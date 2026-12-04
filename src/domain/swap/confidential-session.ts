@@ -293,12 +293,15 @@ export function readConfidentialPayload(res: NearcomResponse | null | undefined)
 /** 签名者身份解析。 */
 export function resolveNearcomSignerIdentity(params: Record<string, unknown> = {}) {
   const source = params || {};
+  // near.com 的账户身份是「命名账户」（xxx.near）或 passkey；implicit 十六进制地址只是钱包地址，
+  // 用 implicit 地址建会话会拿到 SESSION_IDENTITY_REQUIRED（账户视为未验证），
+  // 所以命名账户优先，implicit 只在没有命名账户时兜底。
   const signerId = String(
     source.signerId
+      || source.nearNamedAccount
+      || source.nearAccountId
       || source.nearImplicitAddress
       || source.nearAddress
-      || source.nearAccountId
-      || source.nearNamedAccount
       || ''
   ).trim().toLowerCase();
   return {

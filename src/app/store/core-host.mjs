@@ -87,7 +87,7 @@ export async function ensureQrcodeLoaded() {
   const existing = readGlobal('QRCode');
   if (existing) return existing;
   if (typeof document !== 'undefined') {
-    await loadScriptOnce('qrcode.min.js?v=7.30').catch(() => false);
+    await loadScriptOnce('qrcode.min.js?v=7.31').catch(() => false);
     return readGlobal('QRCode') || null;
   }
   return null;

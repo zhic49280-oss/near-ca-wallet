@@ -319,6 +319,15 @@ export function createLimitCore(ports: LimitCoreHost = {}): LimitCoreApi {
     const st = state();
     st.limit.amountIn = ((host().$ as LimitHostQuery)('limit-amount-in')?.value || '').trim();
     st.limit.errorMsg = '';
+    // 只输金额、目标价仍为空时，用实时参考价作为默认兑换价格，保证「预计获得」立即有值；
+    // 用户已显式填写目标价时绝不覆盖（切币/关面板仍按双清红线清空，不会跨币种复活）。
+    const amt = Number(st.limit.amountIn);
+    const liveRate = Number(st.limit.liveMarketRate);
+    if (!(Number(st.limit.targetRate) > 0) && Number.isFinite(amt) && amt > 0
+      && Number.isFinite(liveRate) && liveRate > 0) {
+      st.limit.targetRate = String(liveRate);
+      st.limit.snappedPoint = null;
+    }
     renderLimitOrderCalculations();
   }
 

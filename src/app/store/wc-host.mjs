@@ -86,7 +86,7 @@ const __wcCore = createWcCoreFeature(hostDeps({
   config: {
     timeoutMs: WC_TIMEOUT_MS,
     wcHost: WC_HOST,
-    sdkUrl: 'walletconnect.umd.min.js?v=7.30',
+    sdkUrl: 'walletconnect.umd.min.js?v=7.31',
     uiText: WC_UI_TEXT,
     sessionWalletsStorageKey: WC_SESSION_WALLETS_STORAGE_KEY
   },
@@ -163,7 +163,7 @@ const __wcFlow = createWcFlowFeature(hostDeps({
     defaultProjectId: DEFAULT_WC_PROJECT_ID,
     timeoutMs: WC_TIMEOUT_MS,
     wcHost: WC_HOST,
-    jsQrScriptUrl: 'src/jsqr-lazy.js?v=7.30'
+    jsQrScriptUrl: 'src/jsqr-lazy.js?v=7.31'
   },
   ui: {
     getUriInputValue: () => ($('wc-uri-input')?.value || ''),

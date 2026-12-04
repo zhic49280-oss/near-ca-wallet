@@ -21,8 +21,13 @@ const SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
 const ARC_USDC = '0x3600000000000000000000000000000000000000';
 
 describe('报价扇出计划（超时/降级阈值已知答案）', () => {
-  it('fast path：单请求直连，不设机密封顶也不等 Smart Hub', () => {
+  it('fast path：1Click 直连优先，但仍保留 near.com 候选（1Click 对 wrap.near 可能无报价）', () => {
     expect(planRelayQuoteFanout({ fastDirectPair: true, hasConfidentialCreds: true })).toEqual({
+      mode: 'fast_direct',
+      confidentialTimeoutMs: 3500,
+      smartGraceAfterLegacyMs: 0
+    });
+    expect(planRelayQuoteFanout({ fastDirectPair: true, hasConfidentialCreds: false })).toEqual({
       mode: 'fast_direct',
       confidentialTimeoutMs: 0,
       smartGraceAfterLegacyMs: 0

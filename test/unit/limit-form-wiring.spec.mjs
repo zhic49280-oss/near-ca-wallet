@@ -236,6 +236,36 @@ beforeEach(() => {
   domMap.get('toast').textContent = '';
 });
 
+describe('限价单默认兑换价格（预计获得立即可见）', () => {
+  it('目标价为空时输入金额用实时参考价兜底，预计获得立即有值', () => {
+    state.limit.targetRate = '';
+    state.limit.liveMarketRate = 2;
+    state.limit.amountIn = '';
+    domMap.get('limit-amount-in').value = '1.5';
+    limitCore.handleLimitInput();
+    expect(state.limit.amountIn).toBe('1.5');
+    expect(Number(state.limit.targetRate)).toBe(2);
+    expect(latestLimitVm).toBeTruthy();
+    expect(String((latestLimitVm.form || {}).estOut || '')).toMatch(/1\.5|3|oRHEA/);
+  });
+
+  it('用户已显式填写目标价时不被参考价覆盖', () => {
+    state.limit.targetRate = '3';
+    state.limit.liveMarketRate = 2;
+    domMap.get('limit-amount-in').value = '2';
+    limitCore.handleLimitInput();
+    expect(state.limit.targetRate).toBe('3');
+  });
+
+  it('金额为空时不写默认价（避免关面板后草稿复活）', () => {
+    state.limit.targetRate = '';
+    state.limit.liveMarketRate = 2;
+    domMap.get('limit-amount-in').value = '';
+    limitCore.handleLimitInput();
+    expect(state.limit.targetRate).toBe('');
+  });
+});
+
 describe('余额不足 · 本地拦截（0 次 RPC）', () => {
   it('blocks a 100 RHEA order against a 1 RHEA balance before any request or signature', async () => {
     const place = patchLimitAdapter('placeNearDclLimitOrder', async () => { throw new Error('must not place'); });

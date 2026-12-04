@@ -40,7 +40,9 @@ export function isOneClickDirectAsset(assetId: unknown): boolean {
 
 export function planRelayQuoteFanout({ fastDirectPair = false, hasConfidentialCreds = false }: { fastDirectPair?: unknown; hasConfidentialCreds?: unknown } = {}) {
   if (fastDirectPair) {
-    return { mode: 'fast_direct', confidentialTimeoutMs: 0, smartGraceAfterLegacyMs: 0 };
+    // 直连对也保留 near.com 候选：1Click 对 wrap.near 等资产可能无报价，
+    // 有凭据时必须让 1CS 有机会给出一步跨链单（成功路径仍然是 1Click 先返回）。
+    return { mode: 'fast_direct', confidentialTimeoutMs: hasConfidentialCreds ? RELAY_CONFIDENTIAL_QUOTE_TIMEOUT_MS : 0, smartGraceAfterLegacyMs: 0 };
   }
   return {
     mode: 'parallel',

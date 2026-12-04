@@ -217,7 +217,11 @@ export function buildLimitFormView({
   const unitPriceOf = typeof p.unitPriceOf === 'function' ? p.unitPriceOf : () => null;
 
   const amt = Number(amountIn);
-  const rate = preview ? preview.appliedRate : Number(targetRate);
+  // 目标价为空时用实时参考价兜底（参考价晚于输入返回也能立即显示预计获得）；
+  // 用户显式输入的目标价仍优先，绝不改写 State。
+  const liveRateNum = Number(liveMarketRate);
+  const rate = preview ? preview.appliedRate
+    : (Number(targetRate) > 0 ? Number(targetRate) : (Number.isFinite(liveRateNum) && liveRateNum > 0 ? liveRateNum : NaN));
   const asDisplay = (value: number): number => (inverted && value > 0 ? 1 / value : value);
 
   let snappedTick = '--';
