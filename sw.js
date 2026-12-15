@@ -1,20 +1,20 @@
-const CACHE_NAME = 'nexus-wallet-v7.31';
-const CHUNKS_MANIFEST_URL = './src/sw-chunks.json?v=7.31';
+const CACHE_NAME = 'nexus-wallet-v7.32';
+const CHUNKS_MANIFEST_URL = './src/sw-chunks.json?v=7.32';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './style.css?v=7.31',
-  './assets/favicon.png?v=7.31',
-  './assets/nexus-logo-192.png?v=7.31',
-  './assets/nexus-logo-512.png?v=7.31',
-  './bip39-wordlist.js?v=7.31',
-  './src/app-main.js?v=7.31',
+  './style.css?v=7.32',
+  './assets/favicon.png?v=7.32',
+  './assets/nexus-logo-192.png?v=7.32',
+  './assets/nexus-logo-512.png?v=7.32',
+  './bip39-wordlist.js?v=7.32',
+  './src/app-main.js?v=7.32',
   CHUNKS_MANIFEST_URL,
-  './src/jsqr-lazy.js?v=7.31',
-  './ethers.umd.min.js?v=7.31',
-  './qrcode.min.js?v=7.31',
-  './walletconnect.umd.min.js?v=7.31'
+  './src/jsqr-lazy.js?v=7.32',
+  './ethers.umd.min.js?v=7.32',
+  './qrcode.min.js?v=7.32',
+  './walletconnect.umd.min.js?v=7.32'
 ];
 
 self.addEventListener('install', (event) => {

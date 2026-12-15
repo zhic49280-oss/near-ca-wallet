@@ -8,6 +8,7 @@ import * as intentsTokensUtilsModule from './intents-tokens-utils.ts';
 import * as intentsTokensMetaModule from './intents-tokens-meta.ts';
 import * as intentsOneClickClientModule from './intents-oneclick-client.ts';
 import * as intentsPrlClientModule from './intents-prl-client.ts';
+import * as intentsRelayPublishModule from './intents-relay-publish.ts';
 import * as refDexQuotesModule from '../../chains/near/ref-dex-quotes.ts';
 import type { HostBag, HostFn } from './intents-host-types.ts';
 
@@ -18,6 +19,7 @@ const SHARED_IMPLEMENTATIONS: Record<string, Record<string, unknown>> = {
 const INTENTS_CLIENT_MODULES: Record<string, Record<string, unknown>> = {
   './domain/swap/intents-oneclick-client.mjs': intentsOneClickClientModule,
   './domain/swap/intents-prl-client.ts': intentsPrlClientModule,
+  './domain/swap/intents-relay-publish.mjs': intentsRelayPublishModule,
   './domain/swap/intents-constants.mjs': intentsConstantsModule,
   './domain/swap/intents-tokens-meta.mjs': intentsTokensMetaModule,
   './domain/swap/intents-tokens-utils.ts': intentsTokensUtilsModule

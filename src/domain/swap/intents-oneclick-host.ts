@@ -18,6 +18,7 @@ export function createIntentsOneClickHost(opts: { rt: HostBag; consts?: Record<s
   const resolveOneClickAssetId = (...args: unknown[]) => peers.resolveOneClickAssetId(...args);
     // 1Click 报价与 PRL 组合路由薄 delegate（唯一实现在 src/infra/oneclick.mjs 与 src/domain/swap/intents-oneclick-client.mjs）。
     const requireClient = requireNearIntentsClient as unknown as (propName: string, relPath: string) => Record<string, HostFn>;
+    const _oneClickDeduperState = { deduper: null };
     let _oneClickServiceCache: Record<string, HostFn> | null = null;
     let _oneClickInfraWarned = false;
     function warnOneClickInfraFallback() {
@@ -85,5 +86,22 @@ export function createIntentsOneClickHost(opts: { rt: HostBag; consts?: Record<s
         translate: t
       });
     }
-  return { NEAR_ASSET_DECIMALS, _oneClickServiceCache, _oneClickInfraWarned, warnOneClickInfraFallback, getOneClickService, _relayExecWarned, getOneClickRelayExecDomain, quoteRawOneClick, quoteCompositePrlSwap, quoteIntentSwapOrWithdraw };
+
+    function fetchSwapOrderStatus(depositAddress: unknown) {
+      return requireClient('fetchSwapOrderStatusClient', './domain/swap/intents-relay-publish.mjs').fetchSwapOrderStatusClient(depositAddress, {
+        getOneClickService,
+        warnUnavailable: warnOneClickInfraFallback,
+        translate: t
+      });
+    }
+
+    function submitExternalDepositTxHash(params: Record<string, unknown> = {}) {
+      return requireClient('submitExternalDepositTxHashClient', './domain/swap/intents-relay-publish.mjs').submitExternalDepositTxHashClient(params, {
+        getOneClickService,
+        warnUnavailable: warnOneClickInfraFallback,
+        deduperState: _oneClickDeduperState,
+        translate: t
+      });
+    }
+  return { NEAR_ASSET_DECIMALS, _oneClickServiceCache, _oneClickInfraWarned, warnOneClickInfraFallback, getOneClickService, _relayExecWarned, getOneClickRelayExecDomain, quoteRawOneClick, quoteCompositePrlSwap, quoteIntentSwapOrWithdraw, fetchSwapOrderStatus, submitExternalDepositTxHash };
 }

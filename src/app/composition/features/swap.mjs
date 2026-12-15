@@ -7,8 +7,9 @@ import * as swapExec from '../../store/swap-exec-ui.mjs';
 import { __intentsCore } from '../../store/intents.mjs';
 import { attachSwapIntentsHosts } from '../../../domain/swap/intents-hosts-swap.ts';
 import * as swapDomain from '../../../domain/swap/index.ts';
+import * as limitExecute from '../../../domain/limit/execute.ts';
 import { createNearRefDexContractsHost } from '../../../chains/near/refdex-contracts-host.ts';
-import { attachContractsSubHosts } from '../contracts-ports-boot.mjs';
+import { attachContractsSubHosts, patchContractsDomainPorts } from '../contracts-ports-boot.mjs';
 import { registerLegacyHostPorts } from '../../store/host-ports.mjs';
 import { patchLifecyclePorts } from '../../store/lifecycle.mjs';
 import { patchNavigationHostPorts } from '../../store/navigation-host.mjs';
@@ -28,6 +29,7 @@ export function registerFeature() {
   _registered = true;
 
   __intentsCore().__attachSwapHosts((hosts, consts) => attachSwapIntentsHosts(hosts, consts, { bridges: infraBridges }));
+  patchContractsDomainPorts({ limit: limitExecute });
   attachContractsSubHosts({ refdex: createNearRefDexContractsHost });
 
   registerLazyView('swap', SwapLimitView);
