@@ -17,18 +17,18 @@
       "iconURL": "https://raw.githubusercontent.com/zhic49280-oss/near-ca-wallet/main/assets/nexus-logo-512.png",
       "tintColor": "#10B981",
       "category": "utilities",
-      "version": "2.7.684",
-      "versionDate": "2026-12-04T06:21:13Z",
-      "versionDescription": "Auto-built from commit 1625f6f",
-      "downloadURL": "https://github.com/zhic49280-oss/near-ca-wallet/releases/download/v2.7.684/NEAR-CA-Wallet-unsigned.ipa",
-      "size": 6704468,
+      "version": "2.7.686",
+      "versionDate": "2026-12-15T12:27:05Z",
+      "versionDescription": "Auto-built from commit 3a51f88",
+      "downloadURL": "https://github.com/zhic49280-oss/near-ca-wallet/releases/download/v2.7.686/NEAR-CA-Wallet-unsigned.ipa",
+      "size": 6704236,
       "versions": [
         {
-          "version": "2.7.684",
-          "date": "2026-12-04T06:21:13Z",
-          "localizedDescription": "Auto-built from commit 1625f6f",
-          "downloadURL": "https://github.com/zhic49280-oss/near-ca-wallet/releases/download/v2.7.684/NEAR-CA-Wallet-unsigned.ipa",
-          "size": 6704468,
+          "version": "2.7.686",
+          "date": "2026-12-15T12:27:05Z",
+          "localizedDescription": "Auto-built from commit 3a51f88",
+          "downloadURL": "https://github.com/zhic49280-oss/near-ca-wallet/releases/download/v2.7.686/NEAR-CA-Wallet-unsigned.ipa",
+          "size": 6704236,
           "minOSVersion": "14.0"
         }
       ],
