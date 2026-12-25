@@ -489,7 +489,7 @@ export function createSwapOrderController(deps: SwapOrderControllerDeps = {} as 
       refundTo: nearId,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: 25,
+      appFeeBps: 0,
       dry: false
     });
     if (!liveOut.ok || !liveOut.depositAddress) {

@@ -855,7 +855,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     })()`, 3000, '#send-route-preview rendered 1st time');
     const firstPreview = await cdp.evalJs(`(document.getElementById('send-route-preview')?.textContent || '').trim()`);
     assert.match(firstPreview, /NEAR.*➔/i, `1st preview must render route label, got "${firstPreview}"`);
-    assert.match(firstPreview, /0\.25%/, `1st preview must render fee %, got "${firstPreview}"`);
+    assert.match(firstPreview, /0\.00%/, `1st preview must render fee % (0.00%), got "${firstPreview}"`);
 
     await cdp.clickReal('#sheet-backdrop');
     await cdp.waitFor(`!document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet closed after 1st preview');
@@ -879,7 +879,7 @@ test.describe('Real-Browser 375px Preact E2E Suite (10 Real-Click Journeys)', { 
     })()`, 3000, '#send-route-preview rendered after closeAllSheets');
     const secondPreview = await cdp.evalJs(`(document.getElementById('send-route-preview')?.textContent || '').trim()`);
     assert.match(secondPreview, /NEAR.*➔/i, `Reopened preview must still render route label, got "${secondPreview}"`);
-    assert.match(secondPreview, /0\.25%/, `Reopened preview must still render fee %, got "${secondPreview}"`);
+    assert.match(secondPreview, /0\.00%/, `Reopened preview must still render fee % (0.00%), got "${secondPreview}"`);
 
     await cdp.clickReal('#sheet-backdrop');
     await cdp.waitFor(`!document.getElementById('sheet-send')?.classList.contains('open')`, 2000, 'send sheet closed after P1-4');

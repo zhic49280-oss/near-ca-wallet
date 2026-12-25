@@ -44,8 +44,8 @@ test('v6.36 Audit Fixes: legacy PIN/Vault fields are dropped by normalizeWalletR
 
 test('v6.36 Audit Fixes: Receive EVM address matches local evmPrivateKey wallet & APP_FEE_CONFIG is exported', async () => {
   assert.ok(nearIntents.APP_FEE_CONFIG, 'APP_FEE_CONFIG should be exported');
-  assert.equal(nearIntents.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS, 25);
-  assert.equal(nearIntents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS, 25);
+  assert.equal(nearIntents.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS, 0);
+  assert.equal(nearIntents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS, 0);
 
   const prevDoc = globalThis.document;
   const prevQr = globalThis.QRCode;

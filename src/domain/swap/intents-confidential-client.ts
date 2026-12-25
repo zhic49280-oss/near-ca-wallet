@@ -322,7 +322,7 @@ export function createNearcomConfidentialClient(ports: ConfidentialClientPorts =
     nearAddress = '',
     nearAccountId = '',
     wallet = null,
-    appFeeBps = 25,
+    appFeeBps = 0,
     dry = true,
     signal = null
   }: {

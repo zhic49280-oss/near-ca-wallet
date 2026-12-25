@@ -320,7 +320,7 @@ export async function quoteSmartHubRouteClient({
               nearAccountId: nearAcct,
               depositType: 'ORIGIN_CHAIN',
               recipientType: 'DESTINATION_CHAIN',
-              appFeeBps: 25,
+              appFeeBps: 0,
               dry: true,
               signal: hubSignal
             }).catch(() => null);

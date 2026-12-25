@@ -112,7 +112,7 @@ export const SMART_HUB_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398ea
 export const SMART_HUB_MAX_COMBOS = 6;
 
 /** 跨链 1Click 平台服务费（bps）。 */
-export const SMART_HUB_CROSS_CHAIN_FEE_BPS = 25;
+export const SMART_HUB_CROSS_CHAIN_FEE_BPS = 0;
 
 /** 1Click / 1CS 资产 ID 形态。 */
 export function isOneClickAssetId(assetId: unknown): boolean {
@@ -166,12 +166,12 @@ export function resolveHubBridgeOutRecipient({
   return recipient;
 }
 
-/** 入口桥的 appFee：桥出到外部链时入口免费（出口统一收 25bps），直达 NEAR 才在入口收。 */
+/** 入口桥的 appFee：已免收（0bps）。 */
 export function resolveHubEntryFeeBps({ hasBridgeOut = false }: { hasBridgeOut?: boolean } = {}): number {
   return hasBridgeOut ? 0 : SMART_HUB_CROSS_CHAIN_FEE_BPS;
 }
 
-/** 最终服务费：只要路由里出现过 1Click 桥（进或出）就收 25bps。 */
+/** 最终服务费：已免收（0bps）。 */
 export function resolveHubServiceFeeBps({ hasBridgeIn = false, hasBridgeOut = false }: { hasBridgeIn?: boolean; hasBridgeOut?: boolean } = {}): number {
   return hasBridgeIn || hasBridgeOut ? SMART_HUB_CROSS_CHAIN_FEE_BPS : 0;
 }

@@ -196,7 +196,7 @@ export async function runConfidentialSwapRoute(ctx: SwapExecContext, ports: Swap
         amountInRaw: amountRaw,
         slippageBps,
         recipient,
-        feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : 25,
+        feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : 0,
         feeRecipient: ctx.constants.DEFAULT_REFERRAL_ACCOUNT
       }
     }
@@ -306,7 +306,7 @@ export async function runSmartHubSwapRoute(ctx: SwapExecContext, ports: SwapExec
       refundTo,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: outLeg ? 0 : 25,
+      appFeeBps: 0,
       dry: false
     });
     requireBridgeDeposit(liveIn, { t: tr, stageKey: 'bridge_in' });

@@ -139,7 +139,7 @@ export async function quoteCompositePrlSwapClient({
       const originIsPearlL1 = String(originAsset).toLowerCase() === PRL_PEARL_ASSET_ID;
       const directNearDest = extractNearTokenContract(destinationAsset);
       if (originIsPearlL1) {
-        const wantedBridgeFee = directNearDest ? 25 : 0;
+        const wantedBridgeFee = 0;
         bridgeQuote = await quoteOriginToDestDry({
           orig: PRL_PEARL_ASSET_ID,
           dest: PRL_NEAR_ASSET_ID,
@@ -205,7 +205,7 @@ export async function quoteCompositePrlSwapClient({
       if (!refToUsdc.ok) {
         return { ...emptyOneClickQuote(refToUsdc.error), serviceFeeBps: undefined };
       }
-      const { exitFeeBps, totalFeeBps } = exec.splitCompositeFeeBps({ bridgeFeeBps: bridgeFeeCharged, appFeeBps: 25 });
+      const { exitFeeBps, totalFeeBps } = exec.splitCompositeFeeBps({ bridgeFeeBps: bridgeFeeCharged, appFeeBps: 0 });
       if (String(destinationAsset).toLowerCase() === QTC_NEAR_ASSET_ID) {
         const [dclRes, oneClickRes] = await Promise.allSettled([
           quoteNearDclPoolSwap({
@@ -327,7 +327,7 @@ export async function quoteCompositePrlSwapClient({
               amt: refQ.amountOut,
               recip: recipient,
               ref: nearAccount,
-              appFeeBps: 25
+              appFeeBps: 0
             }).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, '') }));
             if (!bridgeQuote || !bridgeQuote.ok || !bridgeQuote.amountOut || BigInt(bridgeQuote.amountOut) <= 0n) {
               return emptyOneClickQuote((bridgeQuote && bridgeQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable'));
@@ -345,7 +345,7 @@ export async function quoteCompositePrlSwapClient({
             amountOutFormatted: fromBaseUnits(finalPrlOut as string, 8),
             amountInUsd: null,
             amountOutUsd: bridgeQuote?.amountOutUsd || null,
-            serviceFeeBps: destIsPearlL1 ? 25 : 0,
+            serviceFeeBps: 0,
             error: null
           };
         }
@@ -357,7 +357,7 @@ export async function quoteCompositePrlSwapClient({
         amt: amtStr,
         recip: nearAccount,
         ref: refundTo || nearAccount,
-        appFeeBps: 25
+        appFeeBps: 0
       });
       if (!oneClickStep1.ok || !oneClickStep1.amountOut) return oneClickStep1;
 
@@ -383,7 +383,7 @@ export async function quoteCompositePrlSwapClient({
           appFeeBps: 0
         }).catch((e): SwapQuotePayload => ({ ok: false, error: errText(e, '') }));
         if (!bridgeOutQuote || !bridgeOutQuote.ok || !bridgeOutQuote.amountOut || BigInt(bridgeOutQuote.amountOut) <= 0n) {
-          return { ...emptyOneClickQuote((bridgeOutQuote && bridgeOutQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable')), serviceFeeBps: 25 };
+          return { ...emptyOneClickQuote((bridgeOutQuote && bridgeOutQuote.error) || t('PRL 跨回主网桥接报价失败', 'PRL bridge-out quote unavailable')), serviceFeeBps: 0 };
         }
         finalPrlOut = bridgeOutQuote.amountOut;
       }
@@ -401,7 +401,7 @@ export async function quoteCompositePrlSwapClient({
         amountOutFormatted: fromBaseUnits(finalPrlOut as string, 8),
         amountInUsd: oneClickStep1.amountInUsd || null,
         amountOutUsd: bridgeOutQuote?.amountOutUsd || null,
-        serviceFeeBps: 25,
+        serviceFeeBps: 0,
         error: null
       };
     }

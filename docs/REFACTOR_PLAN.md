@@ -104,6 +104,12 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P16 · 去掉钱包平台服务费（2026-12-25）**：1Click `appFees` 默认与全部调用点 `25 → 0`（`infra/oneclick.ts`、`order-controller`、`exec-runner-{relay,prl,smart}`、`intents-prl/smarthub/near-pair-client`）；near.com 机密 1CS `feeBps 25 → 0`（`confidential.ts`、`intents-confidential-{client,exec,host}`、`followup-steps-near`）；Smart Hub / Relay / PRL / 跨链发送服务费常量 `→ 0`（`smart-hub.ts`、`relay-quotes.ts`、`cross-quote.ts`、`intents-api-boot.ts`、`intents-constants.ts`）。
+  - 背景实测：1Click `/v0/quote`（`nep141:wrap.near` → `1cs_v1:near:nep141:qtc.omft.near`）带 `appFees:25` 与不带均返回 201 有效报价，报价阶段并非因手续费失败。
+  - 测试：更新 `oneclick` / `near-intents-clients` / `swap-confidential` / `swap-relay-exec` / `swap-smart-hub` / `send-execute` / `legacy-shells` / `legacy-esm-modules` 与 E2E 10 的服务费断言；保留显式 `feeBps` 计算机制。
+  - 文档：`docs/FEATURES_SPEC.md` §2.3/§2.4 新增平台服务费 0；`docs/DECISIONS.md` 新增同日决策。
+  - 门禁：`npm run build` + `npm run check` 全绿（见提交说明）。
+
 - **P15 · 安全收口：secret 不再明文落盘（2026-12-03）**：`decideWalletSave` 的 `legacy_plaintext` 模式被移除，改为 `public_only`（无 Vault 时只允许 secret-free 的公开投影），并让浏览器默认启用 web vault。
   - 代码：`WALLET_SAVE_MODES = { vault, public_only, blocked }`；`saveWallets` 删除整份明文写盘分支，`public_only` 下若载荷含 secret 直接拒绝（错误码 `WALLET_SAVE_BLOCKED_VAULT_NOT_READY`）；`infra/storage/wallet-store` 的 `writePlaintextWalletPayload` 改名为 `writePublicWalletPayload`；`ensureWalletVaultAsync` 返回布尔，无原生插件且 WebCrypto/IndexedDB 可用时默认启用 web vault；`onboarding-flow` 在 `ensureVault=false` 时回滚钱包并抛出带 code 的错误。
   - 测试：6 个 vitest 文件改新契约（含新增 public_only 拒绝 secret / 回滚用例）；E2E 建/删钱包改读 vault public 块，E2E 19 改为自种旧明文验证迁移；vitest **261 文件 / 3,496 例**、node --test **357/357**（含 Chrome E2E）全绿。

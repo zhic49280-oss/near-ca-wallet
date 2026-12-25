@@ -171,7 +171,7 @@ export const SWAP_FOLLOWUP_NEAR_STEPS: FollowUpNearStep[] = [
             amountInRaw: conf.amountInRaw,
             slippageBps: conf.slippageBps || 100,
             recipient: conf.recipient,
-            feeBps: conf.feeBps !== undefined ? conf.feeBps : 25,
+            feeBps: conf.feeBps !== undefined ? conf.feeBps : 0,
             feeRecipient: conf.feeRecipient || intents.DEFAULT_REFERRAL_ACCOUNT,
             swapDepositAddress: conf.swapDepositAddress || '',
             swapIntentHash: conf.swapIntentHash || '',

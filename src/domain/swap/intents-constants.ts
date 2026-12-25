@@ -29,9 +29,9 @@ export const INTENTS_SOLVER_RELAY_URL = 'https://solver-relay-v2.chaindefuser.co
 export const INTENTS_CONTRACT_ID = 'intents.near';
 export const INTENTS_DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
 export const INTENTS_APP_FEE_CONFIG = Object.freeze({
-  SWAP_CROSS_CHAIN_BPS: 25,
+  SWAP_CROSS_CHAIN_BPS: 0,
   SWAP_SAME_CHAIN_BPS: 0,
-  SEND_CROSS_CHAIN_BPS: 25,
+  SEND_CROSS_CHAIN_BPS: 0,
   CONFIDENTIAL_MIN_FEE_USD: 0.01
 });
 export const INTENTS_DEFAULT_TIMEOUT_MS = 8000;

@@ -84,11 +84,11 @@ describe('入口/出口剪枝与费用', () => {
     expect(selectHubExitPools('base').map((p) => p.key)).toEqual(['wnear', 'usdc']);
   });
 
-  it('入口费：有桥出时入口免费，直达 NEAR 收 25bps；有任一 1Click 桥时服务费 25bps', () => {
+  it('入口费：有桥出时入口免费，直达 NEAR 也免收（0bps）；有任一 1Click 桥时服务费 0bps', () => {
     expect(resolveHubEntryFeeBps({ hasBridgeOut: true })).toBe(0);
-    expect(resolveHubEntryFeeBps({ hasBridgeOut: false })).toBe(25);
-    expect(resolveHubServiceFeeBps({ hasBridgeIn: true, hasBridgeOut: false })).toBe(25);
-    expect(resolveHubServiceFeeBps({ hasBridgeIn: false, hasBridgeOut: true })).toBe(25);
+    expect(resolveHubEntryFeeBps({ hasBridgeOut: false })).toBe(0);
+    expect(resolveHubServiceFeeBps({ hasBridgeIn: true, hasBridgeOut: false })).toBe(0);
+    expect(resolveHubServiceFeeBps({ hasBridgeIn: false, hasBridgeOut: true })).toBe(0);
     expect(resolveHubServiceFeeBps({ hasBridgeIn: false, hasBridgeOut: false })).toBe(0);
   });
 
@@ -273,7 +273,7 @@ describe('Smart Hub 客户端端到端（路径选择 + 已知答案金额）', 
     expect(res.stages).toHaveLength(1);
     expect(res.stages[0].type).toBe('BRIDGE_OUT');
     expect(res.stages[0]).toMatchObject({ originAsset: 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', recipient: 'SolRecipientAddr', expectedIn: '1000000', expectedOut: '950000' });
-    expect(res.serviceFeeBps).toBe(25);
+    expect(res.serviceFeeBps).toBe(0);
     expect(res.routeLabel).toBe('⚡ 1Click (NEAR➔SOL)');
   });
 

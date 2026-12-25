@@ -315,7 +315,7 @@ describe('intents-near-pair & intents-smarthub: 多池与跨链缓存编排', ()
     expect(res.ok).toBe(true);
     expect(res.compositeType).toBe('SMART_HUB_ROUTE');
     expect(res.stages.map((s) => s.type)).toEqual(['ORIGIN_DEX', 'BRIDGE_IN', 'BRIDGE_OUT']);
-    expect(res.serviceFeeBps).toBe(25);
+    expect(res.serviceFeeBps).toBe(0);
   });
 
   it('quoteCrossChainWithDexRelayCached 并发去重并响应外部 AbortSignal', async () => {

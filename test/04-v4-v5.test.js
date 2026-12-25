@@ -283,7 +283,7 @@ test('v5.2 Pearl Network Taproot (BIP-340 Schnorr + BIP-341 SegWit v1) UTXO Sign
   }, /PRL UTXO/);
 });
 
-test('v5.4 Fee Policy: NEAR/1Click 25bps (zhic49280.near), Solana/EVM DEX 0bps default', async () => {
+test('v5.4 Fee Policy: NEAR/1Click 0bps default (no appFees), Solana/EVM DEX 0bps default', async () => {
   await withMockedFetch(async (url, opts) => {
     if (url.includes('1click.chaindefuser.com/v0/quote')) {
       const body = JSON.parse(opts.body);
@@ -320,8 +320,8 @@ test('v5.4 Fee Policy: NEAR/1Click 25bps (zhic49280.near), Solana/EVM DEX 0bps d
       dry: true
     });
     assert.equal(ocDefault.ok, true);
-    assert.equal(ocDefault.serviceFeeBps, 25);
-    assert.deepEqual(ocDefault.quote._echoAppFees, [{ recipient: 'zhic49280.near', fee: 25 }]);
+    assert.equal(ocDefault.serviceFeeBps, 0);
+    assert.equal(ocDefault.quote._echoAppFees, null);
 
     const ocZero = await nearIntents.quoteIntentSwapOrWithdraw({
       originAsset: 'nep141:sol.omft.near',

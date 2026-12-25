@@ -239,10 +239,10 @@ describe('跨链报价计划', () => {
     expect(isSendCrossQuoteFresh({ cached: { key: 'other', ts: 1_000, quote: {} }, key, now: 1_100 })).toBe(false);
   });
 
-  it('reads the app fee from config with a 25bps fallback', () => {
+  it('reads the app fee from config with a 0 bps fallback', () => {
     expect(resolveSendCrossAppFeeBps({ SEND_CROSS_CHAIN_BPS: 40 })).toBe(40);
-    expect(resolveSendCrossAppFeeBps({})).toBe(25);
-    expect(resolveSendCrossAppFeeBps(null)).toBe(25);
+    expect(resolveSendCrossAppFeeBps({})).toBe(0);
+    expect(resolveSendCrossAppFeeBps(null)).toBe(0);
   });
 });
 

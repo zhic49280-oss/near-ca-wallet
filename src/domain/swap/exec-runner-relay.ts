@@ -204,7 +204,7 @@ export async function runRelaySwapRoutes(ctx: RunnerCtx, ports: RunnerPorts): Pr
   const liveQuote = await ports.quoteIntentSwapOrWithdraw({
     originAsset: fromToken.assetId, destinationAsset: effectiveDestAsset, amountRaw, slippageBps,
     recipient: effectiveRecipient, refundTo, depositType: 'ORIGIN_CHAIN', recipientType: 'DESTINATION_CHAIN',
-    appFeeBps: pearl.external ? 0 : 25,
+    appFeeBps: 0,
     deadlineIso: fromToken.blockchain === 'btc' ? new Date(nowMs + 90 * 60 * 1000).toISOString() : undefined,
     dry: false
   });

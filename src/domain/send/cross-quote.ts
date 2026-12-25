@@ -9,7 +9,7 @@ import type { SendAssetLike } from './preflight.ts';
 export const SEND_CROSS_QUOTE_TTL_MS = 15_000;
 export const SEND_CROSS_QUOTE_DEBOUNCE_MS = 350;
 export const SEND_CROSS_QUOTE_SLIPPAGE_BPS = 100;
-export const SEND_CROSS_APP_FEE_BPS_FALLBACK = 25;
+export const SEND_CROSS_APP_FEE_BPS_FALLBACK = 0;
 
 /** 报价缓存槽（state 里的 { key, ts, quote }）。 */
 export interface SendCrossQuoteCache {

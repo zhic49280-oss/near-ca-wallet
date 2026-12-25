@@ -190,7 +190,7 @@ function positiveBig(value: unknown): bigint | null {
 }
 
 /** 费率归一：非有限值回退默认值，负数归零，四舍五入取整。 */
-export function normalizeConfidentialFeeBps(feeBps: unknown, fallback = 25): number {
+export function normalizeConfidentialFeeBps(feeBps: unknown, fallback = 0): number {
   const num = Number(feeBps);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(MIN_CONFIDENTIAL_FEE_BPS, Math.round(num));

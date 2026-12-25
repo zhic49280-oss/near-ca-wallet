@@ -358,7 +358,7 @@ export function createSendSheet(deps = {}) {
     const destAsset = routePlan.destAsset;
     const feeBps = domain.resolveSendCrossAppFeeBps
       ? domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG)
-      : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 25);
+      : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 0);
     const rawAmtStr = String($('send-amount-input')?.value || '').trim();
     const amt = Number(rawAmtStr || 0);
     const quotePlan = planSendCrossQuote(asset, destAsset, rawAmtStr, addr, wallet, true);

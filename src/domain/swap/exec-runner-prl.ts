@@ -403,7 +403,7 @@ export async function runPrlSwapRoutes(ctx: SwapExecContext, ports: SwapExecPort
       refundTo,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: destNeedsPearlBridge ? 0 : 25,
+      appFeeBps: 0,
       dry: false
     });
     requireBridgeDeposit(liveQuote, { t: tr, stageKey: 'origin_deposit', zhMessage: '创建跨链第一步订单失败', enMessage: 'Failed to create step 1 cross-chain order' });

@@ -2448,3 +2448,10 @@
   5. **旧明文数据保持只读**：加载路径仍能读旧块供迁移；迁移成功后 `pruneLegacyWalletBlob` 删除，未迁移时旧块保留、新的 secret 写入一律拒绝。
 - **影响**：浏览器/原生两端都不会再有 secret 明文落盘；极端环境下（IndexedDB 不可用）保存会失败并在控制台给出稳定 code，而不是静默降级。
 - **验证**：更新 6 个测试文件到新契约（`wallet-session` / `wallet-session-wiring` / `storage-wallet-store` / `legacy-wallet-load` / `state-publish` / `29-audit-closure`），E2E 中「建钱包/删钱包」改读 vault public 块、E2E 19 改为自行种一份旧明文验证迁移；新增「无 vault 时 secret-free 可写、带 secret 拒绝」与「ensureVault=false → 回滚且不落盘」用例。最终 vitest 261 文件 / 3,496 例、node --test 357 例全绿。
+
+## 2026-12-25：去掉钱包平台服务费（1Click appFees 与 near.com 1CS 等全部归零）
+
+- **背景**：用户反馈 NEAR（链上原生 NEAR）→ QTC 走 1Click 路由兑换失败并怀疑手续费。实测 1Click `POST /v0/quote`（`nep141:wrap.near` → `1cs_v1:near:nep141:qtc.omft.near`）带 `appFees:[{recipient:'zhic49280.near',fee:25}]` 与不带均返回 201 有效报价与充值地址，说明报价阶段并未因 appFees 失败。
+- **决定**：按用户要求移除钱包侧所有平台服务费（不是链上 Gas/协议费）：1Click appFees 默认与所有显式调用点 `25 → 0`；near.com 机密 1CS `feeBps 25 → 0`（不再发起手续费提现）；Smart Hub / PRL 组合 / Relay 默认服务费、跨链发送 `SEND_CROSS_APP_FEE_BPS_FALLBACK` 全部 `→ 0`；`APP_FEE_CONFIG` / `INTENTS_APP_FEE_CONFIG` 的 BPS 全为 0。保留可选的显式 `feeBps` 机制与 `CONFIDENTIAL_MIN_FEE_USD=0.01` 阈值（费率 0 时不触发）。
+- **影响**：1Click 请求体默认不再包含 `appFees`；所有报价 `serviceFeeBps` 为 0，UI 服务费显示 0%；near.com 机密结算输出全额提现。
+- **验证**：`npm run build` + `npm run check` 全绿；更新 `oneclick` / `near-intents-clients` / `swap-confidential` / `swap-relay-exec` / `swap-smart-hub` / `send-execute` / `legacy-shells` / `legacy-esm-modules` 单测与 E2E 10 服务费断言。

@@ -89,7 +89,7 @@ describe('注入宿主后走同一份 Chains / Domain 宿主（已知答案）',
     const intentsApi = createIntentsApi({ root: {}, safeRequire: intentsRequire, getInfra: () => infra });
     expect(intentsApi.toBaseUnits('2', 24)).toBe('2' + '0'.repeat(24));
     expect(intentsApi.fromBaseUnits('1500000', 6)).toBe('1.5');
-    expect(intentsApi.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);
+    expect(intentsApi.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(0);
     const first = intentsApi.getCachedDefuseTokens();
     first.push({ assetId: 'nep141:probe' });
     expect(intentsApi.getCachedDefuseTokens()).toEqual([]);

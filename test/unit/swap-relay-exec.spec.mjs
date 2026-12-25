@@ -157,11 +157,11 @@ describe('组合费用拆分', () => {
 
   it('负数/缺失入口费按 0 处理，不会返回负费率', () => {
     expect(splitCompositeFeeBps({ bridgeFeeBps: -5, appFeeBps: 25 }).bridgeFeeBps).toBe(0);
-    expect(splitCompositeFeeBps({}).exitFeeBps).toBe(25);
+    expect(splitCompositeFeeBps({}).exitFeeBps).toBe(0);
   });
 
-  it('读阶段费率：缺省回落 25；null 默认保留，显式 nullAsMissing 回落 25', () => {
-    expect(resolveServiceFeeBps(undefined)).toBe(25);
+  it('读阶段费率：缺省回落 0；null 默认保留，显式 nullAsMissing 回落显式默认值', () => {
+    expect(resolveServiceFeeBps(undefined)).toBe(0);
     expect(resolveServiceFeeBps({ serviceFeeBps: 90 })).toBe(90);
     expect(resolveServiceFeeBps({ serviceFeeBps: null })).toBeNull();
     expect(resolveServiceFeeBps({ serviceFeeBps: null }, 25, { nullAsMissing: true })).toBe(25);
@@ -244,7 +244,7 @@ describe('组合报价拼装（金额守恒与费率传播）', () => {
       ...baseArgs,
       stage3: { amountOut: '3000000', depositAddress: 'dep' }
     });
-    expect(noFeeWithDeposit.serviceFeeBps).toBe(25);
+    expect(noFeeWithDeposit.serviceFeeBps).toBe(0);
 
     const noFeeNoDeposit = buildRelayFromArcQuote({
       ...baseArgs,
@@ -270,13 +270,13 @@ describe('组合报价拼装（金额守恒与费率传播）', () => {
     expect(quote.routeLabel).toBe('1Click (➔SOL) + Jupiter V2');
   });
 
-  it('SOL DEX → 跨链：保留 stage2 字段，默认 25bps，输出 0 时拒绝拼装', () => {
+  it('SOL DEX → 跨链：保留 stage2 字段，默认 0bps，输出 0 时拒绝拼装', () => {
     const quote = buildRelayFromSolQuote({
       stage1: { outAmount: '1000000', comparedPools: 2 },
       stage2: { amountOut: '2500000', routeLabel: '1Click', amountOutFormatted: '2.5', depositAddress: 'dep' },
       solAssetId: 'nep141:sol.omft.near'
     });
-    expect(quote.serviceFeeBps).toBe(25);
+    expect(quote.serviceFeeBps).toBe(0);
     expect(quote.amountOutFormatted).toBe('2.5');
     expect(quote.intermediaryRaw).toBe('1000000');
     expect(quote.comparedPools).toBe(2);

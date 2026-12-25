@@ -181,7 +181,7 @@ export async function quoteBestNearPairSwapClient(params: QuoteBestNearPairParam
     const ocCandidate = pairDomain.normalizeNearPairQuote({
       source: '1Click Solver',
       outDecimals: outDec,
-      defaultFeeBps: 25,
+      defaultFeeBps: 0,
       quote: ocVal && {
         ...ocVal,
         routeSource: 'NEAR_INTENTS_1CLICK',
@@ -259,7 +259,7 @@ export async function quoteBestNearPairSwapClient(params: QuoteBestNearPairParam
         { source: 'Ref Finance V2', quote: refVal && refVal.ok && !refVal.isDcl ? refVal : null, defaultFeeBps: 0 },
         { source: 'Rhea CLMM (dclv2)', quote: dclVal && dclVal.ok ? dclVal : (refVal && refVal.ok && refVal.isDcl ? refVal : null), defaultFeeBps: 0 },
         { source: (compVal && compVal.bestSource) || 'Ref + Composite', quote: compVal, defaultFeeBps: (compVal && compVal.serviceFeeBps) || 0 },
-        { source: '1Click Solver', quote: ocVal && { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, defaultFeeBps: 25 }
+        { source: '1Click Solver', quote: ocVal && { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, defaultFeeBps: 0 }
       ]
     });
 

@@ -126,7 +126,7 @@ export async function executeConfidentialSwapAndWithdrawClient({
   amountInRaw,
   slippageBps = 100,
   recipient,
-  feeBps = 25,
+  feeBps = 0,
   feeRecipient,
   swapDepositAddress: existingSwapDepositAddress = '',
   swapIntentHash: existingSwapIntentHash = '',

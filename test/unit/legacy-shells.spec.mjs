@@ -212,7 +212,7 @@ describe('薄壳 → 宿主接线：near-intents', () => {
     expect(contracts.REF_FINANCE_CONTRACT).toBeTruthy();
     expect(hosts.refdex.quoteNearDclPoolSwap).toBeTypeOf('function');
     expect(hosts.relay.signAndPublishNep413Intent).toBeTypeOf('function');
-    expect(intents.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(25);
+    expect(intents.APP_FEE_CONFIG.SWAP_CROSS_CHAIN_BPS).toBe(0);
   });
 
   it('已知答案：宿主精度换算与全局出口一致，getCachedDefuseTokens 返回防御性副本', () => {

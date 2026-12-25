@@ -66,9 +66,9 @@ describe('机密报价金额与费用（已知答案）', () => {
     expect(split.netOut).toBeUndefined();
   });
 
-  it('费率归一：非有限值回退默认、负数归零、四舍五入', () => {
-    expect(normalizeConfidentialFeeBps(undefined)).toBe(25);
-    expect(normalizeConfidentialFeeBps('abc')).toBe(25);
+  it('费率归一：非有限值回退默认 0、负数归零、四舍五入', () => {
+    expect(normalizeConfidentialFeeBps(undefined)).toBe(0);
+    expect(normalizeConfidentialFeeBps('abc')).toBe(0);
     expect(normalizeConfidentialFeeBps(-30)).toBe(0);
     expect(normalizeConfidentialFeeBps(24.6)).toBe(25);
   });

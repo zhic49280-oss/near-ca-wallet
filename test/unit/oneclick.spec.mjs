@@ -109,15 +109,16 @@ describe('报价参数归一（已知答案）', () => {
     expect(real.cacheKey).toBe('');
   });
 
-  it('请求体：金额字符串化、appFees 仅在费率>0 且有收款方时出现', () => {
+  it('请求体：金额字符串化、默认费率 0 不带 appFees、显式费率>0 且有收款方时才出现', () => {
     const base = normalizeQuoteParams(QUOTE_PARAMS, { resolveAssetId: RESOLVE, defaultReferral: 'fee.near', nowMs: 0 });
     const body = buildQuoteRequestBody(base, '1000000');
+    expect(base.feeBps).toBe(0);
     expect(body.amount).toBe('1000000');
     expect(body.swapType).toBe('EXACT_INPUT');
     expect(body.deadline).toBe(base.deadlineIso);
-    expect(body.appFees).toEqual([{ recipient: 'fee.near', fee: 25 }]);
-    const noFee = buildQuoteRequestBody({ ...base, feeBps: 0 }, '5');
-    expect(noFee.appFees).toBeUndefined();
+    expect(body.appFees).toBeUndefined();
+    const withFee = buildQuoteRequestBody({ ...base, feeBps: 25 }, '1000000');
+    expect(withFee.appFees).toEqual([{ recipient: 'fee.near', fee: 25 }]);
   });
 });
 
@@ -207,7 +208,7 @@ describe('订单状态与轮询判定', () => {
 });
 
 describe('createOneClickService：真实请求编排', () => {
-  it('成功报价返回字符串金额，POST 到 /quote 且带 referrer 费率', async () => {
+  it('成功报价返回字符串金额，POST 到 /quote 且默认不附加 appFees', async () => {
     const { service, calls } = makeService({ responses: [OK_QUOTE] });
     const res = await service.quote(QUOTE_PARAMS);
     expect(res.ok).toBe(true);
@@ -216,7 +217,7 @@ describe('createOneClickService：真实请求编排', () => {
     expect(calls[0].url).toBe('https://oc.test/quote');
     expect(calls[0].options.method).toBe('POST');
     const body = JSON.parse(calls[0].options.body);
-    expect(body.appFees).toEqual([{ recipient: 'fee.near', fee: 25 }]);
+    expect(body.appFees).toBeUndefined();
     expect(calls[0].timeoutMs).toBe(7000);
   });
 

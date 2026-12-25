@@ -2,7 +2,7 @@
 import type { SwapQuotePayload } from './client-types.ts';
 
 export const ONE_CLICK_DIRECT_PREFIX_RE = /^(nep141:|1cs_v1:)/i;
-export const RELAY_DEFAULT_SERVICE_FEE_BPS = 25;
+export const RELAY_DEFAULT_SERVICE_FEE_BPS = 0;
 export const RELAY_CONFIDENTIAL_QUOTE_TIMEOUT_MS = 3_500;
 export const RELAY_SMART_GRACE_AFTER_LEGACY_MS = 2_000;
 export const RELAY_PREFER_SIMPLE_TOLERANCE_BPS = 30;
