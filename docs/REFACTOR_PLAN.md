@@ -104,6 +104,9 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P18 · SSOT 第二批：1CS 手续费阈值归零 + 核心资产/端点单源（2026-12-25）**：按用户反馈把 `CONFIDENTIAL_MIN_FEE_USD` 与 `intents-confidential-host` 的 `appFeeMinUsd` 回退值从 `0.01` 改为 `0`（此前 1CS 费率已是 0，残留的是最低收取阈值/回退值）；新增 `src/shared/assets.ts` 与 `src/shared/endpoints.ts`，把 `WRAP/NEAR_USDC/PRL/QTC/DCL/REF/INTENTS/SOL_NATIVE_MINT/EVM_NATIVE_SENTINEL/MULTICALL3/ARC_USDC_PRECOMPILE/SPL_TOKEN_2022/V1_SIGNER/ZERO_ADDRESS` 等核心标识与 RPC/端点集中到共享内核，`intents-constants`、`intents-api-boot`、`ref-dex-quotes`、`limit/dcl`、`limit-orders-meta`、`earn/execute`、`gas-plan`、`execution*`、`shared/config`、`shared/contracts`、`evm/*`、`token-detail-history` 全部改为引用/再导出。
+  - 基线变化：重复导出常量 **35 → 14**（`scripts/ssot-baseline.json` 已同步收紧），重复 URL 36 → 32；`check:ssot` 通过；`tsc` 0 error。
+
 - **P17 · 架构单源（SSOT）第一批：共享内核 + 门禁 + 费率单源（2026-12-25）**：全仓盘点 605 文件 / 144,252 行（35 个重复导出常量名、63 个重复导出函数名、21 组重复资产 ID、36 组重复 URL）。
   - 新增 `src/shared/` 纯数据内核（`shared-no-upper-layers` dependency-cruiser 规则、纳入 `check-file-size`）；`src/shared/fees.ts` 作为平台服务费唯一数值源，`src/domain/swap/service-fee-policy.ts` 作为 Domain 策略入口。
   - 所有 `appFeeBps` 调用点、`RELAY_DEFAULT_SERVICE_FEE_BPS`、`SMART_HUB_CROSS_CHAIN_FEE_BPS`、`SEND_CROSS_APP_FEE_BPS_FALLBACK`、`APP_FEE_CONFIG`/`INTENTS_APP_FEE_CONFIG`、`confidential.ts` 费率默认值统一改为引用单源（保留显式覆盖机制）。

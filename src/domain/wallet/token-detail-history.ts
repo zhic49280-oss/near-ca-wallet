@@ -49,7 +49,8 @@ export const EVM_LOGS_FALLBACK_RPCS: Record<string, string> = Object.freeze({
 });
 
 export const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-export const ARC_USDC_PRECOMPILE = '0x3600000000000000000000000000000000000000';
+import { ARC_USDC_PRECOMPILE } from '../../shared/assets.ts';
+export { ARC_USDC_PRECOMPILE };
 export const BLOCKSCOUT_COOLDOWN_MS = 10 * 60 * 1000;
 
 export const BLOCKSCOUT_BASES: Record<string, string> = Object.freeze({

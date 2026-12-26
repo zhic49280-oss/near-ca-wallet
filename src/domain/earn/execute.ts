@@ -5,7 +5,8 @@
 import { decimalToBaseUnits } from '../amounts/base-units.ts';
 import type { EarnPoolLike, JsonDict } from './types.ts';
 
-export const WRAP_NEAR_CONTRACT = 'wrap.near';
+import { WRAP_NEAR_CONTRACT } from '../../shared/assets.ts';
+export { WRAP_NEAR_CONTRACT };
 
 /** NEAR 合约调用 Gas（yoctoGas，与协议既有常量一致）。 */
 export const NEAR_GAS = Object.freeze({

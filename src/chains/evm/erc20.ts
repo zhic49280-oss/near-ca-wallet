@@ -9,9 +9,10 @@
 /** 最小单位金额（十进制字符串、number 或 bigint，交由 BigInt() 解析）。 */
 export type EvmAmountInput = string | number | bigint;
 
-export const EVM_NATIVE_TOKEN_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+import { ARC_USDC_PRECOMPILE, EVM_NATIVE_SENTINEL } from '../../shared/assets.ts';
+export { ARC_USDC_PRECOMPILE };
+export const EVM_NATIVE_TOKEN_SENTINEL = EVM_NATIVE_SENTINEL;
 /** Arc 主网 USDC 既暴露 18 位原生余额，也暴露 6 位 ERC-20 预编译地址。 */
-export const ARC_USDC_PRECOMPILE = '0x3600000000000000000000000000000000000000';
 export const ERC20_TRANSFER_SELECTOR = '0xa9059cbb';
 export const ERC20_APPROVE_SELECTOR = '0x095ea7b3';
 export const EVM_ERC20_TRANSFER_ABI: ReadonlyArray<string> = Object.freeze([

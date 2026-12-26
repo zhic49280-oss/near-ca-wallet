@@ -4,6 +4,41 @@
 // 内部只做 String()/正则判定；返回值保持原样（null 表示未知，绝不补默认值）。
 
 import { PLATFORM_APP_FEE_CONFIG } from './service-fee-policy.ts';
+import {
+  DCL_CONTRACT_ID,
+  EVM_NATIVE_SENTINEL,
+  INTENTS_CONTRACT_ID,
+  NEAR_USDC_ASSET_ID,
+  NEAR_USDC_CONTRACT,
+  PRL_NEAR_ASSET_ID,
+  PRL_NEAR_CONTRACT,
+  PRL_PEARL_ASSET_ID,
+  QTC_NEAR_ASSET_ID,
+  QTC_NEAR_CONTRACT,
+  QTC_ORIGIN_ASSET_ID,
+  SOL_NATIVE_MINT
+} from '../../shared/assets.ts';
+import {
+  FASTNEAR_API_URL,
+  JUPITER_BASE_URL,
+  NEAR_FASTNEAR_RPC_URL,
+  NEAR_RPC_URL,
+  ONECLICK_API_URL,
+  REF_SMART_ROUTER_URL,
+  SOLVER_RELAY_URL
+} from '../../shared/endpoints.ts';
+
+export {
+  INTENTS_CONTRACT_ID,
+  NEAR_USDC_ASSET_ID,
+  NEAR_USDC_CONTRACT,
+  PRL_NEAR_ASSET_ID,
+  PRL_NEAR_CONTRACT,
+  PRL_PEARL_ASSET_ID,
+  QTC_NEAR_ASSET_ID,
+  QTC_NEAR_CONTRACT,
+  QTC_ORIGIN_ASSET_ID
+};
 
 /** Node 侧 base64 编码（浏览器/无 Node 环境为 undefined；tsconfig 未引入 @types/node）。 */
 declare const Buffer:
@@ -18,36 +53,26 @@ interface AssetIdLike {
   symbol?: string | null;
 }
 
-export const INTENTS_NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
-export const INTENTS_FASTNEAR_RPC_URL = 'https://free.rpc.fastnear.com';
+export const INTENTS_NEAR_RPC_URL = NEAR_RPC_URL;
+export const INTENTS_FASTNEAR_RPC_URL = NEAR_FASTNEAR_RPC_URL;
 export const INTENTS_NEAR_RPC_ENDPOINTS = Object.freeze([
   INTENTS_FASTNEAR_RPC_URL,
   'https://near.drpc.org',
   INTENTS_NEAR_RPC_URL
 ]);
-export const INTENTS_FASTNEAR_API_URL = 'https://api.fastnear.com';
-export const INTENTS_ONECLICK_API_URL = 'https://1click.chaindefuser.com/v0';
-export const INTENTS_SOLVER_RELAY_URL = 'https://solver-relay-v2.chaindefuser.com/rpc';
-export const INTENTS_CONTRACT_ID = 'intents.near';
+export const INTENTS_FASTNEAR_API_URL = FASTNEAR_API_URL;
+export const INTENTS_ONECLICK_API_URL = ONECLICK_API_URL;
+export const INTENTS_SOLVER_RELAY_URL = SOLVER_RELAY_URL;
 export const INTENTS_DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
 export const INTENTS_APP_FEE_CONFIG = PLATFORM_APP_FEE_CONFIG;
 export const INTENTS_DEFAULT_TIMEOUT_MS = 8000;
-export const INTENTS_DEFAULT_JUPITER_BASE_URL = 'https://lite-api.jup.ag';
-export const INTENTS_REF_SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
-export const INTENTS_DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
+export const INTENTS_DEFAULT_JUPITER_BASE_URL = JUPITER_BASE_URL;
+export const INTENTS_REF_SMART_ROUTER_URL = REF_SMART_ROUTER_URL;
+export const INTENTS_DCL_CONTRACT_ID = DCL_CONTRACT_ID;
 
-export const PRL_PEARL_ASSET_ID = 'nep141:prl.omft.near';
-export const PRL_NEAR_ASSET_ID = '1cs_v1:near:nep141:prl.omft.near';
-export const PRL_NEAR_CONTRACT = 'prl.omft.near';
-export const QTC_ORIGIN_ASSET_ID = 'nep141:qtc.omft.near';
-export const QTC_NEAR_ASSET_ID = '1cs_v1:near:nep141:qtc.omft.near';
-export const QTC_NEAR_CONTRACT = 'qtc.omft.near';
-export const NEAR_USDC_ASSET_ID = 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
-export const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
-
-export const SOL_NATIVE_WSOL = 'So11111111111111111111111111111111111111112';
+export const SOL_NATIVE_WSOL = SOL_NATIVE_MINT;
 export const SOL_1CLICK_ASSET_ID = 'nep141:sol.omft.near';
-export const INTENTS_EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+export const INTENTS_EVM_NATIVE_SENTINEL = EVM_NATIVE_SENTINEL;
 export const EVM_NATIVE_1CLICK_MAP: Readonly<Record<string, string>> = Object.freeze({
   eth: 'nep141:eth.omft.near',
   base: 'nep141:base.omft.near',

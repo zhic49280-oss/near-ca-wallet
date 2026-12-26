@@ -1,9 +1,8 @@
 // Domain 层 · Ref DCL 限价单：价格方向换算、档位拆分与撤单幂等判定（纯函数）。
 // 不做国际化、不触网；池子描述（tokenX/tokenY/pointDelta）与余额由调用方注入。
 
-export const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
-export const REF_FINANCE_CONTRACT = 'v2.ref-finance.near';
-export const WRAP_NEAR_CONTRACT = 'wrap.near';
+import { DCL_CONTRACT_ID, REF_FINANCE_CONTRACT, WRAP_NEAR_CONTRACT } from '../../shared/assets.ts';
+export { DCL_CONTRACT_ID, REF_FINANCE_CONTRACT, WRAP_NEAR_CONTRACT };
 export const DCL_POINT_STEP = 1.0001;
 export const DCL_MAX_POINT_ABS = 800000;
 export const DCL_GAS_RESERVE_NEAR = 0.01;

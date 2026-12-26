@@ -1,6 +1,7 @@
 // Chains 层 · NEAR Ref/Rhea DCL V2 限价单常量与本地单位换算。
 
-export const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
+import { DCL_CONTRACT_ID } from '../../shared/assets.ts';
+export { DCL_CONTRACT_ID };
 export const DCL_STORAGE_DEPOSIT_NEAR = 0.5;
 export const DCL_STORAGE_DEPOSIT_YOCTO = '500000000000000000000000';
 export const DCL_GAS_RESERVE_NEAR = 0.05;

@@ -66,7 +66,7 @@ export function createIntentsConfidentialHost(opts: { rt: HostBag; consts?: Reco
         resolveTokenDecimals,
         fromBaseUnits,
         defaultReferral: DEFAULT_REFERRAL_ACCOUNT,
-        appFeeMinUsd: (typeof APP_FEE_CONFIG !== 'undefined' && (APP_FEE_CONFIG as unknown as { CONFIDENTIAL_MIN_FEE_USD?: unknown }).CONFIDENTIAL_MIN_FEE_USD) || 0.01,
+        appFeeMinUsd: (typeof APP_FEE_CONFIG !== 'undefined' && (APP_FEE_CONFIG as unknown as { CONFIDENTIAL_MIN_FEE_USD?: unknown }).CONFIDENTIAL_MIN_FEE_USD) ?? 0,
         translate: t
       }) as ConfidentialBag;
       return _nearcomClientInstance;

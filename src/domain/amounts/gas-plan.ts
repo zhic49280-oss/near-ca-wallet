@@ -27,7 +27,9 @@ export const SOL_DEX_FALLBACK_LAMPORTS = 1500000n;
 export const SOL_DEST_DEX_FALLBACK_LAMPORTS = 1000000n;
 export const SOL_PRIORITY_FEE_CUSHION_BPS = 12500; // +25%
 export const SOL_TRANSFER_FEE_RESERVE = 0.000005;
-export const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+import { NEAR_USDC_CONTRACT, WSOL_MINT } from '../../shared/assets.ts';
+import { BTC_MIN_FEE_SATS, PEARL_MIN_FEE_GRAINS } from '../../shared/fees.ts';
+export { BTC_MIN_FEE_SATS, NEAR_USDC_CONTRACT, PEARL_MIN_FEE_GRAINS, WSOL_MINT };
 
 // EVM
 export const EVM_TRANSFER_BUFFER_BPS = 11500;
@@ -56,14 +58,14 @@ export const NEAR_EXEC_DEX_SWAP_YOCTO = 5n * 10n ** 21n;
 export const NEAR_EXEC_HUB_YOCTO = 10n ** 22n;
 export const NEAR_MPC_EXTRA_YOCTO = 10n ** 22n;
 export const NEAR_MIN_TRANSFER_YOCTO = 2n * 10n ** 21n;
-export const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
+// moved to shared; removed below
 
 // UTXO 费用形状（1 output zero-change sweep）
 export const UTXO_OVERHEAD_BYTES = 12;
 export const UTXO_INPUT_BYTES = 58;
 export const UTXO_OUTPUT_BYTES = 43;
-export const BTC_MIN_FEE_SATS = 150n;
-export const PEARL_MIN_FEE_GRAINS = 10000n;
+// moved to shared; removed below
+// moved to shared; removed below
 
 export const GAS_CACHE_TTL_MS = 15000;
 export const GAS_SPIKE_MULTIPLIER = 3;

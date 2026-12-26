@@ -174,7 +174,8 @@ describe('续跑进度与状态机', () => {
 describe('手续费收取决策与提现金额', () => {
   it.each([
     ['USD 100 / 25bps → 收取 2500', { quoteOutUsd: '100', feeBps: 25, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, true, 2500n],
-    ['USD 1 / 25bps 低于 0.01 下限 → 免收', { quoteOutUsd: '1', feeBps: 25, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, false, 2500n],
+    ['USD 1 / 25bps 低于显式 0.01 下限 → 免收', { quoteOutUsd: '1', feeBps: 25, minFeeUsd: 0.01, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, false, 2500n],
+    ['默认下限 0（1CS 免收）：USD 1 / 25bps → 收取 2500', { quoteOutUsd: '1', feeBps: 25, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, true, 2500n],
     ['无 USD 报价但费率 > 0 → 仍按比例收（无法判断下限）', { quoteOutUsd: null, feeBps: 25, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, true, 2500n],
     ['费率 0 → 不收', { quoteOutUsd: '100', feeBps: 0, settledOutRaw: '1000000', feeRecipient: 'fees.near', signerId: 'alice.near' }, false, 0n],
     ['收款人=签名人 → 不收', { quoteOutUsd: '100', feeBps: 25, settledOutRaw: '1000000', feeRecipient: 'Alice.NEAR', signerId: 'alice.near' }, false, 2500n],

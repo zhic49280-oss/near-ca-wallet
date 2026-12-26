@@ -13,12 +13,10 @@ export class NearRefDexError extends Error {
   }
 }
 
-export const REF_FINANCE_CONTRACT = 'v2.ref-finance.near';
-export const REF_SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
+import { DCL_CONTRACT_ID, NEAR_USDC_CONTRACT, REF_FINANCE_CONTRACT, WRAP_NEAR_CONTRACT } from '../../shared/assets.ts';
+import { REF_SMART_ROUTER_URL } from '../../shared/endpoints.ts';
+export { DCL_CONTRACT_ID, NEAR_USDC_CONTRACT, REF_FINANCE_CONTRACT, REF_SMART_ROUTER_URL, WRAP_NEAR_CONTRACT };
 export const REF_POOL_API_URL = 'https://api.ref.finance/list-pools-by-tokens';
-export const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
-export const WRAP_NEAR_CONTRACT = 'wrap.near';
-export const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 export const REF_HUB_TOKENS = Object.freeze(['token.rhealab.near', WRAP_NEAR_CONTRACT, NEAR_USDC_CONTRACT]);
 
 /** 已知 Ref v2 池（按 token 对排序后的 key）。命中则省掉一次 list-pools API 请求。 */

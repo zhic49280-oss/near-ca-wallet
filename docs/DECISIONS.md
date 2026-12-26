@@ -2462,3 +2462,9 @@
 - **决定**：新增最底层 `src/shared/`（纯数据/纯常量、零运行时依赖、所有层可引用；`shared-no-upper-layers` dependency-cruiser 规则）；先落 `src/shared/fees.ts` 作为平台费率唯一数值源，`src/domain/swap/service-fee-policy.ts` 作为 Domain 策略入口；所有 `appFeeBps` / 费率默认 / 配置改为引用单源。
 - **门禁**：新增 `scripts/check-ssot.js` + `scripts/ssot-baseline.json`，检查重复导出常量/函数/资产 ID/URL（基线只减不增）、调用点费率字面量零容忍、`src/shared` 不得越界 import；`package.json` 的 `npm run check` 增加 `check:ssot`。
 - **验证**：`check:ssot` 变异测试（临时重复 `QTC_NEAR_ASSET_ID` + 写死 `appFeeBps: 25`）确认变红；基线状态下通过；`check:deps` 611 模块 0 违规；`tsc` 0 error；新单测 `service-fee-policy.spec.mjs` 通过。
+
+## 2026-12-25：SSOT 第二批（1CS 阈值归零 + 核心资产/端点单源）
+
+- **1CS 残留解释**：1CS 费率本身在 P16 已改为 `PLATFORM_FEE_BPS=0`；残留的 `0.01` 是「手续费最低收取阈值 USD」与 `intents-confidential-host` 的 `|| 0.01` 回退值，易被误读为费率。本批把 `CONFIDENTIAL_MIN_FEE_USD` 与 `appFeeMinUsd` 回退统一改为 `0`；显式传入 `minFeeUsd: 0.01` 的阈值机制保留并有单测。
+- **资产/端点单源**：新增 `src/shared/assets.ts`、`src/shared/endpoints.ts`，各层改为引用或再导出；`intents-constants` 与 `intents-api-boot` 的 10 组重复常量改为同一来源再导出。
+- **基线**：`duplicateConst` 35 → 14、`duplicateUrls` 36 → 32；`check:ssot` 通过，`tsc` 0 error。

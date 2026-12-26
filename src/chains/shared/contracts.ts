@@ -334,11 +334,11 @@ const lazyTable = (read: LazyTableReader): LazyTable => {
   return new Proxy(Object.create(null) as LazyTable, handler);
 };
 
-export const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
+import { MULTICALL3_ADDRESS, V1_SIGNER_CONTRACT } from '../../shared/assets.ts';
+import { NEAR_RPC_URL } from '../../shared/endpoints.ts';
+export { MULTICALL3_ADDRESS, NEAR_RPC_URL, V1_SIGNER_CONTRACT };
 /** Solana RPC 端点由旧分片 000 注入（迁移前就在那片，test/21 以源码文本钉住优先级），此处不内置第二份。 */
 export let SOLANA_RPC_ENDPOINTS: string[] | null = null;
-export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
-export const V1_SIGNER_CONTRACT = 'v1.signer';
 export const EVM_CHAINS = lazyTable(() => { const registry = getEvmRegistry(); return registry ? registry.EVM_CHAINS : null; });
 
 let _gasBufferTable: LazyTable | null = null;

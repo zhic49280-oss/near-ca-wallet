@@ -26,7 +26,8 @@ export {
 } from '../utxo/bytes.ts';
 
 export const PEARL_DUST_GRAINS = 546n;
-export const PEARL_MIN_FEE_GRAINS = 10000n;
+import { PEARL_MIN_FEE_GRAINS } from '../../shared/fees.ts';
+export { PEARL_MIN_FEE_GRAINS };
 export const PEARL_DEFAULT_FEE_PER_KB = 0.0066;
 export const PEARL_COINBASE_MATURITY = 100;
 

@@ -1,13 +1,31 @@
 // Chains 层 · 跨链共享配置、常量与轻量缓存辅助。
 // 依赖规则：不 import UI / Domain / 旧全局；私钥解析（resolveWalletEvmSender）留在 Chains 内。
 
-export const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
+import {
+  MULTICALL3_ADDRESS,
+  NATIVE_EVM_SENTINEL,
+  SPL_TOKEN_2022_PROGRAM_ID,
+  V1_SIGNER_CONTRACT,
+  WSOL_MINT,
+  ZERO_ADDRESS
+} from '../../shared/assets.ts';
+import { LIFI_API_URL, NEAR_EXPLORER_TX, NEAR_RPC_URL } from '../../shared/endpoints.ts';
+export {
+  LIFI_API_URL,
+  MULTICALL3_ADDRESS,
+  NATIVE_EVM_SENTINEL,
+  NEAR_EXPLORER_TX,
+  NEAR_RPC_URL,
+  SPL_TOKEN_2022_PROGRAM_ID,
+  V1_SIGNER_CONTRACT,
+  WSOL_MINT,
+  ZERO_ADDRESS
+};
 export const DEFAULT_NEAR_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
   'https://free.rpc.fastnear.com',
   'https://near.drpc.org',
   NEAR_RPC_URL
 ]);
-export const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
 export const DEFAULT_SOLANA_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
   'https://api.mainnet-beta.solana.com',
   'https://solana-rpc.publicnode.com'
@@ -16,16 +34,9 @@ export const SOLSCAN_TX = 'https://solscan.io/tx/';
 export const DEFAULT_JUPITER_BASE_URL = 'https://lite-api.jup.ag';
 export const RAYDIUM_API_URL = 'https://transaction-v1.raydium.io';
 export const OPENOCEAN_API_URL = 'https://open-api.openocean.finance/v4';
-export const LIFI_API_URL = 'https://li.quest/v1';
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
-export const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
-export const WSOL_MINT = 'So11111111111111111111111111111111111111112';
-export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
 export const DEFAULT_SOL_FEE_RECIPIENT = 'ANB4P6mVYUMVuznmt6zkkctB6kjzrQydXG34ZqJqSYGD';
 export const DEFAULT_EVM_FEE_RECEIVER = '0x00dCBFDe63933Dc710Dd804dE58602d267BCCE34';
-export const NATIVE_EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
-export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
-export const V1_SIGNER_CONTRACT = 'v1.signer';
 export const V1_SIGNER_ROOT_PK_BASE58 = '3tFRbMqmoa6AAALMrEFAYCEoHcqKxeW38YptwowBVBtXK1vo36HDbUWuR6EZmoK4JcH6HDkNMGGqP1ouV7VZUWya';
 export const DEFAULT_TIMEOUT_MS = 10000;
 

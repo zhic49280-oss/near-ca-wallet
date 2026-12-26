@@ -54,7 +54,8 @@ export interface SwapGasPlan {
 }
 
 export const SWAP_DEST_GAS_TTL_MS = 15_000;
-export const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
+import { SOL_NATIVE_MINT } from '../../shared/assets.ts';
+export { SOL_NATIVE_MINT };
 const EVM_MIN_GAS_DEFAULT: Readonly<Record<string, number>> = {
   eth: 0.0015, base: 0.0003, arb: 0.0003, op: 0.0003, hood: 0.0003,
   bsc: 0.0005, pol: 0.05, avax: 0.005, hype: 0.0005, arc: 0.02

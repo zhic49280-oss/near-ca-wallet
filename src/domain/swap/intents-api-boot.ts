@@ -3,26 +3,49 @@ import { createBootIntentsHosts } from './intents-hosts-boot.ts';
 import * as intentsBuilders from './intents.ts';
 import { NEAR_DCL_POOLS as CHAINS_NEAR_DCL_POOLS } from '../../chains/near/ref-dex-quotes.ts';
 import { PLATFORM_APP_FEE_CONFIG } from './service-fee-policy.ts';
+import {
+  DCL_CONTRACT_ID,
+  INTENTS_CONTRACT_ID,
+  NEAR_USDC_ASSET_ID,
+  NEAR_USDC_CONTRACT,
+  PRL_NEAR_ASSET_ID,
+  PRL_NEAR_CONTRACT,
+  PRL_PEARL_ASSET_ID,
+  QTC_NEAR_ASSET_ID,
+  QTC_NEAR_CONTRACT,
+  QTC_ORIGIN_ASSET_ID
+} from '../../shared/assets.ts';
+import {
+  FASTNEAR_API_URL,
+  NEAR_FASTNEAR_RPC_URL,
+  NEAR_RPC_URL,
+  ONECLICK_API_URL,
+  REF_SMART_ROUTER_URL,
+  SOLVER_RELAY_URL
+} from '../../shared/endpoints.ts';
 
-export const NEAR_RPC_URL = 'https://rpc.mainnet.near.org';
-export const FASTNEAR_RPC_URL = 'https://free.rpc.fastnear.com';
-export const FASTNEAR_API_URL = 'https://api.fastnear.com';
-export const ONECLICK_API_URL = 'https://1click.chaindefuser.com/v0';
-export const SOLVER_RELAY_URL = 'https://solver-relay-v2.chaindefuser.com/rpc';
-export const INTENTS_CONTRACT_ID = 'intents.near';
+export {
+  DCL_CONTRACT_ID,
+  FASTNEAR_API_URL,
+  INTENTS_CONTRACT_ID,
+  NEAR_RPC_URL,
+  NEAR_USDC_ASSET_ID,
+  NEAR_USDC_CONTRACT,
+  ONECLICK_API_URL,
+  PRL_NEAR_ASSET_ID,
+  PRL_NEAR_CONTRACT,
+  PRL_PEARL_ASSET_ID,
+  QTC_NEAR_ASSET_ID,
+  QTC_NEAR_CONTRACT,
+  QTC_ORIGIN_ASSET_ID,
+  REF_SMART_ROUTER_URL,
+  SOLVER_RELAY_URL
+};
+
+export const FASTNEAR_RPC_URL = NEAR_FASTNEAR_RPC_URL;
 export const DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
 export const APP_FEE_CONFIG = PLATFORM_APP_FEE_CONFIG;
 export const DEFAULT_TIMEOUT_MS = 8000;
-export const REF_SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';
-export const DCL_CONTRACT_ID = 'dclv2.ref-labs.near';
-export const PRL_PEARL_ASSET_ID = 'nep141:prl.omft.near';
-export const PRL_NEAR_ASSET_ID = '1cs_v1:near:nep141:prl.omft.near';
-export const PRL_NEAR_CONTRACT = 'prl.omft.near';
-export const QTC_ORIGIN_ASSET_ID = 'nep141:qtc.omft.near';
-export const QTC_NEAR_ASSET_ID = '1cs_v1:near:nep141:qtc.omft.near';
-export const QTC_NEAR_CONTRACT = 'qtc.omft.near';
-export const NEAR_USDC_ASSET_ID = 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
-export const NEAR_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';
 
 /** 宿主集合（hostFactory 装配出的命名空间映射）。 */
 interface IntentsHostsMap {

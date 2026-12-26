@@ -2,7 +2,8 @@
 //
 // 职责：链参数表与回退代币目录、CoW 订单 EIP-712 类型、授权/封装、限额查询、挂单/撤单/读取。
 // 签名通过 contracts 宿主的 signEvmTypedDataUnified 完成（私钥不出链层）；HTTP 走注入的 requestJson。
-export const NATIVE_EVM_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+import { NATIVE_EVM_SENTINEL } from '../../shared/assets.ts';
+export { NATIVE_EVM_SENTINEL };
 export const GPV2_SETTLEMENT = '0x9008D19f58AAbD9eD0D60971565AA8510560ab41';
 export const GPV2_VAULT_RELAYER = '0xC92E8bdf79f0507f65a392b0ab4667716BFE0110';
 export const ZERO_HASH = '0x0000000000000000000000000000000000000000000000000000000000000000';

@@ -1,6 +1,7 @@
 // Chains 层 · Multicall3 与 ABI 字读取（纯函数，不触网、不依赖 UI/Domain）。
 // 旧分片（070-evm / 135-near-storage-misc）通过薄 delegate 复用唯一实现。
-export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11';
+import { MULTICALL3_ADDRESS } from '../../shared/assets.ts';
+export { MULTICALL3_ADDRESS };
 /** aggregate3((address,bool,bytes)[]) 选择器（与 Multicall3 主网部署一致）。 */
 export const MULTICALL3_AGGREGATE3_SELECTOR = '82ad56cb';
 /** balanceOf(address) / getEthBalance(address) 选择器。 */

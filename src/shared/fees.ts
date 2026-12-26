@@ -9,8 +9,12 @@ export const PLATFORM_FEE_BPS = 0;
 /** 1Click 请求默认 appFee；与平台服务费同源，避免 Infra 单独写死默认值。 */
 export const DEFAULT_APP_FEE_BPS = PLATFORM_FEE_BPS;
 
-/** near.com 机密（1CS）手续费最低收取阈值（USD）；费率为 0 时不会触发。 */
-export const CONFIDENTIAL_MIN_FEE_USD = 0.01;
+/** near.com 机密（1CS）手续费最低收取阈值（USD）；费率 0 时恒不收费，阈值同步为 0。 */
+export const CONFIDENTIAL_MIN_FEE_USD = 0;
+
+/** 链最低网络手续费（非平台服务费；各链 UTXO/账户模型最低值）。 */
+export const BTC_MIN_FEE_SATS = 150n;
+export const PEARL_MIN_FEE_GRAINS = 10000n;
 
 /** 对外兼容的旧配置形状；所有 BPS 全部从 PLATFORM_FEE_BPS 派生。 */
 export const PLATFORM_APP_FEE_CONFIG = Object.freeze({

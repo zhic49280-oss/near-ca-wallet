@@ -42,7 +42,7 @@ export const CONFIDENTIAL_SWAP_STATUS = Object.freeze({
 /** 待处理错误码：调用方据此提示“仍在处理中”并保留可续查的会话字段。 */
 export const CONFIDENTIAL_SWAP_PENDING = 'CONFIDENTIAL_SWAP_PENDING';
 
-/** 手续费低于 0.01 USD 时不收取（避免微尘转账）。 */
+/** 手续费低于阈值时不收取（避免微尘转账）。默认 0（1CS 平台费为 0 时恒不收费）。 */
 export { CONFIDENTIAL_MIN_FEE_USD };
 
 /** 报价/提现订单有效期。 */

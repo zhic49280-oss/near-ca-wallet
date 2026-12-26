@@ -13,7 +13,8 @@ export const CHAIN_LIVE = 'live';
 export const CHAIN_FAILED = 'failed';
 export const CHAIN_UNKNOWN = 'unknown';
 
-export const EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+import { EVM_NATIVE_SENTINEL } from '../../shared/assets.ts';
+export { EVM_NATIVE_SENTINEL };
 export const EVM_TOKEN_ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/;
 export const DEFAULT_TOKEN_DECIMALS = 18;
 export const DEFAULT_SOLANA_WRAPPED_MINT = 'So11111111111111111111111111111111111111112';

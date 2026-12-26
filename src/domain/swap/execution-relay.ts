@@ -262,7 +262,8 @@ export function buildSwapActivityRecord({
 }
 
 /** EVM 原生币哨兵地址。 */
-export const EVM_NATIVE_SENTINEL = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+import { EVM_NATIVE_SENTINEL } from '../../shared/assets.ts';
+export { EVM_NATIVE_SENTINEL };
 
 const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 

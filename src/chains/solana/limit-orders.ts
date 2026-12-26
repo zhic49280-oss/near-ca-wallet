@@ -5,8 +5,8 @@
 export const SOL_LIMIT_MIN_USD = 5;
 export const SOL_LIMIT_RENT_SOL = 0.0025;
 export const SOL_LIMIT_GAS_RESERVE = 0.005;
-export const SOL_NATIVE_MINT = 'So11111111111111111111111111111111111111112';
-export const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+import { SOL_NATIVE_MINT, SPL_TOKEN_2022_PROGRAM_ID } from '../../shared/assets.ts';
+export { SOL_NATIVE_MINT, SPL_TOKEN_2022_PROGRAM_ID };
 
 const JUPITER_BASE_URL = (typeof globalThis !== 'undefined' && (globalThis as unknown as { NEXUS_JUPITER_BASE_URL?: string }).NEXUS_JUPITER_BASE_URL) || 'https://lite-api.jup.ag';
 export const JUPITER_TRIGGER_URL = `${JUPITER_BASE_URL}/trigger/v1`;

@@ -16,7 +16,8 @@ import {
 } from '../utxo/bytes.ts';
 
 export const BTC_DUST_SATS = 546n;
-export const BTC_MIN_FEE_SATS = 150n;
+import { BTC_MIN_FEE_SATS } from '../../shared/fees.ts';
+export { BTC_MIN_FEE_SATS };
 export const BTC_COINBASE_MATURITY = 100;
 
 /** Bech32/Bech32m 解码结果（Infra crypto 的形状，只声明本层读取的字段）。 */
