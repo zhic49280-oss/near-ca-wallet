@@ -108,9 +108,14 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
     const origNep141Transfer = chainContracts.executeNearNep141Transfer;
     const origFetchSol = chainContracts.fetchSolanaNativeAndSplBalances;
     const origEnsureKeys = chainContracts.ensureWalletSigningKeysAsync;
+    const origViewNear = chainContracts.viewNearContractCall;
+    const origEnsureStorage = chainContracts.ensureNearNep141StorageRegistered;
+    const origNearSignCall = chainContracts.signAndSendNearFunctionCall;
 
     const quoteCalls = [];
     const nearTxCalls = [];
+    const nearDepositCalls = [];
+    const ensureStorageCalls = [];
     const nep141TxCalls = [];
     const submittedHashes = [];
 
@@ -138,6 +143,9 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
     };
     chainContracts.fetchSolanaNativeAndSplBalances = async () => ({ nativeLamports: '100000000', nativeSol: 0.1 });
     chainContracts.ensureWalletSigningKeysAsync = async () => wallet;
+    chainContracts.viewNearContractCall = async () => '0';
+    chainContracts.ensureNearNep141StorageRegistered = async (p) => { ensureStorageCalls.push(p); return true; };
+    chainContracts.signAndSendNearFunctionCall = async (p) => { nearDepositCalls.push(p); return 'wrap_deposit_tx'; };
 
     try {
       await withMockedDomAndWindow(domMap, async () => {
@@ -175,12 +183,18 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
         assert.equal(quoteCalls[0].depositType, 'ORIGIN_CHAIN');
         assert.equal(quoteCalls[0].recipientType, 'DESTINATION_CHAIN');
         assert.equal(quoteCalls[0].recipient, wallet.solAddress);
-        assert.equal(nearTxCalls.length, 1);
-        assert.equal(nearTxCalls[0].receiverId, 'bridge-deposit.intents.near');
-        assert.ok(state.swap.activeOrder && state.swap.activeOrder.originTxHash === 'near_bridge_out_tx_1');
+        assert.equal(nearTxCalls.length, 0, 'NEAR native 1Click deposit must wrap to wNEAR instead of native transfer');
+        assert.equal(nearDepositCalls.length, 1);
+        assert.equal(nearDepositCalls[0].receiverId, 'wrap.near');
+        assert.equal(nearDepositCalls[0].methodName, 'near_deposit');
+        assert.equal(ensureStorageCalls[0].tokenContract, 'wrap.near');
+        assert.equal(nep141TxCalls.length, 1);
+        assert.equal(nep141TxCalls[0].tokenContract, 'wrap.near');
+        assert.equal(nep141TxCalls[0].receiverId, 'bridge-deposit.intents.near');
+        assert.ok(state.swap.activeOrder && state.swap.activeOrder.originTxHash === 'nep141_bridge_out_tx_2');
         assert.ok(state.swap.activeOrder.followUpSolDexSwap, 'Must attach followUpSolDexSwap for DEST_DEX');
         assert.equal(state.swap.activeOrder.followUpSolDexSwap.outputMint, toSolUsdc.contractAddress);
-        assert.equal(submittedHashes[0].txHash, 'near_bridge_out_tx_1');
+        assert.equal(submittedHashes[0].txHash, 'nep141_bridge_out_tx_2');
         if (typeof globalThis.clearActiveSwapOrder === 'function') globalThis.clearActiveSwapOrder();
 
         // 2) NEP-141 BRIDGE_OUT first stage
@@ -220,9 +234,9 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
             ]
           };
           await uiController.executeActiveSwap();
-          assert.equal(nep141TxCalls.length, 1);
-          assert.equal(nep141TxCalls[0].tokenContract, 'pearl.near');
-          assert.equal(nep141TxCalls[0].receiverId, 'bridge-deposit.intents.near');
+          assert.equal(nep141TxCalls.length, 2);
+          assert.equal(nep141TxCalls[1].tokenContract, 'pearl.near');
+          assert.equal(nep141TxCalls[1].receiverId, 'bridge-deposit.intents.near');
           assert.equal(state.swap.activeOrder.originTxHash, 'nep141_bridge_out_tx_2');
           if (typeof globalThis.clearActiveSwapOrder === 'function') globalThis.clearActiveSwapOrder();
         } finally {
@@ -255,6 +269,9 @@ test('Audit closure P0: SMART_HUB_ROUTE executes first-stage BRIDGE_OUT (native 
       chainContracts.executeNearNep141Transfer = origNep141Transfer;
       chainContracts.fetchSolanaNativeAndSplBalances = origFetchSol;
       chainContracts.ensureWalletSigningKeysAsync = origEnsureKeys;
+      chainContracts.viewNearContractCall = origViewNear;
+      chainContracts.ensureNearNep141StorageRegistered = origEnsureStorage;
+      chainContracts.signAndSendNearFunctionCall = origNearSignCall;
     }
   });
 });

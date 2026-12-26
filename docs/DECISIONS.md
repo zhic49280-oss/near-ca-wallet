@@ -2469,6 +2469,16 @@
 - **资产/端点单源**：新增 `src/shared/assets.ts`、`src/shared/endpoints.ts`，各层改为引用或再导出；`intents-constants` 与 `intents-api-boot` 的 10 组重复常量改为同一来源再导出。
 - **基线**：`duplicateConst` 35 → 14、`duplicateUrls` 36 → 32；`check:ssot` 通过，`tsc` 0 error。
 
+## 2026-12-26：修复 NEAR 原生 → QTC 同链 1Click 源链充值失败
+
+- **现象**：NEAR 链上 NEAR 兑换 QTC 同链、走 1Click 路由，报价成功；扫脸后交易失败且无具体报错。
+- **根因**：1Click 对该币对报价的 `originAsset` 是 `nep141:wrap.near`（wNEAR，NEAR 原生在 1Click 只有 wNEAR 形态）；原执行层 `planOriginDeposit` 判成 `near_native` 后调用 `signAndSendNearTransfer` 把**原生 NEAR**直接转给 1Click `depositAddress`。1Click 的 NEAR 入金只认 NEP-141 `ft_transfer`（且接收 depositAddress 需在 wrap.near 注册存储），原生转账不会被记账；`toUserFriendlyError` 又把底层错误清洗成通用「兑换失败」，表现为无报错信息。
+- **决定**：
+  - `broadcastOriginDepositTx` 的 `near_native` 分支改为 `depositNearNativeAsWnear`：读取 `wrap.near::ft_balance_of`，wNEAR 不足先 `ensureNearNep141StorageRegistered('wrap.near')` + `signAndSendNearFunctionCall('wrap.near','near_deposit')` 补差额，再 `executeNearNep141Transfer({ tokenContract:'wrap.near', receiverId: depositAddress, ... })`；wNEAR 已足够时跳过 `near_deposit`。
+  - `toUserFriendlyError` 增加 `NEAR_ACCESS_KEY_MISSING` 与 `NEAR_RECEIPT_FAILURE/NEAR_BROADCAST_FAILED` 的中英明确文案。
+  - 旧测试把「native transfer」当正确行为，已按 1Click 实际入金语义更新为 wNEAR 路径。
+- **验证**：新增/更新 `legacy-swap-exec-core-esm.spec.mjs`、`29-audit-closure-fixes.test.js`；`npm run build` exit 0；`npm run check` 全绿（node --test 357/357、vitest 全过）。
+
 ## 2026-12-26：SSOT 第三批（重复项清零 + 滑点/字节/金额单源）
 
 - **目标**：把 P17/P18 的「基线只减不增」推到零，并完成 Phase 7 中可单源化的默认策略值。

@@ -32,7 +32,7 @@ const broadcastOriginDepositTx = (...args) => api().broadcastOriginDepositTx(...
 const startSwapPolling = (...args) => api().startSwapPolling(...args);
 
 function buildEnv({ swap = {}, wallet = { id: 'w_swap', name: 'Main' }, originSupported = true } = {}) {
-  const calls = { toast: [], swapError: [], resetQuote: 0, optimistic: [], nearTransfer: 0, pearlTransfer: 0, evmTransfer: 0, resolveToken: 0 };
+  const calls = { toast: [], swapError: [], resetQuote: 0, optimistic: [], nearTransfer: 0, pearlTransfer: 0, evmTransfer: 0, resolveToken: 0, nearDepositCalls: [], nearFunctionCalls: [], ensureStorageCalls: [], nep141DepositArgs: [], viewNearCalls: [] };
   const state = {
     swap: { _executing: false, amountIn: '', fromAssetId: 'near', toAssetId: 'usdc', activeOrder: null, ...swap },
     getActiveWallet: () => wallet
@@ -45,7 +45,12 @@ function buildEnv({ swap = {}, wallet = { id: 'w_swap', name: 'Main' }, originSu
   const contracts = {
     EVM_CHAINS: { eth: { chainId: 1 } },
     DEFAULT_GAS_BUFFERS: { eth: 0.001 },
-    executeNearNep141Transfer: async () => ({ txHash: 'nep141' }),
+    ensureWalletSigningKeysAsync: async (w) => ({ ...w, nearNamedAccount: 'alice.near', nearPublicKey: 'pk', nearPrivateKey: 'sk' }),
+    viewNearContractCall: async (contractId, methodName, args) => { calls.viewNearCalls.push({ contractId, methodName, args }); return '0'; },
+    ensureNearNep141StorageRegistered: async (args) => { calls.ensureStorageCalls.push(args); return true; },
+    signAndSendNearFunctionCall: async (args) => { calls.nearDepositCalls.push(args); return 'near_deposit_tx'; },
+    toBaseUnits: (v, d) => { const s = String(v); const [w, f = ''] = s.split('.'); return (w + f.padEnd(d, '0').slice(0, d)).replace(/^0+(?=\d)/, '') || '0'; },
+    executeNearNep141Transfer: async (args) => { calls.nep141DepositArgs.push(args); return { txHash: 'nep141_tx' }; },
     executeSolanaNativeTransfer: async () => ({ txHash: 'sol' }),
     executeSolanaSplTransfer: async () => ({ txHash: 'spl' }),
     signAndSendNearTransfer: async () => { calls.nearTransfer += 1; return { txHash: 'near_tx' }; },
@@ -210,15 +215,36 @@ describe('swap-exec-core ESM · 入口准入命中即本地中止（0 网络 0 �
 });
 
 describe('swap-exec-core ESM · 源链充值转出只走真实 Chains 端口', () => {
-  it('NEAR 原生：调用 signAndSendNearTransfer 并返回真实结果', async () => {
+  it('NEAR 原生 1Click 充值：先 near_deposit 包装 wNEAR，再 ft_transfer 到 1Click depositAddress', async () => {
     const res = await broadcastOriginDepositTx({
       wallet: env.wallet,
-      fromToken: { blockchain: 'near', symbol: 'NEAR', decimals: 24 },
-      amt: 1.5, avail: 10, depositAddress: 'intents_dep'
+      fromToken: { blockchain: 'near', symbol: 'NEAR', contractAddress: 'wrap.near', decimals: 24 },
+      amt: '1.5', avail: 10, depositAddress: 'intents_dep'
     });
-    expect(res).toEqual({ txHash: 'near_tx' });
-    expect(env.calls.nearTransfer).toBe(1);
+    expect(res).toEqual({ txHash: 'nep141_tx' });
+    expect(env.calls.nearTransfer).toBe(0);
+    expect(env.calls.nearDepositCalls).toHaveLength(1);
+    expect(env.calls.nearDepositCalls[0]).toMatchObject({
+      receiverId: 'wrap.near', methodName: 'near_deposit', argsJson: '{}', depositYocto: '1500000000000000000000000'
+    });
+    expect(env.calls.ensureStorageCalls[0]).toMatchObject({ tokenContract: 'wrap.near', accountId: 'alice.near' });
+    expect(env.calls.nep141DepositArgs[0]).toMatchObject({
+      tokenContract: 'wrap.near', receiverId: 'intents_dep', amount: '1.5', decimals: 24, tokenSymbol: 'NEAR'
+    });
     expect(fetchSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('NEAR 原生充值：wNEAR 余额已足够时跳过 near_deposit，仅 ft_transfer', async () => {
+    env.contracts.viewNearContractCall = async () => '2000000000000000000000000';
+    const res = await broadcastOriginDepositTx({
+      wallet: env.wallet,
+      fromToken: { blockchain: 'near', symbol: 'NEAR', contractAddress: 'wrap.near', decimals: 24 },
+      amt: '1.5', avail: 10, depositAddress: 'intents_dep'
+    });
+    expect(res).toEqual({ txHash: 'nep141_tx' });
+    expect(env.calls.nearDepositCalls).toHaveLength(0);
+    expect(env.calls.ensureStorageCalls).toHaveLength(0);
+    expect(env.calls.nep141DepositArgs[0]).toMatchObject({ tokenContract: 'wrap.near', receiverId: 'intents_dep', amount: '1.5' });
   });
 
   it('PRL：调用 executePearlTransfer 并按 Domain 计划记账乐观扣款（含真实手续费）', async () => {

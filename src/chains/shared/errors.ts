@@ -240,6 +240,12 @@ export function toUserFriendlyError(
   if (/UNKNOWN_ACCOUNT|AccountDoesNotExist|recipient is not valid/i.test(inspectMsg)) {
     return t('目标账户不存在或尚未激活，请核对后重试', 'Target account not found or not activated. Please check and retry.');
   }
+  if (codes.includes('NEAR_ACCESS_KEY_MISSING')) {
+    return t('NEAR 账户未激活或缺少访问密钥，请确认该账户状态后重试', 'NEAR account is not activated or access key is missing; check the account and retry');
+  }
+  if (codes.includes('NEAR_RECEIPT_FAILURE') || codes.includes('NEAR_BROADCAST_FAILED')) {
+    return t('NEAR 链上交易执行失败，请稍后重试', 'NEAR on-chain transaction failed. Please try again.');
+  }
   if (/粉尘|dust\s*limit|546\s*sats/i.test(inspectMsg)) {
     return t('转账金额过小，请适当调高转账数量', 'Transfer amount is too small; please increase the amount.');
   }

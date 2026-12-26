@@ -48,7 +48,7 @@ export function isNativeSolToken(token: OriginDepositTokenLike | null | undefine
 /**
  * 源链转出计划。
  * 返回 { kind, chain, tokenContract, tokenSymbol, nativeAmountField, ... }：
- * - near_native: NEAR 原生（amountNear）
+ * - near_native: NEAR 原生（amountNear）；1Click/Intents 入金执行时会先包成 wNEAR 再 ft_transfer。
  * - near_nep141: NEAR NEP-141（tokenContract/decimals/amount）
  * - sol_native / sol_spl
  * - prl / btc（UTXO，feeDeductMode=extra）

@@ -21,6 +21,7 @@ import type { SwapCoreInput, SwapCorePorts, SwapTxFlowPlan, SwapTxStepper } from
 import { resolveEffectiveSwapGasPlan as resolveEffectiveSwapGasPlanRaw } from './execution.ts';
 import type { SwapGasPlan } from './execution.ts';
 import type { SwapEntryPlan } from './exec-guard.ts';
+import { toBaseUnits } from '../amounts/base-units.ts';
 
 /** 动态宿主方法的统一签名（返回值在此处按调用点收窄）。 */
 type AnyFn = (...args: unknown[]) => unknown;
@@ -72,6 +73,10 @@ interface CoreContracts {
   fromBaseUnits?: (raw: string | number, decimals?: number) => string;
   getNativeGasReserve?: (chain: string) => number;
   executeNearDclPoolSwap?: AnyFn;
+  ensureWalletSigningKeysAsync?: AnyFn;
+  viewNearContractCall?: AnyFn;
+  ensureNearNep141StorageRegistered?: AnyFn;
+  signAndSendNearFunctionCall?: AnyFn;
   executeNearNep141Transfer?: AnyFn;
   executePearlTransfer?: AnyFn;
   executeBitcoinTransfer?: AnyFn;
@@ -150,8 +155,64 @@ export function createSwapExecCore(deps: SwapExecCoreDeps | null | undefined) {
       call<void>('applyOptimisticChainSpend', wallet, plan.kind, amt, Number(res && (res.feePrl || res.feeBtc)) || 0, res && res.txHash);
       return res;
     }
+    // NEAR 原生兑换充值时，1Click/Intents 报价的 originAsset 是 wNEAR（wrap.near），
+    // 必须先把原生 NEAR 包成 wNEAR 再 ft_transfer 到 depositAddress；直接原生转账不会被 1Click 识别。
+    async function depositNearNativeAsWnear({ wallet, amt, depositAddress }: { wallet: CoreWallet; amt: number | string; depositAddress: string }): Promise<unknown> {
+      const t = (zh: string, en: string) => call<string>('t', zh, en);
+      const resolveKeys = contracts.ensureWalletSigningKeysAsync;
+      const signCall = contracts.signAndSendNearFunctionCall;
+      const transferWnear = contracts.executeNearNep141Transfer;
+      if (!resolveKeys || !signCall || !transferWnear) {
+        throw new Error(t('NEAR 包装充值端口不可用，请更新应用后重试', 'NEAR wrap deposit ports unavailable; please update the app'));
+      }
+      const resolved = (await resolveKeys(wallet)) as (CoreWallet & { nearPublicKey?: string; nearPrivateKey?: string }) | null;
+      const sender = resolved && (resolved.nearNamedAccount || resolved.nearAddress);
+      const pub = resolved && resolved.nearPublicKey;
+      const priv = resolved && resolved.nearPrivateKey;
+      if (!sender || !pub || !priv) {
+        throw new Error(t('缺少 NEAR 账户签名凭据', 'Missing NEAR account signing credentials'));
+      }
+      const rawAmount = toBaseUnits(amt, 24);
+      if (!rawAmount || BigInt(rawAmount) <= 0n) {
+        throw new Error(t('转账数量过小', 'Transfer amount too small'));
+      }
+      let wrapBalanceRaw = 0n;
+      if (typeof contracts.viewNearContractCall === 'function') {
+        const liveWrap = await Promise.resolve(contracts.viewNearContractCall('wrap.near', 'ft_balance_of', { account_id: sender })).catch(() => null);
+        if (liveWrap !== null && liveWrap !== undefined && /^\d+$/.test(String(liveWrap).trim())) {
+          wrapBalanceRaw = BigInt(String(liveWrap).trim());
+        }
+      }
+      const needed = BigInt(rawAmount);
+      const shortfall = needed > wrapBalanceRaw ? needed - wrapBalanceRaw : 0n;
+      if (shortfall > 0n) {
+        if (typeof contracts.ensureNearNep141StorageRegistered === 'function') {
+          await contracts.ensureNearNep141StorageRegistered({ resolvedWallet: resolved, accountId: sender, tokenContract: 'wrap.near' });
+        }
+        await signCall({
+          accountId: sender,
+          publicKeyStr: pub,
+          privateKeyStr: priv,
+          receiverId: 'wrap.near',
+          methodName: 'near_deposit',
+          argsJson: '{}',
+          gas: '30000000000000',
+          depositYocto: shortfall.toString()
+        });
+      }
+      return transferWnear({
+        wallet: resolved,
+        tokenContract: 'wrap.near',
+        receiverId: depositAddress,
+        amount: amt,
+        decimals: 24,
+        tokenSymbol: 'NEAR',
+        tokenBalance: Number(amt)
+      });
+    }
+
     const callers: Record<string, () => Promise<unknown>> = {
-      near_native: () => contracts.signAndSendNearTransfer!({ wallet, receiverId: depositAddress, amountNear: amt, gasBuffer }) as Promise<unknown>,
+      near_native: () => depositNearNativeAsWnear({ wallet, amt, depositAddress }),
       near_nep141: () => contracts.executeNearNep141Transfer!({ wallet, tokenContract: fromToken.contractAddress, receiverId: depositAddress, amount: amt, decimals: fromToken.decimals, tokenSymbol: fromToken.symbol, tokenBalance: avail }) as Promise<unknown>,
       sol_native: () => contracts.executeSolanaNativeTransfer!({ wallet, toAddress: depositAddress, amountSol: amt, gasBuffer }) as Promise<unknown>,
       sol_spl: () => contracts.executeSolanaSplTransfer!({ wallet, mintAddress: fromToken.contractAddress, toAddress: depositAddress, amount: amt, decimals: fromToken.decimals || 6, tokenBalance: avail }) as Promise<unknown>,
