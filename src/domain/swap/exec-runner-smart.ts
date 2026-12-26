@@ -4,6 +4,7 @@
 // 任何分支都不在这里改金额精度或补偿默认值（缺数据即 fail-closed）。
 import { buildSwapActivityRecord as buildSwapActivityRecordRaw } from './execution.ts';
 import { planSameChainSwapExecution as planSameChainSwapExecutionRaw } from './route-plan.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import { planBridgeStageAmount as planBridgeStageAmountRaw, describeStageBalanceError } from './stage-amount.ts';
 import { planStageSweep } from './exec-sequence.ts';
 import { requireSwapTxHash as requireSwapTxHashRaw, requireBridgeDeposit as requireBridgeDepositRaw } from './exec-guard.ts';
@@ -196,7 +197,7 @@ export async function runConfidentialSwapRoute(ctx: SwapExecContext, ports: Swap
         amountInRaw: amountRaw,
         slippageBps,
         recipient,
-        feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : 0,
+        feeBps: activeQuote.serviceFeeBps !== undefined ? activeQuote.serviceFeeBps : PLATFORM_FEE_BPS,
         feeRecipient: ctx.constants.DEFAULT_REFERRAL_ACCOUNT
       }
     }
@@ -306,7 +307,7 @@ export async function runSmartHubSwapRoute(ctx: SwapExecContext, ports: SwapExec
       refundTo,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: 0,
+      appFeeBps: PLATFORM_FEE_BPS,
       dry: false
     });
     requireBridgeDeposit(liveIn, { t: tr, stageKey: 'bridge_in' });

@@ -104,6 +104,12 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P17 · 架构单源（SSOT）第一批：共享内核 + 门禁 + 费率单源（2026-12-25）**：全仓盘点 605 文件 / 144,252 行（35 个重复导出常量名、63 个重复导出函数名、21 组重复资产 ID、36 组重复 URL）。
+  - 新增 `src/shared/` 纯数据内核（`shared-no-upper-layers` dependency-cruiser 规则、纳入 `check-file-size`）；`src/shared/fees.ts` 作为平台服务费唯一数值源，`src/domain/swap/service-fee-policy.ts` 作为 Domain 策略入口。
+  - 所有 `appFeeBps` 调用点、`RELAY_DEFAULT_SERVICE_FEE_BPS`、`SMART_HUB_CROSS_CHAIN_FEE_BPS`、`SEND_CROSS_APP_FEE_BPS_FALLBACK`、`APP_FEE_CONFIG`/`INTENTS_APP_FEE_CONFIG`、`confidential.ts` 费率默认值统一改为引用单源（保留显式覆盖机制）。
+  - 新增 `scripts/check-ssot.js` + `scripts/ssot-baseline.json`（重复常量/函数/资产 ID/URL 基线只减不增、费率字面量零容忍、shared 越界 import 拦截），接入 `npm run check` 为 `check:ssot`；变异验证确认重复 `QTC_NEAR_ASSET_ID` 与 `appFeeBps: 25` 变红。
+  - 文档：AGENTS §5/§7/§10/§12、ARCHITECTURE §1、DECISIONS 同日决策；全量 `npm run build` + `npm run check` 待跑（见提交说明）。
+
 - **P16 · 去掉钱包平台服务费（2026-12-25）**：1Click `appFees` 默认与全部调用点 `25 → 0`（`infra/oneclick.ts`、`order-controller`、`exec-runner-{relay,prl,smart}`、`intents-prl/smarthub/near-pair-client`）；near.com 机密 1CS `feeBps 25 → 0`（`confidential.ts`、`intents-confidential-{client,exec,host}`、`followup-steps-near`）；Smart Hub / Relay / PRL / 跨链发送服务费常量 `→ 0`（`smart-hub.ts`、`relay-quotes.ts`、`cross-quote.ts`、`intents-api-boot.ts`、`intents-constants.ts`）。
   - 背景实测：1Click `/v0/quote`（`nep141:wrap.near` → `1cs_v1:near:nep141:qtc.omft.near`）带 `appFees:25` 与不带均返回 201 有效报价，报价阶段并非因手续费失败。
   - 测试：更新 `oneclick` / `near-intents-clients` / `swap-confidential` / `swap-relay-exec` / `swap-smart-hub` / `send-execute` / `legacy-shells` / `legacy-esm-modules` 与 E2E 10 的服务费断言；保留显式 `feeBps` 计算机制。

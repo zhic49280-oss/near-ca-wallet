@@ -2455,3 +2455,10 @@
 - **决定**：按用户要求移除钱包侧所有平台服务费（不是链上 Gas/协议费）：1Click appFees 默认与所有显式调用点 `25 → 0`；near.com 机密 1CS `feeBps 25 → 0`（不再发起手续费提现）；Smart Hub / PRL 组合 / Relay 默认服务费、跨链发送 `SEND_CROSS_APP_FEE_BPS_FALLBACK` 全部 `→ 0`；`APP_FEE_CONFIG` / `INTENTS_APP_FEE_CONFIG` 的 BPS 全为 0。保留可选的显式 `feeBps` 机制与 `CONFIDENTIAL_MIN_FEE_USD=0.01` 阈值（费率 0 时不触发）。
 - **影响**：1Click 请求体默认不再包含 `appFees`；所有报价 `serviceFeeBps` 为 0，UI 服务费显示 0%；near.com 机密结算输出全额提现。
 - **验证**：`npm run build` + `npm run check` 全绿；更新 `oneclick` / `near-intents-clients` / `swap-confidential` / `swap-relay-exec` / `swap-smart-hub` / `send-execute` / `legacy-shells` / `legacy-esm-modules` 单测与 E2E 10 服务费断言。
+
+## 2026-12-25：新增共享内核 src/shared + SSOT 门禁（方案 A）
+
+- **背景**：全仓盘点（605 文件 / 144,252 行）发现 35 个重复导出常量名、63 个重复导出函数名、21 组跨文件重复资产 ID、36 组重复 URL；根因是四层规则禁止 Domain→Infra / Chains→Domain，同时没有共享内核，跨层纯数据只能各抄一份。
+- **决定**：新增最底层 `src/shared/`（纯数据/纯常量、零运行时依赖、所有层可引用；`shared-no-upper-layers` dependency-cruiser 规则）；先落 `src/shared/fees.ts` 作为平台费率唯一数值源，`src/domain/swap/service-fee-policy.ts` 作为 Domain 策略入口；所有 `appFeeBps` / 费率默认 / 配置改为引用单源。
+- **门禁**：新增 `scripts/check-ssot.js` + `scripts/ssot-baseline.json`，检查重复导出常量/函数/资产 ID/URL（基线只减不增）、调用点费率字面量零容忍、`src/shared` 不得越界 import；`package.json` 的 `npm run check` 增加 `check:ssot`。
+- **验证**：`check:ssot` 变异测试（临时重复 `QTC_NEAR_ASSET_ID` + 写死 `appFeeBps: 25`）确认变红；基线状态下通过；`check:deps` 611 模块 0 违规；`tsc` 0 error；新单测 `service-fee-policy.spec.mjs` 通过。

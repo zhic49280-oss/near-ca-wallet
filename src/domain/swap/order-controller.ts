@@ -12,6 +12,7 @@ import {
   planSwapOrderPollTick as planSwapOrderPollTickRaw,
   planSwapOrderPollingStart as planSwapOrderPollingStartRaw
 } from './order-view.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import type { SwapStateView, WalletView } from './catalog.ts';
 
 // 同层纯函数的真实调用契约（.mjs 导出在本层按实际参数形状收窄；运行期实现与签名不变）。
@@ -489,7 +490,7 @@ export function createSwapOrderController(deps: SwapOrderControllerDeps = {} as 
       refundTo: nearId,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: 0,
+      appFeeBps: PLATFORM_FEE_BPS,
       dry: false
     });
     if (!liveOut.ok || !liveOut.depositAddress) {

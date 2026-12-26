@@ -355,7 +355,7 @@ export function buildRelayFromArcQuote({
       stage3Quote: null,
       intermediaryRaw: arcUsdcRaw,
       baseOutRaw: bridge.amountOut,
-      serviceFeeBps: 0,
+      serviceFeeBps: RELAY_DEFAULT_SERVICE_FEE_BPS,
       amountOut: bridge.amountOut,
       amountOutFormatted: formatOrNull(formatAmount, bridge.amountOut, 6),
       amountInUsd: bridge.amountInUsd || null,

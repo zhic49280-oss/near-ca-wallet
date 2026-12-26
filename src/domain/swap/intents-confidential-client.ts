@@ -5,6 +5,7 @@
 // 报价结果沿用 confidential.ts 的 ConfidentialQuoteResult，金额/滑点原样透传，不做本地换算。
 
 import * as confidentialDefault from './confidential.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import {
   INTENTS_CONFIDENTIAL_VERIFYING_CONTRACT,
   INTENTS_CONTRACT_ID,
@@ -322,7 +323,7 @@ export function createNearcomConfidentialClient(ports: ConfidentialClientPorts =
     nearAddress = '',
     nearAccountId = '',
     wallet = null,
-    appFeeBps = 0,
+    appFeeBps = PLATFORM_FEE_BPS,
     dry = true,
     signal = null
   }: {

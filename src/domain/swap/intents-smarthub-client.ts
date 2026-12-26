@@ -5,6 +5,7 @@
 // 组合候选一律带 outBig（BigInt）参与排序，金额字符串原样透传给报价结果。
 
 import * as smartHubDefault from './smart-hub.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import {
   EVM_NATIVE_1CLICK_MAP,
   INTENTS_EVM_NATIVE_SENTINEL,
@@ -320,7 +321,7 @@ export async function quoteSmartHubRouteClient({
               nearAccountId: nearAcct,
               depositType: 'ORIGIN_CHAIN',
               recipientType: 'DESTINATION_CHAIN',
-              appFeeBps: 0,
+              appFeeBps: PLATFORM_FEE_BPS,
               dry: true,
               signal: hubSignal
             }).catch(() => null);

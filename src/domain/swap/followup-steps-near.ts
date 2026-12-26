@@ -2,6 +2,7 @@
 // 顺序即优先级；每条步骤只产出描述符（calls + patch + toast），链上调用由旧层执行。
 import { describeFollowUpStageUnchanged as describeFollowUpStageUnchangedRaw, resolveFollowUpTokenBalance as resolveFollowUpTokenBalanceRaw } from './order-followup.ts';
 import * as SHARED from './followup-shared.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import type { FollowUpPlanLike, FollowUpSharedDeps } from './followup-shared.ts';
 
 type TrFn = (zh: string, en: string) => string;
@@ -171,7 +172,7 @@ export const SWAP_FOLLOWUP_NEAR_STEPS: FollowUpNearStep[] = [
             amountInRaw: conf.amountInRaw,
             slippageBps: conf.slippageBps || 100,
             recipient: conf.recipient,
-            feeBps: conf.feeBps !== undefined ? conf.feeBps : 0,
+            feeBps: conf.feeBps !== undefined ? conf.feeBps : PLATFORM_FEE_BPS,
             feeRecipient: conf.feeRecipient || intents.DEFAULT_REFERRAL_ACCOUNT,
             swapDepositAddress: conf.swapDepositAddress || '',
             swapIntentHash: conf.swapIntentHash || '',

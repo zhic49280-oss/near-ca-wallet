@@ -1,111 +1,126 @@
 # Nexus Wallet 架构说明
 
-> 本文件描述 **终局架构（目标）**、**当前过渡状态** 与 **旧结构索引**。迁移路线与进度见 `docs/REFACTOR_PLAN.md`，操作手册见 `docs/DEVELOPMENT_GUIDE.md`，决策原因见 `docs/DECISIONS.md`。
+> 本文件描述**当前架构（2026-12-05 核对，与仓库逐项对照）**与分层契约。
+> 迁移历史与进度见 `docs/REFACTOR_PLAN.md` §5.1 与 `docs/MIGRATION_FINALE.md`，操作手册见 `docs/DEVELOPMENT_GUIDE.md`，决策原因见 `docs/DECISIONS.md`。
 
-## 1. 终局目标（迁移完成后的样子）
+## 1. 技术形态（现状）
 
-### 1.1 技术形态
-- **一次 Vite 构建**：全部源码是标准 ES 模块（`import/export`），没有全局变量、没有 `src/parts/` 拼接、没有“生成到 `src/` 里的巨型脚本”。
-- **按需拆分**：首屏只加载钱包核心；永续、质押、挖矿、DApp 浏览器、WalletConnect、二维码扫描等按需懒加载。
-- **源码文件小**：每个文件目标 ≤ 300 行（硬上限 600 行），一个文件一个职责。
-- **类型**：新代码逐步使用 TypeScript，顺序与分层一致（Infra → Chains → Domain → UI）。
-- **产物只在 `dist/`**：Android / iOS 从 `dist/` 同步；缓存版本由构建自动生成，不再手工改 6 处。
+- **五层源码**：`src/{app,domain,chains,infra}` + 共享内核 `src/shared/`（只放纯数据/纯常量，零运行时依赖）。`src/parts/`、`scripts/build-parts.js`、`scripts/build-infra.js`、`src/app/legacy/` 均已删除，不再有分片拼接。
+- **两次 Vite 构建**：
+  - 浏览器/Capacitor：ESM，入口 `src/app/boot.jsx` → `src/app-main.js` + `src/chunks/*.js`（按需动态分包）；
+  - Node/测试：IIFE，入口 `src/app/main.node.jsx` → `src/app-bundle.js`（仅本地测试读取，不随发版同步）。
+- **按需懒加载**：`ethers`、`qrcode`、`walletconnect`、`jsQR`（`src/jsqr-lazy.js`）由 `scripts/build-jsqr.js` 单独产出，运行期再注入。
+- **类型**：`src/domain`、`src/chains`、`src/infra` 已 100% TypeScript（453 个 `.ts`，0 个 `.mjs`，依赖 Node ≥22.18 原生类型擦除 + `tsc` 门禁）；`src/app`（152 文件 / 约 25k 行）按决定保持 `.mjs` / `.jsx`。
+- **文件体积**：`src/{app,domain,chains,infra,shared}` 单文件硬上限 1200 行、600 行警告（`scripts/check-file-size.js`）。
+- **发布物**：`scripts/sync-assets.js` 把 `index.html`、`style.css`、`manifest.json`、`sw.js`、图标、第三方库、`src/app-main.js`、`src/chunks/`、`src/sw-chunks.json`、`src/jsqr-lazy.js` 同步到 `dist/`、`android/app/src/main/assets/public/`、`ios/App/App/public/`。
 
-### 1.2 目标目录
+## 2. 目录（实际）
+
 ```
 src/
-  app/                 # UI 层（Preact）：只管长什么样
-    views/             #   页面
-    sheets/            #   底部弹窗
-    components/        #   可复用组件
-    hooks/             #   订阅 Domain 的 hook（唯一取数入口）
-    i18n/              #   中英词典与 t()
-  domain/              # 状态与业务层：钱包大脑
-    wallet/            #   钱包创建/导入/多钱包管理
-    assets/            #   多链资产聚合视图
-    tx/                #   交易生命周期状态机：待签名 → 签名中 → 已广播 → 成功/失败
-    swap/ limit/ perps/ earn/ dapp/   # 各业务服务
-  chains/              # 链抽象适配层：核心护城河
-    adapter.ts         #   ChainAdapter 统一接口
-    registry.ts        #   链注册表：新增链只加一个“插头”
-    evm/ solana/ btc/ near/ pearl/    # 各链适配器（交易构造、签名、广播）
-    near-mpc/          #   NEAR MPC（v1.signer）签名与 Gas Relayer
-  infra/               # 基础设施层：最底层的脏活
-    http.ts rpc-pool.ts websocket.ts storage.ts  # 请求、节点池、断线重连、本地加密存储
-  main.ts              # 入口：装配四层并挂载 UI
+  app/                    # UI 层（Preact，JS/JSX）
+    App.jsx               #   单根应用
+    boot.jsx              #   浏览器入口（构建为 app-main.js）
+    main.jsx              #   挂载与真 DOM 检测
+    main.node.jsx         #   Node/测试入口（构建为 app-bundle.js）
+    panel-mounters.jsx    #   面板挂载器
+    domain-surface*.mjs   #   Domain 出口面（供组合根/测试）
+    composition/          #   唯一组合根：index.mjs、nearca-ui.mjs、features/{swap,limit,perps,earn,hub-tools}.mjs、*-ports.mjs
+    store/                #   61 个文件：状态壳、host-ports、各业务 store/wiring、feature-loader
+    views/                #   AppShellViews / TradingViews / SwapTabPanel / HubView / EarnView / PerpsView / SwapLimitView / LimitTabPanel
+    sheets/               #   9 个底部弹窗组（Core / ToolsAndChain / DAppAndWc / WalletAccount / EarnStake / MiningPro / PerpTools / ChainUtility）
+    components/           #   47 个可复用组件（含 ui/ 基础件）
+    i18n/                 #   dict.mjs（I18N_PAIRS 唯一词典）+ apply.mjs（DOM 扫描与动态重绘）
+    lifecycle/            #   前后台/会话生命周期
+  domain/                 # 业务层（TS）
+    wallet/ swap/ limit/ perps/ earn/ mining/ dapp/ send/ tools/ tokens/ contacts/ amounts/ ui/ shared/
+    index.ts              #   聚合出口
+  chains/                 # 链适配层（TS）
+    base/chain-adapter.ts #   ChainAdapter 契约
+    evm/ solana/ near/ bitcoin/ pearl/ hyperliquid/ utxo/ shared/ gas/ utils/
+    index.ts              #   聚合出口
+  infra/                  # 基础设施层（TS）
+    http.ts rpc-pool.ts cache.ts boot.ts bridges.ts oneclick.ts prices*.ts balance-fanout.ts
+    crypto/ storage/ vault/ security/ dapp/ walletconnect/ hyperliquid/ tokens/ qr/
+    index.ts              #   聚合出口
 test/
-  unit/                # Vitest 真实行为测试（按层组织）
-  e2e/                 # 真实浏览器端到端
+  unit/*.spec.mjs         # Vitest 行为测试（262 文件）
+  *.test.js               # node --test 契约/产物/E2E（66 文件，含 Chrome E2E）
+  helpers.js              # 公共工具（部分用例 require app-bundle.js 产物表面）
 ```
 
-### 1.3 层间契约（接口先行）
-- `ChainAdapter`：`getBalance / validateAddress / estimateFee / buildTx / sign / broadcast`，每条链各自实现；Domain 只依赖这个接口。
-- `RpcPool`（Infra）：`run(attempt, {signal, hedgeDelayMs, preferFirstAlone})`，attempt 返回 `success / retry / fatal`。
-- `TxMachine`（Domain）：状态只能按合法路径转换，非法转换直接抛错并被测试覆盖。
-- UI 只能通过 `hooks/` 读取 Domain 的数据；**永远不会看到私钥**，也不会发链上请求。
+仓库根其他关键文件：`index.html`（只读外壳，引用 `style.css`、`bip39-wordlist.js`、`src/app-main.js`、`#app-root`）、`sw.js`（PWA 缓存 + chunk 清单）、`server.js`（本地静态服务与代理）、`style.css`、`scripts/`（构建、门禁、清理）、`docs/`。
 
-### 1.4 数据流
+## 3. 层间契约
+
+- **`ChainAdapter`**：`src/chains/base/chain-adapter.ts`，`getBalance / validateAddress / estimateFee / buildTx / sign / broadcast`；Domain 只依赖该接口。
+- **`RpcPool`**（Infra）：`src/infra/rpc-pool.ts`，`run(attempt, {signal, hedgeDelayMs, preferFirstAlone})`，attempt 返回 `success / retry / fatal`。
+- **Domain 不直接 import Chains 具体实现**：EVM 发送用例（`domain/send/evm-*.ts`）只接收注入的适配器端口（`createEvmCallAdapter`），由 `.dependency-cruiser.cjs` 规则 `domain-evm-use-cases-no-concrete-chains` 强制。
+- **UI 取数**：组件通过 `src/app/store/*` 与组合根 `src/app/composition/index.mjs` 使用 Domain/Chains 的公开出口；`src/app/composition/` 是 UI 层唯一允许触达 Chains/Infra 的例外（只读公开 API、不碰私钥）。
+- **UI 永远看不到私钥**：私钥、助记词、签名只存在于 `src/chains/**`、`src/infra/crypto|vault/**`。
+
+### 数据流
+
 ```mermaid
 flowchart TD
-  UI["UI 层（src/app）"] -->|hooks / 命令| D["Domain 层"]
-  D -->|ChainAdapter 接口| C["Chains 层"]
-  C -->|RpcPool / requestJson| I["Infra 层"]
-  I -->|HTTP / WebSocket / 本地加密存储| EXT["节点 · 行情 · 存储"]
+  UI["UI 层（src/app）"] -->|store 命令 / composition| D["Domain 层（src/domain）"]
+  D -->|ChainAdapter 接口| C["Chains 层（src/chains）"]
+  C -->|RpcPool / requestJson| I["Infra 层（src/infra）"]
+  I -->|HTTP / WebSocket / Vault| EXT["节点 · 行情 · 本地加密存储"]
   D -. 状态订阅 .-> UI
 ```
 
-## 2. 当前过渡状态（2026-11-30）
+## 4. 构建与产物
+
+| 步骤 | 命令 | 输入 → 输出 |
+| --- | --- | --- |
+| 二维码 | `node scripts/build-jsqr.js` | `jsqr` → `src/jsqr-lazy.js` |
+| 浏览器包 | `npx vite build` | `src/app/boot.jsx` → `src/app-main.js` + `src/chunks/*.js`（`chunks/` 每次构建清空重建） |
+| 测试包 | `npx vite build --config vite.node.config.mjs` | `src/app/main.node.jsx` → `src/app-bundle.js`（IIFE，footer 导出 `__NEARCA_NODE_SURFACE__`） |
+| 同步 | `node scripts/sync-assets.js` | esbuild 压缩 `style.css`、写 `src/sw-chunks.json`、sha256 校验后复制到 `dist/` + Android + iOS |
+
+`npm run build` 依次执行以上四步。产物全部在 `.gitignore` 中，改源码后必须重建；`node --test` 依赖 `app-bundle.js`，不重建会测到旧代码。
+
+## 5. 测试分布
+
+- `test/unit/*.spec.mjs`：Vitest，真实行为测试（`npm run test:unit`，当前 262 文件）。
+- `test/*.test.js`：`node --test`（`npm test`，当前 66 文件），含产物表面契约（`require('../src/app-bundle.js')`）、分片已退役后的构建同步测试与 Chrome E2E（`90-browser-e2e`、`9x-*-preact-e2e`）。
+- `test/helpers.js`：公共加载/断言工具；混用产物表面与直接 `require('.ts')`（Node 原生类型擦除）。
+- 一次性全量检查：`npm run check`（7 项：deps / legacy / ui-globals / file-size / tsc / vitest / node test）。
+
+## 6. 依赖规则与门禁
+
+规则写在 `.dependency-cruiser.cjs`，由 `npm run check:deps` 执行（违规即失败）：
+
+| 规则 | 内容 |
+| --- | --- |
+| `ui-no-chains-or-infra` | `src/app/**` 禁止 import `src/chains` / `src/infra`（例外：`src/app/composition/`） |
+| `domain-no-ui-or-infra` | `src/domain/**` 禁止依赖 `src/app` / `src/infra` |
+| `domain-evm-use-cases-no-concrete-chains` | `domain/send/evm-{call,transfer}.ts` 禁止 import `src/chains` |
+| `chains-no-ui-or-domain` | `src/chains/**` 禁止依赖 `src/app` / `src/domain` |
+| `infra-no-upper-layers` | `src/infra/**` 不得依赖其他层 |
+| `new-layers-no-legacy-parts` / `parts-inward-only` | 历史兜底：`src/parts/` 已删除，规则保留防回退 |
+| `no-circular` | 禁止循环依赖 |
+
+其他门禁：`check:legacy`（`src/parts` 只减不增，目录缺失即通过）、`check:ui-globals`（`src/app` 内 `window/globalThis.NearCA*` 字面引用只减不增，基线为空）、`check:file-size`（1200 硬限 / 600 警告）。
+
+## 7. 当前状态与遗留
 
 | 层 | 状态 |
 | --- | --- |
-| UI | `src/app/` 已是 Preact；但大量交互逻辑仍在 `src/parts/ui-controller/`（43 个分片拼成约 1.2MB 的全局脚本） |
-| Domain | v0 已建立：wallet public/secret 与钱包会话/生命周期判定（`wallet/session.mjs`、`wallet/lifecycle.mjs`）、contacts、receive、send（资产/余额/Gas/链上路由）；swap（价格影响、目标链 Gas/ATA 预留与净值、NEAR Gas 校验、订单状态、报价选择/缓存/过期、路由比较与同链分支、阶段金额增量、失败恢复载荷、多段执行序列/中止点/订单状态机（`exec-sequence.mjs`、`exec-order.mjs`）、源链转出路径）；earn 池/可用余额 + NEAR 质押执行编排（最低质押量/Gas/存储押金前置校验、wrap→storage→ft_transfer_call 步骤计划，`earn/execute.mjs`；赎回/解质押计划 `redeem.mjs` 待 135 接线）；limit 价格方向 + DCL point/档位/撤单幂等（`dcl.mjs`）；swap 跨链中继阶段/候选选择/金额对账/状态机/超时恢复/幂等去重（`swap/relay.mjs`）与 NEP-413 发布决策（`swap/intent-publish.mjs`）与 NEAR DCL/Ref 交换执行编排（`execute.mjs`）；perps/limit 格式化、amounts fee-plan、tools（NEAR 存储押金扫描/回收计划）、earn 指标（`earn/metrics.mjs`：APY/年化/奖励率/锁仓档位/DeFiLlama 兜底选择）；交易生命周期/资产聚合仍部分在旧层；旧分片经 `NearCAFramework` / `globalThis.NearCAExecution` 过渡桥接消费 Domain 用例 |
-| Chains | v0 已建立：`src/chains/base/chain-adapter.mjs`（最小 `sendTransfer` 契约）+ `src/chains/legacy/contracts-adapter.mjs`；NEAR / EVM / Pearl / Bitcoin 原生转账的 build/sign/broadcast 已进 `src/chains/{near,evm,pearl,bitcoin}/transfer.mjs`（UTXO 链共享 `src/chains/utxo/*`）；Swap/Staking/WalletConnect/DApp/Earn 的 EVM 发送已进 `src/chains/evm/call.mjs`（任意 calldata/approve/批量）+ `src/chains/evm/signer.mjs`（本地私钥/MPC，在 Chains 边界解析为 opaque signer capability）+ `src/chains/evm/adapter.mjs`（`createEvmCallAdapter`：把真实发送/allowance/approve 计划封装成可注入 ChainAdapter 端口），查询侧另有 `src/chains/evm/{chain-config,rpc,multicall,balances,receipt,provider,gas,typed-data,arc-usdc}.mjs`（链配置与端点选择、只读对冲/写路径不对冲与确定性错误不冷却、Multicall3 与批量余额三级降级、代币元数据/allowance 整形、回执与 revert 解码、EIP-1559/legacy 费用与余额前置预检、EIP-712 本地/MPC 签名、Arc USDC 精度归一），旧分片 070/071 已改为薄 delegate（`NearCAExecution.evm` 桥接），Domain 编排在 `src/domain/send/evm-call.mjs`（不 import `src/chains`，只接收旧层在 Chains 边界创建的适配器，不含 wallet/私钥/ethers/signer）；Solana 适配已补齐 `src/chains/solana/{rpc,accounts,sign-raw,pda,index}.mjs`（节点池接线与失败分类、代币账户整形/ATA/租金回收/Jupiter escrow·locker/原生质押解析、外部构建交易签名位填充、PDA 派生），跨链字节工具统一在 `src/chains/utils/bytes.mjs`（复用 `utxo/bytes.mjs`），`transfer.mjs` 只保留指令/消息/签名器/广播；剩余旧路径：EIP-712 `signEvmTypedDataUnified`、WalletConnect `eth_sign/eth_signTypedData`、Swap 报价/路由构建、`src/chains/legacy/evm-send.mjs` 兜底（待删） |
-| Infra | 已建立：`src/infra/http.mjs`（`requestJson`）、`src/infra/prices.mjs` + `prices-catalog.mjs` + `prices-arc.mjs`（行情源编排/缓存 TTL/来源冷却/价格回退链，缺值一律 null）、`src/infra/oneclick.mjs`（1Click 报价参数归一/dry 缓存/错误码分类/重试与端点冷却/轮询判定）、`src/infra/rpc-pool.mjs`（`createRpcPool` 冷却/对冲 + `createJsonRpcCaller` 节点池 executor + `shouldCooldownHttpError` 传输层判定 + `raceWithGraceWindow`）、`src/infra/crypto/*`（零依赖密码学：bytes/hash/bip39/encoding/secp256k1/bip32/ed25519/near-mpc 派生内核/derive/nep413，统一由 `crypto` 对象（60 键）暴露，旧 `src/crypto-engine.js` 只剩 40 行兼容 shim）与 `src/infra/vault/*`（信封加密/密钥提供者/锁定生命周期）；通过 `src/infra.js`（全局 `NearCAInfra`）供旧脚本使用；WebSocket 与存储未迁 |
-| Chains | v0 已建立：`src/chains/base/chain-adapter.mjs`（最小 `sendTransfer` 契约）+ `src/chains/legacy/contracts-adapter.mjs`；NEAR / EVM / Pearl / Bitcoin 原生转账的 build/sign/broadcast 已进 `src/chains/{near,evm,pearl,bitcoin}/transfer.mjs`（UTXO 链共享 `src/chains/utxo/*`）；Swap/Staking/WalletConnect/DApp/Earn 的 EVM 发送已进 `src/chains/evm/call.mjs`（任意 calldata/approve/批量）+ `src/chains/evm/signer.mjs`（本地私钥/MPC，在 Chains 边界解析为 opaque signer capability）+ `src/chains/evm/adapter.mjs`（`createEvmCallAdapter`：把真实发送/allowance/approve 计划封装成可注入 ChainAdapter 端口），Domain 编排在 `src/domain/send/evm-call.mjs`（不 import `src/chains`，只接收旧层在 Chains 边界创建的适配器，不含 wallet/私钥/ethers/signer）；Solana 适配已补齐 `src/chains/solana/{rpc,accounts,sign-raw,pda,index}.mjs`（节点池接线与失败分类、代币账户整形/ATA/租金回收/Jupiter escrow·locker/原生质押解析、外部构建交易签名位填充、PDA 派生），跨链字节工具统一在 `src/chains/utils/bytes.mjs`（复用 `utxo/bytes.mjs`），`transfer.mjs` 只保留指令/消息/签名器/广播；剩余旧路径：EIP-712 `signEvmTypedDataUnified`、WalletConnect `eth_sign/eth_signTypedData`、Swap 报价/路由构建、`src/chains/legacy/evm-send.mjs` 兜底（待删） |
+| UI | `src/app/` 为 Preact 单根应用，152 文件；组合根已收敛到 `src/app/composition/`；`globalHandlers` 扁平回调表仍 `Object.assign` 到 `window/globalThis`（见下） |
+| Domain | 100% TypeScript；wallet / swap / limit / perps / earn / mining / dapp / send / tools / tokens / contacts / amounts / ui / shared 全部落层 |
+| Chains | 100% TypeScript；EVM / Solana / NEAR / Bitcoin / Pearl / Hyperliquid / UTXO 适配与签名广播均在层内 |
+| Infra | 100% TypeScript；crypto / vault / storage / rpc-pool / prices / oneclick / dapp / walletconnect / qr 均在层内 |
 
-### 为什么现在还有“分片文件”和 1.2MB 的大文件
-- `src/parts/` 是**真正的源码**（单片 ≤ 57KB），`scripts/build-parts.js` 把它们**按文件名顺序拼成一个全局脚本**，所以 `src/ui-controller.js` 约 1.2MB 是**生成物**，不是手写的单个文件。
-- 难点在于：这 43 个分片共享**同一个函数作用域**里的局部变量与函数，不能直接各自拆成模块，必须先理清依赖、再一块块搬走。这就是要逐步迁移、而不是“一刀切拆文件”的原因。
-- 终局里这些分片与拼接机制会全部消失（见 REFACTOR_PLAN 的阶段 4）。
+**已彻底退役**：`src/parts/` 与全部拼接产物、`src/app/legacy/`、`NearCAUI` / `NearCAExecution` / `NearCAState` 等命名空间全局（改为 ESM 导出）、`publishExecutionBridge` 空桩、`src/chains/legacy/`、`src/domain/bridge/`。
 
-### 体积参考（2026-11-29 实测）
-- 生成脚本：`ui-controller` 1,227KB、`chain-contracts` 485KB、`framework-ui` 241KB、`near-intents` 228KB、`token-registry` 158KB、`state` 98KB 等。
-- 第三方库：`walletconnect` 1,004KB、`ethers` 514KB（均已按需加载）。
-- 目标：首屏 JS（不含懒加载库）拆分后显著小于现状；以 `npm run build` 的体积报告为准，并在迁移中持续记录。
+**仍存在的兼容尾巴（待删，禁止新增依赖）**：
+- `src/app/composition/nearca-ui.mjs` 在模块求值末尾把 `globalHandlers`（数百个扁平回调名）`Object.assign` 到 `globalThis` / `window`；
+- `src/app/i18n/dict.mjs` 在求值末尾发布只写不读的宿主桥 `NearCAI18n`（`publishI18nBridge`）。
 
-## 3. 依赖规则与检查
-- 规则写在 `.dependency-cruiser.cjs`，命令 `npm run check:deps`；违规构建失败。
-- 方向：UI → Domain → Chains → Infra；禁止反向、跨层、循环依赖。
+**已知门禁盲区**：`check:ui-globals` 的正则只匹配 `window.NearCA*` / `globalThis.NearCA*` 字面量，覆盖不到上面两处 `Object.assign` 形式的发布；清理这两处时需人工确认无调用方后再删。
 
-## 4. 测试分布
-- 新增真实行为测试：`test/unit/*.spec.mjs`（Vitest，`npm run test:unit`）。
-- 旧测试：`test/*.test.js`（`node --test`，逐步替换；`90-browser-e2e` 与构建同步测试迁移期保留）。
-- 一次性全量检查：`npm run check`。
-## 旧结构分片索引（迁移前，逐步删除）
+**原生插件（受保护，勿误删）**：Android `android/app/src/main/java/io/nexus/wallet/{MainActivity,NativeSecurityPlugin}.java`；iOS `ios/App/App/{MainViewController,NativeSecurityPlugin}.swift`；CI 在 `.github/workflows/{build-android-apk,build-ios-ipa}.yml`。
 
-- **权威功能规范文档**：`docs/FEATURES_SPEC.md`（全功能与交互逻辑唯一真相源，任何功能与交互修改必须同步更新此文档并清理废弃僵尸代码）。
-- **运行入口与构建**：`index.html` 按序加载全局 IIFE 脚本与 `src/framework-ui.js`；`scripts/build-parts.js` 拼接分片，`vite.config.mjs` 编译 Preact 组件，`scripts/sync-assets.js` 使用 `esbuild` 压缩并同步 23 个资源到 `dist/`、`android/`、`ios/`；`server.js` 提供本地静态服务与 `/pearl-proxy`、`/kryptex-proxy`；`sw.js` 管理 PWA 离线缓存；`style.css` 存放全局样式。
-- **Preact 框架目录（`src/app/` -> `src/framework-ui.js`）**：`App.jsx`（单根应用外壳，使用 `memo` 稳定结构保护输入焦点，组合 `views/{AppShellViews,TradingViews}.jsx` 与 `sheets/{CoreSheets,ToolsAndChainSheets}.jsx`）、`main.jsx`（导出 `App` 与 `mountAppRoot`，在浏览器加载时同步挂载 `#app-root`，并暴露全局桥接 `window.NearCAFramework`，含挂载入口与共享组件）、`store/useWalletStore.js`（微任务合并响应式状态订阅、`useLang` / `useActiveWallet`）、`components/ui/`（`ActionButton`、`EmptyState`、`StatusBadge`、`ToastBanner`）及业务面板组件；`jsQR` 由 `scripts/build-jsqr.js` 单独打包为 `src/jsqr-lazy.js` 按需懒加载。
-- **原生插件（受保护，勿误删）**：Android (`android/app/src/main/{AndroidManifest.xml,java/io/nexus/wallet/{MainActivity,NativeSecurityPlugin}.java}`)；iOS (`ios/App/App/{Info.plist,MainViewController,NativeSecurityPlugin}.swift`)。CI 编译流在 `.github/workflows/{build-android-apk,build-ios-ipa}.yml`。
-- **`src/parts/index-html/`（2 个单根外壳 HTML 片段 -> `index.html`）**：
-  - `000-head-shell` `<!DOCTYPE html>`、`<head>`（含同步锁屏检测脚本与 `style.css?v=...`）与 `<body><div id="app-root"></div>`；`090-scripts-footer` 按序加载脚本（`src/framework-ui.js` 在 `src/ui-controller.js` 之前）。
-- **`src/parts/crypto-engine/`（1 个兼容 shim -> `src/crypto-engine.js`，≤ 40 行）**：
-  - `000-core-hash-bip39`（沿用历史文件名，内容已无实现）：只把 `globalThis.NearCAInfra.crypto` 挂回旧全局 `NearCACrypto` 并导出 `module.exports`，供仍读该全局的旧分片使用。实现见下方 Infra 的 `src/infra/crypto/`；NEAR MPC 的**链语义**适配器见 `src/chains/near/mpc.mjs`。
-- **`src/parts/token-registry/`（6 个分片 -> `src/token-registry.js`）**：
-  - `000-core-icon-data`、`010-icon-map-resolvers`（内联/动态图标解析）；`020-chain-meta-render`（链元数据与角标渲染）；`030-core-tokens`（核心代币）；`040-dex-tokens-indexes`（DEX/xStocks/Arc/Rhea 索引）。
-- **`src/parts/near-intents/`（11 个分片 -> `src/near-intents.js`）**：
-  - `000-core-utils`、`010-near-tokens`、`020-prices`（1Click/Defuse/DexScreener 实时价）；`030-ref-dex`（Ref/Rhea）；`040-oneclick`（1Click 报价/执行/状态）；`050-near-pair-swap`、`060-bridges`、`070-smart-hub`、`080-cross-chain-relay`（SOL/EVM/Arc 跨链中继）；`090-intents-exports`。
-- **`src/parts/chain-contracts/`（18 个分片 -> `src/chain-contracts.js`）**：
-  - `000-config-evm-chains`、`010-staking-pools-data`、`020-utils-crypto`、`030-rpc-balances`；按链签名广播：`040-solana`、`050-pearl`、`060-bitcoin`、`070-evm`、`080-near`、`090-near-keys`；质押与扩展：`100-staking-metrics`、`110-staking-execute`、`120-near-ref-dex`、`130-near-storage-misc`、`140-exports`。
-- **`src/parts/state/`（3 个分片 -> `src/state.js`）**：
-  - `000-store`（钱包存储/迁移/全局状态）；`010-i18n-dict`（`i18nDict` 中英词典）；`020-i18n-render`（`t()` / `applyLanguage()`）。
-- **`src/parts/ui-controller/`（43 个分片 -> `src/ui-controller.js`）**：
-  - 完整分片清单与耦合矩阵见 `docs/LEGACY_INVENTORY.md`（静态盘点）；下方只列主要分组：
-  - `000-core`、`010-security`（锁屏/PIN/生物识别）、`020-navigation`、`030-onboarding`、`040-balance-sync`、`050-token-list`、`060-token-detail-core` / `061-token-detail-ui`、`070-home`、`080-send`、`090-receive`；
-  - 闪兑模块：`100-swap-state`、`110-swap-quote`、`120-swap-execute-core`（校验/同链DEX/SmartHub）、`121-swap-execute-prl`（PRL/QTC 组合路由）、`122-swap-execute-relay`（SOL/EVM/Arc 超级聚合与直连 1Click）、`130-swap-orders`、`140-token-picker`；
-  - 业务视图与工具：`150-limit-orders-core` / `151-limit-orders-ui`、`160-perps-core` / `161-perps-chart` / `162-perps-orderbook` / `163-perps-trade` / `164-perps-funding`、`170-earn`、`180-near-keys`、`190-mining`、`200-solana-rent`、`210-near-storage`、`220-contacts`、`230-walletconnect`、`240-lifecycle`。
-- **独立模块（未分片，直接编辑）**：`src/limit-orders.js`（NEAR DCL / Jupiter Trigger / CoW 限价单）、`src/hyperliquid-perps.js`（Hyperliquid 永续协议）。Pearl 挖矿遥测已迁入四层：`src/chains/pearl/mining-{address,api}.mjs` + `src/domain/mining/*.mjs`，UI 组合根为 `src/app/composition/index.mjs`（`core-host.getMining()` 装配 `domain/mining` 的 `createMiningProApi`）。
-- **独立模块（未分片，直接编辑）**：`src/hyperliquid-perps.js`（Hyperliquid 永续协议）、`src/mining-pro.js`（Pearl 矿机遥测与扫币，按需懒加载）。`src/limit-orders.js` 已于 2026-12-02 ESM 化：链上构造/签名在 `src/chains/{near,solana,evm}/limit-orders.mjs`，纯逻辑在 `src/domain/limit/`，旧全局由 `src/app/composition/limit-orders-global.mjs`（UI 组合根）发布。
-- **测试文件（`test/`）**：`helpers.js` + `01-core-modules` / `02-v1-v2.0` / `03-v2.1-v3.3` / `04-v4-v5` / `05-v6.0-v6.4` / `06-v6.7-v6.10` / `07-v6.11-plus` / `08-build-parts.test.js`。
-
+**权威功能规范**：`docs/FEATURES_SPEC.md`（功能与交互唯一真相源，改功能必须同步更新）。

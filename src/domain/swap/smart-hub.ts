@@ -4,6 +4,7 @@
 // 排序容差复用 relay.ts 的常量，避免第二套阈值。
 
 import { RELAY_STAGE_TOLERANCE_NUM, RELAY_STAGE_TOLERANCE_DEN } from './relay.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 
 /** 兑换代币（本模块只读这些字段）。 */
 export interface HubTokenLike {
@@ -112,7 +113,7 @@ export const SMART_HUB_USDC_CONTRACT = '17208628f84f5d6ad33f0da3bbbeb27ffcb398ea
 export const SMART_HUB_MAX_COMBOS = 6;
 
 /** 跨链 1Click 平台服务费（bps）。 */
-export const SMART_HUB_CROSS_CHAIN_FEE_BPS = 0;
+export const SMART_HUB_CROSS_CHAIN_FEE_BPS = PLATFORM_FEE_BPS;
 
 /** 1Click / 1CS 资产 ID 形态。 */
 export function isOneClickAssetId(assetId: unknown): boolean {

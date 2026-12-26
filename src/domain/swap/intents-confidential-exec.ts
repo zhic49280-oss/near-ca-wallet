@@ -2,6 +2,7 @@
 // 纯编排：认证请求/余额/签名/Domain/Chains/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
 import * as confidentialDefault from './confidential.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 
 /** i18n 端口。 */
 type TrFn = (zh: string, en: string) => string;
@@ -126,7 +127,7 @@ export async function executeConfidentialSwapAndWithdrawClient({
   amountInRaw,
   slippageBps = 100,
   recipient,
-  feeBps = 0,
+  feeBps = PLATFORM_FEE_BPS,
   feeRecipient,
   swapDepositAddress: existingSwapDepositAddress = '',
   swapIntentHash: existingSwapIntentHash = '',

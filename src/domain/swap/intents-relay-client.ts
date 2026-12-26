@@ -5,6 +5,7 @@
 // 编排只做分支与拼装，金额/滑点/精度一律原样传递，不做本地换算。
 
 import * as relayExecDefault from './relay-exec.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import {
   EVM_NATIVE_1CLICK_MAP,
   INTENTS_EVM_NATIVE_SENTINEL,
@@ -329,7 +330,7 @@ export async function quoteCrossChainWithDexRelayLegacyClient({
       });
     }
     if (resolvedOriginAsset.toLowerCase() === interAssetId.toLowerCase()) {
-      return { ok: true, amountOut: amtStr, amountInUsd: null, serviceFeeBps: 0 };
+      return { ok: true, amountOut: amtStr, amountInUsd: null, serviceFeeBps: PLATFORM_FEE_BPS };
     }
     return quoteIntentSwapOrWithdraw({
       originAsset: resolvedOriginAsset,

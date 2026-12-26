@@ -1,6 +1,7 @@
 // Domain 层 · Swap 超级聚合中继路由（SOL/EVM DEX ↔ Cross-Chain / Arc 委托）与直连 1Click 执行器。
 import { buildSwapActivityRecord } from './execution.ts';
 import { isOneClickRoute } from './route-plan.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import { buildPearlCrossChainFollowUp as buildPearlCrossChainFollowUpRaw } from './recovery.ts';
 import { computeSolBridgeAmount, describeStageBalanceError } from './stage-amount.ts';
 import { classifyPearlOriginFollowUp } from './exec-sequence.ts';
@@ -204,7 +205,7 @@ export async function runRelaySwapRoutes(ctx: RunnerCtx, ports: RunnerPorts): Pr
   const liveQuote = await ports.quoteIntentSwapOrWithdraw({
     originAsset: fromToken.assetId, destinationAsset: effectiveDestAsset, amountRaw, slippageBps,
     recipient: effectiveRecipient, refundTo, depositType: 'ORIGIN_CHAIN', recipientType: 'DESTINATION_CHAIN',
-    appFeeBps: 0,
+    appFeeBps: PLATFORM_FEE_BPS,
     deadlineIso: fromToken.blockchain === 'btc' ? new Date(nowMs + 90 * 60 * 1000).toISOString() : undefined,
     dry: false
   });

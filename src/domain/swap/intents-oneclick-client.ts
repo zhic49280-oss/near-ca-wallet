@@ -2,6 +2,7 @@
 // 纯编排：HTTP/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
 import * as relayExecDefault from './relay-exec.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import {
   INTENTS_DEFAULT_REFERRAL_ACCOUNT,
   INTENTS_DEFAULT_TIMEOUT_MS,
@@ -46,7 +47,7 @@ export function emptyOneClickQuote(error: unknown): Record<string, unknown> {
     amountOutFormatted: null,
     amountInUsd: null,
     amountOutUsd: null,
-    serviceFeeBps: 0,
+    serviceFeeBps: PLATFORM_FEE_BPS,
     error
   };
 }

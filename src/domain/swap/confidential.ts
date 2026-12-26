@@ -5,6 +5,8 @@
 // 类型口径：校验/拆分结果用可判别联合（ok:true 携带金额，ok:false 携带错误码），
 // 这样调用方在 ok 分支拿到的 BigInt 一定有值，不会出现「拿 undefined 当 0」的静默补值。
 
+import { PLATFORM_FEE_BPS, CONFIDENTIAL_MIN_FEE_USD } from '../../shared/fees.ts';
+
 /** 机密兑换订单的复合路由类型（旧分片与执行层共用同一个字符串）。 */
 export {
   NEARCOM_SESSION_MIN_VALIDITY_MS,
@@ -41,7 +43,7 @@ export const CONFIDENTIAL_SWAP_STATUS = Object.freeze({
 export const CONFIDENTIAL_SWAP_PENDING = 'CONFIDENTIAL_SWAP_PENDING';
 
 /** 手续费低于 0.01 USD 时不收取（避免微尘转账）。 */
-export const CONFIDENTIAL_MIN_FEE_USD = 0.01;
+export { CONFIDENTIAL_MIN_FEE_USD };
 
 /** 报价/提现订单有效期。 */
 export const CONFIDENTIAL_QUOTE_TTL_MS = 5 * 60 * 1000;
@@ -49,7 +51,7 @@ export const CONFIDENTIAL_DEPOSIT_TTL_MS = 72 * 3600 * 1000;
 
 const NEP141_RE = /^(nep141:|nep245:)/i;
 const RAW_AMOUNT_RE = /^\d+$/;
-const MIN_CONFIDENTIAL_FEE_BPS = 0;
+const MIN_CONFIDENTIAL_FEE_BPS = PLATFORM_FEE_BPS;
 
 /** 金额格式化端口（由调用方注入；缺省 null 表示不格式化）。 */
 type FormatAmount = ((raw: string, decimals: number) => string) | null;
@@ -190,7 +192,7 @@ function positiveBig(value: unknown): bigint | null {
 }
 
 /** 费率归一：非有限值回退默认值，负数归零，四舍五入取整。 */
-export function normalizeConfidentialFeeBps(feeBps: unknown, fallback = 0): number {
+export function normalizeConfidentialFeeBps(feeBps: unknown, fallback = PLATFORM_FEE_BPS): number {
   const num = Number(feeBps);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(MIN_CONFIDENTIAL_FEE_BPS, Math.round(num));
@@ -242,12 +244,12 @@ export function validateConfidentialQuoteSelection({
 /** 报价输出拆分：gross → 平台手续费 → net（不足扣费时净额等于毛额）。 */
 export function computeConfidentialQuoteSplit({
   grossOutRaw = '0',
-  feeBps = 0
+  feeBps = PLATFORM_FEE_BPS
 }: { grossOutRaw?: unknown; feeBps?: unknown } = {}): ConfidentialFailure | ConfidentialQuoteSplitOk {
   const grossStr = String(grossOutRaw === null || grossOutRaw === undefined ? '' : grossOutRaw);
   const grossOut = positiveBig(grossStr);
   if (grossOut === null) return { ok: false, error: 'invalid-gross-out' };
-  const bps = normalizeConfidentialFeeBps(feeBps, 0);
+  const bps = normalizeConfidentialFeeBps(feeBps, PLATFORM_FEE_BPS);
   const feeRaw = bps > 0 ? (grossOut * BigInt(bps)) / 10000n : 0n;
   const netOut = grossOut > feeRaw ? grossOut - feeRaw : grossOut;
   return { ok: true, grossOut, feeRaw, netOut, feeBps: bps };
@@ -256,9 +258,9 @@ export function computeConfidentialQuoteSplit({
 /** 净输出 USD 展示值：无有效 USD 报价时原样（或 null），绝不编造。 */
 export function computeConfidentialNetUsd({
   grossOutUsd = null,
-  feeBps = 0
+  feeBps = PLATFORM_FEE_BPS
 }: { grossOutUsd?: string | number | null; feeBps?: unknown } = {}): string | number | null {
-  const bps = normalizeConfidentialFeeBps(feeBps, 0);
+  const bps = normalizeConfidentialFeeBps(feeBps, PLATFORM_FEE_BPS);
   const usdNum = grossOutUsd ? Number(grossOutUsd) : NaN;
   if (Number.isFinite(usdNum) && usdNum > 0) {
     return (usdNum * (1 - bps / 10000)).toFixed(4);
@@ -342,7 +344,7 @@ export function decideConfidentialSwapPoll({
  */
 export function decideConfidentialFeeCollection({
   settledOutRaw = '0',
-  feeBps = 0,
+  feeBps = PLATFORM_FEE_BPS,
   quoteOutUsd = null,
   minFeeUsd = CONFIDENTIAL_MIN_FEE_USD,
   feeRecipient = '',
@@ -356,7 +358,7 @@ export function decideConfidentialFeeCollection({
   signerId?: unknown;
 } = {}): { shouldCollect: boolean; targetFeeRaw: bigint; estFeeUsd: number | null; feeBps: number } {
   const settled = positiveBig(settledOutRaw);
-  const bps = normalizeConfidentialFeeBps(feeBps, 0);
+  const bps = normalizeConfidentialFeeBps(feeBps, PLATFORM_FEE_BPS);
   const usdNum = quoteOutUsd ? Number(quoteOutUsd) : NaN;
   const estFeeUsd = Number.isFinite(usdNum) && bps > 0 ? (usdNum * bps) / 10000 : null;
   const minUsd = Number.isFinite(Number(minFeeUsd)) ? Number(minFeeUsd) : CONFIDENTIAL_MIN_FEE_USD;
@@ -533,7 +535,7 @@ export function buildConfidentialIntentBody({
  */
 export function buildConfidentialQuoteResult({
   raw = null,
-  feeBps = 0,
+  feeBps = PLATFORM_FEE_BPS,
   destDecimals = 0,
   formatAmount = null,
   originAsset = '',

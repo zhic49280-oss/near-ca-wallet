@@ -3,6 +3,8 @@
 // 这里只是“先查 SmartRouter，没有路由再退到已配置的 DCL 池”这一业务回退顺序，属于兑换用例。
 // 端口全部注入：`fetchJson(url, opts, timeoutMs)` 发请求、`quoteDcl(req)` 拿 DCL 报价、`translate(zh, en)` 出文案。
 
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
+
 /** SmartRouter 响应信封（只读字段）。 */
 interface NearSmartRouterData {
   result_code?: unknown;
@@ -117,7 +119,7 @@ export async function quoteNearSmartRouterPath({
     ok: parsed.actions.length > 0,
     amountOut: parsed.amountOut,
     minAmountOut: parsed.minAmountOut,
-    serviceFeeBps: 0,
+    serviceFeeBps: PLATFORM_FEE_BPS,
     actions: parsed.actions,
     routeData: parsed.routeData,
     error: null

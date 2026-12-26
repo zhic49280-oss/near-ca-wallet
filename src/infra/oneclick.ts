@@ -5,6 +5,7 @@
 // 类型口径：报价缓存 TTL、dry/real 超时、重试次数/退避（300ms × attempt）与端点冷却逐字保留。
 
 import { RETRYABLE_HTTP_STATUSES, shouldCooldownHttpError } from './rpc-pool.ts';
+import { DEFAULT_APP_FEE_BPS } from '../shared/fees.ts';
 
 export const ONECLICK_QUOTE_CACHE_TTL_MS = 10_000;
 export const ONECLICK_DRY_TIMEOUT_MS = 7000;
@@ -128,7 +129,7 @@ export function normalizeQuoteParams(params: QuoteParams = {}, {
   const recipientType = (params.recipientType || 'DESTINATION_CHAIN') as string;
   const refundTo = (params.refundTo || params.recipient || '') as string;
   const referral = (params.referral || defaultReferral || '') as string;
-  const feeBps = toBps(params.appFeeBps, 0);
+  const feeBps = toBps(params.appFeeBps, DEFAULT_APP_FEE_BPS);
   const slippageBps = Number(params.slippageBps) || 100;
   const isDry = Boolean(params.dry);
   const deadlineIso = params.deadlineIso || new Date(nowMs + 15 * 60 * 1000).toISOString();

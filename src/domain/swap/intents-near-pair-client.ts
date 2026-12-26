@@ -2,6 +2,7 @@
 // 纯编排：Ref V2 / Rhea CLMM (DCL) / PRL Composite / 1Click 并发竞速与缓存，网络与合约端口由调用方注入。
 
 import * as nearPairDefault from './near-pair.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import { extractNearTokenContract, isPrlAssetId } from './intents-constants.ts';
 
 /** 比价 Domain 端口（near-pair 纯函数集合）。 */
@@ -181,7 +182,7 @@ export async function quoteBestNearPairSwapClient(params: QuoteBestNearPairParam
     const ocCandidate = pairDomain.normalizeNearPairQuote({
       source: '1Click Solver',
       outDecimals: outDec,
-      defaultFeeBps: 0,
+      defaultFeeBps: PLATFORM_FEE_BPS,
       quote: ocVal && {
         ...ocVal,
         routeSource: 'NEAR_INTENTS_1CLICK',
@@ -256,10 +257,10 @@ export async function quoteBestNearPairSwapClient(params: QuoteBestNearPairParam
     const selection = pairDomain.pickBestNearPairQuote({
       outDecimals: outDec,
       entries: [
-        { source: 'Ref Finance V2', quote: refVal && refVal.ok && !refVal.isDcl ? refVal : null, defaultFeeBps: 0 },
-        { source: 'Rhea CLMM (dclv2)', quote: dclVal && dclVal.ok ? dclVal : (refVal && refVal.ok && refVal.isDcl ? refVal : null), defaultFeeBps: 0 },
+        { source: 'Ref Finance V2', quote: refVal && refVal.ok && !refVal.isDcl ? refVal : null, defaultFeeBps: PLATFORM_FEE_BPS },
+        { source: 'Rhea CLMM (dclv2)', quote: dclVal && dclVal.ok ? dclVal : (refVal && refVal.ok && refVal.isDcl ? refVal : null), defaultFeeBps: PLATFORM_FEE_BPS },
         { source: (compVal && compVal.bestSource) || 'Ref + Composite', quote: compVal, defaultFeeBps: (compVal && compVal.serviceFeeBps) || 0 },
-        { source: '1Click Solver', quote: ocVal && { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, defaultFeeBps: 0 }
+        { source: '1Click Solver', quote: ocVal && { ...ocVal, routeSource: 'NEAR_INTENTS_1CLICK' }, defaultFeeBps: PLATFORM_FEE_BPS }
       ]
     });
 

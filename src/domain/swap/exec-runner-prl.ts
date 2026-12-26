@@ -4,6 +4,7 @@
 // 失败一律走 recordSwapStageFailureAndThrow 落 follow-up（可续接），不在这里吞错或补默认金额。
 import { buildSwapActivityRecord as buildSwapActivityRecordRaw, planNep141DepositAmount as planNep141DepositAmountRaw } from './execution.ts';
 import { isOneClickRoute as isOneClickRouteRaw } from './route-plan.ts';
+import { PLATFORM_FEE_BPS } from './service-fee-policy.ts';
 import { buildDestDexFollowUp as buildDestDexFollowUpRaw, buildPearlBridgeFollowUp as buildPearlBridgeFollowUpRaw } from './recovery.ts';
 import { describeStageBalanceError } from './stage-amount.ts';
 import { planStageSweep } from './exec-sequence.ts';
@@ -403,7 +404,7 @@ export async function runPrlSwapRoutes(ctx: SwapExecContext, ports: SwapExecPort
       refundTo,
       depositType: 'ORIGIN_CHAIN',
       recipientType: 'DESTINATION_CHAIN',
-      appFeeBps: 0,
+      appFeeBps: PLATFORM_FEE_BPS,
       dry: false
     });
     requireBridgeDeposit(liveQuote, { t: tr, stageKey: 'origin_deposit', zhMessage: '创建跨链第一步订单失败', enMessage: 'Failed to create step 1 cross-chain order' });

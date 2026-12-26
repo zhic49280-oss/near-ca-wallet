@@ -23,7 +23,7 @@ const path = require('path');
 const ROOT_DIR = path.resolve(__dirname, '..');
 const BASELINE_PATH = path.join(ROOT_DIR, 'docs', 'file-size-baseline.json');
 
-const LAYER_DIRS = ['src/app', 'src/domain', 'src/chains', 'src/infra'];
+const LAYER_DIRS = ['src/app', 'src/domain', 'src/chains', 'src/infra', 'src/shared'];
 // 新代码会逐步加 TypeScript（docs/ARCHITECTURE.md），.ts/.tsx/.mts/.cts 同样受 1200 行硬上限约束。
 const LAYER_SOURCE_RE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/;
 const PARTS_DIR = 'src/parts';

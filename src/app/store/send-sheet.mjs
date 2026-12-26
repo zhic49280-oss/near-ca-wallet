@@ -6,6 +6,7 @@
 // src/app/store/send-host.mjs 以端口注入。模块不再读旧全局桥、不再 运行期 require。
 
 import * as sendInput from '../../domain/send/input.ts';
+import { PLATFORM_FEE_BPS } from '../../shared/fees.ts';
 import * as sendAsset from '../../domain/send/send-asset.ts';
 import * as sendPreflight from '../../domain/send/preflight.ts';
 import * as sendGasReconcile from '../../domain/send/gas-reconcile.ts';
@@ -358,7 +359,7 @@ export function createSendSheet(deps = {}) {
     const destAsset = routePlan.destAsset;
     const feeBps = domain.resolveSendCrossAppFeeBps
       ? domain.resolveSendCrossAppFeeBps(intents && intents.APP_FEE_CONFIG)
-      : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? 0);
+      : ((intents && intents.APP_FEE_CONFIG && Number(intents.APP_FEE_CONFIG.SEND_CROSS_CHAIN_BPS)) ?? PLATFORM_FEE_BPS);
     const rawAmtStr = String($('send-amount-input')?.value || '').trim();
     const amt = Number(rawAmtStr || 0);
     const quotePlan = planSendCrossQuote(asset, destAsset, rawAmtStr, addr, wallet, true);

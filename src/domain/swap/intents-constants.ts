@@ -3,6 +3,8 @@
 // 类型口径：入参一律 unknown（旧调用方传字符串/对象/undefined 都有），
 // 内部只做 String()/正则判定；返回值保持原样（null 表示未知，绝不补默认值）。
 
+import { PLATFORM_APP_FEE_CONFIG } from './service-fee-policy.ts';
+
 /** Node 侧 base64 编码（浏览器/无 Node 环境为 undefined；tsconfig 未引入 @types/node）。 */
 declare const Buffer:
   | { from(data: Uint8Array): { toString(encoding?: string): string } }
@@ -28,12 +30,7 @@ export const INTENTS_ONECLICK_API_URL = 'https://1click.chaindefuser.com/v0';
 export const INTENTS_SOLVER_RELAY_URL = 'https://solver-relay-v2.chaindefuser.com/rpc';
 export const INTENTS_CONTRACT_ID = 'intents.near';
 export const INTENTS_DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
-export const INTENTS_APP_FEE_CONFIG = Object.freeze({
-  SWAP_CROSS_CHAIN_BPS: 0,
-  SWAP_SAME_CHAIN_BPS: 0,
-  SEND_CROSS_CHAIN_BPS: 0,
-  CONFIDENTIAL_MIN_FEE_USD: 0.01
-});
+export const INTENTS_APP_FEE_CONFIG = PLATFORM_APP_FEE_CONFIG;
 export const INTENTS_DEFAULT_TIMEOUT_MS = 8000;
 export const INTENTS_DEFAULT_JUPITER_BASE_URL = 'https://lite-api.jup.ag';
 export const INTENTS_REF_SMART_ROUTER_URL = 'https://smartrouter.ref.finance/findPath';

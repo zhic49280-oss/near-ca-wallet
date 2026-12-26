@@ -49,10 +49,18 @@ module.exports = {
     {
       name: 'new-layers-no-legacy-parts',
       comment:
-        '新分层（UI/Domain/Chains/Infra）不得 import 旧分片 src/parts/*；能力缺口补在新层接口上，旧分片只能变薄。',
+        '新分层（UI/Domain/Chains/Infra/Shared）不得 import 旧分片 src/parts/*；能力缺口补在新层接口上，旧分片只能变薄。',
       severity: 'error',
-      from: { path: '^src/(app|domain|chains|infra)/' },
+      from: { path: '^src/(app|domain|chains|infra|shared)/' },
       to: { path: '^src/parts/' }
+    },
+    {
+      name: 'shared-no-upper-layers',
+      comment:
+        '共享内核 src/shared 只放纯数据/纯函数（资产标识、费率数值、端点），不得依赖任何业务层或运行时实现。',
+      severity: 'error',
+      from: { path: '^src/shared/' },
+      to: { path: '^src/(app|domain|chains|infra)/' }
     },
     {
       name: 'parts-inward-only',
