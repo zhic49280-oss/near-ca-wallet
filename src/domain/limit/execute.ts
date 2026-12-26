@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · NEAR 限价/DCL 交换执行编排（dclv2.ref-labs.near + v2.ref-finance.near）。
 // 依赖规则：不得依赖 UI / Chains / Infra；私钥只在调用方（Chains/旧层）掌握，本层只调用注入端口：
 // validateBalance / ensureSigningKeys / getSender / quoteDcl / quoteRef / readWrapBalance /
@@ -201,7 +202,7 @@ export function planNearDclSwap({
   tokenOut,
   amountRaw,
   minAmountOut = '0',
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   poolIds = null,
   inputDecimals = 6,
   tokenSymbol = 'TOKEN',
@@ -413,7 +414,7 @@ export async function executeNearDclSwap({
 }: { request?: NearSwapRequest; ports?: NearExecutePorts | null } = {}): Promise<NearSwapResult> {
   const p = requireExecutePorts(ports);
   const {
-    tokenIn, tokenOut, amountRaw, minAmountOut = '0', slippageBps = 100,
+    tokenIn, tokenOut, amountRaw, minAmountOut = '0', slippageBps = DEFAULT_SLIPPAGE_BPS,
     poolIds = null, inputDecimals = 6, tokenSymbol = 'TOKEN', tokenBalance = null, gasBuffer = null
   } = request || {};
   const plan = planNearDclSwap({
@@ -461,7 +462,7 @@ export async function executeNearRefSwap({
   const p = requireExecutePorts(ports);
   const {
     routeData = null, actions = null, poolIds = null,
-    tokenIn, tokenOut, amountRaw, minAmountOut = '0', slippageBps = 100,
+    tokenIn, tokenOut, amountRaw, minAmountOut = '0', slippageBps = DEFAULT_SLIPPAGE_BPS,
     inputDecimals = 8, tokenSymbol = 'TOKEN', tokenBalance = null, gasBuffer = null
   } = request || {};
   const explicitPoolIds = Array.isArray(poolIds) && poolIds.length > 0 ? poolIds : null;

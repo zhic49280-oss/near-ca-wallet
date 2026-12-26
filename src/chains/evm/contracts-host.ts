@@ -1,3 +1,4 @@
+import { LIFI_API_URL } from '../../shared/endpoints.ts';
 // Chains 层 · EVM 合约/发送/报价宿主编排（旧分片 chain-contracts 070/071 的收口点）。
 // 依赖规则：只依赖注入的 rt / peers、同层 evm 模块与注入端口，不 import UI/Domain/旧全局。
 //
@@ -499,8 +500,6 @@ export function createEvmContractsHost(opts: CreateEvmContractsHostEnv, peers: H
       return null;
     }
   }
-
-  const LIFI_API_URL = 'https://li.quest/v1';
 
   function withEvmProviderFailover(
     chainKey: string,

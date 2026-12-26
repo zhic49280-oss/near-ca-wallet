@@ -1,3 +1,4 @@
+import { NEAR_EXPLORER_TX, RAYDIUM_API_URL, SOLSCAN_TX } from '../../shared/endpoints.ts';
 // Chains 层 · 旧分片 src/parts/chain-contracts/000 + src/parts/chain-contracts/010 + src/parts/chain-contracts/020 + src/parts/chain-contracts/030 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 chains 模块与全局桥，不 import UI/Domain/旧全局。
@@ -100,16 +101,13 @@ export function createContractsRuntime(opts: ContractsHostOptions = {}, peers: H
       return getChainsShared().resolveWalletEvmSender(wallet, ethersLib || getEthersLib());
     }
 
-    const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
     const _sharedInit = getChainsShared();
     if (_sharedInit && typeof _sharedInit.appendLocalSolanaProxyEndpoint === 'function') {
       _sharedInit.appendLocalSolanaProxyEndpoint(SOLANA_RPC_ENDPOINTS);
     }
-    const SOLSCAN_TX = 'https://solscan.io/tx/';
     const JUPITER_BASE_URL = ((root && root.NEXUS_JUPITER_BASE_URL) as string | undefined) || NEXUS_ENDPOINTS.JUPITER_BASE_URL || (NEXUS_ENDPOINTS.JUPITER_BASE_URL = 'https://lite-rt.api.jup.ag');
     const JUPITER_API_URL = `${JUPITER_BASE_URL}/swap/v1`;
     const JUPITER_API_FALLBACK_URLS = Array.from(new Set([JUPITER_API_URL, 'https://lite-rt.api.jup.ag/swap/v1']));
-    const RAYDIUM_API_URL = 'https://transaction-v1.raydium.io';
     const OPENOCEAN_API_URL = 'https://open-rt.api.openocean.finance/v4';
     const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';

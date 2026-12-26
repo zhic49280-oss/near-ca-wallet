@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · 跨链中继报价与多段路由编排客户端（原 080-cross-chain-relay）。
 // 纯编排：DEX 合约端口、Domain 决策（支持测试 spy 注入）与本地化端口由调用方注入。
 //
@@ -206,7 +207,7 @@ export async function quoteCrossChainWithDexRelayLegacyClient({
   fromToken,
   toToken,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   refundTo,
   nearAccountId,

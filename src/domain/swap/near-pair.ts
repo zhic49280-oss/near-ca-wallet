@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · NEAR 同链币对交换：请求参数归一（合约解析/输出精度）与比价候选排序。
 // 纯计算：不做网络请求、不 import Chains 或 Infra；链上报价由旧分片通过已迁的 Chains 适配器拿到后注入这里。
 // 为什么放在 Domain：同一份比价/归一规则被 near-intents 050（比价）与限价/后续单复用，
@@ -34,7 +35,7 @@ export function normalizeNearPairSwapRequest({
   fromToken,
   toToken,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   resolveDecimals,
   extractContract,
   fallbackContract = 'wrap.near'

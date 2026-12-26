@@ -85,7 +85,7 @@ export function buildDisconnectEvents(): Array<[string, string, string]> {
 }
 
 /** 钱包视图：只保留地址与展示字段，任何 *PrivateKey* / mnemonic / seed 字段都不会出现在返回值里。 */
-export function toDappWalletView(wallet: unknown): Record<string, unknown> {
+export function toDappWalletViewRecord(wallet: unknown): Record<string, unknown> {
   const view: Record<string, unknown> = {};
   if (!wallet || typeof wallet !== 'object') return view;
   const source = wallet as Record<string, unknown>;
@@ -171,7 +171,7 @@ export function buildReadOnlyDappContext({
 } = {}): Record<string, unknown> {
   const hook = (name: string): unknown => (typeof hooks[name] === 'function' ? hooks[name] : undefined);
   const ctx: Record<string, unknown> = {
-    wallet: toDappWalletView(wallet),
+    wallet: toDappWalletViewRecord(wallet),
     contracts: readOnlyContracts(contracts, wallet),
     crypto: codecCrypto(codecs),
     origin: String(origin || ''),
@@ -290,3 +290,6 @@ export function buildApprovalDetails({
   }
   return { ...base, kind: 'request', chainLabel: plan.chainId || '--', summary: '--' };
 }
+
+/** 兼容别名：toDappWalletView（语义名 toDappWalletViewRecord）。 */
+export { toDappWalletViewRecord as toDappWalletView };

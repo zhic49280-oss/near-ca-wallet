@@ -104,6 +104,8 @@
 
 ## 5.1 当前进度（每次完成一步都要更新这里）
 
+- **P19 · SSOT 第三批：重复项全部清零 + 滑点单源（2026-12-26）**：`scripts/ssot-baseline.json` 全部归零（`duplicateConst` 14→0、`duplicateFn` 63→0、`duplicateAssetIds` 21→0、`duplicateUrls` 32→0、`feeLiterals` 0、`magicSlippage` 0）；补齐 `src/shared/{assets,endpoints,chains,policy,base64,html,defaults}.ts` 单源；链上字节/Base64/SHA-256/hex/Base58/classifyNearRpcResponse 合并到 Infra 唯一实现，金额换算合并到 `domain/amounts/base-units.ts`，Earn UI 薄封装改为再导出；同名异义函数改为语义名 + 兼容别名（`queryNearAccountSimple`、`resolveSwapStorageDepositYocto`、`validatePearlMinerAddress` 等）；5 个 feature `registerFeature` 改为各自语义名并保留别名；`slippageBps` 默认值统一引用 `shared/defaults.ts`，`check:ssot` 新增 `magicSlippage` 零容忍规则。
+  - 验证：`npm run build` exit 0；`npm run check` 全绿（`check:ssot` 0/0/0/0/0/0、`check:deps` 617 模块 0 违规、`tsc` 0 error、vitest 264 文件 / 3515 例、`node --test` 357/357）。
 - **P18 · SSOT 第二批：1CS 手续费阈值归零 + 核心资产/端点单源（2026-12-25）**：按用户反馈把 `CONFIDENTIAL_MIN_FEE_USD` 与 `intents-confidential-host` 的 `appFeeMinUsd` 回退值从 `0.01` 改为 `0`（此前 1CS 费率已是 0，残留的是最低收取阈值/回退值）；新增 `src/shared/assets.ts` 与 `src/shared/endpoints.ts`，把 `WRAP/NEAR_USDC/PRL/QTC/DCL/REF/INTENTS/SOL_NATIVE_MINT/EVM_NATIVE_SENTINEL/MULTICALL3/ARC_USDC_PRECOMPILE/SPL_TOKEN_2022/V1_SIGNER/ZERO_ADDRESS` 等核心标识与 RPC/端点集中到共享内核，`intents-constants`、`intents-api-boot`、`ref-dex-quotes`、`limit/dcl`、`limit-orders-meta`、`earn/execute`、`gas-plan`、`execution*`、`shared/config`、`shared/contracts`、`evm/*`、`token-detail-history` 全部改为引用/再导出。
   - 基线变化：重复导出常量 **35 → 14**（`scripts/ssot-baseline.json` 已同步收紧），重复 URL 36 → 32；`check:ssot` 通过；`tsc` 0 error。
 

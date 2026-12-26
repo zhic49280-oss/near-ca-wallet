@@ -1,3 +1,5 @@
+import { escapeHtml } from '../shared/html.ts';
+export { escapeHtml };
 // Infra 层 · 图标基础工具：HTML 转义 / 图标 URL 消毒 / 本地兜底圆形图标 / 动态图标缓存。
 // 唯一实现：原 src/parts/token-registry/{000-core-icon-data,010-icon-map-resolvers}.part.js 的纯函数部分。
 // 纯函数：不发网络请求，动态图标只做 localStorage 读写与内存登记。
@@ -11,15 +13,6 @@ import { LOCAL_TOKEN_ICON_MAP } from './token-icon-local-map.ts';
 declare const Buffer:
   | { from(data: string, encoding?: string): { toString(encoding?: string): string } }
   | undefined;
-
-export function escapeHtml(str: unknown): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 /** 图标 URL 消毒：只放行 https / 仓库内 assets 图 / 安全的 data:image；其余返回空串。 */
 export function sanitizeImageUrl(url: unknown): string {

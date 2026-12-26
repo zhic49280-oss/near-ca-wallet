@@ -1,7 +1,10 @@
+import { JUPITER_BASE_URL, NEAR_DRPC_URL } from '../../shared/endpoints.ts';
 // Domain 层 · near-intents 首屏最小 API 装配（仅包含 tokens / refdex 存款 / oneclick，Swap 宿主按需并入）。
+import { INTENTS_DEFAULT_TIMEOUT_MS } from './intents-constants.ts';
 import { createBootIntentsHosts } from './intents-hosts-boot.ts';
 import * as intentsBuilders from './intents.ts';
-import { NEAR_DCL_POOLS as CHAINS_NEAR_DCL_POOLS } from '../../chains/near/ref-dex-quotes.ts';
+import { NEAR_DCL_POOLS } from '../../chains/near/ref-dex-quotes.ts';
+export { NEAR_DCL_POOLS };
 import { PLATFORM_APP_FEE_CONFIG } from './service-fee-policy.ts';
 import {
   DCL_CONTRACT_ID,
@@ -45,7 +48,7 @@ export {
 export const FASTNEAR_RPC_URL = NEAR_FASTNEAR_RPC_URL;
 export const DEFAULT_REFERRAL_ACCOUNT = 'zhic49280.near';
 export const APP_FEE_CONFIG = PLATFORM_APP_FEE_CONFIG;
-export const DEFAULT_TIMEOUT_MS = 8000;
+const DEFAULT_TIMEOUT_MS = INTENTS_DEFAULT_TIMEOUT_MS;
 
 /** 宿主集合（hostFactory 装配出的命名空间映射）。 */
 interface IntentsHostsMap {
@@ -75,17 +78,6 @@ export interface IntentsApiBootOpts {
   [field: string]: unknown;
 }
 
-export const NEAR_DCL_POOLS = new Proxy({} as Record<string, unknown>, {
-  get: (_t, key: string) => (CHAINS_NEAR_DCL_POOLS as unknown as Record<string, unknown> || {})[key],
-  has: (_t, key: string) => key in (CHAINS_NEAR_DCL_POOLS as unknown as Record<string, unknown> || {}),
-  ownKeys: () => Reflect.ownKeys(CHAINS_NEAR_DCL_POOLS as unknown as Record<string, unknown> || {}),
-  getOwnPropertyDescriptor: (_t, key: string) => {
-    const table = CHAINS_NEAR_DCL_POOLS as unknown as Record<string, unknown> || {};
-    if (!Object.prototype.hasOwnProperty.call(table, key)) return undefined;
-    return { value: table[key], enumerable: true, configurable: true, writable: false };
-  }
-});
-
 export function createIntentsApiWithHostFactory(
   opts: IntentsApiBootOpts = {},
   hostFactory: (args: { consts?: Record<string, unknown>; [field: string]: unknown }) => Record<string, unknown> = createBootIntentsHosts
@@ -111,11 +103,11 @@ export function createIntentsApiWithHostFactory(
     if (_consts) return _consts;
     const infra = getInfra() || {};
     const nexus = nexusEndpoints();
-    const NEAR_RPC_ENDPOINTS = nexus.NEAR_RPC_ENDPOINTS || (nexus.NEAR_RPC_ENDPOINTS = [FASTNEAR_RPC_URL, 'https://near.drpc.org', NEAR_RPC_URL]);
-    const JUPITER_BASE_URL = (root && root.NEXUS_JUPITER_BASE_URL) || nexus.JUPITER_BASE_URL || (nexus.JUPITER_BASE_URL = 'https://lite-api.jup.ag');
+    const NEAR_RPC_ENDPOINTS = nexus.NEAR_RPC_ENDPOINTS || (nexus.NEAR_RPC_ENDPOINTS = [FASTNEAR_RPC_URL, NEAR_DRPC_URL, NEAR_RPC_URL]);
+    const JUPITER_BASE_URL_RESOLVED = (root && root.NEXUS_JUPITER_BASE_URL) || nexus.JUPITER_BASE_URL || (nexus.JUPITER_BASE_URL = JUPITER_BASE_URL);
     return (_consts = {
       NEAR_RPC_URL, NEAR_RPC_ENDPOINTS, FASTNEAR_RPC_URL, FASTNEAR_API_URL, ONECLICK_API_URL,
-      SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL, DEFAULT_TIMEOUT_MS,
+      SOLVER_RELAY_URL, INTENTS_CONTRACT_ID, DEFAULT_REFERRAL_ACCOUNT, APP_FEE_CONFIG, JUPITER_BASE_URL: JUPITER_BASE_URL_RESOLVED, DEFAULT_TIMEOUT_MS,
       NEAR_USDC_ASSET_ID,
       DEFAULT_NEAR_NEP141_CONTRACTS: infra.DEFAULT_NEAR_NEP141_CONTRACTS || Object.freeze({}),
       SOL_DEXSCREENER_MINTS: infra.SOL_DEXSCREENER_MINTS || Object.freeze([]),

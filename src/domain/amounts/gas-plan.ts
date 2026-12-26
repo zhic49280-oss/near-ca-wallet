@@ -255,7 +255,7 @@ function toBigIntOrNull(value: BigIntInput): bigint | null {
 }
 
 /** 基础单位整数 → 十进制 Number（与旧层 fromBaseUnits + Number 的结果逐位一致）。 */
-export function baseUnitsToNumber(raw: BigIntInput, decimals: DecimalsInput = 0): number | null {
+export function baseUnitsToGasNumber(raw: BigIntInput, decimals: DecimalsInput = 0): number | null {
   const str = String(raw === undefined || raw === null ? '0' : raw).trim();
   if (!/^\d+$/.test(str)) return null;
   const dec = Math.max(0, Math.min(24, Math.floor(Number(decimals) || 0)));
@@ -554,3 +554,6 @@ export function detectGasSpike({ reserve, reference, multiplier = GAS_SPIKE_MULT
   if (!Number.isFinite(factor) || factor <= 0) return false;
   return current >= ref * factor;
 }
+
+/** 兼容别名：baseUnitsToNumber（语义名 baseUnitsToGasNumber）。 */
+export { baseUnitsToGasNumber as baseUnitsToNumber };

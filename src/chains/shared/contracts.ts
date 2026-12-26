@@ -1,3 +1,4 @@
+import { NEAR_DRPC_URL, NEAR_FASTNEAR_RPC_URL, REF_SMART_ROUTER_URL } from '../../shared/endpoints.ts';
 // Chains 层 · 合约/常量出口与各链宿主装配（迁移自 legacy/modules/chain-contracts.mjs）。
 // 宿主依赖（root / getInfra / getChainsShared / requireLegacyModule / getApi）
 // 由 src/chains/shared/contracts-surface.ts 在首次调用时注入；
@@ -339,7 +340,9 @@ import { NEAR_RPC_URL } from '../../shared/endpoints.ts';
 export { MULTICALL3_ADDRESS, NEAR_RPC_URL, V1_SIGNER_CONTRACT };
 /** Solana RPC 端点由旧分片 000 注入（迁移前就在那片，test/21 以源码文本钉住优先级），此处不内置第二份。 */
 export let SOLANA_RPC_ENDPOINTS: string[] | null = null;
-export const EVM_CHAINS = lazyTable(() => { const registry = getEvmRegistry(); return registry ? registry.EVM_CHAINS : null; });
+const EVM_CHAINS_LAZY = lazyTable(() => { const registry = getEvmRegistry(); return registry ? registry.EVM_CHAINS : null; });
+const EVM_CHAINS = EVM_CHAINS_LAZY;
+export { EVM_CHAINS_LAZY as EVM_CHAINS };
 
 let _gasBufferTable: LazyTable | null = null;
 export const DEFAULT_GAS_BUFFERS = lazyTable(() => {
@@ -382,11 +385,11 @@ function buildConsts(): ContractsConsts {
   const h = host();
   const root = h.root || null;
   const nexus: NexusEndpoints = (root && root.NEXUS_ENDPOINTS) || (root ? (root.NEXUS_ENDPOINTS = {}) : {});
-  const NEAR_RPC_ENDPOINTS = nexus.NEAR_RPC_ENDPOINTS || (nexus.NEAR_RPC_ENDPOINTS = ['https://free.rpc.fastnear.com', 'https://near.drpc.org', NEAR_RPC_URL]);
+  const NEAR_RPC_ENDPOINTS = nexus.NEAR_RPC_ENDPOINTS || (nexus.NEAR_RPC_ENDPOINTS = [NEAR_FASTNEAR_RPC_URL, NEAR_DRPC_URL, NEAR_RPC_URL]);
   const intentExports = nearIntentsExports();
   const refDex = refDexExports();
   const resolvedRefFinanceContract = (refDex && refDex.REF_FINANCE_CONTRACT) || 'v2.ref-finance.near';
-  const resolvedRefSmartRouterUrl = intentExports.REF_SMART_ROUTER_URL || (refDex && refDex.REF_SMART_ROUTER_URL) || 'https://smartrouter.ref.finance/findPath';
+  const resolvedRefSmartRouterUrl = intentExports.REF_SMART_ROUTER_URL || (refDex && refDex.REF_SMART_ROUTER_URL) || REF_SMART_ROUTER_URL;
   const resolvedDclContractId = intentExports.DCL_CONTRACT_ID || (refDex && refDex.DCL_CONTRACT_ID) || 'dclv2.ref-labs.near';
   const WRAP_NEAR_CONTRACT = (refDex && refDex.WRAP_NEAR_CONTRACT) || 'wrap.near';
   const NEAR_USDC_CONTRACT_REF = intentExports.NEAR_USDC_CONTRACT || (refDex && refDex.NEAR_USDC_CONTRACT) || '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1';

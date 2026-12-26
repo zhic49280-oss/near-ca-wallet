@@ -95,7 +95,7 @@ export function formatHashrate(hps: unknown): string {
  * 先按旧实现的严格格式把关（只接受十进制或科学计数法，非法/<=0 返回 '0'），
  * 再交给 Domain 唯一的十进制→最小单位实现，保证与全仓金额口径一致。
  */
-export function toBaseUnits(amountInput: unknown, decimals: number): string {
+export function miningToBaseUnits(amountInput: unknown, decimals: number): string {
   let raw = String(amountInput === null || amountInput === undefined ? '' : amountInput).trim();
   if (/^\d+(\.\d+)?[eE][+-]?\d+$/.test(raw)) {
     const num = Number(raw);
@@ -191,3 +191,6 @@ export function normalizeHeroDifficulty(rawDifficulty: unknown): number | null {
 }
 
 export { GRAINS_PER_PRL, HERO_HASHRATE_SCALE, HERO_DIFFICULTY_SCALE, HERO_ONLINE_GRACE_SEC };
+
+/** 兼容别名：toBaseUnits（语义名 miningToBaseUnits）。 */
+export { miningToBaseUnits as toBaseUnits };

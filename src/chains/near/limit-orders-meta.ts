@@ -1,3 +1,4 @@
+import { NEAR_USDC_ASSET_ID, NEAR_USDT_ASSET_ID, NEAR_WRAP_ASSET_ID, QTC_NEAR_ASSET_ID } from '../../shared/assets.ts';
 // Chains 层 · NEAR Ref/Rhea DCL V2 限价单常量与本地单位换算。
 
 import { DCL_CONTRACT_ID } from '../../shared/assets.ts';
@@ -54,26 +55,26 @@ export const NEAR_LIMIT_TOKEN_META = Object.freeze({
     symbol: 'USDC',
     name: 'USD Coin (NEAR)',
     decimals: 6,
-    assetId: 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1'
+    assetId: NEAR_USDC_ASSET_ID
   },
   'usdt.tether-token.near': {
     symbol: 'USDT',
     name: 'Tether USD (NEAR)',
     decimals: 6,
-    assetId: 'nep141:usdt.tether-token.near'
+    assetId: NEAR_USDT_ASSET_ID
   },
   'qtc.omft.near': {
     symbol: 'QTC',
     name: 'Quantus (NEAR)',
     decimals: 12,
-    assetId: '1cs_v1:near:nep141:qtc.omft.near'
+    assetId: QTC_NEAR_ASSET_ID
   }
 });
 
 export function normalizeNearContract(id: unknown): string {
   const s = String(id || '').trim();
   if (!s) return '';
-  if (s.toLowerCase() === 'near' || s === 'nep141:wrap.near' || s === 'limit:near:wrap.near') return 'wrap.near';
+  if (s.toLowerCase() === 'near' || s === NEAR_WRAP_ASSET_ID || s === 'limit:near:wrap.near') return 'wrap.near';
   if (s.startsWith('1cs_v1:near:nep141:')) return s.slice('1cs_v1:near:nep141:'.length);
   if (s.startsWith('nep141:')) return s.slice('nep141:'.length);
   return s;

@@ -1,3 +1,4 @@
+import { NEAR_WRAP_ASSET_ID, SOL_1CLICK_ASSET_ID } from '../../shared/assets.ts';
 // UI 层 · 钱包 / 资产列表 / 代币详情 / 收款装配（原 src/app/legacy/surface/wallet.mjs，装配上提到 store）。
 //
 // 本文件只剩「依赖注入 + 视图模型推送 + 同名转发」，唯一实现仍在：
@@ -89,7 +90,8 @@ const DEFAULT_VISIBLE_SYMBOLS = (executionTokenList() && executionTokenList().DE
   tokenListModule.DEFAULT_VISIBLE_SYMBOLS;
 const PRIMARY_CHAIN_BY_DEFAULT_SYMBOL = (executionTokenList() && executionTokenList().PRIMARY_CHAIN_BY_DEFAULT_SYMBOL) ||
   tokenListModule.PRIMARY_CHAIN_BY_DEFAULT_SYMBOL;
-export const HOME_DUST_USD_THRESHOLD = 0.05;
+import { HOME_DUST_USD_THRESHOLD } from '../../shared/policy.ts';
+export { HOME_DUST_USD_THRESHOLD };
 
 function requireTokenListDomain(feature) {
   const mod = executionTokenList() || tokenListModule || null;
@@ -190,9 +192,9 @@ export function quickActionSwapFromEntry(assetId, blockchain, contractAddress) {
 
   st.swap.fromAssetId = matched ? matched.assetId : assetId;
   if (st.swap.toAssetId === st.swap.fromAssetId) {
-    st.swap.toAssetId = st.swap.fromAssetId === 'nep141:wrap.near'
-      ? 'nep141:sol.omft.near'
-      : 'nep141:wrap.near';
+    st.swap.toAssetId = st.swap.fromAssetId === NEAR_WRAP_ASSET_ID
+      ? SOL_1CLICK_ASSET_ID
+      : NEAR_WRAP_ASSET_ID;
   }
   st.swap.recipientAddress = '';
   st.swap.quoteData = null;
@@ -241,7 +243,7 @@ function __tokenDetail() {
 }
 
 // 落盘 + 「通知 Preact 换币历史面板」是旧层端口；Domain 调用与结果透传在模块里。
-export function recordWalletActivity(wallet, activity = {}) {
+export function recordWalletActivityPort(wallet, activity = {}) {
   const notify = legacyHostPort('testHooks.notifyFrameworkState')
     || legacyHostPort('testHooks.framework')?.notifyFrameworkState
     || notifyFrameworkState;
@@ -330,3 +332,6 @@ export {
   _tokenDetailState, _lastTokenDetailMergedItems,
   __tokenDetail, __homeShell, __receive
 };
+
+/** 兼容别名：recordWalletActivity（语义名 recordWalletActivityPort）。 */
+export { recordWalletActivityPort as recordWalletActivity };

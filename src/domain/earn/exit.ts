@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Earn 退出决策表（NEAR LST / Meta Pool / xRHEA / Jupiter DAO / Rhea oRHEA）。
 // 依赖规则：不得依赖 UI / Chains / Infra，也不接收钱包或私钥；RPC 读取、PDA/指令构造、签名广播
 // 全部由调用方（旧分片 = Chains 端口的过渡载体）完成。
@@ -256,7 +257,7 @@ export interface EvmDexExit {
 export function planLiquidStakeExit({
   pool,
   amount,
-  slippageBps = 100
+  slippageBps = DEFAULT_SLIPPAGE_BPS
 }: { pool?: EarnPoolLike | null; amount?: unknown; slippageBps?: unknown } = {}): NearRefExit | SolJupiterExit | EvmDexExit {
   if (!pool) throw new EarnExecuteError('EARN_POOL_UNSUPPORTED', 'Staking pool is required for exit');
   const amt = Number(amount);

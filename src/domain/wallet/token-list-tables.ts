@@ -17,7 +17,8 @@ export const PRIMARY_CHAIN_BY_DEFAULT_SYMBOL: Readonly<Record<string, string>> =
 });
 
 /** 小额资产折叠阈值（USD）。 */
-export const HOME_DUST_USD_THRESHOLD = 0.05;
+import { HOME_DUST_USD_THRESHOLD } from '../../shared/policy.ts';
+export { HOME_DUST_USD_THRESHOLD };
 
 /** 原生链余额定义条目。 */
 export interface NativeAssetDef {

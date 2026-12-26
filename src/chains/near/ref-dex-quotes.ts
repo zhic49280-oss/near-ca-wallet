@@ -1,3 +1,5 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
+import { NEAR_WRAP_ASSET_ID } from '../../shared/assets.ts';
 // Chains 层 · Ref Finance / Rhea DCL 池表、单池报价与路径常量。
 
 import { viewNearContractCall } from './account.ts';
@@ -101,7 +103,7 @@ function callView(deps: NearRefDexDeps | null | undefined, contractId: string, m
 /** 代币 ID 归一：`near` / `nep141:wrap.near` 一律视为 wrap.near（原生 NEAR 的 NEP-141 形态）。 */
 export function normalizeNearRefTokenContract(tokenId: unknown): string {
   const s = String(tokenId || '').trim();
-  if (!s || s.toLowerCase() === 'near' || s === 'nep141:wrap.near') return WRAP_NEAR_CONTRACT;
+  if (!s || s.toLowerCase() === 'near' || s === NEAR_WRAP_ASSET_ID) return WRAP_NEAR_CONTRACT;
   if (s.startsWith('1cs_v1:near:nep141:')) return s.slice('1cs_v1:near:nep141:'.length);
   if (s.startsWith('nep141:')) return s.slice('nep141:'.length);
   return s;
@@ -166,7 +168,7 @@ export async function quoteNearDclPoolSwap({
   tokenIn,
   tokenOut,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null,
   deps = {}
 }: QuoteNearDclParams = {}): Promise<NearDexQuote> {
@@ -286,7 +288,7 @@ export async function quoteDirectRefV2SingleHop({
   tokenIn,
   tokenOut,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null,
   deps = {}
 }: QuoteDirectRefV2Params = {}): Promise<NearDexQuote | null> {

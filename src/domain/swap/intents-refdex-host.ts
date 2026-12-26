@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · 旧分片 src/parts/near-intents/030 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts 与全局桥，不 import UI/Domain/旧全局。
@@ -26,7 +27,7 @@ export function createIntentsRefDexHost(opts: { rt: HostBag; consts?: Record<str
       };
     }
 
-    async function quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null }: { tokenIn?: unknown; tokenOut?: unknown; amountRaw?: unknown; slippageBps?: unknown; signal?: unknown } = {}) {
+    async function quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps = DEFAULT_SLIPPAGE_BPS, signal = null }: { tokenIn?: unknown; tokenOut?: unknown; amountRaw?: unknown; slippageBps?: unknown; signal?: unknown } = {}) {
       const refDex = getShared('nearRefDex', './chains/near/ref-dex.mjs');
       if (!refDex) {
         return {
@@ -37,7 +38,7 @@ export function createIntentsRefDexHost(opts: { rt: HostBag; consts?: Record<str
       return refDex.quoteNearDclPoolSwap({ tokenIn, tokenOut, amountRaw, slippageBps, signal, deps: nearRefDexDeps() });
     }
 
-    async function quoteRefSmartRouterPath({ tokenIn, tokenOut, amountRaw, slippageBps = 100, signal = null }: { tokenIn?: unknown; tokenOut?: unknown; amountRaw?: unknown; slippageBps?: unknown; signal?: unknown } = {}) {
+    async function quoteRefSmartRouterPath({ tokenIn, tokenOut, amountRaw, slippageBps = DEFAULT_SLIPPAGE_BPS, signal = null }: { tokenIn?: unknown; tokenOut?: unknown; amountRaw?: unknown; slippageBps?: unknown; signal?: unknown } = {}) {
       const smartRouter = getShared('nearSmartRouter', './domain/swap/near-smart-router.mjs');
       if (!smartRouter) {
         return { ok: false, amountOut: null, actions: [], routeData: null, error: t('Ref 流动性路由不可用', 'Ref Finance route unavailable') };

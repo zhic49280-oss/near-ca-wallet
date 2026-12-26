@@ -17,7 +17,8 @@ import { createSendSheet } from './send-sheet.mjs';
 
 // ==================== Unified Send Sheet ====================
 // 唯一实现 src/app/store/send-sheet.mjs；字段区/回执/路由摘要仍由 Preact 面板独占渲染。
-export const EVM_CHAIN_KEYS = ['eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'];
+import { EVM_CHAIN_KEYS } from '../../shared/chains.ts';
+export { EVM_CHAIN_KEYS };
 const __defaultSendFramework = {
   ...sendDomain,
   setPanelProps

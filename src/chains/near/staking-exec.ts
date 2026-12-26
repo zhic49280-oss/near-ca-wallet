@@ -1,3 +1,4 @@
+import { LIQUID_STAKING_EXIT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · 多链质押执行端口与回退执行器（NEAR / Solana / EVM / Arc / HyperEVM）。
 // 持有钱包余额读取与签名调用组装，不依赖 Domain / UI。
 //
@@ -367,7 +368,7 @@ export async function executeLegacyMultiChainStaking({
   poolId,
   amount,
   lockDays = 181,
-  slippageBps = 50,
+  slippageBps = LIQUID_STAKING_EXIT_SLIPPAGE_BPS,
   referral,
   tokenBalance = null,
   ports

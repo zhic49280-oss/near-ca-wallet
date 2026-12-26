@@ -1,17 +1,17 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../shared/defaults.ts';
 // Infra 层 · EVM/NEAR 桥接目录（原 src/parts/near-intents/060-bridges.part.js 的端点、资产映射与参数归一唯一实现）。
 // 只放纯数据 + 纯函数：不发请求、不做国际化、不碰 UI。
 // 端点与资产映射由 Relay / LI.FI / 1Click 的公开接口约定决定，链上 id 与合约地址写死在这里，旧分片只引用不复制。
 //
 // 类型口径：端点、链 id、资产映射、参数归一顺序与文案（INVALID_ADDRESS / `Relay HTTP 502`）逐字不变。
 
-/** Relay 报价端点（POST）。 */
-export const RELAY_API_URL = 'https://api.relay.link/quote';
-/** LI.FI 报价端点（GET，路径拼接 /quote）。 */
-export const LIFI_API_URL = 'https://li.quest/v1';
+/** Relay 报价端点（POST）/ LI.FI 报价端点（GET，路径拼接 /quote）。 */
+import { LIFI_API_URL, RELAY_API_URL } from '../shared/endpoints.ts';
+export { LIFI_API_URL, RELAY_API_URL };
+import { BASE_USDC_1CLICK_ID, ARC_USDC_PRECOMPILE } from '../shared/assets.ts';
+export { BASE_USDC_1CLICK_ID };
 /** Arc 上的 USDC（桥接目标币）。 */
-export const ARC_USDC_CONTRACT = '0x3600000000000000000000000000000000000000';
-/** Base USDC 在 1Click / Intents 侧的资产 ID。 */
-export const BASE_USDC_1CLICK_ID = 'nep141:base-0x833589fcd6edb6e08f4c7c32d4f71b54bda02913.omft.near';
+export const ARC_USDC_CONTRACT = ARC_USDC_PRECOMPILE;
 /** Base USDC 的 EVM 合约地址。 */
 export const BASE_USDC_EVM = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 
@@ -158,7 +158,7 @@ export function buildRelayQuoteRequest({
   originCurrency,
   destinationCurrency,
   amount,
-  slippageBps = 100
+  slippageBps = DEFAULT_SLIPPAGE_BPS
 }: RelayQuoteRequestInput = {}): RelayQuoteRequest | BridgeQuoteFailure {
   const addresses = normalizeBridgeAddresses({ user, recipient });
   if (!addresses.ok) return { ok: false, reason: addresses.reason, provider: BRIDGE_PROVIDERS.relay };
@@ -206,7 +206,7 @@ export function buildLifiQuoteRequest({
   fromAmount,
   fromAddress,
   toAddress,
-  slippageBps = 100
+  slippageBps = DEFAULT_SLIPPAGE_BPS
 }: LifiQuoteRequestInput = {}): LifiQuoteRequest | BridgeQuoteFailure {
   const addresses = normalizeBridgeAddresses({ user: fromAddress, recipient: toAddress });
   if (!addresses.ok) return { ok: false, reason: addresses.reason, provider: BRIDGE_PROVIDERS.lifi };

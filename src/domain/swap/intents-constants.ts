@@ -1,3 +1,7 @@
+import { bytesToBase64 } from '../../shared/base64.ts';
+export { bytesToBase64 };
+import { EVM_ARB_ASSET_ID, EVM_AVAX_ASSET_ID, EVM_BASE_ASSET_ID, EVM_BNB_ASSET_ID, EVM_ETH_ASSET_ID, EVM_HOOD_ASSET_ID, EVM_OP_ASSET_ID, EVM_POL_ASSET_ID, NEAR_USDT_ASSET_ID, NEAR_WRAP_ASSET_ID } from '../../shared/assets.ts';
+import { NEAR_DRPC_URL } from '../../shared/endpoints.ts';
 // Domain 层 · near-intents 共享常量与纯解析工具（无网络、无状态、无私钥）。
 //
 // 类型口径：入参一律 unknown（旧调用方传字符串/对象/undefined 都有），
@@ -16,11 +20,14 @@ import {
   QTC_NEAR_ASSET_ID,
   QTC_NEAR_CONTRACT,
   QTC_ORIGIN_ASSET_ID,
-  SOL_NATIVE_MINT
+  SOL_1CLICK_ASSET_ID,
+  SOL_NATIVE_MINT,
+  INTENTS_EVM_NATIVE_SENTINEL
 } from '../../shared/assets.ts';
 import {
   FASTNEAR_API_URL,
   JUPITER_BASE_URL,
+  NEARCOM_ORIGIN,
   NEAR_FASTNEAR_RPC_URL,
   NEAR_RPC_URL,
   ONECLICK_API_URL,
@@ -30,6 +37,7 @@ import {
 
 export {
   INTENTS_CONTRACT_ID,
+  INTENTS_EVM_NATIVE_SENTINEL,
   NEAR_USDC_ASSET_ID,
   NEAR_USDC_CONTRACT,
   PRL_NEAR_ASSET_ID,
@@ -37,7 +45,8 @@ export {
   PRL_PEARL_ASSET_ID,
   QTC_NEAR_ASSET_ID,
   QTC_NEAR_CONTRACT,
-  QTC_ORIGIN_ASSET_ID
+  QTC_ORIGIN_ASSET_ID,
+  SOL_1CLICK_ASSET_ID
 };
 
 /** Node 侧 base64 编码（浏览器/无 Node 环境为 undefined；tsconfig 未引入 @types/node）。 */
@@ -57,7 +66,7 @@ export const INTENTS_NEAR_RPC_URL = NEAR_RPC_URL;
 export const INTENTS_FASTNEAR_RPC_URL = NEAR_FASTNEAR_RPC_URL;
 export const INTENTS_NEAR_RPC_ENDPOINTS = Object.freeze([
   INTENTS_FASTNEAR_RPC_URL,
-  'https://near.drpc.org',
+  NEAR_DRPC_URL,
   INTENTS_NEAR_RPC_URL
 ]);
 export const INTENTS_FASTNEAR_API_URL = FASTNEAR_API_URL;
@@ -71,21 +80,19 @@ export const INTENTS_REF_SMART_ROUTER_URL = REF_SMART_ROUTER_URL;
 export const INTENTS_DCL_CONTRACT_ID = DCL_CONTRACT_ID;
 
 export const SOL_NATIVE_WSOL = SOL_NATIVE_MINT;
-export const SOL_1CLICK_ASSET_ID = 'nep141:sol.omft.near';
-export const INTENTS_EVM_NATIVE_SENTINEL = EVM_NATIVE_SENTINEL;
 export const EVM_NATIVE_1CLICK_MAP: Readonly<Record<string, string>> = Object.freeze({
-  eth: 'nep141:eth.omft.near',
-  base: 'nep141:base.omft.near',
-  arb: 'nep141:arb.omft.near',
-  bsc: 'nep141:bnb.omdep.near',
-  pol: 'nep141:pol.omdep.near',
-  avax: 'nep141:avax.omdep.near',
-  op: 'nep245:v2_1.omni.hot.tg:10_11111111111111111111',
-  hood: 'nep141:hood.omft.near'
+  eth: EVM_ETH_ASSET_ID,
+  base: EVM_BASE_ASSET_ID,
+  arb: EVM_ARB_ASSET_ID,
+  bsc: EVM_BNB_ASSET_ID,
+  pol: EVM_POL_ASSET_ID,
+  avax: EVM_AVAX_ASSET_ID,
+  op: EVM_OP_ASSET_ID,
+  hood: EVM_HOOD_ASSET_ID
 });
 
 export const INTENTS_CONFIDENTIAL_VERIFYING_CONTRACT = 'intents.far';
-export const NEARCOM_ORIGIN = 'https://near.com';
+export { NEARCOM_ORIGIN };
 export const NEARCOM_CLI_VERSION = '0.4.0';
 export const SMART_HUB_EVM_CHAINS = Object.freeze(['eth', 'base', 'arb', 'op', 'pol', 'avax', 'bsc', 'hood']);
 
@@ -120,14 +127,6 @@ export const INTENTS_NETWORK_LABELS: Readonly<Record<string, string>> = Object.f
   ada: 'Cardano'
 });
 
-export function bytesToBase64(bytes: Uint8Array | ArrayLike<number> | ArrayBuffer): string {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  if (typeof Buffer !== 'undefined') return Buffer.from(arr).toString('base64');
-  let bin = '';
-  for (let i = 0; i < arr.length; i += 1) bin += String.fromCharCode(arr[i]);
-  return btoa(bin);
-}
-
 export function utf8ToBase64(str: unknown): string {
   return bytesToBase64(new TextEncoder().encode(String(str)));
 }
@@ -141,8 +140,8 @@ export function extractNearTokenContract(assetId: unknown): string | null {
   const s = String(assetId || '').trim();
   const low = s.toLowerCase();
   if (low === PRL_PEARL_ASSET_ID || low === PRL_NEAR_ASSET_ID || low === PRL_NEAR_CONTRACT) return PRL_NEAR_CONTRACT;
-  if (low === 'nep141:wrap.near' || low === 'wrap.near' || low === 'near') return 'wrap.near';
-  if (low === 'nep141:usdt.tether-token.near' || low === 'usdt.tether-token.near') return 'usdt.tether-token.near';
+  if (low === NEAR_WRAP_ASSET_ID || low === 'wrap.near' || low === 'near') return 'wrap.near';
+  if (low === NEAR_USDT_ASSET_ID || low === 'usdt.tether-token.near') return 'usdt.tether-token.near';
   if (low === NEAR_USDC_ASSET_ID || low === NEAR_USDC_CONTRACT) return NEAR_USDC_CONTRACT;
   if (s.startsWith('1cs_v1:near:nep141:')) return s.slice('1cs_v1:near:nep141:'.length);
   if (low.startsWith('nep141:')) {

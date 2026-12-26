@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · 旧分片 src/parts/chain-contracts/135-near-storage-misc 的过渡宿主（C-SHELL 收口）。
 // 迁移期说明：实现从 src/parts 原样搬入，删除 src/parts 后本文件就是唯一实现落点。
 // 依赖规则：只依赖注入的 rt / peers / consts、同层 Chains 模块与全局桥，不 import UI/Domain/旧全局。
@@ -261,7 +262,7 @@ export function createNearStorageContractsHost(opts: { rt?: NearStorageHostRt; c
       });
     }
 
-    async function exitLiquidStakingToken({ wallet, poolId, amount, slippageBps = 100 }: { wallet?: HostRecord | null; poolId?: unknown; amount?: unknown; slippageBps?: unknown } = {}): Promise<HostRecord> {
+    async function exitLiquidStakingToken({ wallet, poolId, amount, slippageBps = DEFAULT_SLIPPAGE_BPS }: { wallet?: HostRecord | null; poolId?: unknown; amount?: unknown; slippageBps?: unknown } = {}): Promise<HostRecord> {
       return requireEarnMultichainExitChains().executeExitLiquidStakingToken({
         wallet, poolId, amount, slippageBps, findPool: findStakingPool,
         earnExit: requireEarnDomain('earnExit'), earnErrors: requireEarnDomain('earnErrors'),

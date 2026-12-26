@@ -1,3 +1,4 @@
+import { PRL_NEAR_ASSET_ID, PRL_PEARL_ASSET_ID, QTC_NEAR_ASSET_ID, QTC_ORIGIN_ASSET_ID } from '../../shared/assets.ts';
 // Chains 层 · near.com 机密意图（1CS confidential）链上事实与消息构造：
 // - near.com 链名 / 机密资产 ID 归一（唯一一份资产别名表）；
 // - NEP-413 机密意图的字段校验、收款人/校验合约核对、签名载荷组装。
@@ -50,17 +51,17 @@ export function mapNearcomChainName(blockchain: unknown): string {
 
 /** 机密资产规范 ID（NEP-141 形式；1cs_v1 前缀在入参侧被剥掉）。 */
 export const CONFIDENTIAL_ASSET = Object.freeze({
-  PEARL: 'nep141:prl.omft.near',
-  QTC: 'nep141:qtc.omft.near'
+  PEARL: PRL_PEARL_ASSET_ID,
+  QTC: QTC_ORIGIN_ASSET_ID
 });
 
 /** 同一资产的已知别名 → 规范 ID。新增别名只改这里。 */
 export const CONFIDENTIAL_ASSET_ALIASES = Object.freeze({
-  'nep141:prl.omft.near': CONFIDENTIAL_ASSET.PEARL,
-  '1cs_v1:near:nep141:prl.omft.near': CONFIDENTIAL_ASSET.PEARL,
+  PRL_PEARL_ASSET_ID: CONFIDENTIAL_ASSET.PEARL,
+  PRL_NEAR_ASSET_ID: CONFIDENTIAL_ASSET.PEARL,
   'prl.omft.near': CONFIDENTIAL_ASSET.PEARL,
-  'nep141:qtc.omft.near': CONFIDENTIAL_ASSET.QTC,
-  '1cs_v1:near:nep141:qtc.omft.near': CONFIDENTIAL_ASSET.QTC,
+  QTC_ORIGIN_ASSET_ID: CONFIDENTIAL_ASSET.QTC,
+  QTC_NEAR_ASSET_ID: CONFIDENTIAL_ASSET.QTC,
   'qtc.omft.near': CONFIDENTIAL_ASSET.QTC
 });
 

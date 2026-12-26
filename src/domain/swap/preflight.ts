@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Swap 交易前置校验：余额/Gas 预留、Base 中继 Gas、风险二次确认边界（纯函数）。
 // 规则：只做判定，不发起任何 RPC；错误以稳定 code + 参数返回，文案由调用方注入 t 生成。
 
@@ -162,7 +163,7 @@ export function isSwapHighSlippage(slippageBps: string | number | null | undefin
  * 高风险二次确认判定：价格影响 critical、滑点过高、第三方收款地址任一命中都要确认。
  * impact 为 computeSwapPriceImpact 的返回值。
  */
-export function assessSwapRisk({ impact = null, slippageBps = 100, isThirdParty = false }: { impact?: SwapImpactLike | null; slippageBps?: string | number; isThirdParty?: boolean } = {}): SwapRiskAssessment {
+export function assessSwapRisk({ impact = null, slippageBps = DEFAULT_SLIPPAGE_BPS, isThirdParty = false }: { impact?: SwapImpactLike | null; slippageBps?: string | number; isThirdParty?: boolean } = {}): SwapRiskAssessment {
   const criticalImpact = Boolean(impact && impact.level === 'critical');
   const highSlippage = isSwapHighSlippage(slippageBps);
   return {
@@ -175,7 +176,7 @@ export function assessSwapRisk({ impact = null, slippageBps = 100, isThirdParty 
 }
 
 /** 二次确认弹窗里的风险明细行（每行均已翻译）。 */
-export function describeSwapRiskLines(risk: SwapRiskAssessment | null | undefined, { t, recipient = '', impact = null, slippageBps = 100 }: { t?: TrFn | null; recipient?: string; impact?: SwapImpactLike | null; slippageBps?: string | number } = {}): string[] {
+export function describeSwapRiskLines(risk: SwapRiskAssessment | null | undefined, { t, recipient = '', impact = null, slippageBps = DEFAULT_SLIPPAGE_BPS }: { t?: TrFn | null; recipient?: string; impact?: SwapImpactLike | null; slippageBps?: string | number } = {}): string[] {
   const tr = typeof t === 'function' ? t : (zh: string) => zh;
   const lines: string[] = [];
   if (!risk) return lines;

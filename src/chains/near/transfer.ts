@@ -1,3 +1,8 @@
+import { NEAR_EXPLORER_TX } from '../../shared/endpoints.ts';
+export { NEAR_EXPLORER_TX };
+import { concatBytes as infraConcatBytes, bytesToBase64 as infraBytesToBase64, encodeBorshString as infraEncodeBorshString, encodeU32LE as infraEncodeU32LE, encodeU64LE as infraEncodeU64LE, encodeU128LE as infraEncodeU128LE } from '../../infra/crypto/bytes.ts';
+import { base58Decode as infraBase58Decode, base58Encode as infraBase58Encode } from '../../infra/crypto/encoding.ts';
+import { sha256Bytes as infraSha256Bytes } from '../../infra/crypto/hash.ts';
 // Chains 层 · NEAR 原生转账：Borsh 构建、Ed25519 签名、广播与回执检查。
 // 只依赖 WebCrypto 与注入的 RPC；不依赖 UI / Domain / 旧全局。
 //
@@ -104,7 +109,6 @@ export interface NearTransferAdapter {
   }) => Promise<NearSentTransferResult>;
 }
 
-export const NEAR_EXPLORER_TX = 'https://nearblocks.io/txns/';
 const ED25519_PKCS8_PREFIX = Uint8Array.from([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70,
   0x04, 0x22, 0x04, 0x20
@@ -129,89 +133,39 @@ function asNearRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
 }
 
-export function concatBytes(...parts: (NearBytesLike | null | undefined | false)[]): NearBytes {
-  const arrays = parts
-    .filter(Boolean)
-    .map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p as NearBytesLike)));
-  const total = arrays.reduce((n, p) => n + p.length, 0);
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const part of arrays) {
-    out.set(part, offset);
-    offset += part.length;
+export const concatBytes = (...parts: (NearBytesLike | null | undefined | false)[]): NearBytes =>
+  infraConcatBytes(parts.filter(Boolean).map((p) => (p instanceof Uint8Array ? p : Uint8Array.from(p as NearBytesLike)))) as NearBytes;
+
+export const encodeU32LE = (value: number | string | bigint): NearBytes => infraEncodeU32LE(value) as NearBytes;
+
+export const encodeU64LE = (value: number | string | bigint): NearBytes => infraEncodeU64LE(value) as NearBytes;
+
+export const encodeU128LE = (value: NearAmountInput): NearBytes => {
+  try { return infraEncodeU128LE(value) as NearBytes; } catch {
+    throw new NearTransferError('NEAR_AMOUNT_OVERFLOW', 'NEAR amount exceeds u128');
   }
-  return out;
-}
+};
 
-export function encodeU32LE(value: number | string | bigint): NearBytes {
-  const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, Number(value), true);
-  return out;
-}
+export const encodeBorshString = (value: string | number | bigint | null | undefined): NearBytes =>
+  infraEncodeBorshString(value || '') as NearBytes;
 
-export function encodeU64LE(value: number | string | bigint): NearBytes {
-  const out = new Uint8Array(8);
-  new DataView(out.buffer).setBigUint64(0, BigInt(value), true);
-  return out;
-}
-
-export function encodeU128LE(value: NearAmountInput): NearBytes {
-  let n = BigInt(value);
-  const out = new Uint8Array(16);
-  for (let i = 0; i < 16; i += 1) {
-    out[i] = Number(n & 0xffn);
-    n >>= 8n;
+const nearBase58Decode = (value: string | null | undefined): NearBytes => {
+  try { return infraBase58Decode(String(value || '')) as NearBytes; } catch {
+    throw new NearTransferError('NEAR_BASE58_INVALID', 'Invalid base58 string');
   }
-  if (n !== 0n) throw new NearTransferError('NEAR_AMOUNT_OVERFLOW', 'NEAR amount exceeds u128');
-  return out;
-}
+};
 
-export function encodeBorshString(value: string | number | bigint | null | undefined): NearBytes {
-  const bytes = new TextEncoder().encode(String(value || ''));
-  return concatBytes(encodeU32LE(bytes.length), bytes);
-}
-
-export function base58Decode(value: string | null | undefined): NearBytes {
-  const text = String(value || '');
-  if (!text) return new Uint8Array(0);
-  let n = 0n;
-  for (const ch of text) {
-    const digit = BASE58_MAP.get(ch);
-    if (digit === undefined) throw new NearTransferError('NEAR_BASE58_INVALID', 'Invalid base58 string');
-    n = n * 58n + digit;
-  }
-  const bytes: number[] = [];
-  while (n > 0n) {
-    bytes.push(Number(n & 0xffn));
-    n >>= 8n;
-  }
-  let leadingZeros = 0;
-  while (leadingZeros < text.length && text[leadingZeros] === '1') leadingZeros += 1;
-  return Uint8Array.from([...new Array(leadingZeros).fill(0), ...bytes.reverse()]);
-}
-
-export function base58Encode(bytes: NearBytesLike | null | undefined): string {
-  const input = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []);
-  let zeros = 0;
-  while (zeros < input.length && input[zeros] === 0) zeros += 1;
-  let n = 0n;
-  for (let i = zeros; i < input.length; i += 1) n = n * 256n + BigInt(input[i]);
-  let out = '';
-  while (n > 0n) {
-    out = BASE58_ALPHABET[Number(n % 58n)] + out;
-    n /= 58n;
-  }
-  return '1'.repeat(zeros) + out;
-}
+const nearBase58Encode = (bytes: NearBytesLike): string => infraBase58Encode(bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes));
+export { nearBase58Decode as base58Decode, nearBase58Encode as base58Encode };
 
 export function encodeNearPublicKey(publicKeyStr: string | null | undefined): NearBytes {
   const raw = String(publicKeyStr || '').trim();
   if (raw.startsWith('secp256k1:')) {
-    const pub = base58Decode(raw.slice('secp256k1:'.length));
+    const pub = nearBase58Decode(raw.slice('secp256k1:'.length));
     if (pub.length !== 64) throw new NearTransferError('NEAR_PUBLIC_KEY_INVALID', 'Invalid secp256k1 public key length');
     return concatBytes(new Uint8Array([1]), pub);
   }
-  const pub = base58Decode(raw.replace(/^ed25519:/, ''));
+  const pub = nearBase58Decode(raw.replace(/^ed25519:/, ''));
   if (pub.length !== 32) throw new NearTransferError('NEAR_PUBLIC_KEY_INVALID', 'Invalid ed25519 public key length');
   return concatBytes(new Uint8Array([0]), pub);
 }
@@ -222,7 +176,7 @@ export function extractEd25519Seed(privateKeyStr: string | null | undefined): Ne
     const pairs = raw.match(/../g) as RegExpMatchArray;
     return Uint8Array.from(pairs.map((h) => parseInt(h, 16)));
   }
-  const bytes = base58Decode(raw.replace(/^ed25519:/, ''));
+  const bytes = nearBase58Decode(raw.replace(/^ed25519:/, ''));
   if (bytes.length < 32) throw new NearTransferError('NEAR_PRIVATE_KEY_INVALID', 'Invalid NEAR private key');
   return bytes.slice(0, 32);
 }
@@ -241,10 +195,8 @@ export function parseNearAmountToYocto(value: NearAmountInput | null | undefined
   return yocto;
 }
 
-export async function sha256Bytes(bytes: NearBytes | ArrayBuffer): Promise<NearBytes> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return new Uint8Array(digest);
-}
+export const sha256Bytes = async (bytes: NearBytes | ArrayBuffer): Promise<NearBytes> =>
+  infraSha256Bytes(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)) as NearBytes;
 
 export async function signEd25519(seed: NearBytesLike, message: NearBytes): Promise<NearBytes> {
   const seedBytes = seed instanceof Uint8Array ? seed : Uint8Array.from(seed);
@@ -259,12 +211,8 @@ export async function signEd25519(seed: NearBytesLike, message: NearBytes): Prom
   return new Uint8Array(await crypto.subtle.sign('Ed25519', key, message));
 }
 
-export function bytesToBase64(bytes: NearBytesLike | null | undefined): string {
-  let binary = '';
-  const input = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes || []);
-  for (let i = 0; i < input.length; i += 1) binary += String.fromCharCode(input[i]);
-  return btoa(binary);
-}
+export const bytesToBase64 = (bytes: NearBytesLike | null | undefined): string =>
+  infraBytesToBase64(bytes ? (bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)) : new Uint8Array(0));
 
 export async function buildSignedNearTransferTx({
   accountId,
@@ -278,7 +226,7 @@ export async function buildSignedNearTransferTx({
   if (!accountId || !publicKeyStr || !privateKeyStr || !receiverId) {
     throw new NearTransferError('NEAR_TX_PARAMS_MISSING', 'Missing NEAR transaction signing parameters');
   }
-  const blockHashBytes = base58Decode(blockHash);
+  const blockHashBytes = nearBase58Decode(blockHash);
   if (blockHashBytes.length !== 32) throw new NearTransferError('NEAR_BLOCK_HASH_INVALID', 'Invalid NEAR block hash length');
   const yocto = BigInt(amountYocto as NearAmountInput);
   if (yocto <= 0n) throw new NearTransferError('NEAR_AMOUNT_TOO_SMALL', 'Transfer amount too small');
@@ -302,7 +250,7 @@ export async function buildSignedNearTransferTx({
   return {
     txBytes,
     txHashBytes,
-    txHash: base58Encode(txHashBytes),
+    txHash: nearBase58Encode(txHashBytes),
     signedTxBase64: bytesToBase64(signedTx)
   };
 }

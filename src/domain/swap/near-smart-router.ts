@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · NEAR 同链兑换的 Ref Finance SmartRouter 路由（原 030-ref-dex.part.js 内联实现的唯一份）。
 // 为什么在 Domain 而不是 Chains：Chains（src/chains/near/ref-dex.mjs）的多路竞速报价是链上事实，
 // 这里只是“先查 SmartRouter，没有路由再退到已配置的 DCL 池”这一业务回退顺序，属于兑换用例。
@@ -13,7 +14,7 @@ interface NearSmartRouterData {
 }
 
 /** SmartRouter 报价 URL：`?amountIn=&tokenIn=&tokenOut=&pathDeep=3&slippage=`（滑点用 4 位小数比例，最小 1bps）。 */
-export function buildNearSmartRouterUrl({ baseUrl, amountRaw, tokenIn, tokenOut, slippageBps = 100 }: { baseUrl?: unknown; amountRaw?: unknown; tokenIn?: unknown; tokenOut?: unknown; slippageBps?: unknown } = {}): string {
+export function buildNearSmartRouterUrl({ baseUrl, amountRaw, tokenIn, tokenOut, slippageBps = DEFAULT_SLIPPAGE_BPS }: { baseUrl?: unknown; amountRaw?: unknown; tokenIn?: unknown; tokenOut?: unknown; slippageBps?: unknown } = {}): string {
   const slippageDec = (Math.max(1, Number(slippageBps) || 100) / 10000).toFixed(4);
   return `${baseUrl}?amountIn=${encodeURIComponent(String(amountRaw))}`
     + `&tokenIn=${encodeURIComponent(String(tokenIn))}`
@@ -68,7 +69,7 @@ export async function quoteNearSmartRouterPath({
   tokenIn,
   tokenOut,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null,
   smartRouterUrl,
   fetchJson,

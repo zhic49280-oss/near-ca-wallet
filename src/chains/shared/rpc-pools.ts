@@ -103,7 +103,7 @@ export function createChainRpcPoolRegistry({
 /** 注入的双语翻译函数。 */
 export type ChainTranslate = (zh: string, en?: string) => string;
 
-export async function fetchJsonWithTimeout({
+export async function fetchRpcJsonWithTimeout({
   url,
   options = {},
   timeoutMs = 10000,
@@ -206,3 +206,6 @@ export async function discoverNearAccountsByPublicKey({
   }
   return Array.from(hits);
 }
+
+/** 兼容别名：fetchJsonWithTimeout（语义名 fetchRpcJsonWithTimeout）。 */
+export { fetchRpcJsonWithTimeout as fetchJsonWithTimeout };

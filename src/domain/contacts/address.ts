@@ -63,7 +63,7 @@ export function isEvmAddressFormat(address: unknown): boolean {
  * EIP-55 校验和地址（已知答案：0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed）。
  * keccak256(bytes) 由调用方注入；缺原语或格式不符时返回 null（不猜校验和）。
  */
-export function eip55ChecksumAddress(address: unknown, keccak256: Keccak256Fn | null = null): string | null {
+export function eip55ChecksumAddressWithKeccak(address: unknown, keccak256: Keccak256Fn | null = null): string | null {
   const clean = String(address || '').trim();
   if (!EVM_ADDRESS_RE.test(clean) || typeof keccak256 !== 'function') return null;
   const lower = clean.slice(2).toLowerCase();
@@ -90,7 +90,7 @@ export function validateEvmAddress(
   const body = clean.slice(2);
   const isMixedCase = /[a-f]/.test(body) && /[A-F]/.test(body);
   if (!isMixedCase) return { network: CONTACT_NETWORK.EVM, valid: true, code: null };
-  const checksummed = eip55ChecksumAddress(clean, keccak256);
+  const checksummed = eip55ChecksumAddressWithKeccak(clean, keccak256);
   if (checksummed === null) {
     return { network: CONTACT_NETWORK.EVM, valid: false, code: CONTACT_ADDRESS_CODE.EVM_CHECKSUM_UNAVAILABLE };
   }
@@ -182,3 +182,6 @@ export function describeContactAddressError(
       return null;
   }
 }
+
+/** 兼容别名：eip55ChecksumAddress（语义名 eip55ChecksumAddressWithKeccak）。 */
+export { eip55ChecksumAddressWithKeccak as eip55ChecksumAddress };

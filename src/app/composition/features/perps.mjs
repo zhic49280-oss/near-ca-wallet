@@ -39,7 +39,7 @@ import {
 
 let _registered = false;
 
-export function registerFeature() {
+export function registerPerpsFeature() {
   const api = {
     ...perps,
     hyperliquid: hyperliquidApi,
@@ -109,4 +109,7 @@ export function registerFeature() {
   return api;
 }
 
-export default { registerFeature };
+export default { registerFeature: registerPerpsFeature };
+
+/** 兼容别名：feature-loader 约定入口名。 */
+export { registerPerpsFeature as registerFeature };

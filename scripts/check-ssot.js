@@ -25,6 +25,22 @@ const LAYER_DIRS = ['src/app', 'src/domain', 'src/chains', 'src/infra', 'src/sha
 const SOURCE_EXT_RE = /\.(ts|tsx|mjs|js|jsx)$/;
 const GENERATED_NAMES = new Set(['app-bundle.js', 'app-main.js', 'jsqr-lazy.js']);
 const FEE_OWNER = 'src/shared/fees.ts';
+// 资产/端点唯一 owner 数据表：数据字面量可以留在表内，业务代码必须引用共享常量。
+const ASSET_OWNER_FILES = new Set([
+  'src/shared/assets.ts',
+  'src/infra/token-catalog-core.ts',
+  'src/infra/token-catalog-dex.ts',
+  'src/infra/token-catalog.ts',
+  'src/domain/wallet/token-list-tables.ts'
+]);
+const URL_OWNER_FILES = new Set([
+  ...ASSET_OWNER_FILES,
+  'src/shared/endpoints.ts',
+  'src/chains/evm/registry.ts',
+  'src/infra/token-icon-map.ts',
+  'src/infra/token-icon-local-map.ts'
+]);
+const URL_ALLOWLIST = new Set(['http://www.w3.org/2000/svg']);
 
 function walk(dirAbs, out = []) {
   if (!fs.existsSync(dirAbs)) return out;
@@ -38,6 +54,29 @@ function walk(dirAbs, out = []) {
     }
   }
   return out;
+}
+
+function extractFnBody(text, matchStart) {
+  const open = text.indexOf('{', matchStart);
+  if (open < 0) return '';
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(open, i + 1);
+    }
+  }
+  return text.slice(open);
+}
+
+function isDelegateFunction(name, body) {
+  const inner = body.slice(1, -1);
+  if (/\b(if|for|while|switch|try|catch)\b/.test(inner)) return false;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const callRe = new RegExp(`\\breturn\\b[^;]*[.$]${escaped}\\s*\\(`);
+  return callRe.test(inner);
 }
 
 function isCommentLine(line) {
@@ -61,14 +100,16 @@ function scanCurrent() {
   const assetFiles = new Map();
   const urlFiles = new Map();
   const feeLiterals = [];
+  const magicSlippage = [];
   const sharedBoundary = [];
 
   const exportConstRe = /^\s*export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=/gm;
   const exportFnRe = /^\s*export\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm;
-  const assetRe = /(?:1cs_v1|nep141|nep245):[A-Za-z0-9._://-]+/g;
+  const assetRe = /(?:1cs_v1:[a-z0-9_-]+:[a-z0-9_-]+:[A-Za-z0-9._-]+|nep141:[A-Za-z0-9._-]+|nep245:[A-Za-z0-9._:/-]+)/g;
   const urlRe = /https?:\/\/[^\s"'`)]+/g;
   const appFeeRe = /\bappFeeBps\s*[:=]\s*(-?\d+(?:\.\d+)?)\b/g;
   const feeConstRe = /^\s*(?:export\s+)?const\s+([A-Z0-9_]*FEE_BPS)\s*(?::[^=]+)?=\s*(-?\d+(?:\.\d+)?)\b/gm;
+  const slippageLiteralRe = /\bslippageBps\s*[:=]\s*(-?\d+)\b/g;
 
   for (const { abs, rel } of files) {
     const text = fs.readFileSync(abs, 'utf8');
@@ -79,20 +120,27 @@ function scanCurrent() {
       constDefs.get(m[1]).add(rel);
     }
     for (const m of code.matchAll(exportFnRe)) {
+      // 同名薄 delegate（宿主端口转发，如 app store → Domain）不算重复实现；
+      // 只有同名且非委托体（真实实现被复制）才计入 duplicateFn。
+      if (isDelegateFunction(m[1], extractFnBody(code, m.index))) continue;
       if (!fnDefs.has(m[1])) fnDefs.set(m[1], new Set());
       fnDefs.get(m[1]).add(rel);
     }
-    for (const m of code.matchAll(assetRe)) {
-      const id = m[0].replace(/[.,;'"`]+$/, '');
-      if (id.length < 8) continue;
-      if (!assetFiles.has(id)) assetFiles.set(id, new Set());
-      assetFiles.get(id).add(rel);
+    if (!ASSET_OWNER_FILES.has(rel)) {
+      for (const m of code.matchAll(assetRe)) {
+        const id = m[0].replace(/[.,;'"`]+$/, '').replace(/:+$/, '');
+        if (id.length < 10 || id.endsWith(':')) continue;
+        if (!assetFiles.has(id)) assetFiles.set(id, new Set());
+        assetFiles.get(id).add(rel);
+      }
     }
-    for (const m of code.matchAll(urlRe)) {
-      const url = m[0].replace(/[.,;'"`]+$/, '');
-      if (url.length < 8) continue;
-      if (!urlFiles.has(url)) urlFiles.set(url, new Set());
-      urlFiles.get(url).add(rel);
+    if (!URL_OWNER_FILES.has(rel)) {
+      for (const m of code.matchAll(urlRe)) {
+        const url = m[0].replace(/[.,;'"`]+$/, '');
+        if (url.length < 12 || url === 'https://' || url === 'http://' || URL_ALLOWLIST.has(url)) continue;
+        if (!urlFiles.has(url)) urlFiles.set(url, new Set());
+        urlFiles.get(url).add(rel);
+      }
     }
 
     // 费率字面量：调用点 appFeeBps 必须引用单源变量；*_FEE_BPS 只能在 shared/fees.ts 定义数值。
@@ -105,6 +153,12 @@ function scanCurrent() {
       if (rel !== FEE_OWNER) {
         for (const m of line.matchAll(feeConstRe)) {
           feeLiterals.push(`${rel}:${idx + 1}:${m[1]} = ${m[2]}`);
+        }
+      }
+      // 滑点默认值单源：业务代码不得写死 slippageBps 数字（URL 查询串里的固定参数除外）。
+      if (rel !== 'src/shared/defaults.ts' && !/https?:|\?|&/.test(line)) {
+        for (const m of line.matchAll(slippageLiteralRe)) {
+          magicSlippage.push(`${rel}:${idx + 1}:slippageBps literal ${m[1]}`);
         }
       }
     });
@@ -139,6 +193,7 @@ function scanCurrent() {
     duplicateAssetIds: mapCounts(assetFiles),
     duplicateUrls: mapCounts(urlFiles),
     feeLiterals: [...new Set(feeLiterals)].sort(),
+    magicSlippage: [...new Set(magicSlippage)].sort(),
     sharedBoundary: [...new Set(sharedBoundary)].sort()
   };
 }
@@ -174,7 +229,8 @@ function main() {
       duplicateFn: current.duplicateFn,
       duplicateAssetIds: current.duplicateAssetIds,
       duplicateUrls: current.duplicateUrls,
-      feeLiterals: current.feeLiterals
+      feeLiterals: current.feeLiterals,
+      magicSlippage: current.magicSlippage
     };
     console.log(JSON.stringify(baseline, null, 2));
     return;
@@ -196,6 +252,10 @@ function main() {
   for (const violation of current.feeLiterals) {
     if (!allowedFee.has(violation)) errors.push(`[fee-literal] ${violation} — use shared/fees.ts or service-fee-policy.ts`);
   }
+  const allowedSlippage = new Set(Array.isArray(baseline.magicSlippage) ? baseline.magicSlippage : []);
+  for (const violation of current.magicSlippage) {
+    if (!allowedSlippage.has(violation)) errors.push(`[magic-slippage] ${violation} — use shared/defaults.ts`);
+  }
   for (const violation of current.sharedBoundary) {
     errors.push(`[shared-boundary] ${violation}`);
   }
@@ -210,7 +270,7 @@ function main() {
   const dupFnCount = Object.keys(current.duplicateFn).length;
   console.log(
     `check:ssot OK: duplicate consts ${dupConstCount} (baseline ${Object.keys(baseline.duplicateConst || {}).length}), ` +
-      `duplicate fns ${dupFnCount}, fee literals 0, shared boundary OK`
+      `duplicate fns ${dupFnCount}, fee literals 0, slippage literals 0, shared boundary OK`
   );
 }
 

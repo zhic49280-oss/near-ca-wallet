@@ -4,7 +4,8 @@
 import { assertChainAdapter, ChainAdapterError } from '../base/chain-adapter.ts';
 
 const WRAPPED_SOL = 'So11111111111111111111111111111111111111112';
-export const EVM_CHAIN_KEYS = Object.freeze(['eth', 'base', 'arb', 'op', 'pol', 'bsc', 'hype', 'hood', 'avax', 'arc']);
+import { EVM_CHAIN_KEYS } from '../../shared/chains.ts';
+export { EVM_CHAIN_KEYS };
 
 /** 资产视图（沿用旧层字段名；未知字段一律按 unknown 兜底，不做默认值填充）。 */
 export interface ChainAdapterAsset {

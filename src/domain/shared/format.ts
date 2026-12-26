@@ -1,17 +1,11 @@
+import { escapeHtml } from '../../shared/html.ts';
+export { escapeHtml };
 // Domain 层 · 通用格式化纯函数（原 legacy/modules/core-helpers.mjs 的纯函数部分）。
 //
 // 只放无副作用、无 DOM、无全局依赖的展示层格式化：金额/价格/地址/HTML 转义/https 校验。
 // 所有函数对空值/非法值一律返回 `--` 或空串，绝不伪造 0 或占位地址（AGENTS §1）。
 
-/** HTML 五实体转义；null/undefined -> ''。 */
-export function escapeHtml(str: unknown): string {
-  return String(str === null || str === undefined ? '' : str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+
 
 /** 地址缩略：空 -> `--`，短地址原样，长地址 `head...tail`。 */
 export function shortenAddr(addr: unknown, head = 6, tail = 4): string {

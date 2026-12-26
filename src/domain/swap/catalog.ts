@@ -1,3 +1,4 @@
+import { PRL_NEAR_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Swap 币种目录与链兼容判定（纯函数）+ 目录/按钮态用例装配（端口注入）。
 // 依赖规则：不得依赖 UI / Chains / Infra；EVM 链清单由参数注入（默认取执行层同一份常量，禁止第二份清单）。
 // 目录只做去重与顺序保持，不伪造价格：price 缺失时原样保留 null，由 UI 显示 `--`。
@@ -446,7 +447,7 @@ export function createPrlCatalogToken(price: number | null = null): TokenMeta {
     symbol: 'PRL',
     name: 'Pearl Network (NEAR NEP-141)',
     blockchain: 'near',
-    assetId: '1cs_v1:near:nep141:prl.omft.near',
+    assetId: PRL_NEAR_ASSET_ID,
     contractAddress: 'prl.omft.near',
     decimals: 8,
     networkName: 'NEAR Protocol (NEP-141)',

@@ -33,7 +33,7 @@ export interface NearStorageDepositLimits {
   capYocto?: string | bigint;
 }
 
-export function resolveStorageDepositYocto(minStorageYocto: unknown, {
+export function resolveSwapStorageDepositYocto(minStorageYocto: unknown, {
   fallbackYocto = NEP141_STORAGE_DEPOSIT_FALLBACK_YOCTO,
   capYocto = NEP141_STORAGE_DEPOSIT_CAP_YOCTO
 }: NearStorageDepositLimits = {}): string {
@@ -160,7 +160,7 @@ export async function ensureNep141StorageRegistered({ accountId, tokenContract, 
   let depositYocto = NEP141_STORAGE_DEPOSIT_FALLBACK_YOCTO;
   if (typeof ports!.queryStorageMinimum === 'function') {
     try {
-      depositYocto = resolveStorageDepositYocto(await ports!.queryStorageMinimum(cid));
+      depositYocto = resolveSwapStorageDepositYocto(await ports!.queryStorageMinimum(cid));
     } catch (_) {}
   }
 
@@ -225,3 +225,6 @@ export async function prepareNearSwapFunding({ accountId, inId, outId = null, am
 
   return { wrappedShortfallYocto: plan.wrapDepositYocto };
 }
+
+/** 兼容别名：resolveStorageDepositYocto（语义名 resolveSwapStorageDepositYocto）。 */
+export { resolveSwapStorageDepositYocto as resolveStorageDepositYocto };

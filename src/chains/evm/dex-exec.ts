@@ -1,3 +1,5 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
+import { LIFI_API_URL, OPENOCEAN_API_URL } from '../../shared/endpoints.ts';
 // Chains 层 · EVM DEX 兑换交易构建、授权规划与多步执行。
 // 依赖规则：只依赖同层 arc-usdc / erc20 / call / dex-quote，不 import UI / Domain / 旧全局。
 //
@@ -424,7 +426,7 @@ export async function executeEvmDexSwapFlow({
   destToken,
   amountRaw,
   srcDecimals = 18,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   tokenBalance = null,
   feeBps = 0,
   feeReceiver = '',
@@ -439,8 +441,8 @@ export async function executeEvmDexSwapFlow({
   ensureWalletSigningKeys,
   sendContractCall,
   toFriendlyError,
-  openOceanApiUrl = 'https://open-api.openocean.finance/v4',
-  lifiApiUrl = 'https://li.quest/v1',
+  openOceanApiUrl = OPENOCEAN_API_URL,
+  lifiApiUrl = LIFI_API_URL,
   translate,
   now = () => Date.now()
 }: ExecuteEvmDexSwapFlowParams = {} as unknown as ExecuteEvmDexSwapFlowParams): Promise<EvmTxResponse> {

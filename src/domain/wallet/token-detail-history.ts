@@ -1,3 +1,4 @@
+import { ARB_RPC_URL, ARC_RPC_URL, BASE_RPC_URL, POLYGON_RPC_URL, SOLANA_RPC_PUBLICNODE } from '../../shared/endpoints.ts';
 // Domain 层 · 代币详情多链历史抓取、日志回退与本地合并归一（零 DOM / 零 Infra）。
 import { defaultT, defaultShortenAddr } from './token-detail-format.ts';
 
@@ -42,10 +43,10 @@ export interface TokenDetailGroupLike {
 export type RequestJsonLike = (url: string, options: Record<string, unknown>, timeoutMs?: number) => Promise<unknown>;
 
 export const EVM_LOGS_FALLBACK_RPCS: Record<string, string> = Object.freeze({
-  base: 'https://base-rpc.publicnode.com',
-  arb: 'https://arb1.arbitrum.io/rpc',
-  pol: 'https://polygon-bor-rpc.publicnode.com',
-  arc: 'https://rpc.mainnet.arc.io'
+  base: BASE_RPC_URL,
+  arb: ARB_RPC_URL,
+  pol: POLYGON_RPC_URL,
+  arc: ARC_RPC_URL
 });
 
 export const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -362,7 +363,7 @@ export async function fetchTokenDetailOnChainHistory({
   }
   if (targetChains.includes('sol') && w.solAddress && symUpper === 'SOL') {
     tasks.push((async () => {
-      const data = await fetchJsonOrNull(requestJson, 'https://solana-rpc.publicnode.com', {
+      const data = await fetchJsonOrNull(requestJson, SOLANA_RPC_PUBLICNODE, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getSignaturesForAddress', params: [w.solAddress, { limit: 10 }] })
       });

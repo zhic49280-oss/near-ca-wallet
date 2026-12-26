@@ -1,3 +1,4 @@
+import { SOL_1CLICK_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Swap 超级聚合中继路由（SOL/EVM DEX ↔ Cross-Chain / Arc 委托）与直连 1Click 执行器。
 import { buildSwapActivityRecord } from './execution.ts';
 import { isOneClickRoute } from './route-plan.ts';
@@ -87,7 +88,7 @@ async function runSolDexToCrossChain(ctx: RunnerCtx, ports: RunnerPorts): Promis
   ctx.advanceStep(1, 'active');
   try {
     stage2Live = await ports.quoteIntentSwapOrWithdraw({
-      originAsset: 'nep141:sol.omft.near',
+      originAsset: SOL_1CLICK_ASSET_ID,
       destinationAsset: toToken.assetId,
       amountRaw: sendLamports.toString(),
       slippageBps,
@@ -139,7 +140,7 @@ async function runCrossChainToDestDex(ctx: RunnerCtx, ports: RunnerPorts, target
   const recip = isSol ? wallet.solAddress : wallet.evmAddress;
   if (!recip) throw new Error(isSol ? tr('缺少 Solana 收款地址', 'Missing Solana address') : tr('缺少 EVM 收款地址', 'Missing EVM address'));
 
-  const destAsset = isSol ? (activeQuote.intermediaryAssetId || 'nep141:sol.omft.near') : activeQuote.intermediaryAssetId;
+  const destAsset = isSol ? (activeQuote.intermediaryAssetId || SOL_1CLICK_ASSET_ID) : activeQuote.intermediaryAssetId;
   const liveQuote = await ports.quoteIntentSwapOrWithdraw({
     originAsset: fromToken.assetId,
     destinationAsset: destAsset,

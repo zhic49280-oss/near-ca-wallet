@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Relay / LI.FI 双桥询价与 Arc Mainnet (5042) 跨链桥接编排（原 060-bridges + 080 Case D/E）。
 // 纯编排：Bridge 请求/解析端口（Infra）、DEX 合约端口与本地化端口由调用方注入，本模块不碰私钥。
 //
@@ -29,7 +30,7 @@ export async function quoteRelayBridgeClient({
   originCurrency,
   destinationCurrency,
   amount,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null
 }: {
   user?: string;
@@ -92,7 +93,7 @@ export async function quoteLifiBridgeClient({
   fromAmount,
   fromAddress,
   toAddress,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null
 }: {
   fromChain?: number;
@@ -146,7 +147,7 @@ export async function compareEvmBridgesClient({
   originCurrency,
   destinationCurrency,
   amount,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null
 }: {
   user?: string;
@@ -222,7 +223,7 @@ export async function quoteRelayToArcClient({
   fromToken,
   toToken,
   amtStr,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   evmAddress,
   signal = null
@@ -339,7 +340,7 @@ export async function quoteRelayFromArcClient({
   fromToken,
   toToken,
   amtStr,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   refundTo,
   nearAccountId,

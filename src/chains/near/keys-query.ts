@@ -362,7 +362,7 @@ export interface NearAccountQueryResult {
   error: unknown;
 }
 
-export async function queryNearAccount({ rpcPost, accountId, timeoutMs = 8000 }: NearQueryAccountParams = {}): Promise<NearAccountQueryResult> {
+export async function queryNearAccountSimple({ rpcPost, accountId, timeoutMs = 8000 }: NearQueryAccountParams = {}): Promise<NearAccountQueryResult> {
   const cleanId = normalizeNearAccountId(accountId);
   const res = await rpcPost!(
     {
@@ -395,7 +395,7 @@ export interface NearCheckAvailabilityParams {
 
 export async function checkNearAccountAvailability({ rpcPost, accountId, timeoutMs = 8000, translate }: NearCheckAvailabilityParams = {}): Promise<{ ok: boolean; available: boolean; exists: boolean; accountId: string }> {
   const domain = assertValidNearNamedAccount(accountId, { translate });
-  const account = await queryNearAccount({ rpcPost, accountId: domain, timeoutMs });
+  const account = await queryNearAccountSimple({ rpcPost, accountId: domain, timeoutMs });
   if (account.exists) return { ok: true, available: false, exists: true, accountId: domain };
   if (account.unknownAccount) return { ok: true, available: true, exists: false, accountId: domain };
   throw new NearKeysError(
@@ -403,3 +403,6 @@ export async function checkNearAccountAvailability({ rpcPost, accountId, timeout
     ((account.error && (account.error as { message?: string }).message) || sayKeysText(translate, '无法查询该账户状态', 'Failed to query account availability')) as string
   );
 }
+
+/** 兼容别名：queryNearAccount（语义名 queryNearAccountSimple）。 */
+export { queryNearAccountSimple as queryNearAccount };

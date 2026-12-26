@@ -1,3 +1,5 @@
+import { parseHexBigInt } from '../../chains/shared/dapp-request-core.ts';
+export { parseHexBigInt };
 // Domain 层 · WalletConnect 请求生命周期（链无关）：请求队列 → 权限裁决 → 计划对象 → 交链层签名。
 // 边界（安全红线）：
 // - 本模块只接收「钱包视图」（walletId + 地址 + NEAR 账户名），永不接收 wallet 记录、私钥、助记词；
@@ -287,15 +289,7 @@ function isEvmAddressHex(value: unknown): boolean {
   return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value.trim());
 }
 
-export function parseHexBigInt(value: unknown): bigint {
-  const s = String(value === undefined || value === null ? '' : value).trim();
-  if (!s || s === '0x' || s === '0X') return 0n;
-  try {
-    return BigInt(s);
-  } catch (_) {
-    return 0n;
-  }
-}
+
 
 /** 把 WC 事件归一成 { id, topic, chainId, namespace, method, params }。 */
 export function resolveRequestContext(event: WcEvent | null | undefined): RequestContext {

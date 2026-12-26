@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · Solana DEX（Jupiter / Raydium）报价与执行编排。
 // 依赖规则：只依赖同层 jupiter.ts，不 import UI / Domain / 旧全局。
 import {
@@ -118,7 +119,7 @@ export async function quoteSolanaJupiterSwapFlow({
   inputMint,
   outputMint,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   platformFeeBps = 0,
   signal = null,
   chains = null,

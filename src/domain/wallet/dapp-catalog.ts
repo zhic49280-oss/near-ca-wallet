@@ -1,10 +1,11 @@
+import { NEARCOM_ORIGIN } from '../../shared/endpoints.ts';
 // Domain 层 · 内置 DApp 浏览器目录（纯数据：仅名称/网址/链标签，无报价、无余额、无地址）。
 // 迁移自 src/dapp-browser.js 的 DAPP_CATALOG（已删除）；渲染由 Preact 独占。
 const DAPP_CATALOG = [
   {
     id: 'intents',
     name: 'NEAR Intents',
-    url: 'https://near.com',
+    url: NEARCOM_ORIGIN,
     chain: 'NEAR',
     category: 'bridge',
     badge: 'NEAR',

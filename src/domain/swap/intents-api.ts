@@ -1,10 +1,10 @@
 // Domain 层 · near-intents 全量对外 API 装配（同步加载全部 8 个宿主，兼容 Domain 单测直调）。
 import { createIntentsHosts } from './intents-hosts.ts';
+import { INTENTS_DEFAULT_TIMEOUT_MS as DEFAULT_TIMEOUT_MS } from './intents-constants.ts';
 import {
   APP_FEE_CONFIG,
   DCL_CONTRACT_ID,
   DEFAULT_REFERRAL_ACCOUNT,
-  DEFAULT_TIMEOUT_MS,
   FASTNEAR_API_URL,
   FASTNEAR_RPC_URL,
   INTENTS_CONTRACT_ID,

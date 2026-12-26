@@ -1,3 +1,5 @@
+import { hexToBytes } from '../../infra/crypto/bytes.ts';
+export { hexToBytes };
 // Chains 层 · EVM 原生 / ERC-20 转账：EIP-1559 交易字段构建、签名、广播与回执校验。
 // 依赖规则：只使用注入的 ethers / provider 执行器 / 签名器 / 回执查询；不依赖 UI / Domain / 旧全局。
 // 不产生假签名或假哈希：签名器与广播必须由调用方真实注入。
@@ -142,16 +144,6 @@ export interface EvmProviderLike {
 export type EvmProviderRunner = <T>(task: (provider: EvmProviderLike) => Promise<T>) => Promise<T>;
 
 export const EVM_DEFAULT_GAS_PRICE_WEI = 1000000000n;
-
-export function hexToBytes(hex: string | null | undefined): Uint8Array {
-  const clean = String(hex || '').replace(/^0x/i, '');
-  if (clean.length % 2 !== 0 || /[^0-9a-fA-F]/.test(clean)) {
-    throw new EvmTransferError('EVM_HEX_INVALID', 'Invalid hex string');
-  }
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i += 1) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
-  return out;
-}
 
 /** 估算失败时的兜底 gas：原生转账 21000；合约调用 Arbitrum 60 万、其余 35 万（沿用旧行为）。 */
 export function getEvmFallbackGasLimit(chainKey: string | null | undefined, hasData: boolean | null | undefined): bigint {

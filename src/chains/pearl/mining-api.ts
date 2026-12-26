@@ -8,7 +8,7 @@ export const DEFAULT_RPC_GATEWAY = 'https://api.prlscan.com/v1';
 export const HEROMINERS_API_BASE = 'https://pearl.herominers.com/api';
 export const KRYPTEX_API_BASE = 'https://pool.kryptex.com';
 export const ONECLICK_QUOTE_URL = 'https://1click.chaindefuser.com/v0/quote';
-export const DEFAULT_TIMEOUT_MS = 8000;
+export const PEARL_MINING_TIMEOUT_MS = 8000;
 export const KRYPTEX_TIMEOUT_MS = 6000;
 
 /** 与旧实现同形状的 JSON 结果（非 2xx / 解析失败 / 网络异常都不抛错）。 */
@@ -86,7 +86,7 @@ function readCapacitor(): CapacitorGlobal | null {
 export async function fetchJsonSafe(
   url: string,
   options: Record<string, unknown> = {},
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = PEARL_MINING_TIMEOUT_MS
 ): Promise<PearlFetchResult> {
   try {
     const res = await requestJson(url, options as RequestInit & { signal?: AbortSignal }, timeoutMs);
@@ -294,7 +294,7 @@ export function getPearlAddress(
  */
 export async function requestOneClickQuote(
   payload: unknown,
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = PEARL_MINING_TIMEOUT_MS
 ): Promise<PearlOneClickQuoteResult> {
   try {
     const res = await requestJson(

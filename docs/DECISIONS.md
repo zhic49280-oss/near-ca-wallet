@@ -2468,3 +2468,13 @@
 - **1CS 残留解释**：1CS 费率本身在 P16 已改为 `PLATFORM_FEE_BPS=0`；残留的 `0.01` 是「手续费最低收取阈值 USD」与 `intents-confidential-host` 的 `|| 0.01` 回退值，易被误读为费率。本批把 `CONFIDENTIAL_MIN_FEE_USD` 与 `appFeeMinUsd` 回退统一改为 `0`；显式传入 `minFeeUsd: 0.01` 的阈值机制保留并有单测。
 - **资产/端点单源**：新增 `src/shared/assets.ts`、`src/shared/endpoints.ts`，各层改为引用或再导出；`intents-constants` 与 `intents-api-boot` 的 10 组重复常量改为同一来源再导出。
 - **基线**：`duplicateConst` 35 → 14、`duplicateUrls` 36 → 32；`check:ssot` 通过，`tsc` 0 error。
+
+## 2026-12-26：SSOT 第三批（重复项清零 + 滑点/字节/金额单源）
+
+- **目标**：把 P17/P18 的「基线只减不增」推到零，并完成 Phase 7 中可单源化的默认策略值。
+- **决定**：
+  - 重复导出常量/函数/资产 ID/URL 基线全部清零；`src/shared/` 新增 `base64.ts`、`html.ts`、`chains.ts`、`policy.ts`、`defaults.ts`，`assets.ts`/`endpoints.ts` 补齐跨层资产与端点。
+  - 字节编码/Base64/SHA-256/hex/Base58 统一到 `infra/crypto/*`（Chains 层删除自有副本或保留薄适配）；金额换算统一到 `domain/amounts/base-units.ts`；Earn UI 薄封装改为直接再导出；同名异义函数改为语义名并保留兼容别名。
+  - `check-ssot.js` 的 `duplicateFn` 只统计**非薄委托实现**（app store/Domain 端口转发不算重复实现），新增 `magicSlippage` 零容忍规则；`slippageBps` 默认值统一引用 `shared/defaults.ts`。
+- **后果**：基线文件为零，任何新增重复常量/函数/资产 ID/URL/费率/滑点字面量都会直接让 `check:ssot` 变红；`EVM_CHAINS` 仍保留只读代理（兼容 descriptor 测试）。
+- **验证**：`npm run build` exit 0；`npm run check` 八项全绿（`check:ssot` 全部 0、`check:deps` 617 模块、`tsc` 0 error、vitest 264 文件 3515 例、`node --test` 357/357）。

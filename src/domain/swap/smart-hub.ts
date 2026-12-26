@@ -1,3 +1,4 @@
+import { NEAR_USDC_ASSET_ID, NEAR_WRAP_ASSET_ID, PRL_NEAR_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Smart Hub 跨链路由（任意链 → NEAR 流动性枢纽 → 任意链）的路径选择与费用比较。
 // 纯函数：入口/出口候选剪枝、阶段组合上限、DEX-only 腿判定、收款人解析、候选排序（含 0.3% 容差与阶段数偏好）、
 // 阶段明细组装、平台服务费 bps 决策。所有报价/余额由调用方注入，本模块不发请求、不持私钥。
@@ -101,9 +102,9 @@ export const HUB_STAGE_TYPE = Object.freeze({
 
 /** NEAR 枢纽资产（每条候选路由的入口/出口只能落在这里）。 */
 export const SMART_HUB_POOLS: readonly HubPool[] = Object.freeze([
-  { key: 'wnear', contract: 'wrap.near', asset: 'nep141:wrap.near', decimals: 24, symbol: 'wNEAR' },
-  { key: 'usdc', contract: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', asset: 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', decimals: 6, symbol: 'USDC' },
-  { key: 'prl', contract: 'prl.omft.near', asset: '1cs_v1:near:nep141:prl.omft.near', decimals: 8, symbol: 'PRL' }
+  { key: 'wnear', contract: 'wrap.near', asset: NEAR_WRAP_ASSET_ID, decimals: 24, symbol: 'wNEAR' },
+  { key: 'usdc', contract: '17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1', asset: NEAR_USDC_ASSET_ID, decimals: 6, symbol: 'USDC' },
+  { key: 'prl', contract: 'prl.omft.near', asset: PRL_NEAR_ASSET_ID, decimals: 8, symbol: 'PRL' }
 ]);
 
 /** USDC 枢纽合约（组合排序里优先，减少一次 NEAR 内部兑换）。 */

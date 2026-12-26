@@ -1,3 +1,4 @@
+import { PRL_NEAR_ASSET_ID, QTC_NEAR_ASSET_ID, QTC_ORIGIN_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Send 跨链路由资产解析（纯函数）。
 // 依赖规则：不 import UI / Chains / Infra；1Click / 代币目录只以数据或端口注入。
 //
@@ -26,7 +27,7 @@ export interface OneClickIntentsPort {
 
 const ONECLICK_ID = /^(nep141:|nep245:|1cs_v1:)/i;
 
-export function resolveOneClickAssetId(
+export function resolveSendOneClickAssetId(
   tok: SendRouteToken | null | undefined,
   chain: string | null | undefined,
   intents: OneClickIntentsPort | null = null
@@ -53,7 +54,7 @@ export function isOneClickSendAsset(
 ): boolean {
   const bc = String(chain || (tok && tok.blockchain) || '').toLowerCase();
   if (!tok || bc === 'arc' || bc === 'hype') return false;
-  const id = resolveOneClickAssetId(tok, bc, intents);
+  const id = resolveSendOneClickAssetId(tok, bc, intents);
   if (!id) return false;
   const live = (Array.isArray(cachedDefuseTokens) ? cachedDefuseTokens : [])
     .filter((x) => x && ONECLICK_ID.test(String(x.assetId || '')));
@@ -99,16 +100,16 @@ export function resolveDestinationSendAsset({
   if (!targetChain || targetChain === 'arc' || targetChain === 'hype') return null;
 
   if (targetChain === 'near' && symUpper === 'PRL') {
-    return { assetId: '1cs_v1:near:nep141:prl.omft.near', blockchain: 'near', symbol: 'PRL', decimals: 8 };
+    return { assetId: PRL_NEAR_ASSET_ID, blockchain: 'near', symbol: 'PRL', decimals: 8 };
   }
   if (targetChain === 'qtc' && symUpper === 'QTC') {
-    return { assetId: 'nep141:qtc.omft.near', blockchain: 'qtc', symbol: 'QTC', decimals: 12 };
+    return { assetId: QTC_ORIGIN_ASSET_ID, blockchain: 'qtc', symbol: 'QTC', decimals: 12 };
   }
   if (targetChain === 'near' && symUpper === 'QTC') {
-    return { assetId: '1cs_v1:near:nep141:qtc.omft.near', blockchain: 'near', symbol: 'QTC', decimals: 12 };
+    return { assetId: QTC_NEAR_ASSET_ID, blockchain: 'near', symbol: 'QTC', decimals: 12 };
   }
 
-  const oneClickOf = (tok: SendRouteToken) => resolveOneClickAssetId(tok, targetChain, intents) || String(tok.assetId || '');
+  const oneClickOf = (tok: SendRouteToken) => resolveSendOneClickAssetId(tok, targetChain, intents) || String(tok.assetId || '');
   const matches = (tok: SendRouteToken) => String(tok.blockchain || '').toLowerCase() === targetChain &&
     String(tok.symbol || '').toUpperCase() === symUpper;
 
@@ -129,3 +130,6 @@ export function resolveDestinationSendAsset({
   void fallbackAssetId;
   return null;
 }
+
+/** 兼容别名：resolveOneClickAssetId（语义名 resolveSendOneClickAssetId）。 */
+export { resolveSendOneClickAssetId as resolveOneClickAssetId };

@@ -1,3 +1,4 @@
+import { SOLSCAN_TX } from '../../shared/endpoints.ts';
 // Chains 层 · Solana 原生 SOL / SPL 转账：指令构建、消息编译、签名、广播与确认。
 // 依赖规则：只使用注入的 RPC 执行器 / 签名器 / sha256；不依赖 UI / Domain / 旧全局。
 // 不产生假签名或假哈希：签名器必须由调用方真实注入，广播结果必须来自 RPC 返回。
@@ -21,7 +22,7 @@ export const SOLANA_ATA_PROGRAM_ID = 'ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8k
 export const SOLANA_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const SOLANA_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
 export const SOLANA_WSOL_MINT = 'So11111111111111111111111111111111111111112';
-export const SOLANA_SOLSCAN_TX = 'https://solscan.io/tx/';
+export const SOLANA_SOLSCAN_TX = SOLSCAN_TX;
 export const SOLANA_SYSTEM_TRANSFER_OPCODE = 2;
 export const SOLANA_SPL_TRANSFER_CHECKED_OPCODE = 12;
 export const SOLANA_ATA_CREATE_IDEMPOTENT_OPCODE = 1;

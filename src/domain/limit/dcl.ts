@@ -1,3 +1,4 @@
+import { NEAR_WRAP_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Ref DCL 限价单：价格方向换算、档位拆分与撤单幂等判定（纯函数）。
 // 不做国际化、不触网；池子描述（tokenX/tokenY/pointDelta）与余额由调用方注入。
 
@@ -5,7 +6,7 @@ import { DCL_CONTRACT_ID, REF_FINANCE_CONTRACT, WRAP_NEAR_CONTRACT } from '../..
 export { DCL_CONTRACT_ID, REF_FINANCE_CONTRACT, WRAP_NEAR_CONTRACT };
 export const DCL_POINT_STEP = 1.0001;
 export const DCL_MAX_POINT_ABS = 800000;
-export const DCL_GAS_RESERVE_NEAR = 0.01;
+export const DCL_BALANCE_GAS_RESERVE_NEAR = 0.01;
 
 /** DCL 池子状态/描述（只声明本模块读取的字段，其余字段原样忽略）。 */
 export interface DclPoolInfo {
@@ -45,7 +46,7 @@ export interface DclPoolDescriptor {
 /** 与旧层 normalizeNearRefTokenContract 一致：'near' / 'nep141:x' 归一为 wrap.near。 */
 export function normalizeNearTokenId(tokenId: unknown): string {
   const s = String(tokenId || '').trim();
-  if (!s || s.toLowerCase() === 'near' || s === 'nep141:wrap.near') return WRAP_NEAR_CONTRACT;
+  if (!s || s.toLowerCase() === 'near' || s === NEAR_WRAP_ASSET_ID) return WRAP_NEAR_CONTRACT;
   if (s.startsWith('1cs_v1:near:nep141:')) return s.slice('1cs_v1:near:nep141:'.length);
   if (s.startsWith('nep141:')) return s.slice('nep141:'.length);
   return s;
@@ -270,9 +271,9 @@ export function planDclCancel({
     throw new LimitExecuteError('LIMIT_CANCEL_AMOUNT_INVALID', 'Cancel amount must be a non-negative integer', { remainAmount });
   }
   const avail = Number(nearBalance);
-  if (!Number.isFinite(avail) || avail + 1e-9 < DCL_GAS_RESERVE_NEAR) {
+  if (!Number.isFinite(avail) || avail + 1e-9 < DCL_BALANCE_GAS_RESERVE_NEAR) {
     throw new LimitExecuteError('LIMIT_GAS_INSUFFICIENT', `Insufficient NEAR for gas on ${chainLabel}`, {
-      required: DCL_GAS_RESERVE_NEAR,
+      required: DCL_BALANCE_GAS_RESERVE_NEAR,
       available: Number.isFinite(avail) ? avail : 0
     });
   }

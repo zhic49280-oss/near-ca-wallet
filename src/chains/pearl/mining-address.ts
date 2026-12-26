@@ -22,10 +22,13 @@ export function cleanMinerAddress(rawAddress: unknown): string {
  * 校验 Pearl（prl1p…）Taproot Bech32m 地址。
  * 返回 `{ valid:true, decoded }` 或 `{ valid:false, error }`；空输入保持旧文案。
  */
-export function validatePearlAddress(address: unknown) {
+export function validatePearlMinerAddress(address: unknown) {
   const clean = cleanMinerAddress(address);
   if (!clean) {
     return { valid: false, error: 'Pearl address is empty' };
   }
   return cryptoValidatePearlAddress(clean);
 }
+
+/** 兼容别名：validatePearlAddress（语义名 validatePearlMinerAddress）。 */
+export { validatePearlMinerAddress as validatePearlAddress };

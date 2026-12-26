@@ -9,7 +9,7 @@ import {
   WSOL_MINT,
   ZERO_ADDRESS
 } from '../../shared/assets.ts';
-import { LIFI_API_URL, NEAR_EXPLORER_TX, NEAR_RPC_URL } from '../../shared/endpoints.ts';
+import { LIFI_API_URL, NEAR_EXPLORER_TX, NEAR_RPC_URL, NEAR_FASTNEAR_RPC_URL, NEAR_DRPC_URL, SOLANA_RPC_MAINNET, SOLANA_RPC_PUBLICNODE, OPENOCEAN_API_URL, RAYDIUM_API_URL, SOLSCAN_TX, JUPITER_BASE_URL } from '../../shared/endpoints.ts';
 export {
   LIFI_API_URL,
   MULTICALL3_ADDRESS,
@@ -19,21 +19,21 @@ export {
   SPL_TOKEN_2022_PROGRAM_ID,
   V1_SIGNER_CONTRACT,
   WSOL_MINT,
-  ZERO_ADDRESS
+  ZERO_ADDRESS,
+  OPENOCEAN_API_URL,
+  RAYDIUM_API_URL,
+  SOLSCAN_TX
 };
 export const DEFAULT_NEAR_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
-  'https://free.rpc.fastnear.com',
-  'https://near.drpc.org',
+  NEAR_FASTNEAR_RPC_URL,
+  NEAR_DRPC_URL,
   NEAR_RPC_URL
 ]);
 export const DEFAULT_SOLANA_RPC_ENDPOINTS: ReadonlyArray<string> = Object.freeze([
-  'https://api.mainnet-beta.solana.com',
-  'https://solana-rpc.publicnode.com'
+  SOLANA_RPC_MAINNET,
+  SOLANA_RPC_PUBLICNODE
 ]);
-export const SOLSCAN_TX = 'https://solscan.io/tx/';
-export const DEFAULT_JUPITER_BASE_URL = 'https://lite-api.jup.ag';
-export const RAYDIUM_API_URL = 'https://transaction-v1.raydium.io';
-export const OPENOCEAN_API_URL = 'https://open-api.openocean.finance/v4';
+export const DEFAULT_JUPITER_BASE_URL = JUPITER_BASE_URL;
 export const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
 export const DEFAULT_SOL_FEE_RECIPIENT = 'ANB4P6mVYUMVuznmt6zkkctB6kjzrQydXG34ZqJqSYGD';
 export const DEFAULT_EVM_FEE_RECEIVER = '0x00dCBFDe63933Dc710Dd804dE58602d267BCCE34';

@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Smart Hub 路由编排与跨链报价缓存/单飞去重客户端（原 070-smart-hub 编排）。
 // 纯编排：网络报价、合约 DEX 报价、竞速器与本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 //
@@ -143,7 +144,7 @@ export async function quoteSmartHubRouteClient({
   fromToken,
   toToken,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   refundTo,
   nearAccountId,
@@ -430,7 +431,7 @@ export async function quoteCrossChainWithDexRelayCached(
   params: Record<string, unknown> = {},
   ports: CrossChainCachePorts
 ): Promise<SwapQuotePayload | null> {
-  const { fromToken, toToken, amountRaw, slippageBps = 100, recipient, signal = null } = params as {
+  const { fromToken, toToken, amountRaw, slippageBps = DEFAULT_SLIPPAGE_BPS, recipient, signal = null } = params as {
     fromToken?: SwapTokenLike | null;
     toToken?: SwapTokenLike | null;
     amountRaw?: unknown;

@@ -1,3 +1,5 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
+import { RAYDIUM_API_URL } from '../../shared/endpoints.ts';
 // Chains 层 · Solana DEX 报价与交易构建（Jupiter V1 / Raydium V1）。
 // 归属：报价竞速、双源比价的数值裁定、Raydium/Jupiter 交易构建请求体、ATA 目标账户解析属链语义。
 // 不负责：缓存/去重（调用方通用设施）、双语文案（返回 source/comparedPools 由旧层拼 label）、
@@ -16,7 +18,7 @@ import {
 
 /** Jupiter / Raydium 公共 API 默认入口（可在调用方用 `jupiterBases` / `raydiumApi` 覆盖）。 */
 export const SOLANA_JUPITER_QUOTE_URLS = Object.freeze(['https://lite-api.jup.ag/swap/v1']);
-export const SOLANA_RAYDIUM_API_URL = 'https://transaction-v1.raydium.io';
+export const SOLANA_RAYDIUM_API_URL = RAYDIUM_API_URL;
 
 /** 双源竞速参数（与旧层 040 一致：1s 宽限窗口 / 5s 总等待 / 4.5s 单请求超时）。 */
 export const SOLANA_DEX_RACE = Object.freeze({ graceMs: 1000, maxWaitMs: 5000, requestTimeoutMs: 4500 });
@@ -137,7 +139,7 @@ export async function quoteSolanaSwap({
   inputMint,
   outputMint,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   platformFeeBps = 0,
   jupiterBases = SOLANA_JUPITER_QUOTE_URLS,
   raydiumApi = SOLANA_RAYDIUM_API_URL,

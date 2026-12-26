@@ -160,8 +160,7 @@ export function t(zh, en) {
 
 export function toUserFriendlyError(err, fallbackZh = '操作失败，请稍后重试', fallbackEn = 'Operation failed. Please try again.') {
   const contracts = getContracts();
-  if (contracts && typeof contracts.toUserFriendlyError === 'function') {
-    return contracts.toUserFriendlyError(err, fallbackZh, fallbackEn);
-  }
-  return t(fallbackZh, fallbackEn);
+  return contracts && typeof contracts.toUserFriendlyError === 'function'
+    ? contracts.toUserFriendlyError(err, fallbackZh, fallbackEn)
+    : t(fallbackZh, fallbackEn);
 }

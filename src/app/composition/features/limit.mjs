@@ -13,7 +13,7 @@ import { registerLazyPanel, registerLazyView } from '../../store/feature-loader.
 
 let _registered = false;
 
-export function registerFeature() {
+export function registerLimitFeature() {
   const api = {
     ...limit,
     limitOrders: LIMIT_ORDERS_API
@@ -44,4 +44,7 @@ export function registerFeature() {
   return api;
 }
 
-export default { registerFeature };
+export default { registerFeature: registerLimitFeature };
+
+/** 兼容别名：feature-loader 约定入口名。 */
+export { registerLimitFeature as registerFeature };

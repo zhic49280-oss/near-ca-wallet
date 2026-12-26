@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · Ref Finance / DCL 报价回退、wNEAR 解包、资金准备端口与执行端口构造。
 // 不依赖 Domain / UI；limitDomain 执行通过调用方传入的 domain 端口完成。
 import { say } from './errors.ts';
@@ -69,7 +70,7 @@ export async function quoteNearDclWithFallback({
   tokenIn,
   tokenOut,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null,
   deps = {},
   translate

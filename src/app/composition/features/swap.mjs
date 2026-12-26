@@ -19,7 +19,7 @@ import * as infraBridges from '../../../infra/bridges.ts';
 
 let _registered = false;
 
-export function registerFeature() {
+export function registerSwapFeature() {
   const api = {
     ...swap,
     ...swapExec,
@@ -79,4 +79,7 @@ export function registerFeature() {
   return api;
 }
 
-export default { registerFeature };
+export default { registerFeature: registerSwapFeature };
+
+/** 兼容别名：feature-loader 约定入口名。 */
+export { registerSwapFeature as registerFeature };

@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · near.com 机密兑换（1CS confidential）的金额/费用/前置校验/状态机与请求体构造。
 // 纯函数 + 显式入参：不发网络请求、不持私钥、不做 i18n（文案由旧分片按 error code 本地化）。
 // 红线：金额一律 BigInt 比较，缺失即 null；不伪造价格、汇率或成交额。
@@ -389,7 +390,7 @@ export function buildConfidentialSwapQuoteBody({
   originAsset = '',
   destinationAsset = '',
   amountRaw = '0',
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   userAddress = '',
   idempotencyKey = '',
   now = Date.now()
@@ -447,7 +448,7 @@ export function buildConfidentialWithdrawQuoteBody({
   originAsset = '',
   destinationAsset = '',
   amountRaw = '0',
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   userAddress = '',
   recipient = '',
   destinationChainName = '',

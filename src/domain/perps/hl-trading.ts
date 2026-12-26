@@ -1,3 +1,4 @@
+import { PERP_CLOSE_SLIPPAGE_BPS, PERP_OPEN_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Hyperliquid 下单/撤单/止盈止损编排（校验在前，签名与广播走 Chains 适配器）。
 // 依赖规则：只依赖 Chains 适配器接口与注入的合约端口；不读 DOM / State / 全局。
 //
@@ -133,7 +134,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     orderType = 'market',
     tif = null,
     limitPrice = null,
-    slippageBps = 200,
+    slippageBps = PERP_OPEN_SLIPPAGE_BPS,
     reduceOnly = false,
     leverage = null,
     isCross = false,
@@ -403,7 +404,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     }
   }
 
-  async function closeHlPositionMarket({ wallet, market, position, slippageBps = 250 }: {
+  async function closeHlPositionMarket({ wallet, market, position, slippageBps = PERP_CLOSE_SLIPPAGE_BPS }: {
     wallet: HlWalletRef | null;
     market: HlPerpMarket | null;
     position: HlPosition | null;
@@ -421,7 +422,7 @@ export function createHlTrading({ chain, tr = (zh) => zh, getContracts = () => n
     });
   }
 
-  async function reverseHlPositionMarket({ wallet, market, position, slippageBps = 250, availableMargin = null }: {
+  async function reverseHlPositionMarket({ wallet, market, position, slippageBps = PERP_CLOSE_SLIPPAGE_BPS, availableMargin = null }: {
     wallet: HlWalletRef | null;
     market: HlPerpMarket | null;
     position: HlPosition | null;

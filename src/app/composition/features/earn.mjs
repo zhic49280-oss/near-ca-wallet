@@ -28,7 +28,7 @@ import {
 
 let _registered = false;
 
-export function registerFeature() {
+export function registerEarnFeature() {
   const api = { ...earn };
   if (_registered) return api;
   _registered = true;
@@ -85,4 +85,7 @@ export function registerFeature() {
   return api;
 }
 
-export default { registerFeature };
+export default { registerFeature: registerEarnFeature };
+
+/** 兼容别名：feature-loader 约定入口名。 */
+export { registerEarnFeature as registerFeature };

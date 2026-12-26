@@ -24,9 +24,8 @@ import type {
   WalletBalanceHost
 } from './balances.ts';
 
-export const DEFAULT_EVM_CHAIN_KEYS = Object.freeze([
-  'eth', 'base', 'arb', 'bsc', 'op', 'pol', 'avax', 'hype', 'hood', 'arc'
-]);
+import { EVM_CHAIN_KEYS } from '../../shared/chains.ts';
+export const DEFAULT_EVM_CHAIN_KEYS = EVM_CHAIN_KEYS;
 export const CHAIN_FETCH_TIMEOUT_MS = 3000;
 export const PRICE_FETCH_TIMEOUT_MS = 2200;
 export const STAKING_METRICS_MAX_AGE_MS = 300_000;

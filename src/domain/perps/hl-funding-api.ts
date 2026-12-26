@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · Hyperliquid 资金划转 / Arbitrum 提现与直充 / 1Click 跨链充值编排。
 // 依赖规则：只依赖 Chains 适配器接口与注入的合约/意图/状态端口；私钥与签名严格留在 Chains。
 import { formatHlUsdcAmount } from './hl-format.ts';
@@ -252,7 +253,7 @@ export function createHlFundingApi({
     return false;
   }
 
-  async function quoteOneClickDepositToHlSpot({ wallet, originToken, amount, slippageBps = 100, dry = true, refundTo = null }: {
+  async function quoteOneClickDepositToHlSpot({ wallet, originToken, amount, slippageBps = DEFAULT_SLIPPAGE_BPS, dry = true, refundTo = null }: {
     wallet: unknown;
     originToken: HlFundingToken | null | undefined;
     amount: unknown;

@@ -1,3 +1,5 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
+import { HOOD_USDC_ASSET_ID, NEAR_USDC_ASSET_ID, NEAR_WRAP_ASSET_ID, PRL_NEAR_ASSET_ID, QTC_NEAR_ASSET_ID, SOL_1CLICK_ASSET_ID } from '../../shared/assets.ts';
 // UI 层 · 旧 NearCAState 出口面（原 src/app/legacy/surface/state.mjs，构造已上提到 store）。
 // 存储键 / 存储读写 / 状态核心桥（经典脚本宿主）。
 /**
@@ -25,9 +27,9 @@ const root = globalThis;
   const SWAP_PAIR_STORAGE_KEY = 'near_ca_swap_pair_v1', ACTIVE_SWAP_ORDER_STORAGE_KEY = 'near_ca_active_swap_order_v1';
   const WC_PROJECT_ID_STORAGE_KEY = 'near_ca_wc_project_id', LEGACY_WC_PROJECT_ID_KEY = 'pearl_wc_project_id';
   const DEFAULT_WC_PROJECT_ID = 'a1e691683a26f67375ef31ee654a1f49';
-  const DEFAULT_FAVORITE_TOKEN_IDS = ['nep141:wrap.near', '1cs_v1:near:nep141:prl.omft.near', '1cs_v1:near:nep141:qtc.omft.near',
-    'nep141:sol.omft.near', 'nep141:17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1',
-    'nep141:hood-0x39dbed3a2bd333467115de45665cc57f813c4571.omft.near'];
+  const DEFAULT_FAVORITE_TOKEN_IDS = [NEAR_WRAP_ASSET_ID, PRL_NEAR_ASSET_ID, QTC_NEAR_ASSET_ID,
+    SOL_1CLICK_ASSET_ID, NEAR_USDC_ASSET_ID,
+    HOOD_USDC_ASSET_ID];
   function getCryptoEngine() {
     return legacyHostPort('platform.crypto') || null;
   }
@@ -98,8 +100,8 @@ const root = globalThis;
     wallets: [], activeWalletId: null, activeTab: 'wallet', expandedSymbol: null, showDustAssets: false, lang: savedLang, currentLang: savedLang,
     pricesUpdatedAt: null, liveTokens: [], dynamicSolTokens: [], favoriteTokenIds: [...DEFAULT_FAVORITE_TOKEN_IDS], contacts: [],
     pendingMnemonic: '', vault: null, vaultInitialized: false, walletSecrets: null, walletSecretLeaks: null, walletLoadError: null,
-    swap: { panelMode: 'market', routeType: 'auto', fromAssetId: 'nep141:wrap.near', toAssetId: 'nep141:sol.omft.near',
-      amountIn: '', amountOut: '', slippageBps: 100, gasReserveMode: 'auto', recipientAddress: '', quoteData: null,
+    swap: { panelMode: 'market', routeType: 'auto', fromAssetId: NEAR_WRAP_ASSET_ID, toAssetId: SOL_1CLICK_ASSET_ID,
+      amountIn: '', amountOut: '', slippageBps: DEFAULT_SLIPPAGE_BPS, gasReserveMode: 'auto', recipientAddress: '', quoteData: null,
       quoteSource: null, _liveGas: null, rateInverted: false, activeOrder: null, pickerSide: 'from', pickerChainFilter: 'all', pickerSearch: '' },
     limit: { chain: 'near', sellContract: 'token.rhealab.near', buyContract: 'otoken.rhealab.near', amountIn: '', targetRate: '',
       priceInverted: null, snappedPoint: null, splitTwoTicks: false, expiryDays: 7, ordersTab: 'active', pickerSide: null,
@@ -118,7 +120,7 @@ const root = globalThis;
     mining: { minerAddress: '', poolKey: 'auto', telemetry: null, networkStats: null, sweepDestAsset: 'PRL', sweepQuote: null, loading: false },
     txModal: { listTitle: '', items: [], sourceSheetId: 'sheet-token-detail', detailBackSheetId: 'sheet-token-detail',
       currentItem: null, detailData: null, detailLoading: false },
-    send: { symbol: 'NEAR', chainKey: 'near', assetId: 'nep141:wrap.near', recipient: '', amount: '', detectedNetwork: null, quote: null, _liveGas: null },
+    send: { symbol: 'NEAR', chainKey: 'near', assetId: NEAR_WRAP_ASSET_ID, recipient: '', amount: '', detectedNetwork: null, quote: null, _liveGas: null },
     receive: { selectedNetwork: 'near' },
     wc: { projectId: safeStorageGet(WC_PROJECT_ID_STORAGE_KEY) || safeStorageGet(LEGACY_WC_PROJECT_ID_KEY) || DEFAULT_WC_PROJECT_ID,
       client: null, initProjectId: '', pendingProposal: null, pendingRequest: null }

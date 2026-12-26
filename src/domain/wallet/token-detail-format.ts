@@ -1,3 +1,4 @@
+import { ARBISCAN_TX, ARCSCAN_TX, BASESCAN_TX, ETHERSCAN_TX, NEAR_EXPLORER_TX, OPTIMISM_ETHERSCAN_TX, POLYGONSCAN_TX, PRLSCAN_TX, PURRSEC_TX, ROBINHOOD_BLOCKSCOUT_TX, SNOWTRACE_TX, SOLSCAN_TX } from '../../shared/endpoints.ts';
 // Domain 层 · 代币详情区块浏览器 URL、本地活动记录与时间/动作显示格式化（零 DOM / 零 Infra）。
 
 const EXPLORER_ADDRESS_BASES: Record<string, string> = Object.freeze({
@@ -18,19 +19,19 @@ const EXPLORER_ADDRESS_BASES: Record<string, string> = Object.freeze({
 });
 
 const EXPLORER_TX_BASES: Record<string, string> = Object.freeze({
-  near: 'https://nearblocks.io/txns/',
-  prl: 'https://prlscan.com/tx/',
-  sol: 'https://solscan.io/tx/',
-  eth: 'https://etherscan.io/tx/',
-  base: 'https://basescan.org/tx/',
-  arb: 'https://arbiscan.io/tx/',
-  op: 'https://optimistic.etherscan.io/tx/',
-  pol: 'https://polygonscan.com/tx/',
-  avax: 'https://snowtrace.io/tx/',
+  near: NEAR_EXPLORER_TX,
+  prl: PRLSCAN_TX,
+  sol: SOLSCAN_TX,
+  eth: ETHERSCAN_TX,
+  base: BASESCAN_TX,
+  arb: ARBISCAN_TX,
+  op: OPTIMISM_ETHERSCAN_TX,
+  pol: POLYGONSCAN_TX,
+  avax: SNOWTRACE_TX,
   bsc: 'https://bscscan.io/tx/',
-  arc: 'https://explorer.arc.io/tx/',
-  hood: 'https://robinhoodchain.blockscout.com/tx/',
-  hype: 'https://purrsec.com/tx/',
+  arc: ARCSCAN_TX,
+  hood: ROBINHOOD_BLOCKSCOUT_TX,
+  hype: PURRSEC_TX,
   btc: 'https://mempool.space/tx/'
 });
 

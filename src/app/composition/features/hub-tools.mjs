@@ -56,7 +56,7 @@ function HubAndToolsSheets() {
 
 let _registered = false;
 
-export function registerFeature() {
+export function registerHubToolsFeature() {
   const api = {
     ...hub,
     ...dappSession,
@@ -177,4 +177,7 @@ export function registerFeature() {
   return api;
 }
 
-export default { registerFeature };
+export default { registerFeature: registerHubToolsFeature };
+
+/** 兼容别名：feature-loader 约定入口名。 */
+export { registerHubToolsFeature as registerFeature };

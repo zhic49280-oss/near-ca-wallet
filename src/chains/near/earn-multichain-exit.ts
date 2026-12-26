@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · 多链 Earn 持仓查询与退出执行（Aave V3 / ERC-4626 / Ethena sUSDe / Jupiter DAO / LST 极速退出）。
 // 不依赖 Domain / UI；Domain 规划与错误文案表经 ports 注入。
 import { say } from './errors.ts';
@@ -446,7 +447,7 @@ export async function executeExitLiquidStakingToken({
   wallet,
   poolId,
   amount,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   findPool,
   earnExit,
   earnErrors,

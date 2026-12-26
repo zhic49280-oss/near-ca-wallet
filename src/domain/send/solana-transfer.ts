@@ -1,3 +1,5 @@
+import { toBaseUnits } from '../amounts/base-units.ts';
+export { toBaseUnits };
 // Domain 层 · Solana 转账用例：选择签名方式、准备 ATA / 代币参数，再交给 Chains 执行构建/签名/广播。
 // 依赖方向：Domain -> Chains；RPC 执行器 / 签名引擎 / MPC 回调 / 旧层余额校验均由调用方注入。
 // 不产生假签名或假哈希：没有真实签名凭据时直接拒绝执行。
@@ -220,23 +222,6 @@ const isValidAddress = isValidSolanaAddress as unknown as (address: string) => b
 /**
  * 人类可读金额 → 最小单位（与旧 toBaseUnits 行为一致：非法/非正输入返回 '0'）。
  */
-export function toBaseUnits(
-  amountInput: string | number | null | undefined,
-  decimals: number
-): string {
-  const dec = Number.isInteger(decimals) && decimals >= 0 ? decimals : (Number(decimals) || 0);
-  const normalized = String(amountInput === undefined || amountInput === null ? '' : amountInput).trim();
-  if (!normalized || normalized.startsWith('-')) return '0';
-  const num = Number(normalized);
-  if (!Number.isFinite(num) || num <= 0) return '0';
-  const parts = normalized.replace(/^\+/, '').split('.');
-  const whole = (parts[0] || '0').replace(/\D/g, '') || '0';
-  const fracRaw = (parts[1] || '').replace(/\D/g, '');
-  const frac = fracRaw.slice(0, dec).padEnd(dec, '0');
-  const combined = (whole + frac).replace(/^0+/, '');
-  return combined || '0';
-}
-
 function hasNearMpcCredentials(wallet: SolanaWalletLike | null | undefined): boolean {
   return Boolean(
     wallet &&

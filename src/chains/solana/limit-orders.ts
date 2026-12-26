@@ -1,3 +1,4 @@
+import { JUPITER_BASE_URL } from '../../shared/endpoints.ts';
 // Chains 层 · Solana Jupiter Trigger V1 限价单（lite-api.jup.ag/trigger/v1）。
 //
 // 职责：代币可挂单资格、createOrder/cancelOrder、签名与广播、签名状态轮询与确认、挂单读取。
@@ -8,8 +9,8 @@ export const SOL_LIMIT_GAS_RESERVE = 0.005;
 import { SOL_NATIVE_MINT, SPL_TOKEN_2022_PROGRAM_ID } from '../../shared/assets.ts';
 export { SOL_NATIVE_MINT, SPL_TOKEN_2022_PROGRAM_ID };
 
-const JUPITER_BASE_URL = (typeof globalThis !== 'undefined' && (globalThis as unknown as { NEXUS_JUPITER_BASE_URL?: string }).NEXUS_JUPITER_BASE_URL) || 'https://lite-api.jup.ag';
-export const JUPITER_TRIGGER_URL = `${JUPITER_BASE_URL}/trigger/v1`;
+const JUPITER_BASE_URL_RESOLVED = (typeof globalThis !== 'undefined' && (globalThis as unknown as { NEXUS_JUPITER_BASE_URL?: string }).NEXUS_JUPITER_BASE_URL) || JUPITER_BASE_URL;
+export const JUPITER_TRIGGER_URL = `${JUPITER_BASE_URL_RESOLVED}/trigger/v1`;
 
 /** 注入的 HTTP 响应（Infra requestJson 的形状）。 */
 export interface SolanaTriggerResponse {

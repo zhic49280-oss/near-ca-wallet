@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · PRL 跨链与 Ref #9010 组合路由询价客户端。
 // 纯编排：1Click/Ref/DCL 报价与本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 //
@@ -61,7 +62,7 @@ export async function quoteCompositePrlSwapClient({
   originAsset,
   destinationAsset,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   refundTo,
   nearAccountId,

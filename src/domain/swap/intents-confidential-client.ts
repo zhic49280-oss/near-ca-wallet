@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · near.com Confidential Intents (1CS) 会话/报价/入金客户端（原 045-nearcom-confidential）。
 // 纯编排：HTTP/Capacitor/签名/Chains/Domain/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 //
@@ -316,7 +317,7 @@ export function createNearcomConfidentialClient(ports: ConfidentialClientPorts =
     fromToken,
     toToken,
     amountRaw,
-    slippageBps = 100,
+    slippageBps = DEFAULT_SLIPPAGE_BPS,
     nearPrivateSeedHex = '',
     nearPublicKey = '',
     nearImplicitAddress = '',

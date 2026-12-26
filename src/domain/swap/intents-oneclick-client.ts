@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · 1Click 基础报价与存款地址客户端（原 040-oneclick + 030 存款地址请求）。
 // 纯编排：HTTP/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
@@ -148,7 +149,7 @@ export async function quoteIntentSwapOrWithdrawClient(params: Record<string, unk
     originAsset,
     destinationAsset,
     amountRaw,
-    slippageBps = 100,
+    slippageBps = DEFAULT_SLIPPAGE_BPS,
     recipient,
     refundTo,
     dry = true,

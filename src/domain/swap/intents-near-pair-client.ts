@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · NEAR 同链币对多池比价客户端（原 050-near-pair-swap 编排）。
 // 纯编排：Ref V2 / Rhea CLMM (DCL) / PRL Composite / 1Click 并发竞速与缓存，网络与合约端口由调用方注入。
 
@@ -95,7 +96,7 @@ export async function quoteBestNearPairSwapClient(params: QuoteBestNearPairParam
     fromToken,
     toToken,
     amountRaw,
-    slippageBps = 100,
+    slippageBps = DEFAULT_SLIPPAGE_BPS,
     recipient,
     nearAccountId,
     requireThirdPartyRecipient = false,

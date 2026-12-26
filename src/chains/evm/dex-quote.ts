@@ -1,3 +1,5 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
+import { LIFI_API_URL, OPENOCEAN_API_URL } from '../../shared/endpoints.ts';
 // Chains 层 · EVM DEX 聚合报价（KyberSwap / ParaSwap / LI.FI / OpenOcean 竞速与冷却）。
 // 依赖规则：只依赖同层 arc-usdc.mjs，不 import UI / Domain / 旧全局。
 //
@@ -400,7 +402,7 @@ export async function quoteEvmDexSwapFlow({
   amountRaw,
   srcDecimals = 18,
   destDecimals = 18,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   feeBps = 0,
   feeReceiver = '',
   fromAddress = '',
@@ -411,8 +413,8 @@ export async function quoteEvmDexSwapFlow({
   fetchJson,
   raceWithGraceWindow,
   fromBaseUnits,
-  openOceanApiUrl = 'https://open-api.openocean.finance/v4',
-  lifiApiUrl = 'https://li.quest/v1',
+  openOceanApiUrl = OPENOCEAN_API_URL,
+  lifiApiUrl = LIFI_API_URL,
   translate,
   now = () => Date.now()
 }: QuoteEvmDexSwapFlowParams = {} as unknown as QuoteEvmDexSwapFlowParams): Promise<EvmDexQuoteResult> {

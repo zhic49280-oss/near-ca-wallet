@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Chains 层 · Ref Finance / Rhea DCL 综合报价（SmartRouter + 直连已知池 + 2-hop/3-hop + DCL 回退）。
 // 常量与单池/DCL 报价已拆至 ref-dex-quotes.mjs；本文件保持全部原导出。
 
@@ -97,7 +98,7 @@ export async function quoteNearRefFinanceSwap({
   tokenIn,
   tokenOut,
   amountRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   signal = null,
   deps = {}
 }: QuoteNearRefParams = {}): Promise<NearDexQuote> {

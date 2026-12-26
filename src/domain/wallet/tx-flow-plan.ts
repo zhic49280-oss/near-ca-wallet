@@ -1,3 +1,4 @@
+import { ZERO_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · 兑换确认弹窗的「预览配置 + 步骤计划」构建（唯一实现）。
 //
 // 旧分片 115 曾把 120 行的组合路由分支（同链 / SOL DEX / Arc / PRL / 通用跨链）写成一个函数，
@@ -69,7 +70,7 @@ export function buildSwapTxFlowPlan(input: SwapTxFlowPlanInput = {}, deps: SwapT
     usdOutVal = null,
     isThirdParty = false,
     recipient = '',
-    slippageBps = 0
+    slippageBps = ZERO_SLIPPAGE_BPS
   } = input || {};
   const t: (zh: string, en: string) => string = typeof deps.t === 'function' ? deps.t as (zh: string, en: string) => string : (zh) => zh;
   const shortenAddr: (addr: unknown) => string = typeof deps.shortenAddr === 'function' ? deps.shortenAddr as (addr: unknown) => string : String;

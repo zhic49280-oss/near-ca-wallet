@@ -24,8 +24,9 @@ export function canUseChartCanvas() {
   }
 }
 
+import { PERP_DATE_ONLY_INTERVALS } from '../../domain/perps/chart.ts';
+export { PERP_DATE_ONLY_INTERVALS };
 /** 十字线信息栏的兜底格式化：旧分片未注入格式化函数时按同一口径显示（与 Domain format 同源）。 */
-export const PERP_DATE_ONLY_INTERVALS = new Set(['1d', '3d', '1w', '1M']);
 
 export function defaultFormatPerpPx(px) {
   const n = Number(px);
@@ -50,7 +51,7 @@ export function defaultFormatCandleTime(ts, interval = null) {
   const yyyy = String(d.getFullYear());
   const mm = String(d.getMonth() + 1).padStart(2, '0');
   const dd = String(d.getDate()).padStart(2, '0');
-  if (interval && PERP_DATE_ONLY_INTERVALS.has(String(interval))) {
+  if (interval && PERP_DATE_ONLY_INTERVALS.includes(String(interval))) {
     return `${yyyy}/${mm}/${dd}`;
   }
   const hh = String(d.getHours()).padStart(2, '0');

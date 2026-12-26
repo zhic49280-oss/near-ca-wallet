@@ -1,3 +1,4 @@
+import { SOL_1CLICK_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · Swap 后续交付（Stage 2/3）NEAR 侧步骤（机密兑换 / Ref / DCL / SOL 跨链 / Hub 跨链）。
 // 顺序即优先级；每条步骤只产出描述符（calls + patch + toast），链上调用由旧层执行。
 import { describeFollowUpStageUnchanged as describeFollowUpStageUnchangedRaw, resolveFollowUpTokenBalance as resolveFollowUpTokenBalanceRaw } from './order-followup.ts';
@@ -348,7 +349,7 @@ export const SWAP_FOLLOWUP_NEAR_STEPS: FollowUpNearStep[] = [
             source: 'intents',
             method: 'quoteIntentSwapOrWithdraw',
             args: {
-              originAsset: 'nep141:sol.omft.near',
+              originAsset: SOL_1CLICK_ASSET_ID,
               destinationAsset: follow.destinationAsset,
               amountRaw,
               slippageBps: follow.slippageBps || 100,

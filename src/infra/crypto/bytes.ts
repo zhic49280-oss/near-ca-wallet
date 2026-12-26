@@ -1,3 +1,5 @@
+import { bytesToBase64, base64ToBytes } from '../../shared/base64.ts';
+export { bytesToBase64, base64ToBytes };
 // Infra 层 · 字节工具与 Borsh 基础编码（零依赖，浏览器 + Node 同一份实现）。
 // 依赖规则：只依赖本目录与运行环境探测，不依赖 UI / Domain / Chains，不触网。
 //
@@ -65,39 +67,15 @@ export function bytesToHex(bytes: ByteInput): string {
 export function hexToBytes(hexStr: unknown): Uint8Array {
   const clean = String(hexStr || '').trim().replace(/^0x/i, '');
   if (clean.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(clean)) {
-    throw new Error('Invalid hex string');
+    const err: Error & { code?: string } = new Error('Invalid hex string');
+    err.code = 'HEX_INVALID';
+    throw err;
   }
   const out = new Uint8Array(clean.length / 2);
   for (let i = 0; i < out.length; i++) {
     out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return out;
-}
-
-export function bytesToBase64(bytes: ByteInput): string {
-  const arr = toUint8Array(bytes);
-  if (typeof btoa === 'function') {
-    let bin = '';
-    for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
-    return btoa(bin);
-  }
-  if (typeof Buffer !== 'undefined') {
-    return Buffer.from(arr).toString('base64');
-  }
-  throw new Error('Base64 encoding unavailable');
-}
-
-export function base64ToBytes(b64: unknown): Uint8Array {
-  if (typeof atob === 'function') {
-    const bin = atob(String(b64 || ''));
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
-  if (typeof Buffer !== 'undefined') {
-    return new Uint8Array(Buffer.from(String(b64 || ''), 'base64'));
-  }
-  throw new Error('Base64 decoding unavailable');
 }
 
 /** 密码学安全随机源：WebCrypto 优先，Node randomBytes 兜底，都不可用则显式抛错（绝不伪随机）。 */
@@ -129,15 +107,15 @@ export function encodeBorshString(str: unknown): Uint8Array {
   return out;
 }
 
-export function encodeU32LE(n: number): Uint8Array {
+export function encodeU32LE(n: number | string | bigint | null | undefined): Uint8Array {
   const out = new Uint8Array(4);
-  new DataView(out.buffer).setUint32(0, Number(n) >>> 0, true);
+  new DataView(out.buffer).setUint32(0, Number(n ?? 0) >>> 0, true);
   return out;
 }
 
-export function encodeU64LE(n: bigint | number | string): Uint8Array {
+export function encodeU64LE(n: bigint | number | string | null | undefined): Uint8Array {
   const out = new Uint8Array(8);
-  let v = BigInt(n);
+  let v = BigInt(n ?? 0);
   if (v < 0n || v >= (1n << 64n)) throw new RangeError('u64 out of range');
   for (let i = 0; i < 8; i++) {
     out[i] = Number(v & 0xffn);
@@ -155,4 +133,9 @@ export function encodeU128LE(n: bigint | number | string): Uint8Array {
     v >>= 8n;
   }
   return out;
+}
+
+/** 拼接字节数组；null/undefined 项按空数组处理（跨层统一口径）。 */
+export function concatBytes(list: ReadonlyArray<Uint8Array | null | undefined> | null | undefined): Uint8Array {
+  return concatUint8Arrays((Array.isArray(list) ? list : []).map((item) => item || new Uint8Array(0)));
 }

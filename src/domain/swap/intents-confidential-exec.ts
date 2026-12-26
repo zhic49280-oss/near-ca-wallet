@@ -1,3 +1,4 @@
+import { DEFAULT_SLIPPAGE_BPS } from '../../shared/defaults.ts';
 // Domain 层 · near.com Confidential Intents (1CS) 3-Step 兑换与提现执行状态机。
 // 纯编排：认证请求/余额/签名/Domain/Chains/本地化端口由调用方注入，本模块不碰私钥、不直接 import infra/chains。
 
@@ -125,7 +126,7 @@ export async function executeConfidentialSwapAndWithdrawClient({
   destinationAsset,
   destinationChain,
   amountInRaw,
-  slippageBps = 100,
+  slippageBps = DEFAULT_SLIPPAGE_BPS,
   recipient,
   feeBps = PLATFORM_FEE_BPS,
   feeRecipient,

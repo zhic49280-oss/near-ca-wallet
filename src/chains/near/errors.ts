@@ -71,7 +71,7 @@ export interface NearRpcClassification {
   text: string;
 }
 
-export function classifyNearRpcResponse(response: unknown): NearRpcClassification {
+export function classifyNearRpcResponseDetail(response: unknown): NearRpcClassification {
   if (!response || typeof response !== 'object' || Array.isArray(response)) {
     return { kind: 'malformed', accept: false, retryAfterMs: NEAR_RPC_RETRY_AFTER_MS.malformed, text: '' };
   }
@@ -107,3 +107,6 @@ export function formatNearRpcError(errObj: unknown, fallbackMsg = ''): string {
   }
   return fallbackMsg;
 }
+
+/** 兼容别名：classifyNearRpcResponse（语义名 classifyNearRpcResponseDetail，与 Infra 重试分类区分）。 */
+export { classifyNearRpcResponseDetail as classifyNearRpcResponse };

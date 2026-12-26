@@ -1,3 +1,4 @@
+import { QTC_NEAR_ASSET_ID, QTC_ORIGIN_ASSET_ID } from '../../shared/assets.ts';
 // Domain 层 · 收款弹窗编排（视图模型 + QTC 存款地址 + 选网/复制事件）
 // 依赖规则：只依赖同层 receive-addresses.ts 的纯函数；宿主能力（state/intents/toast/剪贴板/
 // 画布/弹窗）全部由 UI 组合根注入，Domain 不接触 DOM、不读全局 UI 桥。
@@ -154,8 +155,8 @@ export function createReceiveFeature(ports: ReceiveHostPorts = {}): {
 
     try {
       const res = await (intents.requestCrossChainDepositAddress as (input: Record<string, unknown>) => Promise<{ ok?: boolean; depositAddress?: string; error?: unknown } | null>)({
-        originAsset: intents.QTC_ORIGIN_ASSET_ID || 'nep141:qtc.omft.near',
-        destinationAsset: intents.QTC_NEAR_ASSET_ID || '1cs_v1:near:nep141:qtc.omft.near',
+        originAsset: intents.QTC_ORIGIN_ASSET_ID || QTC_ORIGIN_ASSET_ID,
+        destinationAsset: intents.QTC_NEAR_ASSET_ID || QTC_NEAR_ASSET_ID,
         amountRaw: '1000000000000',
         nearAccountId: nearId
       });

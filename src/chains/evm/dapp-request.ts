@@ -98,25 +98,8 @@ function resolveEvmChainByIdOrKey(
   return chains[fallbackKey] ? { key: fallbackKey, cfg: chains[fallbackKey] } : null;
 }
 
-export const EVM_READ_ONLY_METHODS: ReadonlySet<string> = new Set([
-  'eth_blockNumber',
-  'eth_getBalance',
-  'eth_call',
-  'eth_estimateGas',
-  'eth_gasPrice',
-  'eth_feeHistory',
-  'eth_maxPriorityFeePerGas',
-  'eth_getTransactionCount',
-  'eth_getTransactionReceipt',
-  'eth_getTransactionByHash',
-  'eth_getCode',
-  'eth_getStorageAt',
-  'eth_getLogs',
-  'eth_getBlockByNumber',
-  'eth_getBlockByHash',
-  'web3_clientVersion'
-]);
-
+import { EVM_READ_ONLY_METHODS } from '../shared/dapp-request-core.ts';
+export { EVM_READ_ONLY_METHODS };
 function parsePersonalSignParams(reqParams: unknown[] | null | undefined): unknown {
   const p0 = reqParams && reqParams[0];
   const p1 = reqParams && reqParams[1];
