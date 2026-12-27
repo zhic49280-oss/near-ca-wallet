@@ -409,7 +409,14 @@ export async function runSwapExecutionCore({ input, ports }: { input: SwapCoreIn
   } catch (err) {
     abortedOrFailed = true;
     ports.setExecuting(false);
-    const friendly = ports.toUserFriendlyError(err, '兑换失败，请稍后重试', 'Swap failed. Please try again.');
+    let friendly = ports.toUserFriendlyError(err, '兑换失败，请稍后重试', 'Swap failed. Please try again.');
+    const fallbackZh = '兑换失败，请稍后重试';
+    const fallbackEn = 'Swap failed. Please try again.';
+    if (friendly === fallbackZh || friendly === fallbackEn) {
+      const errObj = err && typeof err === 'object' ? err as { code?: unknown; name?: unknown; message?: unknown } : null;
+      const hint = String((errObj && (errObj.code || errObj.message)) || '').trim();
+      if (hint) friendly = friendly === fallbackEn ? `${friendly} (${hint.slice(0, 120)})` : `${friendly}（${hint.slice(0, 120)}）`;
+    }
     if (execSeq) execSeq.fail(activeStepIdx, friendly);
     if (stepper) {
       stepper.setStep(activeStepIdx, 'error', { error: friendly });

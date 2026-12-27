@@ -77,6 +77,7 @@ interface CoreContracts {
   viewNearContractCall?: AnyFn;
   ensureNearNep141StorageRegistered?: AnyFn;
   signAndSendNearFunctionCall?: AnyFn;
+  getWalletNearSignerCredentials?: AnyFn;
   executeNearNep141Transfer?: AnyFn;
   executePearlTransfer?: AnyFn;
   executeBitcoinTransfer?: AnyFn;
@@ -165,10 +166,14 @@ export function createSwapExecCore(deps: SwapExecCoreDeps | null | undefined) {
       if (!resolveKeys || !signCall || !transferWnear) {
         throw new Error(t('NEAR 包装充值端口不可用，请更新应用后重试', 'NEAR wrap deposit ports unavailable; please update the app'));
       }
-      const resolved = (await resolveKeys(wallet)) as (CoreWallet & { nearPublicKey?: string; nearPrivateKey?: string }) | null;
-      const sender = resolved && (resolved.nearNamedAccount || resolved.nearAddress);
-      const pub = resolved && resolved.nearPublicKey;
-      const priv = resolved && resolved.nearPrivateKey;
+      const resolved = (await resolveKeys(wallet)) as (CoreWallet & { nearPublicKey?: string; nearPrivateKey?: string; discoveredNearAccounts?: string[] }) | null;
+      const shapeCreds = contracts.getWalletNearSignerCredentials;
+      const creds = resolved && typeof shapeCreds === 'function'
+        ? (shapeCreds(resolved) as { accountId?: string; publicKeyStr?: string; privateKeyStr?: string } | null)
+        : null;
+      const sender = (creds && creds.accountId) || (resolved && (resolved.nearNamedAccount || resolved.nearAddress));
+      const pub = (creds && creds.publicKeyStr) || (resolved && resolved.nearPublicKey);
+      const priv = (creds && creds.privateKeyStr) || (resolved && resolved.nearPrivateKey);
       if (!sender || !pub || !priv) {
         throw new Error(t('缺少 NEAR 账户签名凭据', 'Missing NEAR account signing credentials'));
       }

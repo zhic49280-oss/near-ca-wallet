@@ -500,7 +500,7 @@ export async function executeNearNep141TransferFlow({
   });
 
   const resolvedWallet = await (ensureSigningKeys as NearEnsureSigningKeysPort)(wallet);
-  const sender = resolvedWallet.nearNamedAccount || resolvedWallet.nearAddress;
+  const sender = chains.shapeNearSignerCredentials(resolvedWallet).accountId;
   if (!sender || !resolvedWallet.nearPublicKey || !resolvedWallet.nearPrivateKey) {
     throw new Error(say(translate, '缺少 NEAR 转账账户签名凭据', 'Missing NEAR signing credentials'));
   }

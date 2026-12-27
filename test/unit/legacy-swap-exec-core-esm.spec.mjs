@@ -46,6 +46,10 @@ function buildEnv({ swap = {}, wallet = { id: 'w_swap', name: 'Main' }, originSu
     EVM_CHAINS: { eth: { chainId: 1 } },
     DEFAULT_GAS_BUFFERS: { eth: 0.001 },
     ensureWalletSigningKeysAsync: async (w) => ({ ...w, nearNamedAccount: 'alice.near', nearPublicKey: 'pk', nearPrivateKey: 'sk' }),
+    getWalletNearSignerCredentials: (w) => {
+      const discovered = Array.isArray(w.discoveredNearAccounts) ? w.discoveredNearAccounts.find((a) => a && !/^[0-9a-f]{64}$/i.test(String(a))) : '';
+      return { accountId: w.nearNamedAccount || discovered || w.nearAddress || '', publicKeyStr: w.nearPublicKey || '', privateKeyStr: w.nearPrivateKey || '' };
+    },
     viewNearContractCall: async (contractId, methodName, args) => { calls.viewNearCalls.push({ contractId, methodName, args }); return '0'; },
     ensureNearNep141StorageRegistered: async (args) => { calls.ensureStorageCalls.push(args); return true; },
     signAndSendNearFunctionCall: async (args) => { calls.nearDepositCalls.push(args); return 'near_deposit_tx'; },
@@ -232,6 +236,24 @@ describe('swap-exec-core ESM · 源链充值转出只走真实 Chains 端口', (
       tokenContract: 'wrap.near', receiverId: 'intents_dep', amount: '1.5', decimals: 24, tokenSymbol: 'NEAR'
     });
     expect(fetchSpy).toHaveBeenCalledTimes(0);
+  });
+
+  it('NEAR 原生充值：命名账户仅存在于 discoveredNearAccounts 时仍用命名账户签名', async () => {
+    env.contracts.ensureWalletSigningKeysAsync = async (w) => ({
+      ...w,
+      nearAddress: 'a'.repeat(64),
+      discoveredNearAccounts: ['zhic49280.near'],
+      nearPublicKey: 'pk',
+      nearPrivateKey: 'sk'
+    });
+    const res = await broadcastOriginDepositTx({
+      wallet: env.wallet,
+      fromToken: { blockchain: 'near', symbol: 'NEAR', contractAddress: 'wrap.near', decimals: 24 },
+      amt: '1.5', avail: 10, depositAddress: 'intents_dep'
+    });
+    expect(res).toEqual({ txHash: 'nep141_tx' });
+    expect(env.calls.nearDepositCalls[0]).toMatchObject({ accountId: 'zhic49280.near', receiverId: 'wrap.near' });
+    expect(env.calls.nep141DepositArgs[0]).toMatchObject({ receiverId: 'intents_dep', tokenContract: 'wrap.near' });
   });
 
   it('NEAR 原生充值：wNEAR 余额已足够时跳过 near_deposit，仅 ft_transfer', async () => {
